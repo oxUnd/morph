@@ -60,7 +60,7 @@ def assert_quiet(text, names=SERVER_NAMES):
     for name in names:
         assert name not in text, text
     feed = '\n'.join(row for row in text.splitlines()
-                     if not row.startswith(('◉ Connecting MCP', '  └─ ')))
+                     if not row.startswith(('◉ Connecting MCP', '  └ ')))
     assert 'Connecting' not in feed and 'Discovering capabilities' not in feed, text
     assert 'FIXTURE_MCP_FAILURE' not in text, text
 

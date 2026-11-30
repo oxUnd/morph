@@ -26,7 +26,7 @@ def check(terminal, height, tasks, draft, label):
                if row.startswith(('› ', '> '))]
     hints = [index for index, row in enumerate(rows) if 'Ctrl+T transcript' in row]
     footers = [index for index, row in enumerate(rows) if 'perm: ' in row]
-    task_rows = [index for index, row in enumerate(rows) if row.startswith('  └─ Tasks ')]
+    task_rows = [index for index, row in enumerate(rows) if row.startswith('  └ Tasks ')]
     diagnostic = (f'{label}: cursor={terminal.screen.cursor.y},'
                   f'{terminal.screen.cursor.x}\n' +
                   '\n'.join(f'{index:03}: {row}' for index, row in enumerate(rows)))

@@ -87,8 +87,8 @@ def run(driver, port, columns):
                                 for message in body.get('messages', []) if message['role'] == 'system'))
             primary = next(release for _, release in pair if release is not child)
             wait_for(terminal, lambda: 'Agents: 1 running' in '\n'.join(terminal.screen.display))
-            wait_for(terminal, lambda: any('  └─ /root/worker' in line for line in terminal.screen.display))
-            active_row = next(line for line in terminal.screen.display if '  └─ /root/worker' in line)
+            wait_for(terminal, lambda: any('  └ /root/worker' in line for line in terminal.screen.display))
+            active_row = next(line for line in terminal.screen.display if '  └ /root/worker' in line)
             agent_row = terminal.screen.display.index(active_row)
             assert terminal.screen.buffer[agent_row][2].fg == '8a8a8a'
             assert 'CHILD_ACTIVITY_TASK' not in active_row
@@ -109,7 +109,7 @@ def run(driver, port, columns):
             terminal.send('CLICK_FEED_DRAFT')
             wait_for(terminal, lambda: 'CLICK_FEED_DRAFT' in '\n'.join(terminal.screen.display))
             row = next(i for i, line in enumerate(terminal.screen.display)
-                       if '  └─ /root/worker' in line)
+                       if '  └ /root/worker' in line)
             column = terminal.screen.display[row].index('/root/worker') + 1
             terminal.send(f'\x1b[<0;{column};{row + 1}M\x1b[<0;{column};{row + 1}m')
             wait_for(terminal, lambda: hasattr(terminal.screen, '_main_screen'))

@@ -508,7 +508,7 @@ TEST(CliWorkStatusTest, QueuedMessagesKeepFlatGrayElbowsAndBoundUnicodePreviews)
 			std::string line;
 			int count = 0;
 			while (std::getline(lines, line)) {
-				EXPECT_EQ(line.find("  └─ "), 0u);
+				EXPECT_EQ(line.find("  └ "), 0u);
 				EXPECT_LT(nb_utf8_width_cstr(line.c_str()),
 					static_cast<size_t>(columns));
 				count++;
@@ -516,8 +516,8 @@ TEST(CliWorkStatusTest, QueuedMessagesKeepFlatGrayElbowsAndBoundUnicodePreviews)
 
 			EXPECT_EQ(count, 4);
 			if (columns >= 20) {
-				EXPECT_NE(std::string(plain).find("└─ first line"), std::string::npos);
-				EXPECT_NE(std::string(plain).find("└─ +1 more queued"), std::string::npos);
+				EXPECT_NE(std::string(plain).find("└ first line"), std::string::npos);
+				EXPECT_NE(std::string(plain).find("└ +1 more queued"), std::string::npos);
 			}
 		}
 	}
@@ -3357,9 +3357,9 @@ TEST(CliAgentsPresentationTest, CompactActivityBoundsRowsAndOmitsTaskPrompts)
 		std::string rendered = nb_buf_cstr(&out);
 		EXPECT_NE(rendered.find("/root/worker_0"), std::string::npos);
 		EXPECT_EQ(rendered.find(instruction), std::string::npos);
-		EXPECT_NE(rendered.find("  └─ +1 more · /agents"), std::string::npos);
+		EXPECT_NE(rendered.find("  └ +1 more · /agents"), std::string::npos);
 		EXPECT_EQ(rendered.find("├"), std::string::npos);
-		EXPECT_EQ(rendered.find("  └─ /root/worker_0"), 0u);
+		EXPECT_EQ(rendered.find("  └ /root/worker_0"), 0u);
 		EXPECT_EQ(rendered.find("◉"), std::string::npos);
 		EXPECT_EQ(rendered.find("◯"), std::string::npos);
 		std::istringstream lines(rendered);
@@ -3787,7 +3787,7 @@ TEST(CliWorkStatusTest, AuxiliaryGroupsAndCompactSummaryHaveOnlyIndependentElbow
 				std::istringstream lines(plain);
 				std::string line;
 				while (std::getline(lines, line)) {
-					EXPECT_EQ(line.find("  └─ "), 0u);
+					EXPECT_EQ(line.find("  └ "), 0u);
 					EXPECT_LT(nb_utf8_width_cstr(line.c_str()), static_cast<size_t>(columns));
 					for (const char *marker : {"◉", "◯", "●", "✖", "?", "├", "│"})
 						EXPECT_EQ(line.find(marker), std::string::npos) << line;

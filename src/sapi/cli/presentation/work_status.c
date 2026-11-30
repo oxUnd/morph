@@ -63,7 +63,7 @@ int cli_work_status_detail(nb_buf *out, const char *text, int columns, int style
 	if (!out || !text)
 		return NB_ERR_INVAL;
 
-	if (columns < 6)
+	if (columns < 5)
 		return 0;
 
 	char *safe NB_CLEANUP(nb_charp_cleanup) = morph_terminal_sanitize_dup(
@@ -73,7 +73,7 @@ int cli_work_status_detail(nb_buf *out, const char *text, int columns, int style
 
 	char clipped[BUFSIZ];
 	morph_terminal_copy_ellipsized_display_width(clipped, sizeof(clipped), safe,
-		(size_t)columns - 6, 0);
+		(size_t)columns - 5, 0);
 	if (out->len)
 		nb_buf_append_char(out, '\n');
 
@@ -88,7 +88,7 @@ int cli_work_status_queue(nb_buf *out, const char *const *prompts, size_t shown,
 	if (!out || (shown && !prompts) || shown > total)
 		return NB_ERR_INVAL;
 
-	if (columns < 6)
+	if (columns < 5)
 		return nb_buf_status(out);
 
 	for (size_t i = 0; i < shown; i++) {

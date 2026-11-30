@@ -227,7 +227,7 @@ TEST_F(CliTerminalTest, TtyViewportRendersAndConsumesPromptQueue)
 	EXPECT_LT(first, second);
 	EXPECT_LT(status, queued.find("Messages queued"));
 	EXPECT_LT(queued.find("Messages queued"), first);
-	EXPECT_NE(queued.find("└─ first adjustment"), std::string::npos);
+	EXPECT_NE(queued.find("└ first adjustment"), std::string::npos);
 	EXPECT_EQ(queued.find("├"), std::string::npos);
 	EXPECT_NE(queued.find("+1 more queued"), std::string::npos);
 	EXPECT_LT(second, queued.find("third adjustment"));
@@ -355,6 +355,9 @@ TEST_F(CliTerminalTest, JobsShowCompactSummaryAndOnlyExpandTheWaitedCommand)
 		"description":"编译项目","command":"cmake --build build -j8","status":"running",
 		"duration_ms":42000,"stdout":"PRIVATE LOG SHOULD STAY IN DETAILS"})");
 	ASSERT_NE(data, nullptr);
+	ASSERT_NE(cJSON_SetValuestring(cJSON_GetObjectItem(data, "command"),
+		"cmake --build build --target a_very_long_target_name_for_the_background_job_"
+		"preview_that_should_stay_compact_even_on_a_wide_terminal"), nullptr);
 	morph_event event{};
 	event.name = "process.started";
 	event.data = data;
@@ -369,6 +372,17 @@ TEST_F(CliTerminalTest, JobsShowCompactSummaryAndOnlyExpandTheWaitedCommand)
 	event.name = "background.wait.begin";
 	ASSERT_EQ(cli_jobs_event(&ctx, &event), 1);
 	EXPECT_EQ((ctx.jobs && cli_jobs_model_waiting(ctx.jobs)), 1);
+	for (int columns : {200, 120, 80, 60, 40}) {
+		nb_buf summary NB_CLEANUP(nb_buf_cleanup) = {};
+		nb_buf details NB_CLEANUP(nb_buf_cleanup) = {};
+		ASSERT_EQ(cli_jobs_activity_render(ctx.jobs, &summary, &details, columns, 0), 0);
+		EXPECT_STREQ(nb_buf_cstr(&summary), "  └ Background · 1 running · /jobs");
+		EXPECT_EQ(std::string(nb_buf_cstr(&details)).find("  └ cmake --build"), 0u);
+		EXPECT_LT(nb_utf8_width_cstr(nb_buf_cstr(&details)),
+			static_cast<size_t>(columns < 80 ? columns : 80));
+		EXPECT_NE(std::string(nb_buf_cstr(&details)).find("…"), std::string::npos);
+	}
+
 	for (int columns : {120, 80, 60, 40}) {
 		nb_buf_clear(&output);
 		EXPECT_EQ(cli_jobs_render(ctx.jobs, &output, columns, 0, cli_jobs_now()), 2);
@@ -377,7 +391,7 @@ TEST_F(CliTerminalTest, JobsShowCompactSummaryAndOnlyExpandTheWaitedCommand)
 		EXPECT_NE(text.find("/jobs"), std::string::npos) << text;
 		EXPECT_NE(text.find("Esc"), std::string::npos) << text;
 		EXPECT_NE(text.find("42s"), std::string::npos) << text;
-		EXPECT_NE(text.find("\n  └─ cmake --build"), std::string::npos) << text;
+		EXPECT_NE(text.find("\n  └ cmake --build"), std::string::npos) << text;
 		EXPECT_EQ(text.find("PRIVATE LOG"), std::string::npos);
 		for (size_t offset = 0; offset < text.size();) {
 			size_t end = text.find('\n', offset);

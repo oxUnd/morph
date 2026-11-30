@@ -472,11 +472,13 @@ Reconnecting, Running command, Cancelling, or a pending interaction.
 
 Agent and background-job summaries, scheduled-task counts, session naming,
 recap generation, MCP connection progress, and queued messages appear below the
-main status. Detail rows use independent gray "  └─ " elbows, aligned with the
+main status. Detail rows use independent gray "  └ " elbows, aligned with the
 W in Working. They have no additional status circles or connected tree spine.
-Rows are bounded and clipped to one line. Short terminals keep group summaries
-before details and compact multiple summaries when needed. Input padding shrinks
-before editable text is lost.
+Rows are bounded and clipped to one line. Background job counts follow the label
+(Background · N running · /jobs), as queued message counts do. Waiting command
+previews use at most 80 columns; open /jobs for job details. Short terminals
+keep group summaries before details and compact multiple summaries when needed.
+Input padding shrinks before editable text is lost.
 
 While Morph is working, additional messages appear in the activity queue. They
 enter the conversation feed only when the agent accepts them at its next input

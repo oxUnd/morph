@@ -156,9 +156,9 @@ class JobsTerminal(Terminal):
 def check_collapsed(terminal):
     rows = terminal.screen.display
     for index, row in enumerate(rows):
-        if 'background job' in row and '/jobs' in row and 'Waiting' not in row:
-            assert row.startswith('  └─ '), '\n'.join(rows)
-            assert index + 1 == len(rows) or not rows[index + 1].startswith('  └─ '), \
+        if 'Background ·' in row and '/jobs' in row and 'Waiting' not in row:
+            assert row.startswith('  └ '), '\n'.join(rows)
+            assert index + 1 == len(rows) or not rows[index + 1].startswith('  └ '), \
                 '\n'.join(rows)
 
 
@@ -166,7 +166,7 @@ def check_wait_details(terminal):
     rows = terminal.screen.display
     waiting = next(i for i, row in enumerate(rows)
                    if row.startswith('◉ Waiting for'))
-    assert rows[waiting + 1].startswith('  └─ '), '\n'.join(rows)
+    assert rows[waiting + 1].startswith('  └ '), '\n'.join(rows)
     assert rows[waiting].index('Waiting') == rows[waiting + 1].index('└') == 2
     assert terminal.screen.buffer[waiting + 1][2].fg == '8a8a8a'
 
@@ -255,12 +255,12 @@ def main():
                     'index': index, 'id': f'background_job_{index}', 'type': 'function',
                     'function': {'name': 'exec', 'arguments': json.dumps(args)}})
             release.set()
-            until(terminal, lambda text: 'Yes once' in text or '2 background jobs running' in text)
+            until(terminal, lambda text: 'Yes once' in text or 'Background · 2 running' in text)
             if 'Yes once' in '\n'.join(terminal.screen.display):
                 terminal.send('\x1b[B\r')
             body, release = terminal.request()
             releases.append(release)
-            text = until(terminal, lambda text: '2 background jobs running · /jobs' in text)
+            text = until(terminal, lambda text: 'Background · 2 running · /jobs' in text)
             check_collapsed(terminal)
             check_pulse(terminal, 1)
             if artifacts:
@@ -272,7 +272,7 @@ def main():
                 (artifacts / 'live.json').write_text(json.dumps(cells, ensure_ascii=False))
             for width in (120, 80, 60):
                 terminal.resize(30, width)
-                text = until(terminal, lambda text: '2 background jobs running · /jobs' in text)
+                text = until(terminal, lambda text: 'Background · 2 running · /jobs' in text)
                 check_collapsed(terminal)
             terminal.resize(30, 100)
             terminal.pump(.4)
@@ -365,7 +365,7 @@ def main():
             release.set()
             text = until(terminal, lambda text: 'Started; I will notify you.' in text)
             terminal.pump(.3)
-            text = until(terminal, lambda text: '2 background jobs running · /jobs' in text)
+            text = until(terminal, lambda text: 'Background · 2 running · /jobs' in text)
             terminal.send('idle draft')
             check_pulse(terminal, 1, 'idle draft')
             (directory / 'release-notify').touch()
@@ -373,7 +373,7 @@ def main():
                          and 'Notify-only failure · exited 9' in text)
             assert 'idle draft' in text, text
             assert Model.requests.empty(), 'notification caused an unsolicited model turn'
-            text = until(terminal, lambda text: 'background jobs running' not in text)
+            text = until(terminal, lambda text: 'Background ·' not in text)
             assert 'idle draft' in text, text
             check_collapsed(terminal)
             assert Model.requests.empty(), 'completion caused an unsolicited model turn'
@@ -389,7 +389,7 @@ def main():
             terminal.send('\x1b')
             terminal.send('\x1b')
             text = terminal.snapshot('expired failure remains inspectable without reappearing')
-            assert not any('└─ while [ ! -f release-notify' in row
+            assert not any('└ while [ ! -f release-notify' in row
                            for row in terminal.screen.display), text
             assert not terminal.duplicate_prompts, terminal.duplicate_prompts
 
@@ -430,7 +430,7 @@ def main():
                     terminal.child.send('\x03')
                     text = until(terminal, lambda text: 'Stopped after' in text and
                                  'Waiting for background job' not in text and
-                                 'background job running' not in text)
+                                 'Background ·' not in text)
                     assert 'Wait verification cancel · killed' in text, text
                     assert Model.requests.empty(), 'cancellation started a model call'
                     continue
@@ -440,7 +440,7 @@ def main():
                 text = until(terminal, lambda text: 'Stopped after' in text and
                              'Waiting for background job' not in text)
                 assert 'draft during wait' in text, text
-                assert '1 background job running · /jobs' in text, text
+                assert 'Background · 1 running · /jobs' in text, text
                 assert Model.requests.empty(), 'interrupting the wait started a model call'
                 terminal.send('\x15/jobs\r')
                 text = until(terminal, lambda text: 'morph / jobs' in text)
@@ -448,7 +448,7 @@ def main():
                 terminal.send('\x1b')
                 (directory / f'release-{mode}').touch()
                 text = until(terminal, lambda text: f'Wait verification {mode} · exited 0' in text)
-                assert 'background job running' not in text, text
+                assert 'Background ·' not in text, text
                 assert Model.requests.empty(), 'completion started a model call'
                 assert not terminal.duplicate_prompts, terminal.duplicate_prompts
 

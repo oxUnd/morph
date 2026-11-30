@@ -12,9 +12,9 @@ def conversation_rows(rows, composer, include_top=False):
     cursor = composer - 1
     while cursor >= 0 and not rows[cursor].strip():
         cursor -= 1
-    if cursor >= 0 and (rows[cursor].startswith('  └─ ') or header.match(rows[cursor])
+    if cursor >= 0 and (rows[cursor].startswith('  └ ') or header.match(rows[cursor])
                         or '↓ Back to bottom' in rows[cursor]):
-        while cursor >= 0 and (not rows[cursor].strip() or rows[cursor].startswith('  └─ ')
+        while cursor >= 0 and (not rows[cursor].strip() or rows[cursor].startswith('  └ ')
                                or header.match(rows[cursor])
                                or '↓ Back to bottom' in rows[cursor]):
             cursor -= 1
@@ -59,7 +59,7 @@ def inline_panel(terminal, title, history_marker, maximum=12, command=None):
         activity = [row for row in between if row.strip()]
         if activity:
             assert activity[0].startswith(('◉ ', '◯ ', '? ')), diagnostic
-            assert all(row.startswith('  └─ ') for row in activity[1:]), diagnostic
+            assert all(row.startswith('  └ ') for row in activity[1:]), diagnostic
         else:
             assert start == commands[-1] + 2, diagnostic
     # The shared component parks at its upper edge, never below its last option.

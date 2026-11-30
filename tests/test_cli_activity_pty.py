@@ -27,9 +27,9 @@ def check_rows(rows, draft, expected, back=False):
     for row in rows[header + 1:editor]:
         if not row.strip():
             continue
-        assert row.startswith('  └─ '), diagnostic
+        assert row.startswith('  └ '), diagnostic
         assert row.index('└') == 2, diagnostic
-        assert not row[5:].lstrip().startswith(('◉', '◯', '●', '✖', '?', '–')), diagnostic
+        assert not row[4:].lstrip().startswith(('◉', '◯', '●', '✖', '?', '–')), diagnostic
         assert '├' not in row and '│' not in row, diagnostic
     buttons = [i for i, row in enumerate(rows) if '↓ Back to bottom' in row]
     assert bool(buttons) == back, diagnostic
@@ -120,7 +120,7 @@ def scenario(binary, port, columns, color):
             assert check_rows(terminal.screen.display, 'DOCK_DRAFT', 'Tasks pending') == editor
             if color:
                 branch = next(i for i, row in enumerate(terminal.screen.display)
-                              if row.startswith('  └─ Tasks '))
+                              if row.startswith('  └ Tasks '))
                 assert terminal.screen.buffer[branch][2].fg == '8a8a8a'
             else:
                 assert all(cell.fg == 'default' and cell.bg == 'default'

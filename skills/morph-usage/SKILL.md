@@ -127,10 +127,13 @@ Only the first live activity row has a status marker. Its label changes for work
 agent/background-job waits, retries/reconnection, commands, cancellation, approval,
 and questions. Agent summaries, jobs, scheduled tasks, queue previews, session
 naming, recaps and MCP connection progress follow in the same activity region.
-Every subordinate row uses an independent gray `  └─ ` elbow aligned with the
+Every subordinate row uses an independent gray `  └ ` elbow aligned with the
 `W` in `Working`, without status circles, a connected spine, or nested levels.
 
-Queue previews are single-line and bounded, with overflow counts. Short terminals
+Queue previews are single-line and bounded, with overflow counts. Background job
+counts follow the label (Background · N running · /jobs), as queued message
+counts do. Waiting command
+previews use at most 80 columns; open /jobs for job details. Short terminals
 retain summaries before details and compact summaries when needed; input padding
 shrinks before editable rows. Scheduled-task counts appear in activity and refresh
 while idle. The status bar stays one line. At extremely narrow widths, keep the

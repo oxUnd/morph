@@ -1947,7 +1947,7 @@ static int cli_chat_agent_pointer(void *data, const struct nt_view_event *event)
 		if (width > actual)
 			width = actual;
 
-		if (shown == row && column >= 5 && column < 5 + width) {
+		if (shown == row && column >= 4 && column < 4 + width) {
 			int rc = cli_subagents_show(ctx, agent->id);
 			return rc ? rc : NT_VIEW_EVENT_STOP;
 		}

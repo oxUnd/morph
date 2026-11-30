@@ -1492,15 +1492,15 @@ TEST_F(CliRetainedWidgetsTest, ChatDockKeepsFourRegionsAndCompactsActivityBefore
 	Present();
 	ASSERT_EQ(cli_activity_set_header(dock_activity, "◉ Working · 12s"), 0);
 	ASSERT_EQ(cli_activity_set_group(dock_activity, CLI_ACTIVITY_AGENTS,
-		"  └─ Agents · 2 running", "  └─ /root/research  Reading\n  └─ /root/tests  Testing"), 0);
+		"  └ Agents · 2 running", "  └ /root/research  Reading\n  └ /root/tests  Testing"), 0);
 	ASSERT_EQ(cli_activity_set_group(dock_activity, CLI_ACTIVITY_JOBS,
-		"  └─ Jobs · 1 running", "  └─ Build project"), 0);
+		"  └ Jobs · 1 running", "  └ Build project"), 0);
 	ASSERT_EQ(cli_activity_set_group(dock_activity, CLI_ACTIVITY_TASKS,
-		"  └─ Tasks · 1 running", ""), 0);
+		"  └ Tasks · 1 running", ""), 0);
 	ASSERT_EQ(cli_activity_set_group(dock_activity, CLI_ACTIVITY_QUEUE,
-		"  └─ Queue · 2 messages", "  └─ First message\n  └─ Second message"), 0);
+		"  └ Queue · 2 messages", "  └ First message\n  └ Second message"), 0);
 	ASSERT_EQ(cli_activity_set_compact(dock_activity,
-		"  └─ Agents 2 · Jobs 1 · Tasks 1 · Queue 2"), 0);
+		"  └ Agents 2 · Jobs 1 · Tasks 1 · Queue 2"), 0);
 	ASSERT_EQ(nt_text_field_set_text(editor, "PRESERVED_DRAFT"), 0);
 	for (int columns : {120, 80, 60}) {
 		Resize(columns);
@@ -1544,7 +1544,7 @@ TEST_F(CliRetainedWidgetsTest, ActivityMeasurementsAndRepeatedSnapshotsKeepPubli
 	Present();
 	ASSERT_EQ(cli_activity_set_header(dock_activity, "◉ Working · 12s"), 0);
 	ASSERT_EQ(cli_activity_set_group(dock_activity, CLI_ACTIVITY_QUEUE,
-		"  └─ Messages queued · 1", "  └─ Keep this complete UTF-8 draft 中文"), 0);
+		"  └ Messages queued · 1", "  └ Keep this complete UTF-8 draft 中文"), 0);
 	ASSERT_EQ(cli_chat_dock_fit(component, 120, 24, 0), 0);
 	ASSERT_EQ(nt_application_step(app, 0), 0);
 	const int baseline = rendered_frames;
@@ -1555,7 +1555,7 @@ TEST_F(CliRetainedWidgetsTest, ActivityMeasurementsAndRepeatedSnapshotsKeepPubli
 		ASSERT_EQ(nt_view_measure(component, columns, &measured), 0);
 		ASSERT_EQ(cli_activity_set_header(dock_activity, "◉ Working · 12s"), 0);
 		ASSERT_EQ(cli_activity_set_group(dock_activity, CLI_ACTIVITY_QUEUE,
-			"  └─ Messages queued · 1", "  └─ Keep this complete UTF-8 draft 中文"), 0);
+			"  └ Messages queued · 1", "  └ Keep this complete UTF-8 draft 中文"), 0);
 		ASSERT_EQ(nt_application_step(app, 0), 0);
 		EXPECT_EQ(rendered_frames, baseline);
 		EXPECT_EQ(frame, published);

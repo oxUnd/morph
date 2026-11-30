@@ -144,15 +144,14 @@ int cli_jobs_activity_render(const struct cli_jobs *jobs, nb_buf *summary, nb_bu
 		return 0;
 
 	nb_buf text NB_CLEANUP(nb_buf_cleanup) = {0};
-	if (!nb_buf_printf(&text, "%d background job%s running · /jobs", count,
-		count == 1 ? "" : "s"))
+	if (!nb_buf_printf(&text, "Background · %d running · /jobs", count))
 		return nb_buf_status(&text);
 
 	int rc = cli_work_status_detail(summary, nb_buf_cstr(&text), columns, styled);
 	const struct cli_jobs_job *waiting = cli_jobs_model_waiting(jobs);
 	if (!rc && waiting)
 		rc = cli_work_status_detail(details, cli_jobs_job_string(waiting->data, "command"),
-			columns, styled);
+			columns < 80 ? columns : 80, styled);
 
 	return rc;
 }
