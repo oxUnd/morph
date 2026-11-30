@@ -520,8 +520,8 @@ static int lane_settings_read(struct runtime_client_lane *lane,
 	}
 
 	if (!strcmp(request->method, "model.get")) {
-		if (lane->session.model[0] && !cJSON_SetValuestring(
-		    cJSON_GetObjectItemCaseSensitive(json, "model"), lane->session.model))
+		if (lane->model_override[0] && !cJSON_SetValuestring(
+		    cJSON_GetObjectItemCaseSensitive(json, "model"), lane->model_override))
 			return NB_ERR_NOMEM;
 
 		if (lane->has_ultra) {
@@ -677,6 +677,27 @@ static void dispatch_request(struct runtime_client_request_node *request)
 			nb_mutex_unlock(service->domain_lock);
 		} else if (rc == 0) {
 			rc = dispatch_domain(service, target, request, &result);
+		}
+	}
+
+	/* A model ID in stored session metadata is historical. Remember only
+	 * selections explicitly made through this running service. */
+	const char *selected_model = runtime_client_json_string(request->params, "model");
+	if (rc == 0 && selected_model[0] &&
+	    (!strcmp(request->method, "session.create") ||
+	     !strcmp(request->method, "session.update") ||
+	     !strcmp(request->method, "model.update"))) {
+		struct runtime_client_lane *selected_lane = lane;
+		int64_t selected_id = !strcmp(request->method, "session.create") ?
+			runtime_client_json_id(result, "id") : session_id;
+		if (!selected_lane)
+			rc = runtime_client_lane_create(service, selected_id, &selected_lane);
+
+		if (rc == 0) {
+			nb_mutex_lock(service->lock);
+			snprintf(selected_lane->model_override, sizeof(selected_lane->model_override),
+				"%s", selected_model);
+			nb_mutex_unlock(service->lock);
 		}
 	}
 

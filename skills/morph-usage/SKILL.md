@@ -30,6 +30,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - First run and onboarding: `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
+- Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
 - Commands, session switching, clipboard shortcuts (macOS Ctrl+Cmd+V; Windows
   Ctrl+Alt+V for images), and interactive details: `*morph-cli*`.
 - Tools and filesystem or shell permissions: `*morph-tools*`.

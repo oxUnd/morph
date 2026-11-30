@@ -223,7 +223,9 @@ cJSON *runtime_client_lane_snapshot_locked(struct runtime_client_lane *lane)
 	cJSON_AddStringToObject(snapshot, "name", lane->session.name);
 	cJSON_AddStringToObject(snapshot, "display_id", lane->session.display_id);
 	cJSON_AddStringToObject(snapshot, "workdir", lane->session.workdir);
-	cJSON_AddStringToObject(snapshot, "model", lane->session.model);
+	cJSON_AddStringToObject(snapshot, "model", lane->actor ? lane->session.model :
+		lane->model_override[0] ? lane->model_override :
+		lane->service->owner->context.config.models.text.model);
 	nb_queue *entry;
 	NB_QUEUE_FOREACH(entry, &lane->replay) {
 		struct runtime_client_message_node *node =
@@ -472,9 +474,14 @@ int runtime_client_lane_ensure_actor(struct runtime_client_lane *lane)
 	if (rc == 0)
 		agent_control_set_all_events(actor->context.agents, 1);
 
-	if (rc == 0 && lane->session.model[0] &&
-	    strcmp(lane->session.model, actor->context.config.models.text.model))
-		rc = runtime_session_set_model(actor, lane->session.model);
+	/* Historical model names do not identify a provider connection. Only an
+	 * explicit selection in this runtime may override the configured model. */
+	if (rc == 0) {
+		char model[sizeof(actor->context.config.models.text.model)];
+		snprintf(model, sizeof(model), "%s", lane->model_override[0] ?
+			lane->model_override : actor->context.config.models.text.model);
+		rc = runtime_session_set_model(actor, model);
+	}
 
 	if (rc == 0) {
 		struct permission_policy policy = actor->context.config.permissions;
@@ -511,6 +518,9 @@ int runtime_client_lane_ensure_actor(struct runtime_client_lane *lane)
 
 	nb_mutex_lock(service->lock);
 	lane->actor = actor;
+	if (actor)
+		lane->session = actor->context.current_session;
+
 	if (actor && service->stopping)
 		react_cancel(actor->context.react);
 

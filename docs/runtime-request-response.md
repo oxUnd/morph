@@ -41,8 +41,9 @@ still being discovered stay in the background and become available on a later
 turn. Session permissions remain local to the receiving tool registry. Shutdown
 joins all session work before releasing the shared transports.
 
-Reading `permission.get` or `model.get` for an unloaded session uses its persisted
-overrides and runtime defaults without constructing an execution engine.
+Reading `permission.get` or `model.get` for an unloaded session uses persisted
+permission/mode settings, runtime-local model selections and runtime defaults
+without constructing an execution engine.
 `turn.started` covers engine initialization as well as execution, so clients can
 show activity before cold initialization finishes.
 
@@ -146,6 +147,12 @@ accepts a name and optional model and working directory. `session.list` and
 invalidates an idle cached engine so its next turn uses the updated model and
 working directory. Session loading or unloading concerns runtime resources;
 it is separate from opening or closing a frontend view.
+Stored session model names are last-used metadata, not provider bindings. A lane
+opened in a new runtime uses the current configured text connection. Explicit
+`model` values in `session.create`, `session.update` or `model.update` override
+its model ID within that connection for this service lifetime, including actor
+eviction or unload/reload. Restarting the service restores the current configured
+connection instead of replaying a historical model ID onto another provider.
 Updating, deleting or unloading a session with live execution, child follow-up
 work or background processes returns `NB_ERR_BUSY`. Stopping those tasks is an
 explicit operation; lifecycle changes do not silently cancel them.

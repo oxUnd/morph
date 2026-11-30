@@ -106,6 +106,7 @@ struct runtime_client_interaction {
 struct runtime_client_lane {
 	struct runtime_client_service *service;
 	struct session session;
+	char model_override[128];
 	struct runtime *actor;
 	nb_queue prompts;
 	nb_queue replay;

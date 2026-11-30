@@ -135,6 +135,16 @@ provider-specific fields into the request but cannot replace Morph-managed field
 such as `model`, `messages`, `tools`, `stream`, or output limits. See the manual for
 the selected adapter rather than copying a different provider's thinking syntax.
 
+## Resuming with Another Model
+
+A session preserves conversation history and its working directory. On resume,
+Morph uses the current `[model.text]` connection as a whole: model, provider,
+API URL and credentials. A historical session model name cannot override it.
+Use a complete configuration when switching providers, for example via `-c`.
+An explicit `/model name` (or protocol model selection) chooses a model on the
+current connection for this running runtime; it survives unloading the session
+engine, but is not restored as a model binding after restarting Morph.
+
 ## Recaps, Titles, and Details
 
 - `/recap` uses the current text model in a separate background request to summarize

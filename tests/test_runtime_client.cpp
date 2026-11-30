@@ -716,6 +716,78 @@ TEST_F(RuntimeClientTest, ShutdownCancelsCompressionRunningOnAManagementWorker)
 	server.Release();
 }
 
+TEST_F(RuntimeClientTest, ResumingOldModelUsesConfiguredConnectionAndKeepsHistory)
+{
+	Start();
+	auto params = runtime_client_test_json();
+	cJSON_AddStringToObject(params.get(), "name", "Previous provider session");
+	cJSON_AddStringToObject(params.get(), "model", "kimi-k3.1-pro");
+	auto created = Call("session.create", params.get());
+	ASSERT_NE(created, nullptr);
+	ASSERT_EQ(created->error_code, 0);
+	int64_t session_id = static_cast<int64_t>(cJSON_GetNumberValue(
+		cJSON_GetObjectItemCaseSensitive(created->data, "id")));
+	ASSERT_GT(session_id, 0);
+	ASSERT_FALSE(StartTurn(session_id, "PREVIOUS_PROVIDER_HISTORY").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+
+	runtime_client_close(client);
+	client = nullptr;
+	pending.clear();
+	runtime_close(instance);
+	instance = nullptr;
+	struct runtime_options options{};
+	options.config_path = config_path.c_str();
+	Open(&options);
+	struct runtime_client_options client_options{};
+	ASSERT_EQ(runtime_client_open(instance, &client_options, &client), 0);
+
+	auto settings = Request("model.get", session_id);
+	ASSERT_NE(settings, nullptr);
+	ASSERT_EQ(settings->error_code, 0);
+	EXPECT_EQ(runtime_client_test_text(settings->data, "model"), "test-model");
+
+	ASSERT_FALSE(StartTurn(session_id, "RESUMED_WITH_CURRENT_PROVIDER").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	bool observed = false;
+	for (const auto &body : server.Snapshot()) {
+		if (body.find("RESUMED_WITH_CURRENT_PROVIDER") == std::string::npos)
+			continue;
+
+		RuntimeClientJson parsed(cJSON_Parse(body.c_str()), cJSON_Delete);
+		ASSERT_NE(parsed, nullptr);
+		EXPECT_EQ(runtime_client_test_text(parsed.get(), "model"), "test-model");
+		EXPECT_NE(body.find("PREVIOUS_PROVIDER_HISTORY"), std::string::npos);
+		observed = true;
+	}
+
+	EXPECT_TRUE(observed);
+	auto session = Request("session.get", session_id);
+	ASSERT_NE(session, nullptr);
+	EXPECT_EQ(runtime_client_test_text(session->data, "model"), "test-model");
+
+	params = runtime_client_test_json();
+	cJSON_AddNumberToObject(params.get(), "session_id", static_cast<double>(session_id));
+	cJSON_AddStringToObject(params.get(), "model", "explicit-current-provider-model");
+	auto selected = Call("model.update", params.get());
+	ASSERT_NE(selected, nullptr);
+	ASSERT_EQ(selected->error_code, 0);
+	auto unloaded = Request("session.unload", session_id);
+	ASSERT_NE(unloaded, nullptr);
+	ASSERT_EQ(unloaded->error_code, 0);
+	ASSERT_FALSE(StartTurn(session_id, "EXPLICIT_MODEL_AFTER_UNLOAD").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	for (const auto &body : server.Snapshot()) {
+		if (body.find("EXPLICIT_MODEL_AFTER_UNLOAD") == std::string::npos)
+			continue;
+
+		RuntimeClientJson parsed(cJSON_Parse(body.c_str()), cJSON_Delete);
+		ASSERT_NE(parsed, nullptr);
+		EXPECT_EQ(runtime_client_test_text(parsed.get(), "model"),
+			"explicit-current-provider-model");
+	}
+}
+
 TEST_F(RuntimeClientTest, SessionSettingsSelectActualModelAndWorkingDirectory)
 {
 	Start();

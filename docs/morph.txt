@@ -102,6 +102,11 @@ Useful flags:
 
 Use "morph resume [name|id]" to resume from the shell; without an argument,
 it opens the session list. Use "morph --help" for all startup options.
+Resuming keeps the conversation and working directory, and uses the current
+[model.text] connection, including its model, provider, API URL and credentials.
+The previously recorded model name does not override that connection. An explicit
+/model name selects a model on the current connection for this runtime only;
+changing providers requires a complete model configuration.
 
 Inside Morph, type /help to list commands and /quit to exit.
 
