@@ -203,7 +203,11 @@ static int cli_banner_format(struct cli_application *ctx, const char *model, con
 		{"Enter", "Send"},
 		{"Ctrl+J", "New line"},
 		{"Esc", "Cancel"},
+#if defined(_WIN32) || defined(__CYGWIN__)
+		{"Ctrl+Alt+V", "Paste image"},
+#else
 		{"Ctrl+Cmd+V", "Paste image"},
+#endif
 	};
 	if (cli_output_is_structured(ctx))
 		return 0;

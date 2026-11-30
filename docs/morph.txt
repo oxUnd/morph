@@ -447,6 +447,12 @@ Most commands have short aliases: /q, /h, /n, /s, /rn, /del, /m,
 /cfg, /t, /ctx, /cp, /r, /mem, /perms, /x.  Use /help /command for exact
 usage.
 
+Clipboard: Ctrl+Cmd+V on macOS or Ctrl+Alt+V on Windows pastes an image
+explicitly. Normal paste tries text first, then an image. Windows/Cygwin uses
+the native Windows clipboard for Unicode text and PNG, DIB or bitmap images.
+On a native Windows console, the file sidebar opens without its reveal animation.
+These shortcuts require no configuration.
+
 The bottom dock has four regions in order: Back to bottom, live activity,
 input, and a single-line status bar. Empty regions collapse. Live activity grows
 up into the conversation viewport; the editable input and status bar stay at the

@@ -94,6 +94,11 @@ int cli_application_flush_output(struct cli_application *ctx);
 struct cli_application *cli_application_from_controller(const struct nt_view_controller *);
 struct cli_application *cli_application_from_view(const struct nt_view *);
 void cli_application_controller_cleanup(struct nt_view_controller **);
+
+/* True when stdout is a native Windows console. Console writes are synchronous
+ * and cell-oriented, so multi-frame full-screen animations are much more
+ * expensive there than on a PTY. */
+int cli_application_native_console(const struct cli_application *);
 /* Present a cli_application_panel_class instance. NT clears the owner on acceptance. */
 int cli_application_show_page(struct cli_application *, struct nt_view_controller **, int tick_ms);
 int cli_application_run_page(struct cli_application *, struct nt_view_controller **,

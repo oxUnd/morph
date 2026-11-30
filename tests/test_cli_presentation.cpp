@@ -3030,7 +3030,11 @@ TEST(CliWelcomeTest, FitsBoundedLayoutAndWrapsHintsAtNarrowWidths)
 			EXPECT_NE(output.find("Enter Send"), std::string::npos);
 			EXPECT_NE(output.find("Ctrl+J New line"), std::string::npos);
 			EXPECT_NE(output.find("Esc Cancel"), std::string::npos);
+#if defined(_WIN32) || defined(__CYGWIN__)
+			EXPECT_NE(output.find("Ctrl+Alt+V Paste image"), std::string::npos);
+#else
 			EXPECT_NE(output.find("Ctrl+Cmd+V Paste image"), std::string::npos);
+#endif
 		}
 
 		if (width == 80)

@@ -271,7 +271,8 @@ static int cli_chat_files_reveal(struct cli_chat_page *page)
 	struct cli_application *ctx = cli_application_from_controller(&page->base);
 	struct nt_terminal_environment environment = {0};
 	(void)nt_application_environment(&ctx->base, &environment);
-	if (environment.columns < 100 || !cli_output_color_enabled(ctx))
+	if (cli_application_native_console(ctx) || environment.columns < 100 ||
+	    !cli_output_color_enabled(ctx))
 		return NB_OK;
 
 	int ratio = nt_split_view_ratio(page->workspace);
@@ -1724,7 +1725,15 @@ static int cli_chat_page_key(struct nt_view_controller *controller,
 		return nt_button_activate(page->bottom_button);
 
 	int paste_letter = key == 22 || key == 'v' || key == 'V';
+#if defined(_WIN32) || defined(__CYGWIN__)
+	/* Windows terminals consume Ctrl+V themselves; Ctrl+Alt+V still reaches
+	 * the application, so it can read an image the terminal cannot paste. */
+	int image = paste_letter && (mods == (NT_MOD_CTRL | NT_MOD_ALT) ||
+				     mods == (NT_MOD_CTRL | NT_MOD_SUPER) ||
+				     (key == 22 && mods == NT_MOD_ALT));
+#else
 	int image = paste_letter && mods == (NT_MOD_CTRL | NT_MOD_SUPER);
+#endif
 	if (image || key == 22 || nt_shortcut_resolve(event) == NT_SHORTCUT_PASTE ||
 	    (paste_letter && (mods == NT_MOD_SUPER || mods == (NT_MOD_SHIFT | NT_MOD_CTRL))) ||
 	    (key == NT_KEY_INSERT && mods == NT_MOD_SHIFT)) {
@@ -2374,8 +2383,13 @@ static const struct nt_keymap *cli_chat_keymap(const struct nt_view *view)
 		{.key = 'j', .modifiers = NT_MOD_CTRL, .description = "Insert new line"},
 		{.key = 't', .modifiers = NT_MOD_CTRL, .description = "Toggle turn details"},
 		{.key = 'v', .modifiers = NT_MOD_CTRL, .description = "Paste text or image"},
+#if defined(_WIN32) || defined(__CYGWIN__)
+		{.key = 'v', .modifiers = NT_MOD_CTRL | NT_MOD_ALT,
+		 .help = "Ctrl+Alt+V", .description = "Paste image"},
+#else
 		{.key = 'v', .modifiers = NT_MOD_CTRL | NT_MOD_SUPER,
 		 .help = "Ctrl+Cmd+V", .description = "Paste image"},
+#endif
 		{.key = NT_KEY_PAGE_UP, .description = "Scroll conversation up"},
 		{.key = NT_KEY_PAGE_DOWN, .description = "Scroll conversation down"},
 		{.key = NT_KEY_PAGE_UP, .modifiers = NT_MOD_CTRL,

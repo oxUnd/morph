@@ -114,6 +114,7 @@ add_library(morph-cli STATIC
 
 	# Platform and protocol adapters
 	adapters/clipboard/clipboard.c
+	adapters/clipboard/dib.c
 	adapters/input/callbacks.c
 	adapters/input/cancel.c
 	adapters/input/focus.c
@@ -212,6 +213,12 @@ target_link_libraries(morph-cli PUBLIC
 	morph-sync
 	blake3
 )
+if(CYGWIN OR WIN32)
+	# Win32 clipboard APIs used by adapters/clipboard/clipboard.c.
+	target_compile_definitions(morph-cli PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+	target_link_libraries(morph-cli PUBLIC user32 gdi32)
+endif()
+
 add_executable(morph main.c)
 set_target_properties(morph PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}

@@ -71,7 +71,8 @@ def assert_startup(terminal, width, color):
     assert screen.display[4].startswith('  Model      pty-test'), display
     assert '/help' in display and '/switch' in display, display
     hints = ' '.join(display.split())
-    assert 'Enter Send' in hints and 'Ctrl+Cmd+V Paste image' in hints, display
+    image_key = 'Ctrl+Alt+V' if sys.platform in ('win32', 'cygwin') else 'Ctrl+Cmd+V'
+    assert 'Enter Send' in hints and image_key + ' Paste image' in hints, display
     assert 'morph · conversation' not in display, display
     assert 'PgUp/PgDn scroll' not in display, display
     assert screen.display[input_row].startswith('› ' if color else '> '), display

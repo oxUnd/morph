@@ -7,6 +7,7 @@ extern "C" {
 #include "sapi/cli/application.h"
 #include "sapi/cli/commands/registry.h"
 #include "sapi/cli/adapters/clipboard/clipboard.h"
+#include "sapi/cli/adapters/clipboard/dib.h"
 #include "sapi/cli/adapters/runtime/events.h"
 #include "sapi/cli/presentation/output.h"
 #include <nb/file.h>
@@ -251,4 +252,102 @@ TEST_F(CliCopyTest, JsonCopyKeepsAnswerOutOfEventsAndReportsNativeFailure)
 		EXPECT_EQ(output.find("\033"), std::string::npos);
 	}
 	EXPECT_EQ(Clipboard(), "PRIVATE_ANSWER");
+}
+
+namespace {
+
+std::vector<unsigned char> ClipboardDib(int height, unsigned int bits, size_t header = 40)
+{
+	std::vector<unsigned char> data(header + 8, 0);
+	auto put = [&](size_t offset, uint32_t value) {
+		for (unsigned int byte = 0; byte < 4; byte++)
+			data[offset + byte] = static_cast<unsigned char>(value >> (byte * 8));
+	};
+	put(0, static_cast<uint32_t>(header));
+	put(4, 1);
+	put(8, static_cast<uint32_t>(height));
+	data[12] = 1;
+	data[14] = static_cast<unsigned char>(bits);
+	return data;
+}
+
+void ClipboardPixelsCleanup(unsigned char **owner)
+{
+	free(*owner);
+}
+
+}
+
+TEST(CliClipboardDibTest, DecodesBottomUpBgrWithPaddedRows)
+{
+	auto data = ClipboardDib(2, 24);
+	data[40] = 255;
+	data[46] = 255;
+	unsigned char *pixels NB_CLEANUP(ClipboardPixelsCleanup) = nullptr;
+	int width = 0, height = 0;
+	ASSERT_EQ(cli_clipboard_dib_decode(data.data(), data.size(), &pixels, &width, &height), 0);
+	EXPECT_EQ(width, 1);
+	EXPECT_EQ(height, 2);
+	EXPECT_EQ(std::vector<unsigned char>(pixels, pixels + 8),
+		(std::vector<unsigned char>{255, 0, 0, 255, 0, 0, 255, 255}));
+}
+
+TEST(CliClipboardDibTest, DecodesTopDownAndLegacyZeroAlpha)
+{
+	auto data = ClipboardDib(-2, 32);
+	data[42] = 255;
+	data[44] = 255;
+	unsigned char *pixels NB_CLEANUP(ClipboardPixelsCleanup) = nullptr;
+	int width = 0, height = 0;
+	ASSERT_EQ(cli_clipboard_dib_decode(data.data(), data.size(), &pixels, &width, &height), 0);
+	EXPECT_EQ(std::vector<unsigned char>(pixels, pixels + 8),
+		(std::vector<unsigned char>{255, 0, 0, 255, 0, 0, 255, 255}));
+}
+
+TEST(CliClipboardDibTest, PreservesExplicitTransparentAlpha)
+{
+	auto data = ClipboardDib(-1, 32, 108);
+	data[16] = 3;
+	data[42] = 255;
+	data[45] = 255;
+	data[48] = 255;
+	data[55] = 255;
+	data[110] = 255;
+	unsigned char *pixels NB_CLEANUP(ClipboardPixelsCleanup) = nullptr;
+	int width = 0, height = 0;
+	ASSERT_EQ(cli_clipboard_dib_decode(data.data(), data.size(), &pixels, &width, &height), 0);
+	EXPECT_EQ(pixels[0], 255);
+	EXPECT_EQ(pixels[3], 0);
+}
+
+TEST(CliClipboardDibTest, RejectsTruncatedAndOverlappingMasks)
+{
+	auto data = ClipboardDib(2, 32);
+	unsigned char *pixels NB_CLEANUP(ClipboardPixelsCleanup) = nullptr;
+	int width = 0, height = 0;
+	EXPECT_EQ(cli_clipboard_dib_decode(data.data(), 43, &pixels, &width, &height),
+		NB_ERR_FORMAT);
+	data = ClipboardDib(1, 32, 108);
+	data[16] = 3;
+	data[40] = 255;
+	data[44] = 255;
+	data[48] = 255;
+	EXPECT_EQ(cli_clipboard_dib_decode(data.data(), data.size(), &pixels, &width, &height),
+		NB_ERR_FORMAT);
+	EXPECT_EQ(pixels, nullptr);
+}
+
+TEST(CliClipboardDibTest, RejectsOversizedDimensionsAndPalette)
+{
+	auto data = ClipboardDib(1, 32);
+	unsigned char *pixels NB_CLEANUP(ClipboardPixelsCleanup) = nullptr;
+	int width = 0, height = 0;
+	data[7] = 127;
+	EXPECT_EQ(cli_clipboard_dib_decode(data.data(), data.size(), &pixels, &width, &height),
+		NB_ERR_TOO_BIG);
+	data = ClipboardDib(1, 32);
+	data[33] = 1;
+	EXPECT_EQ(cli_clipboard_dib_decode(data.data(), data.size(), &pixels, &width, &height),
+		NB_ERR_FORMAT);
+	EXPECT_EQ(pixels, nullptr);
 }

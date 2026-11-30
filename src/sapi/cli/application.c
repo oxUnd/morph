@@ -45,6 +45,12 @@
 #include "cJSON.h"
 
 #if defined(_WIN32) || defined(__CYGWIN__)
+#include <stdint.h>
+#include <windows.h>
+#include <io.h>
+#endif
+
+#if defined(_WIN32) || defined(__CYGWIN__)
 #define CLI_APPLICATION_WHEEL_SCROLL_CELLS 3
 #else
 #define CLI_APPLICATION_WHEEL_SCROLL_CELLS 1
@@ -58,6 +64,26 @@ struct cli_application *cli_application_from_controller(const struct nt_view_con
 struct cli_application *cli_application_from_view(const struct nt_view *view)
 {
 	return cli_application_from_controller(nt_view_controller(view));
+}
+
+int cli_application_native_console(const struct cli_application *ctx)
+{
+	if (!ctx)
+		return 0;
+
+#if defined(__CYGWIN__)
+	HANDLE handle = (HANDLE)(intptr_t)get_osfhandle(fileno(stdout));
+	DWORD mode = 0;
+
+	return handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) != 0;
+#elif defined(_WIN32)
+	HANDLE handle = (HANDLE)_get_osfhandle(_fileno(stdout));
+	DWORD mode = 0;
+
+	return handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) != 0;
+#else
+	return 0;
+#endif
 }
 
 void cli_application_controller_cleanup(struct nt_view_controller **owner)

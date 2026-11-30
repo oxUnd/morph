@@ -44,7 +44,8 @@ def check_chat(driver):
                 terminal.send('shortcut draft中文🙂 tail\x1b[D')
                 cursor = (terminal.screen.cursor.x, terminal.screen.cursor.y)
                 shortcut(terminal, 'Ctrl+T', 'Ctrl+T', 'Toggle turn details')
-                shortcut(terminal, 'Paste image', 'Ctrl+Cmd+V', 'Paste image')
+                image_key = 'Ctrl+Alt+V' if sys.platform in ('win32', 'cygwin') else 'Ctrl+Cmd+V'
+                shortcut(terminal, 'Paste image', image_key, 'Paste image')
                 shortcut(terminal, 'Previous session', 'Ctrl+PageUp', 'Previous session')
                 assert (terminal.screen.cursor.x, terminal.screen.cursor.y) == cursor
                 terminal.send('X')

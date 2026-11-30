@@ -63,7 +63,7 @@ Clipboard shortcuts work alongside the terminal's own copy/paste bindings:
 | --- | --- |
 | Copy visible selection | Cmd+C, Ctrl+Shift+C, Ctrl+Insert, or right-click |
 | Paste text, falling back to an image | Cmd+V, Ctrl+Shift+V, Shift+Insert, Ctrl+V |
-| Paste an image explicitly | Ctrl+Cmd+V |
+| Paste an image explicitly | Ctrl+Cmd+V (macOS), Ctrl+Alt+V (Windows) |
 | Undo an edit or an entire paste | Cmd+Z, Ctrl+Z, Ctrl+_ |
 
 Ctrl+C copies an active selection; otherwise it clears the draft and cancels the
