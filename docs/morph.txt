@@ -448,6 +448,11 @@ Common interactive commands:
 	/image <path>	Inject an image into context.
 	/render <path>	Render an image, video, or markdown file.
 
+Rendered Markdown links use OSC 8 hyperlinks in supporting terminals. The
+terminal controls the click gesture and opening application. Relative file
+links resolve against the process working directory. Terminals without OSC 8
+support still show the link label and destination.
+
 Most commands have short aliases: /q, /h, /n, /s, /rn, /del, /m,
 /cfg, /t, /ctx, /cp, /r, /mem, /perms, /x.  Use /help /command for exact
 usage.

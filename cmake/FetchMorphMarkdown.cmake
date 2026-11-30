@@ -8,6 +8,6 @@ set(MORPH_MARKDOWN_BUILD_KITTY_DEMO OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
 	morph_markdown
 	GIT_REPOSITORY https://github.com/oxUnd/morph-markdown.git
-	GIT_TAG 785ad7fa38c7d61b0f8b41f1a9a9bc5ea6e213ea
+	GIT_TAG 77f60730f2971304c7858f15f73a86ad6929091e
 )
 FetchContent_MakeAvailable(morph_markdown)
