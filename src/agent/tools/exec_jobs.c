@@ -1,6 +1,8 @@
 #include "exec_jobs.h"
 #include <nb/vec.h>
 #include <nb/cleanup.h>
+#include <nb/buf.h>
+#include <nb/utf8.h>
 #include "errors.h"
 #include "cJSON.h"
 
@@ -15,6 +17,11 @@ struct exec_job {
 	int announced;
 	int completed;
 	int observed;
+	struct process_cursor monitor_cursor;
+	nb_buf monitor_line;
+	int monitor_truncated;
+	int monitor_ended;
+	cJSON *monitor_events;
 };
 
 struct exec_jobs {
@@ -123,8 +130,12 @@ void exec_jobs_destroy(struct exec_jobs *jobs)
 	struct exec_job *job;
 	for (size_t _i_ = 0; _i_ < nb_vec_len(&jobs->entries) &&
 			     (job = (struct exec_job *)nb_vec_at(&jobs->entries, _i_));
-	     _i_++)
+	     _i_++) {
 		cJSON_Delete(job->data);
+		nb_buf_destroy(&job->monitor_line);
+		cJSON_Delete(job->monitor_events);
+	}
+
 	nb_vec_cleanup(&jobs->entries);
 	(nb_mutex_free(jobs->lock), jobs->lock = NULL);
 	free(jobs);
@@ -156,6 +167,7 @@ void exec_jobs_complete(const char *session_id, void *user_data)
 		if (event)
 			job->completed = 1;
 	}
+
 	nb_mutex_unlock(jobs->lock);
 	if (event) {
 		cJSON *details = NULL;
@@ -172,7 +184,7 @@ void exec_jobs_complete(const char *session_id, void *user_data)
 
 int exec_jobs_add(struct exec_jobs *jobs, const char *id, const char *command,
 		  const char *description, const char *workdir, int64_t owner, const char *turn_id,
-		  int service, int notify_only, int host, int network)
+		  int service, int notify_only, int host, int network, int monitor)
 {
 	cJSON *data = cJSON_CreateObject();
 	char *safe_command = process_redact_text_copy(jobs->manager, command);
@@ -198,6 +210,9 @@ int exec_jobs_add(struct exec_jobs *jobs, const char *id, const char *command,
 		 cJSON_AddBoolToObject(data, "network", network) &&
 		 cJSON_AddStringToObject(data, "status", "running") &&
 		 cJSON_AddNumberToObject(data, "duration_ms", (double)initial.duration_ms);
+	if (ok && monitor)
+		ok = cJSON_AddBoolToObject(data, "monitor", 1) != NULL;
+
 	free(safe_command);
 	free(safe_description);
 	cJSON *event = ok ? cJSON_Duplicate(data, 1) : NULL;
@@ -206,9 +221,29 @@ int exec_jobs_add(struct exec_jobs *jobs, const char *id, const char *command,
 		return NB_ERR_NOMEM;
 	}
 	nb_mutex_lock(jobs->lock);
+	if (monitor) {
+		size_t active = 0;
+		for (size_t i = 0; i < jobs->entries.len; i++) {
+			const struct exec_job *watch = nb_vec_at(&jobs->entries, i);
+			if (job_owned(watch->data, owner) && !watch->completed &&
+			    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(watch->data, "monitor")))
+				active++;
+		}
+
+		if (active >= 8) {
+			nb_mutex_unlock(jobs->lock);
+			cJSON_Delete(data);
+			cJSON_Delete(event);
+			return NB_ERR_AGAIN;
+		}
+	}
+
 	struct exec_job *job = nb_vec_push(&jobs->entries);
 	if (job)
 		*job = (struct exec_job){.data = data};
+
+	if (job)
+		nb_buf_init(&job->monitor_line);
 	nb_mutex_unlock(jobs->lock);
 	if (!job) {
 		cJSON_Delete(data);
@@ -222,6 +257,8 @@ int exec_jobs_add(struct exec_jobs *jobs, const char *id, const char *command,
 	nb_mutex_unlock(jobs->lock);
 	/* Covers exits before registration, including the start-notice race. */
 	exec_jobs_complete(id, jobs);
+	exec_jobs_update(id, jobs);
+
 	return 0;
 }
 
@@ -347,6 +384,247 @@ void exec_jobs_observed(struct exec_jobs *jobs, const char *id)
 	nb_mutex_unlock(jobs->lock);
 }
 
+#define MONITOR_LINE_MAX 4096u
+#define MONITOR_BATCH_MAX 16
+
+static int monitor_record(struct exec_job *job, const char *kind, const char *text,
+			 const struct process_snapshot *snapshot, cJSON *records, size_t *dropped)
+{
+	if (cJSON_GetArraySize(records) >= MONITOR_BATCH_MAX) {
+		(*dropped)++;
+		return 0;
+	}
+
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!record || !cJSON_AddStringToObject(record, "record_type", "monitor") ||
+	    !cJSON_AddStringToObject(record, "kind", kind) ||
+	    !cJSON_AddStringToObject(record, "session_id", job_string(job->data, "session_id")) ||
+	    !cJSON_AddStringToObject(record, "text", text) ||
+	    !cJSON_AddBoolToObject(record, "line_truncated", job->monitor_truncated) ||
+	    add_status(record, snapshot) || !cJSON_AddItemToArray(records, record))
+		return NB_ERR_NOMEM;
+
+	record = NULL;
+	return 0;
+}
+
+static int monitor_lines(struct exec_job *job, const struct process_snapshot *snapshot,
+			 cJSON *records, size_t *dropped)
+{
+	const char *text = snapshot->stdout_text ? snapshot->stdout_text : "";
+	size_t length = strlen(text);
+	for (size_t offset = 0; offset < length;) {
+		if (text[offset] == '\n') {
+			int rc = monitor_record(job, "output", nb_buf_cstr(&job->monitor_line),
+						snapshot, records, dropped);
+			if (rc)
+				return rc;
+
+			nb_buf_clear(&job->monitor_line);
+			job->monitor_truncated = 0;
+			offset++;
+			continue;
+		}
+
+		unsigned codepoint = 0;
+		size_t bytes = 0;
+		int valid = nb_utf8_read(text + offset, length - offset, &codepoint, &bytes);
+		if (!valid || !bytes)
+			bytes = 1;
+
+		if (!job->monitor_truncated && nb_buf_len(&job->monitor_line) + bytes <=
+		    MONITOR_LINE_MAX) {
+			if (!nb_buf_append(&job->monitor_line, text + offset, bytes))
+				return NB_ERR_NOMEM;
+		} else {
+			job->monitor_truncated = 1;
+		}
+
+		offset += bytes;
+	}
+
+	if (snapshot->state >= PROCESS_EXITED) {
+		if (!nb_buf_empty(&job->monitor_line)) {
+			int rc = monitor_record(job, "output", nb_buf_cstr(&job->monitor_line),
+						snapshot, records, dropped);
+			if (rc)
+				return rc;
+
+			nb_buf_clear(&job->monitor_line);
+		}
+
+		int rc = monitor_record(job, "ended",
+			"The monitor ended. Renew the watch if needed. Inspect its stderr for diagnostics.",
+			snapshot, records, dropped);
+		if (rc)
+			return rc;
+
+		job->monitor_ended = 1;
+		job->observed = 1;
+	}
+
+	return 0;
+}
+
+void exec_jobs_update(const char *id, void *opaque)
+{
+	struct exec_jobs *jobs = opaque;
+	cJSON *notice NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	nb_mutex_lock(jobs->lock);
+	struct exec_job *job = find_job(jobs, id);
+	if (!job || !job->announced || job->monitor_ended ||
+	    !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(job->data, "monitor"))) {
+		nb_mutex_unlock(jobs->lock);
+		return;
+	}
+
+	if (!job->monitor_events)
+		job->monitor_events = cJSON_CreateArray();
+
+	struct process_snapshot snapshot NB_CLEANUP(process_snapshot_cleanup) = {0};
+	int rc = job->monitor_events ? process_session_poll(jobs->manager, id,
+		&job->monitor_cursor, 0, NULL, NULL, &snapshot) : NB_ERR_NOMEM;
+	int was_empty = cJSON_GetArraySize(job->monitor_events) == 0;
+	size_t dropped = 0;
+	if (!rc && snapshot.stdout_omitted_bytes) {
+		nb_buf_clear(&job->monitor_line);
+		rc = monitor_record(job, "output_gap",
+			"Monitor output was omitted; inspect its retained output files.",
+			&snapshot, job->monitor_events, &dropped);
+	}
+
+	if (!rc)
+		rc = monitor_lines(job, &snapshot, job->monitor_events, &dropped);
+
+	if (!rc) {
+		job->monitor_cursor = snapshot.next_cursor;
+		cJSON *first = cJSON_GetArrayItem(job->monitor_events, 0);
+		if (dropped && first) {
+			cJSON *omitted = cJSON_GetObjectItemCaseSensitive(first, "omitted_events");
+			if (omitted)
+				cJSON_SetNumberValue(omitted, cJSON_GetNumberValue(omitted) + (double)dropped);
+			else
+				cJSON_AddNumberToObject(first, "omitted_events", (double)dropped);
+		}
+
+		if (was_empty && first)
+			notice = cJSON_Duplicate(job->data, 1);
+	}
+
+	nb_mutex_unlock(jobs->lock);
+	if (notice)
+		emit_job(jobs, "monitor.ready", notice);
+}
+
+int exec_jobs_monitor_pending(struct exec_jobs *jobs, int64_t owner)
+{
+	int pending = 0;
+	if (!jobs)
+		return 0;
+	nb_mutex_lock(jobs->lock);
+	for (size_t i = 0; i < jobs->entries.len; i++) {
+		const struct exec_job *job = nb_vec_at(&jobs->entries, i);
+		if (job_owned(job->data, owner) && cJSON_GetArraySize(job->monitor_events)) {
+			pending = 1;
+			break;
+		}
+	}
+
+	nb_mutex_unlock(jobs->lock);
+	return pending;
+}
+
+int exec_jobs_monitor_collect(struct exec_jobs *jobs, int64_t owner, cJSON **out)
+{
+	if (!jobs || !out)
+		return NB_ERR_INVAL;
+
+	if (*out)
+		return NB_ERR_STATE;
+
+	cJSON *records NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	if (!records)
+		return NB_ERR_NOMEM;
+
+	int rc = 0;
+	nb_mutex_lock(jobs->lock);
+	for (size_t i = 0; i < jobs->entries.len; i++) {
+		struct exec_job *job = nb_vec_at(&jobs->entries, i);
+		if (!job_owned(job->data, owner))
+			continue;
+
+		while (cJSON_GetArraySize(records) < MONITOR_BATCH_MAX &&
+		       cJSON_GetArraySize(job->monitor_events)) {
+			cJSON *record NB_CLEANUP(cJSON_DeleteOwner) =
+				cJSON_DetachItemFromArray(job->monitor_events, 0);
+			if (!cJSON_AddItemToArray(records, record)) {
+				rc = NB_ERR_NOMEM;
+				break;
+			}
+
+			record = NULL;
+		}
+
+		if (rc)
+			break;
+	}
+
+	nb_mutex_unlock(jobs->lock);
+	if (rc)
+		return rc;
+
+	const cJSON *record;
+	cJSON_ArrayForEach(record, records) {
+		emit_job(jobs, !strcmp(job_string(record, "kind"), "ended") ?
+			"monitor.completed" : "monitor.output", (cJSON *)record);
+	}
+
+	*out = cJSON_StealOwner(&records);
+	return 0;
+}
+
+struct monitor_wait {
+	struct exec_jobs *jobs;
+	int64_t owner;
+	cJSON **records;
+};
+
+static int monitor_wait_ready(void *opaque)
+{
+	struct monitor_wait *wait = opaque;
+	if (*wait->records)
+		return cJSON_GetArraySize(*wait->records) > 0;
+
+	int rc = exec_jobs_monitor_collect(wait->jobs, wait->owner, wait->records);
+	if (rc)
+		return rc;
+
+	int ready = cJSON_GetArraySize(*wait->records) > 0;
+	if (!ready) {
+		cJSON_Delete(*wait->records);
+		*wait->records = NULL;
+	}
+
+	return ready;
+}
+
+int exec_jobs_wait(struct exec_jobs *jobs, int64_t owner, const char *id,
+	const struct process_cursor *cursor, uint64_t wait_ms,
+	int (*cancelled)(void *), void *cancel_data, struct process_snapshot *snapshot,
+	cJSON **notifications)
+{
+	if (!jobs || !notifications)
+		return NB_ERR_INVAL;
+
+	if (*notifications)
+		return NB_ERR_STATE;
+
+	struct monitor_wait wait = {.jobs = jobs, .owner = owner,
+		.records = notifications};
+	return process_session_wait_notified(jobs->manager, id, cursor, wait_ms,
+		cancelled, cancel_data, monitor_wait_ready, &wait, snapshot);
+}
+
 int exec_jobs_collect(struct exec_jobs *jobs, int64_t owner, const char *turn_id, bool wait,
 		      int (*cancelled)(void *), void *cancel_data, cJSON **out, bool *pending)
 {
@@ -354,9 +632,19 @@ int exec_jobs_collect(struct exec_jobs *jobs, int64_t owner, const char *turn_id
 		return NB_ERR_INVAL;
 	if (*out)
 		return NB_ERR_STATE;
-	cJSON *results NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
-	if (!results)
-		return NB_ERR_NOMEM;
+	cJSON *results NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	int monitor_rc = exec_jobs_monitor_collect(jobs, owner, &results);
+	if (monitor_rc)
+		return monitor_rc;
+
+	if (cJSON_GetArraySize(results)) {
+		if (pending)
+			*pending = true;
+
+		*out = cJSON_StealOwner(&results);
+		return 0;
+	}
+
 	bool unfinished = false;
 	size_t next = 0;
 	int rc = 0;
@@ -391,12 +679,32 @@ int exec_jobs_collect(struct exec_jobs *jobs, int64_t owner, const char *turn_id
 		if (wait) {
 			struct process_snapshot snapshot NB_CLEANUP(process_snapshot_cleanup) = {0};
 			const struct process_cursor cursor = {0};
+			cJSON *notifications NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+			struct monitor_wait monitor = {.jobs = jobs, .owner = owner,
+				.records = &notifications};
 			exec_jobs_wait_event(jobs, id, 1);
-			rc = process_session_wait(jobs->manager, id, &cursor, 30000, cancelled,
-						  cancel_data, &snapshot);
+			rc = process_session_wait_notified(jobs->manager, id, &cursor, 30000,
+				cancelled, cancel_data, monitor_wait_ready, &monitor, &snapshot);
 			exec_jobs_wait_event(jobs, id, 0);
 			if (rc)
 				break;
+
+			if (cJSON_GetArraySize(notifications)) {
+				while (notifications->child) {
+					cJSON *record NB_CLEANUP(cJSON_DeleteOwner) =
+						cJSON_DetachItemFromArray(notifications, 0);
+					if (!cJSON_AddItemToArray(results, record)) {
+						rc = NB_ERR_NOMEM;
+						break;
+					}
+
+					record = NULL;
+				}
+
+				unfinished = true;
+				break;
+			}
+
 			if (snapshot.state < PROCESS_EXITED)
 				continue;
 		}

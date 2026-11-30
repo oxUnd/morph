@@ -35,6 +35,9 @@ struct process_manager_config {
 	/* Called outside the manager lock; joined before destroy returns. */
 	process_completion_fn completed;
 	void *completed_user_data;
+	/* Output/terminal-state notification, outside the manager lock. */
+	process_completion_fn updated;
+	void *updated_user_data;
 };
 
 struct process_manager;
@@ -120,6 +123,12 @@ int process_session_wait(struct process_manager *manager, const char *session_id
 			 const struct process_cursor *cursor, uint64_t wait_ms,
 			 int (*cancelled)(void *), void *cancel_data,
 			 struct process_snapshot *snapshot);
+/* A notification wakes a wait without stopping the process. ready runs outside
+ * the manager lock; positive means ready, negative propagates an error. */
+int process_session_wait_notified(struct process_manager *manager, const char *session_id,
+	const struct process_cursor *cursor, uint64_t wait_ms,
+	int (*cancelled)(void *), void *cancel_data, int (*ready)(void *), void *ready_data,
+	struct process_snapshot *snapshot);
 char *process_redact_text_copy(const struct process_manager *manager, const char *text);
 int process_session_inspect(struct process_manager *manager, const char *session_id,
 			    int full_output, struct process_snapshot *snapshot);

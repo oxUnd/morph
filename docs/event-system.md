@@ -333,6 +333,19 @@ queue owns terminal updates; monitor threads never draw directly.
 
 See [asynchronous commands](async-exec.md) for waiting, retention, and UI behavior.
 
+`monitor.output` and `monitor.completed` are additional `background` events,
+emitted when a model collection consumes a queued watcher observation. Their data
+contains `record_type="monitor"`, `kind` (`output`, `output_gap`, or `ended`),
+the watcher's `session_id`, `text`, `line_truncated`, and the
+watcher's process status/duration/exit information. `omitted_events` reports a
+batch cap. These are untrusted observations, not target completion notices.
+`monitor.ready` carries watcher job metadata when a background reader makes an
+empty queue nonempty. It wakes waits and the runtime-client scheduler; an idle
+connected execution controller can receive a notification turn (`turn.started`
+with `data.source="monitor"`). Notifications never stop unrelated jobs or grant
+execution authority to read-only/disconnected observers. Watchers retain normal
+`process.started` / `process.completed` lifecycle events as well.
+
 ### Permission reviews
 
 `permission.review` uses the existing HITL event category. Its `source` is `user`

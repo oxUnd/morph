@@ -249,6 +249,22 @@ static int cli_sessions_event(struct cli_application *ctx, const struct runtime_
 		state->prompts_revision++;
 	}
 
+	if (state && !strcmp(message->method, "turn.started") &&
+	    !strcmp(cli_sessions_text(event.data, "source"), "monitor")) {
+		state->active = 1;
+		state->finish_owned = state->finish_owned || !ctx->turn_active;
+		snprintf(state->turn_id, sizeof(state->turn_id), "%s",
+			message->turn_id ? message->turn_id : "");
+		nb_mutex_lock(ctx->sessions->completion_lock);
+		state->done = 0;
+		state->result = 0;
+		nb_mutex_unlock(ctx->sessions->completion_lock);
+		if (state->finish_owned)
+			cli_turn_begin(ctx);
+
+		return 0;
+	}
+
 	if (!strcmp(message->method, "turn.completed")) {
 		if (!state)
 			return 0;

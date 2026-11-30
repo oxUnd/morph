@@ -76,6 +76,9 @@ struct process_session {
 	uint64_t started_ms;
 	uint64_t ended_ms;
 	int completion_sent;
+	size_t notified_stdout_bytes;
+	size_t notified_stderr_bytes;
+	int notified_exit;
 	uint64_t timeout_ms;
 	uint64_t kill_deadline_ms;
 	int timeout_requested;
@@ -92,6 +95,8 @@ struct process_manager {
 	int stopping;
 	process_completion_fn completed;
 	void *completed_user_data;
+	process_completion_fn updated;
+	void *updated_user_data;
 	size_t spool_bytes;
 	size_t max_session_output;
 	size_t max_inline_output;
@@ -624,6 +629,24 @@ static void *process_monitor_thread(void *opaque)
 		for (size_t i = 0; i < manager->sessions.len; i++)
 			monitor_session(manager, nb_vec_at(&manager->sessions, i),
 					process_now_ms());
+		/* Consumers never hold a session pointer across an unlocked callback. */
+		for (size_t i = 0; manager->updated && i < manager->sessions.len; i++) {
+			struct process_session *session = nb_vec_at(&manager->sessions, i);
+			if (session->notified_stdout_bytes == session->stdout_stream.total &&
+			    session->notified_stderr_bytes == session->stderr_stream.total &&
+			    (session->state < PROCESS_EXITED || session->notified_exit))
+				continue;
+
+			session->notified_stdout_bytes = session->stdout_stream.total;
+			session->notified_stderr_bytes = session->stderr_stream.total;
+			session->notified_exit = session->state >= PROCESS_EXITED;
+			char id[PROCESS_SESSION_ID_MAX];
+			snprintf(id, sizeof(id), "%s", session->id);
+			nb_mutex_unlock(manager->mutex);
+			manager->updated(id, manager->updated_user_data);
+			nb_mutex_lock(manager->mutex);
+		}
+
 		/* Completion callbacks may inspect a session without deadlocking. */
 		for (size_t i = 0; manager->completed && i < manager->sessions.len; i++) {
 			struct process_session *session = nb_vec_at(&manager->sessions, i);
@@ -791,6 +814,8 @@ int process_manager_create(const struct process_manager_config *config,
 	}
 	manager->completed = config ? config->completed : NULL;
 	manager->completed_user_data = config ? config->completed_user_data : NULL;
+	manager->updated = config ? config->updated : NULL;
+	manager->updated_user_data = config ? config->updated_user_data : NULL;
 	rc = nb_thread_create(&manager->thread, process_monitor_thread, manager, NULL);
 	if (rc != 0) {
 		(nb_cond_free(manager->condition), manager->condition = NULL);
@@ -968,7 +993,8 @@ int process_spawn(struct process_manager *manager,
 static int session_collect(struct process_manager *manager, const char *session_id,
 			 const struct process_cursor *cursor, uint64_t wait_ms,
 			 int (*cancelled)(void *), void *cancel_data,
-			 struct process_snapshot *snapshot, int until_exit)
+			 struct process_snapshot *snapshot, int until_exit,
+			 int (*ready)(void *), void *ready_data)
 {
 	uint64_t deadline;
 	int rc = 0;
@@ -982,6 +1008,17 @@ static int session_collect(struct process_manager *manager, const char *session_
 	deadline = now + wait_ms;
 	nb_mutex_lock(manager->mutex);
 	for (;;) {
+		int notified = 0;
+		if (ready) {
+			nb_mutex_unlock(manager->mutex);
+			notified = ready(ready_data);
+			nb_mutex_lock(manager->mutex);
+			if (notified < 0) {
+				rc = notified;
+				break;
+			}
+		}
+
 		struct process_session *session = find_session(manager, session_id);
 		struct process_cursor start;
 		if (!session) {
@@ -1003,7 +1040,7 @@ static int session_collect(struct process_manager *manager, const char *session_
 			rc = NB_ERR_CANCELLED;
 			break;
 		}
-		if (session->state >= PROCESS_EXITED || process_now_ms() >= deadline ||
+		if (notified || session->state >= PROCESS_EXITED || process_now_ms() >= deadline ||
 		    (!until_exit &&
 		     (session->stdout_stream.base + nb_buf_len(&session->stdout_stream.data) >
 			      start.stdout_offset ||
@@ -1033,7 +1070,7 @@ int process_session_poll(struct process_manager *manager, const char *session_id
 			 struct process_snapshot *snapshot)
 {
 	return session_collect(manager, session_id, cursor, wait_ms, cancelled,
-			       cancel_data, snapshot, 0);
+			       cancel_data, snapshot, 0, NULL, NULL);
 }
 
 int process_session_wait(struct process_manager *manager, const char *session_id,
@@ -1042,7 +1079,16 @@ int process_session_wait(struct process_manager *manager, const char *session_id
 			 struct process_snapshot *snapshot)
 {
 	return session_collect(manager, session_id, cursor, wait_ms, cancelled,
-			       cancel_data, snapshot, 1);
+			       cancel_data, snapshot, 1, NULL, NULL);
+}
+
+int process_session_wait_notified(struct process_manager *manager, const char *session_id,
+	const struct process_cursor *cursor, uint64_t wait_ms,
+	int (*cancelled)(void *), void *cancel_data, int (*ready)(void *), void *ready_data,
+	struct process_snapshot *snapshot)
+{
+	return session_collect(manager, session_id, cursor, wait_ms, cancelled,
+		cancel_data, snapshot, 1, ready, ready_data);
 }
 
 char *process_redact_text_copy(const struct process_manager *manager, const char *text)

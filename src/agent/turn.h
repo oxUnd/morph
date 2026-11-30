@@ -19,6 +19,8 @@ extern "C" {
 #define AGENT_TURN_ASYNC_MEMORY		(1u << 6)
 #define AGENT_TURN_SAVE_EMPTY_USER	(1u << 7)
 #define AGENT_TURN_SAVE_EMPTY_ASSISTANT	(1u << 8)
+/* Runtime notification input is not a user-authored message or memory request. */
+#define AGENT_TURN_NOTIFICATION (1u << 9)
 
 #define AGENT_TURN_DEFAULT_FLAGS                                                                   \
 	(AGENT_TURN_LOAD_HISTORY | AGENT_TURN_PREPARE_MEMORY_REPLY | AGENT_TURN_SAVE_TRACE |       \

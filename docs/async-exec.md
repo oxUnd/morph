@@ -77,7 +77,7 @@ The `background` tool supports:
 | --- | --- |
 | `list` | List this conversation's current-runtime jobs; no process ID required |
 | `poll` | Return on new output, exit, cancellation, or deadline |
-| `wait` | Collect through intermediate output until exit, cancellation, or deadline |
+| `wait` | Collect through intermediate output until exit, monitor event, cancellation, or deadline |
 | `write` | Write stdin, then return the current snapshot |
 | `interrupt` | Signal the process group, then return its current snapshot |
 | `kill` | Request process-group termination, then return its current snapshot |
@@ -87,8 +87,8 @@ range `0` to `[exec].max_wait_ms`. The configured maximum defaults to 600000 ms
 (10 minutes); omitting `wait_ms` still uses 30000 ms, or the configured maximum
 if it is smaller. The tool schema and description advertise the actual range.
 Results report `wait_ms` and `max_wait_ms`. This is a collection budget, not the
-command timeout: a still-running result should be waited on again using the same
-session ID. Invalid types, negative, fractional and out-of-range budgets are
+command timeout: review any `monitor_events` before waiting again on a running
+session. Invalid types, negative, fractional and out-of-range budgets are
 rejected before any write or signal is applied. Explicit `wait_ms=0` performs a
 nonblocking read. Pass the previous `next_cursor` as
 `cursor` for replayable incremental output. UI inspection and completion notices
@@ -112,6 +112,80 @@ not hold the final answer. `notify_only=true` also permits a finite command to
 outlive the turn, and should be used only when the user explicitly requests
 starting work and receiving a completion notice later. Neither flag means the
 command succeeded. `background=true` alone does not waive result collection.
+
+## Progress monitors
+
+`monitor` runs an independent shell watcher for log, file or status changes:
+
+```json
+{"command":"python3 -u watch_download.py","description":"Detect download stalls","timeout_ms":300000}
+```
+
+The returned `session_id` is the watcher ID, managed by `background` or `/jobs`.
+Its retained metadata has `monitor: true`. No target job is required or accepted.
+Optional `workdir`, `host`, `network`
+and `description` follow exec. The watcher reuses exec's AST authorization,
+sandbox, cancellation and process group cleanup. Scoped children cannot start
+persistent independent watches. Watchers are bounded services: default 5 minutes,
+maximum 30 minutes, positive integer milliseconds. There are at most eight
+running monitors per conversation, with no new configuration table.
+
+For example, when a download writes incrementally to a known temporary file,
+`watch_download.py` could contain:
+
+```python
+import os
+import time
+
+path = "download.part"
+previous = None
+changed = time.monotonic()
+while True:
+    try:
+        size = os.path.getsize(path)
+    except FileNotFoundError:
+        size = 0
+    now = time.monotonic()
+    if size != previous:
+        previous, changed = size, now
+    elif now - changed >= 90:
+        print(f"No file growth for 90 seconds: {path}, {size} bytes", flush=True)
+        break
+    time.sleep(5)
+```
+
+This is task-specific evidence, not proof of a hung process. Preallocation,
+buffering, retries or a later processing phase can require different signals.
+Emit meaningful observations rather than periodic heartbeat noise. stdout lines
+become observations; stderr remains diagnostic output. Partial lines accumulate
+until newline or exit. Lines are capped at 4096 bytes on UTF-8 boundaries; each
+collection returns at most 16 events. `omitted_events` and `output_gap` report
+dropped data, and retained output files remain inspectable.
+
+Monitor observations wake explicit `background.wait` and automatic turn-end
+collection, without stopping the target. Explicit waits return `monitor_events`
+and `wait_reason="monitor_event"`. Automatic collection inserts monitor records
+into the next model request as untrusted reference data, distinct from completed
+commands. The model diagnoses the target and decides whether to keep waiting,
+stop, resume or change approach. It must not start duplicate writers.
+
+A watcher is independent of other processes: their completion does not stop it.
+Its own exit, failure, stop or deadline produces an `ended` observation; it does
+not terminate other work.
+Turn cancellation stops monitors created by that turn, and shutdown joins the
+process manager before destroying watcher state. Watchers do not hold the final
+answer. The process reader harvests events independently of tool waits into
+bounded queues (16 events per watcher, 16 per model collection). `monitor.ready`
+announces queued observations to the runtime; collection emits `monitor.output`
+and `monitor.completed` as appropriate. A running turn collects observations at
+model-request boundaries or while waiting. Connected, subscribed runtime-client
+sessions can resume from idle on their ordinary worker, with normal permission
+and cancellation handling. Controller loss, unsubscribe or a cancelled last turn
+prevents automatic resumption; queued observations can be collected on a later
+user turn. Read-only observers do not acquire execution authority. Synchronous
+`runtime_execute_turn` embedders harvest on their next call instead of auto-starting.
+Notification turns do not insert a fabricated user message or prepare/save a
+memory request. Process lifecycle events and retained output keep their contracts.
 
 ## Ownership and retention
 

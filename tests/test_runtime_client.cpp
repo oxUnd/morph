@@ -1108,6 +1108,134 @@ TEST_F(RuntimeClientTest, FullPermissionExecutesWithoutHumanApproval)
 		EXPECT_NE(message->kind, RUNTIME_MESSAGE_SERVER_REQUEST);
 }
 
+TEST_F(RuntimeClientTest, IndependentMonitorResumesOnlyItsOwningIdleSession)
+{
+	Start("[permissions]\naccess=\"full\"\napproval=\"never\"\nreviewer=\"user\"\n",
+		0, false, false, true);
+	server.respond = [](const std::string &body) {
+		if (body.find("WATCH_SETUP") != std::string::npos &&
+		    body.find("call_watch") == std::string::npos)
+			return runtime_client_test_tool("monitor", "call_watch",
+				R"({"command":"while [ ! -f release-monitor ]; do sleep .02; done; printf 'OWNED_MONITOR_EVENT\n'; sleep 10"})");
+
+		return runtime_client_test_delta("Watch state reviewed");
+	};
+	int64_t owner = Create("Monitor owner");
+	std::string original = StartTurn(owner, "WATCH_SETUP");
+	ASSERT_NE(Completed(owner), nullptr);
+	int64_t other = Create("Other conversation");
+	ASSERT_FALSE(StartTurn(other, "OTHER_CONVERSATION").empty());
+	ASSERT_NE(Completed(other), nullptr);
+	std::ofstream(directory + "/release-monitor") << "ready";
+	auto notification = Completed(owner);
+	ASSERT_NE(notification, nullptr);
+	EXPECT_NE(notification->turn_id, original);
+	EXPECT_TRUE(server.Await("OWNED_MONITOR_EVENT"));
+	for (const auto &body : server.Snapshot()) {
+		if (body.find("OTHER_CONVERSATION") != std::string::npos)
+			EXPECT_EQ(body.find("OWNED_MONITOR_EVENT"), std::string::npos);
+	}
+}
+
+TEST_F(RuntimeClientTest, MonitorCannotResumeThroughAReadOnlyObserverAfterControllerDisconnect)
+{
+	Start("[permissions]\naccess=\"full\"\napproval=\"never\"\nreviewer=\"user\"\n",
+		0, false, false, true);
+	server.respond = [](const std::string &body) {
+		if (body.find("WATCH_SETUP") != std::string::npos &&
+		    body.find("call_watch") == std::string::npos)
+			return runtime_client_test_tool("monitor", "call_watch",
+				R"({"command":"while [ ! -f release-monitor ]; do sleep .02; done; printf 'QUEUED_MONITOR_EVENT\n'; sleep 10"})");
+
+		return runtime_client_test_delta("Watch state reviewed");
+	};
+	int64_t session_id = Create("Disconnected monitor");
+	ASSERT_FALSE(StartTurn(session_id, "WATCH_SETUP").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	runtime_client_close(client);
+	client = nullptr;
+	pending.clear();
+	runtime_client_options observer{};
+	observer.capabilities = RUNTIME_CLIENT_READ;
+	ASSERT_EQ(runtime_client_open(instance, &observer, &client), 0);
+	ASSERT_EQ(Request("session.subscribe", session_id)->error_code, 0);
+	size_t before = server.Snapshot().size();
+	std::ofstream(directory + "/release-monitor") << "ready";
+	ASSERT_NE(Wait([](const runtime_message *message) {
+		return message->method && !strcmp(message->method, "monitor.ready");
+	}), nullptr);
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	EXPECT_EQ(server.Snapshot().size(), before);
+	runtime_client_close(client);
+	client = nullptr;
+	pending.clear();
+	ASSERT_EQ(runtime_client_open(instance, nullptr, &client), 0);
+	ASSERT_FALSE(StartTurn(session_id, "Resume the watch").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	EXPECT_TRUE(server.Await("QUEUED_MONITOR_EVENT"));
+}
+
+TEST_F(RuntimeClientTest, MonitorDoesNotOverrideAnExplicitTurnCancellation)
+{
+	Start("[permissions]\naccess=\"full\"\napproval=\"never\"\nreviewer=\"user\"\n",
+		0, false, false, true);
+	server.respond = [this](const std::string &body) {
+		if (body.find("WATCH_SETUP") != std::string::npos &&
+		    body.find("call_watch") == std::string::npos)
+			return runtime_client_test_tool("monitor", "call_watch",
+				R"({"command":"while [ ! -f release-monitor ]; do sleep .02; done; printf 'CANCELLED_MONITOR_EVENT\n'; sleep 10"})");
+
+		if (body.find("CLIENT_HOLD") != std::string::npos)
+			server.Hold();
+
+		return runtime_client_test_delta("Watch state reviewed");
+	};
+	int64_t session_id = Create("Cancelled monitor turn");
+	ASSERT_FALSE(StartTurn(session_id, "WATCH_SETUP").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	std::string held = StartTurn(session_id, "CLIENT_HOLD");
+	ASSERT_TRUE(server.Await("CLIENT_HOLD"));
+	ASSERT_EQ(Request("turn.interrupt", session_id, held.c_str())->error_code, 0);
+	server.Release();
+	ASSERT_NE(Completed(session_id), nullptr);
+	size_t before = server.Snapshot().size();
+	std::ofstream(directory + "/release-monitor") << "ready";
+	ASSERT_NE(Wait([](const runtime_message *message) {
+		return message->method && !strcmp(message->method, "monitor.ready");
+	}), nullptr);
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	EXPECT_EQ(server.Snapshot().size(), before);
+}
+
+TEST_F(RuntimeClientTest, UserInputRacingAnIdleMonitorNotificationBecomesSteering)
+{
+	Start("[permissions]\naccess=\"full\"\napproval=\"never\"\nreviewer=\"user\"\n",
+		0, false, false, true);
+	server.respond = [this](const std::string &body) {
+		if (body.find("WATCH_SETUP") != std::string::npos &&
+		    body.find("call_watch") == std::string::npos)
+			return runtime_client_test_tool("monitor", "call_watch",
+				R"({"command":"while [ ! -f release-monitor ]; do sleep .02; done; printf 'STEERING_MONITOR_EVENT\n'; sleep 10"})");
+
+		if (body.find("Runtime monitor notifications are available") != std::string::npos &&
+		    body.find("USER_MONITOR_STEERING") == std::string::npos)
+			server.Hold();
+
+		return runtime_client_test_delta("Watch state reviewed");
+	};
+	int64_t session_id = Create("Monitor input race");
+	ASSERT_FALSE(StartTurn(session_id, "WATCH_SETUP").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	std::ofstream(directory + "/release-monitor") << "ready";
+	ASSERT_TRUE(server.Await("Runtime monitor notifications are available"));
+	auto submitted = Request("turn.start", session_id, nullptr, "USER_MONITOR_STEERING");
+	ASSERT_NE(submitted, nullptr);
+	EXPECT_EQ(submitted->error_code, 0);
+	server.Release();
+	ASSERT_NE(Completed(session_id), nullptr);
+	EXPECT_TRUE(server.Await("USER_MONITOR_STEERING"));
+}
+
 TEST_F(RuntimeClientTest, FullPatchWritesFileAndRetainsCheckpointWithoutHumanCallback)
 {
 	Start("[permissions]\naccess=\"full\"\napproval=\"never\"\n"

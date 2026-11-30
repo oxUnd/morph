@@ -229,7 +229,7 @@ int agent_turn_begin(struct agent_turn *turn, const struct agent_session_runtime
 			rc = store_transaction_begin(turn->runtime.db);
 			began = rc == 0;
 		}
-		if (rc == 0)
+		if (rc == 0 && !(flags & AGENT_TURN_NOTIFICATION))
 			rc = message_add_with_turn_id(turn->runtime.db, turn->runtime.session_id,
 						      "user", stored, tokens,
 						      turn->runtime.react->turn_id);
@@ -246,8 +246,9 @@ int agent_turn_begin(struct agent_turn *turn, const struct agent_session_runtime
 		}
 	}
 
-	rc = memory_accept_input(runtime->db, runtime->session_id, turn_stored_user_input(turn),
-				 react_turn_id_borrow(runtime->react), runtime->memory_options);
+	rc = flags & AGENT_TURN_NOTIFICATION ? 0 :
+		memory_accept_input(runtime->db, runtime->session_id, turn_stored_user_input(turn),
+			react_turn_id_borrow(runtime->react), runtime->memory_options);
 	if (rc == 0)
 		rc = turn_prepare_memory_reply(turn);
 	if (rc != 0) {

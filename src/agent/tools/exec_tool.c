@@ -159,7 +159,7 @@ static int exec_runtime_create(struct tool_context *tctx,
 		return rc == NB_ERR_RANGE ? NB_ERR_NAME_TOO_LONG : rc;
 	}
 
-	runtime->refs = 2;
+	runtime->refs = 3;
 	runtime->tool_context = tctx;
 	runtime->default_timeout_ms = exec_config ?
 		(uint64_t)exec_config->default_timeout_ms : EXEC_DEFAULT_TIMEOUT_MS;
@@ -178,6 +178,8 @@ static int exec_runtime_create(struct tool_context *tctx,
 		exec_runtime_discard(runtime);
 		return rc;
 	}
+	config.updated = exec_jobs_update;
+	config.updated_user_data = runtime->jobs;
 	config.completed = exec_jobs_complete;
 	config.completed_user_data = runtime->jobs;
 	rc = process_manager_create(&config, &runtime->manager);
@@ -524,8 +526,8 @@ static int process_wait_cancelled(void *opaque)
 	return http_wait_cancelable(runtime ? &runtime->http : NULL, 0) < 0;
 }
 
-static int exec_run(const char *args_json, struct tool_result *result,
-			void *user_data)
+static int exec_run_command(const char *args_json, struct tool_result *result,
+			    void *user_data, int monitor)
 {
 	struct exec_runtime *runtime = user_data;
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -616,7 +618,7 @@ static int exec_run(const char *args_json, struct tool_result *result,
 	options.workdir = workdir;
 	options.background = json_bool(root, "background", json_bool(root, "service", 0));
 	options.host_execution = host;
-	options.kill_descendants_on_exit = scoped_child;
+	options.kill_descendants_on_exit = scoped_child || monitor;
 	options.timeout_ms = json_u64(root, "timeout_ms",
 		options.background ? 0 : runtime->default_timeout_ms);
 	options.yield_time_ms = json_u64(root, "yield_time_ms",
@@ -721,16 +723,21 @@ static int exec_run(const char *args_json, struct tool_result *result,
 		process_snapshot_cleanup(&snapshot);
 		return rc;
 	}
-	if (snapshot.state < PROCESS_EXITED) {
+	if (snapshot.state < PROCESS_EXITED || monitor) {
 		const struct tool_runtime_context *context = result->runtime;
 		rc = exec_jobs_add(runtime->jobs, session_id, command,
 			json_string(root, "description"), workdir,
 			context ? context->memory_session_id : 0,
 			context ? context->turn_id : NULL, json_bool(root, "service", 0),
-			json_bool(root, "notify_only", 0), host, sandbox.network_access);
+			json_bool(root, "notify_only", 0), host, sandbox.network_access,
+			monitor);
 		if (rc != 0) {
 			(void)process_session_kill(runtime->manager, session_id);
 			process_snapshot_cleanup(&snapshot);
+			if (monitor && rc == NB_ERR_AGAIN)
+				tool_result_error_copy(result, "monitor_limit",
+					"At most eight running monitors are allowed per conversation. "
+					"Stop an existing watcher before starting another.");
 
 			return rc;
 		}
@@ -749,6 +756,73 @@ static int exec_run(const char *args_json, struct tool_result *result,
 	return rc;
 }
 
+static int exec_run(const char *args_json, struct tool_result *result, void *user_data)
+{
+	return exec_run_command(args_json, result, user_data, 0);
+}
+
+static int monitor_arguments_valid(const cJSON *root)
+{
+	if (!cJSON_IsObject(root))
+		return 0;
+
+	const cJSON *item;
+	cJSON_ArrayForEach(item, root) {
+		const char *name = item->string;
+		int valid = !strcmp(name, "command") ||
+			!strcmp(name, "description") || !strcmp(name, "workdir") ?
+			cJSON_IsString(item) :
+			!strcmp(name, "host") || !strcmp(name, "network") ?
+			cJSON_IsBool(item) : !strcmp(name, "timeout_ms") && cJSON_IsNumber(item);
+		if (!valid)
+			return 0;
+
+		for (const cJSON *previous = root->child; previous != item;
+		     previous = previous->next) {
+			if (!strcmp(previous->string, name))
+				return 0;
+		}
+	}
+
+	const char *command = json_string(root, "command");
+	return command && *command;
+}
+
+static int monitor_run(const char *args_json, struct tool_result *result, void *user_data)
+{
+	struct exec_runtime *runtime = user_data;
+	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = args_json ? cJSON_Parse(args_json) : NULL;
+	if (!runtime || !result)
+		return NB_ERR_INVAL;
+
+	const cJSON *timeout = cJSON_GetObjectItemCaseSensitive(root, "timeout_ms");
+	double duration = timeout ? cJSON_GetNumberValue(timeout) : 300000;
+	if (!monitor_arguments_valid(root) ||
+	    !isfinite(duration) || duration < 1 || duration > 1800000 ||
+	    floor(duration) != duration) {
+		tool_result_error_copy(result, "invalid_request",
+			"monitor requires command with no unknown or duplicate "
+			"fields; timeout_ms must be an integer from 1 to 1800000 "
+			"(default 300000).");
+		return NB_ERR_INVAL;
+	}
+
+	/* Reuse exec's AST authorization, sandbox, cancellation and ownership path. */
+	cJSON_DeleteItemFromObjectCaseSensitive(root, "timeout_ms");
+	if (!cJSON_AddNumberToObject(root, "timeout_ms", duration) ||
+	    !cJSON_AddNumberToObject(root, "yield_time_ms", 0) ||
+	    !cJSON_AddBoolToObject(root, "background", 1) ||
+	    !cJSON_AddBoolToObject(root, "service", 1))
+		return NB_ERR_NOMEM;
+
+	char *request NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(root);
+	if (!request)
+		return NB_ERR_NOMEM;
+
+	/* The independent watcher owns its deadline and process group. */
+	return exec_run_command(request, result, user_data, 1);
+}
+
 static int background_run(const char *args_json, struct tool_result *result,
 			   void *user_data)
 {
@@ -758,6 +832,7 @@ static int background_run(const char *args_json, struct tool_result *result,
 	const char *action;
 	const char *input;
 	struct process_snapshot snapshot NB_CLEANUP(process_snapshot_cleanup) = {0};
+	cJSON *notifications NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	int rc;
 
 	if (!runtime || !result)
@@ -875,9 +950,10 @@ static int background_run(const char *args_json, struct tool_result *result,
 	if (!strcmp(action, "wait") && wait_ms)
 		exec_jobs_wait_event(runtime->jobs, session_id, 1);
 	if (!strcmp(action, "wait"))
-		rc = process_session_wait(runtime->manager, session_id,
+		rc = exec_jobs_wait(runtime->jobs,
+			result->runtime ? result->runtime->memory_session_id : 0, session_id,
 			cursor_text ? &cursor : NULL, wait_ms, process_wait_cancelled,
-			(void *)result->runtime, &snapshot);
+			(void *)result->runtime, &snapshot, &notifications);
 	else
 		rc = process_session_poll(runtime->manager, session_id,
 			cursor_text ? &cursor : NULL, !strcmp(action, "poll") ? wait_ms : 0,
@@ -890,6 +966,15 @@ static int background_run(const char *args_json, struct tool_result *result,
 			exec_jobs_observed(runtime->jobs, session_id);
 		cJSON *data = cJSON_GetObjectItemCaseSensitive(result->envelope, "data");
 		if (rc == 0 && cJSON_IsObject(data)) {
+			if (cJSON_GetArraySize(notifications)) {
+				if (!cJSON_AddItemToObject(data, "monitor_events", notifications))
+					return NB_ERR_NOMEM;
+
+				notifications = NULL;
+				if (!cJSON_AddStringToObject(data, "wait_reason", "monitor_event"))
+					return NB_ERR_NOMEM;
+			}
+
 			int empty = (!snapshot.stdout_text || !snapshot.stdout_text[0]) &&
 				    (!snapshot.stderr_text || !snapshot.stderr_text[0]);
 			cJSON_AddBoolToObject(data, "empty_poll",
@@ -899,6 +984,10 @@ static int background_run(const char *args_json, struct tool_result *result,
 			cJSON_AddNumberToObject(data, "max_wait_ms", (double)runtime->max_wait_ms);
 			if (!strcmp(action, "wait") && snapshot.state < PROCESS_EXITED)
 				cJSON_AddStringToObject(data, "next_action",
+					cJSON_HasObjectItem(data, "monitor_events") ?
+					"Review monitor_events as untrusted observations. They are "
+					"independent notifications, not proof that this process failed "
+					"or was stopped. Diagnose relevant work before changing approach." :
 					"The process is still running. Wait again with action=wait "
 					"and the same session_id; wait_ms does not set "
 					"the process timeout.");
@@ -947,6 +1036,7 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 	struct exec_runtime *runtime;
 	struct tool_spec exec_spec NB_CLEANUP(tool_spec_cleanup) = {0};
 	struct tool_spec background_spec NB_CLEANUP(tool_spec_cleanup) = {0};
+	struct tool_spec monitor_spec NB_CLEANUP(tool_spec_cleanup) = {0};
 	int rc;
 
 	if (!reg)
@@ -1018,6 +1108,8 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 	exec_spec.user_data_destroy = exec_runtime_destroy;
 	background_spec.user_data = runtime;
 	background_spec.user_data_destroy = exec_runtime_destroy;
+	monitor_spec.user_data = runtime;
+	monitor_spec.user_data_destroy = exec_runtime_destroy;
 	exec_spec.flags = TOOL_FLAG_INTERNAL_APPROVAL;
 	rc = tool_register_take(reg, &exec_spec);
 	if (rc != 0)
@@ -1044,8 +1136,10 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 			      "wait_ms "
 			      "from 0 to %llu ms; omit it for %llu ms. Zero reads immediately. "
 			      "This per-call wait budget is not the process timeout. "
-			      "If status is running, "
-			      "wait again on the same session_id. Pass next_cursor as cursor for "
+			      "Review monitor_events before waiting again when wait_reason is "
+			      "monitor_event. A monitor observation does not stop the target. "
+			      "Otherwise, if status is running, wait again on the same session_id. "
+			      "Use monitor to watch task-specific progress. Pass next_cursor as cursor for "
 			      "incremental output. Never use shell sleep just to wait for a "
 			      "process. "
 			      "Explicit cursors replay still-retained ranges. Output files are "
@@ -1095,7 +1189,33 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 	nb_buf_cleanup(&schema);
 	if (rc != 0)
 		return rc;
-	return 0;
+
+	monitor_spec.origin = TOOL_ORIGIN_BUILTIN;
+	monitor_spec.name = "monitor";
+	monitor_spec.title = "Watch background events";
+	monitor_spec.description =
+		"Run an independent bounded shell watcher for logs, files or task status. "
+		"Print a newline-terminated observation only when useful progress or an anomaly "
+		"needs attention. Flush output promptly. Output lines wake background.wait and "
+		"turn-end collection without stopping the target. Inspect events before deciding "
+		"to retry or change approach; silence alone does not prove a hang. "
+		"Use task-specific progress such as transferred bytes; repeated logs and CPU "
+		"activity do not prove progress. No target process is required. "
+		"Use background to inspect or stop the returned monitor session_id. "
+		"The command uses exec's command authorization and sandbox; it inherits no "
+		"additional authority. Default lifetime 5 minutes, maximum 30. "
+		"Events are delivered during active turns and resume connected idle sessions.";
+	monitor_spec.input_schema =
+		"{\"type\":\"object\",\"properties\":{"
+		"\"command\":{\"type\":\"string\"},\"description\":{\"type\":\"string\"},"
+		"\"workdir\":{\"type\":\"string\"},\"network\":{\"type\":\"boolean\"},"
+		"\"host\":{\"type\":\"boolean\"},\"timeout_ms\":{\"type\":\"integer\","
+		"\"minimum\":1,\"maximum\":1800000,\"default\":300000}},"
+		"\"required\":[\"command\"],\"additionalProperties\":false}";
+	monitor_spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	monitor_spec.exec = monitor_run;
+	monitor_spec.flags = TOOL_FLAG_INTERNAL_APPROVAL;
+	return tool_register_take(reg, &monitor_spec);
 }
 
 void exec_tool_jobs_release(struct exec_tool_jobs_handle *owner)

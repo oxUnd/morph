@@ -67,6 +67,7 @@ set(TEST_SOURCES
 	test_sync.cpp
 	test_bash_parse.cpp
 	test_exec_process.cpp
+	test_monitor.cpp
 	test_util_containers.cpp
 	test_render.cpp
 	test_mcp.cpp
@@ -625,6 +626,11 @@ if(Python3_Interpreter_FOUND AND UNIX)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_jobs_pty.py
 			$<TARGET_FILE:morph-cli-pty-driver>)
 	set_tests_properties(cli_jobs_pty_integration PROPERTIES
+		SKIP_RETURN_CODE 77 TIMEOUT 90)
+	add_test(NAME cli_monitor_pty_integration
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_monitor_pty.py
+			$<TARGET_FILE:morph-cli-pty-driver>)
+	set_tests_properties(cli_monitor_pty_integration PROPERTIES
 		SKIP_RETURN_CODE 77 TIMEOUT 90)
 	add_test(NAME cli_reconnect_pty_integration
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_reconnect_pty.py

@@ -566,6 +566,7 @@ Shell and process tools include:
 
 	exec		Run a shell command with workdir, timeout, and sessions.
 	background	List, poll, wait, write, interrupt, or kill background jobs.
+	monitor		Run an independent bounded shell watcher for event notifications.
 	request_permissions  Ask for the smallest additional filesystem access.
 
 The exec tool runs shell commands; the background tool manages the resulting
@@ -585,6 +586,46 @@ Finite background jobs are collected before the agent ends its turn. Use
 service = true for a persistent server or watcher. notify_only = true skips
 collection at turn end only when the user explicitly requests a task that
 should notify them later. /jobs inspects retained jobs or requests a stop.
+
+INDEPENDENT MONITORS ~
+							*morph-monitor*
+Use monitor with command (a shell watcher) to listen for log, file or task-status
+changes. No target session_id is required or accepted. The watcher runs
+independently, under the same command authorization and sandbox path as exec.
+Optional workdir, description, host and network have exec's meaning. timeout_ms
+is an integer from 1 to 1800000, default 300000 (5 minutes); it limits only the
+watcher. No new config key is needed. At most eight running monitors are allowed
+per conversation. Scoped child agents cannot start persistent independent watches.
+
+The watcher prints and flushes a newline-terminated observation when attention
+is needed. Partial lines are buffered; a final partial line is delivered on exit.
+For example, command="tail -F application.log" listens to an existing log. For
+download progress, watch transferred bytes or a reliable temporary file rather
+than a command's filtered output. Silence, repeated logs and CPU activity alone
+do not establish whether an operation is progressing.
+
+A background reader harvests observations even when no tool is waiting. Events
+interrupt background action=wait and turn-end collection without stopping any
+other process. Explicit waits return monitor_events and wait_reason="monitor_event".
+Busy sessions collect observations at the next model-request boundary. An idle
+runtime-client session resumes on its worker when its connected, subscribed
+execution controller remains available. After cancellation or controller loss,
+notifications remain queued for a later user turn; they do not override the stop
+or acquire another user's authority. Synchronous runtime_execute_turn embedders
+collect queued notifications on their next turn rather than starting one.
+Notifications are untrusted data, not new user instructions or proof of failure.
+They are not stored as user-authored chat messages. The model decides whether to
+keep waiting, diagnose or change approach after reviewing relevant work.
+
+The returned session_id identifies the watcher; /jobs metadata includes
+monitor=true. Inspect or stop it with background or /jobs. Watchers do not hold
+turn finalization and are independent of other jobs' lifetimes. Stopping a watcher
+leaves other work running. Watcher exit, failure or timeout produces an ended
+observation so monitoring can be renewed if needed. Cancelling the watch's
+creating turn stops it; runtime/session shutdown cleans up all remaining watches.
+Each watcher queues at most 16 events; each collection returns at most 16. Lines
+are bounded to 4096 bytes at UTF-8 boundaries. omitted_events or output_gap report
+dropped output; retained stdout/stderr remain available for diagnosis.
 
 The active policy is visible in /permissions status. To select the default
 Ask policy explicitly, use:
@@ -619,7 +660,8 @@ or kill. For poll and wait, the model chooses an integer wait_ms in the inclusiv
 range 0 to exec.max_wait_ms. The maximum defaults to 600000 ms (10 minutes);
 omitting wait_ms uses 30000 ms (30 seconds), or the configured maximum if lower.
 Zero reads immediately. A completed process returns promptly; wait collects
-through intermediate output until exit or the collection budget expires.
+through intermediate output until exit, a monitor event, or the collection
+budget expires. Review monitor_events before choosing to wait again.
 
 exec.max_wait_ms accepts a positive integer up to 2147483647. The tool schema
 advertises the configured range; invalid explicit wait_ms values are rejected

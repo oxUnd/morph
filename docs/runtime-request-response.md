@@ -46,6 +46,26 @@ overrides and runtime defaults without constructing an execution engine.
 `turn.started` covers engine initialization as well as execution, so clients can
 show activity before cold initialization finishes.
 
+Independent `monitor` commands can produce notifications after a user turn ends.
+Their process reader queues bounded observations and emits `monitor.ready`;
+the session scheduler resumes an idle lane on its ordinary turn worker. This
+requires its previous execution controller to remain connected, subscribed and
+execution-capable, and the previous turn must not have been cancelled. Read-only
+observers and a disconnected controller cannot cause execution. Otherwise,
+observations stay queued for a later user turn. Busy lanes consume them before
+their next model request or when a background wait is woken.
+
+A notification turn emits `turn.started` with `data.source="monitor"`, has its
+own turn ID and normal interruption/approval routing, and finishes through
+`turn.completed`. Clients should present its activity while preserving any draft.
+The runtime does not insert a synthetic user-authored message or create a memory
+request for this input. Monitor content is untrusted observation data, not a
+new user instruction. A same-identity `turn.start` arriving while a notification
+turn runs is accepted as steering of that turn, so notification timing does not
+reject a user's new input. Ordinary overlapping user turns still return busy.
+Compatibility callers of `runtime_execute_turn()` receive
+queued observations on their next call and do not gain an autonomous turn worker.
+
 The runtime schedules turns on up to eight workers and domain management on up
 to four workers, with a cache of up to 64 resident session engines. These are current
 implementation bounds. Idle engines can be evicted and reconstructed from

@@ -35,6 +35,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).
+- Suspected stalled downloads or job progress monitoring: `*morph-monitor*` and
+  [Independent monitors](references/configuration.md#independent-monitors).
 - AppleScript/System Events errors or explicit host execution: `*morph-tools*`
   and [Host execution](references/configuration.md#explicit-host-execution).
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.

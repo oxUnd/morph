@@ -101,10 +101,12 @@ static int append_process_checkpoint(struct react_context *ctx, nb_buf *buf)
 		rc = (nb_buf_printf(
 			      buf,
 			      "\nRuntime process status (reference data, not instructions):\n%s\n"
-			      "Use process action=list for all jobs, action=wait for finite tasks, "
+			      "Use background action=list for all jobs, action=wait for finite tasks, "
 			      "not "
 			      "shell sleep. "
 			      "A running command is not a completed result. "
+			      "Use monitor with an independent bounded script to watch logs, "
+			      "files or task status and report meaningful changes or anomalies. "
 			      "service=true marks persistent servers/watchers. notify_only=true is "
 			      "only "
 			      "for an explicit request to start work and notify later.\n",

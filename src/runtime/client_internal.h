@@ -116,6 +116,7 @@ struct runtime_client_lane {
 	char *delivered_prompt;
 	nb_buf stream_text;
 	int working;
+	int monitor_pending;
 	int stop;
 	int actor_opening;
 	int64_t last_used_ms;
