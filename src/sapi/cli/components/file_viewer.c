@@ -69,6 +69,13 @@ static int cli_file_viewer_link(void *data, const struct nt_view_event *event)
 	return 0;
 }
 
+static enum nt_text_wrap cli_file_viewer_wrap(const struct cli_file_viewer *viewer)
+{
+	const struct cli_file_preview *preview = viewer->preview;
+	return preview->status || (!preview->highlighted &&
+		(!preview->markdown || !viewer->source)) ? NT_TEXT_WRAP_WORD : NT_TEXT_WRAP_NONE;
+}
+
 static int cli_file_viewer_render(struct cli_file_viewer *viewer, int width)
 {
 	const struct cli_file_preview *preview = viewer->preview;
@@ -76,8 +83,7 @@ static int cli_file_viewer_render(struct cli_file_viewer *viewer, int width)
 		return NB_OK;
 
 	int rc = nt_text_view_set_wrap_mode(viewer->document,
-		preview->status || (preview->markdown && !viewer->source)
-			? NT_TEXT_WRAP_WORD : NT_TEXT_WRAP_NONE);
+		cli_file_viewer_wrap(viewer));
 	if (rc)
 		return rc;
 
@@ -153,8 +159,7 @@ static int cli_file_viewer_layout(struct nt_view *view)
 		nt_text_layout_init(&layout);
 		rc = nt_text_layout_build(&layout, text,
 			(size_t)(content.width > 0 ? content.width : 1),
-			viewer->preview->markdown && !viewer->source
-				? NT_TEXT_WRAP_WORD : NT_TEXT_WRAP_NONE);
+			cli_file_viewer_wrap(viewer));
 		if (rc)
 			return rc;
 

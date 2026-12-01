@@ -37,6 +37,8 @@ Do not assume an older installed binary supports unreleased source changes.
   sidebar relative to the session workspace; links in previewed Markdown resolve
   relative to that file. Terminal-managed OSC 8 clicks depend on terminal support
   and its opening gesture; Morph supplies the workspace as their base directory.
+- File previews: plain text (including `.org`) wraps Chinese and other text;
+  syntax-highlighted code and Markdown source support horizontal scrolling.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).

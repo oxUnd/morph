@@ -117,6 +117,40 @@ def plain_case(driver, directory, port):
         terminal.child.close(force=True)
 
 
+def text_wrap_case(binary, directory, port):
+    directory.mkdir()
+    paragraph = '连续中文段落用于检查自动换行。' * 8 + ' mixed English 文字 WRAP_END'
+    (directory / 'notes.org').write_text('* ORG_HEADING\n' + paragraph + '\n', encoding='utf-8')
+    (directory / 'wide.c').write_text('int code_start; /* ' + 'x' * 160 +
+                                      ' CODE_RIGHT_EDGE */\n', encoding='utf-8')
+    terminal = Terminal(binary, directory, port, hooks_enabled=False, production=True)
+    try:
+        terminal.wait_for_composer()
+        terminal.send('/side notes.org\r')
+        wait_for(terminal, lambda text: 'ORG_HEADING' in text, 'Org viewer')
+        for columns in (120, 80, 60):
+            resize(terminal, columns)
+            frame = wait_for(terminal, lambda text: 'WRAP_END' in text, 'Org wrapped tail')
+            lines = panel_lines(terminal)
+            body = ''.join(line.strip() for line in lines)
+            assert paragraph.replace(' ', '') in body.replace(' ', ''), frame
+            assert sum('中文' in line or '自动' in line for line in lines) > 1, frame
+        terminal.send('\x1b')
+        terminal.send('\x1b')
+        terminal.send('/side wide.c\r')
+        wait_for(terminal, lambda text: 'code_start' in text, 'wide source viewer')
+        for columns in (120, 80, 60):
+            resize(terminal, columns)
+            terminal.send(f'\x1b[<66;{columns - 10};8M' * 300)
+            wait_for(terminal, lambda text: 'code_start' in text, 'source scroll left')
+            assert 'CODE_RIGHT_EDGE' not in display(terminal), display(terminal)
+            terminal.send(f'\x1b[<67;{columns - 10};8M' * 300)
+            wait_for(terminal, lambda text: 'CODE_RIGHT_EDGE' in text, 'source scroll right')
+    finally:
+        terminal.child.close(force=True)
+    print('PASS: Org Chinese wrapping and source horizontal scroll at 120/80/60 columns')
+
+
 def image_case(binary, directory):
     directory.mkdir()
     png(directory / 'preview.png', 64, 32, (200, 70, 40, 255))
@@ -424,6 +458,7 @@ def main():
         binary = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else driver.with_name('morph')
         production_workspace_case(binary, directory / 'production', server.server_port)
         plain_case(binary, directory / 'plain', server.server_port)
+        text_wrap_case(binary, directory / 'wrap', server.server_port)
         image_case(binary, directory / 'images')
         print('PASS: production no-color mode, Unicode filenames and image tabs')
     server.shutdown()

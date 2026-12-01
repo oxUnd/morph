@@ -546,6 +546,10 @@ OSC 8 links also use the directory supplied by Morph; the terminal controls
 their opening gesture and application. Terminals without OSC 8 support still
 show labels and destinations.
 
+Plain-text file previews (including .org) wrap to the available width, including
+Chinese text. Syntax-highlighted code and Markdown source preserve long lines;
+use horizontal scrolling to see their right edge.
+
 Most commands have short aliases: /q, /h, /n, /s, /rn, /del, /m,
 /cfg, /t, /ctx, /cp, /r, /mem, /perms, /x.  Use /help /command for exact
 usage.

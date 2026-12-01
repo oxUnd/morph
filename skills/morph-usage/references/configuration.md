@@ -431,3 +431,10 @@ full contract, and check installed-version support before suggesting this option
 - A changed config needs a restart. `config_validate` checks the active file,
   another file selected by `path`, or complete TOML supplied as `content`. It is
   read-only and does not hot-reload settings, write backups, or terminate Morph.
+
+## File preview wrapping
+
+Plain-text file previews (including .org) wrap to the available width, including
+Chinese text. Syntax-highlighted code and Markdown source preserve long lines;
+use horizontal scrolling to see their right edge.
+This behavior requires no configuration.
