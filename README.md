@@ -111,6 +111,46 @@ cmake --build build
 cmake --install build --prefix /usr/local   # optional
 ```
 
+On macOS, create a clickable terminal launcher after building:
+
+```bash
+python3 scripts/create-macos-app.py --binary build/bin/morph --output ~/Applications/Morph.app
+open ~/Applications/Morph.app
+```
+
+The Kitty instance uses a dedicated single-window profile: its tab bar is hidden,
+window/tab creation and split shortcuts are disabled, and its title is Morph.
+Copy/paste, scrolling, font zoom and close/quit shortcuts remain available. Your
+Kitty font and theme are retained; the overrides do not change your configuration
+files or other Kitty instances. Exiting Morph closes its window and quits that
+Kitty instance. Dock identity remains Kitty. This limits shortcuts, not every
+terminal menu or external control entry point. iTerm2 and Ghostty fallbacks keep
+their normal behavior.
+
+The launcher bundles its Dock/Finder icon from `misc/macos/Morph.icns`.
+Double-click `Morph.app` in Finder or drag it to the Dock. It opens a new
+session in Kitty, iTerm2, or Ghostty (detected in that order). Each launch first
+shows one opaque native launch window with a configuration dropdown scanning
+`~/.morph/*.toml` (`config.toml` selected by default) and a workspace defaulting to
+`~/Work`. Browse selects another config file; Change selects another folder.
+Launch passes the selected file and folder as `-c` and `-w`; Cancel exits.
+The folder picker also supports creating a new folder; the selected workspace
+must exist before launching. Building the launcher requires the Swift
+compiler from Xcode Command Line Tools. If none is installed, the app
+asks you to install one; it never uses Apple Terminal. iTerm2 may require macOS
+automation permission. This is a local
+launcher referencing the absolute binary path, so keep the build directory and
+its runtime data in place. For an installed copy, pass its executable with
+`--binary /usr/local/bin/morph`. To recreate the launcher, remove the existing
+`Morph.app` first. The launcher runs `/bin/zsh -lic`, then loads the current user's Keychain entries
+`morphctl.deepseek`, `morphctl.volcengine`, and `morphctl.mimo` into
+`DEEPSEEK_API_KEY`, `VOLCENGINE_API_KEY`, and `MIMO_API_KEY`, matching
+`scripts/morphctl`. Successful reads override inherited values; missing or
+unavailable entries leave inherited values unchanged. Keychain may request access
+on launch. Secrets are read at runtime and are not stored in the App. Other
+`api_key_env` credentials can be exported in zsh startup files; the launcher does
+not inherit variables from the terminal that created it.
+
 CMake exports `build/compile_commands.json` by default. The project `.clangd`
 points clangd-based Vim LSP clients at that database, including the actual nbase,
 nothing-tui, nothing-orm and generated-header paths from each CMake target.

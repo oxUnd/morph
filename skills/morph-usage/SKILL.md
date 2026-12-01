@@ -27,7 +27,7 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
-- First run and onboarding: `*morph-quickstart*`.
+- First run, onboarding, and the macOS Finder/Dock launcher (Kitty → iTerm2 → Ghostty, with a Kitty single-window profile, config dropdown and workspace chooser and morphctl Keychain credentials): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).

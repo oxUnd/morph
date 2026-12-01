@@ -43,6 +43,34 @@ Run Morph without a config to start the first-time setup wizard:
 
 	./build/bin/morph
 
+On macOS, create a Finder/Dock entry after building:
+
+	python3 scripts/create-macos-app.py --binary build/bin/morph --output ~/Applications/Morph.app
+
+Double-click Morph.app to open Morph in Kitty, iTerm2, or Ghostty (detected in
+that order). An opaque native launch window lists ~/.morph/*.toml in a dropdown, with
+config.toml selected by default. Browse chooses another config file. Workspace
+defaults to ~/Work; Change opens a folder picker. Launch passes the selections
+as -c and -w; Cancel exits. The folder picker supports creating a new folder;
+the selected workspace must exist before launching. Creating the App
+requires the Swift compiler from Xcode Command Line Tools.
+The Kitty instance hides its tab bar and disables window/tab creation and split
+shortcuts, with the title Morph. Copy/paste, scrolling, font zoom and close/quit
+remain available. Existing fonts/themes are retained; other Kitty instances and
+configuration files are unaffected. Exiting Morph closes the window and quits
+that Kitty instance. Dock still shows Kitty. This restricts shortcuts, not all
+menu or external control entry points. iTerm2/Ghostty fallbacks are unchanged. If no supported terminal is installed,
+it asks you to install one; Apple Terminal is never used. iTerm2 may require
+macOS automation permission. The command runs through /bin/zsh -lic. The launcher references the absolute binary path; keep that build and
+its runtime data, or use --binary with an installed executable. Remove the old
+app before recreating it. After zsh startup, the launcher reads the current user's
+morphctl.deepseek, morphctl.volcengine and morphctl.mimo Keychain entries into
+DEEPSEEK_API_KEY, VOLCENGINE_API_KEY and MIMO_API_KEY. Successful reads override
+inherited values; unavailable entries leave them unchanged. Keychain may request
+access. Secrets are read at runtime, not stored in the App. Export other
+api_key_env credentials in zsh startup files; variables from the terminal that
+created the app are not inherited.
+
 Setup follows Role, Overview, and Save. Choose your role first;
 its required model capabilities cannot be skipped. Video creator requires text,
 vision, image and video models. General assistant, Software developer, Writer

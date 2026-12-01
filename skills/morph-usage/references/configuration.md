@@ -10,6 +10,32 @@ configuration key. It follows the latest turn or the turn being browsed in histo
 
 ## First Run
 
+On macOS, after building, run `python3 scripts/create-macos-app.py --binary
+build/bin/morph --output ~/Applications/Morph.app` from the checkout. Double-click
+Morph.app to launch in Kitty, iTerm2, or Ghostty (detected in that order), in the
+selected workspace. A single opaque native launch window scans `~/.morph/*.toml` into
+a dropdown, selecting `config.toml` by default. Browse selects another config
+file. Workspace defaults to `~/Work`; Change opens a folder picker. Launch
+passes the selections as `-c` and `-w`; Cancel exits. The folder picker supports
+creating a new folder; the selected workspace must exist before launching.
+Building the App requires Swift from Xcode Command Line Tools.
+The Kitty instance hides its tab bar and disables window/tab creation and split
+shortcuts, retaining copy/paste, scrolling, font zoom and close/quit. It retains
+your fonts/theme without changing other instances or config files. Its title is
+Morph; exiting Morph closes the window and quits that instance. Dock still shows
+Kitty. This is a shortcut restriction; menus or external controls are not fully
+blocked. iTerm2/Ghostty fallbacks retain normal behavior. If none of the supported terminals is
+installed, it asks to install one; Apple Terminal is never used. The command runs through `/bin/zsh -lic`. The app references the absolute executable path and requires its runtime
+data to remain available. Use `--binary` for an installed executable instead;
+remove the old app before recreating it. iTerm2 may require macOS automation
+permission. After zsh startup, the launcher reads the current user's
+`morphctl.deepseek`, `morphctl.volcengine`, and `morphctl.mimo` Keychain entries
+into `DEEPSEEK_API_KEY`, `VOLCENGINE_API_KEY`, and `MIMO_API_KEY`. Successful reads
+override inherited values; unavailable entries preserve them. Keychain may ask
+for access. Secrets are read at runtime and are not stored in the App. Export
+other `api_key_env` variables in zsh startup files; the app does not inherit the
+creating terminal's environment.
+
 Run `morph`, or `morph -c <new-config-path>`, in an interactive terminal with a
 missing config. Use `morph setup` or `morph setup -c <path>` to reconfigure an
 existing installation. There is no separate `--setup` flag. Setup follows Role →
