@@ -46,7 +46,9 @@ def empty_prompts(terminal):
     rows = [''.join(cell.data for _, cell in sorted(row.items()))
             for row in history.top] if history is not None else []
     rows += terminal.screen.display
-    return [row for row in rows if row.split('Ctrl+T transcript')[0].strip() in ('>', '›')]
+    return [row for row in rows if row.split('Ctrl+T transcript')[0].strip() in (
+        '>', '›', '> Ask anything, or / for commands',
+        '› Ask anything, or / for commands')]
 
 
 class ComposerFrameStream:
@@ -101,7 +103,10 @@ class ComposerFrameStream:
             backgrounds = [screen.buffer[row][column].bg for column in range(screen.columns)]
             if self.color and (row in painted or (row == 0 and clipped_message_padding
                                                   and any(bg != 'default' for bg in backgrounds))):
-                assert all(background != 'default' for background in backgrounds), diagnostic
+                default_columns = [column for column, bg in enumerate(backgrounds)
+                                   if bg == 'default']
+                assert not default_columns, (f'row={row}, default columns={default_columns}\n'
+                                             + diagnostic)
             else:
                 assert all(background == 'default' for background in backgrounds), diagnostic
 
@@ -128,7 +133,9 @@ def restored_composer_snapshot(terminal, label):
     deadline = time.monotonic() + 8
     while True:
         text = terminal.snapshot(label)
-        if any(row.split('Ctrl+T transcript')[0].strip() in ('>', '›')
+        if any(row.split('Ctrl+T transcript')[0].strip() in (
+                '>', '›', '> Ask anything, or / for commands',
+                '› Ask anything, or / for commands')
                for row in terminal.screen.display):
             return text
         assert time.monotonic() < deadline, terminal.screen.display
@@ -223,6 +230,23 @@ def main():
                             assert database.execute(
                                 "SELECT COUNT(*) FROM messages WHERE role='user'"
                             ).fetchone()[0] == 2
+                        checked_stream = terminal.stream
+                        terminal.stream = pyte.Stream(terminal.screen)
+                        terminal.send('\x1b[200~first line\nsecond line\nthird line\x1b[201~')
+                        terminal.pump(.3)
+                        rows = terminal.screen.display
+                        first = next(index for index, row in enumerate(rows)
+                                     if row.startswith(('› first line', '> first line')))
+                        assert rows[first + 1].startswith('  second line'), rows
+                        assert rows[first + 2].startswith('  third line'), rows
+                        for row in range(first - 1, first + 4):
+                            backgrounds = [terminal.screen.buffer[row][column].bg
+                                           for column in range(terminal.screen.columns)]
+                            expected = '3a3a3a' if color else 'default'
+                            assert all(bg == expected for bg in backgrounds), (row, backgrounds)
+                        terminal.send('\x7f' * len('first line\nsecond line\nthird line'))
+                        terminal.pump(.2)
+                        terminal.stream = checked_stream
                         terminal.send('/q')
                         start = len(terminal.raw)
                         terminal.send('\r')

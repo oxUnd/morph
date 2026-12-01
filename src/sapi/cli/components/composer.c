@@ -4,12 +4,14 @@
 #include "sapi/cli/presentation/style.h"
 #include <nothing/tui/component_state.h>
 #include <nothing/tui/controls/text_field.h>
+#include <nothing/tui/views/text_view.h>
 #include <errno.h>
 #include <limits.h>
 
 struct cli_composer {
 	struct nt_view base;
 	struct nt_view *editor;
+	struct nt_view *marker;
 	struct nt_view *input;
 	struct cli_composer_model *model;
 	int styled;
@@ -100,14 +102,38 @@ static int cli_composer_draw_padding(struct nt_view *view, enum nt_view_edge edg
 	return 0;
 }
 
+static int cli_composer_input_draw(struct nt_view *view, struct nt_canvas *canvas)
+{
+	struct cli_composer *composer = ((struct cli_composer_input *)view)->composer;
+	if (!composer->styled)
+		return 0;
+
+	return nt_canvas_fill_styled(canvas, &canvas->style);
+}
+
 static int cli_composer_input_measure(struct nt_view *view, int width, struct nt_view_size *size)
 {
-	return nt_view_measure(nt_view_child(view, 0), width, size);
+	struct cli_composer *composer = ((struct cli_composer_input *)view)->composer;
+	int rc = nt_view_measure(composer->editor, width > 2 ? width - 2 : 0, size);
+	if (!rc)
+		size->width += width > 2 ? 2 : width;
+
+	return rc;
 }
 
 static int cli_composer_input_layout(struct nt_view *view)
 {
-	return nt_view_arrange(nt_view_child(view, 0), nt_view_content_rect(view));
+	struct cli_composer *composer = ((struct cli_composer_input *)view)->composer;
+	struct nt_view_rect slot = nt_view_content_rect(view);
+	int marker_width = slot.width > 2 ? 2 : slot.width;
+	int rc = nt_view_arrange(composer->marker, (struct nt_view_rect){
+		.x = slot.x, .y = slot.y, .width = marker_width, .height = 1});
+	if (rc)
+		return rc;
+
+	slot.x += marker_width;
+	slot.width -= marker_width;
+	return nt_view_arrange(composer->editor, slot);
 }
 
 static const struct nt_view_class cli_composer_input_class = {
@@ -116,6 +142,7 @@ static const struct nt_view_class cli_composer_input_class = {
 	.kind = "cli_composer_input",
 	.measure = cli_composer_input_measure,
 	.layout = cli_composer_input_layout,
+	.draw = cli_composer_input_draw,
 	.draw_padding = cli_composer_draw_padding,
 };
 
@@ -134,7 +161,7 @@ int cli_composer_fit(struct nt_view *view, int width, int height, int preceding_
 
 	struct cli_composer *composer = (struct cli_composer *)view;
 	struct nt_view_size editor;
-	int rc = nt_view_measure(composer->editor, width, &editor);
+	int rc = nt_view_measure(composer->editor, width > 2 ? width - 2 : 0, &editor);
 	if (rc)
 		return rc;
 
@@ -204,9 +231,16 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 
 	((struct cli_composer_input *)composer->input)->composer = composer;
 
+	composer->marker = nt_text_view_add(builder, composer->input, styled ? "› " : "> ",
+		&(struct nt_view_options){.width = 2});
+
+	if (composer->marker)
+		nt_builder_fail(builder, nt_text_view_set_fill_lines(composer->marker, 1));
+
 	const struct nt_view_options editor_options = {.max_height = 6};
 	struct nt_view *editor = nt_text_field_add(
-		builder, composer->input, &(struct nt_text_field_options){.limit = 1024u * 1024u},
+		builder, composer->input, &(struct nt_text_field_options){.limit = 1024u * 1024u,
+			.placeholder = "Ask anything, or / for commands"},
 		&editor_options);
 	composer->editor = editor;
 	if (editor) {
@@ -221,4 +255,17 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 
 	*editor_borrow = editor;
 	return view;
+}
+
+int cli_composer_set_marker(struct nt_view *view, const char *text, struct nt_text_style style)
+{
+	if (!view || view->type != &cli_composer_class)
+		return NB_ERR_INVAL;
+
+	struct cli_composer *composer = (struct cli_composer *)view;
+	int rc = nt_text_view_set_text(composer->marker, text);
+	if (!rc)
+		rc = nt_view_set_style(composer->marker, style);
+
+	return rc;
 }

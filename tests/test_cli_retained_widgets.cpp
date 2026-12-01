@@ -349,8 +349,7 @@ class CliRetainedWidgetsTest : public ::testing::Test
 					builder, root, &self->ctx.composer,
 					cli_output_color_enabled(&self->ctx), &self->editor);
 				nt_builder_fail(builder,
-					nt_text_field_set_prompt(
-							self->editor, "› "));
+					cli_composer_set_marker(self->component, "› ", {}));
 			}
 			else
 				self->component = cli_plan_add_borrow(builder, root, self->plan, 1);
@@ -1056,49 +1055,27 @@ TEST_F(CliRetainedWidgetsTest, ComposerUltraWavePaintsOnlyTruePaddingAndPreserve
 	EXPECT_EQ(frame, initial);
 }
 
-TEST_F(CliRetainedWidgetsTest, ComposerContinuationRowsMatchOriginalUnindentedInput)
+TEST_F(CliRetainedWidgetsTest, ComposerContinuationRowsAlignWithSeparateTextField)
 {
 	kind = Composer;
 	Present();
 	Resize(10);
 	const int editor_y = cursor_y;
-	EXPECT_EQ(nt_view_frame(editor).width, 10);
-	ASSERT_EQ(nt_text_field_set_prompt_hanging_indent(editor, 0), 0);
+	EXPECT_EQ(nt_view_frame(editor).width, 8);
+	EXPECT_STREQ(nt_text_field_text(editor), "");
 	ASSERT_EQ(nt_text_field_set_text(editor, "12345678abcdefghijZ"), 0);
 	ASSERT_EQ(nt_application_render(app), 0);
-	EXPECT_NE(retained_normalized(frame.c_str()).find("› 12345678\nabcdefghij\nZ"),
+	EXPECT_NE(retained_normalized(frame.c_str()).find("› 12345678\n  abcdefgh\n  ijZ"),
 		  std::string::npos);
 	EXPECT_EQ(nt_view_frame(editor).height, 3);
-	EXPECT_EQ(cursor_x, 1);
+	EXPECT_EQ(cursor_x, 5);
 	EXPECT_EQ(cursor_y, editor_y + 2);
-	for (const char *text : {"12345678", "12345678\n"}) {
-		ASSERT_EQ(nt_text_field_set_text(editor, text), 0);
-		ASSERT_EQ(nt_application_render(app), 0);
-		EXPECT_EQ(nt_view_frame(editor).height, 2) << text;
-		EXPECT_EQ(cursor_x, 0) << text;
-		EXPECT_EQ(cursor_y, editor_y + 1) << text;
-	}
-
-	for (const char *text : {"12345678\nabcdefghij", "12345678\nabcdefghij\n"}) {
-		ASSERT_EQ(nt_text_field_set_text(editor, text), 0);
-		ASSERT_EQ(nt_application_render(app), 0);
-		EXPECT_EQ(nt_view_frame(editor).height, 3) << text;
-		EXPECT_EQ(cursor_x, 0) << text;
-		EXPECT_EQ(cursor_y, editor_y + 2) << text;
-	}
-
 	ASSERT_EQ(nt_text_field_set_text(editor, "123456中文abcd"), 0);
 	ASSERT_EQ(nt_application_render(app), 0);
-	EXPECT_NE(retained_normalized(frame.c_str()).find("› 123456中\n文abcd"), std::string::npos);
-	EXPECT_EQ(cursor_x, 6);
-	EXPECT_EQ(cursor_y, editor_y + 1);
-	ASSERT_EQ(nt_text_field_set_prompt_hanging_indent(editor, 1), 0);
-	ASSERT_EQ(nt_text_field_set_text(editor, "12345678abcdefghij"), 0);
-	ASSERT_EQ(nt_application_render(app), 0);
-	EXPECT_NE(retained_normalized(frame.c_str()).find("› 12345678\n  abcdefgh\n  ij"),
+	EXPECT_NE(retained_normalized(frame.c_str()).find("› 123456中\n  文abcd"),
 		  std::string::npos);
-	EXPECT_EQ(cursor_x, 4);
-	EXPECT_EQ(cursor_y, editor_y + 2);
+	EXPECT_EQ(cursor_x, 8);
+	EXPECT_EQ(cursor_y, editor_y + 1);
 }
 
 TEST_F(CliRetainedWidgetsTest, ComposerImageChipsKeepColorsWrappingAtomicEditsAndUndo)
@@ -1118,7 +1095,7 @@ TEST_F(CliRetainedWidgetsTest, ComposerImageChipsKeepColorsWrappingAtomicEditsAn
 	ASSERT_EQ(nt_application_render(app), 0);
 	EXPECT_NE(frame.find("\033[38;5;153m"), std::string::npos);
 	EXPECT_NE(frame.find("\033[48;5;24m"), std::string::npos);
-	EXPECT_NE(retained_normalized(frame.c_str()).find("› Compare [IMAGE#1][IMAG\nE#2]"),
+	EXPECT_NE(retained_normalized(frame.c_str()).find("› Compare [IMAGE#1][IMAG\n  E#2]"),
 		std::string::npos);
 	ASSERT_EQ(write(master, "\177", 1), 1);
 	ASSERT_EQ(nt_application_step(app, 100), 0);

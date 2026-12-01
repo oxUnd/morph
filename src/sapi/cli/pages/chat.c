@@ -2624,16 +2624,14 @@ static void cli_chat_page_build(struct nt_view_controller *controller, struct nt
 		nt_builder_fail(builder, nt_view_set_keymap(page->editor,
 			cli_chat_keymap(page->editor)));
 		nt_builder_fail(builder, nt_view_set_help_label(page->editor, "Chat"));
-		nt_builder_fail(builder, nt_text_field_set_prompt_hanging_indent(page->editor, 0));
 		nt_builder_fail(builder, nt_text_field_set_completion(page->editor, 1));
-		nt_builder_fail(builder, nt_text_field_set_prompt(page->editor,
-			cli_output_color_enabled(ctx) ? "› " : "> "));
 		struct nt_text_style prompt = {0};
 		if (cli_output_color_enabled(ctx))
 			prompt.foreground = (struct nt_color){NT_COLOR_INDEXED,
 				CLI_INPUT_MARKER_INDEX};
 
-		nt_builder_fail(builder, nt_text_field_set_prompt_style(page->editor, prompt));
+		nt_builder_fail(builder, cli_composer_set_marker(page->composer,
+			cli_output_color_enabled(ctx) ? "› " : "> ", prompt));
 		if (!nt_view_on(page->editor, NT_VIEW_EVENT_ACTION, cli_chat_page_action, page) ||
 		    !nt_view_on_full(page->editor, NT_VIEW_EVENT_KEY,
 				     &(struct nt_view_listener_options){
@@ -2788,8 +2786,6 @@ static int cli_chat_page_refresh(struct cli_chat_page *page)
 		if (!cli_model_get_mode(ctx, &ultra)) {
 			cli_composer_model_set_ultra(&ctx->composer, ultra,
 				cli_output_color_enabled(ctx));
-			nt_text_field_set_prompt(page->editor,
-				ultra ? "» " : cli_output_color_enabled(ctx) ? "› " : "> ");
 			struct nt_text_style prompt = {0};
 			if (cli_output_color_enabled(ctx)) {
 				prompt.foreground = (struct nt_color){
@@ -2798,7 +2794,8 @@ static int cli_chat_page_refresh(struct cli_chat_page *page)
 				prompt.attributes = ultra ? NT_STYLE_BOLD : 0;
 			}
 
-			nt_text_field_set_prompt_style(page->editor, prompt);
+			cli_composer_set_marker(page->composer,
+				ultra ? "» " : cli_output_color_enabled(ctx) ? "› " : "> ", prompt);
 		}
 
 		rc = cli_chat_page_footer(page, page->columns);

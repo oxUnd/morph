@@ -106,6 +106,12 @@ short report previews. Ordinary messages remain updates, not completed tasks.
 Show details and Hide details toggle full envelopes. Explicit human input stays
 a user message.
 
+The editable composer uses a separate prompt marker beside the text field.
+The outer input view paints the full gray background, including the marker
+column on continuation rows; child views inherit that background.
+Wrapped input aligns with the text field. When empty, the field shows
+`Ask anything, or / for commands`; the placeholder is not submitted.
+
 ## Empty conversations
 
 Empty chat views show Start a new task with `/help`, `/resume`, `/skills`, and
