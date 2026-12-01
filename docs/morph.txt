@@ -478,7 +478,7 @@ The editable composer uses a separate prompt marker beside the text field.
 The outer input view paints the full gray background, including the marker
 column on continuation rows; child views inherit that background.
 Wrapped input aligns with the text field. When empty, the field shows
-"Ask anything, or / for commands"; the placeholder is not submitted.
+"Ask morph anything, or / for commands"; the placeholder is not submitted.
 
 Empty conversations show a Start a new task card with common commands. Clicking
 a command fills the composer; Enter runs it. The card disappears after the first
@@ -565,8 +565,9 @@ Reconnecting, Running command, Cancelling, or a pending interaction.
 
 Agent and background-job summaries, scheduled-task counts, session naming,
 recap generation, MCP connection progress, and queued messages appear below the
-main status. Detail rows use independent gray "  └ " elbows, aligned with the
-W in Working. They have no additional status circles or connected tree spine.
+main status. Category summaries use independent gray "  └ " elbows, aligned
+with the W in Working. Items below a category retain the same elbow and indent
+two additional columns. Rows without a category keep their original position. They have no additional status circles or connected tree spine.
 Rows are bounded and clipped to one line. Background job counts follow the label
 (Background · N running · /jobs), as queued message counts do. Waiting command
 previews use at most 80 columns; open /jobs for job details. Short terminals
@@ -598,7 +599,8 @@ opens the current turn's full reasoning and tool details, including live updates
 Ctrl+T or Esc returns to the conversation. During a turn, the purple shortcut
 hint appears at the end of the Working row.
 The first activity marker occupies the leftmost column; every subordinate row
-starts with an independent elbow two columns in and contains no status marker.
+uses the same independent elbow and contains no status marker. Category rows
+start two columns in; their items start four columns in.
 Task bodies use the same Markdown renderer as replies. Ctrl+K opens the
 shortcut reference for the current view.
 
@@ -659,8 +661,9 @@ Tab or Left/Right switches, f sends a follow-up, k interrupts, and Esc returns.
 The Working label uses a repeating gray-to-white sweep driven by TUI animation;
 no-color output remains steady.
 Live agent activity and waiting status appear in the activity region above the
-input. Multiple agents use independent gray elbow-line rows aligned with the
-Working text, without circle markers before their paths;
+input. Agent summaries align with the Working text. Agent items retain their
+independent gray elbows and indent two more columns beneath the summary,
+without circle markers before their paths;
 click an agent path to open its feed.
 Children compile and test in MORPH_AGENT_SCRATCH with scoped workspace writes.
 An optional weighted token budget covers the session tree. Enable it under

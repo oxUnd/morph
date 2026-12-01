@@ -169,6 +169,8 @@ def check_wait_details(terminal):
     assert rows[waiting + 1].startswith('  └ '), '\n'.join(rows)
     assert rows[waiting].index('Waiting') == rows[waiting + 1].index('└') == 2
     assert terminal.screen.buffer[waiting + 1][2].fg == '8a8a8a'
+    assert rows[waiting + 2].startswith('    └ '), '\n'.join(rows)
+    assert terminal.screen.buffer[waiting + 2][4].fg == '8a8a8a'
 
 
 def check_pulse(terminal, marker_count, draft=None):

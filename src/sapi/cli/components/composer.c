@@ -240,7 +240,7 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 	const struct nt_view_options editor_options = {.max_height = 6};
 	struct nt_view *editor = nt_text_field_add(
 		builder, composer->input, &(struct nt_text_field_options){.limit = 1024u * 1024u,
-			.placeholder = "Ask anything, or / for commands"},
+			.placeholder = "Ask morph anything, or / for commands"},
 		&editor_options);
 	composer->editor = editor;
 	if (editor) {

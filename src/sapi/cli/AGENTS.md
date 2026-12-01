@@ -69,8 +69,9 @@ Paths such as `components/` and `presentation/` below are relative to this direc
   The bottom dock owns Back to bottom, activity, input and the single-line
   status bar as four sibling regions. Only the first activity row has a status
   marker. Subordinate agent/job/task/queue summaries and details use independent
-  `CLI_ACTIVITY_CHILD_PREFIX` elbows aligned with the first letter of the header,
-  without additional status markers, connected spines or nested branches.
+  `CLI_ACTIVITY_CHILD_PREFIX` elbows. Summaries align with the first letter of
+  the header; category items indent two additional columns with the same elbow.
+  Do not add status markers or connected spines.
   Keep activity outside the input-only composer. Blink only transient live
   indicators; keep completed history static and no-color/plain output steady.
   Update dots in place without erasing the composer or replaying tool output.
@@ -79,8 +80,9 @@ Paths such as `components/` and `presentation/` below are relative to this direc
   parent/child relationships with explicit `├` / `└` branches and `│` continuation
   lines where needed; indentation alone must never imply a relationship.
   Activity details (queued messages and their overflow count, live
-  subagents, and waited background commands) use flat gray `└` rows. Align the
-  elbow with the `W` in `Working`, two columns after the top-level marker.
+  subagents, and waited background commands) keep their gray `└` rows. Category
+  summaries place the elbow at the `W` in `Working`; their items indent two more
+  columns. Rows without a category retain the summary-level position.
 - Use `–` (dim gray) for cancelled/interrupted/skipped work and `⚠` (yellow)
   for warnings. `◇` is reserved for neutral system information, not outcomes.
   A plain message/section bullet may use `●` without claiming success.

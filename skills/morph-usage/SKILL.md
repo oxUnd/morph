@@ -110,7 +110,7 @@ The editable composer uses a separate prompt marker beside the text field.
 The outer input view paints the full gray background, including the marker
 column on continuation rows; child views inherit that background.
 Wrapped input aligns with the text field. When empty, the field shows
-`Ask anything, or / for commands`; the placeholder is not submitted.
+`Ask morph anything, or / for commands`; the placeholder is not submitted.
 
 ## Empty conversations
 
@@ -139,8 +139,10 @@ Only the first live activity row has a status marker. Its label changes for work
 agent/background-job waits, retries/reconnection, commands, cancellation, approval,
 and questions. Agent summaries, jobs, scheduled tasks, queue previews, session
 naming, recaps and MCP connection progress follow in the same activity region.
-Every subordinate row uses an independent gray `  └ ` elbow aligned with the
-`W` in `Working`, without status circles, a connected spine, or nested levels.
+Category summaries use independent gray `  └ ` elbows aligned with the `W` in
+`Working`. Items beneath a category retain the same elbow and indent two more
+columns. Rows without a category keep their original position. No additional
+status circles or connected spines are added.
 
 Queue previews are single-line and bounded, with overflow counts. Background job
 counts follow the label (Background · N running · /jobs), as queued message

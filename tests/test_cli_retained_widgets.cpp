@@ -1527,6 +1527,10 @@ TEST_F(CliRetainedWidgetsTest, ActivityMeasurementsAndRepeatedSnapshotsKeepPubli
 		"  └ Messages queued · 1", "  └ Keep this complete UTF-8 draft 中文"), 0);
 	ASSERT_EQ(cli_chat_dock_fit(component, 120, 24, 0), 0);
 	ASSERT_EQ(nt_application_step(app, 0), 0);
+	const auto queue_details = nt_view_frame(
+		cli_activity_details_borrow(dock_activity, CLI_ACTIVITY_QUEUE));
+	EXPECT_EQ(queue_details.x, nt_view_frame(dock_activity).x + 2);
+	EXPECT_EQ(queue_details.width, nt_view_frame(dock_activity).width - 2);
 	const int baseline = rendered_frames;
 	const std::string published = frame;
 	for (int columns : {60, 80, 120}) {

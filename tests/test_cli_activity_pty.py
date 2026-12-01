@@ -27,8 +27,8 @@ def check_rows(rows, draft, expected, back=False):
     for row in rows[header + 1:editor]:
         if not row.strip():
             continue
-        assert row.startswith('  └ '), diagnostic
-        assert row.index('└') == 2, diagnostic
+        assert row.startswith(('  └ ', '    └ ')), diagnostic
+        assert row.index('└') in (2, 4), diagnostic
         assert not row[4:].lstrip().startswith(('◉', '◯', '●', '✖', '?', '–')), diagnostic
         assert '├' not in row and '│' not in row, diagnostic
     buttons = [i for i, row in enumerate(rows) if '↓ Back to bottom' in row]
@@ -62,6 +62,10 @@ def scenario(binary, port, columns, color):
             assert not initial.is_set()
             terminal.send('\x15QUEUE_FOLLOWUP\r')
             wait_for(terminal, lambda: 'Messages queued' in '\n'.join(terminal.screen.display))
+            queued_rows = terminal.screen.display
+            category = next(i for i, row in enumerate(queued_rows) if 'Messages queued' in row)
+            assert queued_rows[category].startswith('  └ '), '\n'.join(queued_rows)
+            assert queued_rows[category + 1].startswith('    └ QUEUE_FOLLOWUP'), '\n'.join(queued_rows)
             terminal.send('DOCK_DRAFT')
             assert check_rows(terminal.screen.display, 'DOCK_DRAFT', 'Working') == editor
             terminal.send('\x1b[5~')

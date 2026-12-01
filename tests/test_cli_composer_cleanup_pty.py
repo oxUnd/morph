@@ -47,8 +47,8 @@ def empty_prompts(terminal):
             for row in history.top] if history is not None else []
     rows += terminal.screen.display
     return [row for row in rows if row.split('Ctrl+T transcript')[0].strip() in (
-        '>', '›', '> Ask anything, or / for commands',
-        '› Ask anything, or / for commands')]
+        '>', '›', '> Ask morph anything, or / for commands',
+        '› Ask morph anything, or / for commands')]
 
 
 class ComposerFrameStream:
@@ -134,8 +134,8 @@ def restored_composer_snapshot(terminal, label):
     while True:
         text = terminal.snapshot(label)
         if any(row.split('Ctrl+T transcript')[0].strip() in (
-                '>', '›', '> Ask anything, or / for commands',
-                '› Ask anything, or / for commands')
+                '>', '›', '> Ask morph anything, or / for commands',
+                '› Ask morph anything, or / for commands')
                for row in terminal.screen.display):
             return text
         assert time.monotonic() < deadline, terminal.screen.display

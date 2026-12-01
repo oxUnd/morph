@@ -191,6 +191,10 @@ int cli_activity_set_group(struct nt_view *view, enum cli_activity_group group,
 		rc = cli_activity_text_set(activity->groups[group].details,
 			&activity->groups[group].details_text, details, activity->styled, 0);
 
+	if (!rc)
+		rc = nt_view_set_margin(activity->groups[group].details,
+			(struct nt_view_insets){.left = *summary ? 2 : 0});
+
 	return rc;
 }
 

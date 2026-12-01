@@ -90,7 +90,8 @@ def run(driver, port, columns):
             wait_for(terminal, lambda: any('  └ /root/worker' in line for line in terminal.screen.display))
             active_row = next(line for line in terminal.screen.display if '  └ /root/worker' in line)
             agent_row = terminal.screen.display.index(active_row)
-            assert terminal.screen.buffer[agent_row][2].fg == '8a8a8a'
+            assert active_row.startswith('    └ /root/worker'), active_row
+            assert terminal.screen.buffer[agent_row][4].fg == '8a8a8a'
             assert 'CHILD_ACTIVITY_TASK' not in active_row
             working = next(line for line in terminal.screen.display if 'Working' in line)
             assert 'Agents: 1 running' in '\n'.join(terminal.screen.display), '\n'.join(terminal.screen.display)
