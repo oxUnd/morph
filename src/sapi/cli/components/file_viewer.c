@@ -86,8 +86,13 @@ static int cli_file_viewer_render(struct cli_file_viewer *viewer, int width)
 		rc = nt_text_view_set_text(viewer->document, "");
 	} else if (preview->markdown && !viewer->source) {
 		nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {0};
+		nb_buf directory NB_CLEANUP(nb_buf_cleanup) = {0};
+		rc = nb_path_dirname(&directory, preview->path);
+		if (rc)
+			return rc;
+
 		rc = cli_markdown_render_document(&rendered,
-			nb_buf_cstr(&preview->content), width, 0);
+			nb_buf_cstr(&preview->content), width, 0, nb_buf_cstr(&directory));
 		if (!rc)
 			rc = cli_messages_set_rendered_links(viewer->document,
 				nb_buf_cstr(&rendered), viewer->styled, &viewer->links);

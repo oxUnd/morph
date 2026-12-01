@@ -97,10 +97,11 @@ parser for model and MCP events. Cygwin builds apply the executable-path patch i
 
 Instance ownership and the optional mutable-global AST check: [docs/state-ownership.md](docs/state-ownership.md).
 
-CMake fetches [morph-markdown](https://github.com/oxUnd/morph-markdown/commit/77f60730f2971304c7858f15f73a86ad6929091e)
-at a pinned revision, including OSC 8 terminal hyperlinks, inline math line
-layout and Windows Terminal cell-size fixes. No checkout under `fronts/` is required. To develop against a
-local checkout, configure with
+CMake fetches [morph-markdown](https://github.com/oxUnd/morph-markdown/commit/ba72882ac8671be2a5fd91db89605b561d879954)
+at a pinned revision, including OSC 8 terminal hyperlinks with host-supplied
+base directories, inline math line layout and Windows Terminal cell-size fixes.
+No checkout under `fronts/` is required. To develop against a local checkout,
+configure with
 `-DFETCHCONTENT_SOURCE_DIR_MORPH_MARKDOWN=/path/to/morph-markdown`.
 
 ```bash

@@ -33,9 +33,10 @@ Do not assume an older installed binary supports unreleased source changes.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
 - Commands, session switching, clipboard shortcuts (macOS Ctrl+Cmd+V; Windows
   Ctrl+Alt+V for images), and interactive details: `*morph-cli*`.
-- Markdown rendering and terminal hyperlinks: `*morph-cli*`. OSC 8 link
-  clicks depend on terminal support and its configured opening gesture; relative
-  file links resolve against the process working directory.
+- Markdown rendering and links: `*morph-cli*`. Native chat file links open the
+  sidebar relative to the session workspace; links in previewed Markdown resolve
+  relative to that file. Terminal-managed OSC 8 clicks depend on terminal support
+  and its opening gesture; Morph supplies the workspace as their base directory.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).

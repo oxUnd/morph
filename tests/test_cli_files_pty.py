@@ -142,6 +142,43 @@ def image_case(binary, directory):
         terminal.child.close(force=True)
 
 
+def production_workspace_case(binary, directory, port):
+    for width in (120, 80, 60):
+        workspace = directory / str(width)
+        (workspace / 'guides').mkdir(parents=True)
+        (workspace / 'src').mkdir()
+        (workspace / 'guides/notes.md').write_text(
+            '# PRODUCTION_WORKSPACE_NOTES\n\n[Nested source](../src/demo.c:80)\n')
+        (workspace / 'src/demo.c').write_text('\n' * 79 +
+                                             '/* PRODUCTION_SOURCE_LOCATION */\n')
+        terminal = Terminal(binary, workspace, port, production=True,
+                            hooks_enabled=False)
+        release = None
+        try:
+            resize(terminal, width)
+            terminal.wait_for_composer()
+            terminal.send('/new production-workspace\r')
+            wait_for(terminal, lambda text: 'created and switched' in text,
+                     'production new session')
+            terminal.send('Show workspace files\r')
+            _, release = terminal.request()
+            release.delta = {'content': 'Inspect [Notes](guides/notes.md).'}
+            release.set()
+            wait_for(terminal, lambda text: 'Worked for' in text and 'Inspect Notes' in text,
+                     'production reply')
+            click_text(terminal, 'Notes')
+            wait_for(terminal, lambda text: 'PRODUCTION_WORKSPACE_NOTES' in text,
+                     'production link uses session workspace')
+            click_text(terminal, 'Nested source')
+            wait_for(terminal, lambda text: 'PRODUCTION_SOURCE_LOCATION' in text,
+                     'nested link uses preview directory and line suffix')
+        finally:
+            if release:
+                release.set()
+            terminal.child.close(force=True)
+    print('PASS: production workspace and nested Markdown links at 120/80/60 columns')
+
+
 def main():
     driver = Path(sys.argv[1]).resolve()
     server = LoopbackHTTPServer(('127.0.0.1', 0), Model)
@@ -385,6 +422,7 @@ def main():
                 release.set()
             terminal.child.close(force=True)
         binary = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else driver.with_name('morph')
+        production_workspace_case(binary, directory / 'production', server.server_port)
         plain_case(binary, directory / 'plain', server.server_port)
         image_case(binary, directory / 'images')
         print('PASS: production no-color mode, Unicode filenames and image tabs')

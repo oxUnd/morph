@@ -1006,7 +1006,7 @@ static int cli_chat_message_add(struct cli_application *ctx, int kind, const cha
 	page->last_assistant = NULL;
 	struct nt_view *view = cli_message_add_borrow(
 		page->builder, page->feed, (enum cli_message_kind)kind,
-			       text ? text : "", cli_output_color_enabled(ctx));
+		text ? text : "", cli_output_color_enabled(ctx), page->files_workdir);
 	if (view && kind == CLI_MESSAGE_USER) {
 		if (new_turn && !nb_vec_push_copy(&page->questions, &view))
 			nt_builder_fail(page->builder, NB_ERR_NOMEM);
@@ -1357,7 +1357,8 @@ static int cli_chat_page_stream(struct cli_application *ctx, int kind, const cha
 		page->stream_kind = kind;
 		page->stream_view = cli_message_add_borrow(page->builder, page->feed,
 							   (enum cli_message_kind)kind, "",
-							   cli_output_color_enabled(ctx));
+							   cli_output_color_enabled(ctx),
+							   page->files_workdir);
 		if (!page->stream_view)
 			return cli_chat_page_error(page);
 	}

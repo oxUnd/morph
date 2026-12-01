@@ -448,10 +448,13 @@ Common interactive commands:
 	/image <path>	Inject an image into context.
 	/render <path>	Render an image, video, or markdown file.
 
-Rendered Markdown links use OSC 8 hyperlinks in supporting terminals. The
-terminal controls the click gesture and opening application. Relative file
-links resolve against the process working directory. Terminals without OSC 8
-support still show the link label and destination.
+In interactive chat, clicking a local Markdown link opens the file sidebar.
+Relative paths in replies resolve against the current session workspace; links
+inside a previewed Markdown file resolve against that file's directory. URL
+escapes and source line suffixes remain meaningful for navigation.
+OSC 8 links also use the directory supplied by Morph; the terminal controls
+their opening gesture and application. Terminals without OSC 8 support still
+show labels and destinations.
 
 Most commands have short aliases: /q, /h, /n, /s, /rn, /del, /m,
 /cfg, /t, /ctx, /cp, /r, /mem, /perms, /x.  Use /help /command for exact

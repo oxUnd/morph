@@ -234,7 +234,8 @@ class CliRetainedWidgetsTest : public ::testing::Test
 							"A question with several words repeated across the available terminal width."
 						: "THIRD_QUESTION";
 					self->question_anchors[turn] = cli_message_add_borrow(builder,
-						self->question_feed, CLI_MESSAGE_USER, text.c_str(), 1);
+						self->question_feed, CLI_MESSAGE_USER, text.c_str(), 1,
+						nullptr);
 					if (turn == 0)
 						nt_builder_fail(builder, cli_message_set_ultra(self->question_anchors[turn], 1));
 
@@ -243,10 +244,11 @@ class CliRetainedWidgetsTest : public ::testing::Test
 						answer += "ANSWER_ROW\n";
 
 					cli_message_add_borrow(builder, self->question_feed,
-						CLI_MESSAGE_ASSISTANT, answer.c_str(), 1);
+						CLI_MESSAGE_ASSISTANT, answer.c_str(), 1, nullptr);
 					if (turn == 0)
 						cli_message_add_borrow(builder, self->question_feed,
-							CLI_MESSAGE_USER, "STEERING_REQUIREMENT", 1);
+							CLI_MESSAGE_USER, "STEERING_REQUIREMENT", 1,
+							nullptr);
 				}
 
 				self->editor = nt_text_field_add(builder, root, nullptr, nullptr);
@@ -297,7 +299,8 @@ class CliRetainedWidgetsTest : public ::testing::Test
 				auto *feed = nt_column_add(builder, scroll, 0, &fill);
 				for (auto kind : {CLI_MESSAGE_USER, CLI_MESSAGE_REASONING,
 						  CLI_MESSAGE_ASSISTANT})
-					cli_message_add_borrow(builder, feed, kind, "Short text", 1);
+					cli_message_add_borrow(builder, feed, kind, "Short text", 1,
+						nullptr);
 
 				self->component = cli_tool_call_add_borrow(builder, feed,
 					&self->tool, 1, 0);

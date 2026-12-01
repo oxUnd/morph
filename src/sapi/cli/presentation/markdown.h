@@ -8,10 +8,13 @@
 struct cli_application;
 
 /* Render a complete bounded document into a caller-owned buffer. No terminal
- * writes, media callbacks or presenter streaming state are involved. */
-int cli_markdown_render_document(nb_buf *out, const char *text, int columns, unsigned int indent);
+ * writes, media callbacks or presenter streaming state are involved. Relative
+ * links use link_base_directory, or the process directory when it is NULL. */
+int cli_markdown_render_document(nb_buf *out, const char *text, int columns, unsigned int indent,
+	const char *link_base_directory);
 /* Captures native media/math as well as text for retained rich-document parsing. */
-int cli_markdown_render_retained(nb_buf *out, const char *text, int columns, int styled);
+int cli_markdown_render_retained(nb_buf *out, const char *text, int columns, int styled,
+	const char *link_base_directory);
 
 struct cli_markdown_output {
 	struct cli_application *ctx;

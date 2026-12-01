@@ -21,6 +21,7 @@ struct cli_message {
 	struct nt_component_state *text, *ultra;
 	enum cli_message_kind kind;
 	nb_buf rendered;
+	char *workdir;
 	struct nt_view_size size;
 	int measured_width, published_width, styled;
 };
@@ -34,7 +35,8 @@ static int cli_message_format(struct cli_message *message, int columns)
 	nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {0};
 	int rc;
 	if (message->kind == CLI_MESSAGE_ASSISTANT)
-		rc = cli_markdown_render_retained(&rendered, text, columns, message->styled);
+		rc = cli_markdown_render_retained(&rendered, text, columns, message->styled,
+			message->workdir);
 	else {
 		struct cli_message_style style = {.columns = columns, .styled = message->styled};
 		rc = cli_messages_append(&rendered, CLI_MESSAGE_REASONING, text, &style);
@@ -145,7 +147,9 @@ static int cli_message_padding(struct nt_view *view, enum nt_view_edge edge,
 
 static void cli_message_destroy(struct nt_view *view)
 {
-	nb_buf_cleanup(&((struct cli_message *)view)->rendered);
+	struct cli_message *message = (struct cli_message *)view;
+	nb_buf_cleanup(&message->rendered);
+	free(message->workdir);
 }
 
 static int cli_message_hit_test_overlay(struct nt_view *view, int x, int y)
@@ -237,7 +241,8 @@ int cli_message_set_text_copy(struct nt_view *view, const char *text)
 }
 
 struct nt_view *cli_message_add_borrow(struct nt_builder *builder, struct nt_view *parent,
-				       enum cli_message_kind kind, const char *text, int styled)
+				       enum cli_message_kind kind, const char *text, int styled,
+				       const char *workdir)
 {
 	struct nt_view_options options = {.width = NT_FILL, .margin = {.top = 1}};
 	if (kind == CLI_MESSAGE_USER) {
@@ -259,6 +264,12 @@ struct nt_view *cli_message_add_borrow(struct nt_builder *builder, struct nt_vie
 	struct nt_view *view = &message->base;
 	message->kind = kind;
 	message->styled = styled;
+	message->workdir = workdir ? strdup(workdir) : NULL;
+	if (workdir && !message->workdir) {
+		nt_builder_fail(builder, NB_ERR_NOMEM);
+		return NULL;
+	}
+
 	message->measured_width = message->published_width = -1;
 	if (kind != CLI_MESSAGE_REASONING) {
 		struct nt_view_options marker = {0};

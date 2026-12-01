@@ -26,7 +26,7 @@
 #define CLI_MARKDOWN_IMAGE_MAX_ROWS 12u
 
 static int cli_markdown_terminal_supports_kitty(void);
-static int cli_markdown_retained_document(nb_buf *, const char *, int, int, int);
+static int cli_markdown_retained_document(nb_buf *, const char *, int, int, int, const char *);
 
 static char *cli_markdown_normalized_copy(const char *text)
 {
@@ -76,7 +76,8 @@ static void cli_markdown_renderer_cleanup(struct morph_md_kitty **owner)
 	}
 }
 
-int cli_markdown_render_document(nb_buf *out, const char *text, int columns, unsigned int indent)
+int cli_markdown_render_document(nb_buf *out, const char *text, int columns, unsigned int indent,
+	const char *link_base_directory)
 {
 	if (!out || !text)
 		return NB_ERR_INVAL;
@@ -87,6 +88,7 @@ int cli_markdown_render_document(nb_buf *out, const char *text, int columns, uns
 
 	struct morph_md_kitty_options options;
 	cli_markdown_options(&options, indent, indent);
+	options.link_base_directory = link_base_directory;
 	options.write = cli_markdown_document_write;
 	options.user_data = out;
 	options.load_image = cli_markdown_document_image;
@@ -108,6 +110,7 @@ int cli_markdown_render_document(nb_buf *out, const char *text, int columns, uns
 struct cli_markdown_retained {
 	nb_buf *out;
 	int columns, styled, error;
+	const char *link_base_directory;
 };
 
 static void cli_markdown_retained_preview_cleanup(char **owner)
@@ -144,7 +147,8 @@ static void cli_markdown_retained_media(const char *type, const char *path, void
 		if (!output->error)
 			output->error =
 				cli_markdown_retained_document(output->out, nb_buf_cstr(&markdown),
-							       output->columns, output->styled, 0);
+							       output->columns, output->styled, 0,
+							       output->link_base_directory);
 	}
 
 	if (!output->error)
@@ -156,7 +160,7 @@ static void cli_markdown_retained_media(const char *type, const char *path, void
 }
 
 static int cli_markdown_retained_document(nb_buf *out, const char *text, int columns, int styled,
-					  int image_caption)
+					  int image_caption, const char *link_base_directory)
 {
 	if (!out || !text)
 		return NB_ERR_INVAL;
@@ -169,9 +173,11 @@ static int cli_markdown_retained_document(nb_buf *out, const char *text, int col
 	cli_markdown_options(&options, 0, 0);
 	/* The retained message's View owns its right padding. */
 	options.content_padding_right_columns = 0;
+	options.link_base_directory = link_base_directory;
 	options.write = cli_markdown_document_write;
 	options.user_data = out;
-	struct cli_markdown_retained output = {.out = out, .columns = columns, .styled = styled};
+	struct cli_markdown_retained output = {.out = out, .columns = columns, .styled = styled,
+		.link_base_directory = link_base_directory};
 	options.media = cli_markdown_retained_media;
 	options.media_user_data = &output;
 	options.terminal_fd = STDOUT_FILENO;
@@ -202,9 +208,10 @@ static int cli_markdown_retained_document(nb_buf *out, const char *text, int col
 	return rc ? rc : output.error;
 }
 
-int cli_markdown_render_retained(nb_buf *out, const char *text, int columns, int styled)
+int cli_markdown_render_retained(nb_buf *out, const char *text, int columns, int styled,
+	const char *link_base_directory)
 {
-	return cli_markdown_retained_document(out, text, columns, styled, 1);
+	return cli_markdown_retained_document(out, text, columns, styled, 1, link_base_directory);
 }
 
 static int cli_markdown_write(const char *bytes, size_t len, void *user)
@@ -326,6 +333,7 @@ static struct morph_md_kitty *cli_markdown_create(struct cli_application *ctx, u
 
 	output->ctx = ctx;
 	cli_markdown_options(&options, indent, initial_column);
+	options.link_base_directory = ctx->workdir;
 	font_path = morph_data_find(output->font_path, sizeof(output->font_path),
 				    "fonts/STIXTwoMath-Regular.ttf") == 0
 			    ? output->font_path

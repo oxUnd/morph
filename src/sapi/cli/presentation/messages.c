@@ -572,7 +572,7 @@ int cli_messages_append(nb_buf *out, enum cli_message_kind kind, const char *tex
 				      : NB_ERR_NOMEM);
 			if (rc == 0)
 				rc = cli_markdown_render_document(&document, safe, style->columns,
-								  2u);
+								  2u, NULL);
 
 			int tail = 0;
 			cli_output_track_tail(&tail, nb_buf_cstr(&document), document.len);

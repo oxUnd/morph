@@ -5,6 +5,7 @@ extern "C" {
 #include "sapi/cli/models/transcript.h"
 #include "sapi/cli/services/file_preview.h"
 #include "sapi/cli/presentation/messages.h"
+#include "sapi/cli/presentation/markdown.h"
 #include "sapi/cli/presentation/terminal_text.h"
 #include <nb/err.h>
 }
@@ -283,4 +284,33 @@ TEST_F(CliFilesTest, MarkdownHitRangesFollowWrappedDestinationsAndDistinctOccurr
 		"[A](same.md), [B](same.md)."), 0);
 	EXPECT_EQ(links.len, 4u);
 	cli_messages_links_cleanup(&links);
+}
+
+TEST_F(CliFilesTest, RenderedFileLinksUseSuppliedDirectoryAndKeepSourceLocations)
+{
+	for (int columns : {120, 80, 60}) {
+		for (bool retained : {false, true}) {
+			nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
+			const char *markdown = "[Source](src/demo%20file.c:80)";
+			int rc = retained
+				? cli_markdown_render_retained(&rendered, markdown, columns, 0,
+					directory)
+				: cli_markdown_render_document(&rendered, markdown, columns, 0,
+					directory);
+			ASSERT_EQ(rc, 0);
+			std::string text = nb_buf_cstr(&rendered);
+			size_t start = text.find("\033]8;;file://");
+			ASSERT_NE(start, std::string::npos);
+			start += strlen("\033]8;;");
+			size_t end = text.find("\033\\", start);
+			ASSERT_NE(end, std::string::npos);
+			std::string url = text.substr(start, end - start);
+			nb_buf path NB_CLEANUP(nb_buf_cleanup) = {};
+			int line = 0;
+			ASSERT_EQ(cli_files_resolve("/unused-workspace", url.c_str(),
+				&path, &line), 0);
+			EXPECT_EQ(nb_buf_cstr(&path), std::string(directory) + "/src/demo file.c");
+			EXPECT_EQ(line, 80);
+		}
+	}
 }

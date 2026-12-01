@@ -296,7 +296,8 @@ TEST_F(CliRetainedMediaTest, MarkdownMathUsesNativeImagesAcrossTerminalProtocols
 		for (const char *formula : formulas) {
 			SCOPED_TRACE(formula);
 			nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
-			ASSERT_EQ(cli_markdown_render_retained(&rendered, formula, 80, 1), 0);
+			ASSERT_EQ(cli_markdown_render_retained(&rendered, formula, 80, 1,
+				nullptr), 0);
 			ASSERT_NE(strstr(nb_buf_cstr(&rendered), "\033_Ga=T,f=32,"), nullptr);
 			ASSERT_EQ(cli_rich_document_set_rendered_copy(document,
 				nb_buf_cstr(&rendered), 1), 0);
@@ -317,7 +318,8 @@ TEST_F(CliRetainedMediaTest, PlainMathAndLiteralCodeDoNotProduceImages)
 		{"```latex\n\\[x^2\\]\n$$x^2$$\n```\n", 1}}) {
 		SCOPED_TRACE(sample.first);
 		nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
-		ASSERT_EQ(cli_markdown_render_retained(&rendered, sample.first, 80, sample.second), 0);
+		ASSERT_EQ(cli_markdown_render_retained(&rendered, sample.first, 80, sample.second,
+			nullptr), 0);
 		EXPECT_EQ(strstr(nb_buf_cstr(&rendered), "\033_G"), nullptr);
 		EXPECT_NE(strstr(nb_buf_cstr(&rendered), sample.second ? "x^2" : "\\frac"), nullptr);
 	}
@@ -337,7 +339,8 @@ TEST_P(CliMathLayoutTest, InlineMathSharesTheTextRowAndKeepsCellProportions)
 	Present();
 	nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
 	ASSERT_EQ(cli_markdown_render_retained(&rendered,
-		"**before** $x^2$ *middle* $\\frac{\\sqrt{5}}{2}$ after.\n", Columns(), 1), 0);
+		"**before** $x^2$ *middle* $\\frac{\\sqrt{5}}{2}$ after.\n", Columns(), 1,
+			nullptr), 0);
 	ASSERT_EQ(cli_rich_document_set_rendered_copy(document, nb_buf_cstr(&rendered), 1), 0);
 	ASSERT_EQ(nt_application_step(app, 0), 0);
 	ASSERT_EQ(placements.size(), 2u);
@@ -370,7 +373,8 @@ TEST_F(CliRetainedMediaTest, WindowsMathUsesTheSixelVirtualCellSize)
 	EXPECT_EQ(capabilities.cell_pixel_width, 10);
 	EXPECT_EQ(capabilities.cell_pixel_height, 20);
 	nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
-	ASSERT_EQ(cli_markdown_render_retained(&rendered, "before $x^2$ after\n", 80, 1), 0);
+	ASSERT_EQ(cli_markdown_render_retained(&rendered, "before $x^2$ after\n", 80, 1,
+		nullptr), 0);
 	const char *transfer = strstr(nb_buf_cstr(&rendered), "\033_Ga=T,f=32,s=");
 	ASSERT_NE(transfer, nullptr);
 	unsigned width = 0, height = 0, cells = 0, rows = 0;
@@ -386,7 +390,8 @@ TEST_P(CliMathLayoutTest, WrappedMathPreservesSentenceOrderAndPunctuation)
 	const std::string prefix(static_cast<size_t>(Columns() - 12), 'a');
 	const std::string markdown = prefix + " $\\frac{\\sqrt{5}}{2}$, after sentence.\n";
 	nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
-	ASSERT_EQ(cli_markdown_render_retained(&rendered, markdown.c_str(), Columns(), 1), 0);
+	ASSERT_EQ(cli_markdown_render_retained(&rendered, markdown.c_str(), Columns(), 1,
+		nullptr), 0);
 	ASSERT_EQ(cli_rich_document_set_rendered_copy(document, nb_buf_cstr(&rendered), 1), 0);
 	ASSERT_EQ(nt_application_step(app, 0), 0);
 	ASSERT_EQ(placements.size(), 1u);
@@ -405,7 +410,8 @@ TEST_F(CliRetainedMediaTest, WideFormulasRetainIntrinsicSizeInNarrowDocuments)
 	for (int columns : {120, 20}) {
 		nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
 		ASSERT_EQ(cli_markdown_render_retained(&rendered,
-			"before $a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p$ after\n", columns, 1), 0);
+			"before $a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p$ after\n", columns, 1,
+				nullptr), 0);
 		const char *transfer = strstr(nb_buf_cstr(&rendered), "\033_Ga=T,f=32,s=");
 		ASSERT_NE(transfer, nullptr);
 		unsigned width = 0, height = 0, cells = 0, rows = 0;
@@ -426,7 +432,7 @@ TEST_F(CliRetainedMediaTest, DisplayMathOwnsExactlyOneBlankRowOnEachSide)
 	Present();
 	nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
 	ASSERT_EQ(cli_markdown_render_retained(&rendered,
-		"before\n\n$$x^2$$\n\nafter\n", 80, 1), 0);
+		"before\n\n$$x^2$$\n\nafter\n", 80, 1, nullptr), 0);
 	ASSERT_EQ(cli_rich_document_set_rendered_copy(document, nb_buf_cstr(&rendered), 1), 0);
 	ASSERT_EQ(nt_application_step(app, 0), 0);
 	ASSERT_EQ(placements.size(), 1u);
@@ -446,7 +452,8 @@ TEST_F(CliRetainedMediaTest, MathListMarkersAlignWithTheFirstTextLine)
 		nb_buf rendered NB_CLEANUP(nb_buf_cleanup) = {};
 		const std::string markdown = std::string(marker) +
 			"before $\\frac{\\sqrt{5}}{2}$ after\n";
-		ASSERT_EQ(cli_markdown_render_retained(&rendered, markdown.c_str(), 80, 1), 0);
+		ASSERT_EQ(cli_markdown_render_retained(&rendered, markdown.c_str(), 80, 1,
+			nullptr), 0);
 		ASSERT_EQ(cli_rich_document_set_rendered_copy(document, nb_buf_cstr(&rendered), 1), 0);
 		ASSERT_EQ(nt_application_step(app, 0), 0);
 		ASSERT_EQ(placements.size(), 1u);
