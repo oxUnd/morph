@@ -1,6 +1,7 @@
 # morph configuration file
 # Place at ~/.morph/config.toml
-# Environment variables referenced by api_key_env must be set before launch.
+# Environment variables referenced by api_key_env must be set before CLI launch.
+# Morph.app prompts for missing Keychain credentials and exports them for you.
 
 [general]
 # Generate a catch-up after 30 minutes unfocused and idle (at least 3 turns).

@@ -27,7 +27,7 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
-- First run, onboarding, and the macOS Finder/Dock launcher (Kitty → iTerm2 → Ghostty, with a Kitty single-window profile, config dropdown and workspace chooser and morphctl Keychain credentials): `*morph-quickstart*`.
+- First run, onboarding, and the macOS Finder/Dock launcher (Kitty → iTerm2 → Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
@@ -66,8 +66,13 @@ Do not assume an older installed binary supports unreleased source changes.
   Keep provider-specific fields scoped to the selected adapter.
 - Do not invent model IDs, capability support, token limits, or prices. Preserve
   a user's deployment/endpoint ID; setup defaults and hand-written defaults can differ.
-- Use `api_key_env` in examples and explain that it must be exported before launch.
-  Setup also permits a hidden key saved in the local config. Never echo real keys.
+- Use `api_key_env` in examples. CLI users export it before launch. The macOS
+  App checks one grouped Keychain item's nonsecret metadata and asks for missing
+  keys; upgrading from old per-key storage requires entering keys once. It never
+  reads or changes the old `morphctl.*` items. On Launch, it reads the bundle at
+  most once and passes required keys in memory; the terminal helper never queries
+  Keychain. Keep signing identity stable across updates. Setup also permits a
+  hidden key saved in the local config. Never echo real keys.
 - Separate `/recap` (a user-facing catch-up) from `/compress` (context reduction).
   Neither thinking previews nor recaps require inventing a separate model setting.
 - Explain the actual HTTP status and provider detail when available. A 400

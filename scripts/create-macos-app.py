@@ -6,33 +6,38 @@ import hashlib
 import os
 from pathlib import Path
 import plistlib
-import shlex
+import re
 import shutil
 import subprocess
 import sys
 
 
-def launch_script(binary):
+def choose_signing_identity(listing):
+    identities = re.findall(r'^\s*\d+\) ([0-9A-Fa-f]{40}) "([^"]+)"', listing, re.MULTILINE)
+    for prefix in ("Developer ID Application:", "Apple Development:"):
+        matches = [fingerprint for fingerprint, name in identities if name.startswith(prefix)]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError("Multiple signing identities found; choose one with --sign-identity.")
+    raise ValueError("No stable signing identity found. Use --sign-identity with a certificate, "
+                     "or explicitly use --sign-identity - for an ad-hoc test build.")
+
+
+def launch_script():
     return """#!/bin/bash
 set +x
 set +v
-load_key() {
-    local name="$1" env_name="$2" value
-    if value="$(/usr/bin/security find-generic-password \\
-        -a "${USER:-$(/usr/bin/id -un)}" -s "morphctl.$name" -w 2>/dev/null)"; then
-        export "$env_name=$value"
-    fi
-}
-load_key deepseek DEEPSEEK_API_KEY
-load_key volcengine VOLCENGINE_API_KEY
-load_key mimo MIMO_API_KEY
-exec """ + shlex.quote(str(binary)) + " \"$@\"\n"
-
+exec "$(/usr/bin/dirname "$0")/../MacOS/Morph" --run "$@"
+"""
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.version_info < (3, 11):
+        parser.error("Creating the launcher requires Python 3.11 or newer.")
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("build/Morph.app"))
+    parser.add_argument("--sign-identity", help="Stable codesigning identity; '-' explicitly selects ad-hoc signing")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This launcher requires macOS.")
@@ -47,18 +52,31 @@ def main():
         parser.error("--output must end in .app")
     if output.exists():
         parser.error(f"Output already exists: {output}; remove it before rebuilding")
+    identity = args.sign_identity
+    if identity is None:
+        listing = subprocess.run(["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"],
+                                 capture_output=True, text=True, check=True).stdout
+        try:
+            identity = choose_signing_identity(listing)
+        except ValueError as error:
+            parser.error(str(error))
     output.parent.mkdir(parents=True, exist_ok=True)
     resources = output / "Contents/Resources"
     executable = output / "Contents/MacOS/Morph"
     resources.mkdir(parents=True)
     executable.parent.mkdir(parents=True)
     source = Path(__file__).with_name("macos-launcher.swift")
+    credentials = Path(__file__).with_name("macos-credentials.swift")
+    handoff = Path(__file__).with_name("macos-handoff.swift")
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", "-framework", "AppKit",
-                    str(source), "-o", str(executable)], check=True)
+                    "-framework", "Security", str(source), str(credentials), str(handoff),
+                    "-o", str(executable)], check=True)
+    shutil.copy2(Path(__file__).with_name("macos-config-env.py"),
+                 resources / "macos-config-env.py")
     shutil.copy2(Path(__file__).with_name("macos-kitty.conf"),
                  resources / "macos-kitty.conf")
     launcher = output / "Contents/Resources/launch-morph.sh"
-    launcher.write_text(launch_script(binary))
+    launcher.write_text(launch_script())
     launcher.chmod(0o700)
     icon_name = "Morph-" + hashlib.sha256(icon.read_bytes()).hexdigest()[:12]
     shutil.copy2(icon, output / f"Contents/Resources/{icon_name}.icns")
@@ -66,13 +84,16 @@ def main():
     info = dict(CFBundleIdentifier="com.morph.terminal-launcher",
                 CFBundleName="Morph", CFBundleDisplayName="Morph",
                 CFBundleExecutable="Morph", CFBundlePackageType="APPL",
-                CFBundleVersion="1", CFBundleShortVersionString="1.0",
+                CFBundleVersion="4", CFBundleShortVersionString="2.1",
+                MorphExecutable=str(binary),
+                MorphPythonExecutable=sys.executable,
+                MorphSigningIdentity=identity,
                 NSHighResolutionCapable=True,
                 NSAppleEventsUsageDescription="Morph opens your selected terminal.",
                 CFBundleIconFile=f"{icon_name}.icns", CFBundleIconName=icon_name)
     with plist_path.open("wb") as stream:
         plistlib.dump(info, stream)
-    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(output)],
+    subprocess.run(["/usr/bin/codesign", "--force", "--timestamp=none", "--sign", identity, str(output)],
                    check=True)
     print(f"Created {output} (launches {binary})")
 

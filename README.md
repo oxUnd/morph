@@ -128,28 +128,70 @@ terminal menu or external control entry point. iTerm2 and Ghostty fallbacks keep
 their normal behavior.
 
 The launcher bundles its Dock/Finder icon from `misc/macos/Morph.icns`.
-Double-click `Morph.app` in Finder or drag it to the Dock. It opens a new
-session in Kitty, iTerm2, or Ghostty (detected in that order). Each launch first
-shows one opaque native launch window with a configuration dropdown scanning
-`~/.morph/*.toml` (`config.toml` selected by default) and a workspace defaulting to
-`~/Work`. Browse selects another config file; Change selects another folder.
-Launch passes the selected file and folder as `-c` and `-w`; Cancel exits.
-The folder picker also supports creating a new folder; the selected workspace
-must exist before launching. Building the launcher requires the Swift
-compiler from Xcode Command Line Tools. If none is installed, the app
-asks you to install one; it never uses Apple Terminal. iTerm2 may require macOS
-automation permission. This is a local
-launcher referencing the absolute binary path, so keep the build directory and
-its runtime data in place. For an installed copy, pass its executable with
-`--binary /usr/local/bin/morph`. To recreate the launcher, remove the existing
-`Morph.app` first. The launcher runs `/bin/zsh -lic`, then loads the current user's Keychain entries
-`morphctl.deepseek`, `morphctl.volcengine`, and `morphctl.mimo` into
-`DEEPSEEK_API_KEY`, `VOLCENGINE_API_KEY`, and `MIMO_API_KEY`, matching
-`scripts/morphctl`. Successful reads override inherited values; missing or
-unavailable entries leave inherited values unchanged. Keychain may request access
-on launch. Secrets are read at runtime and are not stored in the App. Other
-`api_key_env` credentials can be exported in zsh startup files; the launcher does
-not inherit variables from the terminal that created it.
+Double-click `Morph.app` in Finder or drag it to the Dock. Its opaque launch
+window scans `~/.morph/*.toml` and remembers your last selected configuration,
+including files selected with Choose…. On first launch it selects `config.toml`
+when available. Workspace defaults to `~/Work`; Choose… selects or creates a
+folder. Start Session passes the selected file and folder as `-c` and `-w`; Cancel exits.
+If no supported terminal is installed, the app asks you to install one; it never
+uses Apple Terminal. iTerm2 may require macOS automation permission.
+
+Selecting a config parses all nonempty `api_key_env` entries in its TOML tables
+and arrays. The app silently checks variable names in the metadata of one grouped
+Keychain item, without reading secret values or allowing authentication dialogs.
+Repeated names share one key. If all required names are stored, the credential
+form starts collapsed; missing names automatically expand it. Click the heading
+to toggle. The window shrinks/grows with the form while keeping its top edge
+fixed. The scrollbar appears only when fields exceed the visible area. Existing
+keys have optional replacement fields: leave blank to keep the saved value.
+
+The app stores all of its API credentials together as an encrypted JSON value in
+one Keychain generic-password item: service `morph.app.credentials.v1`, account
+current username. Only variable names are kept as nonsecret item metadata.
+**Upgrading from the previous per-key storage requires entering the API keys once
+in the App.** It deliberately does not read, migrate, overwrite or delete old
+`morphctl.*` entries, avoiding their separate access-confirmation prompts. Those
+entries remain available to `morphctl`; changing a key in the App does not update
+the old CLI entries.
+
+On Start Session, the app validates all missing/replacement fields, reads the existing
+credential bundle at most once (zero reads when creating it initially), and saves
+one updated bundle if needed. A config with literal `api_key` and no `api_key_env`
+requires no Keychain access. Parse, read or save failures keep Morph from starting.
+The refresh button retries; successful saves are retained if terminal startup later fails.
+Only credentials required by the selected config are sent to the Morph process.
+
+Credentials are handed to the terminal helper through a one-use Unix socket in
+a private directory, never through arguments or regular files. Both peers verify
+the user, executable path and code-signing identity. The helper rechecks the config
+fingerprint, sets the process environment and execs Morph without any Keychain
+query. The handoff has a total timeout and is removed on success, failure or
+cancellation. The App waits for acknowledgement before exiting. Saved secrets are
+never displayed, printed, saved into TOML/App resources or stored in preferences;
+preferences retain only the config path.
+
+Keychain may still require unlocking or app-access approval for the single bundle
+after clicking Start Session, but the app no longer reads separate items per API key.
+Stable signing retains the App's identity across updates. The builder selects a
+unique Developer ID Application certificate, falling back to a unique Apple
+Development certificate. Use `--sign-identity <identity>` to select explicitly.
+It fails rather than silently changing to ad-hoc signing; `--sign-identity -` is
+an explicit test-build option and can cause approval to recur after updates.
+
+Creating the launcher requires Swift from Xcode Command Line Tools and Python
+3.11+. It records that Python interpreter's absolute path for TOML inspection;
+keep the interpreter available. This local launcher also references the absolute
+Morph binary path: keep its build directory and runtime data in place. For an
+installed copy use `--binary /usr/local/bin/morph`. To recreate the launcher,
+remove the existing `Morph.app` first.
+
+The launcher uses native AppKit forms, a workspace path control, and a disclosure
+triangle. Short key forms are inline with space for complete focus rings; large
+forms scroll. The File/Edit/Window menus provide standard editing shortcuts,
+Cmd+O to choose a config and Shift+Cmd+O to choose a workspace. File selection uses
+an asynchronous system sheet and reuses the panel within a launcher window.
+Cancelling a sheet preserves the current selection. Configuration scanning runs
+in the background. Start Session becomes Save & Start when entering new keys.
 
 CMake exports `build/compile_commands.json` by default. The project `.clangd`
 points clangd-based Vim LSP clients at that database, including the actual nbase,

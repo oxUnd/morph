@@ -48,28 +48,68 @@ On macOS, create a Finder/Dock entry after building:
 	python3 scripts/create-macos-app.py --binary build/bin/morph --output ~/Applications/Morph.app
 
 Double-click Morph.app to open Morph in Kitty, iTerm2, or Ghostty (detected in
-that order). An opaque native launch window lists ~/.morph/*.toml in a dropdown, with
-config.toml selected by default. Browse chooses another config file. Workspace
-defaults to ~/Work; Change opens a folder picker. Launch passes the selections
-as -c and -w; Cancel exits. The folder picker supports creating a new folder;
-the selected workspace must exist before launching. Creating the App
-requires the Swift compiler from Xcode Command Line Tools.
+that order). Its opaque window lists ~/.morph/*.toml, remembering the last
+selected config, including files chosen with Choose…. Initially config.toml is
+selected when available. Workspace defaults to ~/Work; Choose… selects or creates
+a folder. Start Session passes the selections as -c and -w; Cancel exits.
+
+Selecting a config parses all nonempty api_key_env entries in its TOML tables
+and arrays. Duplicate names share one key. The app silently checks only the
+variable-name metadata of one grouped Keychain item. It does not read secret
+values or allow authentication dialogs during this check. If all required keys
+are stored, the form starts collapsed; any missing key expands it. Click the
+heading to toggle. The window shrinks/grows with the form, keeping its top edge
+fixed. The scrollbar appears only for overflowing fields. Existing-key fields
+are optional replacements: blank keeps the saved value.
+
+All App API keys are stored together in one encrypted generic-password item:
+service morph.app.credentials.v1, account current username. Variable names are
+nonsecret metadata. Upgrading from per-key storage requires entering the API
+keys once in the App. Old morphctl.* entries are not read, migrated, changed or
+deleted. They remain usable by morphctl; App edits do not update old CLI entries.
+
+Clicking Start Session validates missing/replacement inputs, reads the existing bundle
+at most once and writes one updated bundle only if values changed. Initial setup
+needs no secret read. Literal api_key without api_key_env needs no Keychain
+access. Parse/read/save failures stop launch. The refresh button retries. Saved values
+remain available if opening the terminal fails.
+
+Only the selected config's required credentials are passed in memory over a
+one-use Unix socket in a private directory. Peers verify the user, executable
+path and code-signing identity. The terminal helper rechecks the config
+fingerprint, exports the received environment and execs Morph. It never queries
+Keychain. The channel has a total deadline and is cleaned up on success, failure
+or cancellation. Values never enter arguments, regular files, TOML, App resources,
+logs or preferences. Preferences remember only the config path.
+
+After Start Session, Keychain may require unlocking or app-access approval for that
+single credential bundle. The App no longer reads separate items per API key.
+Keep its bundle identifier and signing identity stable across updates. The
+builder chooses a unique Developer ID Application identity, or a unique Apple
+Development identity. --sign-identity <identity> chooses explicitly. It fails
+without a suitable identity; --sign-identity - explicitly creates an ad-hoc test
+build, whose updates may cause repeated authorization.
+
 The Kitty instance hides its tab bar and disables window/tab creation and split
 shortcuts, with the title Morph. Copy/paste, scrolling, font zoom and close/quit
-remain available. Existing fonts/themes are retained; other Kitty instances and
-configuration files are unaffected. Exiting Morph closes the window and quits
-that Kitty instance. Dock still shows Kitty. This restricts shortcuts, not all
-menu or external control entry points. iTerm2/Ghostty fallbacks are unchanged. If no supported terminal is installed,
-it asks you to install one; Apple Terminal is never used. iTerm2 may require
-macOS automation permission. The command runs through /bin/zsh -lic. The launcher references the absolute binary path; keep that build and
-its runtime data, or use --binary with an installed executable. Remove the old
-app before recreating it. After zsh startup, the launcher reads the current user's
-morphctl.deepseek, morphctl.volcengine and morphctl.mimo Keychain entries into
-DEEPSEEK_API_KEY, VOLCENGINE_API_KEY and MIMO_API_KEY. Successful reads override
-inherited values; unavailable entries leave them unchanged. Keychain may request
-access. Secrets are read at runtime, not stored in the App. Export other
-api_key_env credentials in zsh startup files; variables from the terminal that
-created the app are not inherited.
+remain available. Fonts/themes and other instances/config files are unaffected.
+Exiting Morph closes the window and quits that instance. Dock still shows Kitty.
+This limits shortcuts, not all menu or external control entry points. iTerm2 and
+Ghostty fallbacks retain normal behavior. Apple Terminal is never used; missing
+supported terminals produce an error. iTerm2 may need automation permission.
+
+Creating the App requires Swift from Xcode Command Line Tools and Python 3.11+.
+The recorded Python interpreter, Morph binary and runtime data must remain
+available at their absolute paths. Use --binary for an installed executable.
+Remove the old App before recreating it.
+
+The launch window uses native AppKit forms, a workspace path control and a
+standard disclosure triangle. Short key forms do not scroll and keep focus rings
+visible; large forms scroll as needed. File/Edit/Window menus provide standard
+editing shortcuts. Cmd+O chooses a config; Shift+Cmd+O chooses a workspace.
+File selection is an asynchronous system sheet, reusing one panel per launch
+window. Cancel preserves the current choices. Config scanning runs on a worker.
+Start Session becomes Save & Start when new key values are entered.
 
 Setup follows Role, Overview, and Save. Choose your role first;
 its required model capabilities cannot be skipped. Video creator requires text,

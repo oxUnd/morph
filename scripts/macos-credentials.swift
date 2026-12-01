@@ -1,0 +1,184 @@
+import Foundation
+import Security
+import LocalAuthentication
+import Darwin
+
+struct LauncherFailure: Error, LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+struct ConfigEnvironment: Decodable, Equatable {
+    let names: [String]
+    let fingerprint: String
+}
+
+func inspectConfiguration(_ url: URL) throws -> ConfigEnvironment {
+    guard let python = Bundle.main.object(forInfoDictionaryKey: "MorphPythonExecutable") as? String,
+          let script = Bundle.main.url(forResource: "macos-config-env", withExtension: "py") else {
+        throw LauncherFailure(message: "The bundled configuration inspector is missing.")
+    }
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = URL(fileURLWithPath: python)
+    process.arguments = [script.path, url.path]
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let deadline = DispatchWorkItem {
+        if process.isRunning { process.terminate() }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: deadline)
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    deadline.cancel()
+    if let result = try? JSONDecoder().decode(ConfigEnvironment.self, from: data), process.terminationStatus == 0 {
+        return result
+    }
+    if let result = try? JSONSerialization.jsonObject(with: data) as? [String: String], let message = result["error"] {
+        throw LauncherFailure(message: message)
+    }
+    throw LauncherFailure(message: "Could not inspect the configuration. Check that the launcher's Python 3.11+ installation is still available.")
+}
+
+protocol CredentialVault {
+    func storedNames() throws -> Set<String>
+    func load() throws -> [String: String]
+    func save(_ values: [String: String]) throws
+}
+
+struct SystemCredentialVault: CredentialVault {
+    let service: String
+    let authenticationContext: LAContext?
+
+    init(service: String = "morph.app.credentials.v1", authenticationContext: LAContext? = nil) {
+        self.service = service
+        self.authenticationContext = authenticationContext
+    }
+
+    func query() -> [String: Any] {
+        var request: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrAccount as String: NSUserName(),
+                                    kSecAttrService as String: service]
+        if let context = authenticationContext { request[kSecUseAuthenticationContext as String] = context }
+        return request
+    }
+
+    func failure(_ status: OSStatus) -> LauncherFailure {
+        let detail = SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error"
+        return LauncherFailure(message: "Keychain credential bundle: \(detail)")
+    }
+
+    func metadataQuery() -> [String: Any] {
+        var request = query()
+        request[kSecReturnAttributes as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        request[kSecUseAuthenticationContext as String] = context
+        return request
+    }
+
+    func storedNames() throws -> Set<String> {
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(metadataQuery() as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess else { throw failure(status) }
+        guard let attributes = result as? [String: Any],
+              let data = attributes[kSecAttrGeneric as String] as? Data,
+              let names = try? JSONDecoder().decode([String].self, from: data) else {
+            throw LauncherFailure(message: "The credential bundle metadata is invalid.")
+        }
+        return Set(names)
+    }
+
+    func load() throws -> [String: String] {
+        var request = query()
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        guard status == errSecSuccess else { throw failure(status) }
+        guard let data = result as? Data,
+              let values = try? JSONDecoder().decode([String: String].self, from: data) else {
+            throw LauncherFailure(message: "The credential bundle could not be decoded.")
+        }
+        return values
+    }
+
+    func save(_ values: [String: String]) throws {
+        let attributes: [String: Any] = [
+            kSecValueData as String: try JSONEncoder().encode(values),
+            kSecAttrGeneric as String: try JSONEncoder().encode(values.keys.sorted())]
+        let request = query()
+        var status = SecItemUpdate(request as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(request.merging(attributes) { _, new in new } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw failure(status) }
+    }
+}
+
+func missingCredentials(_ names: [String], vault: CredentialVault) throws -> [String] {
+    if names.isEmpty { return [] }
+    let stored = try vault.storedNames()
+    return names.filter { !stored.contains($0) }
+}
+
+func prepareCredentials(_ names: [String], inputs: [String: String], vault: CredentialVault) throws -> [String: String] {
+    if names.isEmpty { return [:] }
+    let required = Set(names)
+    let stored = try vault.storedNames()
+    for name in required {
+        let value = inputs[name] ?? ""
+        if !value.isEmpty || !stored.contains(name) {
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !value.utf8.contains(0) else {
+                throw LauncherFailure(message: "Enter a credential for \(name) before launching.")
+            }
+        }
+    }
+    let original = stored.isEmpty ? [:] : try vault.load()
+    var values = original
+    for name in required {
+        if let value = inputs[name], !value.isEmpty { values[name] = value }
+        guard let value = values[name], !value.isEmpty, !value.utf8.contains(0) else {
+            throw LauncherFailure(message: "The saved value for \(name) is unavailable. Expand the form to replace it.")
+        }
+    }
+    if values != original { try vault.save(values) }
+    return values.filter { required.contains($0.key) }
+}
+
+func runMorph(handoffPath: String) throws -> Never {
+    let (envelope, acknowledge) = try CredentialHandoff.receive(path: handoffPath)
+    defer { acknowledge(false) }
+    guard let configuredBinary = Bundle.main.object(forInfoDictionaryKey: "MorphExecutable") as? String,
+          envelope.binary == configuredBinary, FileManager.default.isExecutableFile(atPath: envelope.binary),
+          let configIndex = envelope.arguments.firstIndex(of: "-c"),
+          envelope.arguments.indices.contains(configIndex + 1) else {
+        throw LauncherFailure(message: "The launch request is invalid.")
+    }
+    let config = try inspectConfiguration(URL(fileURLWithPath: envelope.arguments[configIndex + 1]))
+    guard config.fingerprint == envelope.fingerprint,
+          Set(config.names) == Set(envelope.environment.keys) else {
+        throw LauncherFailure(message: "The configuration changed. Reopen Morph.app before launching.")
+    }
+    for (name, value) in envelope.environment {
+        guard name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil,
+              !value.isEmpty, !value.utf8.contains(0), setenv(name, value, 1) == 0 else {
+            throw LauncherFailure(message: "The credential environment could not be prepared.")
+        }
+    }
+    let strings = ([envelope.binary] + envelope.arguments).map { strdup($0) }
+    defer { for string in strings { free(string) } }
+    guard strings.allSatisfy({ $0 != nil }) else {
+        throw LauncherFailure(message: "Could not allocate launch arguments.")
+    }
+    acknowledge(true)
+    var pointers = strings + [nil]
+    pointers.withUnsafeMutableBufferPointer { buffer in
+        if let base = buffer.baseAddress { execv(envelope.binary, base) }
+    }
+    throw LauncherFailure(message: "Could not execute the Morph binary.")
+}

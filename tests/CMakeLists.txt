@@ -259,6 +259,12 @@ add_test(NAME file_write_extension COMMAND morph-file-write-tests)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+	if(APPLE AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
+		add_test(NAME macos_app_launcher
+			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_macos_launcher.py)
+		set_tests_properties(macos_app_launcher PROPERTIES TIMEOUT 120)
+	endif()
+
 	add_test(NAME cli_shortcuts_pty_integration
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_shortcuts_pty.py
 			$<TARGET_FILE:morph-cli-pty-driver> $<TARGET_FILE:morph-setup-pty-driver>)

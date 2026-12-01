@@ -11,30 +11,67 @@ configuration key. It follows the latest turn or the turn being browsed in histo
 ## First Run
 
 On macOS, after building, run `python3 scripts/create-macos-app.py --binary
-build/bin/morph --output ~/Applications/Morph.app` from the checkout. Double-click
-Morph.app to launch in Kitty, iTerm2, or Ghostty (detected in that order), in the
-selected workspace. A single opaque native launch window scans `~/.morph/*.toml` into
-a dropdown, selecting `config.toml` by default. Browse selects another config
-file. Workspace defaults to `~/Work`; Change opens a folder picker. Launch
-passes the selections as `-c` and `-w`; Cancel exits. The folder picker supports
-creating a new folder; the selected workspace must exist before launching.
-Building the App requires Swift from Xcode Command Line Tools.
-The Kitty instance hides its tab bar and disables window/tab creation and split
-shortcuts, retaining copy/paste, scrolling, font zoom and close/quit. It retains
-your fonts/theme without changing other instances or config files. Its title is
-Morph; exiting Morph closes the window and quits that instance. Dock still shows
-Kitty. This is a shortcut restriction; menus or external controls are not fully
-blocked. iTerm2/Ghostty fallbacks retain normal behavior. If none of the supported terminals is
-installed, it asks to install one; Apple Terminal is never used. The command runs through `/bin/zsh -lic`. The app references the absolute executable path and requires its runtime
-data to remain available. Use `--binary` for an installed executable instead;
-remove the old app before recreating it. iTerm2 may require macOS automation
-permission. After zsh startup, the launcher reads the current user's
-`morphctl.deepseek`, `morphctl.volcengine`, and `morphctl.mimo` Keychain entries
-into `DEEPSEEK_API_KEY`, `VOLCENGINE_API_KEY`, and `MIMO_API_KEY`. Successful reads
-override inherited values; unavailable entries preserve them. Keychain may ask
-for access. Secrets are read at runtime and are not stored in the App. Export
-other `api_key_env` variables in zsh startup files; the app does not inherit the
-creating terminal's environment.
+build/bin/morph --output ~/Applications/Morph.app` from the checkout. The opaque
+launch window scans `~/.morph/*.toml` and remembers the last selected config,
+including files chosen with Choose…. Initially `config.toml` is selected when
+available. Workspace defaults to `~/Work`; Choose… selects or creates a folder.
+Start Session passes the choices as `-c` and `-w`; Cancel exits.
+
+The App parses all nonempty `api_key_env` entries in the selected TOML's tables
+and arrays, deduplicating names. It silently checks only variable-name metadata
+in one Keychain item. This check neither reads secrets nor permits authentication
+dialogs. If all names are stored, the form starts collapsed; missing names expand
+it. The heading toggles it, the window shrinks/grows with a fixed top edge, and
+scrollbars appear only for overflow. Existing-key fields are optional replacements;
+leave blank to retain the saved value.
+
+The single encrypted generic-password item uses service `morph.app.credentials.v1`
+and the current username as account. Only variable names are nonsecret metadata.
+After upgrading from per-key storage, users must enter API keys once in the App.
+Old `morphctl.*` entries are deliberately not read, migrated, changed or deleted;
+the CLI can still use them. App key edits do not update those old entries.
+
+On Start Session, validate inputs, read the existing bundle at most once, merge changes
+and save one bundle if needed. A new bundle requires no secret read. Configs with
+literal `api_key` and no `api_key_env` bypass Keychain entirely. Parse/read/save
+failures stop launch; The refresh button retries. Saved changes remain if terminal
+startup subsequently fails. Only required variables are passed to Morph.
+
+The App sends credentials through a one-use Unix socket in a private directory.
+Both peers check user, executable path and code-signing identity; the helper also
+checks the config fingerprint. It exports the received values and execs Morph
+without querying Keychain. The App waits for acknowledgement. Timeouts and
+cancellation clean up the socket. Secrets are never displayed, logged, put in
+arguments, regular files, TOML, App resources or preferences. Preferences store
+only the selected config path. Authentication may be needed for the single bundle
+on Start Session; it is no longer requested per API-key item.
+
+Terminals are detected in Kitty → iTerm2 → Ghostty order. Kitty uses a dedicated
+single-window profile: hidden tab bar, disabled window/tab/split shortcuts,
+retained copy/paste/scroll/zoom/close shortcuts and existing fonts/theme. Exiting
+Morph quits that Kitty instance; Dock still shows Kitty. Menus/external controls
+are not fully blocked. Other instances/config files and fallback terminal
+behavior are unchanged. Apple Terminal is never used; missing supported terminals
+produce an error. iTerm2 may require automation permission.
+
+Keep the App's bundle identifier and signing identity stable across updates. The
+builder selects a unique Developer ID Application certificate, or a unique Apple
+Development certificate. `--sign-identity <identity>` selects explicitly. It fails
+without a suitable identity; `--sign-identity -` explicitly requests an ad-hoc test
+build, whose updates may require authorization again.
+
+Creating the App requires Swift from Xcode Command Line Tools and Python 3.11+.
+It records the Python interpreter's absolute path for TOML parsing. Keep that
+interpreter, Morph executable and runtime data available. Use `--binary` for an
+installed executable; remove the old App before recreating it.
+
+The launcher uses native AppKit forms, a path control for the workspace, and a
+disclosure triangle. Small key forms are inline with unclipped focus rings;
+large forms scroll. Standard File/Edit/Window menus support editing shortcuts,
+Cmd+O for configuration and Shift+Cmd+O for workspace. File selection uses a
+reused asynchronous system sheet; cancelling leaves selections unchanged.
+Config scanning runs in the background. The main action is Start Session, or
+Save & Start when entering new key values.
 
 Run `morph`, or `morph -c <new-config-path>`, in an interactive terminal with a
 missing config. Use `morph setup` or `morph setup -c <path>` to reconfigure an
