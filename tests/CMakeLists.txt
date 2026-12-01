@@ -261,7 +261,7 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
 	if(APPLE AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
 		add_test(NAME macos_app_launcher
-			COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_macos_launcher.py)
+			COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/macos/tests/test_macos_launcher.py)
 		set_tests_properties(macos_app_launcher PROPERTIES TIMEOUT 120)
 	endif()
 

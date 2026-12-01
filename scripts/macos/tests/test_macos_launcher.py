@@ -10,13 +10,21 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 INSPECTOR = ROOT / "scripts/macos-config-env.py"
 inspect_config = runpy.run_path(str(INSPECTOR))["inspect_config"]
 choose_signing_identity = runpy.run_path(str(ROOT / "scripts/create-macos-app.py"))["choose_signing_identity"]
 
 
 class ConfigTests(unittest.TestCase):
+    def test_starter_template(self):
+        import tomllib
+        template = ROOT / "misc/macos/starter-config.toml"
+        data = tomllib.loads(template.read_text())
+        self.assertEqual(set(data["model"]), {"text", "vision", "image", "video"})
+        self.assertNotIn("api_key", data["model"]["text"])
+        self.assertEqual(inspect_config(template)["names"], ["DEEPSEEK_API_KEY", "VOLCENGINE_API_KEY"])
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory(prefix="morph-config-test-")
         self.addCleanup(self.folder.cleanup)
@@ -82,10 +90,11 @@ class NativeLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="morph-native-test-") as directory:
             root = Path(directory)
             tests = root / "credential-tests"
-            subprocess.run(["/usr/bin/xcrun", "swiftc", "-warnings-as-errors", "-framework", "Security",
+            subprocess.run(["/usr/bin/xcrun", "swiftc", "-warnings-as-errors", "-framework", "Security", "-framework", "AppKit",
                             str(ROOT / "scripts/macos-credentials.swift"),
                             str(ROOT / "scripts/macos-handoff.swift"),
-                            str(ROOT / "tests/test_macos_credentials.swift"), "-o", str(tests)], check=True)
+                            str(ROOT / "scripts/macos-config-editor.swift"),
+                            str(Path(__file__).with_name("test_macos_credentials.swift")), "-o", str(tests)], check=True)
             subprocess.run([str(tests)], check=True)
             binary = root / "fake morph's binary"
             binary.write_text('''#!/bin/bash

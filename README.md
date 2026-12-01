@@ -133,6 +133,23 @@ window scans `~/.morph/*.toml` and remembers your last selected configuration,
 including files selected with Choose…. On first launch it selects `config.toml`
 when available. Workspace defaults to `~/Work`; Choose… selects or creates a
 folder. Start Session passes the selected file and folder as `-c` and `-w`; Cancel exits.
+
+The macOS launcher’s New… button (Cmd+N) creates a private `.toml` file from
+its bundled template based on `dev.toml` (without the personal iOS permission
+profile) and opens a built-in plain-text editor. Edit
+`provider`, `model`, `api_base`, and `api_key_env`; the last field is an environment
+variable name, not an API key. Edit… opens the selected configuration. The editor
+supports undo, Cmd+S, and Save & Use (Cmd+Return), which selects and reloads the
+saved configuration. Invalid TOML can be saved as a draft but cannot be used.
+Closing edited text prompts to save or discard; an externally changed file is
+not overwritten. Close the editor before starting a session.
+The gray Delete… link after Edit… confirms before moving the selected config to
+Trash, then selects another available config. Saved Keychain credentials remain.
+Close the editor before deleting a config.
+The launcher displays each full credential variable name above its input; long
+names wrap instead of being truncated. Overflowing forms reserve space for
+focus rings and scroll focused inputs into view during keyboard navigation.
+
 If no supported terminal is installed, the app asks you to install one; it never
 uses Apple Terminal. iTerm2 may require macOS automation permission.
 

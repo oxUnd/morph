@@ -1,0 +1,195 @@
+[general]
+default_session = "default"
+output_dir = "~/.morph/output"
+log_level = "debug"
+log_file = "~/.morph/log/agent.log"
+
+[model.text]
+provider    = "deepseek"
+adapter     = "deepseek"
+model       = "deepseek-flash"
+api_base    = "https://api.deepseek.com/v1"
+api_key_env   = "DEEPSEEK_API_KEY"
+context_limit   = 1048576
+max_tokens      = 65536
+timeout_seconds = 300
+retry_count     = 3
+extra_body_json = '''
+{
+  "thinking": {
+    "type": "enabled"
+  },
+  "reasoning_effort": "high"
+}
+'''
+
+[model.vision]
+provider    = "deepseek"
+adapter     = "deepseek"
+model       = "deepseek-flash"
+api_base    = "https://api.deepseek.com"
+api_key_env   = "DEEPSEEK_API_KEY"
+context_limit   = 128000
+max_tokens      = 16384
+timeout_seconds = 300
+retry_count     = 3
+extra_body_json = '''
+{
+  "thinking": {
+    "type": "disabled"
+  }
+}
+'''
+
+[model.image]
+provider    = "volcengine"
+adapter = "volcengine-images"
+model       = "doubao-seedream-5-0-flash-260915"
+api_base    = "https://ark.cn-beijing.volces.com/api/v3"
+api_key_env = "VOLCENGINE_API_KEY"
+
+[model.video]
+provider            = "volcengine-videos"
+model               = "doubao-seedance-2-0-mini-260615"
+api_base            = "https://ark.cn-beijing.volces.com/api/v3"
+api_key_env = "VOLCENGINE_API_KEY"
+poll_interval_seconds = 5
+poll_timeout_seconds  = 600
+
+[credits]
+daily_limit = -1
+currency = "CNY"
+cost_to_credit_coef = 1000.0
+input_token_credit_coef = 0.0
+output_token_credit_coef = 0.0
+image_unit_credit_coef = 0.0
+video_second_credit_coef = 0.0
+
+[[credits.prices]]
+provider = "deepseek"
+model = "deepseek-flash"
+kind = "model_text"
+input_per_million = 2.0
+cached_input_per_million = 0.04
+output_per_million = 8.0
+
+[[credits.prices]]
+provider = "volcengine"
+model = "doubao-seed-2-0-lite-260428"
+kind = "chat_text"
+input_per_million = 1.8
+output_per_million = 10.8
+
+[[credits.prices]]
+provider = "volcengine"
+model = "doubao-seedream-5-0-lite"
+kind = "image_gen"
+image_unit_per_million = 220000.0
+
+[[credits.prices]]
+provider = "volcengine"
+model = "doubao-seedream-4-5-251128"
+kind = "image_gen"
+image_unit_per_million = 250000.0
+
+[[credits.prices]]
+provider = "volcengine"
+model = "doubao-seedance-2-0-260128"
+kind = "model_video"
+input_per_million = 28.0
+output_per_million = 46.0
+
+[react]
+readonly_tools = ["mcp_exa__web_search_exa", "mcp_exa__web_fetch_exa"]
+max_iterations      = 2048
+tool_max_retries    = 3
+disabled_tools = ["file_list"]
+hitl_enabled = true
+hitl_auto_approve_readonly = true
+hitl_tools = ["exec"]
+
+[exec]
+shell = "/bin/bash"
+default_timeout_ms = 120000
+yield_time_ms = 10000
+max_inline_output = 32768
+max_session_output = 1048576
+kill_grace_ms = 500
+network =  true
+allow_host_execution = true
+
+[prompt]
+mode = "replace"
+system_prompt_file = "/opt/homebrew/share/morph/prompts/senior-engineer.txt"
+
+[react.permissions]
+request_tool_enabled = true
+
+[context]
+summarize_threshold_ratio = 0.84
+compress_target_ratio     = 0.5
+protocol_reserve_tokens = 4096
+keep_recent_rounds        = 6
+tool_result_max_tokens = 12000
+compaction_user_message_tokens = 8000
+compaction_summary_max_tokens = 4000
+compaction_prompt_file = ""
+compaction_warning_count = 3
+
+[render]
+prefer_image_protocol = "auto"
+mpv_args = "--really-quiet"
+
+[skill]
+
+[mcp]
+
+[[mcp.servers]]
+name           = "github"
+transport      = "http"
+url            = "https://api.githubcopilot.com/mcp/"
+auth_token_env = "GITHUB_PERSONAL_ACCESS_TOKEN"
+
+[[mcp.servers]]
+name          = "exa"
+transport     = "http"
+url           = "https://mcp.exa.ai/mcp"
+auto_connect  = true
+connect_timeout = 30
+
+[[mcp.servers]]
+name            = "my-coffee"
+transport       = "http"
+url             = "https://gwmcp.lkcoffee.com/order/user/mcp"
+auth_token_env  = "LKCOFFEE_MCP_TOKEN"
+connect_timeout = 30
+
+[[mcp.servers]]
+name            = "amap-maps"
+transport       = "http"
+url             = "https://mcp.amap.com/mcp?key=${auth_token}"
+auth_token_env  = "AMAP_MCP_TOKEN"
+connect_timeout = 30
+
+[[mcp.servers]]
+name            = "meego"
+transport       = "http"
+url             = "https://meego.larkoffice.com/mcp_server/v1"
+auth_token_env  = "MEEGO_MCP_TOKEN"
+connect_timeout = 30
+
+[permissions]
+access = "full"
+approval = "never"
+reviewer = "user"
+
+[agents]
+multi_agent_mode = "explicit"
+
+[[mcp.servers]]
+name = "cua-driver"
+transport = "stdio"
+command = "/opt/homebrew/bin/cua-driver"
+args = ["mcp"]
+auto_connect = true
+connect_timeout = 60

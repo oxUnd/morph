@@ -63,7 +63,17 @@ func startTerminal(_ arguments: [String]) throws {
     }
 }
 
-final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMenuItemValidation {
+final class CredentialField: NSSecureTextField {
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted, let row = superview {
+            row.scrollToVisible(row.bounds.insetBy(dx: -6, dy: -6))
+        }
+        return accepted
+    }
+}
+
+final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMenuItemValidation, NSApplicationDelegate {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 300),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     let root = NSStackView()
@@ -74,6 +84,13 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     let credentialScroll = NSScrollView()
     let credentialDetails = NSView()
     let browse = NSButton(title: "Choose…", target: nil, action: nil)
+    let newConfig = NSButton(title: "New…", target: nil, action: nil)
+    let editConfig = NSButton(title: "Edit…", target: nil, action: nil)
+    let deleteConfig = NSButton(title: "Delete…", target: nil, action: nil)
+    var deletingConfiguration = false
+    var editor: ConfigurationEditor?
+    var openingEditor = false
+    var savePanel: NSSavePanel?
     let change = NSButton(title: "Choose…", target: nil, action: nil)
     let launchButton = NSButton(title: "Start Session", target: nil, action: nil)
     let credentialsToggle = NSButton()
@@ -161,8 +178,24 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         change.setAccessibilityLabel("Choose workspace folder")
         for button in [browse, change] { button.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true }
         let configurationRow = stack([configs, browse], orientation: .horizontal, spacing: 8)
+        newConfig.target = self
+        newConfig.action = #selector(newConfiguration(_:))
+        editConfig.target = self
+        editConfig.action = #selector(editConfiguration(_:))
+        for button in [newConfig, editConfig] { button.bezelStyle = .rounded }
+        deleteConfig.target = self
+        deleteConfig.action = #selector(deleteConfiguration(_:))
+        deleteConfig.isBordered = false
+        deleteConfig.attributedTitle = NSAttributedString(string: "Delete…", attributes: [
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+            .underlineStyle: NSUnderlineStyle.single.rawValue])
+        deleteConfig.toolTip = "Move the selected configuration to Trash"
+        deleteConfig.setAccessibilityLabel("Delete configuration")
+        let configurationActions = stack([newConfig, editConfig, deleteConfig, NSView()], orientation: .horizontal, spacing: 8)
         let workspaceRow = stack([workspace, change], orientation: .horizontal, spacing: 8)
         let form = NSGridView(views: [[formLabel("Configuration:"), configurationRow],
+                                      [NSView(), configurationActions],
                                       [formLabel("Workspace:"), workspaceRow]])
         form.clipsToBounds = false
         form.rowSpacing = 12
@@ -330,7 +363,10 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func updateLaunchButton() {
-        launchButton.isEnabled = !saving && snapshot != nil && missingNames.allSatisfy { name in
+        deleteConfig.isEnabled = selectedConfig != nil && !saving && !picking && !openingEditor
+            && editor == nil && !deletingConfiguration
+
+        launchButton.isEnabled = !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && missingNames.allSatisfy { name in
             guard let field = fields[name] else { return false }
             return !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -349,34 +385,32 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     @objc func toggleCredentials(_ sender: Any?) { setCredentialsExpanded(!credentialsExpanded) }
 
-    func providerName(_ variable: String) -> String {
-        switch variable {
-        case "DEEPSEEK_API_KEY": return "DeepSeek"
-        case "VOLCENGINE_API_KEY": return "Volcengine"
-        case "MIMO_API_KEY": return "MiMo"
-        case "OPENAI_API_KEY": return "OpenAI"
-        case "ANTHROPIC_API_KEY": return "Anthropic"
-        default: return variable
-        }
-    }
-
     func renderFields(_ names: [String], drafts: [String: String] = [:]) {
         fields.removeAll()
         credentialScroll.documentView = nil
         for view in credentialDetails.subviews { view.removeFromSuperview() }
         var rows: [[NSView]] = []
         for name in names {
-            let label = formLabel(providerName(name) + ":")
+            let label = NSTextField(wrappingLabelWithString: name)
+            label.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+            label.lineBreakMode = .byCharWrapping
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
             label.toolTip = name
-            let field = NSSecureTextField()
+            let field = CredentialField()
             field.placeholderString = missingNames.contains(name) ? "API key" : "Saved in Keychain"
             field.stringValue = drafts[name] ?? ""
             field.bezelStyle = .roundedBezel
             field.font = .systemFont(ofSize: NSFont.systemFontSize)
             field.setAccessibilityLabel(name)
+            field.setAccessibilityTitleUIElement(label)
             field.toolTip = missingNames.contains(name) ? name : "Leave blank to keep the saved key."
             field.delegate = self
-            rows.append([label, field])
+            let row = stack([label, field], orientation: .vertical, spacing: 5)
+            row.alignment = .leading
+            row.clipsToBounds = false
+            label.widthAnchor.constraint(equalToConstant: 480).isActive = true
+            field.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
+            rows.append([row])
             fields[name] = field
         }
         if rows.isEmpty {
@@ -389,14 +423,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         let grid = NSGridView(views: rows)
         grid.clipsToBounds = false
         grid.rowSpacing = 12
-        grid.columnSpacing = 12
-        grid.yPlacement = .center
-        grid.rowAlignment = .firstBaseline
-        grid.column(at: 0).xPlacement = .trailing
-        grid.column(at: 0).width = 92
-        grid.column(at: 1).xPlacement = .fill
-        grid.column(at: 0).width = 88
-        grid.column(at: 1).width = 404
+        grid.yPlacement = .top
+        grid.column(at: 0).xPlacement = .fill
+        grid.column(at: 0).width = 480
         let gridHeight = ceil(grid.fittingSize.height)
         let available = max(96, (window.screen?.visibleFrame.height ?? 800) - 360)
         let maximum = min(280, available)
@@ -404,16 +433,19 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             credentialDetails.addSubview(grid)
             grid.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                grid.leadingAnchor.constraint(equalTo: credentialDetails.leadingAnchor, constant: 4),
-                grid.trailingAnchor.constraint(equalTo: credentialDetails.trailingAnchor, constant: -4),
+                grid.leadingAnchor.constraint(equalTo: credentialDetails.leadingAnchor, constant: 12),
+                grid.trailingAnchor.constraint(equalTo: credentialDetails.trailingAnchor, constant: -20),
                 grid.topAnchor.constraint(equalTo: credentialDetails.topAnchor, constant: 6),
                 grid.heightAnchor.constraint(equalToConstant: gridHeight)])
             fieldsContentHeight = gridHeight + 12
         } else {
-            grid.frame = NSRect(x: 0, y: 0, width: 504, height: gridHeight)
-            grid.autoresizingMask = [.width]
-            credentialScroll.documentView = grid
-            credentialScroll.contentInsets = NSEdgeInsets(top: 6, left: 4, bottom: 6, right: 4)
+            let document = NSView(frame: NSRect(x: 0, y: 0, width: 512, height: gridHeight + 16))
+            grid.frame = NSRect(x: 12, y: 8, width: 480, height: gridHeight)
+            document.addSubview(grid)
+            credentialScroll.hasHorizontalScroller = false
+            credentialScroll.autohidesScrollers = true
+            credentialScroll.documentView = document
+            credentialScroll.contentInsets = NSEdgeInsetsZero
             credentialDetails.addSubview(credentialScroll)
             credentialScroll.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
@@ -422,7 +454,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
                 credentialScroll.topAnchor.constraint(equalTo: credentialDetails.topAnchor),
                 credentialScroll.bottomAnchor.constraint(equalTo: credentialDetails.bottomAnchor)])
             fieldsContentHeight = maximum
-            grid.scroll(NSPoint(x: 0, y: grid.bounds.height))
+            document.scroll(NSPoint(x: 0, y: document.bounds.height))
         }
         detailsHeight?.constant = credentialsExpanded ? fieldsContentHeight : 0
         window.recalculateKeyViewLoop()
@@ -517,6 +549,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         application.addItem(.separator())
         item(application, "Quit Morph", #selector(cancelLaunch(_:)), "q", target: self)
         let file = menu("File")
+        item(file, "New Configuration…", #selector(newConfiguration(_:)), "n", target: self)
+        item(file, "Edit Configuration…", #selector(editConfiguration(_:)), target: self)
+        item(file, "Save", #selector(saveConfiguration(_:)), "s", target: self)
         item(file, "Choose Configuration…", #selector(chooseConfig(_:)), "o", target: self)
         item(file, "Choose Workspace…", #selector(chooseWorkspace(_:)), "o", modifiers: [.command, .shift], target: self)
         file.addItem(.separator())
@@ -538,6 +573,10 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(saveConfiguration(_:)) { return editor != nil && editor?.isSaving == false }
+        if menuItem.action == #selector(newConfiguration(_:)) || menuItem.action == #selector(editConfiguration(_:)) {
+            return !saving && !picking && !openingEditor
+        }
         if menuItem.action == #selector(chooseConfig(_:)) || menuItem.action == #selector(chooseWorkspace(_:)) {
             return !saving && !picking
         }
@@ -591,13 +630,13 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     func setSaving(_ value: Bool) {
         saving = value
         if value { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
-        for control in [configs, browse, change, retry] { control.isEnabled = !value }
+        for control in [configs, browse, change, retry, newConfig, editConfig] { control.isEnabled = !value }
         for field in fields.values { field.isEnabled = !value }
         updateLaunchButton()
     }
 
     @objc func launch(_ sender: Any?) {
-        guard !saving, let config = selectedConfig, let expected = snapshot else { return }
+        guard !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
         let placeholder = UUID().uuidString
         let arguments: [String]
         do { arguments = try terminalArguments(workspace: directory, handoffPath: placeholder) }
@@ -643,6 +682,135 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         }
     }
 
+    @objc func saveConfiguration(_ sender: Any?) { editor?.saveDocument(sender) }
+
+    func closeEditorThen(_ action: @escaping () -> Void) {
+        if let current = editor { current.requestClose { closed in if closed { action() } } }
+        else { action() }
+    }
+
+    @objc func newConfiguration(_ sender: Any?) {
+        guard !saving, !picking, !openingEditor else { return }
+        closeEditorThen { self.presentNewConfiguration() }
+    }
+
+    func presentNewConfiguration() {
+        guard window.attachedSheet == nil else { return }
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".morph")
+        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        catch { showStatus(error.localizedDescription, isError: true); return }
+        let panel = NSSavePanel()
+        savePanel = panel
+        picking = true
+        panel.title = "New Configuration"
+        panel.prompt = "Create"
+        panel.allowedContentTypes = [UTType(filenameExtension: "toml") ?? .plainText]
+        panel.canCreateDirectories = true
+        panel.directoryURL = folder
+        panel.nameFieldStringValue = FileManager.default.fileExists(atPath: folder.appendingPathComponent("config.toml").path)
+            ? "new-config.toml" : "config.toml"
+        panel.beginSheetModal(for: window) { response in
+            let destination = response == .OK ? panel.url : nil
+            panel.orderOut(nil)
+            self.savePanel = nil
+            self.picking = false
+            guard let url = destination else { return }
+            guard let template = Bundle.main.url(forResource: "starter-config", withExtension: "toml") else {
+                self.showStatus("The starter template is missing. Rebuild Morph.app.", isError: true)
+                return
+            }
+            do { try createInitialConfiguration(at: url, template: template) }
+            catch { self.showStatus(error.localizedDescription, isError: true); return }
+            self.openEditor(url)
+        }
+    }
+
+    @objc func editConfiguration(_ sender: Any?) {
+        guard !saving, !picking, !openingEditor, let url = selectedConfig else { return }
+        if let current = editor, current.url == url.resolvingSymlinksInPath() { current.show(); return }
+        closeEditorThen { self.openEditor(url) }
+    }
+
+    func selectConfiguration(_ url: URL) {
+        if !configURLs.contains(url) { configURLs.append(url) }
+        refreshConfigs(selecting: url)
+        refreshCredentials(preservingInputs: true)
+    }
+
+    func openEditor(_ source: URL) {
+        openingEditor = true
+        updateLaunchButton()
+        let url = source.resolvingSymlinksInPath()
+        credentialQueue.async {
+            let result = Result { try readConfigurationText(url) }
+            DispatchQueue.main.async {
+                self.openingEditor = false
+                switch result {
+                case .success(let text):
+                    self.selectConfiguration(url)
+                    let document = ConfigurationEditor(url: url, text: text, onSaved: { [weak self = self] saved in
+                        self?.selectConfiguration(saved)
+                    }, onClosed: { [weak self = self] in
+                        self?.editor = nil
+                        self?.updateLaunchButton()
+                        self?.window.makeKeyAndOrderFront(nil)
+                    })
+                    self.editor = document
+                    document.show()
+                case .failure(let error): self.showStatus(error.localizedDescription, isError: true)
+                }
+                self.updateLaunchButton()
+            }
+        }
+    }
+
+    @objc func deleteConfiguration(_ sender: Any?) {
+        guard !saving, !picking, !openingEditor, !deletingConfiguration,
+              editor == nil, window.attachedSheet == nil, let url = selectedConfig else { return }
+        let alert = NSAlert()
+        alert.messageText = "Move “\(url.lastPathComponent)” to Trash?"
+        alert.informativeText = "You can restore this configuration from Trash. Saved API keys will be kept.\n\n" + url.path
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
+        alert.buttons.first?.keyEquivalent = ""
+        alert.beginSheetModal(for: window) { response in
+            alert.window.orderOut(nil)
+            guard response == .alertFirstButtonReturn else { return }
+            self.deletingConfiguration = true
+            self.setSaving(true)
+            self.requestID = UUID()
+            self.credentialQueue.async {
+                let result = Result { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+                DispatchQueue.main.async {
+                    self.deletingConfiguration = false
+                    self.setSaving(false)
+                    switch result {
+                    case .success:
+                        self.configURLs.removeAll { $0 == url }
+                        if UserDefaults.standard.string(forKey: "lastConfiguration") == url.path {
+                            UserDefaults.standard.removeObject(forKey: "lastConfiguration")
+                        }
+                        self.refreshConfigs(selecting: nil)
+                        self.refreshCredentials()
+                    case .failure(let error):
+                        self.refreshCredentials(preservingInputs: true)
+                        self.showStatus(error.localizedDescription, isError: true)
+                    }
+                }
+            }
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !openingEditor, !deletingConfiguration else { return .terminateCancel }
+        guard let current = editor else { return .terminateNow }
+        if current.isSaving { return .terminateCancel }
+        DispatchQueue.main.async {
+            current.requestClose { closed in sender.reply(toApplicationShouldTerminate: closed) }
+        }
+        return .terminateLater
+    }
+
     @objc func cancelLaunch(_ sender: Any?) {
         activeHandoff?.cancel()
         NSApplication.shared.terminate(nil)
@@ -650,7 +818,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         activeHandoff?.cancel()
         NSApplication.shared.terminate(nil)
-        return true
+        return false
     }
 }
 
@@ -676,6 +844,7 @@ struct MorphLauncher {
         app.finishLaunching()
         app.activate(ignoringOtherApps: true)
         let controller = LaunchWindow()
+        app.delegate = controller
         controller.installMenuBar()
         DispatchQueue.main.async {
             controller.window.makeKeyAndOrderFront(nil)

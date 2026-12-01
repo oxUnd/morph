@@ -70,11 +70,14 @@ def main():
     handoff = Path(__file__).with_name("macos-handoff.swift")
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", "-framework", "AppKit",
                     "-framework", "Security", str(source), str(credentials), str(handoff),
+                    str(Path(__file__).with_name("macos-config-editor.swift")),
                     "-o", str(executable)], check=True)
     shutil.copy2(Path(__file__).with_name("macos-config-env.py"),
                  resources / "macos-config-env.py")
     shutil.copy2(Path(__file__).with_name("macos-kitty.conf"),
                  resources / "macos-kitty.conf")
+    shutil.copy2(Path(__file__).resolve().parent.parent / "misc/macos/starter-config.toml",
+                 resources / "starter-config.toml")
     launcher = output / "Contents/Resources/launch-morph.sh"
     launcher.write_text(launch_script())
     launcher.chmod(0o700)
@@ -84,7 +87,7 @@ def main():
     info = dict(CFBundleIdentifier="com.morph.terminal-launcher",
                 CFBundleName="Morph", CFBundleDisplayName="Morph",
                 CFBundleExecutable="Morph", CFBundlePackageType="APPL",
-                CFBundleVersion="4", CFBundleShortVersionString="2.1",
+                CFBundleVersion="5", CFBundleShortVersionString="2.2",
                 MorphExecutable=str(binary),
                 MorphPythonExecutable=sys.executable,
                 MorphSigningIdentity=identity,

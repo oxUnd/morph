@@ -169,3 +169,7 @@ remains live after the main turn finishes.
    restart; a successful check does not mean startup state was hot-reloaded.
 
 When changing `extra_body_json`, merge the requested fields with the existing object.
+
+For the macOS launcher’s New… template and built-in TOML editor, see
+[configuration](references/configuration.md). Keep API keys in Keychain. The launcher’s Delete… link moves configs to Trash
+after confirmation and preserves saved keys.

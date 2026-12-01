@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Security
 import LocalAuthentication
@@ -157,6 +158,30 @@ struct CredentialTests {
             try integration(args[2], workspace: args[3])
             return
         }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let template = folder.appendingPathComponent("template.toml")
+        let destination = folder.appendingPathComponent("new.toml")
+        try "original".write(to: template, atomically: true, encoding: .utf8)
+        try createInitialConfiguration(at: destination, template: template)
+        let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
+        precondition((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        do {
+            try createInitialConfiguration(at: destination, template: template)
+            preconditionFailure("Existing files must not be overwritten")
+        } catch {}
+        try saveConfigurationText("edited", at: destination, expected: "original", coordinator: NSFileCoordinator())
+        let edited = try readConfigurationText(destination)
+        precondition(edited == "edited")
+        do {
+            try saveConfigurationText("lost", at: destination, expected: "original", coordinator: NSFileCoordinator())
+            preconditionFailure("External edits must not be overwritten")
+        } catch {}
+        let preserved = try readConfigurationText(destination)
+        precondition(preserved == "edited")
+        let entries = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        precondition(entries.sorted() == ["new.toml", "template.toml"])
         try vaultTests()
         let context = LAContext()
         context.interactionNotAllowed = true
