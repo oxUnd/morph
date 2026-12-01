@@ -180,6 +180,22 @@ remains live after the main turn finishes.
 
 When changing `extra_body_json`, merge the requested fields with the existing object.
 
-For the macOS launcher’s New… template and built-in TOML editor, see
-[configuration](references/configuration.md). Keep API keys in Keychain. The launcher’s Delete… link moves configs to Trash
+If Kitty, iTerm2 and Ghostty are all missing, Install Kitty… runs
+`brew install --cask kitty`. Check Again must find a supported terminal before
+Start Session becomes available. Existing supported terminals are reused.
+
+For the macOS launcher’s New Configuration… template and built-in TOML editor, see
+[configuration](references/configuration.md). Keep API keys in Keychain. The launcher’s Move Configuration to Trash… menu action moves configs to Trash
 after confirmation and preserves saved keys.
+
+
+The macOS Quick Setup checks Homebrew, Morph, a supported terminal and Python
+asynchronously in the configuration window. Missing dependencies offer installation
+steps; Start Session stays disabled until ready. Click Ready to inspect and copy
+selected paths or refresh the checks. Discovery follows the account's interactive
+login-shell PATH, with Homebrew directories as fallbacks. Checks, config inspection
+and launch share the same environment snapshot; shell startup has a 10-second
+deadline and failure shows a retryable environment error. Bash follows its normal
+login-profile rules rather than sourcing .bashrc unconditionally. See
+[configuration](references/configuration.md) for installation, PATH resolution,
+explicit --binary overrides and safe --preview-setup demonstrations.

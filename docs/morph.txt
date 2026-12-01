@@ -49,20 +49,77 @@ On macOS, create a Finder/Dock entry after building:
 
 Double-click Morph.app to open Morph in Kitty, iTerm2, or Ghostty (detected in
 that order). Its opaque window lists ~/.morph/*.toml, remembering the last
-selected config, including files chosen with Choose…. Initially config.toml is
+selected config, including files chosen with Choose Configuration…. Initially config.toml is
 selected when available. Workspace defaults to ~/Work; Choose… selects or creates
 a folder. Start Session passes the selections as -c and -w; Cancel exits.
 
-The macOS launcher’s New… button (Cmd+N) creates a private `.toml` file from
+macOS launcher installation: omit --binary when creating a distributable App.
+It immediately shows a window and checks Homebrew, Morph and Python in the
+background in the Quick Setup window. If Homebrew is
+missing, open brew.sh and install it first. Install Morph… runs
+brew install oxund/morph/morph for missing Morph (automatically adding the tap),
+and installs python@3.14 if Python is missing. Click Check Again after installing.
+Configuration stays visible; Start Session is disabled until dependencies are present.
+An optional --binary prefers a local executable; otherwise the App discovers
+Morph through the resolved PATH, with Homebrew directories as fallbacks.
+
+If Kitty, iTerm2 and Ghostty are all missing, Install Kitty… runs
+`brew install --cask kitty`. Check Again must find a supported terminal before
+Start Session becomes available. Existing supported terminals are reused.
+
+Quick Setup shows an environment stepper above the configuration form: Homebrew,
+Morph, the detected terminal (Kitty by default) and Python. Completed steps turn green; the next missing step
+provides its installation action. Check Again refreshes the status asynchronously.
+When ready, the steps disappear and a compact Ready status appears beside the
+New Session heading in the same window.
+Click Ready to expand or collapse the environment details. The panel shows the
+selected Homebrew, Morph and Python executable paths, the selected terminal
+application path, and the shell used for the latest check. Paths are selectable for copying; long
+paths wrap. Check Again refreshes all paths asynchronously. Preview mode labels
+these paths Simulated instead of presenting them as detected installations.
+
+Environment checks initialize the account's default shell in an interactive
+login session on a worker, with a 10-second total deadline and bounded output.
+Startup banners are separated from environment data. zsh reads its normal login
+and interactive startup files; bash follows its login-file rules and reads
+.bashrc only if the login profile sources it. Other shells use their own startup
+rules. The launcher does not source individual dotfiles itself.
+Each Check Again refreshes the environment snapshot. Executables follow PATH
+order (including ~/.local/bin when configured); /opt/homebrew/bin and
+/usr/local/bin are appended as fallbacks. An explicit --binary remains preferred.
+Python must pass a Python 3.11+ compatibility probe. Shell failure or timeout is
+shown as an environment error with retry, rather than as a missing installation.
+Configuration inspection and session execution reuse the resolved environment
+and selected paths. Terminal startup uses a minimal /bin/sh bootstrap without
+reloading shell profiles; the private launch channel restores the snapshot while
+preserving terminal-specific variables such as TERM. Credentials remain on the
+private channel and are applied last. No environment dump is stored on disk.
+Aliases and shell functions are not executable dependencies.
+
+The stepper connects numbered circles at their centers; completed connections
+turn green. A compact accent-tinted task strip presents the next installation
+and Check Again actions. Command details appear in its tooltip. Missing terminal
+setup offers Kitty; an installed iTerm2 or Ghostty is named in its step.
+For a safe UI demonstration, run `open -n Morph.app --args --preview-setup`.
+Preview buttons advance simulated states without opening websites or installing
+anything; session launch stays disabled in preview mode.
+
+The configuration row’s `•••` menu groups Choose Configuration…, New
+Configuration…, Edit Configuration… and Move Configuration to Trash…. Workspace
+keeps its Choose… button. The collapsed API Keys row shows the saved key count;
+routine ready hints are hidden until expanded. Errors and missing-key guidance
+remain visible.
+
+The macOS launcher’s New Configuration… menu action (Cmd+N) creates a private `.toml` file from
 its bundled template based on `dev.toml` (without the personal iOS permission
 profile) and opens a built-in plain-text editor. Edit
 `provider`, `model`, `api_base`, and `api_key_env`; the last field is an environment
-variable name, not an API key. Edit… opens the selected configuration. The editor
+variable name, not an API key. Edit Configuration… opens the selected configuration. The editor
 supports undo, Cmd+S, and Save & Use (Cmd+Return), which selects and reloads the
 saved configuration. Invalid TOML can be saved as a draft but cannot be used.
 Closing edited text prompts to save or discard; an externally changed file is
 not overwritten. Close the editor before starting a session.
-The gray Delete… link after Edit… confirms before moving the selected config to
+The configuration menu’s Move Configuration to Trash… action confirms before moving the selected config to
 Trash, then selects another available config. Saved Keychain credentials remain.
 Close the editor before deleting a config.
 The launcher displays each full credential variable name above its input; long
@@ -111,12 +168,12 @@ shortcuts, with the title Morph. Copy/paste, scrolling, font zoom and close/quit
 remain available. Fonts/themes and other instances/config files are unaffected.
 Exiting Morph closes the window and quits that instance. Dock still shows Kitty.
 This limits shortcuts, not all menu or external control entry points. iTerm2 and
-Ghostty fallbacks retain normal behavior. Apple Terminal is never used; missing
-supported terminals produce an error. iTerm2 may need automation permission.
+Ghostty fallbacks retain normal behavior. Missing supported terminals offer a
+Kitty installation via Homebrew. Apple Terminal is used only for installation. iTerm2 may need automation permission.
 
 Creating the App requires Swift from Xcode Command Line Tools and Python 3.11+.
-The recorded Python interpreter, Morph binary and runtime data must remain
-available at their absolute paths. Use --binary for an installed executable.
+Homebrew executables are discovered on the target Mac. The optional --binary
+prefers a local executable while available; omit it for distribution.
 Remove the old App before recreating it.
 
 The launch window uses native AppKit forms, a workspace path control and a

@@ -99,8 +99,14 @@ func integration(_ configPath: String, workspace: String) throws {
     precondition(vault.reads == (config.names.isEmpty ? 0 : 1))
     guard let binary = Bundle.main.object(forInfoDictionaryKey: "MorphExecutable") as? String,
           let helper = Bundle.main.executableURL else { throw LauncherFailure(message: "Test bundle incomplete") }
+    var frozenEnvironment = ProcessInfo.processInfo.environment
+    frozenEnvironment["PATH"] = "/frozen/custom/bin:/usr/bin:/bin"
+    frozenEnvironment["MORPH_FROZEN_ENV"] = "from-snapshot"
+    frozenEnvironment["TERM"] = "dumb"
+    frozenEnvironment["DEEPSEEK_API_KEY"] = "stale-shell-value"
     let envelope = LaunchEnvelope(binary: binary, arguments: ["-c", configPath, "-w", workspace],
-                                  fingerprint: config.fingerprint, environment: values)
+                                  fingerprint: config.fingerprint, environment: values,
+                                  processEnvironment: frozenEnvironment, python: Bundle.main.object(forInfoDictionaryKey: "MorphPythonExecutable") as? String)
     let handoff = try CredentialHandoff()
     defer { handoff.cancel() }
     let attributes = try FileManager.default.attributesOfItem(atPath: handoff.path)
@@ -124,6 +130,11 @@ func integration(_ configPath: String, workspace: String) throws {
     let client = Process()
     client.executableURL = helper
     client.arguments = ["--run", "--handoff", handoff.path]
+    var terminalEnvironment = ProcessInfo.processInfo.environment
+    terminalEnvironment["PATH"] = "/different/terminal/bin:/usr/bin:/bin"
+    terminalEnvironment["MORPH_FROZEN_ENV"] = "from-terminal"
+    terminalEnvironment["TERM"] = "xterm-256color"
+    client.environment = terminalEnvironment
     let output = Pipe()
     client.standardOutput = output
     client.standardError = FileHandle.standardError
@@ -147,10 +158,106 @@ func integration(_ configPath: String, workspace: String) throws {
     print("Packaged handoff passed: one parent vault read; untrusted peer rejected; no regular credential files; helper only execs.")
 }
 
+func shellEnvironmentTests() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("morph-shell-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let localBin = folder.appendingPathComponent(".local/bin")
+    let alternateBin = folder.appendingPathComponent("alternate bin")
+    for directory in [localBin, alternateBin] {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let program = directory.appendingPathComponent("morph")
+        try "#!/bin/sh\nexit 0\n".write(to: program, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program.path)
+    }
+    let firstPath = localBin.path + ":" + alternateBin.path + ":/usr/bin:/bin"
+    precondition(launcherExecutable("morph", environment: ["PATH": firstPath]) == localBin.appendingPathComponent("morph").path)
+    precondition(launcherExecutable("morph", environment: ["PATH": alternateBin.path + ":" + localBin.path]) == alternateBin.appendingPathComponent("morph").path)
+    precondition(launcherExecutable("morph", configured: alternateBin.appendingPathComponent("morph").path,
+                                    environment: ["PATH": firstPath]) == alternateBin.appendingPathComponent("morph").path)
+    precondition(launcherExecutable(".local", environment: ["PATH": folder.path]) == nil)
+    guard let hostPython = launcherPythonExecutable() else {
+        throw LauncherFailure(message: "Shell tests require Python 3.11+.")
+    }
+    let oldPython = localBin.appendingPathComponent("python3")
+    try "#!/bin/sh\nexit 1\n".write(to: oldPython, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: oldPython.path)
+    let selectedPython = alternateBin.appendingPathComponent("python3")
+    try FileManager.default.createSymbolicLink(at: selectedPython, withDestinationURL: URL(fileURLWithPath: hostPython))
+    precondition(launcherPythonExecutable(environment: ["PATH": firstPath]) == selectedPython.path)
+    var inherited = ProcessInfo.processInfo.environment
+    inherited["HOME"] = folder.path
+    inherited["ZDOTDIR"] = folder.path
+    inherited["PATH"] = "/usr/bin:/bin"
+    try "export MORPH_LOGIN_MARKER=zprofile\n".write(to: folder.appendingPathComponent(".zprofile"), atomically: true, encoding: .utf8)
+    try "printf 'startup banner\\n'\nexport PATH=\(launcherShellQuote(firstPath))\nexport MORPH_RC_MARKER=zshrc\n".write(to: folder.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+    let zsh = try resolveLauncherEnvironment(shell: "/bin/zsh", inherited: inherited, timeout: 3)
+    precondition(zsh.shell == "/bin/zsh")
+    precondition(zsh.values["MORPH_LOGIN_MARKER"] == "zprofile")
+    precondition(zsh.values["MORPH_RC_MARKER"] == "zshrc")
+    precondition(zsh.values["PATH"]?.hasPrefix(firstPath) == true)
+    precondition(morphExecutable(environment: zsh.values) == localBin.appendingPathComponent("morph").path)
+    try "export MORPH_LOGIN_MARKER=bash_profile\n. \"$HOME/.bashrc\"\n".write(to: folder.appendingPathComponent(".bash_profile"), atomically: true, encoding: .utf8)
+    try "printf 'bash banner\\n'\nexport PATH=\(launcherShellQuote(firstPath))\nexport MORPH_RC_MARKER=bashrc\n".write(to: folder.appendingPathComponent(".bashrc"), atomically: true, encoding: .utf8)
+    let bash = try resolveLauncherEnvironment(shell: "/bin/bash", inherited: inherited, timeout: 3)
+    precondition(bash.values["MORPH_LOGIN_MARKER"] == "bash_profile")
+    precondition(bash.values["MORPH_RC_MARKER"] == "bashrc")
+    precondition(bash.values["PATH"]?.hasPrefix(firstPath) == true)
+    try FileManager.default.removeItem(at: folder.appendingPathComponent(".bash_profile"))
+    let bareBash = try resolveLauncherEnvironment(shell: "/bin/bash", inherited: inherited, timeout: 3)
+    precondition(bareBash.values["MORPH_RC_MARKER"] == nil)
+    let stalled = folder.appendingPathComponent("stalled-shell")
+    let childPID = folder.appendingPathComponent("child.pid")
+    inherited["CHILD_PID_FILE"] = childPID.path
+    try "#!/bin/sh\ntrap '' TERM\n/bin/sleep 30 &\nprintf '%s' \"$!\" > \"$CHILD_PID_FILE\"\nwait\n".write(to: stalled, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stalled.path)
+    let started = DispatchTime.now().uptimeNanoseconds
+    do {
+        _ = try resolveLauncherEnvironment(shell: stalled.path, inherited: inherited, timeout: 2)
+        preconditionFailure("A stalled shell must time out")
+    } catch {
+        precondition(error.localizedDescription.contains("timed out"))
+    }
+    precondition(DispatchTime.now().uptimeNanoseconds - started < 4_000_000_000)
+    if let pid = Int32(try String(contentsOf: childPID, encoding: .utf8)) {
+        let status = Process()
+        let output = Pipe()
+        status.executableURL = URL(fileURLWithPath: "/bin/ps")
+        status.arguments = ["-o", "stat=", "-p", String(pid)]
+        status.standardOutput = output
+        status.standardError = FileHandle.nullDevice
+        try status.run()
+        let state = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        status.waitUntilExit()
+        precondition(state.isEmpty || state.hasPrefix("Z"))
+    }
+    let noisy = folder.appendingPathComponent("noisy-shell")
+    try "#!/bin/sh\nexec /usr/bin/yes startup-noise\n".write(to: noisy, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: noisy.path)
+    do {
+        _ = try resolveLauncherEnvironment(shell: noisy.path, inherited: inherited, timeout: 3)
+        preconditionFailure("Excessive shell output must be bounded")
+    } catch { precondition(error.localizedDescription.contains("size limit")) }
+    let backgroundStartup = "\n/bin/sleep 30 &\nprintf '%s' \"$!\" > \"$CHILD_PID_FILE\"\n"
+    let startup = folder.appendingPathComponent(".zshrc")
+    try (String(contentsOf: startup, encoding: .utf8) + backgroundStartup).write(to: startup, atomically: true, encoding: .utf8)
+    _ = try resolveLauncherEnvironment(shell: "/bin/zsh", inherited: inherited, timeout: 3)
+    let cancellation = ShellProbeCancellation()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { cancellation.cancel() }
+    let cancelStarted = DispatchTime.now().uptimeNanoseconds
+    do {
+        _ = try resolveLauncherEnvironment(shell: stalled.path, inherited: inherited, timeout: 5, cancellation: cancellation)
+        preconditionFailure("A cancelled shell must stop")
+    } catch {}
+    precondition(DispatchTime.now().uptimeNanoseconds - cancelStarted < 2_000_000_000)
+    print("Shell environment passed: zsh/bash startup, PATH priority, banners, timeout, descendant cleanup and cancellation.")
+}
+
 @main
 struct CredentialTests {
     static func main() throws {
         let args = CommandLine.arguments
+        if try handleShellEnvironmentMode(args) { return }
         if args.count == 4 && args[1] == "--run" && args[2] == "--handoff" {
             try runMorph(handoffPath: args[3])
         }
@@ -161,6 +268,15 @@ struct CredentialTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let dependency = folder.appendingPathComponent("fake executable")
+        let absentName = "morph-test-" + UUID().uuidString
+        precondition(launcherExecutable(absentName, configured: dependency.path) == nil)
+        try "#!/bin/sh\nexit 0\n".write(to: dependency, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dependency.path)
+        precondition(launcherExecutable(absentName, configured: dependency.path) == dependency.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dependency.path)
+        precondition(launcherExecutable(absentName, configured: dependency.path) == nil)
+        try FileManager.default.removeItem(at: dependency)
         let template = folder.appendingPathComponent("template.toml")
         let destination = folder.appendingPathComponent("new.toml")
         try "original".write(to: template, atomically: true, encoding: .utf8)
@@ -182,6 +298,7 @@ struct CredentialTests {
         precondition(preserved == "edited")
         let entries = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         precondition(entries.sorted() == ["new.toml", "template.toml"])
+        try shellEnvironmentTests()
         try vaultTests()
         let context = LAContext()
         context.interactionNotAllowed = true

@@ -72,13 +72,21 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
     let url: URL
     let onSaved: (URL) -> Void
     let onClosed: () -> Void
+    let inspectionEnvironment: [String: String]
+    let inspectionPython: String?
+    let inspectionCancellation: ShellProbeCancellation
     private var savedText: String
     private(set) var isSaving = false
     private var coordinator: NSFileCoordinator?
     private let queue = DispatchQueue(label: "com.morph.launcher.editor", qos: .userInitiated)
 
-    init(url: URL, text: String, onSaved: @escaping (URL) -> Void, onClosed: @escaping () -> Void) {
+    init(url: URL, text: String, inspectionEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+         inspectionPython: String? = nil, inspectionCancellation: ShellProbeCancellation = ShellProbeCancellation(),
+         onSaved: @escaping (URL) -> Void, onClosed: @escaping () -> Void) {
         self.url = url
+        self.inspectionEnvironment = inspectionEnvironment
+        self.inspectionPython = inspectionPython
+        self.inspectionCancellation = inspectionCancellation
         self.savedText = text
         self.onSaved = onSaved
         self.onClosed = onClosed
@@ -195,7 +203,7 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
         queue.async {
             let result = Result { () -> String? in
                 try saveConfigurationText(text, at: self.url, expected: expected, coordinator: operation)
-                do { _ = try inspectConfiguration(self.url); return nil }
+                do { _ = try inspectConfiguration(self.url, environment: self.inspectionEnvironment, python: self.inspectionPython, cancellation: self.inspectionCancellation); return nil }
                 catch { return error.localizedDescription }
             }
             DispatchQueue.main.async {

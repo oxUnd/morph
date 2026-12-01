@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a local terminal launcher for an existing Morph executable."""
+"""Create a local terminal launcher with Homebrew onboarding."""
 
 import argparse
 import hashlib
@@ -25,7 +25,7 @@ def choose_signing_identity(listing):
 
 
 def launch_script():
-    return """#!/bin/bash
+    return """#!/bin/sh
 set +x
 set +v
 exec "$(/usr/bin/dirname "$0")/../MacOS/Morph" --run "$@"
@@ -35,14 +35,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     if sys.version_info < (3, 11):
         parser.error("Creating the launcher requires Python 3.11 or newer.")
-    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--binary", type=Path)
+    parser.add_argument("--formula", default="oxund/morph/morph", help="Homebrew formula used to install Morph")
     parser.add_argument("--output", type=Path, default=Path("build/Morph.app"))
     parser.add_argument("--sign-identity", help="Stable codesigning identity; '-' explicitly selects ad-hoc signing")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This launcher requires macOS.")
-    binary = args.binary.expanduser().resolve(strict=True)
-    if not binary.is_file() or not os.access(binary, os.X_OK):
+    binary = args.binary.expanduser().resolve(strict=True) if args.binary else None
+    if binary and (not binary.is_file() or not os.access(binary, os.X_OK)):
         parser.error("--binary must name a Morph executable")
     icon = Path(__file__).resolve().parent.parent / "misc/macos/Morph.icns"
     if not icon.is_file():
@@ -71,6 +72,7 @@ def main():
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", "-framework", "AppKit",
                     "-framework", "Security", str(source), str(credentials), str(handoff),
                     str(Path(__file__).with_name("macos-config-editor.swift")),
+                    str(Path(__file__).with_name("macos-shell-environment.swift")),
                     "-o", str(executable)], check=True)
     shutil.copy2(Path(__file__).with_name("macos-config-env.py"),
                  resources / "macos-config-env.py")
@@ -88,7 +90,8 @@ def main():
                 CFBundleName="Morph", CFBundleDisplayName="Morph",
                 CFBundleExecutable="Morph", CFBundlePackageType="APPL",
                 CFBundleVersion="5", CFBundleShortVersionString="2.2",
-                MorphExecutable=str(binary),
+                MorphExecutable=str(binary) if binary else "",
+                MorphHomebrewFormula=args.formula,
                 MorphPythonExecutable=sys.executable,
                 MorphSigningIdentity=identity,
                 NSHighResolutionCapable=True,

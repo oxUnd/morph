@@ -6,16 +6,19 @@ func shellQuote(_ text: String) -> String {
     return "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
 
-func terminalArguments(workspace: URL, handoffPath: String) throws -> [String] {
+func supportedTerminal() -> (String, URL)? {
+    return ["net.kovidgoyal.kitty", "com.googlecode.iterm2", "com.mitchellh.ghostty"].compactMap { id in
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { (id, $0) }
+    }.first
+}
+
+func terminalArguments(workspace: URL, handoffPath: String, terminal selectedTerminal: (String, URL)? = nil) throws -> [String] {
     guard let launcher = Bundle.main.url(forResource: "launch-morph", withExtension: "sh") else {
         throw LauncherFailure(message: "The bundled launch script is missing.")
     }
     let command = "cd -- " + shellQuote(workspace.path) + " && exec " + shellQuote(launcher.path)
         + " --handoff " + shellQuote(handoffPath)
-    let identifiers = ["net.kovidgoyal.kitty", "com.googlecode.iterm2", "com.mitchellh.ghostty"]
-    guard let terminal = identifiers.compactMap({ id in
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { (id, $0) }
-    }).first else {
+    guard let terminal = selectedTerminal ?? supportedTerminal() else {
         throw LauncherFailure(message: "Install Kitty, iTerm2, or Ghostty, then open Morph again.")
     }
     switch terminal.0 {
@@ -31,7 +34,7 @@ func terminalArguments(workspace: URL, handoffPath: String) throws -> [String] {
                 arguments += ["--override", String(fields[0]) + "=" + String(fields[1])]
             }
         }
-        return arguments + ["--directory", workspace.path, "/bin/zsh", "-lic", command]
+        return arguments + ["--directory", workspace.path, "/bin/sh", "-c", command]
     case "com.googlecode.iterm2":
         let script = """
         on run argv
@@ -41,10 +44,10 @@ func terminalArguments(workspace: URL, handoffPath: String) throws -> [String] {
             end tell
         end run
         """
-        return ["osascript", "-e", script, "/bin/zsh -lic " + shellQuote(command)]
+        return ["osascript", "-e", script, "/bin/sh -c " + shellQuote(command)]
     default:
         return ["open", "-n", "-a", terminal.1.path, "--args",
-            "--working-directory=" + workspace.path, "-e", "/bin/zsh", "-lic", command]
+            "--working-directory=" + workspace.path, "-e", "/bin/sh", "-c", command]
     }
 }
 
@@ -77,16 +80,18 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 300),
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     let root = NSStackView()
+    let environmentSetup = EnvironmentSetup()
     let configs = NSPopUpButton()
     let workspace = NSPathControl()
     let status = NSTextField(wrappingLabelWithString: "Loading configurations…")
     let credentialSummary = NSTextField(labelWithString: "")
     let credentialScroll = NSScrollView()
     let credentialDetails = NSView()
-    let browse = NSButton(title: "Choose…", target: nil, action: nil)
-    let newConfig = NSButton(title: "New…", target: nil, action: nil)
-    let editConfig = NSButton(title: "Edit…", target: nil, action: nil)
-    let deleteConfig = NSButton(title: "Delete…", target: nil, action: nil)
+    let configurationMenu = NSPopUpButton(frame: .zero, pullsDown: true)
+    let sessionTitle = NSTextField(labelWithString: "Quick Setup")
+    let readyBadge = NSButton(title: "✓  Ready  ⌄", target: nil, action: nil)
+    let readyPill = NSStackView()
+    var statusIsError = false
     var deletingConfiguration = false
     var editor: ConfigurationEditor?
     var openingEditor = false
@@ -134,7 +139,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         root.distribution = .fill
         root.alignment = .leading
         root.spacing = 18
-        root.detachesHiddenViews = false
+        root.detachesHiddenViews = true
         root.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(root)
         NSLayoutConstraint.activate([
@@ -147,15 +152,46 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.widthAnchor.constraint(equalToConstant: 40).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        let title = NSTextField(labelWithString: "New Session")
+        let title = sessionTitle
         title.font = .systemFont(ofSize: 19, weight: .semibold)
-        let subtitle = NSTextField(labelWithString: "Choose where Morph will work.")
+        let subtitle = NSTextField(labelWithString: "Choose a configuration and workspace.")
         subtitle.textColor = .secondaryLabelColor
         let heading = stack([title, subtitle], orientation: .vertical, spacing: 3)
         heading.alignment = .leading
-        let header = stack([icon, heading], orientation: .horizontal, spacing: 12)
+        readyBadge.font = .systemFont(ofSize: 12, weight: .medium)
+        readyBadge.isBordered = false
+        readyBadge.contentTintColor = .systemGreen
+        readyBadge.target = self
+        readyBadge.action = #selector(toggleEnvironment(_:))
+        readyBadge.setAccessibilityLabel("Show environment paths")
+        readyPill.addArrangedSubview(readyBadge)
+        readyPill.edgeInsets = NSEdgeInsets(top: 4, left: 9, bottom: 4, right: 9)
+        readyPill.wantsLayer = true
+        readyPill.layer?.backgroundColor = NSColor.systemGreen.withAlphaComponent(0.10).cgColor
+        readyPill.layer?.cornerRadius = 12
+        readyPill.isHidden = true
+        readyBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let header = stack([icon, heading, NSView(), readyPill], orientation: .horizontal, spacing: 12)
         header.alignment = .centerY
         addFullWidth(header)
+        addFullWidth(environmentSetup.view)
+        environmentSetup.onChange = { [weak self] in
+            guard let self = self else { return }
+            self.readyPill.isHidden = !self.environmentSetup.ready
+            self.environmentSetup.view.isHidden = self.environmentSetup.ready && !self.environmentSetup.expanded
+            self.readyBadge.title = self.environmentSetup.expanded ? "✓  Ready  ⌃" : "✓  Ready  ⌄"
+            self.readyBadge.setAccessibilityLabel(self.environmentSetup.expanded ? "Hide environment paths" : "Show environment paths")
+            self.sessionTitle.stringValue = self.environmentSetup.ready ? "New Session" : "Quick Setup"
+            if !self.environmentSetup.ready {
+                self.requestID = UUID()
+                self.snapshot = nil
+            }
+            self.updateLaunchButton()
+            self.fitWindow()
+            if self.environmentSetup.ready && !self.environmentSetup.preview && self.snapshot == nil {
+                self.refreshCredentials(preservingInputs: true)
+            }
+        }
 
         configs.target = self
         configs.action = #selector(configChanged(_:))
@@ -163,10 +199,6 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         configs.setContentHuggingPriority(.defaultLow, for: .horizontal)
         configs.isEnabled = false
         configs.addItem(withTitle: "Loading…")
-        browse.target = self
-        browse.action = #selector(chooseConfig(_:))
-        browse.bezelStyle = .rounded
-        browse.setAccessibilityLabel("Choose configuration file")
         workspace.pathStyle = .standard
         workspace.isEditable = false
         workspace.setAccessibilityLabel("Workspace")
@@ -176,33 +208,28 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         change.action = #selector(chooseWorkspace(_:))
         change.bezelStyle = .rounded
         change.setAccessibilityLabel("Choose workspace folder")
-        for button in [browse, change] { button.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true }
-        let configurationRow = stack([configs, browse], orientation: .horizontal, spacing: 8)
-        newConfig.target = self
-        newConfig.action = #selector(newConfiguration(_:))
-        editConfig.target = self
-        editConfig.action = #selector(editConfiguration(_:))
-        for button in [newConfig, editConfig] { button.bezelStyle = .rounded }
-        deleteConfig.target = self
-        deleteConfig.action = #selector(deleteConfiguration(_:))
-        deleteConfig.isBordered = false
-        deleteConfig.attributedTitle = NSAttributedString(string: "Delete…", attributes: [
-            .foregroundColor: NSColor.secondaryLabelColor,
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-            .underlineStyle: NSUnderlineStyle.single.rawValue])
-        deleteConfig.toolTip = "Move the selected configuration to Trash"
-        deleteConfig.setAccessibilityLabel("Delete configuration")
-        let configurationActions = stack([newConfig, editConfig, deleteConfig, NSView()], orientation: .horizontal, spacing: 8)
+        change.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+        configurationMenu.addItem(withTitle: "•••")
+        configurationMenu.setAccessibilityLabel("Configuration actions")
+        configurationMenu.bezelStyle = .rounded
+        for (title, action) in [("Choose Configuration…", #selector(chooseConfig(_:))),
+                                ("New Configuration…", #selector(newConfiguration(_:))),
+                                ("Edit Configuration…", #selector(editConfiguration(_:))),
+                                ("Move Configuration to Trash…", #selector(deleteConfiguration(_:)))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            configurationMenu.menu?.addItem(item)
+        }
+        let configurationRow = stack([configs, configurationMenu], orientation: .horizontal, spacing: 8)
         let workspaceRow = stack([workspace, change], orientation: .horizontal, spacing: 8)
-        let form = NSGridView(views: [[formLabel("Configuration:"), configurationRow],
-                                      [NSView(), configurationActions],
-                                      [formLabel("Workspace:"), workspaceRow]])
+        let form = NSGridView(views: [[formLabel("Configuration"), configurationRow],
+                                      [formLabel("Workspace"), workspaceRow]])
         form.clipsToBounds = false
         form.rowSpacing = 12
         form.columnSpacing = 12
         form.yPlacement = .center
         form.rowAlignment = .firstBaseline
-        form.column(at: 0).xPlacement = .trailing
+        form.column(at: 0).xPlacement = .leading
         form.column(at: 1).xPlacement = .fill
         form.column(at: 0).width = 92
         form.column(at: 1).width = 408
@@ -240,7 +267,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         progress.isDisplayedWhenStopped = false
         progress.widthAnchor.constraint(equalToConstant: 16).isActive = true
         progress.heightAnchor.constraint(equalToConstant: 16).isActive = true
-        let disclosure = stack([credentialsToggle, credentialTitle, NSView(), credentialSummary, progress, retry],
+        let disclosure = stack([credentialsToggle, credentialTitle, credentialSummary, NSView(), progress, retry],
                                orientation: .horizontal, spacing: 6)
         disclosure.alignment = .centerY
         addFullWidth(disclosure)
@@ -295,9 +322,14 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     }
 
+    @objc func toggleEnvironment(_ sender: Any?) {
+        environmentSetup.expanded.toggle()
+        environmentSetup.onChange?()
+    }
+
     func formLabel(_ title: String) -> NSTextField {
         let label = NSTextField(labelWithString: title)
-        label.alignment = .right
+        label.alignment = .left
         label.lineBreakMode = .byTruncatingMiddle
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return label
@@ -314,9 +346,15 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func showStatus(_ message: String, isError: Bool = false) {
+        statusIsError = isError
         status.stringValue = message
+        updateStatusVisibility()
         status.textColor = isError ? .systemRed : .secondaryLabelColor
         fitWindow()
+    }
+
+    func updateStatusVisibility() {
+        status.isHidden = !statusIsError && snapshot != nil && missingNames.isEmpty && !credentialsExpanded && !saving
     }
 
     func loadConfigurations() {
@@ -363,10 +401,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func updateLaunchButton() {
-        deleteConfig.isEnabled = selectedConfig != nil && !saving && !picking && !openingEditor
-            && editor == nil && !deletingConfiguration
-
-        launchButton.isEnabled = !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && missingNames.allSatisfy { name in
+        launchButton.isEnabled = environmentSetup.ready && !environmentSetup.preview && !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && missingNames.allSatisfy { name in
             guard let field = fields[name] else { return false }
             return !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -375,6 +410,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func setCredentialsExpanded(_ expanded: Bool) {
         credentialsExpanded = expanded
+        updateStatusVisibility()
         credentialsToggle.state = expanded ? .on : .off
         credentialsToggle.setAccessibilityLabel(expanded ? "Hide API keys" : "Show API keys")
         credentialDetails.isHidden = !expanded
@@ -473,6 +509,11 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         setCredentialsExpanded(false)
         renderFields([])
         updateLaunchButton()
+        guard environmentSetup.ready else {
+            showStatus("")
+            status.isHidden = true
+            return
+        }
         guard let config = selectedConfig else {
             showStatus("Choose a configuration to continue.")
             return
@@ -482,9 +523,11 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         showStatus("Checking saved API keys…")
         progress.startAnimation(nil)
         retry.isEnabled = false
+        let inspectionEnvironment = environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment
+        let inspectionPython = environmentSetup.pythonPath
         credentialQueue.async {
             let result = Result { () -> (ConfigEnvironment, [String]) in
-                let environment = try inspectConfiguration(config)
+                let environment = try inspectConfiguration(config, environment: inspectionEnvironment, python: inspectionPython, cancellation: self.environmentSetup.shellCancellation)
                 return (environment, try missingCredentials(environment.names, vault: SystemCredentialVault()))
             }
             DispatchQueue.main.async {
@@ -498,7 +541,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
                     self.credentialsToggle.isEnabled = !environment.names.isEmpty
                     self.credentialTitle.isEnabled = !environment.names.isEmpty
                     self.credentialSummary.stringValue = environment.names.isEmpty ? "Not required"
-                        : missing.isEmpty ? "\(environment.names.count) saved" : "\(missing.count) required"
+                        : missing.isEmpty ? "✓  \(environment.names.count) saved" : "\(missing.count) required"
                     self.renderFields(missing + environment.names.filter { !missing.contains($0) }, drafts: drafts)
                     self.setCredentialsExpanded(!missing.isEmpty)
                     self.showStatus(environment.names.isEmpty ? "No additional API keys are needed."
@@ -574,8 +617,12 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(saveConfiguration(_:)) { return editor != nil && editor?.isSaving == false }
+        if menuItem.action == #selector(deleteConfiguration(_:)) {
+            return selectedConfig != nil && !saving && !picking && !openingEditor && editor == nil && !deletingConfiguration
+        }
         if menuItem.action == #selector(newConfiguration(_:)) || menuItem.action == #selector(editConfiguration(_:)) {
             return !saving && !picking && !openingEditor
+                && (menuItem.action != #selector(editConfiguration(_:)) || selectedConfig != nil)
         }
         if menuItem.action == #selector(chooseConfig(_:)) || menuItem.action == #selector(chooseWorkspace(_:)) {
             return !saving && !picking
@@ -629,19 +676,22 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func setSaving(_ value: Bool) {
         saving = value
+        environmentSetup.busy = value
+        readyBadge.isEnabled = !value
         if value { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
-        for control in [configs, browse, change, retry, newConfig, editConfig] { control.isEnabled = !value }
+        for control in [configs, configurationMenu, change, retry] { control.isEnabled = !value }
         for field in fields.values { field.isEnabled = !value }
         updateLaunchButton()
     }
 
     @objc func launch(_ sender: Any?) {
-        guard !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
+        guard environmentSetup.ready, !environmentSetup.preview, !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
         let placeholder = UUID().uuidString
         let arguments: [String]
-        do { arguments = try terminalArguments(workspace: directory, handoffPath: placeholder) }
+        do { arguments = try terminalArguments(workspace: directory, handoffPath: placeholder, terminal: environmentSetup.terminalApplication) }
         catch { showStatus(error.localizedDescription, isError: true); return }
-        guard let binary = Bundle.main.object(forInfoDictionaryKey: "MorphExecutable") as? String else {
+        guard let binary = environmentSetup.morphPath, let resolved = environmentSetup.resolvedEnvironment,
+              let python = environmentSetup.pythonPath else {
             showStatus("The Morph executable could not be found.", isError: true)
             return
         }
@@ -655,13 +705,14 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
                 guard FileManager.default.fileExists(atPath: workspacePath, isDirectory: &isDirectory), isDirectory.boolValue else {
                     throw LauncherFailure(message: "Choose an existing workspace folder before starting.")
                 }
-                guard try inspectConfiguration(config) == expected else {
+                guard try inspectConfiguration(config, environment: resolved.values, python: python, cancellation: self.environmentSetup.shellCancellation) == expected else {
                     throw LauncherFailure(message: "The configuration changed. Click Check again before launching.")
                 }
                 let values = try prepareCredentials(expected.names, inputs: inputs, vault: SystemCredentialVault())
                 let envelope = LaunchEnvelope(binary: binary,
                     arguments: ["-c", config.path, "-w", workspacePath],
-                    fingerprint: expected.fingerprint, environment: values)
+                    fingerprint: expected.fingerprint, environment: values,
+                    processEnvironment: resolved.values, python: python)
                 let handoff = try CredentialHandoff()
                 defer { handoff.cancel() }
                 DispatchQueue.main.async { self.activeHandoff = handoff }
@@ -748,7 +799,10 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
                 switch result {
                 case .success(let text):
                     self.selectConfiguration(url)
-                    let document = ConfigurationEditor(url: url, text: text, onSaved: { [weak self = self] saved in
+                    let document = ConfigurationEditor(url: url, text: text,
+                        inspectionEnvironment: self.environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment,
+                        inspectionPython: self.environmentSetup.pythonPath,
+                        inspectionCancellation: self.environmentSetup.shellCancellation, onSaved: { [weak self = self] saved in
                         self?.selectConfiguration(saved)
                     }, onClosed: { [weak self = self] in
                         self?.editor = nil
@@ -811,6 +865,11 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         return .terminateLater
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        environmentSetup.shellCancellation.cancel()
+        activeHandoff?.cancel()
+    }
+
     @objc func cancelLaunch(_ sender: Any?) {
         activeHandoff?.cancel()
         NSApplication.shared.terminate(nil)
@@ -822,10 +881,308 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 }
 
+final class EnvironmentSetup: NSObject {
+    let view = NSStackView()
+    let summary = NSTextField(labelWithString: "Checking your environment…")
+    let steps = NSView()
+    let taskCard = NSStackView()
+    let pathsPanel = NSStackView()
+    var expanded = false
+    let previewLabel = NSTextField(labelWithString: "Preview · installation is simulated")
+    let detail = NSTextField(wrappingLabelWithString: "")
+    let install = NSButton(title: "Install", target: nil, action: nil)
+    let retry = NSButton(title: "Check Again", target: nil, action: nil)
+    let preview = CommandLine.arguments.contains("--preview-setup")
+    var resolvedEnvironment: LauncherEnvironment?
+    var morphPath: String?
+    var terminalApplication: (String, URL)?
+    var pythonPath: String?
+    var busy = false
+    let shellCancellation = ShellProbeCancellation()
+    var terminalName = "Kitty"
+    var previewStep = 0
+    var ready = false
+    var checking = false
+    var command: String?
+    var onChange: (() -> Void)?
+
+    override init() {
+        super.init()
+        view.orientation = .vertical
+        view.alignment = .leading
+        view.spacing = 12
+        summary.font = .systemFont(ofSize: 12, weight: .semibold)
+        detail.font = .systemFont(ofSize: 11)
+        detail.textColor = .secondaryLabelColor
+        detail.preferredMaxLayoutWidth = 210
+        detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        install.bezelStyle = .rounded
+        install.controlSize = .small
+        install.bezelColor = .controlAccentColor
+        install.contentTintColor = .white
+        install.target = self
+        install.action = #selector(installDependencies(_:))
+        retry.bezelStyle = .rounded
+        retry.controlSize = .small
+        retry.target = self
+        retry.action = #selector(check(_:))
+        for button in [install, retry] {
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        let copy = NSStackView(views: [summary, detail])
+        copy.orientation = .vertical
+        copy.alignment = .leading
+        copy.spacing = 3
+        taskCard.orientation = .horizontal
+        taskCard.alignment = .centerY
+        taskCard.spacing = 8
+        taskCard.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        taskCard.wantsLayer = true
+        taskCard.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.07).cgColor
+        taskCard.layer?.cornerRadius = 8
+        for child in [copy, NSView(), install, retry] { taskCard.addArrangedSubview(child) }
+        previewLabel.font = .systemFont(ofSize: 10)
+        previewLabel.textColor = .tertiaryLabelColor
+        previewLabel.isHidden = !preview
+        pathsPanel.orientation = .vertical
+        pathsPanel.alignment = .leading
+        pathsPanel.spacing = 10
+        pathsPanel.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        pathsPanel.wantsLayer = true
+        pathsPanel.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        pathsPanel.layer?.cornerRadius = 8
+        pathsPanel.isHidden = true
+        for child in [steps, taskCard, pathsPanel, previewLabel] { view.addArrangedSubview(child) }
+        view.detachesHiddenViews = true
+        steps.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
+        steps.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        taskCard.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
+        pathsPanel.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
+        install.isEnabled = false
+        retry.isEnabled = false
+        renderSteps([false, false, false, false], checking: true)
+    }
+
+    func renderPaths(_ entries: [(String, String?)]) {
+        for child in pathsPanel.arrangedSubviews {
+            pathsPanel.removeArrangedSubview(child)
+            child.removeFromSuperview()
+        }
+        let title = NSTextField(labelWithString: "Environment")
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        let refresh = NSButton(title: "Check Again", target: self, action: #selector(check(_:)))
+        refresh.bezelStyle = .rounded
+        refresh.controlSize = .small
+        let header = NSStackView(views: [title, NSView(), refresh])
+        pathsPanel.addArrangedSubview(header)
+        header.widthAnchor.constraint(equalTo: pathsPanel.widthAnchor, constant: -24).isActive = true
+        for (name, path) in entries {
+            let checkmark = NSTextField(labelWithString: "✓")
+            checkmark.textColor = .systemGreen
+            let label = NSTextField(labelWithString: name)
+            label.font = .systemFont(ofSize: 11, weight: .medium)
+            label.widthAnchor.constraint(equalToConstant: 68).isActive = true
+            let value = NSTextField(wrappingLabelWithString: path ?? "Not found")
+            value.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            value.textColor = .secondaryLabelColor
+            value.isSelectable = true
+            value.lineBreakMode = .byCharWrapping
+            value.preferredMaxLayoutWidth = 360
+            value.toolTip = path
+            value.setAccessibilityLabel(name + " path")
+            value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            value.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let row = NSStackView(views: [checkmark, label, value])
+            row.alignment = .firstBaseline
+            row.spacing = 8
+            pathsPanel.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: pathsPanel.widthAnchor, constant: -24).isActive = true
+        }
+    }
+
+    func renderSteps(_ satisfied: [Bool], checking: Bool = false) {
+        for child in steps.subviews { child.removeFromSuperview() }
+        let columns = NSStackView()
+        columns.orientation = .horizontal
+        columns.distribution = .fillEqually
+        columns.spacing = 0
+        columns.translatesAutoresizingMaskIntoConstraints = false
+        steps.addSubview(columns)
+        NSLayoutConstraint.activate([
+            columns.leadingAnchor.constraint(equalTo: steps.leadingAnchor),
+            columns.trailingAnchor.constraint(equalTo: steps.trailingAnchor),
+            columns.topAnchor.constraint(equalTo: steps.topAnchor),
+            columns.bottomAnchor.constraint(equalTo: steps.bottomAnchor)])
+        let current = satisfied.firstIndex(of: false)
+        var previousBadge: NSView?
+        for (index, title) in ["Homebrew", "Morph", terminalName, "Python"].enumerated() {
+            let done = satisfied[index]
+            let active = !checking && current == index
+            let color: NSColor = done ? .systemGreen : active ? .controlAccentColor : .tertiaryLabelColor
+            let badge = NSView()
+            badge.wantsLayer = true
+            badge.layer?.backgroundColor = (done || active ? color : NSColor.quaternaryLabelColor).cgColor
+            badge.layer?.cornerRadius = 11
+            badge.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            badge.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            let number = NSTextField(labelWithString: done ? "✓" : String(index + 1))
+            number.font = .systemFont(ofSize: 12, weight: .semibold)
+            number.textColor = done || active ? .white : .secondaryLabelColor
+            number.translatesAutoresizingMaskIntoConstraints = false
+            badge.addSubview(number)
+            NSLayoutConstraint.activate([
+                number.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+                number.centerYAnchor.constraint(equalTo: badge.centerYAnchor)])
+            let name = NSTextField(labelWithString: title)
+            name.font = .systemFont(ofSize: 11, weight: active ? .semibold : .regular)
+            name.textColor = active ? .controlAccentColor : .secondaryLabelColor
+            let column = NSStackView(views: [badge, name])
+            column.orientation = .vertical
+            column.spacing = 6
+            column.alignment = .centerX
+            columns.addArrangedSubview(column)
+            if let previous = previousBadge {
+                let line = NSView()
+                line.translatesAutoresizingMaskIntoConstraints = false
+                line.wantsLayer = true
+                line.layer?.backgroundColor = (satisfied[index - 1] ? NSColor.systemGreen : NSColor.separatorColor).cgColor
+                steps.addSubview(line, positioned: .below, relativeTo: columns)
+                NSLayoutConstraint.activate([
+                    line.leadingAnchor.constraint(equalTo: previous.trailingAnchor),
+                    line.trailingAnchor.constraint(equalTo: badge.leadingAnchor),
+                    line.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+                    line.heightAnchor.constraint(equalToConstant: 1)])
+            }
+            previousBadge = badge
+        }
+    }
+
+    @objc func check(_ sender: Any?) {
+        guard !checking, !busy else { return }
+        if preview && sender != nil { previewStep = min(previewStep + 1, 4) }
+        let simulatedStep = previewStep
+        checking = true
+        ready = false
+        install.isEnabled = false
+        retry.isEnabled = false
+        summary.stringValue = "Loading your shell environment…"
+        summary.textColor = .labelColor
+        steps.isHidden = false
+        taskCard.isHidden = false
+        pathsPanel.isHidden = true
+        detail.isHidden = false
+        detail.stringValue = "Checking in the background…"
+        onChange?()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let resolved: LauncherEnvironment
+            do {
+                resolved = self.preview ? LauncherEnvironment(shell: launcherDefaultShell(), values: ProcessInfo.processInfo.environment)
+                    : try resolveLauncherEnvironment(cancellation: self.shellCancellation)
+            } catch {
+                DispatchQueue.main.async {
+                    self.checking = false
+                    self.resolvedEnvironment = nil
+                    self.morphPath = nil
+                    self.pythonPath = nil
+                    self.summary.stringValue = "Could not load the shell environment"
+                    self.summary.textColor = .systemRed
+                    self.detail.stringValue = error.localizedDescription
+                    self.install.isHidden = true
+                    self.retry.isHidden = false
+                    self.retry.isEnabled = true
+                    self.onChange?()
+                }
+                return
+            }
+            let brew = launcherExecutable("brew", environment: resolved.values)
+            let morph = morphExecutable(environment: resolved.values)
+            let python = !self.preview && brew != nil
+                ? launcherPythonExecutable(environment: resolved.values, cancellation: self.shellCancellation) : nil
+            let terminal = supportedTerminal()
+            let terminalName = terminal?.0 == "com.googlecode.iterm2" ? "iTerm2" : terminal?.0 == "com.mitchellh.ghostty" ? "Ghostty" : "Kitty"
+            let satisfied = self.preview ? (0..<4).map { $0 < simulatedStep }
+                : [brew != nil, morph != nil, terminal != nil, python != nil]
+            let current = satisfied.firstIndex(of: false)
+            let formula = Bundle.main.object(forInfoDictionaryKey: "MorphHomebrewFormula") as? String ?? "oxund/morph/morph"
+            let arguments: [String]
+            switch current {
+            case 1: arguments = [brew ?? "brew", "install", formula]
+            case 2: arguments = [brew ?? "brew", "install", "--cask", "kitty"]
+            case 3: arguments = [brew ?? "brew", "install", "python@3.14"]
+            default: arguments = []
+            }
+            let command = arguments.map(shellQuote).joined(separator: " ")
+            DispatchQueue.main.async {
+                self.checking = false
+                self.ready = current == nil
+                self.resolvedEnvironment = resolved
+                self.morphPath = morph
+                self.terminalApplication = terminal
+                self.pythonPath = python
+                self.command = arguments.isEmpty ? nil : command
+                self.summary.stringValue = current.map { ["Install Homebrew", "Install Morph", "Install Kitty", "Install Python"][$0] } ?? "Environment ready"
+                self.summary.textColor = self.ready ? .systemGreen : .labelColor
+                self.terminalName = self.preview ? "Kitty" : terminalName
+                self.renderSteps(satisfied)
+                self.renderPaths([("Homebrew", self.preview ? "Simulated" : brew),
+                                  ("Morph", self.preview ? "Simulated" : morph),
+                                  (self.terminalName, self.preview ? "Simulated" : terminal?.1.path),
+                                  ("Python", self.preview ? "Simulated" : python),
+                                  ("Shell", self.preview ? "Simulated" : resolved.shell)])
+                self.pathsPanel.isHidden = !self.ready
+                self.taskCard.isHidden = self.ready
+                self.steps.isHidden = self.ready
+                self.detail.isHidden = self.ready
+                self.install.isHidden = self.ready
+                self.retry.isHidden = self.ready && !self.preview
+                let explanations = ["Required to install Morph and Kitty.",
+                    "Install the Morph command-line app.",
+                    "A terminal for your Morph sessions.",
+                    "Required to read configuration files."]
+                self.detail.stringValue = current.map { explanations[$0] } ?? ""
+                self.taskCard.toolTip = command.isEmpty ? "Install Homebrew from brew.sh" : command
+                self.install.title = current == 0 ? "Install Homebrew…" : current == 2 ? "Install Kitty…" : current == 3 ? "Install Python…" : "Install Morph…"
+                self.install.attributedTitle = NSAttributedString(string: self.install.title, attributes: [
+                    .foregroundColor: NSColor.white,
+                    .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
+                self.retry.title = "Check Again"
+                self.install.isEnabled = !self.ready
+                self.retry.isEnabled = !self.ready || self.preview
+                self.onChange?()
+            }
+        }
+    }
+
+    @objc func installDependencies(_ sender: Any?) {
+        if preview { check(sender); return }
+        guard let command = command else {
+            NSWorkspace.shared.open(URL(string: "https://brew.sh")!)
+            return
+        }
+        install.isEnabled = false
+        detail.stringValue = "Finish installation in Terminal, then click Check Again.\n" + command
+        let script = "on run argv\ntell application \"Terminal\"\nactivate\ndo script (item 1 of argv)\nend tell\nend run"
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try startTerminal(["osascript", "-e", script, command])
+                return
+            } catch {}
+            DispatchQueue.main.async {
+                self.detail.stringValue = "Could not open Terminal. Run this command, then check again:\n" + command
+                self.install.isEnabled = true
+                self.onChange?()
+            }
+        }
+    }
+}
+
 @main
 struct MorphLauncher {
     static func main() {
         let arguments = CommandLine.arguments
+        do { if try handleShellEnvironmentMode(arguments) { return } }
+        catch { exit(1) }
         if arguments.count > 1 && arguments[1] == "--run" {
             do {
                 guard arguments.count == 4, arguments[2] == "--handoff" else {
@@ -848,8 +1205,8 @@ struct MorphLauncher {
         controller.installMenuBar()
         DispatchQueue.main.async {
             controller.window.makeKeyAndOrderFront(nil)
-            controller.window.orderFrontRegardless()
             app.activate(ignoringOtherApps: true)
+            controller.environmentSetup.check(nil)
         }
         withExtendedLifetime(controller) { app.run() }
     }

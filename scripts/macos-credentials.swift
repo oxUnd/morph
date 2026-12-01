@@ -13,26 +13,63 @@ struct ConfigEnvironment: Decodable, Equatable {
     let fingerprint: String
 }
 
-func inspectConfiguration(_ url: URL) throws -> ConfigEnvironment {
-    guard let python = Bundle.main.object(forInfoDictionaryKey: "MorphPythonExecutable") as? String,
+func launcherExecutable(_ name: String, configured: String? = nil,
+                        environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+    let directories = (environment["PATH"] ?? "").split(separator: ":", omittingEmptySubsequences: false)
+        .map(String.init).filter { $0.hasPrefix("/") }
+    let candidates = [configured ?? ""] + (directories + ["/opt/homebrew/bin", "/usr/local/bin"]).map { $0 + "/" + name }
+    return candidates.first { path in
+        var directory: ObjCBool = false
+        return !path.isEmpty && FileManager.default.fileExists(atPath: path, isDirectory: &directory)
+            && !directory.boolValue && FileManager.default.isExecutableFile(atPath: path)
+    }
+}
+
+func morphExecutable(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+    return launcherExecutable("morph", configured: Bundle.main.object(forInfoDictionaryKey: "MorphExecutable") as? String,
+                              environment: environment)
+}
+
+func launcherPythonExecutable(environment: [String: String] = ProcessInfo.processInfo.environment,
+                              cancellation: ShellProbeCancellation? = nil) -> String? {
+    let configured = Bundle.main.object(forInfoDictionaryKey: "MorphPythonExecutable") as? String
+    let directories = ((environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        + ["/opt/homebrew/bin", "/usr/local/bin"]).filter { $0.hasPrefix("/") }
+    var candidates: [String] = []
+    for name in ["python3", "python3.15", "python3.14", "python3.13", "python3.12", "python3.11"] {
+        for directory in directories {
+            let candidate = directory + "/" + name
+            if FileManager.default.isExecutableFile(atPath: candidate), !candidates.contains(candidate) {
+                candidates.append(candidate)
+            }
+        }
+    }
+    if let configured = configured, !configured.isEmpty, !candidates.contains(configured) { candidates.append(configured) }
+    let deadline = DispatchTime.now() + 5
+    for candidate in candidates {
+        let now = DispatchTime.now()
+        guard now < deadline, cancellation?.isCancelled != true else { return nil }
+        let remaining = Double(deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000_000
+        do {
+            let (_, status) = try captureLauncherProbe(arguments: ["--execute-probe", candidate,
+                "-I", "-S", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"],
+                environment: environment, timeout: min(2, remaining), cancellation: cancellation ?? ShellProbeCancellation())
+            if status == 0 { return candidate }
+        } catch { continue }
+    }
+    return nil
+}
+
+func inspectConfiguration(_ url: URL, environment: [String: String] = ProcessInfo.processInfo.environment,
+                          python selectedPython: String? = nil,
+                          cancellation: ShellProbeCancellation = ShellProbeCancellation()) throws -> ConfigEnvironment {
+    guard let python = selectedPython ?? launcherPythonExecutable(environment: environment, cancellation: cancellation),
           let script = Bundle.main.url(forResource: "macos-config-env", withExtension: "py") else {
         throw LauncherFailure(message: "The bundled configuration inspector is missing.")
     }
-    let process = Process()
-    let output = Pipe()
-    process.executableURL = URL(fileURLWithPath: python)
-    process.arguments = [script.path, url.path]
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    try process.run()
-    let deadline = DispatchWorkItem {
-        if process.isRunning { process.terminate() }
-    }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: deadline)
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    deadline.cancel()
-    if let result = try? JSONDecoder().decode(ConfigEnvironment.self, from: data), process.terminationStatus == 0 {
+    let (data, status) = try captureLauncherProbe(arguments: ["--execute-probe", python, script.path, url.path],
+                                                environment: environment, timeout: 10, cancellation: cancellation)
+    if let result = try? JSONDecoder().decode(ConfigEnvironment.self, from: data), status == 0 {
         return result
     }
     if let result = try? JSONSerialization.jsonObject(with: data) as? [String: String], let message = result["error"] {
@@ -153,16 +190,26 @@ func prepareCredentials(_ names: [String], inputs: [String: String], vault: Cred
 func runMorph(handoffPath: String) throws -> Never {
     let (envelope, acknowledge) = try CredentialHandoff.receive(path: handoffPath)
     defer { acknowledge(false) }
-    guard let configuredBinary = Bundle.main.object(forInfoDictionaryKey: "MorphExecutable") as? String,
+    let launchEnvironment = envelope.processEnvironment ?? ProcessInfo.processInfo.environment
+    guard let configuredBinary = morphExecutable(environment: launchEnvironment),
           envelope.binary == configuredBinary, FileManager.default.isExecutableFile(atPath: envelope.binary),
           let configIndex = envelope.arguments.firstIndex(of: "-c"),
           envelope.arguments.indices.contains(configIndex + 1) else {
         throw LauncherFailure(message: "The launch request is invalid.")
     }
-    let config = try inspectConfiguration(URL(fileURLWithPath: envelope.arguments[configIndex + 1]))
+    let config = try inspectConfiguration(URL(fileURLWithPath: envelope.arguments[configIndex + 1]),
+                                          environment: launchEnvironment, python: envelope.python)
     guard config.fingerprint == envelope.fingerprint,
           Set(config.names) == Set(envelope.environment.keys) else {
         throw LauncherFailure(message: "The configuration changed. Reopen Morph.app before launching.")
+    }
+    if let snapshot = envelope.processEnvironment {
+        let terminalNames: Set<String> = ["TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "KITTY_WINDOW_ID", "KITTY_PID", "WINDOWID", "ITERM_SESSION_ID", "PWD", "OLDPWD", "SHLVL", "_"]
+        for (name, value) in snapshot where !terminalNames.contains(name) {
+            guard !name.isEmpty, !name.contains("="), !name.utf8.contains(0), !value.utf8.contains(0), setenv(name, value, 1) == 0 else {
+                throw LauncherFailure(message: "The session environment could not be prepared.")
+            }
+        }
     }
     for (name, value) in envelope.environment {
         guard name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil,

@@ -94,6 +94,7 @@ class NativeLauncherTests(unittest.TestCase):
                             str(ROOT / "scripts/macos-credentials.swift"),
                             str(ROOT / "scripts/macos-handoff.swift"),
                             str(ROOT / "scripts/macos-config-editor.swift"),
+                            str(ROOT / "scripts/macos-shell-environment.swift"),
                             str(Path(__file__).with_name("test_macos_credentials.swift")), "-o", str(tests)], check=True)
             subprocess.run([str(tests)], check=True)
             binary = root / "fake morph's binary"
@@ -101,6 +102,9 @@ class NativeLauncherTests(unittest.TestCase):
 [ "$1" = -c ] && [ "$3" = -w ] && [ "$4" = "workspace with spaces" ] || exit 9
 [ "$DEEPSEEK_API_KEY" = fake-deepseek-placeholder ] || exit 10
 [ "$VOLCENGINE_API_KEY" = fake-volcengine-placeholder ] || exit 11
+[ "$PATH" = /frozen/custom/bin:/usr/bin:/bin ] || exit 12
+[ "$MORPH_FROZEN_ENV" = from-snapshot ] || exit 13
+[ "$TERM" = xterm-256color ] || exit 14
 printf '%s' launched
 ''')
             binary.chmod(0o700)
@@ -109,6 +113,7 @@ printf '%s' launched
                             "--binary", str(binary), "--output", str(app), "--sign-identity", "-"], check=True)
             with (app / "Contents/Info.plist").open("rb") as stream:
                 info = plistlib.load(stream)
+            self.assertEqual(info["MorphHomebrewFormula"], "oxund/morph/morph")
             self.assertEqual(info["MorphPythonExecutable"], sys.executable)
             self.assertEqual(info["MorphSigningIdentity"], "-")
             config = root / "config with spaces.toml"
@@ -126,6 +131,12 @@ printf '%s' launched
             subprocess.run([str(app / "Contents/MacOS/Morph"), "--integration", str(config),
                             "workspace with spaces"], check=True, timeout=20)
             subprocess.run(["/usr/bin/codesign", "--verify", "--verbose", str(app)], check=True)
+            portable = root / "Portable.app"
+            subprocess.run([sys.executable, str(ROOT / "scripts/create-macos-app.py"),
+                            "--output", str(portable), "--sign-identity", "-"], check=True)
+            with (portable / "Contents/Info.plist").open("rb") as stream:
+                self.assertEqual(plistlib.load(stream)["MorphExecutable"], "")
+
 
 
 if __name__ == "__main__":

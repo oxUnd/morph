@@ -7,6 +7,8 @@ struct LaunchEnvelope: Codable {
     let arguments: [String]
     let fingerprint: String
     let environment: [String: String]
+    var processEnvironment: [String: String]? = nil
+    var python: String? = nil
 }
 
 private func channelFailure() -> LauncherFailure {
