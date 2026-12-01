@@ -342,7 +342,7 @@ else()
 	FetchContent_Declare(
 		nothing_tui
 		GIT_REPOSITORY https://codeberg.org/oxund/nothing-tui.git
-		GIT_TAG 9f39b296d40a9a3de058cc7b8303c5732ce77377
+		GIT_TAG 4e42538567360937656729e1def2492dd10c36da
 		SOURCE_SUBDIR include
 	)
 	FetchContent_MakeAvailable(nothing_tui)
