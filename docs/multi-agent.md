@@ -425,6 +425,9 @@ descendants, follow-ups and future primary turns. Usage survives restart and
 session import; importing retains the larger raw counters. A new session has an
 independent ledger. This persistence scope is Morph's policy; the public Codex
 configuration reference does not establish identical runtime scope.
+Already incurred usage and its reminders commit even if the reporting turn is
+cancelled, using the same bounded ORM transaction. Cancellation remains active
+for other database operations; a cancelled report cannot poison later steering.
 
 Units are `(input - cached_input) * prefill_token_weight + output *
 sampling_token_weight`. Missing cached usage is treated as non-cached input;

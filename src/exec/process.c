@@ -957,19 +957,25 @@ int process_spawn(struct process_manager *manager,
 		uint64_t deadline = process_now_ms() + options->yield_time_ms;
 
 		for (;;) {
-			uint64_t now = process_now_ms();
+			if (options->cancelled) {
+				nb_mutex_unlock(manager->mutex);
+				int cancelled = options->cancelled(options->cancel_data);
+				nb_mutex_lock(manager->mutex);
+				if (cancelled) {
+					rc = NB_ERR_CANCELLED;
+					break;
+				}
+			}
 
 			/*
 			 * Re-resolve the session before touching it:
-			 * nb_cond_timedwait() released the mutex, so a
+			 * callbacks and nb_cond_timedwait() released the mutex, so a
 			 * concurrent spawn may have grown the array and freed
 			 * the block this call was pointing at.
 			 */
 			session = nb_vec_at(&manager->sessions, session_index);
-			if (options->cancelled && options->cancelled(options->cancel_data)) {
-				rc = NB_ERR_CANCELLED;
-				break;
-			}
+			uint64_t now = process_now_ms();
+
 			if (session->state >= PROCESS_EXITED)
 				break;
 			if (now >= deadline)
@@ -1009,9 +1015,15 @@ static int session_collect(struct process_manager *manager, const char *session_
 	nb_mutex_lock(manager->mutex);
 	for (;;) {
 		int notified = 0;
-		if (ready) {
+		int cancel_requested = 0;
+		if (ready || cancelled) {
 			nb_mutex_unlock(manager->mutex);
-			notified = ready(ready_data);
+			if (cancelled)
+				cancel_requested = cancelled(cancel_data);
+
+			if (ready && !cancel_requested)
+				notified = ready(ready_data);
+
 			nb_mutex_lock(manager->mutex);
 			if (notified < 0) {
 				rc = notified;
@@ -1025,6 +1037,10 @@ static int session_collect(struct process_manager *manager, const char *session_
 			rc = NB_ERR_NOT_FOUND;
 			break;
 		}
+
+		/* Notifications may be busy in an application callback. The waiter
+		 * still owns a bounded drain/reap pass before observing its predicate. */
+		monitor_session(manager, session, process_now_ms());
 		start.stdout_offset =
 		    cursor ? cursor->stdout_offset : session->stdout_stream.cursor;
 		start.stderr_offset =
@@ -1036,7 +1052,7 @@ static int session_collect(struct process_manager *manager, const char *session_
 			rc = NB_ERR_INVAL;
 			break;
 		}
-		if (cancelled && cancelled(cancel_data)) {
+		if (cancel_requested) {
 			rc = NB_ERR_CANCELLED;
 			break;
 		}

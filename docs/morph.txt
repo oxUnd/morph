@@ -754,6 +754,7 @@ click an agent path to open its feed.
 Children compile and test in MORPH_AGENT_SCRATCH with scoped workspace writes.
 An optional weighted token budget covers the session tree. Enable it under
 [features.rollout_budget] and configure its limit and reminder thresholds.
+Already incurred usage remains recorded when a turn is cancelled.
 See docs/multi-agent.md for configuration and evaluation commands.
 
 Shell and process tools include:
@@ -858,6 +859,7 @@ omitting wait_ms uses 30000 ms (30 seconds), or the configured maximum if lower.
 Zero reads immediately. A completed process returns promptly; wait collects
 through intermediate output until exit, a monitor event, or the collection
 budget expires. Review monitor_events before choosing to wait again.
+Asynchronous notifications do not suspend process output/exit collection.
 
 exec.max_wait_ms accepts a positive integer up to 2147483647. The tool schema
 advertises the configured range; invalid explicit wait_ms values are rejected
@@ -1239,6 +1241,7 @@ Disable automatic recaps without disabling /recap:
 	auto_recap = false
 
 Credits track estimated usage and optional warning limits:
+Already incurred usage remains recorded when a turn is cancelled.
 
 	/credits
 

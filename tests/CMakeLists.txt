@@ -233,7 +233,8 @@ if(Python3_Interpreter_FOUND)
 	set(concurrency_probe_options)
 	if(ENABLE_TSAN)
 		set(concurrency_mode tsan)
-		set(concurrency_probe_options --tsan)
+		set(concurrency_probe_options --tsan
+			--output-root ${CMAKE_BINARY_DIR}/concurrency/tsan-selfcheck)
 	elseif(ENABLE_HELGRIND_TESTS)
 		set(concurrency_mode helgrind)
 		set(concurrency_probe_options --helgrind)
@@ -253,7 +254,8 @@ if(ENABLE_TSAN)
 	endif()
 	add_test(NAME concurrency_tsan_detector
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_concurrency_diagnostics.py
-			--probe $<TARGET_FILE:morph-concurrency-probe> --tsan)
+			--probe $<TARGET_FILE:morph-concurrency-probe> --tsan
+			--output-root ${CMAKE_BINARY_DIR}/concurrency/tsan-selfcheck)
 	set_tests_properties(concurrency_tsan_detector PROPERTIES TIMEOUT 60)
 endif()
 

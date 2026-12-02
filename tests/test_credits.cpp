@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 #include "credits.h"
 #include "persistence/orm/database.h"
+#include <nb/cancel.h>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <unistd.h>
 
 class CreditsTest : public ::testing::Test {
@@ -286,6 +288,32 @@ TEST_F(CreditsTest, RecordsAndSummarizesEvents) {
 	EXPECT_EQ(today.event_count, 1);
 	EXPECT_EQ(session.credits, 7);
 	EXPECT_EQ(session.event_count, 1);
+}
+
+TEST_F(CreditsTest, IncurredUsageSurvivesTurnCancellation)
+{
+	struct config cfg{};
+	config_set_defaults(nullptr, &cfg);
+	cfg.credits.input_token_credit_coef = 1.0;
+	ASSERT_EQ(db_open(nullptr, &db, db_path), NB_OK);
+	ASSERT_EQ(db_init_schema(&db), NB_OK);
+	nb_cancel token{};
+	nb_cancel_request(&token);
+	ASSERT_EQ(db_set_cancel(&db, &token), NB_OK);
+	auto clear = [](struct db *owner) { EXPECT_EQ(db_set_cancel(owner, nullptr), NB_OK); };
+	std::unique_ptr<struct db, decltype(clear)> cancelled(&db, clear);
+	struct credit_event event{};
+	event.user_id = "local";
+	event.session_id = "cancelled-usage";
+	event.kind = "model_text";
+	event.input_tokens = 7;
+	EXPECT_EQ(credit_record_event(&db, &cfg.credits, &event, nullptr), NB_OK);
+	struct credit_summary summary{};
+	EXPECT_EQ(credit_summary_session(&db, event.session_id, &summary), NB_ERR_CANCELLED);
+	cancelled.reset();
+	ASSERT_EQ(credit_summary_session(&db, event.session_id, &summary), NB_OK);
+	EXPECT_EQ(summary.credits, 7);
+	EXPECT_EQ(summary.event_count, 1);
 }
 
 TEST(CreditImageUnits, MegapixelCeil) {

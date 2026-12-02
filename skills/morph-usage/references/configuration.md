@@ -303,6 +303,11 @@ An explicit `/model name` (or protocol model selection) chooses a model on the
 current connection for this running runtime; it survives unloading the session
 engine, but is not restored as a model binding after restarting Morph.
 
+## Usage Accounting and Cancellation
+
+Already incurred model usage remains recorded in credits and the shared agent
+budget when a turn is cancelled. Other database operations retain cancellation.
+
 ## Recaps, Titles, and Details
 
 - `/recap` uses the current text model in a separate background request to summarize
@@ -413,6 +418,7 @@ This does not make every call wait 10 minutes: omitting `wait_ms` uses 30000 ms
 `wait_ms = 120000` waits up to 2 minutes. A completed process returns promptly.
 The `wait` action continues collecting through intermediate output until exit,
 a monitor observation, or its collection budget expires.
+Asynchronous notifications do not suspend process output/exit collection.
 
 `max_wait_ms` accepts a positive integer up to 2147483647. For example, setting
 it to 1200000 permits waits up to 20 minutes. The tool schema advertises the

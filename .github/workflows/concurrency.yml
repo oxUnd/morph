@@ -65,7 +65,7 @@ jobs:
         run: ctest --test-dir build -R '^concurrency_helgrind_detector$' --output-on-failure
       - name: Verify data-race detector
         if: matrix.mode == 'tsan'
-        run: ctest --test-dir build -R '^concurrency_tsan_detector$' --output-on-failure
+        run: ctest --test-dir build -R '^concurrency_tsan_detector$' --repeat until-fail:20 --output-on-failure
       - name: Check concurrent execution
         run: >-
           python3 scripts/check_concurrency.py --binary build/bin/morph-tests

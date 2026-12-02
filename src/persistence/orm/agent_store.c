@@ -310,11 +310,9 @@ int agent_store_threads_copy(struct db *db, int64_t session_id, nb_vec *records)
 	return rc;
 }
 
-int agent_store_mail_send(struct db *db, int64_t root, const char *sender, const char *recipient,
-			  const char *kind, const char *body)
+static int agent_mail_insert(struct orm_scope *scope, int64_t root, const char *sender,
+			     const char *recipient, const char *kind, const char *body)
 {
-	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
-	struct norm_error error = {0};
 	const struct agent_mail_row row = {
 		.root_session_id = root,
 		.recipient = nb_str_from_cstr(recipient),
@@ -325,13 +323,16 @@ int agent_store_mail_send(struct db *db, int64_t root, const char *sender, const
 		.body = nb_str_from_cstr(body),
 		.body_missing = !body,
 	};
+	return orm_insert_row(scope, &agent_mail_model, &row, NULL, NULL);
+}
+
+int agent_store_mail_send(struct db *db, int64_t root, const char *sender, const char *recipient,
+			  const char *kind, const char *body)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	int rc = orm_scope_begin(db, &scope);
 
-	return rc ? rc
-		  : orm_status(db,
-			       norm_insert(scope.connection, &agent_mail_model, &row, NULL,
-					   orm_scope_call(&scope), NULL, &error),
-			       &error);
+	return rc ? rc : agent_mail_insert(&scope, root, sender, recipient, kind, body);
 }
 
 int agent_store_finish_mail_clear(struct db *db, int64_t root, const char *recipient)
@@ -470,6 +471,39 @@ int agent_store_thread_complete(struct db *db, const struct store_agent_thread *
 	return orm_savepoint_finish(&scope, "agent_completion", rc);
 }
 
+static int agent_budget_write(struct orm_scope *scope, int64_t root,
+			       const struct store_agent_budget *record)
+{
+	const struct agent_budget_row row = {
+		.root_session_id = root,
+		.used = record->used,
+		.input_tokens = record->input_tokens,
+		.cached_tokens = record->cached_tokens,
+		.output_tokens = record->output_tokens,
+		.reminder_level = record->reminder_level,
+	};
+	const size_t key = 5;
+	struct norm_term excluded[5] = {0};
+	struct norm_assignment changes[5] = {0};
+
+	for (size_t i = 0; i < NB_ARRAY_SIZE(changes); i++) {
+		excluded[i] = norm_term_excluded(norm_col(&agent_budget_model, i));
+		changes[i] = (struct norm_assignment){.column = norm_col(&agent_budget_model, i),
+						      .expression = &excluded[i]};
+	}
+
+	const struct norm_conflict conflict = {
+		.action = NORM_CONFLICT_UPDATE,
+		.fields = &key,
+		.field_count = 1,
+		.set = changes,
+		.set_count = NB_ARRAY_SIZE(changes),
+	};
+	const struct norm_insert_options options = {.conflict = &conflict};
+
+	return orm_insert_row(scope, &agent_budget_model, &row, &options, NULL);
+}
+
 int agent_store_budget_commit(struct db *db, int64_t root,
 			      const struct store_agent_budget *record,
 			      const char *const *recipients, size_t recipient_count,
@@ -480,20 +514,24 @@ int agent_store_budget_commit(struct db *db, int64_t root,
 		return NB_ERR_INVAL;
 
 	int rc = orm_scope_begin(db, &scope);
-	if (rc == 0)
-		rc = orm_savepoint_begin(&scope, "agent_budget_commit");
+	if (rc != 0)
+		return rc;
 
+	/* Usage already incurred must survive cancellation of the reporting turn.
+	 * Preserve the deadline and the database's token for other operations. */
+	scope.call.cancel = NULL;
+	rc = orm_savepoint_begin(&scope, "agent_budget_commit");
 	if (rc != 0)
 		return rc;
 
 	for (size_t reminder = 0; rc == 0 && reminder < reminder_count; reminder++) {
 		for (size_t recipient = 0; rc == 0 && recipient < recipient_count; recipient++)
-			rc = agent_store_mail_send(db, root, "/runtime", recipients[recipient],
-						   "BUDGET_REMINDER", reminders[reminder]);
+			rc = agent_mail_insert(&scope, root, "/runtime", recipients[recipient],
+					       "BUDGET_REMINDER", reminders[reminder]);
 	}
 
 	if (rc == 0)
-		rc = agent_store_budget_put(db, root, record);
+		rc = agent_budget_write(&scope, root, record);
 
 	return orm_savepoint_finish(&scope, "agent_budget_commit", rc);
 }
@@ -586,40 +624,9 @@ int agent_store_budget_copy(struct db *db, int64_t root, struct store_agent_budg
 int agent_store_budget_put(struct db *db, int64_t root, const struct store_agent_budget *record)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
-	struct norm_error error = {0};
-	const struct agent_budget_row row = {
-		.root_session_id = root,
-		.used = record->used,
-		.input_tokens = record->input_tokens,
-		.cached_tokens = record->cached_tokens,
-		.output_tokens = record->output_tokens,
-		.reminder_level = record->reminder_level,
-	};
-	const size_t key = 5;
-	struct norm_term excluded[5] = {0};
-	struct norm_assignment changes[5] = {0};
-
-	for (size_t i = 0; i < NB_ARRAY_SIZE(changes); i++) {
-		excluded[i] = norm_term_excluded(norm_col(&agent_budget_model, i));
-		changes[i] = (struct norm_assignment){.column = norm_col(&agent_budget_model, i),
-						      .expression = &excluded[i]};
-	}
-
-	const struct norm_conflict conflict = {
-		.action = NORM_CONFLICT_UPDATE,
-		.fields = &key,
-		.field_count = 1,
-		.set = changes,
-		.set_count = NB_ARRAY_SIZE(changes),
-	};
-	const struct norm_insert_options options = {.conflict = &conflict};
 	int rc = orm_scope_begin(db, &scope);
 
-	return rc ? rc
-		  : orm_status(db,
-			       norm_insert(scope.connection, &agent_budget_model, &row, &options,
-					   orm_scope_call(&scope), NULL, &error),
-			       &error);
+	return rc ? rc : agent_budget_write(&scope, root, record);
 }
 
 int agent_store_history_fork(struct db *db, int64_t source, int64_t destination)

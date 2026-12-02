@@ -12,6 +12,7 @@
 #include "permission/context.h"
 #include "sandbox/sandbox.h"
 #include <nb/file.h>
+#include <nb/buf.h>
 #include <nb/process.h>
 #include <nb/utf8.h>
 #include "cJSON.h"
@@ -32,6 +33,8 @@
 #include <condition_variable>
 #include <vector>
 #include <memory>
+#include <sstream>
+#include <future>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -1418,6 +1421,156 @@ TEST_F(ProcessTest, CancellingWaitLeavesChildRunning)
 	process_snapshot_cleanup(&snapshot);
 }
 
+static void process_test_manager_cleanup(struct process_manager **owner)
+{
+	process_manager_destroy(*owner);
+	*owner = nullptr;
+}
+
+TEST_F(ProcessTest, ExitWaitCollectsWhileTheNotificationCallbackIsBlocked)
+{
+	struct Notification {
+		std::promise<void> entered;
+		std::promise<void> release;
+		std::shared_future<void> released = release.get_future().share();
+		std::atomic<bool> notified{false};
+	} notification;
+	auto entered = notification.entered.get_future();
+	struct process_manager_config config = {};
+	config.shell = "/bin/bash";
+	config.updated_user_data = &notification;
+	config.updated = [](const char *, void *opaque) {
+		auto *state = static_cast<Notification *>(opaque);
+		if (!state->notified.exchange(true)) {
+			state->entered.set_value();
+			state->released.wait();
+		}
+	};
+	struct process_manager *collector NB_CLEANUP(process_test_manager_cleanup) = nullptr;
+	ASSERT_EQ(process_manager_create(&config, &collector), NB_OK);
+	auto release = [](Notification *state) { state->release.set_value(); };
+	std::unique_ptr<Notification, decltype(release)> held(&notification, release);
+	struct process_spawn_options options = {};
+	options.command = "printf first; IFS= read -r release; printf last; exit 7";
+	options.background = 1;
+	char id[PROCESS_SESSION_ID_MAX] = {};
+	struct process_snapshot snapshot NB_CLEANUP(process_snapshot_cleanup) = {};
+	ASSERT_EQ(process_spawn(collector, &options, id, &snapshot), NB_OK);
+	process_snapshot_cleanup(&snapshot);
+	ASSERT_EQ(entered.wait_for(std::chrono::seconds(3 * morph_test_timeout_scale())),
+		std::future_status::ready);
+	ASSERT_EQ(process_session_write(collector, id, "\n", 1), NB_OK);
+	struct process_cursor cursor = {};
+	ASSERT_EQ(process_session_wait(collector, id, &cursor, 2000 * morph_test_timeout_scale(),
+		nullptr, nullptr, &snapshot), NB_OK);
+	EXPECT_EQ(snapshot.state, PROCESS_EXITED);
+	EXPECT_EQ(snapshot.exit_code, 7);
+	EXPECT_STREQ(snapshot.stdout_text, "firstlast");
+	uint64_t duration = snapshot.duration_ms;
+	process_snapshot_cleanup(&snapshot);
+	std::this_thread::sleep_for(std::chrono::milliseconds(60));
+	ASSERT_EQ(process_session_status(collector, id, &snapshot), NB_OK);
+	EXPECT_EQ(snapshot.duration_ms, duration);
+	held.reset();
+}
+
+TEST_F(ProcessTest, CancellationCallbacksCanInspectTheirOwnSession)
+{
+	for (const char *operation : {"spawn", "poll", "wait"}) {
+		SCOPED_TRACE(operation);
+		char id[PROCESS_SESSION_ID_MAX] = {};
+		struct Probe {
+			struct process_manager *manager;
+			const char *id;
+			bool started = false;
+			std::future<int> inspection;
+			std::future_status status = std::future_status::deferred;
+		} probe{manager, id, false, {}};
+		auto cancelled = [](void *opaque) -> int {
+			auto *state = static_cast<Probe *>(opaque);
+			if (!state->started && state->id[0]) {
+				state->started = true;
+				state->inspection = std::async(std::launch::async, [state] {
+					struct process_snapshot snapshot
+						NB_CLEANUP(process_snapshot_cleanup) = {};
+					return process_session_status(state->manager, state->id, &snapshot);
+				});
+				state->status = state->inspection.wait_for(
+					std::chrono::seconds(morph_test_timeout_scale()));
+			}
+
+			return 0;
+		};
+		struct process_spawn_options options = {};
+		options.command = "IFS= read -r release";
+		options.background = strcmp(operation, "spawn") != 0;
+		options.yield_time_ms = 100;
+		if (!options.background) {
+			options.cancelled = cancelled;
+			options.cancel_data = &probe;
+		}
+
+		struct process_snapshot snapshot NB_CLEANUP(process_snapshot_cleanup) = {};
+		ASSERT_EQ(process_spawn(manager, &options, id, &snapshot), NB_OK);
+		process_snapshot_cleanup(&snapshot);
+		if (!strcmp(operation, "poll"))
+			EXPECT_EQ(process_session_poll(manager, id, nullptr, 0, cancelled, &probe,
+				&snapshot), NB_OK);
+		else if (!strcmp(operation, "wait"))
+			EXPECT_EQ(process_session_wait(manager, id, nullptr, 0, cancelled, &probe,
+				&snapshot), NB_OK);
+
+		ASSERT_TRUE(probe.inspection.valid());
+		EXPECT_EQ(probe.inspection.get(), NB_OK);
+		EXPECT_EQ(probe.status, std::future_status::ready);
+		EXPECT_EQ(process_session_kill(manager, id), NB_OK);
+	}
+}
+
+#ifdef __linux__
+static std::string process_wait_diagnostic_file(const std::filesystem::path &path)
+{
+	nb_buf contents NB_CLEANUP(nb_buf_cleanup) = {};
+	int rc = nb_file_read_all(path.c_str(), &contents, 4096, nullptr);
+	if (rc != NB_OK)
+		return "unavailable: " + std::to_string(rc);
+
+	for (size_t i = 0; i < contents.len; i++) {
+		if (!contents.ptr[i])
+			contents.ptr[i] = ' ';
+	}
+
+	return std::string(nb_buf_cstr(&contents));
+}
+
+static void process_wait_failure_diagnostics(void)
+{
+	std::vector<long> pending{static_cast<long>(getpid())};
+	for (size_t i = 0; i < pending.size() && i < 16; i++) {
+		std::filesystem::path root = "/proc/" + std::to_string(pending[i]);
+		for (const char *field : {"cmdline", "wchan", "status"}) {
+			std::fprintf(stderr, "Process wait diagnostic %s/%s:\n%s\n", root.c_str(),
+				field, process_wait_diagnostic_file(root / field).c_str());
+		}
+
+		std::error_code error;
+		for (std::filesystem::directory_iterator task(root / "task", error), end;
+		     !error && task != end; task.increment(error)) {
+			std::fprintf(stderr, "Process wait thread %s:\n%s\n", task->path().c_str(),
+				process_wait_diagnostic_file(task->path() / "wchan").c_str());
+			std::istringstream children(
+				process_wait_diagnostic_file(task->path() / "children"));
+			long child = 0;
+			while (children >> child && pending.size() < 16) {
+				if (child > 0 && std::find(pending.begin(), pending.end(), child) ==
+					pending.end())
+					pending.push_back(child);
+			}
+		}
+	}
+}
+#endif
+
 TEST_F(ProcessTest, ExitWaitCollectsIntermediateOutputAndFreezesDuration)
 {
 	process_spawn_options options{};
@@ -1430,6 +1583,11 @@ TEST_F(ProcessTest, ExitWaitCollectsIntermediateOutputAndFreezesDuration)
 	process_cursor cursor{};
 	ASSERT_EQ(process_session_wait(manager, id, &cursor, 2000 * morph_test_timeout_scale(),
 		nullptr, nullptr, &snapshot), 0);
+#ifdef __linux__
+	if (snapshot.state != PROCESS_EXITED)
+		process_wait_failure_diagnostics();
+
+#endif
 	EXPECT_EQ(snapshot.state, PROCESS_EXITED);
 	EXPECT_EQ(snapshot.exit_code, 7);
 	EXPECT_STREQ(snapshot.stdout_text, "firstlast");

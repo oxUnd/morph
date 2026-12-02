@@ -46,6 +46,7 @@ Do not assume an older installed binary supports unreleased source changes.
   retain their active-work restrictions.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).
+  Asynchronous notifications do not suspend process output/exit collection.
 - Suspected stalled downloads or job progress monitoring: `*morph-monitor*` and
   [Independent monitors](references/configuration.md#independent-monitors).
 - AppleScript/System Events errors or explicit host execution: `*morph-tools*`
@@ -57,6 +58,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.
+  Already incurred usage remains recorded when a turn is cancelled.
   Memory writes require the latest user's evidence; reassess authorization when
   a concurrent input makes that evidence stale.
 - Config validation and active-config changes: `*morph-config-validate*`.

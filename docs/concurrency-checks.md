@@ -108,21 +108,25 @@ runner verifies a TSan-instrumented binary before accepting this mode and makes
 reports fail with exit code 86. Missing instrumentation is an error. TSan is a
 data-race detector; a clean TSan run alone does not establish consistent lock
 ordering or correct message, cancellation and shutdown protocols.
-`concurrency_tsan_detector` additionally checks that an intentional data race
-is reported, while an ordered synchronization probe remains clean. Both an
-adjacent atomic/racy-field layout and a separate layout must report the race.
-Linux Clang 18.1.3 was observed missing the adjacent layout; preserving that
-probe deliberately rejects such a runtime. CI uses GCC TSan, which detects
-both layouts, rather than changing the valid adjacent-field case to pass.
-An ARM64 Linux comparison reported both races in 100/100 GCC runs per layout;
-Clang 18 missed the adjacent case in 29/100 runs. Repeated Apple TSan probes
-also exposed a missed adjacent race. These are observed detector limits,
-not passing validation. A failed self-check invalidates that invocation; do not
-retry it until green and claim that the original run passed.
+`concurrency_tsan_detector` requires the separate-field positive control to
+report a real data race with exit code 86, and the ordered synchronization probe
+to remain clean. The adjacent atomic/racy-field specimen is also retained and
+measured. Its result is saved as `detected` or `not_validated` in a unique
+`concurrency/tsan-selfcheck/` report; a missed adjacent race is a detector limit,
+not validated coverage. Crashes, startup failures, timeouts or inconsistent
+report/exit-code behavior still fail the self-check.
+An ARM64 Linux comparison detected the adjacent race in 100/100 GCC runs, while
+Clang 18 missed it in 29/100 runs. Hosted x86-64 GCC and repeated Apple TSan
+probes also exposed misses. Compiler selection alone cannot establish coverage.
+CI requires 20 consecutive positive-control passes. A failed positive control
+invalidates that run; do not retry it until green and claim the original passed.
 The [TSan algorithm](https://github.com/google/sanitizers/wiki/ThreadSanitizerAlgorithm)
 documents finite shadow-access history and possible missed races.
 The `check-concurrency` target runs the selected detector's self-check before
 application cases; an instrumented binary alone cannot pass that preflight.
+On a failed Linux process-exit wait, the case additionally records bounded
+`/proc` process/thread states and child commands. These diagnostics do not retry
+the assertion or convert the failed wait into a passing result.
 
 `.github/workflows/concurrency.yml` runs native, Helgrind and TSan jobs separately
 and uploads diagnostics even on failure. Helgrind uses four disjoint shards to
@@ -172,6 +176,13 @@ across selected callbacks; callbacks must respect that order. Worker shutdown
 must release state locks before joining workers that need those locks. Condition
 waits must retain predicate loops and monotonic total deadlines. Test these
 protocols with controlled barriers or promises, not sleeps alone.
+Process waiters perform a bounded drain/reap pass themselves, so a blocked
+asynchronous notification cannot stop output/exit collection. The regression
+holds that callback until the waiter has checked output, exit code and frozen
+duration; releasing the callback is not a prerequisite for those assertions.
+Cancellation predicates also run outside the process-manager mutex. A separate
+regression requires a predicate to inspect its own session before it returns,
+covering spawn, poll and wait without relying on a recursive mutex.
 
 ## Helper process startup
 

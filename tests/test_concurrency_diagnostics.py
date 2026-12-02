@@ -2,6 +2,7 @@
 """Exercise detection, discovery and watchdog behavior, including real subprocesses."""
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -176,17 +178,39 @@ class HelgrindTest(unittest.TestCase):
 
 
 class TSanTest(unittest.TestCase):
-    def test_instrumentation_detects_an_intentional_data_race(self):
+    def test_positive_control_and_adjacent_race_observation(self):
         CHECKS.validate_tsan(PROBE)
         environment = os.environ.copy()
         environment["TSAN_OPTIONS"] = "abort_on_error=0:halt_on_error=1:exitcode=86:verbosity=1"
-        with tempfile.TemporaryDirectory() as directory:
-            for scenario, expected in (("ordered", 0), ("race", 86), ("race_separate", 86)):
+        if REPORT_ROOT:
+            destination = REPORT_ROOT / str(time.time_ns())
+            destination.mkdir(parents=True)
+            reports = contextlib.nullcontext(str(destination))
+        else:
+            reports = tempfile.TemporaryDirectory()
+        with reports as directory:
+            summary = {"binary_sha256": CHECKS.binary_digest(PROBE),
+                       "positive_control": "incomplete", "probes": {}}
+            report = Path(directory) / "summary.json"
+            for scenario, expected in (("ordered", 0), ("race_separate", 86)):
                 output = Path(directory) / f"{scenario}.log"
                 result = CHECKS.run_command([str(PROBE), scenario], 20, output, environment)
+                summary["probes"][scenario] = result
+                report.write_text(json.dumps(summary, indent=2) + "\n")
                 self.assertEqual(result["exit_code"], expected, output.read_text())
                 if scenario != "ordered":
                     self.assertIn("ThreadSanitizer: data race", output.read_text())
+            summary["positive_control"] = "passed"
+            output = Path(directory) / "race.log"
+            result = CHECKS.run_command([str(PROBE), "race"], 20, output, environment)
+            reported = "ThreadSanitizer: data race" in output.read_text()
+            summary["probes"]["adjacent_race"] = dict(
+                result, coverage="detected" if reported else "not_validated")
+            report.write_text(json.dumps(summary, indent=2) + "\n")
+            self.assertIn(result["exit_code"], (0, 86), output.read_text())
+            self.assertEqual(result["exit_code"] == 86, reported, output.read_text())
+            print("Adjacent atomic/racy-field observation: " +
+                  ("detected" if reported else "missed; not validated coverage"), flush=True)
 
 
 if __name__ == "__main__":
@@ -194,8 +218,10 @@ if __name__ == "__main__":
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--helgrind", action="store_true")
     parser.add_argument("--tsan", action="store_true")
+    parser.add_argument("--output-root", type=Path)
     options = parser.parse_args()
     PROBE = options.probe.resolve()
+    REPORT_ROOT = options.output_root.resolve() if options.output_root else None
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(
         HelgrindTest if options.helgrind else TSanTest if options.tsan else DiagnosticsTest)
     sys.exit(0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1)

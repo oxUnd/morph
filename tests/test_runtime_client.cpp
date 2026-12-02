@@ -28,6 +28,7 @@ extern "C" {
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <poll.h>
@@ -513,9 +514,24 @@ TEST_F(RuntimeClientTest, BlockedPermissionSnapshotDoesNotRejectANewTurn)
 	for (int turn = 0; turn < 2; turn++) {
 		SCOPED_TRACE(turn);
 		nb_mutex *authority = instance->context.tctx->authority_lock;
-		ASSERT_EQ(nb_mutex_lock(authority), NB_OK);
-		auto unlock = [](nb_mutex *mutex) { nb_mutex_unlock(mutex); };
-		std::unique_ptr<nb_mutex, decltype(unlock)> held(authority, unlock);
+		std::promise<void> acquired;
+		std::promise<void> release;
+		auto locked = acquired.get_future();
+		auto released = release.get_future();
+		auto blocker = std::async(std::launch::async, [&] {
+			int rc = nb_mutex_lock(authority);
+			acquired.set_value();
+			if (rc == NB_OK) {
+				released.wait();
+				nb_mutex_unlock(authority);
+			}
+
+			return rc;
+		});
+		auto unblock = [](std::promise<void> *signal) { signal->set_value(); };
+		std::unique_ptr<std::promise<void>, decltype(unblock)> held(&release, unblock);
+		ASSERT_EQ(locked.wait_for(std::chrono::seconds(3 * morph_test_timeout_scale())),
+			std::future_status::ready);
 		auto params = runtime_client_test_json();
 		cJSON_AddNumberToObject(params.get(), "session_id", static_cast<double>(session_id));
 		std::string read_id = "permission-snapshot-" + std::to_string(turn);
@@ -541,6 +557,7 @@ TEST_F(RuntimeClientTest, BlockedPermissionSnapshotDoesNotRejectANewTurn)
 		ASSERT_NE(started, nullptr);
 		EXPECT_EQ(started->error_code, NB_OK);
 		held.reset();
+		EXPECT_EQ(blocker.get(), NB_OK);
 		auto policy = Wait([&](const runtime_message *message) {
 			return message->kind == RUNTIME_MESSAGE_RESPONSE && message->id &&
 				read_id == message->id;

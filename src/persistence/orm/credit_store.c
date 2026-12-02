@@ -96,11 +96,15 @@ int credit_store_record_event(struct db *db, const struct credit_store_event *ev
 	};
 	int rc = orm_scope_begin(db, &scope);
 
-	if (rc == 0)
+	if (rc == 0) {
+		/* The charge records usage already incurred, including a cancelled
+		 * response. Retain its deadline without changing other callers. */
+		scope.call.cancel = NULL;
 		rc = orm_status(db,
 				norm_insert(scope.connection, &credit_event_model, &row, NULL,
 					    orm_scope_call(&scope), NULL, &error),
 				&error);
+	}
 
 	return rc;
 }

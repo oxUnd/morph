@@ -18,6 +18,7 @@ extern "C" {
 #include "runtime/runtime.h"
 #include "permission/context.h"
 #include "persistence/orm/session.h"
+#include "persistence/orm/agent_store.h"
 #include "cJSON.h"
 #include <nb/signal.h>
 }
@@ -1238,6 +1239,43 @@ TEST_F(AgentControlTest, SharedBudgetAggregatesRootAndDescendantsAndPersistsAcro
 	ASSERT_EQ(agent_control_budget_copy(control, &budget), 0);
 	EXPECT_GE(budget.used, 100000);
 	EXPECT_TRUE(budget.exhausted);
+	agent_control_end_turn(control);
+}
+
+TEST_F(AgentControlTest, ReportedUsageSurvivesCancellationWithoutClearingOtherOperations)
+{
+	config.rollout_budget.enabled = 1;
+	config.rollout_budget.limit_tokens = 100;
+	config.rollout_budget.reminder_count = 1;
+	config.rollout_budget.reminder_at_remaining_tokens[0] = 80;
+	reopen();
+	agent_control_begin_turn(control, nullptr);
+	nb_cancel token{};
+	nb_cancel_request(&token);
+	ASSERT_EQ(db_set_cancel(&database, &token), NB_OK);
+	auto reset = [](struct db *owner) { EXPECT_EQ(db_set_cancel(owner, nullptr), NB_OK); };
+	std::unique_ptr<struct db, decltype(reset)> cancelled(&database, reset);
+	struct model_usage usage{};
+	usage.input_tokens = 25;
+	usage.output_tokens = 3;
+	model_report_usage(model, &usage);
+	struct agent_budget budget{};
+	ASSERT_EQ(agent_control_budget_copy(control, &budget), NB_OK);
+	EXPECT_EQ(budget.used, 28);
+	EXPECT_EQ(budget.reminder_level, 1);
+	EXPECT_EQ(budget.persistence_error, NB_OK);
+	struct store_agent_budget persisted{};
+	EXPECT_EQ(agent_store_budget_copy(&database, session.id, &persisted), NB_ERR_CANCELLED);
+	cancelled.reset();
+	ASSERT_EQ(agent_store_budget_copy(&database, session.id, &persisted), NB_OK);
+	EXPECT_EQ(persisted.used, 28);
+	EXPECT_EQ(persisted.reminder_level, 1);
+	EXPECT_NE(receive().find("BUDGET_REMINDER"), std::string::npos);
+	agent_control_end_turn(control);
+	agent_control_begin_turn(control, nullptr);
+	ASSERT_EQ(agent_control_budget_copy(control, &budget), NB_OK);
+	EXPECT_EQ(budget.persistence_error, NB_OK);
+	EXPECT_EQ(budget.used, 28);
 	agent_control_end_turn(control);
 }
 
