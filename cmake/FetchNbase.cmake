@@ -18,16 +18,21 @@ if(NOT TARGET nbase::nbase)
 	)
 	FetchContent_MakeAvailable(nbase)
 
+	find_package(Git REQUIRED)
+	set(nbase_patches
+		"${CMAKE_CURRENT_LIST_DIR}/../vendor/patches/nbase-posix-process-group-race.patch")
 	if(CYGWIN)
-		find_package(Git REQUIRED)
-		set(nbase_patch
+		list(APPEND nbase_patches
 			"${CMAKE_CURRENT_LIST_DIR}/../vendor/patches/nbase-cygwin-executable-path.patch")
-		file(REAL_PATH "${nbase_SOURCE_DIR}" nbase_checkout)
-		get_filename_component(nbase_parent "${nbase_checkout}" DIRECTORY)
-		set(nbase_git "${CMAKE_COMMAND}" -E env
-			--unset=GIT_DIR --unset=GIT_WORK_TREE --unset=GIT_COMMON_DIR --unset=GIT_PREFIX
-			"GIT_CEILING_DIRECTORIES=${nbase_parent}"
-			"${GIT_EXECUTABLE}" -C "${nbase_checkout}")
+	endif()
+
+	file(REAL_PATH "${nbase_SOURCE_DIR}" nbase_checkout)
+	get_filename_component(nbase_parent "${nbase_checkout}" DIRECTORY)
+	set(nbase_git "${CMAKE_COMMAND}" -E env
+		--unset=GIT_DIR --unset=GIT_WORK_TREE --unset=GIT_COMMON_DIR --unset=GIT_PREFIX
+		"GIT_CEILING_DIRECTORIES=${nbase_parent}"
+		"${GIT_EXECUTABLE}" -C "${nbase_checkout}")
+	foreach(nbase_patch IN LISTS nbase_patches)
 		execute_process(
 			COMMAND ${nbase_git} apply --reverse --check "${nbase_patch}"
 			RESULT_VARIABLE nbase_patch_applied OUTPUT_QUIET ERROR_QUIET)
@@ -36,7 +41,7 @@ if(NOT TARGET nbase::nbase)
 				COMMAND ${nbase_git} apply "${nbase_patch}"
 				COMMAND_ERROR_IS_FATAL ANY)
 		endif()
-	endif()
+	endforeach()
 
 	add_subdirectory("${nbase_SOURCE_DIR}" "${nbase_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()

@@ -1,0 +1,38 @@
+# This pass checks lock ordering and pthread API misuse. C/C++ atomic races
+# are checked by the separate TSan pass, not Helgrind's pthread-only model.
+{
+   races_checked_by_tsan
+   Helgrind:Race
+   fun:*
+}
+
+# glibc can broadcast internally while a timed waiter changes its waiter group.
+# This is inside pthread_cond_timedwait, not an application condition signal.
+{
+   glibc_timed_wait_internal_broadcast
+   Helgrind:Dubious
+   obj:*/vgpreload_helgrind-*.so
+   fun:__pthread_cond_wait_common
+   fun:pthread_cond_timedwait*
+}
+
+{
+   glibc_timed_wait_internal_broadcast_owner
+   Helgrind:Misc
+   obj:*/vgpreload_helgrind-*.so
+   fun:__pthread_cond_wait_common
+   fun:pthread_cond_timedwait*
+}
+
+# Ubuntu's curl/GnuTLS dependency finalizes p11-kit locks outside pthread's
+# visible initialization. Match only this library's process-exit frames.
+{
+   p11_kit_process_finalization
+   Helgrind:Misc
+   obj:*/vgpreload_helgrind-*.so
+   obj:*/libp11-kit.so*
+   fun:_dl_call_fini
+   fun:_dl_fini
+   fun:__run_exit_handlers
+   fun:exit
+}

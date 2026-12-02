@@ -67,7 +67,11 @@ def main():
             terminal.child.setwinsize(24, 24)
             terminal.screen.resize(24, 24)
             narrow = terminal.snapshot('colored chips wrap in a narrow terminal')
-            assert '[IMAGE#1][IMAGE#2]' in ''.join(row.rstrip() for row in narrow.splitlines()), narrow
+            composer = next(i for i, row in enumerate(terminal.screen.display)
+                            if row.startswith('› Compare '))
+            wrapped = ''.join(row[2:].rstrip()
+                              for row in terminal.screen.display[composer:-2])
+            assert wrapped == 'Compare [IMAGE#1][IMAGE#2]', narrow
             colored = ''.join(terminal.screen.buffer[y][x].data
                               for y in range(terminal.screen.lines)
                               for x in range(terminal.screen.columns)

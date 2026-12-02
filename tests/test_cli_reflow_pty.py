@@ -57,7 +57,7 @@ if __name__ == '__main__' and '--native-worker' in sys.argv:
 import argparse
 import http.server
 from loopback_http import LoopbackHTTPServer
-from cli_inline_test_support import conversation_rows
+from cli_inline_test_support import conversation_rows, is_empty_composer
 import os
 import queue
 import select
@@ -188,7 +188,7 @@ def one_composer(terminal, screen, label, draft=None, turns=3, logical_rows=None
             logical_rows = collect_native_history(terminal, screen, label, draft)
     retained_history(screen, label, turns, logical_rows)
     prompts = [i for i, row in enumerate(rows)
-               if row.split('Ctrl+T transcript')[0].strip() in ('>', '›')]
+               if is_empty_composer(row)]
     hints = [i for i, row in enumerate(rows) if 'Ctrl+T transcript' in row]
     footers = [i for i, row in enumerate(rows) if 'perm: ' in row]
     diagnostic = (f'{label}\nprompts={prompts} hints={hints} footers={footers}\n' +
@@ -213,7 +213,7 @@ def collect_native_history(terminal, screen, label, draft=None):
     """Read the retained conversation, including rows above the viewport."""
     composer = next(i for i, row in enumerate(screen.display)
                     if ('DRAFT_NATIVE' in row if draft is not None
-                        else row.strip() in ('>', '›')))
+                        else is_empty_composer(row)))
     cursor = (screen.cursor.x, screen.cursor.y)
 
     def conversation(include_top=False):
@@ -234,7 +234,7 @@ def collect_native_history(terminal, screen, label, draft=None):
         screen.capture(label + ': ' + stage)
         assert (screen.cursor.x, screen.cursor.y) == cursor, screen.display
         assert (('DRAFT_NATIVE' in screen.display[composer]) if draft is not None
-                else screen.display[composer].strip() in ('>', '›')), screen.display
+                else is_empty_composer(screen.display[composer])), screen.display
         return conversation(include_top)
 
     def prepend(page):
@@ -377,7 +377,7 @@ def exercise(driver, kitty, server, case, artifacts, columns_sequence=None):
                 users = [message.get('content') for message in body['messages']
                          if message.get('role') == 'user']
                 assert users[-1] == draft, (users[-1], draft)
-                wait_until(terminal, lambda: any(row.strip() in ('>', '›')
+                wait_until(terminal, lambda: any(is_empty_composer(row)
                                                for row in screen.display) and
                            'Working' not in '\n'.join(screen.display) and
                            'Main work complete.' in '\n'.join(screen.display))

@@ -1,0 +1,16 @@
+--- a/src/platform/posix/process.c
++++ b/src/platform/posix/process.c
+@@ -266,11 +266,8 @@
+     close_fd(&out_pipe[1]);
+     close_fd(&err_pipe[1]);
+ 
+-    if (options->new_group && !options->new_session && !options->pty) {
+-        /* The child also calls setpgid; whoever runs first wins the race. */
+-        (void)setpgid(pid, pid);
+-    }
+-
++    /* The child creates its group before publishing readiness. A second
++     * setpgid in the parent can race with that setup on Darwin. */
+     close_fd(&ready[1]);
+     char started = 0;
+     ssize_t received;

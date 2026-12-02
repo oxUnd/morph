@@ -1,3 +1,4 @@
+#include "test_timing.h"
 #include "runtime_test_support.hpp"
 #include "persistence/orm/test_fixture.h"
 #include <nb/err.h>
@@ -448,7 +449,8 @@ TEST_F(RuntimeExecuteTest, ConcurrentTurnIsBusyAndCancellationIsObserved)
 	bool entered;
 	{
 		std::unique_lock<std::mutex> lock(scripted.mutex);
-		entered = scripted.condition.wait_for(lock, std::chrono::seconds(2),
+		entered = scripted.condition.wait_for(lock,
+			std::chrono::seconds(2 * morph_test_timeout_scale()),
 			[&] { return scripted.entered; });
 	}
 	EXPECT_TRUE(entered);
@@ -460,8 +462,8 @@ TEST_F(RuntimeExecuteTest, ConcurrentTurnIsBusyAndCancellationIsObserved)
 	{
 		std::lock_guard<std::mutex> lock(scripted.mutex);
 		scripted.released = true;
+		scripted.condition.notify_all();
 	}
-	scripted.condition.notify_all();
 	worker.join();
 	EXPECT_NE(first_rc, 0);
 	EXPECT_EQ(first.outcome, RUNTIME_OUTCOME_CANCELLED);

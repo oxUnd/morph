@@ -1,5 +1,4 @@
 #include "agent_control.h"
-#include "persistence/orm/unit_of_work.h"
 #include "persistence/orm/business_store.h"
 #include "persistence/orm/agent_store.h"
 #include <nb/time.h>
@@ -194,7 +193,7 @@ static int agent_assignment_add_copy(cJSON *object, const char *key, const cJSON
 		    : NB_ERR_NOMEM;
 }
 
-static int save_agent(struct controlled_agent *agent)
+static int save_agent_state(struct controlled_agent *agent, int complete)
 {
 	char *assignment NB_CLEANUP(cJSON_FreeTextOwner) =
 		agent->assignment ? cJSON_PrintUnformatted(agent->assignment) : NULL;
@@ -220,7 +219,13 @@ static int save_agent(struct controlled_agent *agent)
 		.assignment_json = assignment,
 	};
 
-	return agent_store_thread_put(agent->control->db, &record);
+	return complete ? agent_store_thread_complete(agent->control->db, &record)
+			: agent_store_thread_put(agent->control->db, &record);
+}
+
+static int save_agent(struct controlled_agent *agent)
+{
+	return save_agent_state(agent, 0);
 }
 
 static int send_mail(struct agent_control *control, int64_t root, const char *sender,
@@ -448,35 +453,31 @@ static int budget_load_locked(struct agent_control *control)
 	return 0;
 }
 
-static int budget_store_locked(struct agent_control *control)
-{
-	const struct store_agent_budget record = {
-		.used = control->budget.used,
-		.input_tokens = control->budget.input_tokens,
-		.cached_tokens = control->budget.cached_tokens,
-		.output_tokens = control->budget.output_tokens,
-		.reminder_level = control->budget.reminder_level,
-	};
-
-	return agent_store_budget_put(control->db, control->session_id, &record);
-}
-
 /* Usage and its reminders commit together. Existing mailbox/history ack semantics
  * ensure a reminder is consumed only after it has entered that thread's history. */
 static int budget_commit_locked(struct agent_control *control)
 {
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	int rc = db_lock_acquire(control->db, &lock);
-	if (rc == 0)
-		rc = store_savepoint_begin(control->db, "agent_budget_commit");
-	if (rc != 0)
-		return rc;
+	nb_vec reminders NB_CLEANUP(store_text_records_cleanup) = {0};
+	nb_vec recipients NB_CLEANUP(nb_vec_cleanup) = {0};
+	nb_vec_init(&reminders, sizeof(char *));
+	nb_vec_init(&recipients, sizeof(const char *));
+	const char *root = "/root";
+	int rc = nb_vec_push_copy(&recipients, &root) ? 0 : NB_ERR_NOMEM;
+	nb_queue *item;
+	NB_QUEUE_FOREACH (item, &control->agents) {
+		struct controlled_agent *agent = NB_QUEUE_DATA(item, struct controlled_agent, link);
+		const char *id = agent->info.id;
+		if (rc == 0 && agent->info.parent_session_id == control->session_id &&
+		    agent_active(agent) && !nb_vec_push_copy(&recipients, &id))
+			rc = NB_ERR_NOMEM;
+	}
+
 	int previous = control->budget.reminder_level;
 	int next = budget_level_locked(control);
 	if (next < previous)
 		next = previous;
 	nb_buf reminder NB_CLEANUP(nb_buf_cleanup) = {0};
-	if (next > previous)
+	if (rc == 0 && next > previous)
 		rc = (nb_buf_init(&reminder), nb_buf_reserve(&reminder, 256) ? 0 : NB_ERR_NOMEM);
 	for (int level = previous + 1; rc == 0 && level <= next; level++) {
 		nb_buf_clear(&reminder);
@@ -507,29 +508,33 @@ static int budget_commit_locked(struct agent_control *control)
 						    .reminder_at_remaining_tokens[level - 1])
 				      ? 0
 				      : NB_ERR_NOMEM);
-		if (rc == 0)
-			rc = send_mail(control, control->session_id, "/runtime", "/root",
-				       "BUDGET_REMINDER", nb_buf_cstr(&reminder));
-		nb_queue *item;
-		NB_QUEUE_FOREACH (item, &control->agents) {
-			struct controlled_agent *agent =
-				NB_QUEUE_DATA(item, struct controlled_agent, link);
-			if (rc == 0 && agent->info.parent_session_id == control->session_id &&
-			    (agent->info.status == AGENT_RUNNING ||
-			     agent->info.status == AGENT_PENDING))
-				rc = send_mail(control, control->session_id, "/runtime",
-					       agent->info.id, "BUDGET_REMINDER",
-					       nb_buf_cstr(&reminder));
+		if (rc == 0) {
+			char *text NB_CLEANUP(nb_charp_cleanup) = strdup(nb_buf_cstr(&reminder));
+			if (!text || !nb_vec_push_copy(&reminders, &text))
+				rc = NB_ERR_NOMEM;
+			else
+				text = NULL;
 		}
 	}
+
 	if (rc == 0) {
 		control->budget.reminder_level = next;
-		rc = budget_store_locked(control);
+		const struct store_agent_budget record = {
+			.used = control->budget.used,
+			.input_tokens = control->budget.input_tokens,
+			.cached_tokens = control->budget.cached_tokens,
+			.output_tokens = control->budget.output_tokens,
+			.reminder_level = next,
+		};
+		rc = agent_store_budget_commit(control->db, control->session_id, &record,
+			(const char *const *)recipients.data, recipients.len,
+			(const char *const *)reminders.data, reminders.len);
 	}
-	rc = store_savepoint_finish(control->db, "agent_budget_commit", rc);
+
 	if (rc != 0)
 		control->budget.reminder_level = previous;
 
+	nb_cond_broadcast(control->changed);
 	return rc;
 }
 
@@ -1449,19 +1454,9 @@ static void emit_activity(struct controlled_agent *agent, int phase)
 
 static int publish_completion(struct controlled_agent *agent)
 {
-	struct agent_control *control = agent->control;
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	int rc = db_lock_acquire(control->db, &lock);
-	if (rc == 0)
-		rc = store_savepoint_begin(control->db, "agent_completion");
-	if (rc != 0)
-		return rc;
-	rc = save_agent(agent);
-	if (rc == 0)
-		rc = send_mail(control, agent->info.parent_session_id, agent->info.id,
-			       agent->parent, "FINAL_ANSWER",
-			       agent->info.result ? agent->info.result : "Result unavailable");
-	return store_savepoint_finish(control->db, "agent_completion", rc);
+	int rc = save_agent_state(agent, 1);
+	nb_cond_broadcast(agent->control->changed);
+	return rc;
 }
 
 static void *agent_worker(void *opaque)
@@ -3206,6 +3201,17 @@ int agent_control_interrupted(struct agent_control *control, const char *id)
 	int interrupted = control->stopping || (agent && agent->interrupted);
 	nb_mutex_unlock(control->mutex);
 	return interrupted;
+}
+
+int64_t agent_control_root_session_id(struct agent_control *control)
+{
+	if (!control)
+		return 0;
+
+	nb_mutex_lock(control->mutex);
+	int64_t session_id = control->session_id;
+	nb_mutex_unlock(control->mutex);
+	return session_id;
 }
 
 void agent_control_set_proactive(struct agent_control *control, int proactive)

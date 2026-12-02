@@ -1,5 +1,6 @@
 #include "history.h"
 #include "persistence/orm/business_store.h"
+#include "persistence/orm/agent_store.h"
 #include "history_internal.h"
 
 #include "prompt_context.h"
@@ -51,7 +52,9 @@ int agent_history_record_request(struct react_context *ctx, const struct model *
 	return rc;
 }
 
-static int history_store(struct react_context *ctx, const struct model_history_insert *insert)
+static int history_store_delivery(struct react_context *ctx,
+				  const struct model_history_insert *insert,
+				  const struct store_agent_delivery *delivery)
 {
 	struct model_history_insert safe;
 	char *content;
@@ -59,7 +62,10 @@ static int history_store(struct react_context *ctx, const struct model_history_i
 	int rc;
 
 	if (!ctx || !ctx->history_db || ctx->history_session_id <= 0 || !ctx->history_enabled)
-		return 0;
+		return delivery && ctx
+			     ? agent_store_mail_deliver(ctx->history_db ? ctx->history_db
+								 : ctx->tool_runtime.db,
+						 delivery, NULL) : 0;
 	/* Tool contents are already redacted and token-bounded by prepare_tool_content.
 	 * Replacing secrets again here could expand them beyond that budget. */
 	content = strcmp(insert->kind, "tool_result") == 0
@@ -91,12 +97,18 @@ static int history_store(struct react_context *ctx, const struct model_history_i
 		tokens = tokenizer_count(ctx->tokenizer, rendered);
 	}
 	safe.token_count = tokens > INT_MAX ? INT_MAX : (int)tokens;
-	rc = model_history_add(ctx->history_db, &safe, NULL);
+	rc = delivery ? agent_store_mail_deliver(ctx->history_db, delivery, &safe)
+		      : model_history_add(ctx->history_db, &safe, NULL);
 	free(content);
 	free(payload);
 	if (rc != 0 && ctx->history_error == 0)
 		ctx->history_error = rc;
 	return rc;
+}
+
+static int history_store(struct react_context *ctx, const struct model_history_insert *insert)
+{
+	return history_store_delivery(ctx, insert, NULL);
 }
 
 int agent_history_record_user(struct react_context *ctx, const char *content)
@@ -122,7 +134,8 @@ int agent_history_record_user(struct react_context *ctx, const char *content)
 }
 
 static int history_record_user_addition(struct react_context *ctx, const char *content,
-					 int sequence, const char *payload_json)
+					 int sequence, const char *payload_json,
+					 const struct store_agent_delivery *delivery)
 {
 	char key[192];
 	struct model_history_insert item = {
@@ -144,18 +157,30 @@ static int history_record_user_addition(struct react_context *ctx, const char *c
 	snprintf(key, sizeof(key), "turn:%s:user:steer:%d",
 		 ctx && ctx->turn_id[0] ? ctx->turn_id : "unknown", sequence);
 	item.idempotency_key = key;
-	return history_store(ctx, &item);
+	return history_store_delivery(ctx, &item, delivery);
 }
 
 int agent_history_record_user_steer(struct react_context *ctx, const char *content, int sequence)
 {
-	return history_record_user_addition(ctx, content, sequence, "{\"source\":\"user\"}");
+	return history_record_user_addition(ctx, content, sequence, "{\"source\":\"user\"}", NULL);
 }
 
 int agent_history_record_agent_mail(struct react_context *ctx, const char *content, int sequence)
 {
 	return history_record_user_addition(ctx, content, sequence,
-		"{\"source\":\"agent_mail\"}");
+		"{\"source\":\"agent_mail\"}", NULL);
+}
+
+int agent_history_deliver_mail(struct react_context *ctx, const char *content, int sequence,
+			      int64_t root_session_id, int64_t cursor)
+{
+	const struct store_agent_delivery delivery = {
+		.root_session_id = root_session_id,
+		.recipient = ctx && ctx->agent_id[0] ? ctx->agent_id : "/root",
+		.cursor = cursor,
+	};
+	return history_record_user_addition(ctx, content, sequence,
+		"{\"source\":\"agent_mail\"}", &delivery);
 }
 
 static int history_xml_append(nb_buf *text, const char *value)

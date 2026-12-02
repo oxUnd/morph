@@ -48,9 +48,32 @@ endif()
 
 option(BUILD_TESTS "Build tests" ON)
 option(ENABLE_ASAN "Enable AddressSanitizer" OFF)
+option(ENABLE_TSAN "Enable ThreadSanitizer (separate from ASan/UBSan)" OFF)
+option(ENABLE_HELGRIND_TESTS "Register Linux Helgrind concurrency checks" OFF)
 option(BUILD_FASTCGI "Build FastCGI front-end (morph-fastcgi)" OFF)
 option(ENABLE_POSTGRESQL "Build PostgreSQL database support" OFF)
 set(MORPH_TEST_POSTGRESQL_URL "" CACHE STRING "Isolated PostgreSQL integration test URL")
+
+if(ENABLE_HELGRIND_TESTS AND NOT BUILD_TESTS)
+	message(FATAL_ERROR "ENABLE_HELGRIND_TESTS requires BUILD_TESTS=ON")
+endif()
+
+if(ENABLE_HELGRIND_TESTS AND (ENABLE_ASAN OR ENABLE_TSAN))
+	message(FATAL_ERROR "Helgrind and sanitizers require separate build directories")
+endif()
+
+if(ENABLE_ASAN AND ENABLE_TSAN)
+	message(FATAL_ERROR "ENABLE_ASAN and ENABLE_TSAN require separate build directories")
+endif()
+
+if(ENABLE_TSAN)
+	if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" OR
+	   NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+		message(FATAL_ERROR "ENABLE_TSAN requires GCC or Clang for C and C++")
+	endif()
+	add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
+	add_link_options(-fsanitize=thread)
+endif()
 
 if(ENABLE_ASAN)
 	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fsanitize=undefined -fno-omit-frame-pointer")

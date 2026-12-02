@@ -4,6 +4,7 @@ Run: python3 -m pip install pexpect pyte
      python3 tests/test_cli_pty.py build/bin/morph-cli-pty-driver
 """
 from loopback_http import LoopbackHTTPServer
+from cli_inline_test_support import is_empty_composer
 import http.server
 import json
 import os
@@ -166,7 +167,7 @@ retry_count = {retry_count}
         text = '\n'.join(self.screen.display)
         self.snapshots.append((label, text))
         print('checked:', label, flush=True)
-        assert sum(row.split('Ctrl+T transcript')[0].strip() == '›'
+        assert sum(is_empty_composer(row)
                    for row in text.splitlines()) <= 1, text
         return text
 
@@ -331,7 +332,7 @@ def main():
             terminal.send('\x15')
             terminal.send('\r\r\r')
             empty = terminal.snapshot('repeated empty Enter')
-            assert sum(row.split('Ctrl+T transcript')[0].strip() == '›'
+            assert sum(is_empty_composer(row)
                        for row in empty.splitlines()) == 1, empty
             terminal.send('  \r\r\x15')
             terminal.snapshot('whitespace Enter')
@@ -394,7 +395,7 @@ def main():
             assert len(animated) >= 2, 'waiting status must keep animating'
             for frame, cursor in animated:
                 rows = frame.splitlines()
-                composer = max(i for i, row in enumerate(rows) if row.strip() == '›')
+                composer = max(i for i, row in enumerate(rows) if is_empty_composer(row))
                 assert cursor == composer, frame
                 assert 'ctx ' in frame, frame
                 assert frame.count('Live output') == before_ticks.count('Live output'), frame
@@ -413,8 +414,10 @@ def main():
                 assert '› 改成中新🙂' not in state, 'Queued input was committed early:\n' + state
                 rows = state.splitlines()
                 queue_row = next(row for row in rows if '└ 改成中新🙂' in row)
+                queue_header = next(row for row in rows if '└ Messages queued' in row)
                 working = next(row for row in rows if 'Working ·' in row)
-                assert queue_row.index('└') == working.index('Working') == 2, state
+                assert queue_header.index('└') == working.index('Working') == 2, state
+                assert queue_row.index('└') == queue_header.index('└') + 2, state
             started = time.monotonic()
             terminal.pump(0.4)
             assert Model.requests.empty(), 'queued input interrupted before Esc'
@@ -451,14 +454,17 @@ def main():
                 state = terminal.snapshot(f'{columns}: queued messages and overflow align')
                 rows = state.splitlines()
                 working = next(row for row in rows if 'Working ·' in row)
+                queue_header = next(row for row in rows if '└ Messages queued' in row)
+                assert queue_header.index('└') == working.index('Working'), state
+                detail_column = queue_header.index('└') + 2
                 details = [(i, row) for i, row in enumerate(rows)
                            if any(text in row for text in
                                   ('burst one', 'burst two', 'burst three', '+1 more queued'))]
                 assert len(details) == 4 and 'burst four' not in state, state
                 for index, row in details:
-                    assert row.startswith('  └ ') and row.index('└') == working.index('Working'), state
-                    assert terminal.screen.buffer[index][2].fg == '8a8a8a', state
-                    assert terminal.screen.buffer[index][2].bg == 'default', state
+                    assert row.startswith('    └ ') and row.index('└') == detail_column, state
+                    assert terminal.screen.buffer[index][detail_column].fg == '8a8a8a', state
+                    assert terminal.screen.buffer[index][detail_column].bg == 'default', state
                 assert 'QUEUE_LAYOUT_DRAFT' in state, state
                 assert not release2.is_set(), 'layout must be checked while the backend is held'
             terminal.send('\x15')
@@ -579,7 +585,7 @@ def main():
             terminal.send('\x03')
             cleared = terminal.snapshot('Ctrl-C clears multiline draft before exit')
             composer_rows = [row for row in cleared.splitlines() if row.lstrip().startswith('›')]
-            assert composer_rows and composer_rows[-1].strip() == '›', cleared
+            assert composer_rows and is_empty_composer(composer_rows[-1]), cleared
             terminal.send('/quit\r')
             terminal.child.expect(pexpect.EOF)
             terminal.child.close()

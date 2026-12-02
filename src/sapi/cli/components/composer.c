@@ -234,8 +234,11 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 	composer->marker = nt_text_view_add(builder, composer->input, styled ? "› " : "> ",
 		&(struct nt_view_options){.width = 2});
 
-	if (composer->marker)
+	if (composer->marker) {
 		nt_builder_fail(builder, nt_text_view_set_fill_lines(composer->marker, 1));
+		nt_builder_fail(builder, nt_view_set_focusable(composer->marker, 0));
+		nt_builder_fail(builder, nt_view_set_selectable(composer->marker, 0));
+	}
 
 	const struct nt_view_options editor_options = {.max_height = 6};
 	struct nt_view *editor = nt_text_field_add(

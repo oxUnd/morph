@@ -99,6 +99,7 @@ int permission_grant_each(struct db *db, const char *project_root, permission_gr
 					    orm_scope_call(&scope), &rows, &error),
 				&error);
 
+	orm_scope_cleanup(&scope);
 	for (size_t index = 0; rc == NB_OK && index < norm_rows_count(rows); index++) {
 		struct permission_grant grant;
 

@@ -11,6 +11,7 @@
 #include "permission/context.h"
 #include "sandbox/sandbox.h"
 #include <nb/file.h>
+#include <nb/process.h>
 #include <nb/utf8.h>
 #include "cJSON.h"
 
@@ -998,87 +999,113 @@ TEST_F(ProcessTest, CancellationStopsTheInitialYieldPromptly)
  */
 TEST_F(ProcessTest, ConcurrentSpawnSurvivesSessionArrayGrowth)
 {
-	/*
-	 * The array starts empty and is first sized to 16, so spawning 16
-	 * sessions puts session_count at capacity and makes the next spawn the
-	 * one that calls realloc().
-	 */
-	constexpr int kCapacity = 16;
-	constexpr int kGrowWhileParked = 64;
-
+	constexpr int initial_sessions = 16;
+	constexpr int concurrent_sessions = 64;
 	struct process_spawn_options options = {};
-	struct process_snapshot snapshot = {};
 	char session_id[PROCESS_SESSION_ID_MAX] = {};
-	std::atomic<bool> victim_started{false};
-	std::atomic<int> victim_rc{-1};
-	std::thread victim;
-	int rc;
-
-	for (int i = 0; i < kCapacity; i++) {
+	for (int i = 0; i < initial_sessions; i++) {
 		options.command = "true";
 		options.yield_time_ms = 2000;
 		ASSERT_EQ(process_spawn(manager, &options, session_id, nullptr), 0);
 	}
 
-	/*
-	 * Victim: a command that outlives its yield window by a wide margin,
-	 * so it is guaranteed to sit in pthread_cond_timedwait() with the
-	 * mutex released while the array is grown underneath it.
-	 */
-	victim = std::thread([&]() {
-		struct process_spawn_options victim_options = {};
-		char victim_id[PROCESS_SESSION_ID_MAX] = {};
+	struct WaitProbe {
+		char id[PROCESS_SESSION_ID_MAX] = {};
+		std::atomic<bool> waiting{false};
+		std::atomic<bool> cancel{false};
+		std::atomic<bool> finished{false};
+	} probe;
+	struct process_snapshot snapshot NB_CLEANUP(process_snapshot_cleanup) = {};
+	int spawn_status = NB_OK;
+	std::thread victim([&]() {
+		struct process_spawn_options waiting_options = {};
+		waiting_options.command = "read signal; printf resumed";
+		waiting_options.yield_time_ms = 60000;
+		waiting_options.cancel_data = &probe;
+		waiting_options.cancelled = [](void *opaque) {
+			auto *state = static_cast<WaitProbe *>(opaque);
+			/* The session ID is published before the initial yield loop.
+			 * A grower taking the manager lock must wait for that loop to
+			 * release it; publishing here establishes the overlap. */
+			if (state->id[0])
+				state->waiting.store(true, std::memory_order_release);
 
-		victim_options.command = "sleep 2.0";
-		victim_options.yield_time_ms = 1500;
-		victim_started.store(true, std::memory_order_release);
-		victim_rc.store(process_spawn(manager, &victim_options,
-					      victim_id, nullptr),
-				std::memory_order_release);
+			return state->cancel.load(std::memory_order_acquire) ? 1 : 0;
+		};
+		spawn_status = process_spawn(manager, &waiting_options, probe.id, &snapshot);
+		probe.finished.store(true, std::memory_order_release);
 	});
-
-	while (!victim_started.load(std::memory_order_acquire))
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (!probe.waiting.load(std::memory_order_acquire) &&
+	       !probe.finished.load(std::memory_order_acquire) &&
+	       std::chrono::steady_clock::now() < deadline)
 		std::this_thread::yield();
-	/*
-	 * Let the victim reach the wait. fork/exec plus taking the manager
-	 * lock is well under this; the victim then stays parked for ~1.5s.
-	 */
-	usleep(250000);
 
-	/*
-	 * Grow the array repeatedly while the victim is parked. One realloc may
-	 * grow in place and leave the stale pointer readable, so keep going;
-	 * the stale pointer is dereferenced on every wakeup, and each further
-	 * realloc is another chance to free the block actually in use.
-	 */
-	for (int i = 0; i < kGrowWhileParked; i++) {
-		options.command = "true";
-		options.yield_time_ms = 0;
-		rc = process_spawn(manager, &options, session_id, nullptr);
-		ASSERT_EQ(rc, 0) << "grower spawn failed at iteration " << i;
+	const bool waiting = probe.waiting.load(std::memory_order_acquire);
+	EXPECT_TRUE(waiting);
+	if (waiting) {
+		for (int i = 0; i < concurrent_sessions; i++) {
+			options.command = "true";
+			options.yield_time_ms = 0;
+			EXPECT_EQ(process_spawn(manager, &options, session_id, nullptr), 0)
+				<< "grower spawn failed at iteration " << i;
+		}
+
+		EXPECT_FALSE(probe.finished.load(std::memory_order_acquire));
+		int rc = process_session_write(manager, probe.id, "release\n", 8);
+		EXPECT_EQ(rc, NB_OK);
+		if (rc != NB_OK)
+			probe.cancel.store(true, std::memory_order_release);
+	} else {
+		probe.cancel.store(true, std::memory_order_release);
 	}
 
 	victim.join();
+	EXPECT_EQ(spawn_status, NB_OK);
+	EXPECT_EQ(snapshot.state, PROCESS_EXITED);
+	EXPECT_EQ(snapshot.exit_code, 0);
+	EXPECT_STREQ(snapshot.stdout_text, "resumed");
+}
 
-	/*
-	 * Reaching this point is the real assertion. On the unfixed tree the
-	 * victim dereferences freed memory inside process_spawn() and the whole
-	 * test binary dies with SIGSEGV before these expectations run, which is
-	 * exactly the manifest failure. These checks catch the non-fatal
-	 * variants (moved-but-mapped memory yielding a wrong state or a
-	 * corrupted session) if the process happens to survive.
-	 */
-	EXPECT_EQ(victim_rc.load(std::memory_order_acquire), 0);
+TEST_F(ProcessTest, ConcurrentNewGroupsPreserveChildIsolation)
+{
+	std::atomic<int> failures{0};
+	std::vector<std::thread> workers;
+	for (int worker = 0; worker < 4; worker++) {
+		workers.emplace_back([&] {
+			for (int attempt = 0; attempt < 64; attempt++) {
+				const char *const arguments[] = {"true", nullptr};
+				nb_process_options options = {};
+				options.argv = arguments;
+				options.search_path = true;
+				options.new_group = true;
+				options.close_fds = true;
+				options.stdin_mode = NB_PROCESS_NULL;
+				options.stdout_mode = NB_PROCESS_NULL;
+				options.stderr_mode = NB_PROCESS_NULL;
+				options.prepare = [](void *) -> nb_status {
+					return getpgrp() == getpid() ? NB_OK : NB_ERR_NOT_PERMITTED;
+				};
+				nb_process *child NB_CLEANUP(nb_process_cleanup) = nullptr;
+				nb_err error = {};
+				int rc = nb_process_spawn(&options, &child, &error);
+				int code = 0;
+				if (rc == NB_OK)
+					rc = nb_process_wait(child, 5000, &code, nullptr, &error);
 
-	/*
-	 * Guard against a silent false pass: if glibc kept the freed block
-	 * mapped, the stale read succeeds and this test cannot fail. Say so
-	 * instead of implying the code is correct.
-	 */
-	if (!getenv("MALLOC_PERTURB_"))
-		GTEST_SKIP() << "run with MALLOC_PERTURB_=165 to make the freed "
-				"session array fault reliably; without it a "
-				"passing run does not prove the fix is correct";
+				if (rc != NB_OK || code != 0) {
+					failures.fetch_add(1);
+					ADD_FAILURE() << "Process status " << rc << ", child exit " << code
+						<< ": " << error.msg << " (errno " << error.os_errno << ")";
+				}
+			}
+		});
+	}
+
+	for (auto &worker : workers)
+		worker.join();
+
+	EXPECT_EQ(failures.load(), 0);
 }
 
 /*

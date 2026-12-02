@@ -10,6 +10,7 @@
 #include "agent/turn.h"
 #include "persistence/orm/database.h"
 #include "persistence/orm/session.h"
+#include "persistence/orm/history_store.h"
 
 #include <cstdio>
 #include <cerrno>
@@ -1584,7 +1585,7 @@ TEST_F(AgentTurnTest, CompactionRejectsHistoryGrowthAfterSnapshotWithoutLosingNe
 	EXPECT_TRUE(orm_fixture_transaction_idle(&db));
 }
 
-TEST_F(AgentTurnTest, FailedCompactionDoesNotRollbackAnotherThreadsSession)
+TEST_F(AgentTurnTest, CompactionValidationAllowsConcurrentWritesAndPreservesThemOnFailure)
 {
 	react->history_enabled = 1;
 	react->history_db = &db;
@@ -1603,6 +1604,7 @@ TEST_F(AgentTurnTest, FailedCompactionDoesNotRollbackAnotherThreadsSession)
 	} state{&db, {}, std::future_status::deferred, 0};
 	auto validate = [](const struct model_history_item *, void *opaque) -> int {
 		auto *probe = static_cast<validation_state *>(opaque);
+		EXPECT_TRUE(orm_fixture_transaction_idle(probe->database));
 		std::promise<void> started;
 		auto ready = started.get_future();
 		probe->writer = std::async(std::launch::async,
@@ -1615,18 +1617,50 @@ TEST_F(AgentTurnTest, FailedCompactionDoesNotRollbackAnotherThreadsSession)
 				return rc;
 			});
 		ready.wait();
-		probe->status = probe->writer.wait_for(std::chrono::milliseconds(50));
+		probe->status = probe->writer.wait_for(std::chrono::seconds(1));
 		return NB_ERR_INVAL;
 	};
 	int rc = agent_history_compact_validated(react, 1, "manual", validate, &state);
 	ASSERT_TRUE(state.writer.valid());
 	EXPECT_EQ(state.writer.get(), 0);
 	EXPECT_EQ(rc, NB_ERR_INVAL);
-	EXPECT_EQ(state.status, std::future_status::timeout);
+	EXPECT_EQ(state.status, std::future_status::ready);
 	struct session loaded{};
 	ASSERT_EQ(session_get_by_id(&db, state.created_id, &loaded), 0);
 	EXPECT_STREQ(loaded.name, "outside-compaction");
 	EXPECT_EQ(model_history_compaction_count(&db, sess.id), 0);
+}
+
+TEST_F(AgentTurnTest, CompactionRejectsHistoryMutationDuringValidation)
+{
+	react->history_enabled = 1;
+	react->history_db = &db;
+	react->history_session_id = sess.id;
+	react->compress.max_context_tokens = 1000;
+	react->compress.compress_target_ratio = .5;
+	react->compress.summarize = agent_turn_summary;
+	ASSERT_EQ(react_set_turn_id(react, "concurrent-validation"), 0);
+	ASSERT_EQ(agent_history_record_user(react, "original objective"), 0);
+	ASSERT_EQ(agent_history_reload(react), 0);
+	struct validation_state {
+		struct db *database;
+		int64_t item_id;
+	} state{&db, react->history_items->id};
+	auto validate = [](const struct model_history_item *, void *opaque) -> int {
+		auto *probe = static_cast<validation_state *>(opaque);
+		EXPECT_TRUE(orm_fixture_transaction_idle(probe->database));
+		return history_store_update_item(probe->database, probe->item_id, 1, 123);
+	};
+	EXPECT_EQ(agent_history_compact_validated(react, 1, "manual", validate, &state),
+		  NB_ERR_AGAIN);
+	EXPECT_EQ(model_history_compaction_count(&db, sess.id), 0);
+	int count = 0;
+	struct model_history_item *items NB_CLEANUP(agent_turn_test_history_cleanup) =
+		model_history_list(&db, sess.id, 1, &count);
+	ASSERT_NE(items, nullptr);
+	EXPECT_EQ(count, 1);
+	EXPECT_STREQ(items->content, "original objective");
+	EXPECT_EQ(items->token_count, 123);
 }
 
 TEST_F(AgentTurnTest, OversizedCheckpointIsRewrittenWithoutLosingVerification)

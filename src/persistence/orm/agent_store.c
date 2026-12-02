@@ -448,6 +448,81 @@ int agent_store_mail_copy(struct db *db, int64_t root, const char *recipient, nb
 	return rc;
 }
 
+int agent_store_thread_complete(struct db *db, const struct store_agent_thread *record)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	if (!record)
+		return NB_ERR_INVAL;
+
+	int rc = orm_scope_begin(db, &scope);
+	if (rc == 0)
+		rc = orm_savepoint_begin(&scope, "agent_completion");
+
+	if (rc != 0)
+		return rc;
+
+	rc = agent_store_thread_put(db, record);
+	if (rc == 0)
+		rc = agent_store_mail_send(db, record->root_session_id, record->agent_id,
+			record->parent_agent_id, "FINAL_ANSWER",
+			record->result ? record->result : "Result unavailable");
+
+	return orm_savepoint_finish(&scope, "agent_completion", rc);
+}
+
+int agent_store_budget_commit(struct db *db, int64_t root,
+			      const struct store_agent_budget *record,
+			      const char *const *recipients, size_t recipient_count,
+			      const char *const *reminders, size_t reminder_count)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	if (!record || (recipient_count && !recipients) || (reminder_count && !reminders))
+		return NB_ERR_INVAL;
+
+	int rc = orm_scope_begin(db, &scope);
+	if (rc == 0)
+		rc = orm_savepoint_begin(&scope, "agent_budget_commit");
+
+	if (rc != 0)
+		return rc;
+
+	for (size_t reminder = 0; rc == 0 && reminder < reminder_count; reminder++) {
+		for (size_t recipient = 0; rc == 0 && recipient < recipient_count; recipient++)
+			rc = agent_store_mail_send(db, root, "/runtime", recipients[recipient],
+						   "BUDGET_REMINDER", reminders[reminder]);
+	}
+
+	if (rc == 0)
+		rc = agent_store_budget_put(db, root, record);
+
+	return orm_savepoint_finish(&scope, "agent_budget_commit", rc);
+}
+
+int agent_store_mail_deliver(struct db *db, const struct store_agent_delivery *delivery,
+			     const struct model_history_insert *history)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	if (!delivery || delivery->root_session_id <= 0 || !delivery->recipient ||
+	    delivery->cursor <= 0)
+		return NB_ERR_INVAL;
+
+	int rc = orm_scope_begin(db, &scope);
+	if (rc == 0)
+		rc = orm_savepoint_begin(&scope, "agent_delivery");
+
+	if (rc != 0)
+		return rc;
+
+	if (history)
+		rc = model_history_add(db, history, NULL);
+
+	if (rc == 0)
+		rc = agent_store_mail_ack(db, delivery->root_session_id, delivery->recipient,
+					  delivery->cursor);
+
+	return orm_savepoint_finish(&scope, "agent_delivery", rc);
+}
+
 int agent_store_mail_ack(struct db *db, int64_t root, const char *recipient, int64_t cursor)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};

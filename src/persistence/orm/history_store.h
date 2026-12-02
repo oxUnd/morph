@@ -44,6 +44,36 @@ struct history_trace_record {
 	int64_t created_at;
 };
 
+struct history_compaction_selection {
+	struct model_history_item *items;
+	nb_vec preserved;
+	int64_t cutoff;
+};
+
+struct history_compaction_request {
+	int64_t session_id;
+	const char *turn_id;
+	const char *summary;
+	int summary_tokens;
+	int input_tokens;
+	const char *trigger_kind;
+	const struct history_compaction_selection *selection;
+	const int64_t *source_ids;
+	size_t source_count;
+};
+
+void history_compaction_selection_cleanup(struct history_compaction_selection *selection);
+int history_store_compaction_select(struct db *db, int64_t session_id, int user_tokens,
+				    int recent_tokens, int rounds,
+				    struct history_compaction_selection *selection);
+/* Build an owned proposal without a transaction or callback. Validate it before
+ * commit; commit rejects changed history and leaves storage unchanged. */
+int history_store_compaction_preview(const struct history_compaction_request *request,
+				     struct model_history_item **items, int *count);
+int history_store_compaction_commit(struct db *db,
+				    const struct history_compaction_request *request,
+				    struct model_history_item **items, int *count);
+
 /* Visitor records are borrowed until the callback returns. Negative results
  * abort; a positive result stops iteration successfully. */
 typedef int (*history_item_visitor)(const struct model_history_item *item, void *data);
@@ -57,7 +87,8 @@ int history_store_visible_progress(struct db *db, int64_t session_id,
 int history_store_visit_recent_messages(struct db *db, int64_t session_id, int limit,
 					history_message_visitor visitor, void *data);
 int history_store_update_item(struct db *db, int64_t id, int active, int token_count);
-/* Policies supply token counts; storage owns retained-row mapping and writes. */
+/* Policies count materialized rows without a database lock or transaction.
+ * Storage checks for changed contents and atomically writes the token counts. */
 typedef int (*history_token_counter)(const struct model_history_item *item, void *data);
 int history_store_refresh_retention_tokens(struct db *db, int64_t session_id,
 					   history_token_counter count, void *data);

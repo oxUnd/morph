@@ -3,6 +3,13 @@ import re
 import time
 
 
+def is_empty_composer(row):
+    """Recognize an empty editor with its optional placeholder, not chat input."""
+    return row.split('Ctrl+T transcript', 1)[0].strip() in (
+        '>', '›', '> Ask morph anything, or / for commands',
+        '› Ask morph anything, or / for commands')
+
+
 def conversation_rows(rows, composer, include_top=False):
     """Join overlapping history below the possible pinned row; retain row zero at origin."""
     header = re.compile(r'^[◉◯?] (?:Working|Waiting|Retrying|Reconnecting|Running|Tasks pending|'
@@ -59,7 +66,7 @@ def inline_panel(terminal, title, history_marker, maximum=12, command=None):
         activity = [row for row in between if row.strip()]
         if activity:
             assert activity[0].startswith(('◉ ', '◯ ', '? ')), diagnostic
-            assert all(row.startswith('  └ ') for row in activity[1:]), diagnostic
+            assert all(row.startswith(('  └ ', '    └ ')) for row in activity[1:]), diagnostic
         else:
             assert start == commands[-1] + 2, diagnostic
     # The shared component parks at its upper edge, never below its last option.

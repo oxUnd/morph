@@ -8,6 +8,7 @@ import time
 
 from test_cli_pty import Model, Terminal, http, pexpect
 from test_cli_transcript_pty import AlternateScreen
+from cli_inline_test_support import is_empty_composer
 import pyte
 
 
@@ -30,15 +31,17 @@ def editor_input(terminal, expected=''):
     assert prompts, '\n'.join(rows)
     row = prompts[-1]
     input_text = rows[row][2:].split('Ctrl+T transcript', 1)[0].rstrip()
-    assert input_text == expected, '\n'.join(rows)
+    assert (is_empty_composer(rows[row]) if expected == '' else input_text == expected), '\n'.join(rows)
     return row
 
 
 def composer(terminal, expected=''):
     rows = terminal.screen.display
     row = editor_input(terminal, expected)
-    assert sum(line.startswith('› ') for line in rows) == 1, '\n'.join(rows)
-    backgrounds = [index for index in range(terminal.screen.lines)
+    assert row == terminal.screen.lines - 3, '\n'.join(rows)
+    # Row zero can contain the pinned question on the same gray surface.
+    # The conversation below it must not retain another editable input box.
+    backgrounds = [index for index in range(1, terminal.screen.lines)
                    if terminal.screen.buffer[index][0].bg == '3a3a3a']
     assert backgrounds == [row - 1, row, row + 1], (backgrounds, '\n'.join(rows))
     return row

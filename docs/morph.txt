@@ -556,6 +556,8 @@ The outer input view paints the full gray background, including the marker
 column on continuation rows; child views inherit that background.
 Wrapped input aligns with the text field. When empty, the field shows
 "Ask morph anything, or / for commands"; the placeholder is not submitted.
+The prompt marker is decorative and does not take keyboard focus. Shift+Tab
+can leave the editor to reach tool output links; Enter toggles a focused link.
 
 Empty conversations show a Start a new task card with common commands. Clicking
 a command fills the composer; Enter runs it. The card disappears after the first
@@ -1256,6 +1258,18 @@ environment variable.
 
 ==============================================================================
 TROUBLESHOOTING					*morph-troubleshooting*
+
+"A test hangs or suspected deadlocks recur"
+
+	In a source checkout, run cmake --build build --target check-concurrency.
+	The runner isolates cases, enforces deadlines and retains logs and timeout
+	thread stacks under build/concurrency/. A stack-capture permission failure
+	is recorded; it is not evidence that the process was healthy.
+	Use a separate -DENABLE_TSAN=ON build for data races. Linux builds can
+	enable -DENABLE_HELGRIND_TESTS=ON for lock-order checks. These are CMake
+	options, not config.toml settings. See docs/concurrency-checks.md.
+	Source builds also apply the nbase helper process-group race fix; the child
+	owns group creation and readiness precedes publishing its process handle.
 
 "Chinese input, mouse or trackpad scrolling does not work"
 

@@ -1,3 +1,4 @@
+#include "test_timing.h"
 #include <gtest/gtest.h>
 #include <nb/err.h>
 
@@ -9,6 +10,8 @@ extern "C" {
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -218,9 +221,10 @@ TEST_F(RuntimeMcpBackgroundTest, ReturnsBeforeSlowServersAndConnectsIndependentl
 {
 	server("slow");
 	server("fast");
+	const auto startup_limit = std::chrono::seconds(2 * morph_test_timeout_scale());
 	auto start = McpClock::now();
 	ASSERT_EQ(open(), 0);
-	EXPECT_LT(McpClock::now() - start, std::chrono::seconds(2));
+	EXPECT_LT(McpClock::now() - start, startup_limit);
 	ASSERT_TRUE(wait([&] {
 		return std::filesystem::exists(directory + "/slow.started") &&
 			std::filesystem::exists(directory + "/fast.started");

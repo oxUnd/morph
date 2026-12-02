@@ -1108,6 +1108,7 @@ int history_store_refresh_retention_tokens(struct db *db, int64_t session_id,
 {
 	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	nb_vec token_counts NB_CLEANUP(nb_vec_cleanup) = {0};
 
 	if (!count || session_id <= 0)
 		return NB_ERR_INVAL;
@@ -1152,6 +1153,13 @@ int history_store_refresh_retention_tokens(struct db *db, int64_t session_id,
 	if (rc == 0)
 		rc = orm_read(&lease, &query, &rows);
 
+	/* Counter policies can consult runtime state. Lend only materialized rows,
+	 * with no database ownership held, then commit unchanged rows atomically. */
+	orm_scope_cleanup(&lease);
+	nb_vec_init(&token_counts, sizeof(int));
+	if (rc == 0 && !nb_vec_reserve(&token_counts, norm_rows_count(rows)))
+		rc = NB_ERR_NOMEM;
+
 	for (size_t i = 0; rc == 0 && i < norm_rows_count(rows); i++) {
 		const struct history_row *row = norm_rows_at(rows, i);
 		struct model_history_item item NB_CLEANUP(orm_history_item_cleanup) = {0};
@@ -1166,18 +1174,45 @@ int history_store_refresh_retention_tokens(struct db *db, int64_t session_id,
 		if (tokens < 0)
 			return tokens;
 
-		const struct norm_assignment set[] = {
-			{.column = norm_col(&history_model, HIST_TOKEN_COUNT),
-			 .value = norm_i32(tokens)}};
-		const struct norm_update_query update = {
-			.set = set,
-			.set_count = 1,
-			.where = norm_eq(norm_col(&history_model, HIST_ID), norm_i64(item.id))};
+		int *stored = nb_vec_push(&token_counts);
+		if (!stored)
+			return NB_ERR_NOMEM;
 
-		rc = orm_update_rows(&lease, &history_model, set, 1, update.where, NULL);
+		*stored = tokens;
 	}
 
-	return rc;
+	if (rc == 0)
+		rc = orm_scope_begin(db, &lease);
+
+	if (rc == 0)
+		rc = orm_savepoint_begin(&lease, "history_token_refresh");
+
+	if (rc != 0)
+		return rc;
+
+	for (size_t i = 0; rc == 0 && i < norm_rows_count(rows); i++) {
+		const struct history_row *row = norm_rows_at(rows, i);
+		const int *tokens = nb_vec_at(&token_counts, i);
+		const struct norm_expr expected[] = {
+			norm_eq(norm_col(&history_model, HIST_ID), norm_i64(row->id)),
+			norm_eq(norm_col(&history_model, HIST_KIND), norm_text(row->kind)),
+			norm_eq(norm_col(&history_model, HIST_CONTENT),
+				row->content_missing ? norm_null() : norm_text(row->content)),
+			norm_eq(norm_col(&history_model, HIST_PAYLOAD_JSON),
+				row->payload_json_missing ? norm_null()
+						  : norm_text(row->payload_json)),
+		};
+		const struct norm_assignment set[] = {
+			{.column = norm_col(&history_model, HIST_TOKEN_COUNT),
+			 .value = norm_i32(*tokens)}};
+		struct norm_write_result result = {0};
+		rc = orm_update_rows(&lease, &history_model, set, 1,
+				     norm_and(expected, NB_ARRAY_SIZE(expected)), &result);
+		if (rc == 0 && result.affected_rows != 1)
+			rc = NB_ERR_AGAIN;
+	}
+
+	return orm_savepoint_finish(&lease, "history_token_refresh", rc);
 }
 
 struct history_source_row {

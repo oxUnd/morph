@@ -1,5 +1,4 @@
 #include "history_internal.h"
-#include "persistence/orm/unit_of_work.h"
 #include "persistence/orm/history_store.h"
 
 #include "prompt_context.h"
@@ -207,12 +206,11 @@ static int history_retention_tokens(const struct model_history_item *item, void 
 	return history_item_tokens(item, ctx->tokenizer, text);
 }
 
-static int history_record_summary_sources(struct react_context *ctx, int64_t summary_id,
-					  const nb_vec *preserved)
+static int history_summary_source_ids(struct react_context *ctx, const nb_vec *preserved,
+				      nb_vec *ids)
 {
-	nb_vec ids = {0};
 	int64_t id;
-	int rc = (nb_vec_init(&ids, sizeof(id)), nb_vec_reserve(&ids, 16) ? 0 : NB_ERR_NOMEM);
+	int rc = (nb_vec_init(ids, sizeof(id)), nb_vec_reserve(ids, 16) ? 0 : NB_ERR_NOMEM);
 
 	if (rc)
 		return rc;
@@ -230,7 +228,7 @@ static int history_record_summary_sources(struct react_context *ctx, int64_t sum
 			break;
 		if (!has_text)
 			continue;
-		int64_t *slot = nb_vec_push(&ids);
+		int64_t *slot = nb_vec_push(ids);
 
 		if (!slot) {
 			rc = NB_ERR_NOMEM;
@@ -238,10 +236,6 @@ static int history_record_summary_sources(struct react_context *ctx, int64_t sum
 		}
 		*slot = item->id;
 	}
-	if (!rc)
-		rc = history_store_add_summary_sources(ctx->history_db, summary_id,
-						       ((void *)ids.data), ids.len);
-	nb_vec_cleanup(&ids);
 	return rc;
 }
 
@@ -249,40 +243,43 @@ static int history_compact_checked(struct react_context *ctx, const char *summar
 				   int summary_tokens, int input_tokens, const char *trigger_kind,
 				   int record_sources, int *active_count,
 				   history_compaction_validator validate, void *user_data,
-				   const nb_vec *preserved, int64_t cutoff)
+				   const struct history_compaction_selection *selection)
 {
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
+	nb_vec source_ids NB_CLEANUP(nb_vec_cleanup) = {0};
 	struct model_history_item *candidate = NULL;
-	int64_t summary_id = 0;
+	struct model_history_item *committed = NULL;
 	int count = 0;
-	int rc = db_lock_acquire(ctx->history_db, &lock);
+	int rc = record_sources
+		     ? history_summary_source_ids(ctx, &selection->preserved, &source_ids) : 0;
+	const struct history_compaction_request request = {
+		.session_id = ctx->history_session_id,
+		.turn_id = ctx->turn_id,
+		.summary = summary,
+		.summary_tokens = summary_tokens,
+		.input_tokens = input_tokens,
+		.trigger_kind = trigger_kind,
+		.selection = selection,
+		.source_ids = (const int64_t *)source_ids.data,
+		.source_count = source_ids.len,
+	};
 	if (rc == 0)
-		rc = store_savepoint_begin(ctx->history_db, "history_replay");
+		rc = history_store_compaction_preview(&request, &candidate, &count);
+
+	if (rc == 0)
+		rc = history_validate_replay(ctx->logger, candidate);
+
+	if (rc == 0 && validate)
+		rc = validate(candidate, user_data);
+
+	model_history_free_list(candidate);
+	if (rc == 0)
+		rc = history_store_compaction_commit(ctx->history_db, &request, &committed, &count);
 
 	if (rc != 0)
 		return rc;
-	rc = history_store_refresh_retention_tokens(ctx->history_db, ctx->history_session_id,
-						    history_retention_tokens, ctx);
-	if (rc == 0)
-		rc = model_history_compact_selected(
-			ctx->history_db, ctx->history_session_id, ctx->turn_id, summary,
-			summary_tokens, input_tokens, trigger_kind, &summary_id, preserved, cutoff);
-	if (rc == 0 && record_sources)
-		rc = history_record_summary_sources(ctx, summary_id, preserved);
-	if (rc == 0) {
-		candidate = model_history_list(ctx->history_db, ctx->history_session_id, 1, &count);
-		rc = count < 0 ? MORPH_ERR_DB
-			       : history_validate_replay(ctx ? ctx->logger : NULL, candidate);
-	}
-	if (rc == 0 && validate)
-		rc = validate(candidate, user_data);
-	rc = store_savepoint_finish(ctx->history_db, "history_replay", rc);
-	if (rc != 0) {
-		model_history_free_list(candidate);
-		return rc;
-	}
+
 	model_history_free_list(ctx->history_items);
-	ctx->history_items = candidate;
+	ctx->history_items = committed;
 	*active_count = count;
 	return 0;
 }
@@ -331,8 +328,9 @@ static int history_window_tokens(const struct react_context *ctx)
 static int history_compact_selected(struct react_context *ctx, int force,
 				    const char *trigger_kind_in,
 				    history_compaction_validator validate, void *user_data,
-				    const nb_vec *preserved, int64_t cutoff)
+				    const struct history_compaction_selection *selection)
 {
+	const nb_vec *preserved = &selection->preserved;
 	nb_buf input NB_CLEANUP(nb_buf_cleanup) = {0};
 	char *summary = NULL;
 	int max_summary_tokens;
@@ -507,8 +505,7 @@ static int history_compact_selected(struct react_context *ctx, int force,
 	if (recent_budget < 0)
 		recent_budget = 0;
 	rc = history_compact_checked(ctx, summary, max_summary_tokens, input_tokens, trigger_kind,
-				     record_sources, &count, validate, user_data, preserved,
-				     cutoff);
+				     record_sources, &count, validate, user_data, selection);
 	free(summary);
 	if (rc != 0) {
 		(void)model_history_compaction_attempt_add(
@@ -556,9 +553,8 @@ static int history_compact_selected(struct react_context *ctx, int force,
 int agent_history_compact_validated(struct react_context *ctx, int force, const char *trigger_kind,
 				    history_compaction_validator validate, void *user_data)
 {
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	nb_vec preserved = {0};
-	int64_t cutoff = 0;
+	struct history_compaction_selection selection
+		NB_CLEANUP(history_compaction_selection_cleanup) = {0};
 	int rc;
 
 	if (!ctx || !ctx->history_enabled || !ctx->history_db || !ctx->history_items ||
@@ -583,26 +579,16 @@ int agent_history_compact_validated(struct react_context *ctx, int force, const 
 	users = users < available ? users : available;
 	if (users < 0)
 		users = 0;
-	rc = db_lock_acquire(ctx->history_db, &lock);
-	if (rc == 0)
-		rc = store_savepoint_begin(ctx->history_db, "history_selection");
-	if (rc != 0)
-		return rc;
 	rc = history_store_refresh_retention_tokens(ctx->history_db, ctx->history_session_id,
 						    history_retention_tokens, ctx);
 	if (rc == 0)
-		rc = model_history_select_retained(ctx->history_db, ctx->history_session_id, users,
-						   available - users,
-						   ctx->compress.max_history_rounds, &preserved);
+		rc = history_store_compaction_select(ctx->history_db, ctx->history_session_id,
+			users, available - users, ctx->compress.max_history_rounds, &selection);
+
 	if (rc == 0)
-		rc = history_store_last_sequence(ctx->history_db, ctx->history_session_id, &cutoff);
-	rc = store_savepoint_finish(ctx->history_db, "history_selection", rc);
-	if (rc == 0) {
-		db_lock_cleanup(&lock);
 		rc = history_compact_selected(ctx, force, trigger_kind, validate, user_data,
-					      &preserved, cutoff);
-	}
-	nb_vec_cleanup(&preserved);
+					      &selection);
+
 	if (rc > 0) {
 		int hook_rc = agent_hook_compaction(ctx, "PostCompact", hook_trigger);
 

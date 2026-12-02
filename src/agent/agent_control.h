@@ -110,6 +110,7 @@ void agent_control_set_proactive(struct agent_control *control, int proactive);
 /* Drain before request-scoped callbacks or runtime bindings are released. */
 void agent_control_join(struct agent_control *control);
 int agent_control_set_parent_session(struct agent_control *control, int64_t session_id);
+int64_t agent_control_root_session_id(struct agent_control *control);
 int agent_control_set_event_callback(struct agent_control *control, morph_event_cb cb, void *user);
 /* Multiplexed hosts route scoped events at the client boundary. Legacy hosts
  * retain the selected-thread filter unless they explicitly enable this mode. */

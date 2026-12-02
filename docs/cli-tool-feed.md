@@ -25,6 +25,8 @@ contains status, tool name, target, outcome and completed elapsed time. Compact
 output follows the last three logical stream lines, wrapped at the component's
 content width. Ctrl+T opens the original transcript panel, preserving the draft
 underneath. Tool output is sanitized and cannot move the cursor.
+Shift+Tab leaves the editor to reach tool output links; Enter toggles the focused
+link. The decorative composer marker is excluded from keyboard focus.
 
 Plan and notice components compose the same base controls. Plans retain explicit
 tree branches and per-step status. Background jobs remain visible outside an

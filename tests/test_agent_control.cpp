@@ -1,3 +1,4 @@
+#include "test_timing.h"
 #include <gtest/gtest.h>
 #include "persistence/orm/test_fixture.h"
 #include "agent_http_test_support.hpp"
@@ -630,7 +631,7 @@ TEST_F(AgentControlTest, InterruptionPreservesVisiblePartialEvidenceWithoutReaso
 
 TEST_F(AgentControlTest, TaskDeadlineIsInheritedAndEndsLongWaitWithSummaryReason)
 {
-	config.task_timeout_seconds = 1;
+	config.task_timeout_seconds = morph_test_timeout_scale();
 	reopen();
 	server.respond = [](const std::string &body) -> std::string {
 		if (body.find("call_wait") != std::string::npos)
@@ -1034,6 +1035,34 @@ TEST_F(AgentControlTest, FailedHistoryInsertionLeavesMailboxUnread)
 	react_context_destroy(react);
 }
 
+TEST_F(AgentControlTest, FailedMailboxAcknowledgmentRollsBackDeliveredHistory)
+{
+	ASSERT_EQ(call("spawn_agent",
+		       R"({"task_name":"reader","message":"task","fork_turns":"none"})"), 0);
+	agent_control_join(control);
+	struct react_context *react NB_CLEANUP(react_context_clear) =
+		react_context_create(&tools, tokenizer, nullptr, nullptr);
+	ASSERT_NE(react, nullptr);
+	react->history_db = &database;
+	react->history_session_id = session.id;
+	react->history_enabled = 1;
+	ASSERT_EQ(react_set_turn_id(react, "mail_delivery_rollback"), 0);
+	char *mail NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	int64_t cursor = 0;
+	ASSERT_EQ(agent_control_receive(control, "/root", session.id, &mail, &cursor), 0);
+	ASSERT_NE(mail, nullptr);
+	ASSERT_EQ(orm_fixture_execute(&database,
+		"CREATE TRIGGER reject_mail_ack BEFORE UPDATE ON agent_mailbox "
+		"BEGIN SELECT RAISE(ABORT,'injected acknowledgment failure'); END;"), 0);
+	EXPECT_LT(agent_history_deliver_mail(react, mail, 1, session.id, cursor), 0);
+	EXPECT_EQ(model_history_count(&database, session.id, 0), 0);
+	EXPECT_NE(receive("/root", false).find("child result"), std::string::npos);
+	ASSERT_EQ(orm_fixture_execute(&database, "DROP TRIGGER reject_mail_ack"), 0);
+	EXPECT_EQ(agent_history_deliver_mail(react, mail, 1, session.id, cursor), 0);
+	EXPECT_EQ(model_history_count(&database, session.id, 0), 1);
+	EXPECT_TRUE(receive().empty());
+}
+
 TEST_F(AgentControlTest, MailDeliveryCallbackAllowsConcurrentDatabaseAccess)
 {
 	ASSERT_EQ(call("spawn_agent",
@@ -1083,6 +1112,75 @@ TEST_F(AgentControlTest, MailDeliveryCallbackAllowsConcurrentDatabaseAccess)
 	EXPECT_TRUE(observer.available_in_callback);
 	EXPECT_TRUE(receive().empty());
 	EXPECT_EQ(agent_turn_finish(&turn, nullptr), 0);
+}
+
+TEST_F(AgentControlTest, CompactionValidationCanReadRuntimeOutsideDatabaseTransactions)
+{
+	struct Observer {
+		struct db *database;
+		std::vector<std::future<int>> checks;
+		bool available_in_callbacks = true;
+	} observer{&database, {}};
+	struct tool_spec spec{};
+	spec.name = "exec";
+	spec.description = "Expose process status for compaction";
+	spec.input_schema = TOOL_EMPTY_INPUT_SCHEMA;
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.origin = TOOL_ORIGIN_BUILTIN;
+	spec.user_data = &observer;
+	spec.exec = [](const char *, struct tool_result *, void *) { return 0; };
+	spec.background_list = [](void *opaque, int64_t, cJSON **out) -> int {
+		auto *state = static_cast<Observer *>(opaque);
+		state->checks.push_back(std::async(std::launch::async, [state] {
+			struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {};
+			return db_lock_acquire(state->database, &lock);
+		}));
+		state->available_in_callbacks &=
+			state->checks.back().wait_for(std::chrono::seconds(1)) ==
+			std::future_status::ready;
+		*out = cJSON_CreateArray();
+		return *out ? 0 : NB_ERR_NOMEM;
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), 0);
+	struct react_context *react NB_CLEANUP(react_context_clear) =
+		react_context_create(&tools, tokenizer, nullptr, nullptr);
+	ASSERT_NE(react, nullptr);
+	react->llm_model = model;
+	react->agents = control;
+	react_set_tool_runtime_context(react, &runtime);
+	react->history_db = &database;
+	react->history_session_id = session.id;
+	react->history_enabled = 1;
+	react->force_compaction = 1;
+	react->compress.in_turn_compaction = 1;
+	react->compress.max_context_tokens = 10000;
+	react->compress.summarize_threshold_ratio = 0.8;
+	react->compress.compress_target_ratio = 0.5;
+	react->compress.compaction_summary_max_tokens = 500;
+	react->compress.summarize = [](const char *, void *, char **out) -> int {
+		*out = strdup("Verified compacted findings");
+		return *out ? 0 : NB_ERR_NOMEM;
+	};
+	ASSERT_EQ(react_set_turn_id(react, "compaction_lock_order"), 0);
+	std::string content(50000, 'x');
+	struct model_history_insert item{};
+	item.session_id = session.id;
+	item.turn_id = react->turn_id;
+	item.kind = "user_message";
+	item.role = "user";
+	item.content = content.c_str();
+	item.token_count = 20000;
+	item.active = 1;
+	ASSERT_EQ(model_history_add(&database, &item, nullptr), 0);
+	nb_vec messages NB_CLEANUP(agent_chat_messages_cleanup) = {};
+	nb_vec_init(&messages, sizeof(struct chat_message));
+	EXPECT_EQ(react_maybe_compact_active_window(react, model, "base", &messages,
+						  nullptr, 0, 1), 1);
+	EXPECT_FALSE(observer.checks.empty());
+	for (auto &check : observer.checks)
+		EXPECT_EQ(check.get(), 0);
+
+	EXPECT_TRUE(observer.available_in_callbacks);
 }
 
 TEST_F(AgentControlTest, RestoringActiveAgentMarksInterruptedWithoutModelCalls)

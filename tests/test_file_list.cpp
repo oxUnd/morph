@@ -307,52 +307,37 @@ TEST_F(FileListTest, ListingAnExternalSymlinkDirectoryIsDenied)
 
 TEST_F(FileListTest, ReaddirFailureDoesNotReturnSuccessfulPartialListing)
 {
-	nb_buf canonical_directory_buffer NB_CLEANUP(nb_buf_destroy) = {};
-
-	char *canonical =
-		(nb_path_expand(&canonical_directory_buffer, directory, NULL) == NB_OK &&
-				 nb_path_canonical_missing(&canonical_directory_buffer,
-							   nb_buf_cstr(&canonical_directory_buffer),
-							   NULL) == NB_OK
-			 ? strdup(nb_buf_cstr(&canonical_directory_buffer))
-			 : NULL);
-	ASSERT_NE(canonical, nullptr);
 	struct CloseDirectory {
-		const char *path;
-		int checks;
+		struct stat identity;
 		bool closed;
-	} state = {canonical, 0, false};
+	} state = {};
+	ASSERT_EQ(stat(directory, &state.identity), 0);
+
 	runtime.http.interrupt_user_data = &state;
 	runtime.http.interrupt_check = [](void *opaque) {
 		auto *input = static_cast<CloseDirectory *>(opaque);
-		if (++input->checks != 2)
+		if (input->closed)
 			return 0;
-		for (int fd = 3; fd < 256; fd++) {
-			char target[PATH_MAX];
-#ifdef __APPLE__
-			if (fcntl(fd, F_GETPATH, target) < 0)
+
+		for (int fd = 3; fd < getdtablesize(); fd++) {
+			struct stat identity = {};
+			if (fstat(fd, &identity) < 0)
 				continue;
-#else
-			char descriptor[BUFSIZ];
-			(void)snprintf(descriptor, sizeof(descriptor), "/proc/self/fd/%d", fd);
-			ssize_t count = readlink(descriptor, target, sizeof(target) - 1);
-			if (count < 0)
-				continue;
-			target[count] = '\0';
-#endif
-			if (strcmp(target, input->path) == 0) {
-				close(fd);
-				input->closed = true;
+
+			if (S_ISDIR(identity.st_mode) &&
+			    identity.st_dev == input->identity.st_dev &&
+			    identity.st_ino == input->identity.st_ino) {
+				input->closed = close(fd) == 0;
 				break;
 			}
 		}
+
 		return 0;
 	};
 	List();
 	EXPECT_TRUE(state.closed);
 	EXPECT_EQ(status, NB_ERR_BAD_HANDLE);
 	EXPECT_FALSE(cJSON_IsTrue(cJSON_GetObjectItem(result.envelope, "ok")));
-	free(canonical);
 }
 
 TEST_F(FileListTest, LongUnicodeNamesAreNotClampedToNameMaxBytes)

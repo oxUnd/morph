@@ -185,7 +185,7 @@ def run_case(binary, server, width, color, production=False):
             assert 'first line' in draft
             input_row = next(i for i, row in enumerate(terminal.screen.display)
                              if 'first line' in row)
-            assert terminal.screen.display[input_row + 1].startswith('中文🙂'), draft
+            assert terminal.screen.display[input_row + 1].rstrip() == '  中文🙂', draft
             assert_composer_box(terminal, input_row, color, lines=2)
             assert Model.requests.empty(), 'paste must not submit'
             terminal.send('\r')

@@ -21,6 +21,8 @@ struct permission_grant {
 typedef int (*permission_grant_iter_fn)(const struct permission_grant *grant, void *user_data);
 
 int permission_grant_save(struct db *db, const struct permission_grant *grant);
+/* Iterate a materialized snapshot with no connection lock held. Records are
+ * borrowed until the callback returns. */
 int permission_grant_each(struct db *db, const char *project_root, permission_grant_iter_fn fn,
 			  void *user_data);
 int permission_grant_delete_id(struct db *db, const char *project_root, int64_t id, int *deleted);

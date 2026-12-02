@@ -6,6 +6,7 @@ orm/memory_snapshot.c
 orm/memory_repository.c
 orm/memory_search.c
 orm/history_store.c
+orm/history_compaction_store.c
 orm/memory_job_store.c
 orm/checkpoint_store.c
 orm/memory_summary_store.c

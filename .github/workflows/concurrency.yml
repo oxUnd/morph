@@ -1,0 +1,59 @@
+name: Concurrency
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [native, helgrind, tsan]
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang valgrind gdb pkg-config \
+            libsqlite3-dev libcurl4-openssl-dev libuv1-dev libreadline-dev zlib1g-dev \
+            libffi-dev libwebp-dev libxml2-dev libfreetype6-dev libharfbuzz-dev \
+            libvips-dev libcairo2-dev libpango1.0-dev python3-pexpect python3-pyte
+          git clone https://github.com/oxUnd/mathjax-c vendor/mathjax-c
+          git -C vendor/mathjax-c checkout ea692adccc0eb56ac53261c5880d93094d22e43e
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DPython3_EXECUTABLE=/usr/bin/python3
+          -DENABLE_TSAN=${{ matrix.mode == 'tsan' && 'ON' || 'OFF' }}
+          -DENABLE_HELGRIND_TESTS=${{ matrix.mode == 'helgrind' && 'ON' || 'OFF' }}
+      - name: Build
+        run: cmake --build build -j 2
+      - name: Verify diagnostics and source boundaries
+        if: matrix.mode != 'tsan'
+        run: >-
+          ctest --test-dir build --output-on-failure
+          -R '^(concurrency_diagnostics|source_control_flow_conventions|source_naming_conventions|nbase_usage_conventions|orm_boundary_conventions|cli_application_layout_conventions)$'
+      - name: Verify lock-order detector
+        if: matrix.mode == 'helgrind'
+        run: ctest --test-dir build -R '^concurrency_helgrind_detector$' --output-on-failure
+      - name: Verify data-race detector
+        if: matrix.mode == 'tsan'
+        run: ctest --test-dir build -R '^concurrency_tsan_detector$' --output-on-failure
+      - name: Check concurrent execution
+        run: >-
+          python3 scripts/check_concurrency.py --binary build/bin/morph-tests
+          --mode ${{ matrix.mode }} --timeout 120 --output build/concurrency/ci
+      - name: Preserve reports and thread stacks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: concurrency-${{ matrix.mode }}
+          path: build/concurrency
+          if-no-files-found: warn

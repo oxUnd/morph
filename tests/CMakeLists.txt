@@ -205,7 +205,66 @@ if(APPLE)
 	target_link_libraries(morph-tests PRIVATE "-framework IOSurface" "-framework CoreFoundation")
 endif()
 
-gtest_discover_tests(morph-tests)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+set(MORPH_TEST_TIMEOUT_SECONDS 120 CACHE STRING "Per-case watchdog deadline in seconds")
+if(NOT MORPH_TEST_TIMEOUT_SECONDS MATCHES "^[1-9][0-9]*$")
+	message(FATAL_ERROR "MORPH_TEST_TIMEOUT_SECONDS must be a positive integer")
+endif()
+math(EXPR morph_ctest_timeout "${MORPH_TEST_TIMEOUT_SECONDS} + 20")
+if(Python3_Interpreter_FOUND AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.29)
+	set_property(TARGET morph-tests PROPERTY TEST_LAUNCHER
+		${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/test_watchdog.py
+		--timeout ${MORPH_TEST_TIMEOUT_SECONDS}
+		--output-root ${CMAKE_BINARY_DIR}/concurrency/watchdog --)
+endif()
+gtest_discover_tests(morph-tests PROPERTIES TIMEOUT ${morph_ctest_timeout})
+
+add_executable(morph-concurrency-probe concurrency_probe.c)
+target_link_libraries(morph-concurrency-probe PRIVATE nbase::nbase)
+set_target_properties(morph-concurrency-probe PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR})
+
+if(Python3_Interpreter_FOUND)
+	add_test(NAME concurrency_diagnostics
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_concurrency_diagnostics.py
+			--probe $<TARGET_FILE:morph-concurrency-probe>)
+	set_tests_properties(concurrency_diagnostics PROPERTIES TIMEOUT 90)
+	set(concurrency_mode native)
+	if(ENABLE_TSAN)
+		set(concurrency_mode tsan)
+	endif()
+	add_custom_target(check-concurrency
+		COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check_concurrency.py
+			--binary $<TARGET_FILE:morph-tests> --mode ${concurrency_mode}
+			--output-root ${CMAKE_BINARY_DIR}/concurrency/${concurrency_mode}
+		DEPENDS morph-tests USES_TERMINAL)
+endif()
+
+if(ENABLE_TSAN)
+	if(NOT Python3_Interpreter_FOUND)
+		message(FATAL_ERROR "TSan regression checks require Python 3")
+	endif()
+	add_test(NAME concurrency_tsan_detector
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_concurrency_diagnostics.py
+			--probe $<TARGET_FILE:morph-concurrency-probe> --tsan)
+	set_tests_properties(concurrency_tsan_detector PROPERTIES TIMEOUT 60)
+endif()
+
+if(ENABLE_HELGRIND_TESTS)
+	if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT Python3_Interpreter_FOUND)
+		message(FATAL_ERROR "ENABLE_HELGRIND_TESTS requires Linux and Python 3")
+	endif()
+	find_program(MORPH_VALGRIND_EXECUTABLE valgrind REQUIRED)
+	add_test(NAME concurrency_helgrind_detector
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_concurrency_diagnostics.py
+			--probe $<TARGET_FILE:morph-concurrency-probe> --helgrind)
+	set_tests_properties(concurrency_helgrind_detector PROPERTIES TIMEOUT 90)
+	add_test(NAME concurrency_helgrind
+		COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check_concurrency.py
+			--binary $<TARGET_FILE:morph-tests> --mode helgrind --timeout 120
+			--output-root ${CMAKE_BINARY_DIR}/concurrency/helgrind)
+	set_tests_properties(concurrency_helgrind PROPERTIES TIMEOUT 1800)
+endif()
 
 if(MORPH_TEST_POSTGRESQL_URL)
 	if(NOT ENABLE_POSTGRESQL)

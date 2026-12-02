@@ -156,8 +156,9 @@ Treat nbase as a third-party dependency: include its public headers with
 `#include <nb/xxx.h>`, never quoted includes or vendor-relative header paths.
 
 ## Vendor
-`cmake/FetchNbase.cmake` pins a post-v0.1.0 nothing revision and applies the
-executable-path patch on Cygwin. Morph, nothing-tui and nothing-orm share `nbase::nbase`.
+`cmake/FetchNbase.cmake` pins a post-v0.1.0 nothing revision and applies a POSIX
+process-group race fix and the executable-path patch on Cygwin. Morph, nothing-tui
+and nothing-orm share `nbase::nbase`.
 Morph enables its HTTP backend (libcurl >= 7.85 with asynchronous DNS) and uses
 `nb/http.h` and `nb/sse.h`.
 The nbase Unicode backend vendors utf8proc 2.12.0 (Unicode 18.0.0). cJSON and

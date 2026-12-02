@@ -14,6 +14,7 @@ import time
 from test_cli_pty import Model, Terminal
 from test_cli_resume_history_pty import seed
 from test_cli_transcript_pty import AlternateScreen
+from cli_inline_test_support import is_empty_composer
 import pexpect
 import pyte
 
@@ -26,7 +27,7 @@ def frame(terminal, label):
     screen = terminal.snapshot(label)
     rows = terminal.screen.display
     composers = [index for index, row in enumerate(rows)
-                 if row.split('Ctrl+T transcript')[0].strip() == '›']
+                 if is_empty_composer(row)]
     assert len(composers) == 1, screen
     composer = composers[0]
     heading = max(index for index, row in enumerate(rows) if row.rstrip() == '/copy')

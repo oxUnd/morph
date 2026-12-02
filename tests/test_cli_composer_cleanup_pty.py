@@ -1,6 +1,7 @@
 """Accepted lines must not paint another editable prompt into terminal history."""
 import http.server
 from loopback_http import LoopbackHTTPServer
+from cli_inline_test_support import is_empty_composer
 import json
 from pathlib import Path
 import re
@@ -46,9 +47,7 @@ def empty_prompts(terminal):
     rows = [''.join(cell.data for _, cell in sorted(row.items()))
             for row in history.top] if history is not None else []
     rows += terminal.screen.display
-    return [row for row in rows if row.split('Ctrl+T transcript')[0].strip() in (
-        '>', '›', '> Ask morph anything, or / for commands',
-        '› Ask morph anything, or / for commands')]
+    return [row for row in rows if is_empty_composer(row)]
 
 
 class ComposerFrameStream:
@@ -133,9 +132,7 @@ def restored_composer_snapshot(terminal, label):
     deadline = time.monotonic() + 8
     while True:
         text = terminal.snapshot(label)
-        if any(row.split('Ctrl+T transcript')[0].strip() in (
-                '>', '›', '> Ask morph anything, or / for commands',
-                '› Ask morph anything, or / for commands')
+        if any(is_empty_composer(row)
                for row in terminal.screen.display):
             return text
         assert time.monotonic() < deadline, terminal.screen.display

@@ -56,13 +56,15 @@ Do not assume an older installed binary supports unreleased source changes.
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.
 - Config validation and active-config changes: `*morph-config-validate*`.
-- Terminal input, IME commits, mouse/trackpad scrolling: `*morph-troubleshooting*`
+- Terminal input, tool link focus, IME commits, mouse/trackpad scrolling: `*morph-troubleshooting*`
   and [Terminal input diagnostics](references/configuration.md#terminal-input-diagnostics).
   Use **F12 → 5 → i** to self-test; compare `NT_DISABLE_KITTY_KEYBOARD=1 morph`
   for IME issues. Missing protocol replies alone do not establish a disabled setting.
   On iTerm2, include long phrases, Space/Enter/arrow-key commits and Option-composed
   characters; verify both the composer and typing from a read-only pane.
 - Errors: `*morph-troubleshooting*` and the relevant model/tool section.
+- Hanging tests and suspected deadlocks: `*morph-troubleshooting*` and
+  [Concurrency diagnostics](references/configuration.md#concurrency-diagnostics).
 
 ## Answering
 

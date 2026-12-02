@@ -14,6 +14,7 @@ from test_cli_pty import Model, Terminal, pyte
 from test_cli_recap_pty import RecapModel
 from test_cli_slash_pty import wait_for
 from test_cli_composer_cleanup_pty import restored_composer_snapshot
+from cli_inline_test_support import is_empty_composer
 
 
 class LiveRecapModel(Model):
@@ -59,7 +60,7 @@ def one_composer(terminal, label):
     restored_composer_snapshot(terminal, label)
     rows = all_rows(terminal)
     prompts = [i for i, row in enumerate(rows)
-               if row.split('Ctrl+T transcript')[0].strip() in ('>', '›')]
+               if is_empty_composer(row)]
     hints = [i for i, row in enumerate(rows) if 'Ctrl+T transcript' in row]
     footers = [i for i, row in enumerate(rows) if 'perm: ' in row]
     diagnostic = (f'{label}\nprompts={prompts} hints={hints} footers={footers}\n' +

@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from test_cli_resume_history_pty import seed, start
+from cli_inline_test_support import is_empty_composer
 import pexpect
 
 
@@ -56,7 +57,7 @@ def commands(terminal, directory, identity, screen, color=True):
     for row in range(heading, terminal.screen.lines):
         assert all(terminal.screen.buffer[row][column].bg != '3a3a3a'
                    for column in range(terminal.screen.columns)), screen
-    assert not any(row.strip() == '›' for row in terminal.screen.display), screen
+    assert not any(is_empty_composer(row) for row in terminal.screen.display), screen
     assert '› /quit' not in screen and '› /q' not in screen, screen
     return result
 

@@ -1,3 +1,4 @@
+#include "test_timing.h"
 #include <gtest/gtest.h>
 #include "persistence/orm/test_fixture.h"
 #include "agent/react.h"
@@ -3228,10 +3229,10 @@ class ReactAgentConvergenceTest : public ReactTest
 		ASSERT_EQ(db_init_schema(&database), 0);
 		ASSERT_EQ(session_create(&database, "convergence", "test-model", &session), 0);
 		config_set_defaults(nullptr, &configuration);
-		configuration.react.max_iterations = 12;
+		configuration.react.max_iterations = 12 * morph_test_timeout_scale();
 		configuration.agents.task_timeout_seconds = 0;
-		configuration.agents.finalize_wait_seconds = 1;
-		configuration.agents.finalize_grace_seconds = 1;
+		configuration.agents.finalize_wait_seconds = morph_test_timeout_scale();
+		configuration.agents.finalize_grace_seconds = morph_test_timeout_scale();
 		std::string url = "http://127.0.0.1:" + std::to_string(server.port) + "/v1";
 		child_model =
 			model_llm_create(nullptr, "openai", "test-model", url.c_str(), "test");
@@ -3279,7 +3280,7 @@ class ReactAgentConvergenceTest : public ReactTest
 	{
 		auto *fixture = static_cast<ReactAgentConvergenceTest *>(opaque);
 		fixture->entered.store(true);
-		for (int tick = 0; tick < 5000; tick++) {
+		for (int tick = 0; tick < 5000 * morph_test_timeout_scale(); tick++) {
 			if (nb_cancel_requested(result->runtime->http.cancel_token))
 				return NB_ERR_CANCELLED;
 			if (fixture->honor_finish &&
@@ -3308,7 +3309,7 @@ class ReactAgentConvergenceTest : public ReactTest
 			return nullptr;
 		ctx->llm_model = root_model;
 		ctx->agents = control;
-		ctx->max_iterations = 12;
+		ctx->max_iterations = 12 * morph_test_timeout_scale();
 		react_set_tool_runtime_context(ctx, &runtime);
 		return ctx;
 	}
@@ -3333,7 +3334,8 @@ TEST_F(ReactAgentConvergenceTest, FinalizationCollectsPromptPartialReports)
 	EXPECT_STREQ(ctx->final_answer, "integrated partial report");
 	EXPECT_TRUE(ctx->agent_finalize_finish_requested_ms > 0);
 	EXPECT_FALSE(ctx->agent_finalize_interrupted);
-	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 3000);
+	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(),
+		  3000 * morph_test_timeout_scale());
 	bool summary_without_tools = false;
 	for (const std::string &request : server.snapshot()) {
 		if (request.find("<agent_finish_request>") != std::string::npos) {
@@ -3360,7 +3362,8 @@ TEST_F(ReactAgentConvergenceTest, FinalizationInterruptsUnfinishedChildrenAfterG
 	auto elapsed = std::chrono::steady_clock::now() - before;
 	EXPECT_TRUE(ctx->agent_finalize_interrupted);
 	EXPECT_EQ(agent_control_descendants_active(control, "/root"), 0);
-	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 3500);
+	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(),
+		  3500 * morph_test_timeout_scale());
 	struct agent_info *detail NB_CLEANUP(react_test_agent_info_cleanup) = nullptr;
 	ASSERT_EQ(agent_control_read_copy(control, "/root/reader", &detail), 0);
 	ASSERT_NE(detail, nullptr);
@@ -3372,7 +3375,7 @@ TEST_F(ReactAgentConvergenceTest, FinalizationInterruptsUnfinishedChildrenAfterG
 
 TEST_F(ReactAgentConvergenceTest, ChildSoftDeadlineEndsInvestigationWithoutParentFinalization)
 {
-	configuration.agents.task_timeout_seconds = 1;
+	configuration.agents.task_timeout_seconds = morph_test_timeout_scale();
 	spawn();
 	ASSERT_NE(control, nullptr);
 	agent_control_join(control);
@@ -3493,7 +3496,8 @@ TEST_F(ReactAgentConvergenceTest, RepeatedFinalProposalsAndInterimMailDoNotReset
 	EXPECT_TRUE(state.retained_partial);
 	EXPECT_TRUE(ctx->agent_finalize_interrupted);
 	EXPECT_EQ(agent_control_descendants_active(control, "/root"), 0);
-	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 3500);
+	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(),
+		  3500 * morph_test_timeout_scale());
 }
 
 /* ============================================= */

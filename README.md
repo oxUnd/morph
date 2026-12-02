@@ -92,8 +92,8 @@ The offline
 Morph, nothing-tui and nothing-orm share one `nbase::nbase` target built from a
 pinned post-v0.1.0 nothing revision under the MIT license. Morph uses nbase's HTTP backend
 for buffered requests, streaming, multipart uploads and downloads, and its SSE
-parser for model and MCP events. Cygwin builds apply the executable-path patch in
-`vendor/patches`.
+parser for model and MCP events. Source builds apply the POSIX process-group race
+fix in `vendor/patches`; Cygwin builds also apply the executable-path patch there.
 [nothing source](https://codeberg.org/oxund/nothing/src/commit/93e57eeb4855b262f5f5f1c702570c2d55972504)
 
 Instance ownership and the optional mutable-global AST check: [docs/state-ownership.md](docs/state-ownership.md).
@@ -326,6 +326,13 @@ cmake -S . -B build -DPython3_EXECUTABLE=/tmp/morph-pty-venv/bin/python
 cmake --build build
 ctest --test-dir build -R cli_pty_integration --output-on-failure
 ```
+
+Concurrency checks, lock-order detection, independent ThreadSanitizer builds and
+automatic timeout stack reports: [docs/concurrency-checks.md](docs/concurrency-checks.md).
+With CMake 3.29+ and Python available, each discovered GoogleTest runs through a
+120-second watchdog. `-DMORPH_TEST_TIMEOUT_SECONDS=SECONDS` changes that build-time
+deadline. Older CMake retains a CTest deadline; use the concurrency runner for
+stack capture. Diagnostics are written beneath `build/concurrency/`.
 
 ## Configuration
 

@@ -15,8 +15,77 @@ SQL = re.compile(r"\b(?:SELECT\s+.+?\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|"
                  r"UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TEMP\s+)?TABLE|"
                  r"ALTER\s+TABLE|DROP\s+TABLE|PRAGMA\s+\w+)\b", re.DOTALL)
 
+# Existing application transaction scopes are explicit migration debt. New
+# owners must be implemented as model services rather than added to this set.
+LEGACY_TRANSACTION_OWNERS = {
+    ("src/agent/history_inspection.c", "agent_history_repair"),
+    ("src/agent/memory.c", "memory_accept_input"),
+    ("src/agent/memory_reply.c", "memory_reply_text_create"),
+    ("src/agent/tools/memory_update.c", "memory_update_exec"),
+    ("src/agent/tools/runtime_query.c", "memory_exec"),
+    ("src/agent/tools/runtime_query.c", "preference_exec"),
+    ("src/agent/tools/skill_activate.c", "skill_restore_session"),
+    ("src/agent/turn.c", "agent_turn_begin"),
+    ("src/agent/turn.c", "agent_turn_finish"),
+    ("src/permission/context.c", "store_directory_access"),
+    ("src/runtime/hooks.c", "hook_manager_batch"),
+    ("src/runtime/protocol_dispatch.c", "runtime_protocol_session_copy"),
+    ("src/runtime/protocol_dispatch.c", "protocol_session_list"),
+    ("src/runtime/protocol_dispatch.c", "protocol_session_update"),
+    ("src/runtime/protocol_dispatch.c", "protocol_history"),
+    ("src/runtime/protocol_dispatch.c", "runtime_protocol_dispatch"),
+}
+
+
+def transaction_owners(source):
+    code = TOKENS.sub(lambda match: "".join("\n" if char == "\n" else " "
+                                          for char in match.group()), source)
+    starts = re.compile(r"^[A-Za-z_][^;{}]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.M)
+    mechanism = re.compile(r"\b(?:db_lock(?:_acquire|_cleanup)?|"
+                           r"store_(?:transaction|savepoint)_\w+)\b")
+    owners = set()
+    for match in starts.finditer(code):
+        end, depth = match.end(), 1
+        while depth and end < len(code):
+            depth += (code[end] == "{") - (code[end] == "}")
+            end += 1
+        if mechanism.search(code[match.end():end]):
+            owners.add(match.group(1))
+    return owners
+
 
 class OrmBoundaryTest(unittest.TestCase):
+    def test_application_transaction_inventory_cannot_expand(self):
+        observed = set()
+        for path in sorted((ROOT / "src").rglob("*.c")):
+            if ORM in path.parents:
+                continue
+            observed.update((str(path.relative_to(ROOT)), function)
+                            for function in transaction_owners(path.read_text(encoding="utf-8")))
+        self.assertEqual(observed - LEGACY_TRANSACTION_OWNERS, set(),
+                         "New transaction ownership belongs in an atomic ORM model interface")
+        self.assertEqual(LEGACY_TRANSACTION_OWNERS - observed, set(),
+                         "Remove migrated owners from the legacy inventory")
+
+    def test_inventory_tracks_cleanup_scopes_and_ignores_literals(self):
+        self.assertEqual(transaction_owners('''
+int commit(struct db *db)
+{
+    struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
+    if (db) { return db_lock_acquire(db, &lock); }
+    return 0;
+}
+int render(void) { return callback("db_lock_acquire()"); }
+'''), {"commit"})
+
+    def test_coordination_and_compaction_only_use_atomic_model_interfaces(self):
+        for relative in ("src/agent/react.c", "src/agent/agent_control.c",
+                         "src/agent/history.c", "src/agent/history_compaction.c"):
+            source = (ROOT / relative).read_text(encoding="utf-8")
+            code = TOKENS.sub(lambda match: "\n" * match.group().count("\n"), source)
+            self.assertNotRegex(code, r"\b(?:db_lock\w*|store_(?:transaction|savepoint)_\w+)\b",
+                                relative + ": keep transaction ownership inside ORM models")
+
     def test_native_database_handles_stay_in_dependency(self):
         violations = []
         for directory in ("src", "tests", "exts", "examples"):

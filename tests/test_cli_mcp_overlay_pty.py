@@ -1,5 +1,6 @@
 """MCP overlay remains above late-created session feeds and streaming text."""
 from pathlib import Path
+import re
 import sys
 import tempfile
 import threading
@@ -28,11 +29,21 @@ def check_popup(terminal, color):
 def answer(terminal, label):
     terminal.send('show ' + label + '\r')
     _, release = terminal.request()
+    def context_tokens(text):
+        footer = next(row for row in text.splitlines() if 'perm: ' in row)
+        value = re.search(r'(?:ctx|context) (\d+(?:\.\d+)?)(k?) /', footer)
+        assert value, footer
+        return float(value[1]) * (1000 if value[2] else 1)
+    # The completion receipt can precede the final context statistics. Those
+    # statistics can change footer layout, so clicking earlier uses stale cells.
+    before = wait_for(terminal, lambda text: context_tokens(text) > 0)
+    input_tokens = context_tokens(before)
     release.delta = {'content': '\n\n'.join(
         f'{label} {line}: Small 保留 80 MB 虚拟地址，实际 resident 只有 43。'
         'profile cache allocator。正文覆盖层测试。' for line in range(35))}
     release.set()
-    wait_for(terminal, lambda text: 'Worked for' in text and label in text)
+    wait_for(terminal, lambda text: 'Worked for' in text and label in text
+             and context_tokens(text) > input_tokens)
 
 
 def run_case(binary, server, width, color):

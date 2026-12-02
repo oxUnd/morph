@@ -7,8 +7,11 @@
 #include "errors.h"
 #include <nb/buf.h>
 #include <nb/file.h>
+#include <nb/str.h>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <future>
 #include <utility>
 #include <string>
 
@@ -550,6 +553,49 @@ TEST_F(DatabaseTest, PermissionGrantCanBeRevokedAndCleared)
 	ASSERT_EQ(permission_grant_clear_project(
 		&db, "/tmp/project", &deleted), 0);
 	EXPECT_EQ(deleted, 1);
+}
+
+TEST_F(DatabaseTest, PermissionGrantVisitorAllowsConcurrentDatabaseWrites)
+{
+	ASSERT_EQ(db_open(nullptr, &db, db_path), NB_OK);
+	ASSERT_EQ(db_init_schema(&db), NB_OK);
+	struct permission_grant grant = {};
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("reader"), grant.subject, sizeof(grant.subject)), NB_OK);
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("write_path"), grant.resource_kind,
+				 sizeof(grant.resource_kind)), NB_OK);
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("/tmp/cache"), grant.resource,
+				 sizeof(grant.resource)), NB_OK);
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("/tmp/project"), grant.project_root,
+				 sizeof(grant.project_root)), NB_OK);
+	ASSERT_EQ(permission_grant_save(&db, &grant), NB_OK);
+	struct Visitor {
+		struct db *database;
+		std::future<int> writer;
+		std::future_status status = std::future_status::deferred;
+		int visits = 0;
+		int deleted = 0;
+	} state{&db, {}};
+	auto visit = [](const struct permission_grant *record, void *opaque) -> int {
+		auto *probe = static_cast<Visitor *>(opaque);
+		probe->visits++;
+		probe->writer = std::async(std::launch::async, [probe] {
+			return permission_grant_clear_all(probe->database, &probe->deleted);
+		});
+		probe->status = probe->writer.wait_for(std::chrono::seconds(1));
+		EXPECT_STREQ(record->subject, "reader");
+		EXPECT_STREQ(record->resource, "/tmp/cache");
+		return NB_OK;
+	};
+	EXPECT_EQ(permission_grant_each(&db, "/tmp/project", visit, &state), NB_OK);
+	ASSERT_TRUE(state.writer.valid());
+	EXPECT_EQ(state.writer.get(), NB_OK);
+	EXPECT_EQ(state.status, std::future_status::ready);
+	EXPECT_EQ(state.visits, 1);
+	EXPECT_EQ(state.deleted, 1);
+	int remaining = 0;
+	EXPECT_EQ(permission_grant_each(&db, "/tmp/project", count_permission_grant, &remaining),
+		  NB_OK);
+	EXPECT_EQ(remaining, 0);
 }
 
 TEST_F(DatabaseTest, StructuredIndexesPreserveOrderingAndPartialUniqueness)

@@ -508,6 +508,10 @@ closes it while preserving the editable draft and caret.
 
 ## Terminal Input Diagnostics
 
+The composer's prompt marker is decorative and does not take keyboard focus.
+Shift+Tab can leave the editor to reach tool output links; Enter toggles a focused
+link. Wrapped input keeps the same two-column inset as its first line.
+
 Press **F12**, **5** (Terminal), then **i** for the input self-test. Check committed
 Chinese/Emoji text, modified keys and repeat/release, multiline paste, click/drag,
 vertical/horizontal mouse or trackpad scrolling, focus changes and window resize.
@@ -544,6 +548,27 @@ forwarding. Clipboard, image output and glyph appearance still need manual check
 - A changed config needs a restart. `config_validate` checks the active file,
   another file selected by `path`, or complete TOML supplied as `content`. It is
   read-only and does not hot-reload settings, write backups, or terminate Morph.
+
+## Concurrency diagnostics
+
+Source builds apply the pinned nbase process-group race fix. This prevents
+intermittent helper startup failures from competing parent/child group setup.
+The child owns group creation and signals readiness before its handle is published.
+
+For a source checkout, `cmake --build build --target check-concurrency` runs
+isolated concurrency regressions with deadlines and retains logs and timeout
+thread stacks beneath `build/concurrency/`. A successful run covers only the
+selected executed cases. Missing tools, empty filters, skipped cases and reported
+races or lock errors must not be described as passing validation.
+
+`ENABLE_TSAN=ON`, `ENABLE_HELGRIND_TESTS=ON` (Linux) and
+`MORPH_TEST_TIMEOUT_SECONDS` are CMake options. They are not runtime TOML keys;
+ASan and TSan require separate build directories. Helgrind checks lock order
+and pthread misuse; its race reports are deferred to TSan. Sandbox subprocess
+cases unsupported by Valgrind remain covered by native and TSan runs.
+In a source checkout, see `docs/concurrency-checks.md` for the exact commands,
+scope, tool limitations and artifact interpretation. Stack capture may require
+debugger permissions; a capture failure remains visible in the diagnostic file.
 
 ## File preview wrapping
 

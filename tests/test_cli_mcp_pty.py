@@ -53,7 +53,10 @@ def click_mcp(terminal):
     column = rows[row].index('MCP ') + 1
     terminal.send(f'\x1b[<0;{column + 1};{row + 1}M'
                   f'\x1b[<0;{column + 1};{row + 1}m')
-    return wait_for(terminal, lambda text: POPUP_TITLE in text and 'Esc close' in text)
+    try:
+        return wait_for(terminal, lambda text: POPUP_TITLE in text and 'Esc close' in text)
+    except AssertionError as error:
+        raise AssertionError(f'MCP click row={row}, column={column}: {rows[row]!r}\n{error}') from error
 
 
 def assert_quiet(text, names=SERVER_NAMES):

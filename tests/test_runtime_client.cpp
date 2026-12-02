@@ -1,3 +1,4 @@
+#include "test_timing.h"
 #include "runtime/client.h"
 #include "persistence/orm/test_fixture.h"
 
@@ -116,7 +117,8 @@ public:
 	bool Await(const std::string &text)
 	{
 		std::unique_lock<std::mutex> lock(mutex);
-		return changed.wait_for(lock, std::chrono::seconds(8), [&] {
+		return changed.wait_for(lock,
+			std::chrono::seconds(8 * morph_test_timeout_scale()), [&] {
 			for (const auto &request : requests) {
 				if (request.find(text) != std::string::npos)
 					return true;
@@ -129,7 +131,8 @@ public:
 	void Hold()
 	{
 		std::unique_lock<std::mutex> lock(mutex);
-		changed.wait_for(lock, std::chrono::seconds(20), [&] { return released; });
+		changed.wait_for(lock, std::chrono::seconds(20 * morph_test_timeout_scale()),
+			[&] { return released; });
 	}
 
 	void Release()
@@ -375,7 +378,7 @@ protected:
 		}
 
 		auto deadline = std::chrono::steady_clock::now() +
-			std::chrono::milliseconds(timeout_ms);
+			std::chrono::milliseconds(timeout_ms) * morph_test_timeout_scale();
 		while (std::chrono::steady_clock::now() < deadline) {
 			struct runtime_message *raw = nullptr;
 			int rc = runtime_client_receive(client, 100, &raw);
