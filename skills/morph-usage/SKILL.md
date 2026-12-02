@@ -39,6 +39,8 @@ Do not assume an older installed binary supports unreleased source changes.
   and its opening gesture; Morph supplies the workspace as their base directory.
 - File previews: plain text (including `.org`) wraps Chinese and other text;
   syntax-highlighted code and Markdown source support horizontal scrolling.
+  Files without a built-in preview (binary or non-UTF-8 content, or files above
+  the 32 MiB preview limit) open with the operating system's default application.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).

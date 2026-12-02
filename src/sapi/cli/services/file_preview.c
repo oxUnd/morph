@@ -1,6 +1,7 @@
 #include "sapi/cli/services/file_preview.h"
 
 #include "sapi/cli/adapters/media/image_probe.h"
+#include "sapi/cli/adapters/system/open.h"
 #include "terminal/text.h"
 #include <morph_markdown_highlight.h>
 #include <nb/cancel.h>
@@ -24,8 +25,14 @@ struct cli_file_preview_job {
 	nb_thread *thread;
 	struct nb_cancel cancel;
 	nb_atomic_int done;
+	int open_unsupported;
 	struct cli_file_preview *preview;
 };
+
+int cli_file_preview_needs_external(int status)
+{
+	return status == NB_ERR_FORMAT || status == NB_ERR_TOO_BIG;
+}
 
 void cli_file_preview_free(struct cli_file_preview *preview)
 {
@@ -164,9 +171,17 @@ static int cli_file_preview_highlight(struct cli_file_preview_job *job)
 static void *cli_file_preview_worker(void *data)
 {
 	struct cli_file_preview_job *job = data;
-	job->preview->status = cli_file_preview_read(job);
-	if (!job->preview->status)
-		job->preview->status = cli_file_preview_highlight(job);
+	struct cli_file_preview *preview = job->preview;
+	preview->status = cli_file_preview_read(job);
+	if (!preview->status)
+		preview->status = cli_file_preview_highlight(job);
+
+	if (job->open_unsupported && cli_file_preview_needs_external(preview->status) &&
+	    !nb_cancel_requested(&job->cancel)) {
+		preview->external_open = 1;
+		preview->external_status = cli_system_open_path(preview->path, &job->cancel);
+	}
+
 	nb_atomic_int_store(&job->done, 1);
 	return NULL;
 }
@@ -186,7 +201,8 @@ void cli_file_preview_stop(struct cli_file_preview_job **owner)
 	*owner = NULL;
 }
 
-int cli_file_preview_start(const char *path, struct cli_file_preview_job **out)
+int cli_file_preview_start(const char *path, const struct cli_file_preview_options *options,
+	struct cli_file_preview_job **out)
 {
 	if (!path || !out)
 		return NB_ERR_INVAL;
@@ -210,6 +226,7 @@ int cli_file_preview_start(const char *path, struct cli_file_preview_job **out)
 
 	job->preview = preview;
 	preview = NULL;
+	job->open_unsupported = options && options->open_unsupported;
 	nb_cancel_init(&job->cancel);
 	nb_atomic_int_init(&job->done, 0);
 	int rc = nb_thread_create(&job->thread, cli_file_preview_worker, job, NULL);

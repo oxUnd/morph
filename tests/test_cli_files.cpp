@@ -38,10 +38,11 @@ protected:
 		std::filesystem::remove_all(directory);
 	}
 
-	static struct cli_file_preview *Read(const std::string &path)
+	static struct cli_file_preview *Read(const std::string &path,
+		const struct cli_file_preview_options *options = nullptr)
 	{
 		struct cli_file_preview_job *job = nullptr;
-		EXPECT_EQ(cli_file_preview_start(path.c_str(), &job), 0);
+		EXPECT_EQ(cli_file_preview_start(path.c_str(), options, &job), 0);
 		if (!job)
 			return nullptr;
 
@@ -160,12 +161,22 @@ TEST_F(CliFilesTest, PreviewHandlesTextMarkdownMissingAndBinaryFiles)
 	ASSERT_NE(preview, nullptr);
 	EXPECT_EQ(preview->status, NB_ERR_FORMAT);
 	EXPECT_EQ(preview->content.len, 0u);
+	EXPECT_FALSE(preview->external_open);
 	cli_file_preview_free(preview);
 
 	preview = Read(std::string(directory) + "/missing");
 	ASSERT_NE(preview, nullptr);
 	EXPECT_EQ(preview->status, NB_ERR_NOT_FOUND);
 	cli_file_preview_free(preview);
+}
+
+TEST_F(CliFilesTest, ExternalHandoffTargetsOnlyFilesWithoutABuiltInPreview)
+{
+	for (int status : {NB_ERR_NOT_FOUND, NB_ERR_UNSUPPORTED, NB_ERR_NOMEM, NB_ERR_CANCELLED})
+		EXPECT_FALSE(cli_file_preview_needs_external(status)) << status;
+
+	EXPECT_TRUE(cli_file_preview_needs_external(NB_ERR_FORMAT));
+	EXPECT_TRUE(cli_file_preview_needs_external(NB_ERR_TOO_BIG));
 }
 
 TEST_F(CliFilesTest, SpecialFilesDoNotBlockAndLargeTextIsBounded)
@@ -192,9 +203,9 @@ TEST_F(CliFilesTest, PreviewJobOwnersArePreservedAndCancellationReapsWorkers)
 	const std::string file = std::string(directory) + "/file.txt";
 	std::ofstream(file) << "content";
 	struct cli_file_preview_job *job = nullptr;
-	ASSERT_EQ(cli_file_preview_start(file.c_str(), &job), 0);
+	ASSERT_EQ(cli_file_preview_start(file.c_str(), nullptr, &job), 0);
 	auto *original = job;
-	EXPECT_EQ(cli_file_preview_start(file.c_str(), &job), NB_ERR_EXISTS);
+	EXPECT_EQ(cli_file_preview_start(file.c_str(), nullptr, &job), NB_ERR_EXISTS);
 	EXPECT_EQ(job, original);
 	cli_file_preview_stop(&job);
 	EXPECT_EQ(job, nullptr);

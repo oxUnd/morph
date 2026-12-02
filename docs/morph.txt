@@ -626,6 +626,9 @@ show labels and destinations.
 Plain-text file previews (including .org) wrap to the available width, including
 Chinese text. Syntax-highlighted code and Markdown source preserve long lines;
 use horizontal scrolling to see their right edge.
+Files the built-in preview cannot render, such as binary or non-UTF-8 content
+and files above the 32 MiB preview limit, open with the operating system's
+default application instead; the sidebar reports whether that handoff succeeded.
 
 Most commands have short aliases: /q, /h, /n, /s, /rn, /del, /m,
 /cfg, /t, /ctx, /cp, /r, /mem, /perms, /x.  Use /help /command for exact

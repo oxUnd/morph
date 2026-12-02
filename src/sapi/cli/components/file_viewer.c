@@ -381,6 +381,12 @@ const char *cli_file_viewer_notice(const struct nt_view *view)
 		return "";
 
 	if (preview->status) {
+		if (preview->external_open && preview->external_status == NB_OK)
+			return "No built-in preview. Opened with the default application.";
+
+		if (preview->external_open && preview->status == NB_ERR_FORMAT)
+			return "Binary or non-UTF-8 file; the default application could not open it.";
+
 		return preview->status == NB_ERR_NOT_FOUND ? "The file no longer exists."
 			: preview->status == NB_ERR_FORMAT
 				? "Binary or non-UTF-8 file. Text preview is unavailable."
@@ -410,7 +416,8 @@ int cli_file_viewer_open(struct nt_view *view, int line, int reload)
 
 	int rc = NB_OK;
 	if (!viewer->job && (!viewer->preview || reload))
-		rc = cli_file_preview_start(viewer->path, &viewer->job);
+		rc = cli_file_preview_start(viewer->path,
+			&(struct cli_file_preview_options){.open_unsupported = 1}, &viewer->job);
 
 	if (!rc && !viewer->preview)
 		rc = nt_text_view_set_text(viewer->document, "Loading file preview...");
