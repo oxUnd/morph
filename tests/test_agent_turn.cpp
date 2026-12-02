@@ -1781,3 +1781,115 @@ TEST_F(AgentTurnTest, MailProvenanceSurvivesCompletionAndRemainsModelVisible)
 	ASSERT_NE(user, nullptr);
 	EXPECT_STREQ(cJSON_GetObjectItem(user, "source")->valuestring, "user");
 }
+
+TEST_F(AgentTurnTest, CheckedTurnCommitRejectsConcurrentHistoryEditsAndAppends)
+{
+	struct model_history_insert original{};
+	original.session_id = sess.id;
+	original.turn_id = "checked-turn";
+	original.kind = "user_message";
+	original.role = "user";
+	original.content = "Preserve the concurrent writer";
+	original.active = 1;
+	ASSERT_EQ(model_history_add(&db, &original, nullptr), NB_OK);
+	for (bool append : {false, true}) {
+		SCOPED_TRACE(append);
+		struct history_edit edit NB_CLEANUP(history_edit_cleanup) = {};
+		ASSERT_EQ(history_store_edit_copy(&db, sess.id, &edit), NB_OK);
+		ASSERT_NE(edit.items, nullptr);
+		edit.items->active = 0;
+		edit.items->token_count = 77;
+		struct model_history_insert prepared{};
+		prepared.session_id = sess.id;
+		prepared.kind = "assistant_message";
+		prepared.role = "assistant";
+		prepared.content = "Stale proposal must not persist";
+		prepared.active = 1;
+		ASSERT_EQ(history_edit_append(&edit, &prepared), NB_OK);
+		const struct history_turn_message message{
+			"assistant", "Stale visible message must not persist", 99};
+		struct history_turn_write write{};
+		write.session_id = sess.id;
+		write.turn_id = "checked-turn";
+		write.messages = &message;
+		write.message_count = 1;
+		write.update_tokens = true;
+		write.edit = &edit;
+		if (append) {
+			struct model_history_insert concurrent{};
+			concurrent.session_id = sess.id;
+			concurrent.kind = "background_receipt";
+			concurrent.role = "system";
+			concurrent.content = "Concurrent result";
+			concurrent.active = 1;
+			ASSERT_EQ(model_history_add(&db, &concurrent, nullptr), NB_OK);
+		} else {
+			ASSERT_EQ(history_store_update_item(&db, edit.items->id, 1, 321), NB_OK);
+		}
+
+		EXPECT_EQ(history_store_turn_commit(&db, &write, nullptr), NB_ERR_AGAIN);
+		EXPECT_TRUE(orm_fixture_transaction_idle(&db));
+		EXPECT_EQ(message_count(&db, sess.id), 0);
+		struct session stored{};
+		ASSERT_EQ(session_get_by_id(&db, sess.id, &stored), NB_OK);
+		EXPECT_EQ(stored.token_used, 0);
+		int count = 0;
+		struct model_history_item *items NB_CLEANUP(agent_turn_test_history_cleanup) =
+			model_history_list(&db, sess.id, 0, &count);
+		ASSERT_NE(items, nullptr);
+		EXPECT_EQ(count, append ? 2 : 1);
+		EXPECT_EQ(items->active, 1);
+		EXPECT_EQ(items->token_count, 321);
+		if (append) {
+			ASSERT_NE(items->next, nullptr);
+			EXPECT_STREQ(items->next->content, "Concurrent result");
+		}
+	}
+}
+
+TEST_F(AgentTurnTest, CheckedTurnCommitRollsBackHistoryMessagesAndTokenTotalsTogether)
+{
+	struct model_history_insert original{};
+	original.session_id = sess.id;
+	original.kind = "user_message";
+	original.role = "user";
+	original.content = "Original history";
+	original.active = 1;
+	ASSERT_EQ(model_history_add(&db, &original, nullptr), NB_OK);
+	struct history_edit edit NB_CLEANUP(history_edit_cleanup) = {};
+	ASSERT_EQ(history_store_edit_copy(&db, sess.id, &edit), NB_OK);
+	edit.items->active = 0;
+	edit.items->token_count = 77;
+	struct model_history_insert prepared{};
+	prepared.session_id = sess.id;
+	prepared.kind = "assistant_message";
+	prepared.role = "assistant";
+	prepared.content = "Rolled back answer";
+	prepared.active = 1;
+	ASSERT_EQ(history_edit_append(&edit, &prepared), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&db,
+		"CREATE TRIGGER reject_checked_answer BEFORE INSERT ON messages "
+		"WHEN NEW.role='assistant' BEGIN SELECT RAISE(ABORT,'reject answer'); END;"), NB_OK);
+	const struct history_turn_message messages[] = {
+		{"user", "Rolled back input", 11}, {"assistant", "Rolled back answer", 13}};
+	struct history_turn_write write{};
+	write.session_id = sess.id;
+	write.turn_id = "rollback-turn";
+	write.messages = messages;
+	write.message_count = 2;
+	write.update_tokens = true;
+	write.edit = &edit;
+	EXPECT_EQ(history_store_turn_commit(&db, &write, nullptr), MORPH_ERR_DB);
+	EXPECT_TRUE(orm_fixture_transaction_idle(&db));
+	EXPECT_EQ(message_count(&db, sess.id), 0);
+	struct session stored{};
+	ASSERT_EQ(session_get_by_id(&db, sess.id, &stored), NB_OK);
+	EXPECT_EQ(stored.token_used, 0);
+	int count = 0;
+	struct model_history_item *items NB_CLEANUP(agent_turn_test_history_cleanup) =
+		model_history_list(&db, sess.id, 0, &count);
+	ASSERT_NE(items, nullptr);
+	EXPECT_EQ(count, 1);
+	EXPECT_EQ(items->active, 1);
+	EXPECT_EQ(items->token_count, 0);
+}

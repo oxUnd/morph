@@ -563,6 +563,9 @@ Empty conversations show a Start a new task card with common commands. Clicking
 a command fills the composer; Enter runs it. The card disappears after the first
 message and returns for a new empty session.
 
+Turn messages, history and token totals commit atomically. History repair also
+commits atomically and rejects a stale proposal if history changes concurrently.
+
 Common interactive commands:
 
 	/help [command]	List commands or show one command.

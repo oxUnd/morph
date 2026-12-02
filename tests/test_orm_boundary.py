@@ -15,15 +15,6 @@ SQL = re.compile(r"\b(?:SELECT\s+.+?\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|"
                  r"UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+(?:TEMP\s+)?TABLE|"
                  r"ALTER\s+TABLE|DROP\s+TABLE|PRAGMA\s+\w+)\b", re.DOTALL)
 
-# Existing application transaction scopes are explicit migration debt. New
-# owners must be implemented as model services rather than added to this set.
-LEGACY_TRANSACTION_OWNERS = {
-    ("src/agent/history_inspection.c", "agent_history_repair"),
-    ("src/agent/turn.c", "agent_turn_begin"),
-    ("src/agent/turn.c", "agent_turn_finish"),
-}
-
-
 def transaction_owners(source):
     code = TOKENS.sub(lambda match: "".join("\n" if char == "\n" else " "
                                           for char in match.group()), source)
@@ -42,17 +33,15 @@ def transaction_owners(source):
 
 
 class OrmBoundaryTest(unittest.TestCase):
-    def test_application_transaction_inventory_cannot_expand(self):
+    def test_application_transactions_are_model_owned(self):
         observed = set()
         for path in sorted((ROOT / "src").rglob("*.c")):
             if ORM in path.parents:
                 continue
             observed.update((str(path.relative_to(ROOT)), function)
                             for function in transaction_owners(path.read_text(encoding="utf-8")))
-        self.assertEqual(observed - LEGACY_TRANSACTION_OWNERS, set(),
-                         "New transaction ownership belongs in an atomic ORM model interface")
-        self.assertEqual(LEGACY_TRANSACTION_OWNERS - observed, set(),
-                         "Remove migrated owners from the legacy inventory")
+        self.assertEqual(observed, set(),
+                         "Transaction ownership belongs in an atomic ORM model interface")
 
     def test_inventory_tracks_cleanup_scopes_and_ignores_literals(self):
         self.assertEqual(transaction_owners('''
@@ -67,6 +56,7 @@ int render(void) { return callback("db_lock_acquire()"); }
 
     def test_coordination_and_compaction_only_use_atomic_model_interfaces(self):
         for relative in ("src/agent/react.c", "src/agent/agent_control.c",
+                         "src/agent/turn.c", "src/agent/history_inspection.c",
                          "src/agent/history.c", "src/agent/history_compaction.c",
                          "src/agent/memory.c", "src/agent/memory_reply.c",
                          "src/agent/tools/memory_update.c", "src/agent/tools/runtime_query.c",

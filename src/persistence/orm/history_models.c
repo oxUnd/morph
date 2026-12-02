@@ -102,3 +102,84 @@ int orm_history_item_copy(const struct history_row *row, struct model_history_it
 	memset(&value, 0, sizeof(value));
 	return 0;
 }
+
+static void orm_history_list_cleanup(struct model_history_item **owner)
+{
+	struct model_history_item *item = *owner;
+	while (item) {
+		struct model_history_item *next = item->next;
+		orm_history_item_cleanup(item);
+		free(item);
+		item = next;
+	}
+
+	*owner = NULL;
+}
+
+int orm_history_item_clone(const struct model_history_item *source,
+			       struct model_history_item **out)
+{
+	struct model_history_item *copy NB_CLEANUP(orm_history_list_cleanup) = calloc(1, sizeof(*copy));
+	if (!copy)
+		return NB_ERR_NOMEM;
+
+	copy->id = source->id;
+	copy->session_id = source->session_id;
+	copy->sequence_no = source->sequence_no;
+	memcpy(copy->kind, source->kind, sizeof(copy->kind));
+	memcpy(copy->role, source->role, sizeof(copy->role));
+	copy->token_count = source->token_count;
+	copy->truncated = source->truncated;
+	copy->active = source->active;
+	copy->created_at = source->created_at;
+	const char *const values[] = {source->turn_id, source->content, source->payload_json,
+		 source->tool_call_id, source->provider_call_id, source->tool_name,
+		 source->idempotency_key};
+	char **fields[] = {&copy->turn_id, &copy->content, &copy->payload_json,
+		 &copy->tool_call_id, &copy->provider_call_id, &copy->tool_name,
+		 &copy->idempotency_key};
+	for (size_t i = 0; i < NB_ARRAY_SIZE(values); i++) {
+		*fields[i] = values[i] ? strdup(values[i]) : NULL;
+		if (values[i] && !*fields[i])
+			return NB_ERR_NOMEM;
+	}
+
+	*out = copy;
+	copy = NULL;
+	return 0;
+}
+
+static int equal_text(const char *left, const char *right)
+{
+	return left && right ? !strcmp(left, right) : left == right;
+}
+
+int orm_history_item_identity_equal(const struct model_history_item *left,
+				     const struct model_history_item *right)
+{
+	return left->id == right->id && left->session_id == right->session_id &&
+		left->sequence_no == right->sequence_no && left->created_at == right->created_at &&
+		left->truncated == right->truncated && !strcmp(left->kind, right->kind) &&
+		!strcmp(left->role, right->role) && equal_text(left->turn_id, right->turn_id) &&
+		equal_text(left->content, right->content) &&
+		equal_text(left->tool_call_id, right->tool_call_id) &&
+		equal_text(left->provider_call_id, right->provider_call_id) &&
+		equal_text(left->tool_name, right->tool_name) &&
+		equal_text(left->idempotency_key, right->idempotency_key);
+}
+
+int orm_history_items_equal(const struct model_history_item *left,
+			     const struct model_history_item *right)
+{
+	while (left && right) {
+		if (!orm_history_item_identity_equal(left, right) ||
+		    left->active != right->active || left->token_count != right->token_count ||
+		    !equal_text(left->payload_json, right->payload_json))
+			return 0;
+
+		left = left->next;
+		right = right->next;
+	}
+
+	return !left && !right;
+}

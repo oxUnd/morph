@@ -62,6 +62,43 @@ struct history_compaction_request {
 	size_t source_count;
 };
 
+struct history_edit {
+	int64_t session_id;
+	struct model_history_item *expected;
+	struct model_history_item *items;
+};
+
+/* Prepare changes on owned rows without a database scope. Commit compares the
+ * complete snapshot and atomically applies payload/token/active edits and appends. */
+void history_edit_cleanup(struct history_edit *edit);
+int history_store_edit_copy(struct db *db, int64_t session_id, struct history_edit *edit);
+int history_edit_append(struct history_edit *edit, const struct model_history_insert *item);
+int history_store_edit_commit(struct db *db, const struct history_edit *edit);
+
+struct history_turn_message {
+	const char *role;
+	const char *content;
+	int tokens;
+};
+
+struct history_turn_write {
+	int64_t session_id;
+	const char *turn_id;
+	const struct history_turn_message *messages;
+	size_t message_count;
+	bool update_tokens;
+	const struct model_history_insert *append;
+	const struct history_edit *edit;
+};
+
+struct history_turn_result {
+	int user_rc;
+	int assistant_rc;
+};
+
+int history_store_turn_commit(struct db *db, const struct history_turn_write *write,
+			      struct history_turn_result *result);
+
 void history_compaction_selection_cleanup(struct history_compaction_selection *selection);
 int history_store_compaction_select(struct db *db, int64_t session_id, int user_tokens,
 				    int recent_tokens, int rounds,

@@ -53,5 +53,11 @@ struct history_row {
 extern const struct norm_model history_model;
 int orm_history_item_copy(const struct history_row *row, struct model_history_item *out);
 void orm_history_item_cleanup(struct model_history_item *item);
+int orm_history_item_clone(const struct model_history_item *source,
+			    struct model_history_item **out);
+int orm_history_items_equal(const struct model_history_item *left,
+			     const struct model_history_item *right);
+int orm_history_item_identity_equal(const struct model_history_item *left,
+				     const struct model_history_item *right);
 
 #endif

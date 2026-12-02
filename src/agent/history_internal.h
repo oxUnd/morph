@@ -3,6 +3,7 @@
 
 #include "history.h"
 #include "react.h"
+#include "persistence/orm/history_store.h"
 #include <nb/vec.h>
 #include <nb/cleanup.h>
 
@@ -16,5 +17,20 @@ int history_store_turn_outcomes(struct db *db, int64_t session_id, const char *t
 				const char *status, int error_code, struct tokenizer *tokenizer,
 				int *changed);
 int history_tool_input_borrow(const cJSON *call, enum tool_input_kind *kind, const char **input);
+
+struct history_prepared_record {
+	struct model_history_insert item;
+	char *content;
+	char *payload;
+	char *key;
+};
+
+void history_prepared_record_cleanup(struct history_prepared_record *record);
+int history_prepare_user(struct react_context *ctx, const char *content,
+			  struct history_prepared_record *record);
+int history_prepare_assistant(struct react_context *ctx, const char *content,
+			       struct history_prepared_record *record);
+int history_prepare_turn_outcomes(struct history_edit *edit, const char *turn_id,
+	const char *status, int error_code, struct tokenizer *tokenizer, int *changed);
 
 #endif

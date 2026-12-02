@@ -31,6 +31,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
+  Turn messages, history and token totals commit atomically. History repair
+  rejects stale proposals if history changes concurrently.
 - Commands, session switching, clipboard shortcuts (macOS Ctrl+Cmd+V; Windows
   Ctrl+Alt+V for images), and interactive details: `*morph-cli*`.
 - Markdown rendering and links: `*morph-cli*`. Native chat file links open the

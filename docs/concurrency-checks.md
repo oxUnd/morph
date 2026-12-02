@@ -161,14 +161,13 @@ preparation and JSON rendering outside their database scopes.
 
 The source boundary check rejects transaction ownership in these coordination
 and compaction modules, memory/tool preparation, permission context, hook
-management and runtime protocol dispatch. Three legacy application transaction
-owners remain: `agent_turn_begin`, `agent_turn_finish` and
-`agent_history_repair`. They keep related message/history writes atomic and do
-not invoke arbitrary application callbacks in the transaction; assistant
-rendering precedes the finish transaction. Their persistence algorithms still
-require typed preparation/commit interfaces before transaction ownership can
-move entirely into ORM models. The inventory cannot expand, and these remaining
-scopes are not labeled eliminated or proven safe for every possible execution.
+management and runtime protocol dispatch. Turn begin/finish and history repair
+also prepare typed records outside a database scope, then call atomic ORM model
+interfaces. Repair and finish compare a full owned snapshot before applying
+changes; a concurrent edit or append rejects the stale proposal without changing
+messages, token totals or history. Assistant rendering, redaction, JSON work and
+token counting precede the transaction. The source check permits no application
+transaction owners.
 
 For other mutexes, preserve the explicit event-to-controller order used by child
 subscription. Event serialization intentionally holds the per-agent event lock

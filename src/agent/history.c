@@ -52,57 +52,76 @@ int agent_history_record_request(struct react_context *ctx, const struct model *
 	return rc;
 }
 
+void history_prepared_record_cleanup(struct history_prepared_record *record)
+{
+	free(record->content);
+	free(record->payload);
+	free(record->key);
+	memset(record, 0, sizeof(*record));
+}
+
+static int history_prepare_record(struct react_context *ctx,
+	const struct model_history_insert *insert, struct history_prepared_record *record)
+{
+	if (!record || record->content || record->payload || record->key)
+		return NB_ERR_INVAL;
+
+	record->content = strcmp(insert->kind, "tool_result") == 0
+		? (insert->content ? strdup(insert->content) : NULL)
+		: history_redacted_text_create(ctx, insert->content);
+	record->payload = history_redacted_json_create(ctx, insert->payload_json);
+	if ((insert->content && !record->content) || (insert->payload_json && !record->payload))
+		return NB_ERR_NOMEM;
+
+	record->item = *insert;
+	record->item.content = record->content;
+	record->item.payload_json = record->payload;
+	if (insert->idempotency_key) {
+		record->key = strdup(insert->idempotency_key);
+		if (!record->key)
+			return NB_ERR_NOMEM;
+
+		record->item.idempotency_key = record->key;
+	}
+
+	int64_t tokens = tokenizer_count(ctx->tokenizer, record->content);
+	if (strcmp(insert->kind, "assistant_message") == 0 ||
+	    strcmp(insert->kind, "assistant_tool_calls") == 0)
+		tokens += tokenizer_count(ctx->tokenizer, record->payload);
+
+	if (strcmp(insert->kind, "user_message") == 0 && record->payload) {
+		struct model_history_item item = {
+			.content = record->content, .payload_json = record->payload};
+		char *rendered NB_CLEANUP(nb_charp_cleanup) = history_user_content_create(&item);
+		if (!rendered)
+			return NB_ERR_NOMEM;
+
+		tokens = tokenizer_count(ctx->tokenizer, rendered);
+	}
+
+	record->item.token_count = tokens > INT_MAX ? INT_MAX : (int)tokens;
+	return NB_OK;
+}
+
 static int history_store_delivery(struct react_context *ctx,
 				  const struct model_history_insert *insert,
 				  const struct store_agent_delivery *delivery)
 {
-	struct model_history_insert safe;
-	char *content;
-	char *payload;
-	int rc;
-
+	struct history_prepared_record record NB_CLEANUP(history_prepared_record_cleanup) = {0};
 	if (!ctx || !ctx->history_db || ctx->history_session_id <= 0 || !ctx->history_enabled)
 		return delivery && ctx
 			     ? agent_store_mail_deliver(ctx->history_db ? ctx->history_db
 								 : ctx->tool_runtime.db,
 						 delivery, NULL) : 0;
-	/* Tool contents are already redacted and token-bounded by prepare_tool_content.
-	 * Replacing secrets again here could expand them beyond that budget. */
-	content = strcmp(insert->kind, "tool_result") == 0
-			  ? (insert->content ? strdup(insert->content) : NULL)
-			  : history_redacted_text_create(ctx, insert->content);
-	payload = history_redacted_json_create(ctx, insert->payload_json);
-	if ((insert->content && !content) || (insert->payload_json && !payload)) {
-		free(content);
-		free(payload);
-		return NB_ERR_NOMEM;
-	}
-	safe = *insert;
-	safe.content = content;
-	safe.payload_json = payload;
-	int64_t tokens = tokenizer_count(ctx->tokenizer, content);
 
-	if (strcmp(insert->kind, "assistant_message") == 0 ||
-	    strcmp(insert->kind, "assistant_tool_calls") == 0)
-		tokens += tokenizer_count(ctx->tokenizer, payload);
-	if (strcmp(insert->kind, "user_message") == 0 && payload) {
-		struct model_history_item item = {.content = content, .payload_json = payload};
-		char *rendered NB_CLEANUP(nb_charp_cleanup) = history_user_content_create(&item);
+	int rc = history_prepare_record(ctx, insert, &record);
+	if (rc == NB_OK)
+		rc = delivery ? agent_store_mail_deliver(ctx->history_db, delivery, &record.item)
+			      : model_history_add(ctx->history_db, &record.item, NULL);
 
-		if (!rendered) {
-			free(content);
-			free(payload);
-			return NB_ERR_NOMEM;
-		}
-		tokens = tokenizer_count(ctx->tokenizer, rendered);
-	}
-	safe.token_count = tokens > INT_MAX ? INT_MAX : (int)tokens;
-	rc = delivery ? agent_store_mail_deliver(ctx->history_db, delivery, &safe)
-		      : model_history_add(ctx->history_db, &safe, NULL);
-	free(content);
-	free(payload);
-	if (rc != 0 && ctx->history_error == 0)
+	if (rc != NB_OK && ctx->history_error == NB_OK)
 		ctx->history_error = rc;
+
 	return rc;
 }
 
@@ -111,26 +130,37 @@ static int history_store(struct react_context *ctx, const struct model_history_i
 	return history_store_delivery(ctx, insert, NULL);
 }
 
-int agent_history_record_user(struct react_context *ctx, const char *content)
+int history_prepare_user(struct react_context *ctx, const char *content,
+			  struct history_prepared_record *record)
 {
 	char key[160];
 	struct model_history_insert item = {
-		.session_id = ctx ? ctx->history_session_id : 0,
-		.turn_id = ctx ? ctx->turn_id : NULL,
+		.session_id = ctx->history_session_id,
+		.turn_id = ctx->turn_id,
 		.kind = "user_message",
 		.role = "user",
 		.content = content ? content : "",
-		.token_count = ctx && ctx->tokenizer
-				       ? tokenizer_count(ctx->tokenizer, content ? content : "")
-				       : 0,
 		.active = 1,
 	};
-
-	snprintf(key, sizeof(key), "turn:%s:user",
-		 ctx && ctx->turn_id[0] ? ctx->turn_id : "unknown");
+	snprintf(key, sizeof(key), "turn:%s:user", ctx->turn_id[0] ? ctx->turn_id : "unknown");
 	item.idempotency_key = key;
+	return history_prepare_record(ctx, &item, record);
+}
 
-	return history_store(ctx, &item);
+int agent_history_record_user(struct react_context *ctx, const char *content)
+{
+	struct history_prepared_record record NB_CLEANUP(history_prepared_record_cleanup) = {0};
+	if (!ctx || !ctx->history_enabled || !ctx->history_db || ctx->history_session_id <= 0)
+		return NB_OK;
+
+	int rc = history_prepare_user(ctx, content, &record);
+	if (rc == NB_OK)
+		rc = model_history_add(ctx->history_db, &record.item, NULL);
+
+	if (rc != NB_OK && ctx->history_error == NB_OK)
+		ctx->history_error = rc;
+
+	return rc;
 }
 
 static int history_record_user_addition(struct react_context *ctx, const char *content,
@@ -254,123 +284,137 @@ int agent_history_record_hook_prompt(struct react_context *ctx, const char *cont
 	return history_store(ctx, &item);
 }
 
-int agent_history_record_assistant(struct react_context *ctx, const char *content)
+int history_prepare_assistant(struct react_context *ctx, const char *content,
+			       struct history_prepared_record *record)
 {
 	char key[160];
+	cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	char *json NB_CLEANUP(cJSON_FreeTextOwner) = NULL;
 	struct model_history_insert item = {
-		.session_id = ctx ? ctx->history_session_id : 0,
-		.turn_id = ctx ? ctx->turn_id : NULL,
+		.session_id = ctx->history_session_id,
+		.turn_id = ctx->turn_id,
 		.kind = "assistant_message",
 		.role = "assistant",
 		.content = content ? content : "",
-		.token_count = ctx && ctx->tokenizer
-				       ? tokenizer_count(ctx->tokenizer, content ? content : "")
-				       : 0,
 		.active = 1,
 	};
-
-	if (!content || !content[0])
-		return 0;
-	snprintf(key, sizeof(key), "turn:%s:assistant",
-		 ctx && ctx->turn_id[0] ? ctx->turn_id : "unknown");
-	if (ctx && ctx->hook_continuation_count > 0)
+	snprintf(key, sizeof(key), "turn:%s:assistant", ctx->turn_id[0] ? ctx->turn_id : "unknown");
+	if (ctx->hook_continuation_count > 0)
 		snprintf(key, sizeof(key), "turn:%s:assistant:hook:%d", ctx->turn_id,
-			 ctx->hook_continuation_count);
-	item.idempotency_key = key;
-	if (ctx && ctx->final_reasoning_content) {
-		cJSON *payload = cJSON_CreateObject();
-		char *json;
-		int rc;
+			ctx->hook_continuation_count);
 
-		if (!payload)
+	item.idempotency_key = key;
+	if (ctx->final_reasoning_content) {
+		payload = cJSON_CreateObject();
+		if (!payload || !cJSON_AddStringToObject(payload, "reasoning_content",
+			ctx->final_reasoning_content))
 			return NB_ERR_NOMEM;
-		if (!cJSON_AddStringToObject(payload, "reasoning_content",
-					     ctx->final_reasoning_content)) {
-			cJSON_Delete(payload);
-			return NB_ERR_NOMEM;
-		}
+
 		json = cJSON_PrintUnformatted(payload);
-		cJSON_Delete(payload);
 		if (!json)
 			return NB_ERR_NOMEM;
+
 		item.payload_json = json;
-		rc = history_store(ctx, &item);
-		free(json);
-		return rc;
 	}
-	return history_store(ctx, &item);
+
+	return history_prepare_record(ctx, &item, record);
 }
 
-/* Store lifecycle facts on the request, so compaction cannot separate them. */
-int history_store_turn_outcomes(struct db *db, int64_t session_id, const char *turn_id,
-				const char *status, int error_code, struct tokenizer *tokenizer,
-				int *changed)
+int agent_history_record_assistant(struct react_context *ctx, const char *content)
 {
-	nb_vec records NB_CLEANUP(store_history_bodies_cleanup) = {0};
-	int error = history_body_store_list_copy(db, session_id, turn_id, &records);
+	struct history_prepared_record record NB_CLEANUP(history_prepared_record_cleanup) = {0};
+	if (!ctx || !ctx->history_enabled || !ctx->history_db || ctx->history_session_id <= 0 ||
+	    !content || !content[0])
+		return NB_OK;
 
-	if (error != 0)
-		return error;
+	int rc = history_prepare_assistant(ctx, content, &record);
+	if (rc == NB_OK)
+		rc = model_history_add(ctx->history_db, &record.item, NULL);
 
-	for (size_t i = 0; i < records.len; i++) {
-		const struct store_history_body *record = nb_vec_at(&records, i);
-		const char *old = record->payload_json;
-		cJSON *payload = old ? cJSON_Parse(old) : cJSON_CreateObject();
-		cJSON *outcome = cJSON_CreateObject();
-		char *json = NULL;
-		char *rendered = NULL;
-		struct model_history_item item = {0};
+	if (rc != NB_OK && ctx->history_error == NB_OK)
+		ctx->history_error = rc;
 
-		if (!turn_id && cJSON_HasObjectItem(payload, "turn_outcome")) {
-			cJSON_Delete(outcome);
-			cJSON_Delete(payload);
+	return rc;
+}
+
+static int history_user_has_answer(const struct model_history_item *user,
+				    const struct model_history_item *items)
+{
+	for (const struct model_history_item *item = items; item; item = item->next) {
+		if (!strcmp(item->kind, "assistant_message") && item->turn_id && user->turn_id &&
+		    !strcmp(item->turn_id, user->turn_id) && item->sequence_no > user->sequence_no)
+			return 1;
+	}
+
+	return 0;
+}
+
+int history_prepare_turn_outcomes(struct history_edit *edit, const char *turn_id,
+	const char *status, int error_code, struct tokenizer *tokenizer, int *changed)
+{
+	for (struct model_history_item *item = edit->items; item; item = item->next) {
+		if (strcmp(item->kind, "user_message") ||
+		    (turn_id ? !item->turn_id || strcmp(item->turn_id, turn_id)
+			     : !item->active || !history_user_has_answer(item, edit->items)))
 			continue;
-		}
-		if (old && !cJSON_IsObject(payload)) {
-			cJSON_Delete(outcome);
-			cJSON_Delete(payload);
-			error = (NB_ERR_PARSE);
-			break;
-		}
+
+		cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) = item->payload_json
+			? cJSON_Parse(item->payload_json) : cJSON_CreateObject();
+		cJSON *outcome NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		if (!turn_id && cJSON_HasObjectItem(payload, "turn_outcome"))
+			continue;
+
+		if (item->payload_json && !cJSON_IsObject(payload))
+			return NB_ERR_PARSE;
+
 		if (!payload || !outcome || !cJSON_AddStringToObject(outcome, "status", status) ||
 		    !cJSON_AddBoolToObject(outcome, "finished", 1) ||
-		    !cJSON_AddNumberToObject(outcome, "error_code", error_code)) {
-			cJSON_Delete(outcome);
-			cJSON_Delete(payload);
-			error = (NB_ERR_NOMEM);
-			break;
-		}
-		cJSON_DeleteItemFromObjectCaseSensitive(payload, "turn_outcome");
-		if (!cJSON_AddItemToObject(payload, "turn_outcome", outcome)) {
-			cJSON_Delete(outcome);
-			cJSON_Delete(payload);
-			error = (NB_ERR_NOMEM);
-			break;
-		}
-		json = cJSON_PrintUnformatted(payload);
-		cJSON_Delete(payload);
-		item.content = record->content;
-		item.payload_json = json;
-		if (json)
-			rendered = history_user_content_create(&item);
-		if (!rendered) {
-			free(json);
-			error = (NB_ERR_NOMEM);
-			break;
-		}
-		error = history_body_store_update(db, record->id, json,
-						  tokenizer_count(tokenizer, rendered));
-		free(rendered);
-		free(json);
-		if (error != 0)
-			break;
+		    !cJSON_AddNumberToObject(outcome, "error_code", error_code))
+			return NB_ERR_NOMEM;
 
+		cJSON_DeleteItemFromObjectCaseSensitive(payload, "turn_outcome");
+		if (!cJSON_AddItemToObject(payload, "turn_outcome", outcome))
+			return NB_ERR_NOMEM;
+
+		outcome = NULL;
+		char *json NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(payload);
+		if (!json)
+			return NB_ERR_NOMEM;
+
+		free(item->payload_json);
+		item->payload_json = strdup(json);
+		if (!item->payload_json)
+			return NB_ERR_NOMEM;
+
+		char *rendered NB_CLEANUP(nb_charp_cleanup) = history_user_content_create(item);
+		if (!rendered)
+			return NB_ERR_NOMEM;
+
+		item->token_count = tokenizer_count(tokenizer, rendered);
 		if (changed)
 			(*changed)++;
 	}
-	if (error)
-		return error;
-	return 0;
+
+	return NB_OK;
+}
+
+int history_store_turn_outcomes(struct db *db, int64_t session_id, const char *turn_id,
+	const char *status, int error_code, struct tokenizer *tokenizer, int *changed)
+{
+	struct history_edit edit NB_CLEANUP(history_edit_cleanup) = {0};
+	int changes = 0;
+	int rc = history_store_edit_copy(db, session_id, &edit);
+	if (rc == NB_OK)
+		rc = history_prepare_turn_outcomes(&edit, turn_id, status, error_code, tokenizer,
+			&changes);
+
+	if (rc == NB_OK)
+		rc = history_store_edit_commit(db, &edit);
+
+	if (rc == NB_OK && changed)
+		*changed += changes;
+
+	return rc;
 }
 
 int agent_history_record_turn_outcome(struct react_context *ctx)

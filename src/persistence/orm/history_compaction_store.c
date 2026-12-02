@@ -1,5 +1,6 @@
 #include "history_store.h"
 #include "internal.h"
+#include "history_models.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -59,39 +60,6 @@ int history_store_compaction_select(struct db *db, int64_t session_id, int user_
 	return rc;
 }
 
-static int history_item_clone(const struct model_history_item *source,
-			       struct model_history_item **out)
-{
-	struct model_history_item *copy NB_CLEANUP(history_list_cleanup) = calloc(1, sizeof(*copy));
-	if (!copy)
-		return NB_ERR_NOMEM;
-
-	copy->id = source->id;
-	copy->session_id = source->session_id;
-	copy->sequence_no = source->sequence_no;
-	memcpy(copy->kind, source->kind, sizeof(copy->kind));
-	memcpy(copy->role, source->role, sizeof(copy->role));
-	copy->token_count = source->token_count;
-	copy->truncated = source->truncated;
-	copy->active = source->active;
-	copy->created_at = source->created_at;
-	const char *const values[] = {source->turn_id, source->content, source->payload_json,
-		 source->tool_call_id, source->provider_call_id, source->tool_name,
-		 source->idempotency_key};
-	char **fields[] = {&copy->turn_id, &copy->content, &copy->payload_json,
-		 &copy->tool_call_id, &copy->provider_call_id, &copy->tool_name,
-		 &copy->idempotency_key};
-	for (size_t i = 0; i < NB_ARRAY_SIZE(values); i++) {
-		*fields[i] = values[i] ? strdup(values[i]) : NULL;
-		if (values[i] && !*fields[i])
-			return NB_ERR_NOMEM;
-	}
-
-	*out = copy;
-	copy = NULL;
-	return 0;
-}
-
 int history_store_compaction_preview(const struct history_compaction_request *request,
 				     struct model_history_item **items, int *count)
 {
@@ -117,7 +85,7 @@ int history_store_compaction_preview(const struct history_compaction_request *re
 		if (!retained)
 			continue;
 
-		int rc = history_item_clone(item, tail);
+		int rc = orm_history_item_clone(item, tail);
 		if (rc != 0)
 			return rc;
 
@@ -136,7 +104,7 @@ int history_store_compaction_preview(const struct history_compaction_request *re
 		.token_count = request->summary_tokens,
 		.active = 1,
 	};
-	int rc = history_item_clone(&summary, tail);
+	int rc = orm_history_item_clone(&summary, tail);
 	if (rc != 0)
 		return rc;
 
@@ -144,35 +112,6 @@ int history_store_compaction_preview(const struct history_compaction_request *re
 	candidate = NULL;
 	*count = kept + 1;
 	return 0;
-}
-
-static int equal_text(const char *left, const char *right)
-{
-	return left && right ? !strcmp(left, right) : left == right;
-}
-
-static int history_unchanged(const struct model_history_item *left,
-			     const struct model_history_item *right)
-{
-	while (left && right) {
-		if (left->id != right->id || left->session_id != right->session_id ||
-		    left->sequence_no != right->sequence_no || left->created_at != right->created_at ||
-		    left->active != right->active || left->token_count != right->token_count ||
-		    left->truncated != right->truncated || strcmp(left->kind, right->kind) ||
-		    strcmp(left->role, right->role) || !equal_text(left->turn_id, right->turn_id) ||
-		    !equal_text(left->content, right->content) ||
-		    !equal_text(left->payload_json, right->payload_json) ||
-		    !equal_text(left->tool_call_id, right->tool_call_id) ||
-		    !equal_text(left->provider_call_id, right->provider_call_id) ||
-		    !equal_text(left->tool_name, right->tool_name) ||
-		    !equal_text(left->idempotency_key, right->idempotency_key))
-			return 0;
-
-		left = left->next;
-		right = right->next;
-	}
-
-	return !left && !right;
 }
 
 int history_store_compaction_commit(struct db *db,
@@ -199,7 +138,7 @@ int history_store_compaction_commit(struct db *db,
 	int actual_count = 0;
 	current = model_history_list(db, request->session_id, 0, &actual_count);
 	rc = actual_count < 0 ? NB_ERR_IO
-	     : history_unchanged(current, request->selection->items) ? 0 : NB_ERR_AGAIN;
+	     : orm_history_items_equal(current, request->selection->items) ? 0 : NB_ERR_AGAIN;
 	int64_t summary_id = 0;
 	if (rc == 0)
 		rc = model_history_compact_selected(db, request->session_id, request->turn_id,

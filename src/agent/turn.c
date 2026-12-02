@@ -1,5 +1,5 @@
 #include "agent/turn.h"
-#include "persistence/orm/unit_of_work.h"
+#include "history_internal.h"
 #include "persistence/orm/business_store.h"
 
 #include "agent/history.h"
@@ -218,29 +218,24 @@ int agent_turn_begin(struct agent_turn *turn, const struct agent_session_runtime
 	}
 
 	if (flags & AGENT_TURN_SAVE_MESSAGES) {
-		struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-		const char *stored = turn->input.stored_user_input ? turn->input.stored_user_input
-								   : turn->input.model_input;
-		int tokens = tokenizer_count(turn->runtime.react->tokenizer, stored);
+		struct history_prepared_record user
+			NB_CLEANUP(history_prepared_record_cleanup) = {0};
+		const char *stored = turn_stored_user_input(turn);
+		const struct history_turn_message message = {
+			.role = "user", .content = stored,
+			.tokens = tokenizer_count(turn->runtime.react->tokenizer, stored)};
+		rc = history_prepare_user(turn->runtime.react, turn->input.model_input, &user);
+		const struct history_turn_write write = {
+			.session_id = turn->runtime.session_id,
+			.turn_id = turn->runtime.react->turn_id,
+			.messages = &message,
+			.message_count = flags & AGENT_TURN_NOTIFICATION ? 0 : 1,
+			.append = &user.item,
+		};
+		if (rc == NB_OK)
+			rc = history_store_turn_commit(turn->runtime.db, &write, NULL);
 
-		int began = 0;
-		rc = db_lock_acquire(turn->runtime.db, &lock);
-		if (rc == 0) {
-			rc = store_transaction_begin(turn->runtime.db);
-			began = rc == 0;
-		}
-		if (rc == 0 && !(flags & AGENT_TURN_NOTIFICATION))
-			rc = message_add_with_turn_id(turn->runtime.db, turn->runtime.session_id,
-						      "user", stored, tokens,
-						      turn->runtime.react->turn_id);
-		if (rc == 0)
-			rc = agent_history_record_user(turn->runtime.react,
-						       turn->input.model_input);
-		if (rc == 0)
-			rc = store_transaction_commit(turn->runtime.db);
-		if (rc != 0) {
-			if (began)
-				(void)store_transaction_rollback(turn->runtime.db);
+		if (rc != NB_OK) {
 			turn_unbind_history(turn->runtime.react);
 			return rc;
 		}
@@ -334,37 +329,6 @@ static int turn_save_trace(struct agent_turn *turn)
 	return rc;
 }
 
-static int turn_persist_message(struct agent_turn *turn, const char *role, const char *content,
-				int token_count)
-{
-	const char *tid = turn_id_value(turn);
-
-	if (tid && tid[0])
-		return message_add_with_turn_id(turn->runtime.db, turn->runtime.session_id, role,
-						content, token_count, tid);
-	return message_add(turn->runtime.db, turn->runtime.session_id, role, content, token_count);
-}
-
-static int turn_persist_user(struct agent_turn *turn, struct agent_turn_result *result)
-{
-	const char *input = turn_stored_user_input(turn);
-	int rc;
-
-	if (!(turn_flags(&turn->runtime) & AGENT_TURN_SAVE_EMPTY_USER) && input[0] == '\0')
-		return 0;
-
-	result->user_tokens = tokenizer_count(turn->runtime.react->tokenizer, input);
-	rc = turn_persist_message(turn, "user", input, result->user_tokens);
-	if (rc < 0)
-		return rc;
-	result->user_saved = 1;
-
-	if (!(turn_flags(&turn->runtime) & AGENT_TURN_UPDATE_TOKENS))
-		return 0;
-	return session_update_tokens(turn->runtime.db, turn->runtime.session_id,
-				     result->user_tokens);
-}
-
 static int turn_assistant_text_create(struct agent_turn *turn, char **out)
 {
 	const char *answer = turn->runtime.react->final_answer;
@@ -379,22 +343,6 @@ static int turn_assistant_text_create(struct agent_turn *turn, char **out)
 	if (!rendered)
 		return NB_ERR_NOMEM;
 	*out = nb_charp_steal(&rendered);
-	return 0;
-}
-
-static int turn_persist_assistant(struct agent_turn *turn, struct agent_turn_result *result,
-				  const char *answer)
-{
-	if (!answer)
-		return 0;
-	result->assistant_tokens = tokenizer_count(turn->runtime.react->tokenizer, answer);
-	int rc = turn_persist_message(turn, "assistant", answer, result->assistant_tokens);
-	if (rc < 0)
-		return rc;
-	result->assistant_saved = 1;
-	if (turn_flags(&turn->runtime) & AGENT_TURN_UPDATE_TOKENS)
-		return session_update_tokens(turn->runtime.db, turn->runtime.session_id,
-					     result->assistant_tokens);
 	return 0;
 }
 
@@ -551,6 +499,79 @@ static int turn_should_keep_complete_history(const struct agent_turn *turn)
 	       react->outcome == REACT_OUTCOME_TIMEOUT;
 }
 
+static int turn_commit_messages(struct agent_turn *turn, struct agent_turn_result *result,
+				 const char *assistant)
+{
+	struct history_edit edit NB_CLEANUP(history_edit_cleanup) = {0};
+	struct history_prepared_record answer NB_CLEANUP(history_prepared_record_cleanup) = {0};
+	struct react_context *react = turn->runtime.react;
+	struct history_turn_message messages[2] = {0};
+	size_t count = 0;
+	unsigned flags = turn_flags(&turn->runtime);
+	int rc = history_store_edit_copy(turn->runtime.db, turn->runtime.session_id, &edit);
+	if (rc != NB_OK)
+		return rc;
+
+	if (!turn_model_history_succeeded(turn) && !turn_should_keep_complete_history(turn)) {
+		int keep_user = turn_should_keep_user_history(turn);
+		for (struct model_history_item *item = edit.items; item; item = item->next) {
+			if (item->turn_id && !strcmp(item->turn_id, react->turn_id) &&
+			    (!keep_user || strcmp(item->kind, "user_message")))
+				item->active = 0;
+		}
+	}
+
+	const char *input = turn_stored_user_input(turn);
+	if ((flags & AGENT_TURN_SAVE_EMPTY_USER) || input[0]) {
+		result->user_tokens = tokenizer_count(react->tokenizer, input);
+		messages[count++] = (struct history_turn_message){
+			.role = "user", .content = input, .tokens = result->user_tokens};
+	}
+
+	if (assistant) {
+		result->assistant_tokens = tokenizer_count(react->tokenizer, assistant);
+		messages[count++] = (struct history_turn_message){
+			.role = "assistant", .content = assistant, .tokens = result->assistant_tokens};
+	}
+
+	if ((turn_model_history_succeeded(turn) ||
+	     (react->outcome != REACT_OUTCOME_CANCELLED && react->terminal_tool_error < 0)) &&
+	    react->final_answer && react->final_answer[0]) {
+		rc = history_prepare_assistant(react, react->final_answer, &answer);
+		if (rc == NB_OK)
+			rc = history_edit_append(&edit, &answer.item);
+	}
+
+	const char *status = react_outcome_name(react->outcome);
+	if (react->outcome == REACT_OUTCOME_NONE)
+		status = react->state == REACT_STATE_DONE ? "success" : "interrupted";
+
+	if (rc == NB_OK)
+		rc = history_prepare_turn_outcomes(&edit, react->turn_id, status,
+			react->last_error_code, react->tokenizer, NULL);
+
+	const struct history_turn_write write = {
+		.session_id = turn->runtime.session_id,
+		.turn_id = turn_id_value(turn),
+		.messages = messages,
+		.message_count = count,
+		.update_tokens = (flags & AGENT_TURN_UPDATE_TOKENS) != 0,
+		.edit = &edit,
+	};
+	struct history_turn_result saved = {0};
+	if (rc == NB_OK)
+		rc = history_store_turn_commit(turn->runtime.db, &write, &saved);
+
+	result->user_rc = saved.user_rc;
+	result->assistant_rc = saved.assistant_rc;
+	if (rc == NB_OK) {
+		result->user_saved = (flags & AGENT_TURN_SAVE_EMPTY_USER) || input[0];
+		result->assistant_saved = assistant != NULL;
+	}
+
+	return rc;
+}
+
 int agent_turn_finish(struct agent_turn *turn, struct agent_turn_result *result)
 {
 	struct agent_turn_result local_result;
@@ -580,49 +601,11 @@ int agent_turn_finish(struct agent_turn *turn, struct agent_turn_result *result)
 			local_result.trace_saved = turn->runtime.react->steps ? 1 : 0;
 	}
 	if (flags & AGENT_TURN_SAVE_MESSAGES) {
-		struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-		int began = 0;
 		step_rc = turn_assistant_text_create(turn, &assistant_for_memory);
-		if (step_rc == 0)
-			step_rc = db_lock_acquire(turn->runtime.db, &lock);
-		if (step_rc == 0) {
-			step_rc = store_transaction_begin(turn->runtime.db);
-			began = step_rc == 0;
-		}
-		if (step_rc == 0 && !turn_model_history_succeeded(turn) &&
-		    !turn_should_keep_complete_history(turn)) {
-			if (turn_should_keep_user_history(turn)) {
-				step_rc = model_history_deactivate_turn_except_user(
-					turn->runtime.db, turn->runtime.session_id,
-					turn->runtime.react->turn_id);
-			} else {
-				step_rc = model_history_deactivate_turn(
-					turn->runtime.db, turn->runtime.session_id,
-					turn->runtime.react->turn_id);
-			}
-		}
-		if (step_rc == 0) {
-			step_rc = turn_persist_user(turn, &local_result);
-			local_result.user_rc = step_rc;
-		}
-		if (step_rc == 0) {
-			step_rc = turn_persist_assistant(turn, &local_result, assistant_for_memory);
-			local_result.assistant_rc = step_rc;
-		}
-		if (step_rc == 0 &&
-		    (turn_model_history_succeeded(turn) ||
-		     (turn->runtime.react->outcome != REACT_OUTCOME_CANCELLED &&
-		      turn->runtime.react->terminal_tool_error < 0)) &&
-		    turn->runtime.react->final_answer && turn->runtime.react->final_answer[0])
-			step_rc = agent_history_record_assistant(turn->runtime.react,
-								 turn->runtime.react->final_answer);
-		if (step_rc == 0)
-			step_rc = agent_history_record_turn_outcome(turn->runtime.react);
-		if (step_rc == 0)
-			step_rc = store_transaction_commit(turn->runtime.db);
+		if (step_rc == NB_OK)
+			step_rc = turn_commit_messages(turn, &local_result, assistant_for_memory);
+
 		if (step_rc != 0) {
-			if (began)
-				(void)store_transaction_rollback(turn->runtime.db);
 			local_result.user_saved = 0;
 			local_result.assistant_saved = 0;
 			local_result.user_tokens = 0;
