@@ -85,14 +85,25 @@ def has_status(text, name, status):
     return any(name in row and status in row for row in text.splitlines())
 
 
-def assert_popup_background(terminal, left, color):
+def popup_bounds(terminal):
     rows = terminal.screen.display
     top = next(y for y, row in enumerate(rows) if POPUP_TITLE in row)
-    bottom = next(y for y in range(top + 1, len(rows)) if '└' in rows[y][left:left + 1])
+    left = next(x for x, cell in terminal.screen.buffer[top].items() if cell.data == '┌')
+    right = next(x for x, cell in terminal.screen.buffer[top].items() if cell.data == '┐')
+    bottom = next(y for y in range(top + 1, len(rows))
+                  if terminal.screen.buffer[y][left].data == '└')
+    return top, left, bottom, right
+
+
+def assert_popup_background(terminal, left, color, scrollbar=False):
+    top, actual_left, bottom, right = popup_bounds(terminal)
+    assert left == actual_left, (left, actual_left)
     expected = '303030' if color else 'default'
     for y in range(top + 1, bottom):
-        for x in range(left + 1, len(rows[y]) - 2):
+        for x in range(left + 1, right):
             cell = terminal.screen.buffer[y][x]
+            if scrollbar and x == right - 2 and cell.data in ('│', '█'):
+                continue
             assert cell.bg == expected, (y, x, cell)
     return bottom
 

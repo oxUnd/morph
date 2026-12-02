@@ -1046,6 +1046,11 @@ MCP							*morph-mcp*
 
 Morph can connect to Model Context Protocol servers by stdio or HTTP.
 
+Click the MCP status in the footer to open the floating connection panel.
+It stays above the active conversation after creating or switching sessions
+and while replies stream. The wheel scrolls the panel under the pointer.
+Esc or a click outside closes it and preserves the draft and caret.
+
 Shell configuration commands:
 
 	morph mcp add filesystem -- npx -y some-mcp /path

@@ -47,6 +47,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - AppleScript/System Events errors or explicit host execution: `*morph-tools*`
   and [Host execution](references/configuration.md#explicit-host-execution).
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
+  The footer MCP status opens a floating connection panel above the chat;
+  see [MCP connection status](references/configuration.md#mcp-connection-status).
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - Scheduled work and delivered results: `*morph-tasks*`.

@@ -484,6 +484,13 @@ setting. Do not bypass a system denial or claim that changing Morph's config
 grants those permissions. See the matching manual's shell/tool section for the
 full contract, and check installed-version support before suggesting this option.
 
+## MCP Connection Status
+
+Click the footer MCP status to open the floating connection panel. It remains
+above the conversation when sessions are created or switched and while replies
+stream. Scroll inside the panel to browse servers; **Esc** or a click outside
+closes it while preserving the editable draft and caret.
+
 ## Terminal Input Diagnostics
 
 Press **F12**, **5** (Terminal), then **i** for the input self-test. Check committed

@@ -97,6 +97,12 @@ selection and completion. The model and permissions pages share
 `components/selector`. Child threads use the same feed formatting as the primary
 conversation through `presentation/messages`.
 
+Floating chat panels use `cli_chat_overlay_mount`. Their host has an explicit
+higher sibling z-index than session feeds. A session switch can append a new
+scroll view after that host, so insertion order must not determine which one
+paints or receives pointer input first. The panel covers its rectangle while
+the conversation remains visible outside it.
+
 Prepare termination while the stopped framework is still initialized: stop new
 owner-thread calls, cancel/join workers and detach wakeup producers. Then destroy
 controllers and the framework, flush deferred output and release the app's

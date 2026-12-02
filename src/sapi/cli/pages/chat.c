@@ -2619,7 +2619,7 @@ static void cli_chat_page_build(struct nt_view_controller *controller, struct nt
 			.composer = page->composer, .editor = page->editor, .panel = page->panel_host}));
 	page->overlay_host = nt_view_add(builder, root, &nt_view_base_class,
 		&(struct nt_view_options){.position = NT_VIEW_POSITION_ABSOLUTE,
-			.width = NT_FILL, .height = NT_FILL});
+			.width = NT_FILL, .height = NT_FILL, .z_index = 1});
 	nt_builder_fail(builder, nt_view_set_hidden(page->overlay_host, 1));
 
 	if (nt_builder_error(builder))
