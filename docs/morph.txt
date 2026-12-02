@@ -47,22 +47,30 @@ On macOS, create a Finder/Dock entry after building:
 
 	python3 scripts/create-macos-app.py --binary build/bin/morph --output ~/Applications/Morph.app
 
-Double-click Morph.app to open Morph in Kitty, iTerm2, or Ghostty (detected in
-that order). Its opaque window lists ~/.morph/*.toml, remembering the last
+Double-click Morph.app to open Morph in Kitty, iTerm2, or Ghostty. Its opaque
+window lists ~/.morph/*.toml, remembering the last
 selected config, including files chosen with Choose Configuration…. Initially config.toml is
 selected when available. Workspace defaults to ~/Work; Choose… selects or creates
 a folder. Start Session passes the selections as -c and -w; Cancel exits.
 
+The Terminal dropdown lists installed Kitty, iTerm2 and Ghostty applications.
+It remembers your selection as soon as you change it and restores it next time,
+including after cancelling the window. With one installed terminal, its name is
+shown without a choice. If the remembered terminal is unavailable, the launcher
+falls back in Kitty → iTerm2 → Ghostty order. Ready shows the selected terminal's
+path, and Start Session opens that terminal. Check Again refreshes the installed
+terminal list.
+
 macOS launcher installation: omit --binary when creating a distributable App.
 It immediately shows a window and checks Homebrew, Morph and Python in the
-background in the Quick Setup window. If Homebrew is
+background on the Quick Setup page. If Homebrew is
 missing, open brew.sh and install it first. Install Morph… runs
 brew tap oxund/morph, trusts only oxund/morph/morph and
 oxund/morph/morph-editor using brew trust --formula, then runs
 brew install oxund/morph/morph. Older Homebrew versions without trust skip
 that step. Custom --formula values use brew install directly.
 Install Python installs python@3.14 if Python is missing. Click Check Again after installing.
-Configuration stays visible; Start Session is disabled until dependencies are present.
+The session form appears after all dependencies are present.
 An optional --binary prefers a local executable; otherwise the App discovers
 Morph through the resolved PATH, with Homebrew directories as fallbacks.
 
@@ -70,16 +78,24 @@ If Kitty, iTerm2 and Ghostty are all missing, Install Kitty… runs
 `brew install --cask kitty`. Check Again must find a supported terminal before
 Start Session becomes available. Existing supported terminals are reused.
 
-Quick Setup shows an environment stepper above the configuration form: Homebrew,
-Morph, the detected terminal (Kitty by default) and Python. Completed steps turn green; the next missing step
-provides its installation action. Check Again refreshes the status asynchronously.
-When ready, the steps disappear and a compact Ready status appears beside the
-New Session heading in the same window.
+Quick Setup and New Session are separate pages in one window. Quick Setup shows
+an environment stepper for Homebrew, Morph, the detected terminal (Kitty by default)
+and Python. Completed steps turn green; the next missing step provides its
+installation action. Check Again refreshes the status asynchronously.
+
+When ready, the completed steps remain visible briefly, then the page slides
+left to New Session without closing or repositioning the window. Configuration
+scanning and saved-key checks finish before the session form appears. The page
+transition keeps the window size fixed; larger key forms and expanded details
+resize it smoothly. With macOS Reduce Motion enabled, the pages crossfade.
+Action buttons stay at the bottom of each page.
+A compact Ready status appears beside the New Session heading.
 Click Ready to expand or collapse the environment details. The panel shows the
 selected Homebrew, Morph and Python executable paths, the selected terminal
 application path, and the shell used for the latest check. Paths are selectable for copying; long
-paths wrap. Check Again refreshes all paths asynchronously. Preview mode labels
-these paths Simulated instead of presenting them as detected installations.
+paths wrap. Check Again returns to Quick Setup and refreshes all paths
+asynchronously; a successful check advances to New Session again. Preview mode
+labels these paths Simulated instead of presenting them as detected installations.
 
 Environment checks initialize the account's default shell in an interactive
 login session on a worker, with a 10-second total deadline and bounded output.
@@ -156,7 +172,8 @@ path and code-signing identity. The terminal helper rechecks the config
 fingerprint, exports the received environment and execs Morph. It never queries
 Keychain. The channel has a total deadline and is cleaned up on success, failure
 or cancellation. Values never enter arguments, regular files, TOML, App resources,
-logs or preferences. Preferences remember only the config path.
+logs or preferences. Preferences remember only the config path and selected
+terminal identifier.
 
 After Start Session, Keychain may require unlocking or app-access approval for that
 single credential bundle. The App no longer reads separate items per API key.
@@ -171,7 +188,7 @@ shortcuts, with the title Morph. Copy/paste, scrolling, font zoom and close/quit
 remain available. Fonts/themes and other instances/config files are unaffected.
 Exiting Morph closes the window and quits that instance. Dock still shows Kitty.
 This limits shortcuts, not all menu or external control entry points. iTerm2 and
-Ghostty fallbacks retain normal behavior. Missing supported terminals offer a
+Ghostty retain normal behavior. Missing supported terminals offer a
 Kitty installation via Homebrew. Apple Terminal is used only for installation. iTerm2 may need automation permission.
 
 Creating the App requires Swift from Xcode Command Line Tools and Python 3.11+.

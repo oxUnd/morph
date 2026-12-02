@@ -27,7 +27,7 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
-- First run, onboarding, and the macOS Finder/Dock launcher (Kitty → iTerm2 → Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
+- First run, onboarding, and the macOS Finder/Dock launcher (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
@@ -191,6 +191,10 @@ When changing `extra_body_json`, merge the requested fields with the existing ob
 If Kitty, iTerm2 and Ghostty are all missing, Install Kitty… runs
 `brew install --cask kitty`. Check Again must find a supported terminal before
 Start Session becomes available. Existing supported terminals are reused.
+The session page's Terminal dropdown lists installed terminals and immediately
+remembers the selected app for the next launch. An unavailable remembered choice
+falls back in Kitty → iTerm2 → Ghostty order; a single terminal needs no choice.
+Ready details and session startup use the selected terminal.
 
 For the macOS launcher’s New Configuration… template and built-in TOML editor, see
 [configuration](references/configuration.md). Keep API keys in Keychain. The launcher’s Move Configuration to Trash… menu action moves configs to Trash
@@ -198,10 +202,12 @@ after confirmation and preserves saved keys.
 
 
 The macOS Quick Setup checks Homebrew, Morph, a supported terminal and Python
-asynchronously in the configuration window. Missing dependencies offer installation
-steps; Morph installation taps oxund/morph and trusts the morph and morph-editor
+asynchronously on its own page within the session window. Missing dependencies
+offer installation steps; Morph installation taps oxund/morph and trusts the morph and morph-editor
 formulae before installing (skipping trust on older Homebrew).
-Start Session stays disabled until ready. Click Ready to inspect and copy
+After success and configuration/key inspection, the completed setup page slides
+left to New Session in the same window (crossfading with macOS Reduce Motion).
+Failed checks stay on Quick Setup. Click Ready to inspect and copy
 selected paths or refresh the checks. Discovery follows the account's interactive
 login-shell PATH, with Homebrew directories as fallbacks. Checks, config inspection
 and launch share the same environment snapshot; shell startup has a 10-second

@@ -86,6 +86,31 @@ class SigningTests(unittest.TestCase):
 
 
 class NativeLauncherTests(unittest.TestCase):
+    def test_single_window_onboarding(self):
+        with tempfile.TemporaryDirectory(prefix="morph-onboarding-test-") as directory:
+            bundle = Path(directory) / "OnboardingTests.app/Contents"
+            binary = bundle / "MacOS/onboarding-tests"
+            binary.parent.mkdir(parents=True)
+            resources = bundle / "Resources"
+            resources.mkdir()
+            with (bundle / "Info.plist").open("wb") as stream:
+                plistlib.dump({"CFBundleExecutable": binary.name,
+                               "CFBundleIdentifier": "com.morph.onboarding-tests",
+                               "CFBundlePackageType": "APPL"}, stream)
+            shutil.copy2(ROOT / "scripts/macos-kitty.conf", resources / "macos-kitty.conf")
+            (resources / "launch-morph.sh").write_text("#!/bin/sh\nexit 1\n")
+            subprocess.run(["/usr/bin/xcrun", "swiftc", "-warnings-as-errors",
+                            "-D", "MORPH_LAUNCHER_TEST", "-framework", "AppKit",
+                            "-framework", "Security", str(ROOT / "scripts/macos-launcher.swift"),
+                            str(ROOT / "scripts/macos-credentials.swift"),
+                            str(ROOT / "scripts/macos-handoff.swift"),
+                            str(ROOT / "scripts/macos-config-editor.swift"),
+                            str(ROOT / "scripts/macos-shell-environment.swift"),
+                            str(Path(__file__).with_name("test_macos_onboarding.swift")),
+                            "-o", str(binary)], check=True)
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=15)
+
     def test_fake_keychain_and_packaged_run_mode(self):
         with tempfile.TemporaryDirectory(prefix="morph-native-test-") as directory:
             root = Path(directory)
