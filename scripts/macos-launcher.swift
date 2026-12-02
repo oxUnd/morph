@@ -1112,7 +1112,17 @@ final class EnvironmentSetup: NSObject {
             case 3: arguments = [brew ?? "brew", "install", "python@3.14"]
             default: arguments = []
             }
-            let command = arguments.map(shellQuote).joined(separator: " ")
+            let installCommand = arguments.map(shellQuote).joined(separator: " ")
+            let command: String
+            if current == 1 && formula == "oxund/morph/morph" {
+                let brewCommand = shellQuote(brew ?? "brew")
+                command = brewCommand + " tap oxund/morph && "
+                    + "if " + brewCommand + " help trust >/dev/null 2>&1; then "
+                    + brewCommand + " trust --formula oxund/morph/morph oxund/morph/morph-editor; "
+                    + "else true; fi && " + installCommand
+            } else {
+                command = installCommand
+            }
             DispatchQueue.main.async {
                 self.checking = false
                 self.ready = current == nil
@@ -1137,7 +1147,7 @@ final class EnvironmentSetup: NSObject {
                 self.install.isHidden = self.ready
                 self.retry.isHidden = self.ready && !self.preview
                 let explanations = ["Required to install Morph and Kitty.",
-                    "Install the Morph command-line app.",
+                    "Trust the Morph and morph-editor Homebrew formulae, then install Morph.",
                     "A terminal for your Morph sessions.",
                     "Required to read configuration files."]
                 self.detail.stringValue = current.map { explanations[$0] } ?? ""

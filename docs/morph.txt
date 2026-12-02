@@ -57,8 +57,11 @@ macOS launcher installation: omit --binary when creating a distributable App.
 It immediately shows a window and checks Homebrew, Morph and Python in the
 background in the Quick Setup window. If Homebrew is
 missing, open brew.sh and install it first. Install Morph… runs
-brew install oxund/morph/morph for missing Morph (automatically adding the tap),
-and installs python@3.14 if Python is missing. Click Check Again after installing.
+brew tap oxund/morph, trusts only oxund/morph/morph and
+oxund/morph/morph-editor using brew trust --formula, then runs
+brew install oxund/morph/morph. Older Homebrew versions without trust skip
+that step. Custom --formula values use brew install directly.
+Install Python installs python@3.14 if Python is missing. Click Check Again after installing.
 Configuration stays visible; Start Session is disabled until dependencies are present.
 An optional --binary prefers a local executable; otherwise the App discovers
 Morph through the resolved PATH, with Homebrew directories as fallbacks.

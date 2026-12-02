@@ -204,7 +204,10 @@ The launcher immediately shows a window and checks Homebrew, Morph and Python
 in the background in the Quick Setup window.
 Missing Homebrew opens an installation guide at https://brew.sh; install it and
 click Check Again. Missing Morph offers Install Morph…, running
-`brew install oxund/morph/morph` (automatically adding the tap). Missing Python
+`brew tap oxund/morph`, trusting only `oxund/morph/morph` and
+`oxund/morph/morph-editor` with `brew trust --formula`, then running
+`brew install oxund/morph/morph`. Older Homebrew versions without `trust` skip
+that step. Custom `--formula` values use `brew install` directly. Missing Python
 offers `brew install python@3.14`. Finish installation and click Check Again;
 Start Session stays disabled until all dependencies are found. Cancel installation
 or installation failure leaves this check in place. Closing the window exits.

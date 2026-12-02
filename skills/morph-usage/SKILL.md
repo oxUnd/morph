@@ -191,7 +191,9 @@ after confirmation and preserves saved keys.
 
 The macOS Quick Setup checks Homebrew, Morph, a supported terminal and Python
 asynchronously in the configuration window. Missing dependencies offer installation
-steps; Start Session stays disabled until ready. Click Ready to inspect and copy
+steps; Morph installation taps oxund/morph and trusts the morph and morph-editor
+formulae before installing (skipping trust on older Homebrew).
+Start Session stays disabled until ready. Click Ready to inspect and copy
 selected paths or refresh the checks. Discovery follows the account's interactive
 login-shell PATH, with Homebrew directories as fallbacks. Checks, config inspection
 and launch share the same environment snapshot; shell startup has a 10-second
