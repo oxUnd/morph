@@ -143,6 +143,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     var inspectingCredentials = false
     var pendingSession: DispatchWorkItem?
     var presentationGeneration = UUID()
+    var resizeTimer: Timer?
     let panelLog = Logger(subsystem: "com.morph.terminal-launcher", category: "file-picker")
     let credentialQueue = DispatchQueue(label: "com.morph.launcher.credentials", qos: .userInitiated)
 
@@ -172,6 +173,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             body.detachesHiddenViews = true
             body.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(body)
+            page.autoresizingMask = [.width, .height]
             pageHost.addSubview(page)
             NSLayoutConstraint.activate([
                 body.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 24),
@@ -506,13 +508,53 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 560, height: height))
         frame.origin = NSPoint(x: previous.minX, y: previous.maxY - frame.height)
         if previous.size != frame.size {
-            window.setFrame(frame, display: window.isVisible, animate: window.isVisible)
+            animateWindowFrame(to: frame)
         }
+        layoutPages()
+    }
+
+    func layoutPages() {
         window.contentView?.layoutSubtreeIfNeeded()
+        pageHost.layoutSubtreeIfNeeded()
         let visible = showingSession ? sessionPage : setupPage
         visible.frame = pageHost.bounds
         let hidden = showingSession ? setupPage : sessionPage
         hidden.frame = pageHost.bounds.offsetBy(dx: showingSession ? -pageHost.bounds.width : pageHost.bounds.width, dy: 0)
+    }
+
+    func animateWindowFrame(to target: NSRect) {
+        resizeTimer?.invalidate()
+        resizeTimer = nil
+        guard window.isVisible else {
+            window.setFrame(target, display: false)
+            return
+        }
+        let start = window.frame
+        let begin = CACurrentMediaTime()
+        let duration = 0.22
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard let self = self, self.resizeTimer === timer else {
+                timer.invalidate()
+                return
+            }
+            let elapsed = CACurrentMediaTime() - begin
+            let linear = min(1, max(0, elapsed / duration))
+            let progress = linear * linear * (3 - 2 * linear)
+            let height = start.height + (target.height - start.height) * progress
+            let width = start.width + (target.width - start.width) * progress
+            let x = start.minX + (target.minX - start.minX) * progress
+            let y = target.maxY - height
+            self.window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+            self.layoutPages()
+            if linear >= 1 {
+                timer.invalidate()
+                self.resizeTimer = nil
+                self.window.setFrame(target, display: true)
+                self.layoutPages()
+            }
+        }
+        resizeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func showStatus(_ message: String, isError: Bool = false) {
