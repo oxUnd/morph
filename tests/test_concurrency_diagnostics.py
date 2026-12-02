@@ -168,13 +168,17 @@ class DiagnosticsTest(unittest.TestCase):
 class HelgrindTest(unittest.TestCase):
     def test_observes_inversion_without_needing_an_actual_hang(self):
         with tempfile.TemporaryDirectory() as directory:
-            for scenario, expected in (("ordered", 0), ("condition", 0), ("inversion", 86)):
+            for scenario, expected in (("ordered", 0), ("condition", 0),
+                                       ("condition_untimed", 0), ("condition_unlocked_wait", 86),
+                                       ("inversion", 86)):
                 report = Path(directory) / f"{scenario}.helgrind"
                 command = CHECKS.tool_command("helgrind", PROBE, report) + [scenario]
                 result = CHECKS.run_command(command, 30, Path(directory) / f"{scenario}.log")
                 self.assertEqual(result["exit_code"], expected, report.read_text())
                 if scenario == "inversion":
                     self.assertIn("lock order", report.read_text())
+                elif scenario == "condition_unlocked_wait":
+                    self.assertIn("pthread_cond", report.read_text())
 
 
 class TSanTest(unittest.TestCase):

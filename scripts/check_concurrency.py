@@ -223,7 +223,7 @@ def main(argv=None):
                "status": "incomplete"}
     environment = os.environ.copy()
     environment.pop("GTEST_OUTPUT", None)
-    if args.mode == "helgrind":
+    if args.mode in ("helgrind", "tsan"):
         environment["MORPH_TEST_TIMEOUT_SCALE"] = "10"
     if args.mode == "tsan":
         environment["TSAN_OPTIONS"] = (environment.get("TSAN_OPTIONS", "") +

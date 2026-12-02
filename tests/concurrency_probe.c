@@ -115,7 +115,7 @@ static void *condition_worker(void *opaque)
 	return NULL;
 }
 
-static int check_condition(void)
+static int check_condition(int timed)
 {
 	nb_mutex *mutex NB_CLEANUP(mutex_cleanup) = nb_mutex_new(0);
 	nb_cond *condition NB_CLEANUP(condition_cleanup) = nb_cond_new();
@@ -128,11 +128,28 @@ static int check_condition(void)
 		return 2;
 
 	int rc = nb_thread_create(&thread, condition_worker, &probe, NULL);
-	while (rc == NB_OK && !probe.ready)
-		rc = nb_cond_timedwait(condition, mutex, INT64_C(5000000000));
+	while (rc == NB_OK && !probe.ready) {
+		if (timed)
+			rc = nb_cond_timedwait(condition, mutex, INT64_C(5000000000));
+		else
+			nb_cond_wait(condition, mutex);
+	}
 
 	nb_mutex_unlock(mutex);
 	return rc == NB_OK ? 0 : 1;
+}
+
+static int check_unlocked_wait(void)
+{
+	nb_mutex *mutex NB_CLEANUP(mutex_cleanup) = nb_mutex_new(NB_MUTEX_RECURSIVE);
+	nb_cond *condition NB_CLEANUP(condition_cleanup) = nb_cond_new();
+	if (!mutex || !condition)
+		return 2;
+
+	/* Intentionally invalid: the recursive mutex rejects an unowned unlock,
+	 * bounding this probe while Helgrind reports the application API misuse. */
+	int rc = nb_cond_timedwait(condition, mutex, INT64_C(1000000));
+	return rc == NB_OK ? 2 : 0;
 }
 
 static int check_race(void)
@@ -194,7 +211,13 @@ int main(int argc, char **argv)
 		return 2;
 
 	if (!strcmp(argv[1], "condition"))
-		return check_condition();
+		return check_condition(1);
+
+	if (!strcmp(argv[1], "condition_untimed"))
+		return check_condition(0);
+
+	if (!strcmp(argv[1], "condition_unlocked_wait"))
+		return check_unlocked_wait();
 
 	if (!strcmp(argv[1], "race"))
 		return check_race();

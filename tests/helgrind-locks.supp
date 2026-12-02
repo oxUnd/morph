@@ -6,8 +6,10 @@
    fun:*
 }
 
-# glibc can broadcast internally while a timed waiter changes its waiter group.
-# This is inside pthread_cond_timedwait, not an application condition signal.
+# glibc can signal internally while either waiter changes its waiter group.
+# Match the common implementation immediately below Helgrind's interceptor;
+# application signals, unlocked waits and lock-order violations cannot match.
+# https://bugs.kde.org/show_bug.cgi?id=392331
 {
    glibc_timed_wait_internal_broadcast
    Helgrind:Dubious
@@ -22,6 +24,22 @@
    obj:*/vgpreload_helgrind-*.so
    fun:__pthread_cond_wait_common
    fun:pthread_cond_timedwait*
+}
+
+{
+   glibc_wait_internal_broadcast
+   Helgrind:Dubious
+   obj:*/vgpreload_helgrind-*.so
+   fun:__pthread_cond_wait_common
+   fun:pthread_cond_wait*
+}
+
+{
+   glibc_wait_internal_broadcast_owner
+   Helgrind:Misc
+   obj:*/vgpreload_helgrind-*.so
+   fun:__pthread_cond_wait_common
+   fun:pthread_cond_wait*
 }
 
 # Ubuntu's curl/GnuTLS dependency finalizes p11-kit locks outside pthread's

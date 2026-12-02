@@ -38,10 +38,15 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+
 #ifdef __APPLE__
 #include <util.h>
 #else
 #include <pty.h>
+#endif
+
+#ifdef __linux__
+static void process_wait_failure_diagnostics(void);
 #endif
 
 namespace {
@@ -770,8 +775,13 @@ TEST_F(ProcessTest, KillEscalatesWhenTheProcessIgnoresTerm)
 	char id[PROCESS_SESSION_ID_MAX];
 	ASSERT_EQ(process_spawn(manager, &options, id, nullptr), 0);
 	process_snapshot snapshot{};
-	ASSERT_EQ(process_session_poll(manager, id, nullptr, 2000,
+	ASSERT_EQ(process_session_poll(manager, id, nullptr, 2000 * morph_test_timeout_scale(),
 		nullptr, nullptr, &snapshot), 0);
+#ifdef __linux__
+	if (std::strcmp(snapshot.stdout_text, "ready"))
+		process_wait_failure_diagnostics();
+
+#endif
 	ASSERT_STREQ(snapshot.stdout_text, "ready");
 	process_snapshot_cleanup(&snapshot);
 	ASSERT_EQ(process_session_kill(manager, id), 0);
@@ -1384,15 +1394,22 @@ TEST(ExecToolTest, DirectoryPermissionsFollowPathsAcrossToolsAndPrograms)
 TEST_F(ProcessTest, ExplicitCursorWaitsAndReplaysWithoutConsumingOutput)
 {
 	process_spawn_options options{};
-	options.command = "sleep 0.1; printf hello; sleep 0.2";
+	options.command = "IFS= read -r release; printf hello; IFS= read -r finish";
 	options.background = 1;
 	char id[PROCESS_SESSION_ID_MAX];
 	process_snapshot first{};
 	ASSERT_EQ(process_spawn(manager, &options, id, &first), 0);
 	process_cursor cursor = first.next_cursor;
 	process_snapshot_cleanup(&first);
+	ASSERT_EQ(process_session_write(manager, id, "\n", 1), NB_OK);
 	process_snapshot next{};
-	ASSERT_EQ(process_session_poll(manager, id, &cursor, 2000, nullptr, nullptr, &next), 0);
+	ASSERT_EQ(process_session_poll(manager, id, &cursor, 2000 * morph_test_timeout_scale(),
+		nullptr, nullptr, &next), 0);
+#ifdef __linux__
+	if (std::strcmp(next.stdout_text, "hello"))
+		process_wait_failure_diagnostics();
+
+#endif
 	EXPECT_STREQ(next.stdout_text, "hello");
 	EXPECT_FALSE(std::string(next.stdout_path).empty());
 	EXPECT_GT(next.next_cursor.stdout_offset, cursor.stdout_offset);
@@ -1401,6 +1418,7 @@ TEST_F(ProcessTest, ExplicitCursorWaitsAndReplaysWithoutConsumingOutput)
 	EXPECT_STREQ(replay.stdout_text, next.stdout_text);
 	process_snapshot_cleanup(&next);
 	process_snapshot_cleanup(&replay);
+	ASSERT_EQ(process_session_write(manager, id, "\n", 1), NB_OK);
 }
 
 TEST_F(ProcessTest, CancellingWaitLeavesChildRunning)

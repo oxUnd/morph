@@ -73,13 +73,18 @@ or mutable process-global diagnostic registry.
 
 `concurrency_helgrind_detector` proves the detector accepts consistent ordering,
 recursive acquisition and condition waits, then rejects an intentional inversion
-with exit code 86. These probes run separately from production regressions.
+and an application wait without its mutex with exit code 86. These probes run
+separately from production regressions.
 
 This pass checks lock ordering and pthread misuse. `tests/helgrind-locks.supp`
 defers all data-race reports to TSan, whose C/C++ atomic model is appropriate for
 them. It additionally matches only known p11-kit exit finalization and glibc
-internal timed-wait broadcast frames. It does not suppress project lock-order
-violations. Raw `.helgrind` files remain alongside test logs.
+internal wait broadcast frames for both timed and untimed waits. Those rules
+require `__pthread_cond_wait_common` immediately below the interceptor; direct
+application signals and invalid waits remain checked. This is the library path
+documented in [Valgrind bug 392331](https://bugs.kde.org/show_bug.cgi?id=392331).
+It does not suppress project lock-order violations. Raw `.helgrind` files remain
+alongside test logs, including the original diagnostic when a rule is corrected.
 
 Valgrind 3.22 cannot execute the Landlock setup used by five sandbox subprocess
 cases. The default Helgrind selection records these exclusions as `native_only`
@@ -88,8 +93,8 @@ overrides the default selection. Never disable application sandbox permissions
 to make a diagnostic run pass. Native Linux sandbox checks require Landlock in
 the guest kernel; `ENOSYS` is an environment validation gap, not passing coverage.
 Test-only runtime-client waits, convergence deadlines, runtime entry waits,
-the inherited deadline, positive process-exit wait and MCP startup budgets use a
-tenfold scale under Helgrind
+the inherited deadline, positive process readiness/exit waits and MCP startup
+budgets use a tenfold scale under Helgrind and TSan
 (`MORPH_TEST_TIMEOUT_SCALE=10`). Native runs retain their original limits;
 production timeouts are unchanged. Convergence mock iteration caps scale with
 their clocks. The MCP mock remains held until startup and
