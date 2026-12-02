@@ -1,4 +1,5 @@
 add_library(morph-cjson STATIC cJSON.c)
+set_target_properties(morph-cjson PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(morph-cjson PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(APPLE)
     target_compile_options(morph-cjson PRIVATE -Wno-deprecated-declarations)

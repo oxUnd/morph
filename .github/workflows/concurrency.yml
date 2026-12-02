@@ -17,7 +17,7 @@ jobs:
       CC: clang
       CXX: clang++
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -28,13 +28,20 @@ jobs:
           git clone https://github.com/oxUnd/mathjax-c vendor/mathjax-c
           git -C vendor/mathjax-c checkout ea692adccc0eb56ac53261c5880d93094d22e43e
       - name: Configure
-        run: >-
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          -DPython3_EXECUTABLE=/usr/bin/python3
-          -DENABLE_TSAN=${{ matrix.mode == 'tsan' && 'ON' || 'OFF' }}
-          -DENABLE_HELGRIND_TESTS=${{ matrix.mode == 'helgrind' && 'ON' || 'OFF' }}
+        shell: bash
+        run: |
+          mkdir -p build/concurrency
+          set -o pipefail
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DPython3_EXECUTABLE=/usr/bin/python3 \
+            -DENABLE_TSAN=${{ matrix.mode == 'tsan' && 'ON' || 'OFF' }} \
+            -DENABLE_HELGRIND_TESTS=${{ matrix.mode == 'helgrind' && 'ON' || 'OFF' }} \
+            2>&1 | tee build/concurrency/configure.log
       - name: Build
-        run: cmake --build build -j 2
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build -j 2 2>&1 | tee build/concurrency/build.log
       - name: Verify diagnostics and source boundaries
         if: matrix.mode != 'tsan'
         run: >-
@@ -52,7 +59,7 @@ jobs:
           --mode ${{ matrix.mode }} --timeout 120 --output build/concurrency/ci
       - name: Preserve reports and thread stacks
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: concurrency-${{ matrix.mode }}
           path: build/concurrency
