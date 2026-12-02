@@ -26,7 +26,8 @@ def frame(terminal, label, receipt):
     while True:
         rows = terminal.screen.display
         headings = [index for index, row in enumerate(rows) if row.rstrip() == '/copy']
-        if headings and receipt in '\n'.join(rows[headings[-1] + 1:]) and not any(
+        if 2026 << 5 not in terminal.screen.mode and headings and receipt in '\n'.join(
+                rows[headings[-1] + 1:]) and not any(
                 'Running command...' in row for row in rows):
             break
         assert time.monotonic() < deadline, terminal.raw[-5000:]
