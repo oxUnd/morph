@@ -88,7 +88,8 @@ overrides the default selection. Never disable application sandbox permissions
 to make a diagnostic run pass. Native Linux sandbox checks require Landlock in
 the guest kernel; `ENOSYS` is an environment validation gap, not passing coverage.
 Test-only runtime-client waits, convergence deadlines, runtime entry waits,
-the inherited deadline and MCP startup budgets use a tenfold scale under Helgrind
+the inherited deadline, positive process-exit wait and MCP startup budgets use a
+tenfold scale under Helgrind
 (`MORPH_TEST_TIMEOUT_SCALE=10`). Native runs retain their original limits;
 production timeouts are unchanged. Convergence mock iteration caps scale with
 their clocks. The MCP mock remains held until startup and

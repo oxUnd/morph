@@ -1,3 +1,4 @@
+#include "test_timing.h"
 #include "exec/process.h"
 #include <nb/err.h>
 #include "config/config.h"
@@ -1427,7 +1428,8 @@ TEST_F(ProcessTest, ExitWaitCollectsIntermediateOutputAndFreezesDuration)
 	ASSERT_EQ(process_spawn(manager, &options, id, &snapshot), 0);
 	process_snapshot_cleanup(&snapshot);
 	process_cursor cursor{};
-	ASSERT_EQ(process_session_wait(manager, id, &cursor, 2000, nullptr, nullptr, &snapshot), 0);
+	ASSERT_EQ(process_session_wait(manager, id, &cursor, 2000 * morph_test_timeout_scale(),
+		nullptr, nullptr, &snapshot), 0);
 	EXPECT_EQ(snapshot.state, PROCESS_EXITED);
 	EXPECT_EQ(snapshot.exit_code, 7);
 	EXPECT_STREQ(snapshot.stdout_text, "firstlast");
