@@ -1687,7 +1687,8 @@ static int cli_chat_page_key(struct nt_view_controller *controller,
 {
 	struct cli_chat_page *page = (struct cli_chat_page *)controller;
 	struct cli_application *ctx = cli_application_from_controller(controller);
-	if (event->type != NT_EVENT_KEY || event->pasting || event->action == NT_KEY_ACTION_RELEASE)
+	if (event->type != NT_EVENT_KEY || event->pasting || event->action == NT_KEY_ACTION_RELEASE ||
+	    (event->flags & NT_EVENT_TEXT_FOLLOWS))
 		return 0;
 
 	int key = event->key;
@@ -2452,6 +2453,15 @@ static int cli_chat_capture_input(struct nt_view *view, const struct nt_event *e
 		return 0;
 
 	struct nt_event input = *event;
+	struct cli_application *ctx = cli_application_from_controller(&page->base);
+	if (event->type == NT_EVENT_KEY && (event->flags & NT_EVENT_TEXT_FOLLOWS) &&
+	    event->text_length) {
+		/* An IME commit may name Space or an arrow as its physical key.
+		 * Forward the committed text once when moving focus to the composer. */
+		input.type = NT_EVENT_TEXT;
+		return cli_input_focus_forward(&ctx->base, &input);
+	}
+
 	unsigned shortcuts = NT_MOD_CTRL | NT_MOD_ALT | NT_MOD_SUPER | NT_MOD_HYPER | NT_MOD_META;
 	if (event->type != NT_EVENT_KEY || event->pasting ||
 	    event->action == NT_KEY_ACTION_RELEASE || (event->modifiers & shortcuts))
@@ -2472,7 +2482,6 @@ static int cli_chat_capture_input(struct nt_view *view, const struct nt_event *e
 		return 0;
 	}
 
-	struct cli_application *ctx = cli_application_from_controller(&page->base);
 	struct nt_view *focused = nt_window_focused_view(nt_application_window(&ctx->base));
 	const struct nt_view_class *methods = focused ? nt_view_class_methods(focused) : NULL;
 	if (methods && methods->consumes_key &&

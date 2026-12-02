@@ -1232,6 +1232,26 @@ environment variable.
 ==============================================================================
 TROUBLESHOOTING					*morph-troubleshooting*
 
+"Chinese input, mouse or trackpad scrolling does not work"
+
+	Press F12, then 5 (Terminal), then i to run the input self-test. Check
+	text/IME commits, paste, mouse/drag, vertical and horizontal scrolling,
+	focus and resize events. Esc finishes the test; F12 closes it and restores
+	the draft. Test input does not edit the draft.
+	Terminal shows confirmed/observed evidence, explicit unsupported replies
+	and unverified capabilities. Press d for reply details, requested modes and
+	app-disabled features. Environment defaults do not establish support.
+	No received event can mean untested or blocked, not a failed device.
+	Mouse and trackpad share reports; gesture/device identity is unavailable.
+	For iTerm2, test candidate commits with Space, Enter and arrow keys, longer
+	phrases and Option-composed characters. Committed text is inserted once;
+	its physical key must not navigate chat history or replace it with a space.
+	Typing from a read-only pane forwards the committed text to the composer.
+	For IME comparison, restart with NT_DISABLE_KITTY_KEYBOARD=1 morph.
+	This disables requests for enhanced keyboard mode, retaining UTF-8 decoding.
+	For missing scroll, check terminal mouse/wheel reporting and multiplexer
+	forwarding. Protocol flags cannot confirm clipboard, image or glyph behavior.
+
 "no API key configured"
 
 	Check api_key_env in the matching model section and export that env var

@@ -484,6 +484,34 @@ setting. Do not bypass a system denial or claim that changing Morph's config
 grants those permissions. See the matching manual's shell/tool section for the
 full contract, and check installed-version support before suggesting this option.
 
+## Terminal Input Diagnostics
+
+Press **F12**, **5** (Terminal), then **i** for the input self-test. Check committed
+Chinese/Emoji text, modified keys and repeat/release, multiline paste, click/drag,
+vertical/horizontal mouse or trackpad scrolling, focus changes and window resize.
+**Esc** finishes the test; **F12** closes it and restores the draft and caret.
+Test input stays in the diagnostic preview and does not edit the draft.
+
+On iTerm2, also test longer candidate phrases, Space/Enter/arrow-key commits
+and Option-composed characters. Committed text is inserted once, including
+when its report names a navigation key. From a read-only pane, that text moves
+to the composer without executing history navigation or inserting a literal space.
+
+The Terminal overview separates confirmed/observed evidence, explicit unsupported
+replies and unverified capabilities. Press **d** for reply details, app-disabled
+features and `Requested` input modes. Environment defaults do not establish support;
+requesting a mode does not prove the terminal enabled it. A missing
+event means untested or not forwarded, not necessarily broken hardware. SGR reports
+cannot distinguish a mouse from a trackpad or identify gestures and momentum.
+
+For Chinese text that fails to appear after confirming an IME candidate, compare
+with `NT_DISABLE_KITTY_KEYBOARD=1 morph` (preserving any `-c`/`-w` arguments).
+The switch disables requests for Kitty keyboard enhancements while retaining
+UTF-8/legacy decoding. It does not change terminal preferences or reset an outer
+program's keyboard mode. Empty or `0` leaves enhancement requests enabled.
+For missing scrolling, check terminal mouse/wheel reporting and multiplexer
+forwarding. Clipboard, image output and glyph appearance still need manual checks.
+
 ## Diagnose Before Changing Settings
 
 - Missing model/key: check the section for the failing workload, the active `-c`

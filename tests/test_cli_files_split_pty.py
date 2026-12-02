@@ -82,6 +82,17 @@ def run_case(binary, modern, plain):
             terminal.send('\x06SPLIT')
             wait_for(terminal, lambda text: 'Find: SPLIT' in text, 'drag retains viewer focus')
             terminal.send('\x1b')
+            # iTerm2 can associate IME text with the committing Space/arrow.
+            # A read-only pane must forward that text once to the composer.
+            terminal.send('\x1b[32;;20320:22909u')
+            wait_for(terminal, lambda text: '你好' in text, 'IME commit from file pane')
+            assert display(terminal).count('你好') == 1, display(terminal)
+            terminal.send('\x15\x1b[101;3;233u\x1b[101;3:3u')
+            terminal.send('\x1b[1;;20013A\x1b[1;1:3A')
+            wait_for(terminal, lambda text: 'é中' in text,
+                     'committed text survives modifiers and history navigation keys')
+            assert display(terminal).count('é中') == 1, display(terminal)
+            terminal.send('\x15')
             terminal.send('Z_AUTO_FOCUS中文🙂')
             wait_for(terminal, lambda text: 'Z_AUTO_FOCUS中文🙂' in text,
                      'typing from a read-only pane focuses the sole editor')

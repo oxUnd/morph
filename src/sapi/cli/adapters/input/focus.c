@@ -95,7 +95,8 @@ int cli_input_focus_forward(struct nt_application *app, const struct nt_event *e
 		return NB_ERR_INVAL;
 
 	unsigned shortcuts = NT_MOD_CTRL | NT_MOD_ALT | NT_MOD_SUPER | NT_MOD_HYPER | NT_MOD_META;
-	if (event->action == NT_KEY_ACTION_RELEASE || (event->modifiers & shortcuts) ||
+	if (event->action == NT_KEY_ACTION_RELEASE ||
+	    (event->type == NT_EVENT_KEY && (event->modifiers & shortcuts)) ||
 	    nt_application_transition_pending(app))
 		return 0;
 

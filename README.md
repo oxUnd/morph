@@ -69,9 +69,10 @@ text selection, draggable split views, resize pointers, view-owned animations,
 grouped, searchable shortcut help with bold key labels, source-preserving tab
 alignment, bounded application updates, clean Cygwin console startup, Windows
 Terminal Sixel cell geometry, selection preservation across modifier key events,
-semantic command shortcuts, and explicit default-shortcut overrides. Use
+semantic command shortcuts, explicit default-shortcut overrides, terminal capability
+evidence, an interactive input self-test, and iTerm2 committed-text fixes. Use
 `-DMORPH_NOTHING_TUI_SOURCE_DIR=/path/to/nothing-tui` to build with a local checkout
-of that revision. [nothing-tui source](https://codeberg.org/oxund/nothing-tui/src/commit/4e42538567360937656729e1def2492dd10c36da)
+of that revision. [nothing-tui source](https://codeberg.org/oxund/nothing-tui/src/commit/54273016f9e4414cfc1672935703f24fd19e4835)
 
 CMake also fetches [nothing-orm](https://codeberg.org/oxund/nothing-orm/src/commit/46115ce4b1cae9e1a9b68f52b1f8ebd85c4779a3)
 from Codeberg at a pinned revision. SQLite is enabled by default. PostgreSQL

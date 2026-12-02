@@ -168,7 +168,11 @@ def image_case(binary, directory):
                       for cell in line.values() if cell.data == '▀']
             assert pixels and all(cell.fg == 'c84628' for cell in pixels), pixels
             assert '(image:' not in frame, frame
-            assert not any(packet in terminal.raw for packet in
+            # The capability query neither stores nor displays an image.
+            # Every other native graphics packet remains forbidden here.
+            query = '\x1b_Gi=2147483646,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\'
+            rendered_output = terminal.raw.replace(query, '')
+            assert not any(packet in rendered_output for packet in
                            ('\x1b_G', '\x1b]1337;File=', '\x1bPq')), terminal.raw
             check_rules(terminal)
         print('PASS: image previews without a native terminal graphics protocol')
