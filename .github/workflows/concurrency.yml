@@ -33,6 +33,7 @@ jobs:
           mkdir -p build/concurrency
           set -o pipefail
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DPython3_EXECUTABLE=/usr/bin/python3 \
             -DENABLE_TSAN=${{ matrix.mode == 'tsan' && 'ON' || 'OFF' }} \
             -DENABLE_HELGRIND_TESTS=${{ matrix.mode == 'helgrind' && 'ON' || 'OFF' }} \
@@ -42,6 +43,7 @@ jobs:
         run: |
           set -o pipefail
           cmake --build build -j 2 2>&1 | tee build/concurrency/build.log
+          cp build/compile_commands.json build/concurrency/compile_commands.json
       - name: Verify diagnostics and source boundaries
         if: matrix.mode != 'tsan'
         run: >-

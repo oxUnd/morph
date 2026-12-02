@@ -33,7 +33,7 @@ struct condition_probe {
 
 struct race_probe {
 	nb_atomic_int ready;
-	int value;
+	volatile int value;
 };
 
 struct deadlock_probe {
@@ -63,10 +63,13 @@ static void *deadlock_worker(void *opaque)
 static void *race_worker(void *opaque)
 {
 	struct race_probe *probe = opaque;
-	while (!nb_atomic_int_load(&probe->ready))
+	nb_atomic_int_fetch_add(&probe->ready, 1);
+	while (nb_atomic_int_load(&probe->ready) < 2)
 		nb_time_sleep_ms(1);
 
-	probe->value++;
+	for (int access = 0; access < 10000; access++)
+		probe->value++;
+
 	return NULL;
 }
 
@@ -122,8 +125,7 @@ static int check_race(void)
 	if (rc != NB_OK)
 		return 2;
 
-	nb_atomic_int_store(&probe.ready, 1);
-	probe.value++;
+	race_worker(&probe);
 	return 0;
 }
 
