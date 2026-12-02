@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <nb/err.h>
 #include <nb/cleanup.h>
+#include <nb/cancel.h>
 
 #include "agent/react.h"
 #include "agent/history.h"
@@ -1892,4 +1893,25 @@ TEST_F(AgentTurnTest, CheckedTurnCommitRollsBackHistoryMessagesAndTokenTotalsTog
 	EXPECT_EQ(count, 1);
 	EXPECT_EQ(items->active, 1);
 	EXPECT_EQ(items->token_count, 0);
+}
+
+TEST_F(AgentTurnTest, HistoryPreparationPreservesCancellationAndEmptyOutputOwnership)
+{
+	nb_cancel token{};
+	nb_cancel_request(&token);
+	ASSERT_EQ(db_set_cancel(&db, &token), NB_OK);
+	auto clear = [](struct db *owner) { EXPECT_EQ(db_set_cancel(owner, nullptr), NB_OK); };
+	std::unique_ptr<struct db, decltype(clear)> cancelled(&db, clear);
+	struct history_edit edit NB_CLEANUP(history_edit_cleanup) = {};
+	EXPECT_EQ(history_store_edit_copy(&db, sess.id, &edit), NB_ERR_CANCELLED);
+	EXPECT_EQ(edit.expected, nullptr);
+	EXPECT_EQ(edit.items, nullptr);
+	EXPECT_EQ(edit.session_id, 0);
+	EXPECT_EQ(agent_history_repair(&db, sess.id, tok, nullptr, nullptr), NB_ERR_CANCELLED);
+	EXPECT_TRUE(orm_fixture_transaction_idle(&db));
+	cancelled.reset();
+	ASSERT_EQ(history_store_edit_copy(&db, sess.id, &edit), NB_OK);
+	EXPECT_EQ(edit.session_id, sess.id);
+	EXPECT_EQ(edit.expected, nullptr);
+	EXPECT_EQ(edit.items, nullptr);
 }

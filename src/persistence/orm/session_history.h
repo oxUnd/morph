@@ -51,6 +51,10 @@ struct model_history_insert {
 };
 
 int model_history_add(struct db *db, const struct model_history_insert *item, int64_t *out_id);
+/* Typed reads preserve cancellation and allocation errors. The output owner
+ * must be empty; failure leaves it unchanged. */
+int model_history_list_copy(struct db *db, int64_t session_id, int active_only,
+			     struct model_history_item **out, int *count);
 /* Returns NULL with *count == 0 for an empty history, -1 on failure. */
 struct model_history_item *model_history_list(struct db *db, int64_t session_id, int active_only,
 					      int *count);

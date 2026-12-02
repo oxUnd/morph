@@ -146,8 +146,8 @@ static struct model_history_item *history_list_steal(struct model_history_item *
 	return result;
 }
 
-struct model_history_item *model_history_list(struct db *db, int64_t session_id, int active_only,
-					      int *count)
+int model_history_list_copy(struct db *db, int64_t session_id, int active_only,
+			     struct model_history_item **out, int *count)
 {
 	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
@@ -157,8 +157,11 @@ struct model_history_item *model_history_list(struct db *db, int64_t session_id,
 	if (count)
 		*count = -1;
 
-	if (session_id <= 0 || !count)
-		return NULL;
+	if (session_id <= 0 || !out || !count)
+		return NB_ERR_INVAL;
+
+	if (*out)
+		return NB_ERR_EXISTS;
 
 	struct norm_error error = {0};
 	const struct norm_expr conditions[] = {
@@ -180,19 +183,22 @@ struct model_history_item *model_history_list(struct db *db, int64_t session_id,
 					    orm_scope_call(&lease), &rows, &error),
 				&error);
 
-	if (rc != 0 || norm_rows_count(rows) > INT_MAX)
-		return NULL;
+	if (rc != NB_OK)
+		return rc;
+
+	if (norm_rows_count(rows) > INT_MAX)
+		return NB_ERR_RANGE;
 
 	for (size_t i = 0; i < norm_rows_count(rows); i++) {
 		struct model_history_item *item NB_CLEANUP(history_list_cleanup) =
 			calloc(1, sizeof(*item));
 
 		if (!item)
-			return NULL;
+			return NB_ERR_NOMEM;
 
 		rc = orm_history_item_copy(norm_rows_at(rows, i), item);
 		if (rc != 0)
-			return NULL;
+			return rc;
 
 		struct model_history_item *node = history_list_steal(&item);
 
@@ -205,7 +211,17 @@ struct model_history_item *model_history_list(struct db *db, int64_t session_id,
 	}
 
 	*count = (int)norm_rows_count(rows);
-	return history_list_steal(&head);
+	*out = history_list_steal(&head);
+	return NB_OK;
+}
+
+struct model_history_item *model_history_list(struct db *db, int64_t session_id, int active_only,
+					      int *count)
+{
+	struct model_history_item *items = NULL;
+	int rc = model_history_list_copy(db, session_id, active_only, &items, count);
+
+	return rc == NB_OK ? items : NULL;
 }
 
 void model_history_free_list(struct model_history_item *head)

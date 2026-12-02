@@ -168,6 +168,9 @@ changes; a concurrent edit or append rejects the stale proposal without changing
 messages, token totals or history. Assistant rendering, redaction, JSON work and
 token counting precede the transaction. The source check permits no application
 transaction owners.
+Snapshot reads preserve cancellation and allocation errors through a typed
+status API. Cancellation during preparation leaves its output owner empty and
+stored history unchanged; it is not collapsed into a generic database error.
 
 For other mutexes, preserve the explicit event-to-controller order used by child
 subscription. Event serialization intentionally holds the per-agent event lock

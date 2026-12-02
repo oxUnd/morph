@@ -565,6 +565,7 @@ message and returns for a new empty session.
 
 Turn messages, history and token totals commit atomically. History repair also
 commits atomically and rejects a stale proposal if history changes concurrently.
+Cancelling history preparation leaves stored history unchanged.
 
 Common interactive commands:
 

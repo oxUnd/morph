@@ -27,13 +27,13 @@ int history_store_edit_copy(struct db *db, int64_t session_id, struct history_ed
 
 	int count = 0;
 	prepared.session_id = session_id;
-	prepared.expected = model_history_list(db, session_id, 0, &count);
-	if (count < 0)
-		return NB_ERR_IO;
+	int rc = model_history_list_copy(db, session_id, 0, &prepared.expected, &count);
+	if (rc != NB_OK)
+		return rc;
 
 	struct model_history_item **tail = &prepared.items;
 	for (const struct model_history_item *item = prepared.expected; item; item = item->next) {
-		int rc = orm_history_item_clone(item, tail);
+		rc = orm_history_item_clone(item, tail);
 		if (rc != NB_OK)
 			return rc;
 
@@ -147,9 +147,11 @@ static int history_edit_commit_scoped(struct orm_scope *scope, const struct hist
 		return rc;
 
 	int count = 0;
-	current = model_history_list((struct db *)scope->database, edit->session_id, 0, &count);
-	rc = count < 0 ? NB_ERR_IO
-	     : orm_history_items_equal(current, edit->expected) ? NB_OK : NB_ERR_AGAIN;
+	rc = model_history_list_copy((struct db *)scope->database, edit->session_id, 0,
+		&current, &count);
+	if (rc == NB_OK && !orm_history_items_equal(current, edit->expected))
+		rc = NB_ERR_AGAIN;
+
 	if (rc == NB_OK)
 		rc = history_edit_apply(scope, edit);
 

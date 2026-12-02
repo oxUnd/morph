@@ -309,6 +309,7 @@ Already incurred model usage remains recorded in credits and the shared agent
 budget when a turn is cancelled. Other database operations retain cancellation.
 Turn messages, history and token totals commit atomically. History repair also
 commits atomically and rejects a stale proposal if history changes concurrently.
+Cancelling history preparation leaves stored history unchanged.
 
 ## Recaps, Titles, and Details
 
