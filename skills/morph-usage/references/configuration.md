@@ -383,6 +383,10 @@ Use `[memory] max_reply_chars = 3000` for the injected memory character budget.
 `capture_input_enabled`, `save_tasks_enabled`, and `learn_from_chats_enabled`
 are all true; do not describe disabling one as disabling the whole subsystem.
 
+Model memory updates and preferences require evidence from the latest user
+request. A newer input during preparation rejects the stale write without
+changing the stored record or version. Reassess the latest request before retrying.
+
 Context compaction defaults to running between tool iterations as needed.
 `[context] tool_result_max_tokens = 8000` caps each retained result, including
 its truncation marker. This token budget differs from exec's output byte caps.

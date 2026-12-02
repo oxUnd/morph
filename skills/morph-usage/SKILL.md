@@ -55,6 +55,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.
+  Memory writes require the latest user's evidence; reassess authorization when
+  a concurrent input makes that evidence stale.
 - Config validation and active-config changes: `*morph-config-validate*`.
 - Terminal input, tool link focus, IME commits, mouse/trackpad scrolling: `*morph-troubleshooting*`
   and [Terminal input diagnostics](references/configuration.md#terminal-input-diagnostics).

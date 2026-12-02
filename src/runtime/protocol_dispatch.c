@@ -1,5 +1,5 @@
 #include "runtime/protocol_dispatch.h"
-#include "persistence/orm/unit_of_work.h"
+#include "persistence/orm/runtime_store.h"
 
 #include "runtime/runtime_internal.h"
 #include "runtime/checkpoint.h"
@@ -90,7 +90,6 @@ static cJSON *protocol_session_json(const struct session *session)
 int runtime_protocol_session_copy(struct runtime *runtime, int64_t id, cJSON **out)
 {
 	struct session session = {0};
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
 	int rc;
 
 	if (!runtime || !out || id <= 0)
@@ -99,9 +98,7 @@ int runtime_protocol_session_copy(struct runtime *runtime, int64_t id, cJSON **o
 	if (*out)
 		return NB_ERR_EXISTS;
 
-	rc = db_lock_acquire(&runtime->context.database, &lock);
-	if (rc == 0)
-		rc = session_get_by_id(&runtime->context.database, id, &session);
+	rc = session_get_by_id(&runtime->context.database, id, &session);
 
 	if (rc != 0)
 		return rc;
@@ -187,7 +184,6 @@ static int protocol_session_create(struct runtime *runtime, const cJSON *params,
 static int protocol_session_list(struct runtime *runtime, const cJSON *params, cJSON **out)
 {
 	struct session *sessions = NULL;
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
 	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *items = json ? cJSON_AddArrayToObject(json, "sessions") : NULL;
 	int count = 0;
@@ -200,10 +196,8 @@ static int protocol_session_list(struct runtime *runtime, const cJSON *params, c
 	if (limit < 1 || limit > 10000)
 		return NB_ERR_RANGE;
 
-	rc = db_lock_acquire(&runtime->context.database, &lock);
-	if (rc == 0)
-		rc = runtime_session_list_query(runtime, &sessions, &count, (int)limit,
-						protocol_string(params, "filter"));
+	rc = runtime_session_list_query(runtime, &sessions, &count, (int)limit,
+		protocol_string(params, "filter"));
 
 	for (int i = 0; rc == 0 && i < count; i++) {
 		cJSON *item = protocol_session_json(&sessions[i]);
@@ -228,7 +222,6 @@ static int protocol_session_update(struct runtime *runtime, const cJSON *params,
 {
 	struct db *db = &runtime->context.database;
 	struct session session = {0};
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
 	nb_buf workdir NB_CLEANUP(nb_buf_cleanup) = {0};
 	int64_t id = protocol_integer(params, "session_id", 0);
 	const char *name = protocol_string(params, "name");
@@ -253,40 +246,21 @@ static int protocol_session_update(struct runtime *runtime, const cJSON *params,
 			return rc;
 	}
 
-	rc = db_lock_acquire(db, &lock);
-	if (rc == 0)
-		rc = session_get_by_id(db, id, &session);
-
-	if (rc != 0)
-		return rc;
-
 	const cJSON *expected = cJSON_GetObjectItemCaseSensitive(params, "expected_updated_at");
-
-	if (expected && protocol_integer(params, "expected_updated_at", -1) != session.updated_at)
-		return NB_ERR_BUSY;
-
-	rc = store_savepoint_begin(db, "runtime_protocol_session_update");
-	if (rc != 0)
+	const struct runtime_store_session_update update = {
+		.session_id = id,
+		.has_expected_updated_at = expected != NULL,
+		.expected_updated_at = protocol_integer(params, "expected_updated_at", -1),
+		.name = name,
+		.model = model,
+		.workdir = path ? nb_buf_cstr(&workdir) : NULL,
+	};
+	rc = runtime_store_session_update(db, &update, &session);
+	if (rc != NB_OK)
 		return rc;
 
-	if (name)
-		rc = session_rename(db, id, name);
-
-	if (rc == 0 && model)
-		rc = session_update_model(db, id, model);
-
-	if (rc == 0 && path)
-		rc = preference_rebind_project(db, id, session.workdir, nb_buf_cstr(&workdir));
-
-	if (rc == 0 && path)
-		rc = session_update_workdir(db, id, nb_buf_cstr(&workdir));
-
-	int finish_rc = store_savepoint_finish(db, "runtime_protocol_session_update", rc);
-
-	if (rc == 0)
-		rc = finish_rc;
-
-	return rc == 0 ? runtime_protocol_session_copy(runtime, id, out) : rc;
+	*out = protocol_session_json(&session);
+	return *out ? NB_OK : NB_ERR_NOMEM;
 }
 
 struct protocol_history_page {
@@ -337,14 +311,11 @@ static int protocol_history(struct runtime *runtime, const cJSON *params, cJSON 
 	int64_t before = protocol_integer(params, "before_sequence", 0);
 	struct session session;
 	struct protocol_history_page page = {0};
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
 
 	if (id <= 0 || limit < 1 || limit > 1000)
 		return NB_ERR_INVAL;
 
-	int rc = db_lock_acquire(&runtime->context.database, &lock);
-	if (rc == 0)
-		rc = session_get_by_id(&runtime->context.database, id, &session);
+	int rc = session_get_by_id(&runtime->context.database, id, &session);
 
 	if (rc != 0)
 		return rc;
@@ -1294,10 +1265,7 @@ int runtime_protocol_dispatch(struct runtime *runtime, const char *method, const
 
 	if (!strcmp(method, "session.delete")) {
 		int64_t id = protocol_integer(params, "session_id", 0);
-		struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-		int rc = id > 0 ? db_lock_acquire(&runtime->context.database, &lock) : NB_ERR_INVAL;
-		if (rc == 0)
-			rc = session_delete(&runtime->context.database, id);
+		int rc = id > 0 ? session_delete(&runtime->context.database, id) : NB_ERR_INVAL;
 
 		if (rc != 0)
 			return rc;

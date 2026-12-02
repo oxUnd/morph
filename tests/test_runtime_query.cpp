@@ -16,6 +16,8 @@
 #include "persistence/orm/memory_search.h"
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <future>
 #include <unistd.h>
 
 static int CountOccurrences(const char *text, const char *needle)
@@ -589,6 +591,69 @@ static int memory_test_user(struct db *database, int64_t session_id, const char 
 	input.active = 1;
 	input.content = text;
 	return model_history_add(database, &input, nullptr);
+}
+
+TEST_F(RuntimeQueryTest, MemoryVisibilityAllowsConcurrentWritesAndRejectsStaleUserEvidence)
+{
+	struct session session = {};
+	ASSERT_EQ(session_create(&db, "visibility-evidence", "mock", &session), NB_OK);
+	ASSERT_EQ(session_ensure_display_id(&db, &session), NB_OK);
+	ASSERT_EQ(preference_bind(&db, session.id, "alice", "/project"), NB_OK);
+	ASSERT_EQ(memory_note_save(&db, session.id, "Account", "Original account",
+		"Explicit user request", "note", "project"), NB_OK);
+	ASSERT_EQ(memory_test_user(&db, session.id, "Please correct the saved account."), NB_OK);
+	cfg.memory.enabled = 1;
+	SetRuntime(session);
+	rt.restrict_memory_to_user = 1;
+	struct Probe {
+		struct db *database;
+		int64_t session_id;
+		bool replace_input;
+		std::future<int> writer;
+		std::future_status status = std::future_status::deferred;
+	} probe{&db, session.id, false, {}};
+	rt.memory_visible_fn = [](const char *, const char *, void *opaque) -> int {
+		auto *state = static_cast<Probe *>(opaque);
+		if (!state->writer.valid()) {
+			state->writer = std::async(std::launch::async, [state] {
+				return state->replace_input
+					? memory_test_user(state->database, state->session_id,
+						"Stop changing this memory.")
+					: session_update_tokens(state->database, state->session_id, 1);
+			});
+			state->status = state->writer.wait_for(std::chrono::seconds(1));
+		}
+
+		return 1;
+	};
+	rt.memory_visible_user_data = &probe;
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	result.runtime = &rt;
+	EXPECT_EQ(tool_exec(&tools, "memory",
+		"{\"type\":\"notes\",\"scope\":\"project\"}", &result), NB_OK);
+	ASSERT_TRUE(probe.writer.valid());
+	EXPECT_EQ(probe.writer.get(), NB_OK);
+	EXPECT_EQ(probe.status, std::future_status::ready);
+	probe.replace_input = true;
+	probe.status = std::future_status::deferred;
+	EXPECT_LT(tool_exec(&tools, "memory_update",
+		"{\"action\":\"replace\",\"type\":\"notes\",\"scope\":\"project\","
+		"\"record_id\":1,\"expected_version\":0,\"expected_text\":\"Original account\","
+		"\"text\":\"Changed account\",\"evidence\":\"Please correct the saved account.\"}",
+		&result), NB_OK);
+	ASSERT_TRUE(probe.writer.valid());
+	EXPECT_EQ(probe.writer.get(), NB_OK);
+	EXPECT_EQ(probe.status, std::future_status::ready);
+	struct memory_search_result matches NB_CLEANUP(memory_search_result_cleanup) = {};
+	struct memory_search_options search = {};
+	search.kind = "notes";
+	search.record_id = 1;
+	ASSERT_EQ(memory_search_records(&db, session.id, &search, &matches), NB_OK);
+	ASSERT_EQ(matches.records.len, 1u);
+	auto *record = static_cast<struct memory_record *>(nb_vec_at(&matches.records, 0));
+	EXPECT_STREQ(record->value, "Original account");
+	EXPECT_EQ(record->memory_version, 0);
 }
 
 TEST_F(RuntimeQueryTest, ModelCanSaveReadCorrectAndForgetProjectNotesWithVersionChecks)

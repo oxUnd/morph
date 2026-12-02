@@ -10,6 +10,7 @@ orm/history_compaction_store.c
 orm/memory_job_store.c
 orm/checkpoint_store.c
 orm/memory_summary_store.c
+orm/memory_user_store.c
 orm/runtime_store.c
 orm/business_store.c
 orm/agent_store.c

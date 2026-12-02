@@ -2,6 +2,8 @@
 
 #include "records.h"
 #include "session_models.h"
+#include "session.h"
+#include "preferences.h"
 #include <norm/query.h>
 #include "errors.h"
 #include <nb/cleanup.h>
@@ -9,6 +11,50 @@
 #include <nb/vec.h>
 #include <stdlib.h>
 #include <string.h>
+
+int runtime_store_session_update(struct db *db,
+	const struct runtime_store_session_update *update, struct session *out)
+{
+	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct session current = {0};
+
+	if (!update || !out || update->session_id <= 0)
+		return NB_ERR_INVAL;
+
+	int rc = orm_scope_begin(db, &lease);
+
+	if (rc == NB_OK)
+		rc = orm_savepoint_begin(&lease, "runtime_session_update");
+
+	if (rc != NB_OK)
+		return rc;
+
+	rc = session_get_by_id(db, update->session_id, &current);
+	if (rc == NB_OK && update->has_expected_updated_at &&
+	    update->expected_updated_at != current.updated_at)
+		rc = NB_ERR_BUSY;
+
+	if (rc == NB_OK && update->name)
+		rc = session_rename(db, current.id, update->name);
+
+	if (rc == NB_OK && update->model)
+		rc = session_update_model(db, current.id, update->model);
+
+	if (rc == NB_OK && update->workdir)
+		rc = preference_rebind_project(db, current.id, current.workdir, update->workdir);
+
+	if (rc == NB_OK && update->workdir)
+		rc = session_update_workdir(db, current.id, update->workdir);
+
+	if (rc == NB_OK)
+		rc = session_get_by_id(db, current.id, &current);
+
+	rc = orm_savepoint_finish(&lease, "runtime_session_update", rc);
+	if (rc == NB_OK)
+		*out = current;
+
+	return rc;
+}
 
 struct runtime_instance_row {
 	nb_str epoch;

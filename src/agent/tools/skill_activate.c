@@ -49,12 +49,9 @@ int skill_restore_session(struct skill_registry *skills, struct db *db, int64_t 
 	}
 	if (rc != 0)
 		return rc;
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
 	nb_vec names NB_CLEANUP(store_text_records_cleanup) = {0};
 
-	rc = db_lock_acquire(db, &lock);
-	if (rc == 0)
-		rc = activation_store_list_copy(db, session, &names);
+	rc = activation_store_list_copy(db, session, &names);
 
 	if (rc != 0)
 		return rc;

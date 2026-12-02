@@ -213,10 +213,6 @@ int memory_reply_text_create(struct db *db, int64_t session_id, const char *quer
 		return NB_ERR_STATE;
 	if (!db_is_open(db) || !opts || !opts->enabled)
 		return 0;
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	rc = db_lock_acquire(db, &lock);
-	if (rc != 0)
-		return rc;
 	rc = (nb_buf_init(&context),
 	      nb_buf_reserve(&context, MEMORY_APPEND_INIT_CAP) ? 0 : NB_ERR_NOMEM);
 	if (rc == 0)

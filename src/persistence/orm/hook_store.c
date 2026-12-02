@@ -269,6 +269,12 @@ int hook_store_batch_write(struct db *db, const char *workspace, int trust,
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	int rc = orm_scope_begin(db, &scope);
 
+	if (rc == 0)
+		rc = orm_savepoint_begin(&scope, "hook_batch");
+
+	if (rc != 0)
+		return rc;
+
 	if (rc == 0 && trust)
 		rc = hook_store_workspace_set(db, workspace, 1);
 
@@ -276,5 +282,5 @@ int hook_store_batch_write(struct db *db, const char *workspace, int trust,
 		rc = hook_store_action(db, choices[i].id, trust ? "trust" : "disable",
 				       choices[i].digest, choices[i].definition);
 
-	return rc;
+	return orm_savepoint_finish(&scope, "hook_batch", rc);
 }

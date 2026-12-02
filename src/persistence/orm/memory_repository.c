@@ -337,42 +337,7 @@ static const struct norm_field legacy_fact_fields[] = {
 static const struct norm_model legacy_fact_model =
 	NORM_MODEL(struct legacy_fact_row, "", legacy_fact_fields);
 
-static int migrate_preference(struct orm_scope *lease, int64_t session_id, const char *key,
-			      const char *value, const char *source, const char *token)
-{
-	struct norm_table_ref scope = norm_table(&memory_scope_model, NB_STR_LIT("scope"));
-	const struct norm_term id = norm_term_column(norm_table_col(&scope, SCOPE_SESSION_ID));
-	const size_t targets[] = {PREFERENCE_OWNER,	 PREFERENCE_SCOPE,	 PREFERENCE_TARGET,
-				  PREFERENCE_KEY,	 PREFERENCE_VALUE,	 PREFERENCE_SOURCE,
-				  PREFERENCE_SESSION_ID, PREFERENCE_EVENT_TOKEN, PREFERENCE_ORIGIN};
-	const struct norm_query_field fields[] = {
-		{.value = norm_term_column(norm_table_col(&scope, SCOPE_OWNER)),
-		 .into = PREFERENCE_OWNER},
-		{.value = norm_term_value(orm_string("session")), .into = PREFERENCE_SCOPE},
-		{.value = norm_term_cast(&id, NORM_TYPE_TEXT), .into = PREFERENCE_TARGET},
-		{.value = norm_term_value(orm_string(preference_key_borrow(key))),
-		 .into = PREFERENCE_KEY},
-		{.value = norm_term_value(orm_string(value)), .into = PREFERENCE_VALUE},
-		{.value = norm_term_value(orm_string(source)), .into = PREFERENCE_SOURCE},
-		{.value = id, .into = PREFERENCE_SESSION_ID},
-		{.value = norm_term_value(orm_string(token)), .into = PREFERENCE_EVENT_TOKEN},
-		{.value = norm_term_value(orm_string("legacy")), .into = PREFERENCE_ORIGIN},
-	};
-	const struct norm_query query = {
-		.from = &scope,
-		.projection = &memory_preference_model,
-		.fields = fields,
-		.field_count = NB_ARRAY_SIZE(fields),
-		.where = norm_eq(norm_table_col(&scope, SCOPE_SESSION_ID), norm_i64(session_id))};
-	const struct norm_conflict conflict = {.action = NORM_CONFLICT_NOTHING};
-
-	return orm_insert_from(lease, &memory_preference_model, targets, NB_ARRAY_SIZE(targets),
-			       &query, &conflict, NULL);
-}
-
-int memory_store_migrate_preferences(struct db *db, int64_t session_id,
-				     int (*verify)(const char *key, const char *value,
-						   const char *source))
+static int memory_store_migrate_preferences(struct db *db, int64_t session_id)
 {
 	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
@@ -432,19 +397,7 @@ int memory_store_migrate_preferences(struct db *db, int64_t session_id,
 		if (!key || !value || !source)
 			return NB_ERR_NOMEM;
 
-		int verified = verify && verify(key, value, source);
-
 		rc = memory_store_add_note(db, session_id, "legacy", key, value, source);
-		if (rc == 0 && verified) {
-			char token[64];
-			int length =
-				snprintf(token, sizeof(token), "legacy:%lld", (long long)row->id);
-
-			if (length < 0 || (size_t)length >= sizeof(token))
-				return NB_ERR_NAME_TOO_LONG;
-
-			rc = migrate_preference(&lease, session_id, key, value, source, token);
-		}
 	}
 
 	const struct norm_assignment migrated = {
@@ -455,6 +408,24 @@ int memory_store_migrate_preferences(struct db *db, int64_t session_id,
 				    norm_eq(norm_col(&memory_scope_model, SCOPE_SESSION_ID),
 					    norm_i64(session_id)),
 				    NULL);
+}
+
+int memory_store_accept_input(struct db *db, int64_t session_id)
+{
+	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
+	int rc = orm_scope_begin(db, &lease);
+
+	if (rc == NB_OK)
+		rc = memory_store_prepare_session(db, session_id);
+
+	if (rc == NB_OK)
+		rc = memory_store_begin_write(db);
+
+	if (rc != NB_OK)
+		return rc;
+
+	rc = memory_store_migrate_preferences(db, session_id);
+	return memory_store_finish_write(db, rc);
 }
 
 int memory_store_event_token(struct db *db, int64_t session_id, const char *event_token, char *out,

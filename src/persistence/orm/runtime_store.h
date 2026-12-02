@@ -9,6 +9,16 @@ extern "C" {
 #endif
 
 struct db;
+struct session;
+
+struct runtime_store_session_update {
+	int64_t session_id;
+	int has_expected_updated_at;
+	int64_t expected_updated_at;
+	const char *name;
+	const char *model;
+	const char *workdir;
+};
 
 struct runtime_store_instance {
 	char *epoch;
@@ -56,6 +66,8 @@ struct runtime_store_turn_record {
 };
 
 int runtime_store_init(struct db *db);
+int runtime_store_session_update(struct db *db,
+	const struct runtime_store_session_update *update, struct session *out);
 /* Candidate ownership rows only. The caller decides whether an instance is
  * alive and whether its unfinished turns should be recovered. */
 int runtime_store_pending_instances_copy(struct db *db, struct runtime_store_instances *out);

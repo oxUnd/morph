@@ -19,21 +19,8 @@ SQL = re.compile(r"\b(?:SELECT\s+.+?\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO|"
 # owners must be implemented as model services rather than added to this set.
 LEGACY_TRANSACTION_OWNERS = {
     ("src/agent/history_inspection.c", "agent_history_repair"),
-    ("src/agent/memory.c", "memory_accept_input"),
-    ("src/agent/memory_reply.c", "memory_reply_text_create"),
-    ("src/agent/tools/memory_update.c", "memory_update_exec"),
-    ("src/agent/tools/runtime_query.c", "memory_exec"),
-    ("src/agent/tools/runtime_query.c", "preference_exec"),
-    ("src/agent/tools/skill_activate.c", "skill_restore_session"),
     ("src/agent/turn.c", "agent_turn_begin"),
     ("src/agent/turn.c", "agent_turn_finish"),
-    ("src/permission/context.c", "store_directory_access"),
-    ("src/runtime/hooks.c", "hook_manager_batch"),
-    ("src/runtime/protocol_dispatch.c", "runtime_protocol_session_copy"),
-    ("src/runtime/protocol_dispatch.c", "protocol_session_list"),
-    ("src/runtime/protocol_dispatch.c", "protocol_session_update"),
-    ("src/runtime/protocol_dispatch.c", "protocol_history"),
-    ("src/runtime/protocol_dispatch.c", "runtime_protocol_dispatch"),
 }
 
 
@@ -80,7 +67,11 @@ int render(void) { return callback("db_lock_acquire()"); }
 
     def test_coordination_and_compaction_only_use_atomic_model_interfaces(self):
         for relative in ("src/agent/react.c", "src/agent/agent_control.c",
-                         "src/agent/history.c", "src/agent/history_compaction.c"):
+                         "src/agent/history.c", "src/agent/history_compaction.c",
+                         "src/agent/memory.c", "src/agent/memory_reply.c",
+                         "src/agent/tools/memory_update.c", "src/agent/tools/runtime_query.c",
+                         "src/agent/tools/skill_activate.c", "src/permission/context.c",
+                         "src/runtime/hooks.c", "src/runtime/protocol_dispatch.c"):
             source = (ROOT / relative).read_text(encoding="utf-8")
             code = TOKENS.sub(lambda match: "\n" * match.group().count("\n"), source)
             self.assertNotRegex(code, r"\b(?:db_lock\w*|store_(?:transaction|savepoint)_\w+)\b",

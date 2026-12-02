@@ -68,24 +68,13 @@ int memory_accept_input(struct db *db, int64_t session_id, const char *input,
 	(void)event_token;
 	if (!opts || !opts->enabled || !input)
 		return 0;
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	int rc = db_lock_acquire(db, &lock);
+	/* Legacy inferred settings remain inspectable but require explicit approval
+	 * through the preference tool or /memory set before becoming authoritative. */
+	int rc = memory_store_accept_input(db, session_id);
 
 	if (rc != 0)
 		return rc;
-	rc = memory_prepare_session(db, session_id);
-	if (rc != 0)
-		return rc;
-	rc = memory_store_begin_write(db);
-	if (rc != 0)
-		return rc;
-	/* Legacy inferred settings remain inspectable but require explicit approval
-	 * through the preference tool or /memory set before becoming authoritative. */
-	rc = memory_store_migrate_preferences(db, session_id, NULL);
-	rc = memory_store_finish_write(db, rc);
-	if (rc != 0)
-		return rc;
-	db_lock_cleanup(&lock);
+
 	rc = memory_async_resume(db, opts);
 	if (rc == 0)
 		rc = memory_refresh_summaries_async(db, session_id, opts);

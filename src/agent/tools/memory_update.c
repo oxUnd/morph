@@ -1,4 +1,5 @@
 #include "memory_update.h"
+#include "persistence/orm/memory_user_store.h"
 
 #include "user_evidence.h"
 #include "agent/tool.h"
@@ -34,7 +35,8 @@ static int memory_update_valid_text(const char *text, size_t maximum)
 }
 
 static int memory_update_existing(const struct tool_runtime_context *runtime, const cJSON *args,
-				  const char *action, const char *evidence)
+				  const char *action, const char *source,
+				  const struct memory_user_evidence *evidence)
 {
 	struct memory_search_result matches NB_CLEANUP(memory_search_result_cleanup) = {0};
 	const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "type"));
@@ -74,8 +76,8 @@ static int memory_update_existing(const struct tool_runtime_context *runtime, co
 		if (!safe)
 			return NB_ERR_NOMEM;
 	}
-	return memory_record_edit(runtime->db, record->session_id, kind, id, version, expected,
-				  safe, evidence);
+	return memory_user_record_edit(runtime->db, record->session_id, kind, id, version,
+		expected, safe, source, evidence);
 }
 
 static int memory_update_exec(const char *args_json, struct tool_result *result, void *user_data)
@@ -96,10 +98,6 @@ static int memory_update_exec(const char *args_json, struct tool_result *result,
 	    !runtime->config->memory.capture_input_enabled || !action)
 		return tool_result_error_copy(result, "memory_unavailable",
 					      "Memory updates are disabled.");
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	rc = db_lock_acquire(runtime->db, &lock);
-	if (rc != 0)
-		return rc;
 	if (nb_cancel_requested(runtime->http.cancel_token))
 		return NB_ERR_CANCELLED;
 	rc = tool_user_evidence_token_copy(runtime, evidence, &token);
@@ -107,6 +105,12 @@ static int memory_update_exec(const char *args_json, struct tool_result *result,
 		return tool_result_error_copy(
 			result, "invalid_evidence",
 			"Quote the latest user's explicit remember, correct or forget request.");
+
+	const struct memory_user_evidence accepted = {
+		.session_id = runtime->memory_session_id,
+		.token = token,
+		.quote = evidence,
+	};
 	safe_evidence = history_redacted_text_create(NULL, evidence);
 	if (!safe_evidence)
 		return NB_ERR_NOMEM;
@@ -125,13 +129,10 @@ static int memory_update_exec(const char *args_json, struct tool_result *result,
 		safe_title = history_redacted_text_create(NULL, title);
 		if (!safe || !safe_title)
 			return NB_ERR_NOMEM;
-		rc = memory_store_prepare_session(runtime->db, runtime->memory_session_id);
-		if (rc == 0)
-			rc = memory_note_save(runtime->db, runtime->memory_session_id, safe_title,
-					      safe, safe_evidence, token,
-					      scope ? scope : "project");
+		rc = memory_user_note_save(runtime->db, safe_title, safe, safe_evidence,
+			scope ? scope : "project", &accepted);
 	} else if (!strcmp(action, "replace") || !strcmp(action, "delete")) {
-		rc = memory_update_existing(runtime, args, action, safe_evidence);
+		rc = memory_update_existing(runtime, args, action, safe_evidence, &accepted);
 	} else {
 		rc = NB_ERR_INVAL;
 	}

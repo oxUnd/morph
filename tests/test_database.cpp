@@ -598,6 +598,36 @@ TEST_F(DatabaseTest, PermissionGrantVisitorAllowsConcurrentDatabaseWrites)
 	EXPECT_EQ(remaining, 0);
 }
 
+TEST_F(DatabaseTest, PermissionGrantBatchRollsBackEarlierWritesOnInvalidGrant)
+{
+	ASSERT_EQ(db_open(nullptr, &db, db_path), NB_OK);
+	ASSERT_EQ(db_init_schema(&db), NB_OK);
+	struct permission_grant grant = {};
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("reader"), grant.subject, sizeof(grant.subject)), NB_OK);
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("read_path"), grant.resource_kind,
+		sizeof(grant.resource_kind)), NB_OK);
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("/tmp/project"), grant.resource,
+		sizeof(grant.resource)), NB_OK);
+	ASSERT_EQ(nb_str_copy_to(NB_STR_LIT("/tmp/project"), grant.project_root,
+		sizeof(grant.project_root)), NB_OK);
+	struct permission_grant batch[] = {grant, {}};
+	EXPECT_EQ(permission_grant_save_batch(&db, batch, 2), NB_ERR_INVAL);
+	int remaining = 0;
+	auto count = [](const struct permission_grant *record, void *data) -> int {
+		EXPECT_STREQ(record->subject, "reader");
+		EXPECT_STREQ(record->resource_kind, "read_path");
+		(*static_cast<int *>(data))++;
+		return NB_OK;
+	};
+	ASSERT_EQ(permission_grant_each(&db, "/tmp/project", count, &remaining),
+		NB_OK);
+	EXPECT_EQ(remaining, 0);
+	ASSERT_EQ(permission_grant_save_batch(&db, &grant, 1), NB_OK);
+	ASSERT_EQ(permission_grant_each(&db, "/tmp/project", count, &remaining),
+		NB_OK);
+	EXPECT_EQ(remaining, 1);
+}
+
 TEST_F(DatabaseTest, StructuredIndexesPreserveOrderingAndPartialUniqueness)
 {
 	ASSERT_EQ(db_open(nullptr, &db, db_path), 0);

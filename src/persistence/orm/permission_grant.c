@@ -52,6 +52,28 @@ int permission_grant_save(struct db *db, const struct permission_grant *grant)
 	return rc == NORM_ERR_UNIQUE ? NB_OK : orm_status(db, rc, &error);
 }
 
+int permission_grant_save_batch(struct db *db, const struct permission_grant *grants,
+	size_t count)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+
+	if (count && !grants)
+		return NB_ERR_INVAL;
+
+	int rc = orm_scope_begin(db, &scope);
+
+	if (rc == NB_OK)
+		rc = orm_savepoint_begin(&scope, "permission_grants_batch");
+
+	if (rc != NB_OK)
+		return rc;
+
+	for (size_t i = 0; rc == NB_OK && i < count; i++)
+		rc = permission_grant_save(db, &grants[i]);
+
+	return orm_savepoint_finish(&scope, "permission_grants_batch", rc);
+}
+
 static int grant_copy(const struct grant_row *row, struct permission_grant *grant)
 {
 	memset(grant, 0, sizeof(*grant));

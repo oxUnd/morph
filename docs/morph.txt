@@ -1180,6 +1180,10 @@ Inspect or change it:
 
 Explicit preferences are stored by scope.  Session overrides project, which
 overrides personal.  Use /memory explain to see which value is effective.
+Model memory updates and preferences must quote the latest user request.
+If a newer input arrives during preparation, the stale write is rejected;
+the stored record and its version remain unchanged. Read the latest request
+before deciding whether an update is still authorized.
 
 Context compression protects long sessions:
 

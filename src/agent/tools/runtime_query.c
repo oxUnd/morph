@@ -1,4 +1,5 @@
 #include "runtime_query.h"
+#include "persistence/orm/memory_user_store.h"
 #include "user_evidence.h"
 #include "memory_update.h"
 #include "cJSON.h"
@@ -189,11 +190,6 @@ static int memory_exec(const char *args_json, struct tool_result *result,
 	if (!rt || !rt->db)
 		return tool_result_error_copy(result, "tool_failed",
 		"Runtime context is unavailable.");
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	int lock_rc = db_lock_acquire(rt->db, &lock);
-
-	if (lock_rc != 0)
-		return lock_rc;
 	if (offset) {
 		if (!cJSON_IsNumber(offset) || offset->valuedouble < 0 ||
 		    offset->valuedouble > INT_MAX || offset->valuedouble !=
@@ -312,12 +308,6 @@ static int preference_exec(const char *args_json, struct tool_result *result,
 			"Memory must be enabled; provide key, value (null to unset), scope "
 			"and user evidence.");
 	}
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	rc = db_lock_acquire(rt->db, &lock);
-	if (rc != 0) {
-		cJSON_Delete(args);
-		return rc;
-	}
 	if (nb_cancel_requested(rt->http.cancel_token)) {
 		cJSON_Delete(args);
 		return NB_ERR_CANCELLED;
@@ -329,9 +319,13 @@ static int preference_exec(const char *args_json, struct tool_result *result,
 					      "Evidence must quote the latest user's explicit "
 					      "persistent preference request.");
 	}
-	rc = preference_set(rt->db, rt->memory_session_id, scope->valuestring,
-		key->valuestring, cJSON_IsString(value) ? value->valuestring : NULL,
-		evidence->valuestring, token);
+	const struct memory_user_evidence accepted = {
+		.session_id = rt->memory_session_id,
+		.token = token,
+		.quote = evidence->valuestring,
+	};
+	rc = memory_user_preference_set(rt->db, scope->valuestring, key->valuestring,
+		cJSON_IsString(value) ? value->valuestring : NULL, &accepted);
 	cJSON_Delete(args);
 	if (rc != 0)
 		return tool_result_error_copy(

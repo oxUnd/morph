@@ -1,5 +1,4 @@
 #include "runtime/hooks.h"
-#include "persistence/orm/unit_of_work.h"
 #include "persistence/orm/hook_store.h"
 #include <nb/cleanup.h>
 #include "runtime/hooks_internal.h"
@@ -745,7 +744,6 @@ static int hook_manager_batch_write(struct hook_manager *manager, int trust)
 
 static int hook_manager_batch(struct hook_manager *manager, int trust, const char *expected_digest)
 {
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
 	char digest[65];
 	int rc = hook_manager_reload(manager);
 
@@ -755,13 +753,7 @@ static int hook_manager_batch(struct hook_manager *manager, int trust, const cha
 		return rc;
 	if (strcmp(digest, expected_digest) != 0)
 		return NB_ERR_STALE;
-	rc = db_lock_acquire(manager->db, &lock);
-	if (rc == 0)
-		rc = store_savepoint_begin(manager->db, "hook_batch");
-	if (rc != 0)
-		return rc;
-	rc = hook_manager_batch_write(manager, trust);
-	return store_savepoint_finish(manager->db, "hook_batch", rc);
+	return hook_manager_batch_write(manager, trust);
 }
 
 int hook_manager_action(struct hook_manager *manager, const char *action, const char *id,

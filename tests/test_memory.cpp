@@ -11,6 +11,7 @@
 #include "persistence/orm/memory_repository.h"
 #include "persistence/orm/memory_search.h"
 #include "persistence/orm/memory_summary_store.h"
+#include "persistence/orm/memory_user_store.h"
 #include "persistence/orm/business_store.h"
 #include "persistence/orm/session_history.h"
 #include "persistence/orm/preferences.h"
@@ -1405,6 +1406,105 @@ TEST_F(MemoryTest, VisibilityIsAppliedBeforeFactsRevisionSelection)
 	ASSERT_EQ(matches.records.len, 1u);
 	auto *record = static_cast<struct memory_record *>(nb_vec_at(&matches.records, 0));
 	EXPECT_STREQ(record->value, "Visible build method");
+}
+
+TEST_F(MemoryTest, VisibilityCallbacksAllowConcurrentDatabaseWrites)
+{
+	struct session session = {};
+	ASSERT_EQ(session_create(&db, "visibility-writer", "mock", &session), NB_OK);
+	ASSERT_EQ(session_ensure_display_id(&db, &session), NB_OK);
+	ASSERT_EQ(preference_bind(&db, session.id, "alice", "/project"), NB_OK);
+	ASSERT_EQ(memory_note_save(&db, session.id, "Build", "Use the build directory",
+		"Explicit user request", "note", "project"), NB_OK);
+	struct Probe {
+		struct db *database;
+		int64_t session_id;
+		std::future<int> writer;
+		std::future_status status = std::future_status::deferred;
+	};
+	auto visible = [](const char *, const char *, void *opaque) -> int {
+		auto *probe = static_cast<Probe *>(opaque);
+		if (!probe->writer.valid()) {
+			probe->writer = std::async(std::launch::async, [probe] {
+				return session_update_tokens(probe->database, probe->session_id, 1);
+			});
+			probe->status = probe->writer.wait_for(std::chrono::seconds(1));
+		}
+
+		return 1;
+	};
+	for (const char *path : {"search", "reply", "query"}) {
+		SCOPED_TRACE(path);
+		Probe probe{&db, session.id, {}};
+		if (!strcmp(path, "search")) {
+			struct memory_search_result matches
+				NB_CLEANUP(memory_search_result_cleanup) = {};
+			struct memory_search_options search = {};
+			search.project = 1;
+			search.visible_fn = visible;
+			search.visible_data = &probe;
+			EXPECT_EQ(memory_search_records(&db, session.id, &search, &matches), NB_OK);
+			EXPECT_EQ(matches.records.len, 1u);
+		} else if (!strcmp(path, "reply")) {
+			char *text NB_CLEANUP(nb_charp_cleanup) = nullptr;
+			opts.visible_fn = visible;
+			opts.visible_user_data = &probe;
+			EXPECT_EQ(memory_reply_text_create(&db, session.id, "build", &opts, &text),
+				NB_OK);
+			EXPECT_NE(text, nullptr);
+		} else {
+			struct memory_query_options query = {};
+			query.type = MEMORY_QUERY_NOTES;
+			query.scope_project = 1;
+			query.visible_fn = visible;
+			query.visible_user_data = &probe;
+			char *text NB_CLEANUP(nb_charp_cleanup) =
+				memory_query_text_create(&db, session.id, &query);
+			EXPECT_NE(text, nullptr);
+		}
+
+		ASSERT_TRUE(probe.writer.valid());
+		EXPECT_EQ(probe.writer.get(), NB_OK);
+		EXPECT_EQ(probe.status, std::future_status::ready);
+	}
+}
+
+TEST_F(MemoryTest, UserWritesRejectReplacedEvidenceWithoutChangingStoredData)
+{
+	struct session session = {};
+	ASSERT_EQ(session_create(&db, "stale-evidence", "mock", &session), NB_OK);
+	ASSERT_EQ(preference_bind(&db, session.id, "alice", "/project"), NB_OK);
+	struct model_history_insert input = {};
+	input.session_id = session.id;
+	input.kind = "user_message";
+	input.role = "user";
+	input.active = 1;
+	input.content = "Please remember the original account.";
+	int64_t user_id = 0;
+	ASSERT_EQ(model_history_add(&db, &input, &user_id), NB_OK);
+	std::string token = "history:" + std::to_string(user_id);
+	struct memory_user_evidence evidence = {session.id, token.c_str(), input.content};
+	ASSERT_EQ(memory_user_note_save(&db, "Account", "Original account", input.content,
+		"project", &evidence), NB_OK);
+	input.content = "Stop changing this memory.";
+	ASSERT_EQ(model_history_add(&db, &input, nullptr), NB_OK);
+	EXPECT_EQ(memory_user_note_save(&db, "Extra note", "Changed account", evidence.quote,
+		"project", &evidence), NB_ERR_STALE);
+	EXPECT_EQ(memory_user_preference_set(&db, "personal", "response.language", "English",
+		&evidence), NB_ERR_STALE);
+	EXPECT_EQ(memory_user_record_edit(&db, session.id, "notes", 1, 0, "Original account",
+		"Changed account", evidence.quote, &evidence), NB_ERR_STALE);
+	struct memory_search_result matches NB_CLEANUP(memory_search_result_cleanup) = {};
+	struct memory_search_options search = {};
+	search.kind = "notes";
+	ASSERT_EQ(memory_search_records(&db, session.id, &search, &matches), NB_OK);
+	ASSERT_EQ(matches.records.len, 1u);
+	auto *record = static_cast<struct memory_record *>(nb_vec_at(&matches.records, 0));
+	EXPECT_STREQ(record->value, "Original account");
+	EXPECT_EQ(record->memory_version, 0);
+	char *preferences NB_CLEANUP(nb_charp_cleanup) = preference_render_copy(&db, session.id, 0);
+	ASSERT_NE(preferences, nullptr);
+	EXPECT_EQ(strstr(preferences, "response.language"), nullptr);
 }
 
 TEST_F(MemoryTest, LargeUserPromptCannotOverflowSearchQueryLimit)

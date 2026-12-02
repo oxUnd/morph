@@ -5,7 +5,6 @@
 #include <nb/cleanup.h>
 #include "cJSON.h"
 #include "persistence/orm/permission_grant.h"
-#include "persistence/orm/unit_of_work.h"
 #include <nb/file.h>
 #include <nb/log.h>
 #include "errors.h"
@@ -701,11 +700,10 @@ static int tool_context_set_grant_store_locked(struct tool_context *tctx, struct
 	return rc;
 }
 
-static int save_grant(struct tool_context *tctx, const char *subject,
-		      const char *kind, const char *resource)
+static int prepare_grant(struct tool_context *tctx, const char *subject,
+	const char *kind, const char *resource, struct permission_grant *out)
 {
 	struct permission_grant grant;
-	int rc;
 
 	if (!tctx || !kind || !*kind || !resource || !*resource)
 		return NB_ERR_INVAL;
@@ -721,6 +719,20 @@ static int save_grant(struct tool_context *tctx, const char *subject,
 	if (tctx->grant_project_root[0])
 		snprintf(grant.project_root, sizeof(grant.project_root), "%s",
 			 tctx->grant_project_root);
+
+	*out = grant;
+	return NB_OK;
+}
+
+static int save_grant(struct tool_context *tctx, const char *subject,
+		      const char *kind, const char *resource)
+{
+	struct permission_grant grant = {0};
+	int rc = prepare_grant(tctx, subject, kind, resource, &grant);
+
+	if (rc != NB_OK)
+		return rc;
+
 	if (tctx->grant_db && grant.project_root[0]) {
 		rc = permission_grant_save(tctx->grant_db, &grant);
 		if (rc != 0)
@@ -1565,7 +1577,7 @@ static int store_directory_access(struct tool_context *tctx,
 	const struct tool_directory_access_request *request, const char *canonical,
 	unsigned int access, enum tool_operation_verdict verdict)
 {
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
+	nb_vec grants NB_CLEANUP(nb_vec_cleanup) = {0};
 	int persistent = verdict == TOOL_OP_ALWAYS;
 	nb_vec *storage = persistent ? &tctx->persistent_grants : &tctx->scoped_grants;
 	size_t before = storage->len;
@@ -1573,33 +1585,35 @@ static int store_directory_access(struct tool_context *tctx,
 	if (before > SIZE_MAX - 3)
 		return NB_ERR_RANGE;
 	int rc = (nb_vec_reserve(storage, before + 3) ? 0 : NB_ERR_NOMEM);
-	int transaction = persistent && tctx->grant_db && tctx->grant_project_root[0];
 
 	if (rc != 0)
 		return rc;
-	if (transaction) {
-		rc = db_lock_acquire(tctx->grant_db, &lock);
-		if (rc == 0)
-			rc = store_savepoint_begin(tctx->grant_db, "directory_access");
-		if (rc != 0)
-			return rc;
-	}
+
+	nb_vec_init(&grants, sizeof(struct permission_grant));
 	for (size_t i = 0; i < sizeof(directory_access_kinds) / sizeof(directory_access_kinds[0]);
 	     i++) {
 		if (!(access & directory_access_kinds[i].access))
 			continue;
-		if (persistent)
-			rc = save_grant(tctx, request->principal, directory_access_kinds[i].kind,
-				canonical);
-		else
+		if (persistent) {
+			struct permission_grant *grant = nb_vec_push(&grants);
+
+			rc = grant ? prepare_grant(tctx, request->principal,
+				directory_access_kinds[i].kind, canonical, grant) : NB_ERR_NOMEM;
+		} else {
 			rc = add_scoped_path_grant(tctx, directory_access_kinds[i].operation,
 				request->principal, canonical,
 				!request->session_scope && verdict != TOOL_OP_SESSION);
+		}
+
 		if (rc != 0)
 			break;
 	}
-	if (transaction)
-		rc = store_savepoint_finish(tctx->grant_db, "directory_access", rc);
+
+	if (rc == NB_OK && persistent && tctx->grant_db && tctx->grant_project_root[0])
+		rc = permission_grant_save_batch(tctx->grant_db, grants.data, grants.len);
+
+	for (size_t i = 0; rc == NB_OK && i < grants.len; i++)
+		rc = add_persistent_grant(tctx, nb_vec_at(&grants, i));
 
 	if (rc != 0)
 		storage->len = before;

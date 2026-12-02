@@ -137,6 +137,7 @@ static int memory_search_visible_sessions(struct db *db,
 	if (rc == 0)
 		rc = orm_select_rows(&lease, &session_model, &query, &rows);
 
+	orm_scope_cleanup(&lease);
 	for (size_t i = 0; rc == 0 && i < norm_rows_count(rows); i++) {
 		const struct session_row *row = norm_rows_at(rows, i);
 		char *display NB_CLEANUP(nb_charp_cleanup) =
