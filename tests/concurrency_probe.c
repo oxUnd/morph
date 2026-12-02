@@ -36,6 +36,11 @@ struct race_probe {
 	volatile int value;
 };
 
+struct separate_race_probe {
+	nb_atomic_int ready;
+	_Alignas(64) volatile int value;
+};
+
 struct deadlock_probe {
 	nb_mutex *held;
 	nb_mutex *wanted;
@@ -63,6 +68,19 @@ static void *deadlock_worker(void *opaque)
 static void *race_worker(void *opaque)
 {
 	struct race_probe *probe = opaque;
+	nb_atomic_int_fetch_add(&probe->ready, 1);
+	while (nb_atomic_int_load(&probe->ready) < 2)
+		nb_time_sleep_ms(1);
+
+	for (int access = 0; access < 10000; access++)
+		probe->value++;
+
+	return NULL;
+}
+
+static void *separate_race_worker(void *opaque)
+{
+	struct separate_race_probe *probe = opaque;
 	nb_atomic_int_fetch_add(&probe->ready, 1);
 	while (nb_atomic_int_load(&probe->ready) < 2)
 		nb_time_sleep_ms(1);
@@ -119,7 +137,9 @@ static int check_condition(void)
 
 static int check_race(void)
 {
-	struct race_probe probe = {0};
+	/* Keep the adjacent case: some runtimes miss a race sharing the atomic's
+	 * eight-byte shadow cell. Moving the value must not hide that false negative. */
+	_Alignas(8) struct race_probe probe = {0};
 	nb_thread *thread NB_CLEANUP(thread_cleanup) = NULL;
 	int rc = nb_thread_create(&thread, race_worker, &probe, NULL);
 	if (rc != NB_OK)
@@ -131,6 +151,23 @@ static int check_race(void)
 		return 2;
 
 	printf("Race probe completed both writers: %d\n", probe.value);
+	return 0;
+}
+
+static int check_race_separate(void)
+{
+	struct separate_race_probe probe = {0};
+	nb_thread *thread NB_CLEANUP(thread_cleanup) = NULL;
+	int rc = nb_thread_create(&thread, separate_race_worker, &probe, NULL);
+	if (rc != NB_OK)
+		return 2;
+
+	separate_race_worker(&probe);
+	rc = nb_thread_join_take(&thread, NULL);
+	if (rc != NB_OK)
+		return 2;
+
+	printf("Separate race probe completed both writers: %d\n", probe.value);
 	return 0;
 }
 
@@ -161,6 +198,9 @@ int main(int argc, char **argv)
 
 	if (!strcmp(argv[1], "race"))
 		return check_race();
+
+	if (!strcmp(argv[1], "race_separate"))
+		return check_race_separate();
 
 	if (!strcmp(argv[1], "deadlock"))
 		return check_deadlock();

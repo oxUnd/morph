@@ -108,7 +108,20 @@ reports fail with exit code 86. Missing instrumentation is an error. TSan is a
 data-race detector; a clean TSan run alone does not establish consistent lock
 ordering or correct message, cancellation and shutdown protocols.
 `concurrency_tsan_detector` additionally checks that an intentional data race
-is reported, while an ordered synchronization probe remains clean.
+is reported, while an ordered synchronization probe remains clean. Both an
+adjacent atomic/racy-field layout and a separate layout must report the race.
+Linux Clang 18.1.3 was observed missing the adjacent layout; preserving that
+probe deliberately rejects such a runtime. CI uses GCC TSan, which detects
+both layouts, rather than changing the valid adjacent-field case to pass.
+An ARM64 Linux comparison reported both races in 100/100 GCC runs per layout;
+Clang 18 missed the adjacent case in 29/100 runs. Repeated Apple TSan probes
+also exposed a missed adjacent race. These are observed detector limits,
+not passing validation. A failed self-check invalidates that invocation; do not
+retry it until green and claim that the original run passed.
+The [TSan algorithm](https://github.com/google/sanitizers/wiki/ThreadSanitizerAlgorithm)
+documents finite shadow-access history and possible missed races.
+The `check-concurrency` target runs the selected detector's self-check before
+application cases; an instrumented binary alone cannot pass that preflight.
 
 `.github/workflows/concurrency.yml` runs native, Helgrind and TSan jobs separately
 and uploads diagnostics even on failure. Helgrind uses four disjoint shards to

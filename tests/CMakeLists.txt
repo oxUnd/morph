@@ -230,14 +230,21 @@ if(Python3_Interpreter_FOUND)
 			--probe $<TARGET_FILE:morph-concurrency-probe>)
 	set_tests_properties(concurrency_diagnostics PROPERTIES TIMEOUT 90)
 	set(concurrency_mode native)
+	set(concurrency_probe_options)
 	if(ENABLE_TSAN)
 		set(concurrency_mode tsan)
+		set(concurrency_probe_options --tsan)
+	elseif(ENABLE_HELGRIND_TESTS)
+		set(concurrency_mode helgrind)
+		set(concurrency_probe_options --helgrind)
 	endif()
 	add_custom_target(check-concurrency
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_concurrency_diagnostics.py
+			--probe $<TARGET_FILE:morph-concurrency-probe> ${concurrency_probe_options}
 		COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check_concurrency.py
 			--binary $<TARGET_FILE:morph-tests> --mode ${concurrency_mode}
 			--output-root ${CMAKE_BINARY_DIR}/concurrency/${concurrency_mode}
-		DEPENDS morph-tests USES_TERMINAL)
+		DEPENDS morph-tests morph-concurrency-probe USES_TERMINAL)
 endif()
 
 if(ENABLE_TSAN)

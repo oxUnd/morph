@@ -181,11 +181,11 @@ class TSanTest(unittest.TestCase):
         environment = os.environ.copy()
         environment["TSAN_OPTIONS"] = "abort_on_error=0:halt_on_error=1:exitcode=86:verbosity=1"
         with tempfile.TemporaryDirectory() as directory:
-            for scenario, expected in (("ordered", 0), ("race", 86)):
+            for scenario, expected in (("ordered", 0), ("race", 86), ("race_separate", 86)):
                 output = Path(directory) / f"{scenario}.log"
                 result = CHECKS.run_command([str(PROBE), scenario], 20, output, environment)
                 self.assertEqual(result["exit_code"], expected, output.read_text())
-                if scenario == "race":
+                if scenario != "ordered":
                     self.assertIn("ThreadSanitizer: data race", output.read_text())
 
 

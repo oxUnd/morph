@@ -20,14 +20,14 @@ jobs:
           - {mode: helgrind, shard: 2, shards: 4}
           - {mode: helgrind, shard: 3, shards: 4}
     env:
-      CC: clang
-      CXX: clang++
+      CC: ${{ matrix.mode == 'tsan' && 'gcc' || 'clang' }}
+      CXX: ${{ matrix.mode == 'tsan' && 'g++' || 'clang++' }}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build clang valgrind gdb pkg-config \
+          sudo apt-get install -y cmake ninja-build clang gcc g++ valgrind gdb pkg-config \
             libsqlite3-dev libcurl4-openssl-dev libuv1-dev libreadline-dev zlib1g-dev \
             libffi-dev libwebp-dev libxml2-dev libfreetype6-dev libharfbuzz-dev \
             libvips-dev libcairo2-dev libpango1.0-dev python3-pexpect python3-pyte
