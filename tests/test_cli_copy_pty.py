@@ -19,9 +19,16 @@ import pexpect
 import pyte
 
 
-def frame(terminal, label):
+def frame(terminal, label, receipt):
     deadline = time.monotonic() + 5
-    while not any(row.rstrip() == '/copy' for row in terminal.screen.display):
+    # The heading precedes the worker result. Check completed-command geometry
+    # only after the newest command has its receipt and its activity has ended.
+    while True:
+        rows = terminal.screen.display
+        headings = [index for index, row in enumerate(rows) if row.rstrip() == '/copy']
+        if headings and receipt in '\n'.join(rows[headings[-1] + 1:]) and not any(
+                'Running command...' in row for row in rows):
+            break
         assert time.monotonic() < deadline, terminal.raw[-5000:]
         terminal.pump(.03)
     screen = terminal.snapshot(label)
@@ -86,7 +93,7 @@ def main():
                 try:
                     terminal.wait_for_composer()
                     terminal.send('/copy\r')
-                    screen = frame(terminal, f'{columns}: empty-session copy')
+                    screen = frame(terminal, f'{columns}: empty-session copy', 'no assistant answer')
                     assert 'no assistant answer' in screen and not copied.exists(), screen
                     database = directory / 'home' / '.morph' / 'data.db'
                     native, legacy = seed(database)
@@ -97,26 +104,30 @@ def main():
                                    "AND role='assistant' AND turn_id='recent-turn'", (answer, native))
                     resume(terminal, '1234abcd')
                     terminal.send('/copy\r')
-                    screen = frame(terminal, f'{columns}: resumed answer copied as Markdown')
+                    screen = frame(terminal, f'{columns}: resumed answer copied as Markdown',
+                                   'copied last answer to clipboard')
                     assert 'copied last answer to clipboard' in screen, screen
                     assert copied.read_bytes() == answer.encode(), copied.read_bytes()
                     terminal.send('/cop\t')
                     assert '/copy' in terminal.snapshot(f'{columns}: copy completion')
                     terminal.send('\r')
-                    frame(terminal, f'{columns}: completed command copies again')
+                    frame(terminal, f'{columns}: completed command copies again',
+                          'copied last answer to clipboard')
                     assert copied.read_bytes() == answer.encode()
                     terminal.send('/new copy-empty\r')
                     terminal.send('/copy\r')
-                    assert 'no assistant answer' in frame(terminal, f'{columns}: session isolation')
+                    assert 'no assistant answer' in frame(terminal, f'{columns}: session isolation',
+                                                        'no assistant answer')
                     assert copied.read_bytes() == answer.encode()
                     resume(terminal, '8765fedc')
                     terminal.send('/copy\r')
-                    frame(terminal, f'{columns}: legacy session copy')
+                    frame(terminal, f'{columns}: legacy session copy', 'copied last answer to clipboard')
                     assert copied.read_bytes() == b'**LEGACY_ANSWER**'
                     failed.touch()
                     before = len(terminal.raw)
                     terminal.send('/copy\r')
-                    screen = frame(terminal, f'{columns}: terminal fallback is unconfirmed')
+                    screen = frame(terminal, f'{columns}: terminal fallback is unconfirmed',
+                                   'Copy unconfirmed')
                     assert 'Copy unconfirmed' in screen, screen
                     payloads = re.findall(r'\x1b\]52;c;([^\x07]+)\x07', terminal.raw[before:])
                     assert len(payloads) == 1, terminal.raw[before:]
@@ -127,7 +138,8 @@ def main():
                         assert updated.rowcount == 1, updated.rowcount
                     before = len(terminal.raw)
                     terminal.send('/copy\r')
-                    screen = frame(terminal, f'{columns}: oversized fallback fails without truncation')
+                    screen = frame(terminal, f'{columns}: oversized fallback fails without truncation',
+                                   'copy failed')
                     assert 'copy failed' in screen, screen
                     assert '\x1b]52;' not in terminal.raw[before:], terminal.raw[before:]
                     assert copied.read_bytes() == b'**LEGACY_ANSWER**'
@@ -148,7 +160,8 @@ def main():
                         terminal.pump(.1)
                     terminal.pump(.6)
                     terminal.send('\x15/copy\r')
-                    frame(terminal, f'{columns}: latest generated answer replaces the old copy')
+                    frame(terminal, f'{columns}: latest generated answer replaces the old copy',
+                          'copied last answer to clipboard')
                     with sqlite3.connect(database) as db:
                         latest = db.execute("SELECT content FROM messages WHERE session_id=? "
                                             "AND role='assistant' ORDER BY id DESC LIMIT 1",
