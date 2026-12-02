@@ -3057,10 +3057,32 @@ static int react_process_wait_cancelled(void *opaque)
 	       (ctx->prompt_pending_fn && ctx->prompt_pending_fn(ctx->action_drain_user_data));
 }
 
+static int react_commit_agent_mail(struct react_context *ctx, const char *mail, int64_t cursor)
+{
+	struct db *db = ctx->history_db ? ctx->history_db : ctx->tool_runtime.db;
+	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
+	int rc = db_lock_acquire(db, &lock);
+	if (rc != 0)
+		return rc;
+
+	rc = store_savepoint_begin(db, "agent_delivery");
+	if (rc != 0)
+		return rc;
+
+	rc = agent_history_record_agent_mail(ctx, mail, ++ctx->steer_count);
+	if (rc == 0)
+		rc = agent_control_ack(ctx->agents, ctx->agent_id,
+				       ctx->agent_depth ? 0 : ctx->tool_runtime.memory_session_id,
+				       cursor, db);
+
+	return store_savepoint_finish(db, "agent_delivery", rc);
+}
+
 static int react_collect_agent_messages(struct react_context *ctx, nb_vec *messages)
 {
 	if (!ctx->agents)
 		return 0;
+
 	char *mail NB_CLEANUP(nb_charp_cleanup) = NULL;
 	int64_t cursor = 0;
 	int rc = agent_control_receive(ctx->agents, ctx->agent_id,
@@ -3068,27 +3090,18 @@ static int react_collect_agent_messages(struct react_context *ctx, nb_vec *messa
 				       &mail, &cursor);
 	if (rc != 0 || !mail)
 		return rc;
+
 	struct chat_message *message = react_chat_message_push_borrow(messages);
 	if (!message)
 		return NB_ERR_NOMEM;
+
 	message->role = strdup("user");
 	message->content = strdup(mail);
 	if (!message->role || !message->content)
 		return NB_ERR_NOMEM;
-	struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {0};
-	rc = db_lock_acquire(ctx->history_db ? ctx->history_db : ctx->tool_runtime.db, &lock);
-	if (rc != 0)
-		return rc;
-	struct db *db = ctx->history_db ? ctx->history_db : ctx->tool_runtime.db;
-	rc = store_savepoint_begin(db, "agent_delivery");
-	if (rc != 0)
-		return rc;
-	rc = agent_history_record_agent_mail(ctx, mail, ++ctx->steer_count);
-	if (rc == 0)
-		rc = agent_control_ack(ctx->agents, ctx->agent_id,
-				       ctx->agent_depth ? 0 : ctx->tool_runtime.memory_session_id,
-				       cursor, db);
-	rc = store_savepoint_finish(db, "agent_delivery", rc);
+
+	/* Release the database lock before callbacks acquire controller/event locks. */
+	rc = react_commit_agent_mail(ctx, mail, cursor);
 	if (rc == 0)
 		rc = react_emit_text_event(react_events_borrow(ctx), MORPH_EVENT_REACT,
 			"react.agent.mail", "received", "Agent messages received", mail);

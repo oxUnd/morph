@@ -1034,6 +1034,57 @@ TEST_F(AgentControlTest, FailedHistoryInsertionLeavesMailboxUnread)
 	react_context_destroy(react);
 }
 
+TEST_F(AgentControlTest, MailDeliveryCallbackAllowsConcurrentDatabaseAccess)
+{
+	ASSERT_EQ(call("spawn_agent",
+		       R"({"task_name":"reader","message":"task","fork_turns":"none"})"),
+		  0);
+	agent_control_join(control);
+	struct react_context *react NB_CLEANUP(react_context_clear) =
+		react_context_create(&tools, tokenizer, nullptr, nullptr);
+	ASSERT_NE(react, nullptr);
+	react->llm_model = model;
+	react->agents = control;
+	react_set_tool_runtime_context(react, &runtime);
+	struct agent_session_runtime session_runtime{};
+	session_runtime.db = &database;
+	session_runtime.session_id = session.id;
+	session_runtime.react = react;
+	session_runtime.flags = AGENT_TURN_LOAD_HISTORY | AGENT_TURN_SAVE_MESSAGES;
+	struct agent_turn turn{};
+	struct agent_turn_input input{};
+	input.model_input = "Integrate the result";
+	ASSERT_EQ(agent_turn_begin(&turn, &session_runtime, &input), 0);
+	struct Observer {
+		struct db *database;
+		std::future<int> database_status;
+		bool available_in_callback = false;
+	} observer{&database, {}};
+	ASSERT_EQ(react_set_event_callback(
+		react,
+		[](const struct morph_event *event, void *opaque) -> int {
+			auto *state = static_cast<Observer *>(opaque);
+			if (!event->name || strcmp(event->name, "react.agent.mail"))
+				return 0;
+
+			state->database_status = std::async(std::launch::async, [state] {
+				struct db_lock lock NB_CLEANUP(db_lock_cleanup) = {};
+				return db_lock_acquire(state->database, &lock);
+			});
+			state->available_in_callback =
+				state->database_status.wait_for(std::chrono::seconds(1)) ==
+				std::future_status::ready;
+			return 0;
+		},
+		&observer), 0);
+	EXPECT_EQ(react_run(react, input.model_input, nullptr, nullptr), 0);
+	ASSERT_TRUE(observer.database_status.valid());
+	EXPECT_EQ(observer.database_status.get(), 0);
+	EXPECT_TRUE(observer.available_in_callback);
+	EXPECT_TRUE(receive().empty());
+	EXPECT_EQ(agent_turn_finish(&turn, nullptr), 0);
+}
+
 TEST_F(AgentControlTest, RestoringActiveAgentMarksInterruptedWithoutModelCalls)
 {
 	ASSERT_EQ(call("spawn_agent",

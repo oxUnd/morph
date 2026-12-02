@@ -450,6 +450,8 @@ status and results. `agent_mailbox` retains attributed messages and consumption
 positions. Completion state and parent notification commit together. Mailbox
 acknowledgment and model-history insertion commit in the same database savepoint.
 Failed history persistence leaves mail unread.
+Delivery releases the database lock before emitting `react.agent.mail`, so event
+callbacks can acquire controller or event locks while other agents persist data.
 
 `agent_events` stores scoped child events. Consecutive streaming deltas with
 identical metadata are coalesced in bounded 8192-byte batches; lifecycle, turn,
