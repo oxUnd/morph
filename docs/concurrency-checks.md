@@ -14,9 +14,9 @@ cmake --build build --target check-concurrency
 The runner discovers enabled GoogleTests, shuffles their order with a recorded
 seed, and starts each case in a separate process. Its default filter includes
 Agent control, events, budgets, child runtimes, turns, convergence, runtime-client
-execution, MCP background management, process sessions, permission grant visits
-and tool ownership. An empty match is an error. A skipped case is not passing
-validation. Use `--filter '*'` to request all
+execution, MCP background management, process sessions, permission grant visits,
+memory visibility/evidence and tool ownership. An empty match is an error.
+A skipped case is not passing validation. Use `--filter '*'` to request all
 enabled cases or an explicit GoogleTest filter for a narrower investigation:
 
 ```sh
@@ -35,6 +35,9 @@ instead requires a new or empty directory, preventing earlier evidence from
 being overwritten. `summary.json` records selections, repeats, durations,
 failures, skipped cases and the binary SHA-256. A rebuild changing that binary
 during execution invalidates the run. Each case retains its complete merged output.
+`--shard-count N --shard-index I` partitions discovery order before shuffling
+(`0 <= I < N`). Every summary retains the full discovery and selected cases;
+the union of shards must cover discovery exactly once. An empty shard fails.
 
 On timeout the watchdog captures stacks before killing and reaping the process
 group and snapshots descendants of a still-running test to stop helpers that
@@ -108,7 +111,9 @@ ordering or correct message, cancellation and shutdown protocols.
 is reported, while an ordered synchronization probe remains clean.
 
 `.github/workflows/concurrency.yml` runs native, Helgrind and TSan jobs separately
-and uploads diagnostics even on failure.
+and uploads diagnostics even on failure. Helgrind uses four disjoint shards to
+keep the complete selection within each job's deadline. The TSan artifact also
+retains probe machine code and compiler commands for instrumentation audits.
 
 ## Transaction boundaries and reviewed paths
 
@@ -128,13 +133,24 @@ other writer's changes. Token-count callbacks likewise operate on materialized
 rows outside the connection lock; their updates use checked atomic model writes.
 Permission grant visitors consume a materialized snapshot after releasing the
 connection lock, including when a visitor launches a concurrent grant update.
+Memory visibility callbacks likewise run after the session selection lease is
+released, with no outer application database lock. Memory updates recheck the
+latest user evidence within the model write; a concurrent replacement input
+rejects the stale write and preserves the stored record and version. Restoring
+skills reads activation names before loading skill files. Hook batches,
+directory grants and session edits use atomic ORM operations, with application
+preparation and JSON rendering outside their database scopes.
 
 The source boundary check rejects transaction ownership in these coordination
-and compaction modules. Existing turn persistence, history repair, permission
-grant updates, runtime session edits and memory preparation still contain legacy
-application transaction scopes; they require their own typed model interfaces
-before that ban can cover every application module. This audit does not label
-those remaining scopes as eliminated or proven safe.
+and compaction modules, memory/tool preparation, permission context, hook
+management and runtime protocol dispatch. Three legacy application transaction
+owners remain: `agent_turn_begin`, `agent_turn_finish` and
+`agent_history_repair`. They keep related message/history writes atomic and do
+not invoke arbitrary application callbacks in the transaction; assistant
+rendering precedes the finish transaction. Their persistence algorithms still
+require typed preparation/commit interfaces before transaction ownership can
+move entirely into ORM models. The inventory cannot expand, and these remaining
+scopes are not labeled eliminated or proven safe for every possible execution.
 
 For other mutexes, preserve the explicit event-to-controller order used by child
 subscription. Event serialization intentionally holds the per-agent event lock

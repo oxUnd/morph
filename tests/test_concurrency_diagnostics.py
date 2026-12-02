@@ -21,6 +21,31 @@ SPEC.loader.exec_module(CHECKS)
 
 
 class DiagnosticsTest(unittest.TestCase):
+    def test_shards_execute_every_discovered_case_once_without_overlap(self):
+        expected = {f"Suite.Case{index}" for index in range(7)}
+        completed = []
+        with tempfile.TemporaryDirectory() as directory:
+            for shard in range(3):
+                def run(command, timeout, output, environment):
+                    if "--gtest_list_tests" in command:
+                        output.write_text("Suite.\n" + "".join(
+                            f"  Case{index}\n" for index in range(7)))
+                    else:
+                        output.write_text("[==========] Running 1 test from 1 test suite.\n")
+                    return {"status": "passed", "exit_code": 0, "duration": 0.01}
+                output = Path(directory) / str(shard)
+                with mock.patch.object(CHECKS, "run_command", side_effect=run):
+                    self.assertEqual(CHECKS.main([
+                        "--binary", str(PROBE), "--shard-count", "3",
+                        "--shard-index", str(shard), "--output", str(output)]), 0)
+                summary = json.loads((output / "summary.json").read_text())
+                self.assertEqual(set(summary["discovered_tests"]), expected)
+                executed = [result["test"] for result in summary["results"]]
+                self.assertEqual(set(executed), set(summary["selected_tests"]))
+                completed.extend(executed)
+        self.assertEqual(set(completed), expected)
+        self.assertEqual(len(completed), len(expected))
+
     def test_discovery_preserves_parameterized_names_and_rejects_disabled(self):
         self.assertEqual(CHECKS.discover_tests(
             "Running main()\nSuite.\n  First\n  DISABLED_Hidden\n"
@@ -154,7 +179,7 @@ class TSanTest(unittest.TestCase):
     def test_instrumentation_detects_an_intentional_data_race(self):
         CHECKS.validate_tsan(PROBE)
         environment = os.environ.copy()
-        environment["TSAN_OPTIONS"] = "abort_on_error=0:halt_on_error=1:exitcode=86"
+        environment["TSAN_OPTIONS"] = "abort_on_error=0:halt_on_error=1:exitcode=86:verbosity=1"
         with tempfile.TemporaryDirectory() as directory:
             for scenario, expected in (("ordered", 0), ("race", 86)):
                 output = Path(directory) / f"{scenario}.log"

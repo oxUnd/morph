@@ -126,6 +126,11 @@ static int check_race(void)
 		return 2;
 
 	race_worker(&probe);
+	rc = nb_thread_join_take(&thread, NULL);
+	if (rc != NB_OK)
+		return 2;
+
+	printf("Race probe completed both writers: %d\n", probe.value);
 	return 0;
 }
 

@@ -12,7 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [native, helgrind, tsan]
+        include:
+          - {mode: native, shard: 0, shards: 1}
+          - {mode: tsan, shard: 0, shards: 1}
+          - {mode: helgrind, shard: 0, shards: 4}
+          - {mode: helgrind, shard: 1, shards: 4}
+          - {mode: helgrind, shard: 2, shards: 4}
+          - {mode: helgrind, shard: 3, shards: 4}
     env:
       CC: clang
       CXX: clang++
@@ -44,6 +50,11 @@ jobs:
           set -o pipefail
           cmake --build build -j 2 2>&1 | tee build/concurrency/build.log
           cp build/compile_commands.json build/concurrency/compile_commands.json
+          if [ '${{ matrix.mode }}' = tsan ]; then
+            cp build/bin/morph-concurrency-probe build/concurrency/
+            objdump -dr build/tests/CMakeFiles/morph-concurrency-probe.dir/concurrency_probe.c.o \
+              > build/concurrency/probe-disassembly.txt
+          fi
       - name: Verify diagnostics and source boundaries
         if: matrix.mode != 'tsan'
         run: >-
@@ -58,11 +69,12 @@ jobs:
       - name: Check concurrent execution
         run: >-
           python3 scripts/check_concurrency.py --binary build/bin/morph-tests
+          --shard-index ${{ matrix.shard }} --shard-count ${{ matrix.shards }}
           --mode ${{ matrix.mode }} --timeout 120 --output build/concurrency/ci
       - name: Preserve reports and thread stacks
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: concurrency-${{ matrix.mode }}
+          name: concurrency-${{ matrix.mode }}-${{ matrix.shard }}
           path: build/concurrency
           if-no-files-found: warn

@@ -21,7 +21,9 @@ DEFAULT_FILTER = (
     "AgentChildRuntimeTest.*:AgentPlanControlTest.*:RuntimeAgentsTest.*:"
     "RuntimeClientTest.*:RuntimeMcpBackgroundTest.*:RuntimeExecuteTest.*:"
     "AgentTurnTest.*:ReactAgentConvergenceTest.*:TestToolOwnership.*:ProcessTest.*:"
-    "DatabaseTest.PermissionGrant*"
+    "DatabaseTest.PermissionGrant*:MemoryTest.VisibilityCallbacksAllowConcurrentDatabaseWrites:"
+    "MemoryTest.UserWritesRejectReplacedEvidenceWithoutChangingStoredData:"
+    "RuntimeQueryTest.MemoryVisibilityAllowsConcurrentWritesAndRejectsStaleUserEvidence"
 )
 
 # Valgrind 3.22 cannot execute the Landlock sandbox setup. These cases remain
@@ -191,6 +193,8 @@ def main(argv=None):
     parser.add_argument("--timeout", type=positive_seconds, default=60)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0, help="reproducible test-order shuffle seed")
+    parser.add_argument("--shard-count", type=int, default=1)
+    parser.add_argument("--shard-index", type=int, default=0)
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path,
                         help="new or empty artifact directory; never overwrites earlier evidence")
@@ -199,6 +203,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.repeat <= 0:
         parser.error("--repeat must be positive")
+    if args.shard_count <= 0 or not 0 <= args.shard_index < args.shard_count:
+        parser.error("require --shard-count > 0 and 0 <= --shard-index < --shard-count")
     binary = args.binary.resolve()
     excluded = HELGRIND_NATIVE_ONLY if args.mode == "helgrind" and args.filter is None else ()
     external = (EXTERNAL_TESTS if args.filter is None and
@@ -212,6 +218,7 @@ def main(argv=None):
     output.mkdir(parents=True, exist_ok=True)
     summary = {"mode": args.mode, "binary": str(binary), "filter": selection_filter,
                "native_only": list(excluded), "external_integration": list(external),
+               "shard": {"index": args.shard_index, "count": args.shard_count},
                "seed": args.seed, "results": [],
                "status": "incomplete"}
     environment = os.environ.copy()
@@ -235,6 +242,11 @@ def main(argv=None):
         names = discover_tests(discovery.read_text(errors="replace"))
         if not names:
             raise ValueError("filter selected no enabled tests")
+        summary["discovered_tests"] = names.copy()
+        names = names[args.shard_index::args.shard_count]
+        if not names:
+            raise ValueError("shard selected no enabled tests")
+        summary["selected_tests"] = names.copy()
         randomizer = random.Random(args.seed)
         for iteration in range(args.repeat):
             randomizer.shuffle(names)
