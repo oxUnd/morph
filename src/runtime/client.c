@@ -503,30 +503,45 @@ static int lane_settings_read(struct runtime_client_lane *lane,
 	struct runtime_client_request_node *request, cJSON **out)
 {
 	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	struct permission_policy policy = {0};
+	char model[sizeof(lane->model_override)] = {0};
+	int has_permission;
+	int has_ultra;
+	int ultra;
+
+	nb_mutex_lock(lane->service->lock);
+	policy = lane->permission;
+	memcpy(model, lane->model_override, sizeof(model));
+	has_permission = lane->has_permission;
+	has_ultra = lane->has_ultra;
+	ultra = lane->ultra;
+	nb_mutex_unlock(lane->service->lock);
+
+	nb_mutex_lock(lane->service->domain_lock);
 	int rc = runtime_protocol_dispatch(lane->service->owner, request->method,
 		request->params, &json);
+	nb_mutex_unlock(lane->service->domain_lock);
 	if (rc != 0)
 		return rc;
 
-	if (!strcmp(request->method, "permission.get") && lane->has_permission) {
-		const struct permission_policy *policy = &lane->permission;
+	if (!strcmp(request->method, "permission.get") && has_permission) {
 		if (!cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(json, "access"),
-		    permission_access_name(policy->access)) ||
+		    permission_access_name(policy.access)) ||
 		    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(json, "approval"),
-		    permission_approval_name(policy->approval)) ||
+		    permission_approval_name(policy.approval)) ||
 		    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(json, "reviewer"),
-		    permission_reviewer_name(policy->reviewer)))
+		    permission_reviewer_name(policy.reviewer)))
 			return NB_ERR_NOMEM;
 	}
 
 	if (!strcmp(request->method, "model.get")) {
-		if (lane->model_override[0] && !cJSON_SetValuestring(
-		    cJSON_GetObjectItemCaseSensitive(json, "model"), lane->model_override))
+		if (model[0] && !cJSON_SetValuestring(
+		    cJSON_GetObjectItemCaseSensitive(json, "model"), model))
 			return NB_ERR_NOMEM;
 
-		if (lane->has_ultra) {
+		if (has_ultra) {
 			cJSON_DeleteItemFromObjectCaseSensitive(json, "ultra");
-			if (!cJSON_AddBoolToObject(json, "ultra", lane->ultra))
+			if (!cJSON_AddBoolToObject(json, "ultra", ultra))
 				return NB_ERR_NOMEM;
 		}
 	}
@@ -600,9 +615,10 @@ static void dispatch_request(struct runtime_client_request_node *request)
 			(lane_background_work_locked(lane) &&
 			 !request_safe_with_background(request->method));
 		int managing = lane->managing || lane->actor_opening || lane->controls > 0;
-		settings_snapshot = !lane->actor && (!strcmp(request->method, "permission.get") ||
-			!strcmp(request->method, "model.get"));
-		if (!managing && (!active || request_safe_during_turn(request->method))) {
+		settings_snapshot = !strcmp(request->method, "permission.get") ||
+			(!lane->actor && !strcmp(request->method, "model.get"));
+		if (!settings_snapshot && !managing &&
+		    (!active || request_safe_during_turn(request->method))) {
 			lane->managing = 1;
 			managed_lane = lane;
 			if (capability != RUNTIME_CLIENT_READ)
@@ -704,16 +720,23 @@ static void dispatch_request(struct runtime_client_request_node *request)
 	if (rc == 0 && lane && (!strcmp(request->method, "permission.update") ||
 	    !strcmp(request->method, "model.update"))) {
 		if (!strcmp(request->method, "permission.update")) {
+			struct permission_policy policy = {0};
 			rc = tool_context_get_permission_policy(lane->actor->context.tctx,
-				&lane->permission);
-			if (rc == 0)
+				&policy);
+			if (rc == 0) {
+				nb_mutex_lock(service->lock);
+				lane->permission = policy;
 				lane->has_permission = 1;
+				nb_mutex_unlock(service->lock);
+			}
 		} else {
 			const cJSON *ultra =
 				cJSON_GetObjectItemCaseSensitive(request->params, "ultra");
 			if (cJSON_IsBool(ultra)) {
+				nb_mutex_lock(service->lock);
 				lane->ultra = cJSON_IsTrue(ultra);
 				lane->has_ultra = 1;
+				nb_mutex_unlock(service->lock);
 			}
 
 			struct session refreshed;

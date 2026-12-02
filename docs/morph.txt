@@ -834,6 +834,8 @@ Auto = workspace/on_request/model, Full = full/never/user, and
 Read Only = read_only/on_request/user. Automatic review uses an isolated text
 client; [model.approval] can override its model connection. A run without an
 available reviewer cannot approve operations that still require review.
+Footer permission refreshes do not make a newly submitted message fail as busy.
+Changing permissions retains the active-work restrictions.
 
 Morph parses the shell command and checks its programs, working directory and
 requested access. Workspace commands inside existing authority run directly.

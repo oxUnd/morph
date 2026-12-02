@@ -9,11 +9,15 @@
 #include "runtime_test_support.hpp"
 
 extern "C" {
+#include "runtime/client_internal.h"
+#include "runtime/runtime_internal.h"
+#include "permission/context_internal.h"
 #include "agent/tool.h"
 #include "agent/tool_runtime.h"
 #include "persistence/orm/scheduled_task.h"
 #include "persistence/orm/runtime_store.h"
 #include <nb/err.h>
+#include <nb/time.h>
 }
 
 #include <arpa/inet.h>
@@ -496,6 +500,62 @@ TEST_F(RuntimeClientTest, CopiesRequestAndReturnsOwnedResponse)
 	ASSERT_NE(listed, nullptr);
 	EXPECT_EQ(listed->error_code, 0);
 	EXPECT_EQ(runtime_client_test_text(session, "name"), "Original name");
+}
+
+TEST_F(RuntimeClientTest, BlockedPermissionSnapshotDoesNotRejectANewTurn)
+{
+	Start();
+	int64_t session_id = Create("Permission snapshot reader");
+	ASSERT_GT(session_id, 0);
+	auto subscribed = Request("session.subscribe", session_id);
+	ASSERT_NE(subscribed, nullptr);
+	ASSERT_EQ(subscribed->error_code, NB_OK);
+	for (int turn = 0; turn < 2; turn++) {
+		SCOPED_TRACE(turn);
+		nb_mutex *authority = instance->context.tctx->authority_lock;
+		ASSERT_EQ(nb_mutex_lock(authority), NB_OK);
+		auto unlock = [](nb_mutex *mutex) { nb_mutex_unlock(mutex); };
+		std::unique_ptr<nb_mutex, decltype(unlock)> held(authority, unlock);
+		auto params = runtime_client_test_json();
+		cJSON_AddNumberToObject(params.get(), "session_id", static_cast<double>(session_id));
+		std::string read_id = "permission-snapshot-" + std::to_string(turn);
+		struct runtime_command read{read_id.c_str(), "permission.get", params.get()};
+		ASSERT_EQ(runtime_client_request_copy(client, &read), NB_OK);
+		bool reading = false;
+		auto deadline = std::chrono::steady_clock::now() +
+			std::chrono::seconds(3 * morph_test_timeout_scale());
+		while (!reading && std::chrono::steady_clock::now() < deadline) {
+			int rc = nb_mutex_trylock(client->service->domain_lock);
+			if (rc == NB_OK)
+				nb_mutex_unlock(client->service->domain_lock);
+			else
+				reading = true;
+
+			if (!reading)
+				nb_time_sleep_ms(1);
+		}
+
+		ASSERT_TRUE(reading);
+		cJSON_AddStringToObject(params.get(), "input", "CLIENT_FIRST");
+		auto started = Call("turn.start", params.get());
+		ASSERT_NE(started, nullptr);
+		EXPECT_EQ(started->error_code, NB_OK);
+		held.reset();
+		auto policy = Wait([&](const runtime_message *message) {
+			return message->kind == RUNTIME_MESSAGE_RESPONSE && message->id &&
+				read_id == message->id;
+		});
+		ASSERT_NE(policy, nullptr);
+		EXPECT_EQ(policy->error_code, NB_OK);
+		if (started->error_code == NB_OK) {
+			ASSERT_NE(Completed(session_id), nullptr);
+			auto finished = Request("turn.get", session_id);
+			ASSERT_NE(finished, nullptr);
+			EXPECT_EQ(runtime_client_test_text(finished->data, "status"), "completed");
+			EXPECT_EQ(runtime_client_test_text(finished->data, "final_text"),
+				"First session completed");
+		}
+	}
 }
 
 TEST_F(RuntimeClientTest, RunsSessionsConcurrentlyAndKeepsHistorySeparate)

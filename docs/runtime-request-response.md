@@ -44,6 +44,10 @@ joins all session work before releasing the shared transports.
 Reading `permission.get` or `model.get` for an unloaded session uses persisted
 permission/mode settings, runtime-local model selections and runtime defaults
 without constructing an execution engine.
+Permission reads always use a copied session/default policy snapshot. Snapshot
+reads do not claim lane management or reject a concurrent `turn.start`; mutations
+retain their existing serialization. Cached policy/mode fields are copied under
+the service lock before formatting, and defaults are read under domain serialization.
 `turn.started` covers engine initialization as well as execution, so clients can
 show activity before cold initialization finishes.
 

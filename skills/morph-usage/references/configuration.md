@@ -344,6 +344,8 @@ to select a preset. Existing authority runs directly; operations needing review
 cannot proceed with approval `never` or an unavailable approval adapter. Auto
 uses an isolated text client; optional `[model.approval]` overrides its connection.
 Legacy host/network/HITL flags do not grant authority under the shared policy.
+Footer permission refreshes do not make a new message fail as busy. Policy
+changes retain the restrictions on changing settings during active work.
 
 Hooks have separate definition and project-workspace trust. `/hooks` opens review;
 `/hooks check` reports effective states. Review alone never executes a command.

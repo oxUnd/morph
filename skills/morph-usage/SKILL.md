@@ -42,6 +42,8 @@ Do not assume an older installed binary supports unreleased source changes.
   Files without a built-in preview (binary or non-UTF-8 content, or files above
   the 32 MiB preview limit) open with the operating system's default application.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
+  Footer permission refreshes must allow a new message to start; policy changes
+  retain their active-work restrictions.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).
 - Suspected stalled downloads or job progress monitoring: `*morph-monitor*` and
