@@ -1,7 +1,9 @@
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
+import { FileLink } from "@/components/files/file-link";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
+import { messageFiles } from "@/lib/message-files";
 import type { StreamItem } from "@/lib/stream-reducer";
 
 export function ChatMessage({
@@ -18,6 +20,7 @@ export function ChatMessage({
   const [copied, setCopied] = useState(false);
   if (!content) return null;
   const user = author === "user";
+  const message = user ? messageFiles(content) : null;
   return (
     <article className="group/message min-w-0">
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">
@@ -54,7 +57,20 @@ export function ChatMessage({
         )}
       </div>
       {user ? (
-        <p className="whitespace-pre-wrap break-words text-base font-medium leading-7">{content}</p>
+        <div>
+          <p className="whitespace-pre-wrap break-words text-base font-medium leading-7">
+            {message?.text}
+          </p>
+          {!!message?.files.length && (
+            <ul aria-label="Message attachments" className="mt-3 flex flex-wrap gap-3 text-xs">
+              {message.files.map(({ name, reference }) => (
+                <li key={`${reference.root}:${reference.path}`}>
+                  <FileLink reference={reference}>{name}</FileLink>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       ) : (
         <Markdown content={content} />
       )}

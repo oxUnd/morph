@@ -659,6 +659,13 @@ or scrolling up pauses conversation following; **Latest messages** resumes it.
 Conversation following responds to visible layout changes rather than hidden
 token deltas. Copy includes all current text, even before the next display update.
 Tool stdout/stderr appear as readable output, with full arguments/results in details.
+Manually opened tool output stays open when the tool finishes. Typing, streaming
+and file-panel changes preserve existing media previews, playback and link focus.
+Draft edits do not rebuild the transcript; input resizing happens before paint.
+After successful account verification, transient network/server errors in the
+background check keep the current conversation and draft mounted while checks
+retry. Access rejection still blocks the app, and server authorization applies
+to every API call. First entry requires a successful account check.
 Another primary turn in a busy session returns 409.
 Cancel/steer actions require the expected `turn_id`; answers/approvals require
 the exact interaction `request_id`. Late/repeated replies are rejected.
@@ -677,6 +684,29 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
+Generated outputs default to collapsed file cards. **Preview** expands content
+on demand. The upper-right question-mark control shows the recorded generation
+prompt on hover or keyboard focus, including in file previews. **Use in message**
+adds a file to the current session's composer and focuses it without replacing
+the draft. Attachments can be removed, deduplicated and submitted with or without
+text, up to 16 per message. Navigation and failed sends preserve them; successful
+sends preserve edits and newly added files made during the request. Running turns
+receive attachments through the existing feedback queue with `expedite: false`.
+Draft attachments are held in browser memory and clear on page reload.
+
+Submission validates file references against the authenticated user's mounts,
+rejecting missing files, directories, special files, symlinks and cross-user
+paths before runtime submission. The existing runtime input protocol receives
+local paths; human-facing history retains file-manager references. No core changes
+or binary upload storage are involved. Generation prompts are persisted once per
+artifact in the independent Web ORM. Older artifacts are matched against up to
+500 runtime history entries; missing provenance is labeled unavailable.
+The backend attaches artifacts to their originating tool-result messages in both
+the messages API and recovery snapshots. The browser uses that association and
+artifact IDs, without guessing origins or appending the entire file inventory.
+Files without a recorded origin remain in the file manager.
+Only runtime artifact events register outputs; links in final Markdown do not
+create new artifact announcements.
 All local Markdown links/images and registered artifacts use the session-scoped
 file manager protocol, including restored history. Relative links start at the
 session workdir; previewed Markdown/HTML dependencies start at the file directory.

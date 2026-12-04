@@ -4,6 +4,7 @@
 #include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_artifacts.h"
+#include "sapi/fastcgi/presentation/media_refs.h"
 #include <nb/cleanup.h>
 #include <nb/encoding.h>
 #include <nb/file.h>
@@ -26,6 +27,7 @@ struct managed_file {
 	int fd;
 	char root[16];
 	char path[PATH_MAX];
+	char native_path[PATH_MAX];
 	struct stat info;
 };
 
@@ -140,19 +142,33 @@ static int file_open_under(struct managed_file *file, const char *root, const ch
 		       ? NB_OK : NB_ERR_NOT_PERMITTED;
 }
 
-static int file_resolve(request_t *request, struct managed_file *file)
+static int reference_part(request_t *request, const cJSON *reference, const char *key, char *out,
+			  size_t capacity)
+{
+	if (!reference)
+		return query_string(request, key, out, capacity);
+
+	const cJSON *value = cJSON_GetObjectItemCaseSensitive(reference, key);
+	if (value && !cJSON_IsString(value))
+		return NB_ERR_INVAL;
+
+	return nb_str_copy_to(nb_str_from_cstr(value ? value->valuestring : ""), out, capacity);
+}
+
+static int file_resolve_reference(request_t *request, struct managed_file *file,
+				  const cJSON *reference)
 {
 	const char *session = path_param_borrow(request, "id");
 	if (!session || !store_session_owned_by(request->store, session, request->user_id))
 		return NB_ERR_NOT_PERMITTED;
 
 	char workspace[PATH_MAX], output[PATH_MAX], path[PATH_MAX], root[16], artifact[64];
-	int rc = query_string(request, "path", path, sizeof(path));
+	int rc = reference_part(request, reference, "path", path, sizeof(path));
 	if (!rc)
-		rc = query_string(request, "root", root, sizeof(root));
+		rc = reference_part(request, reference, "root", root, sizeof(root));
 
 	if (!rc)
-		rc = query_string(request, "artifact", artifact, sizeof(artifact));
+		rc = reference_part(request, reference, "artifact", artifact, sizeof(artifact));
 
 	if (!rc)
 		rc = fcgi_bridge_file_roots(request->bridge, request->user_id, workspace, output,
@@ -227,7 +243,77 @@ static int file_resolve(request_t *request, struct managed_file *file)
 	if (!rc)
 		rc = nb_str_copy_to(nb_str_from_cstr(mount_name), file->root, sizeof(file->root));
 
-	return rc ? rc : file_open_under(file, mount, file->path);
+	if (!rc)
+		rc = file_open_under(file, mount, file->path);
+
+	nb_buf native_path NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!rc)
+		rc = nb_path_concat(&native_path, mount, file->path);
+
+	if (!rc)
+		rc = nb_str_copy_to(nb_buf_str(&native_path), file->native_path,
+				    sizeof(file->native_path));
+
+	return rc;
+}
+
+static int file_resolve(request_t *request, struct managed_file *file)
+{
+	return file_resolve_reference(request, file, NULL);
+}
+
+int fcgi_files_model_input_copy(request_t *request, const cJSON *attachments, const char *display,
+				char **out)
+{
+	if (!display || !out || *out || (attachments && !cJSON_IsArray(attachments)) ||
+	    cJSON_GetArraySize(attachments) > 16)
+		return NB_ERR_INVAL;
+
+	nb_buf input NB_CLEANUP(nb_buf_cleanup) = {0};
+	cJSON *files NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	if (!files || !nb_buf_append_cstr(&input, display))
+		return NB_ERR_NOMEM;
+
+	const cJSON *item;
+	cJSON_ArrayForEach (item, attachments) {
+		if (!cJSON_IsObject(item))
+			return NB_ERR_INVAL;
+
+		struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
+		int rc = file_resolve_reference(request, &file, item);
+		if (rc)
+			return rc == NB_ERR_NOMEM || rc == NB_ERR_INVAL || rc == NB_ERR_RANGE
+				       ? rc
+				       : NB_ERR_NOT_FOUND;
+
+		if (!S_ISREG(file.info.st_mode))
+			return NB_ERR_INVAL;
+
+		cJSON *entry = cJSON_CreateObject();
+		if (!entry)
+			return NB_ERR_NOMEM;
+
+		if (!cJSON_AddItemToArray(files, entry)) {
+			cJSON_Delete(entry);
+			return NB_ERR_NOMEM;
+		}
+
+		if (!cJSON_AddStringToObject(entry, "path", file.native_path) ||
+		    !cJSON_AddStringToObject(entry, "mime", file_mime(file.path)))
+			return NB_ERR_NOMEM;
+	}
+
+	if (cJSON_GetArraySize(files)) {
+		char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(files);
+		if (!json ||
+		    !nb_buf_append_cstr(&input,
+					"\n\nAttached local files for file and media tools:\n") ||
+		    !nb_buf_append_cstr(&input, json))
+			return NB_ERR_NOMEM;
+	}
+
+	*out = strdup(nb_buf_cstr(&input));
+	return *out ? NB_OK : NB_ERR_NOMEM;
 }
 
 static void file_error(request_t *request, int rc)
@@ -248,11 +334,24 @@ static cJSON *file_metadata(const char *root, const char *path, const struct sta
 
 	const char *name = strrchr(path, '/');
 	name = name ? name + 1 : path;
+	nb_buf version NB_CLEANUP(nb_buf_cleanup) = {0};
+#if defined(__APPLE__)
+	long nanoseconds = info->st_mtimespec.tv_nsec;
+#else
+	long nanoseconds = info->st_mtim.tv_nsec;
+#endif
+	if (!nb_buf_printf(&version, "%lld:%lld:%ld", (long long)info->st_mtime,
+			   (long long)info->st_size, nanoseconds)) {
+		cJSON_Delete(json);
+		return NULL;
+	}
+
 	if (!cJSON_AddStringToObject(json, "root", root) ||
 	    !cJSON_AddStringToObject(json, "path", path) ||
 	    !cJSON_AddStringToObject(json, "name", name) ||
 	    !cJSON_AddStringToObject(json, "type", S_ISDIR(info->st_mode) ? "directory" : "file") ||
 	    !cJSON_AddStringToObject(json, "mime", file_mime(path)) ||
+	    !cJSON_AddStringToObject(json, "version", nb_buf_cstr(&version)) ||
 	    !cJSON_AddNumberToObject(json, "size_bytes", (double)info->st_size) ||
 	    !cJSON_AddNumberToObject(json, "modified_at", (double)info->st_mtime)) {
 		cJSON_Delete(json);
@@ -281,6 +380,31 @@ void handle_file_meta(request_t *request)
 	}
 
 	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info);
+	if (json && !strcmp(file.root, "output")) {
+		nb_buf relative NB_CLEANUP(nb_buf_cleanup) = {0};
+		char *generation_json NB_CLEANUP(nb_charp_cleanup) = NULL;
+		if (nb_path_relative_under(&relative, file.native_path,
+					   fcgi_artifact_output_dir_borrow(request->bridge), false,
+					   NULL) == NB_OK &&
+		    store_artifact_generation_copy(request->store, request->user_id,
+						   nb_buf_cstr(&relative),
+						   &generation_json) == NB_OK) {
+			cJSON *generation = cJSON_Parse(generation_json);
+			if (generation) {
+				int restored = fcgi_media_generation_restore(
+					request->bridge, request->store, request->user_id,
+					file.native_path, generation);
+				if (restored == NB_ERR_NOMEM) {
+					cJSON_Delete(generation);
+					file_error(request, restored);
+					return;
+				}
+
+				cJSON_AddItemToObject(json, "generation", generation);
+			}
+		}
+	}
+
 	file_reply_json(request, json);
 }
 

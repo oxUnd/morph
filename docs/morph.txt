@@ -1424,10 +1424,42 @@ details or scrolling up pauses conversation following; Latest messages resumes
 it. Only visible layout changes trigger conversation following. Copy includes
 the full current text, including deltas not yet displayed. Tool stdout and
 stderr are readable output; arguments/full JSON remain available in details.
+Manually opened tool output stays open when that tool finishes. Typing and
+stream updates preserve existing image/video previews, playback and file-link
+focus. The input resizes before painting, without rebuilding the transcript.
+After initial account verification, temporary network/server failures during
+background checks retain the current conversation and draft while checks retry.
+Access rejection still blocks the application; every API call remains authorized
+by the server.
 Sub-agent mailbox deliveries are Agent messages with the sender and report type,
 never You messages. Reports are collapsed by default; expanding one renders its
 Markdown body, with the original transport envelope available in details.
 Live events and restored history use the same source classification.
+
+Generated output appears as a collapsed file card. Preview expands it on demand;
+image/video content is not downloaded while collapsed. The question-mark control
+at the upper right shows the recorded generation prompt on hover or focus.
+Use in message adds the file to the current session's composer without replacing
+its text. Remove an attachment with its close control. Up to 16 files can be
+included, including messages containing only attachments. Attachments remain
+with each in-memory draft across navigation; failed sends preserve them.
+Successful sends clear only submitted attachments, preserving concurrent edits.
+The same workflow supports queued feedback during execution.
+
+File references use the authenticated file manager protocol. At submission the
+server resolves and checks each file inside the user's mounts, then gives runtime
+the local paths using its existing input API. Web history shows readable file
+references; no binary-upload or model-execution path is added to Web storage.
+Generation prompts are saved once per artifact through the independent Web ORM.
+Older artifacts recover matching prompts from up to 500 runtime history entries;
+unrecoverable prompts are explicitly shown as unavailable, never guessed.
+FastCGI attaches each recorded output to its originating tool-result history
+message, using the same association for live recovery and the messages API.
+Reloading does not append historical files as newly generated results. Files
+without a recorded origin remain available in Files. The browser renders backend
+associations and deduplicates artifact IDs; it does not guess an output's turn.
+Only runtime artifact events register outputs. Referencing an existing file in
+an answer does not register another generated result.
 
 Files opens a file manager beside the conversation (full width on small screens).
 Workspace and Outputs browse the authenticated user's two file mounts. Message

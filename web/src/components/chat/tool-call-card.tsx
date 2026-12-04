@@ -9,9 +9,10 @@ import { cn, formatMaybeJson } from "@/lib/utils";
 type ToolItem = Extract<StreamItem, { kind: "tool" }>;
 export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: () => void }) {
   const [open, setOpen] = useState(item.status === "running" || item.status === "error");
+  const [inspecting, setInspecting] = useState(false);
   useEffect(() => {
-    setOpen(item.status === "running" || item.status === "error");
-  }, [item.status]);
+    if (!inspecting) setOpen(item.status === "running" || item.status === "error");
+  }, [item.status, inspecting]);
   const output = toolOutput(item.result) || item.stream || "";
   const summary = toolSummary(item.args);
   const Icon =
@@ -26,6 +27,7 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
     <Collapsible.Root
       open={open}
       onOpenChange={(expanded) => {
+        setInspecting(true);
         onInspect();
         setOpen(expanded);
       }}

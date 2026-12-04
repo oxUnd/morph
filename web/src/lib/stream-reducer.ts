@@ -2,6 +2,7 @@ import type {
   ArtifactData,
   AskUserData,
   OperationApprovalData,
+  SessionMessage,
   ToolApprovalData,
 } from "@/types/api";
 import type {
@@ -17,7 +18,9 @@ import type {
   TurnStartEventData,
 } from "@/types/events";
 import { type AgentMailItem, agentMailItems } from "./agent-mail";
+import { fileMessageDisplay } from "./message-files";
 import { asRecord, toolFailed } from "./tool-output";
+import { mergeTranscript } from "./transcript";
 
 export type StreamPhase = "idle" | "thinking" | "working" | "waiting" | "done";
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
@@ -344,14 +347,13 @@ interface RuntimeSnapshot {
   status: string;
   final_text?: string;
   stream_text?: string;
-  history?: { items: { role: string; content: string; turn_id: string; payload_json?: string }[] };
+  history?: { items: SessionMessage[] };
   events?: { name: string; agent_id?: string; turn_id: string; data: unknown }[];
   pending_interactions?: {
     interaction_id: string;
     kind: string;
     request: AskUserData & ToolApprovalData & OperationApprovalData & { tool_name?: string };
   }[];
-  artifacts?: { items: ArtifactData[] };
 }
 
 function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamState {
@@ -366,13 +368,15 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
   for (const item of [...(snapshot.history?.items ?? [])].reverse()) {
     if (item.role === "user" && item.turn_id === snapshot.turn_id) {
       if (asRecord(item.payload_json).source === "agent_mail") {
-        next.items.push(...agentMailItems(item.content, item.turn_id, nextId("restored-mail")));
+        next.items.push(
+          ...agentMailItems(item.content, item.turn_id ?? "", nextId("restored-mail")),
+        );
         continue;
       }
       next.items.push({
         kind: "user",
         id: nextId("restored-user"),
-        text: item.content,
+        text: fileMessageDisplay(item.content),
         turnId: item.turn_id,
         delivery: "delivered",
         feedback: asRecord(item.payload_json).source === "user",
@@ -426,14 +430,7 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
     else if (interaction.kind === "tool_approval") next = applyApproval(next, event);
     else if (interaction.kind === "operation_approval") next = applyOperationApproval(next, event);
   }
-  for (const artifact of snapshot.artifacts?.items ?? []) {
-    next.items.push({
-      kind: "artifact",
-      id: artifact.id,
-      turnId: artifact.turn_id ?? "",
-      artifact,
-    });
-  }
+  next.items = mergeTranscript(snapshot.history?.items ?? [], next.items);
   const restoredCounts = new Map<string, number>();
   const observedCounts = new Map<string, number>();
   const userKey = (turnId: string | null, text: string) => JSON.stringify([turnId, text]);
@@ -562,7 +559,7 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
       const data = event.data as {
         turn_id: string;
         agent_id?: string;
-        event?: { name?: string; data?: { text?: string } };
+        event?: { name?: string; data?: { text?: string; display_text?: string } };
       };
       if (data.agent_id && data.agent_id !== "/root") return state;
       if (data.event?.name === "react.agent.mail") {
@@ -575,7 +572,7 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
         };
       }
       if (data.event?.name !== "react.user.steer") return state;
-      const text = data.event.data?.text ?? "";
+      const text = data.event.data?.display_text ?? data.event.data?.text ?? "";
       const index = state.items.findIndex(
         (item) =>
           item.kind === "user" &&
@@ -600,17 +597,21 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
     }
     case "artifact_ready": {
       const artifact = event.data as ArtifactData;
+      const item: StreamItem = {
+        kind: "artifact",
+        id: artifact.id,
+        turnId: artifact.turn_id,
+        artifact,
+      };
+      const existing = state.items.findIndex(
+        (entry) => entry.kind === "artifact" && entry.id === artifact.id,
+      );
       return {
         ...state,
-        items: [
-          ...state.items,
-          {
-            kind: "artifact",
-            id: artifact.id || nextId("artifact"),
-            turnId: artifact.turn_id,
-            artifact,
-          },
-        ],
+        items:
+          existing < 0
+            ? [...state.items, item]
+            : state.items.map((entry, index) => (index === existing ? item : entry)),
       };
     }
     case "error": {

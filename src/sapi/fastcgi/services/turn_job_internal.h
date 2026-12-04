@@ -5,6 +5,7 @@
 #include <stdint.h>
 struct fcgi_bridge;
 struct session_store;
+struct cJSON;
 
 /* Web presentation only. Runtime owns execution, cancellation and interactions. */
 struct fcgi_turn_job {
@@ -23,5 +24,6 @@ struct fcgi_turn_job {
 		int64_t size_bytes;
 	} artifacts[32];
 	int artifacts_count;
+	struct cJSON *generations;
 };
 #endif

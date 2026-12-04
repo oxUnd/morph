@@ -1,5 +1,6 @@
 #include "sapi/fastcgi/handlers/handlers.h"
 #include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/handlers/files.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
@@ -27,7 +28,17 @@ void handle_post_turn(request_t *request)
 		return;
 	}
 
-	rc = fcgi_bridge_start(request->bridge, request->user_id, session, prompt, &result);
+	char *model_input NB_CLEANUP(nb_charp_cleanup) = NULL;
+	rc = fcgi_files_model_input_copy(request,
+					 cJSON_GetObjectItemCaseSensitive(input, "attachments"),
+					 prompt, &model_input);
+	if (rc) {
+		reply_runtime_error(request, rc);
+		return;
+	}
+
+	rc = fcgi_bridge_start_inputs(request->bridge, request->user_id, session, model_input,
+				      prompt, &result);
 	if (rc == NB_ERR_NO_SPACE || rc == NB_ERR_AGAIN) {
 		reply_json(request, 429, "{\"error\":\"quota_exceeded\"}");
 		return;

@@ -1,5 +1,6 @@
 import type { SessionMessage } from "@/types/api";
 import { agentMailItems } from "./agent-mail";
+import { fileMessageDisplay } from "./message-files";
 import type { StreamItem } from "./stream-reducer";
 import { asRecord, parseJson, toolFailed } from "./tool-output";
 
@@ -9,7 +10,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
     (a, b) => Number(a.sequence_no ?? a.id) - Number(b.sequence_no ?? b.id),
   )) {
     const turnId = message.turn_id ?? "";
-    const id = `history-${message.id}`;
+    const id = `history-${message.sequence_no ?? message.id}`;
     const payload = asRecord(message.payload_json);
     if (message.role === "user" && payload.source === "agent_mail") {
       items.push(...agentMailItems(message.content, turnId, id));
@@ -18,7 +19,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         kind: "user",
         id,
         turnId,
-        text: message.content,
+        text: fileMessageDisplay(message.content),
         delivery: "delivered",
         feedback: payload.source === "user",
       });
@@ -75,6 +76,9 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
       items.push({ kind: "final", id, turnId, text: message.content });
     } else if (message.role === "system" && message.content) {
       items.push({ kind: "reflection", id, turnId, text: message.content });
+    }
+    for (const artifact of message.artifacts ?? []) {
+      items.push({ kind: "artifact", id: artifact.id, turnId: artifact.turn_id, artifact });
     }
   }
   return items;

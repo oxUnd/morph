@@ -71,6 +71,10 @@ int fcgi_turn_events_message(struct fcgi_turn_job *view, const struct runtime_me
 	cJSON_AddStringToObject(payload, "agent_id", string(message->data, "agent_id"));
 	cJSON_AddNumberToObject(payload, "sequence", (double)message->sequence);
 	const char *agent = string(message->data, "agent_id");
+	int media_rc = fcgi_media_track_event(view, name, *agent ? agent : "/root", data);
+	if (media_rc)
+		return media_rc;
+
 	if (*agent && strcmp(agent, "/root")) {
 		cJSON_AddItemToObject(payload, "event", cJSON_Duplicate(message->data, 1));
 		return publish(view, "runtime_event", payload);
@@ -118,14 +122,6 @@ int fcgi_turn_events_message(struct fcgi_turn_job *view, const struct runtime_me
 		}
 
 		type = "final";
-	} else if (!strcmp(name, "artifact.ready")) {
-		fcgi_media_artifact_borrow(view, string(data, "path"), string(data, "kind"));
-	} else if (!strcmp(name, "react.observation")) {
-		const cJSON *artifacts = cJSON_GetObjectItemCaseSensitive(data, "artifacts");
-		const cJSON *item;
-		cJSON_ArrayForEach (item, artifacts)
-			fcgi_media_artifact_borrow(view, string(item, "path"),
-						   string(item, "kind"));
 	} else if (!strcmp(name, "interaction.resolved")) {
 		type = "interaction.resolved";
 	} else if (!strcmp(name, "auth.required")) {

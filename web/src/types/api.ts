@@ -44,6 +44,7 @@ export interface SessionMessage {
   kind?: string;
   tool_name?: string;
   tool_call_id?: string;
+  artifacts?: ArtifactData[];
   payload_json?: string;
   role: string;
   content: string;

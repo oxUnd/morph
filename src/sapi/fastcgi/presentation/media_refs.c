@@ -40,24 +40,6 @@ static const char *artifact_mime(const char *kind, const char *path)
 	return "application/octet-stream";
 }
 
-static const char *artifact_kind_for_path(const char *path)
-{
-	const char *dot;
-
-	if (!path)
-		return NULL;
-	dot = strrchr(path, '.');
-	if (!dot)
-		return NULL;
-	if (strcmp(dot, ".png") == 0 || strcmp(dot, ".jpg") == 0 || strcmp(dot, ".jpeg") == 0 ||
-	    strcmp(dot, ".webp") == 0)
-		return "image";
-	if (strcmp(dot, ".mp4") == 0 || strcmp(dot, ".webm") == 0 || strcmp(dot, ".mov") == 0 ||
-	    strcmp(dot, ".mkv") == 0)
-		return "video";
-	return NULL;
-}
-
 static int relative_under_root(const char *root, const char *path, char rel[512])
 {
 	nb_buf relative NB_CLEANUP(nb_buf_destroy) = {0};
@@ -65,7 +47,8 @@ static int relative_under_root(const char *root, const char *path, char rel[512]
 	       !nb_buf_empty(&relative) && nb_str_copy_to(nb_buf_str(&relative), rel, 512) == NB_OK;
 }
 
-static void artifact_publish_ready(struct fcgi_turn_job *j, const struct fcgi_turn_artifact *a)
+static void artifact_publish_ready(struct fcgi_turn_job *j, const struct fcgi_turn_artifact *a,
+				   const cJSON *generation)
 {
 	cJSON *obj;
 	char *json;
@@ -80,6 +63,9 @@ static void artifact_publish_ready(struct fcgi_turn_job *j, const struct fcgi_tu
 	cJSON_AddNumberToObject(obj, "size_bytes", (double)a->size_bytes);
 	cJSON_AddStringToObject(obj, "url", a->url);
 	cJSON_AddStringToObject(obj, "turn_id", j->turn_id);
+	if (generation)
+		cJSON_AddItemToObject(obj, "generation", cJSON_Duplicate(generation, 1));
+
 	json = cJSON_PrintUnformatted(obj);
 	cJSON_Delete(obj);
 	if (!json)
@@ -88,8 +74,9 @@ static void artifact_publish_ready(struct fcgi_turn_job *j, const struct fcgi_tu
 	free(json);
 }
 
-struct fcgi_turn_artifact *fcgi_media_artifact_borrow(struct fcgi_turn_job *j, const char *path,
-						      const char *kind)
+static struct fcgi_turn_artifact *artifact_generated_borrow(struct fcgi_turn_job *j,
+							    const char *path, const char *kind,
+							    const cJSON *generation)
 {
 	nb_buf expanded_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 
@@ -142,8 +129,14 @@ struct fcgi_turn_artifact *fcgi_media_artifact_borrow(struct fcgi_turn_job *j, c
 	snprintf(a->mime, sizeof(a->mime), "%s", artifact_mime(kind, real));
 	snprintf(a->filename, sizeof(a->filename), "%.*s", (int)sizeof(a->filename) - 1, filename);
 	a->size_bytes = st.st_size;
-	if (store_artifact_register(j->store, j->user_id, j->session_id, a->kind, a->mime,
-				    a->filename, rel, st.st_size, artifact_id) != 0) {
+	char *generation_json NB_CLEANUP(nb_charp_cleanup) =
+		generation ? cJSON_PrintUnformatted(generation) : NULL;
+	if (generation && !generation_json)
+		return NULL;
+
+	if (store_artifact_register_generated(j->store, j->user_id, j->session_id, a->kind, a->mime,
+					      a->filename, rel, st.st_size, generation_json,
+					      artifact_id) != 0) {
 		memset(a, 0, sizeof(*a));
 		return NULL;
 	}
@@ -151,26 +144,304 @@ struct fcgi_turn_artifact *fcgi_media_artifact_borrow(struct fcgi_turn_job *j, c
 	snprintf(a->url, sizeof(a->url), "/api/sessions/%s/files/content?artifact=%s",
 		 j->session_id, artifact_id);
 	j->artifacts_count++;
-	artifact_publish_ready(j, a);
+	artifact_publish_ready(j, a, generation);
 	return a;
 }
 
-static int path_char(int c)
+struct fcgi_turn_artifact *fcgi_media_artifact_borrow(struct fcgi_turn_job *job, const char *path,
+						      const char *kind)
 {
-	return c > 32 && c != '"' && c != '\'' && c != '<' && c != '>' && c != '[' && c != ']' &&
-	       c != '(' && c != ')' && c != '{' && c != '}';
+	return artifact_generated_borrow(job, path, kind, NULL);
 }
 
-static void trim_candidate_path(char *path)
+static const char *media_string(const cJSON *object, const char *key)
 {
-	size_t len;
+	const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, key));
+	return value ? value : "";
+}
 
-	len = strlen(path);
-	while (len > 0 && (path[len - 1] == ')' || path[len - 1] == ',' || path[len - 1] == '.' ||
-			   path[len - 1] == ';' || path[len - 1] == ':' || path[len - 1] == '!')) {
-		path[len - 1] = '\0';
-		len--;
+int fcgi_media_track_event(struct fcgi_turn_job *job, const char *name, const char *agent,
+			   const cJSON *data)
+{
+	if (!strcmp(name, "turn.started") && !strcmp(agent, "/root")) {
+		cJSON_Delete(job->generations);
+		job->generations = NULL;
 	}
+
+	if (!strcmp(name, "tool.result") || !strcmp(name, "tool.failed")) {
+		if (!job->generations)
+			job->generations = cJSON_CreateObject();
+
+		if (!job->generations)
+			return NB_ERR_NOMEM;
+
+		cJSON_DeleteItemFromObjectCaseSensitive(job->generations, agent);
+		const cJSON *args = cJSON_GetObjectItemCaseSensitive(data, "args");
+		const char *prompt = media_string(args, "prompt");
+		if (!strcmp(name, "tool.result")) {
+			cJSON *generation NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+			if (!generation || !cJSON_AddStringToObject(generation, "prompt", prompt) ||
+			    !cJSON_AddStringToObject(generation, "turn_id", job->turn_id) ||
+			    !cJSON_AddStringToObject(generation, "agent_id", agent) ||
+			    !cJSON_AddStringToObject(generation, "tool_call_id",
+						     media_string(data, "tool_call_id")) ||
+			    !cJSON_AddStringToObject(generation, "tool",
+						     media_string(data, "tool")) ||
+			    !cJSON_AddItemToObject(job->generations, agent, generation))
+				return NB_ERR_NOMEM;
+
+			generation = NULL;
+		}
+	}
+
+	const cJSON *generation = cJSON_GetObjectItemCaseSensitive(job->generations, agent);
+	if (!strcmp(name, "artifact.ready")) {
+		if (strcmp(media_string(generation, "tool"), media_string(data, "source")))
+			generation = NULL;
+
+		artifact_generated_borrow(job, media_string(data, "path"),
+					  media_string(data, "kind"), generation);
+	} else if (!strcmp(name, "react.observation")) {
+		if (strcmp(media_string(generation, "tool"), media_string(data, "tool")))
+			generation = NULL;
+
+		const cJSON *item;
+		cJSON_ArrayForEach (item, cJSON_GetObjectItemCaseSensitive(data, "artifacts"))
+			artifact_generated_borrow(job, media_string(item, "path"),
+						  media_string(item, "kind"), generation);
+	}
+
+	return NB_OK;
+}
+
+static cJSON *history_generation_copy(const cJSON *messages, const char *turn, const char *call_id)
+{
+	const cJSON *message;
+	cJSON_ArrayForEach (message, messages) {
+		if (strcmp(media_string(message, "kind"), "assistant_tool_calls") ||
+		    strcmp(media_string(message, "turn_id"), turn))
+			continue;
+
+		cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) =
+			cJSON_Parse(media_string(message, "payload_json"));
+		const cJSON *call;
+		cJSON_ArrayForEach (call, cJSON_GetObjectItemCaseSensitive(payload, "calls")) {
+			if (strcmp(media_string(call, "tool_call_id"), call_id))
+				continue;
+
+			const cJSON *input = cJSON_GetObjectItemCaseSensitive(call, "arguments");
+			cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) =
+				cJSON_IsString(input) ? cJSON_Parse(input->valuestring) : NULL;
+			const char *prompt = media_string(parsed ? parsed : input, "prompt");
+			if (!*prompt)
+				continue;
+
+			cJSON *generation NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+			if (!generation || !cJSON_AddStringToObject(generation, "prompt", prompt) ||
+			    !cJSON_AddStringToObject(generation, "tool",
+						     media_string(call, "name")))
+				return NULL;
+
+			cJSON *result = generation;
+			generation = NULL;
+			return result;
+		}
+	}
+
+	return NULL;
+}
+
+static cJSON *history_artifact_message(cJSON *messages, const char *path)
+{
+	cJSON *matched = NULL;
+	double sequence = -1;
+	cJSON *message;
+	cJSON_ArrayForEach (message, messages) {
+		if (strcmp(media_string(message, "role"), "tool"))
+			continue;
+
+		double current = cJSON_GetNumberValue(
+			cJSON_GetObjectItemCaseSensitive(message, "sequence_no"));
+		if (matched && current < sequence)
+			continue;
+
+		cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) =
+			cJSON_Parse(media_string(message, "payload_json"));
+		const cJSON *artifact;
+		cJSON_ArrayForEach (artifact,
+				    cJSON_GetObjectItemCaseSensitive(payload, "artifacts")) {
+			if (!strcmp(media_string(artifact, "path"), path)) {
+				matched = message;
+				sequence = current;
+			}
+		}
+	}
+
+	return matched;
+}
+
+static int history_generation_bind(struct session_store *store, const char *user,
+				   const char *artifact_id, const cJSON *messages,
+				   const cJSON *message, cJSON *generation)
+{
+	const char *turn = media_string(message, "turn_id");
+	const char *call = media_string(message, "tool_call_id");
+	int origin_missing = strcmp(media_string(generation, "turn_id"), turn) ||
+			     strcmp(media_string(generation, "tool_call_id"), call);
+	int prompt_missing =
+		!*media_string(generation, "prompt") &&
+		!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(generation, "prompt_unavailable"));
+	if (!origin_missing && !prompt_missing)
+		return NB_OK;
+
+	if (origin_missing) {
+		cJSON_DeleteItemFromObjectCaseSensitive(generation, "turn_id");
+		cJSON_DeleteItemFromObjectCaseSensitive(generation, "tool_call_id");
+		cJSON_DeleteItemFromObjectCaseSensitive(generation, "agent_id");
+		if (!cJSON_AddStringToObject(generation, "turn_id", turn) ||
+		    !cJSON_AddStringToObject(generation, "tool_call_id", call) ||
+		    !cJSON_AddStringToObject(generation, "agent_id", "/root"))
+			return NB_ERR_NOMEM;
+	}
+
+	if (prompt_missing) {
+		cJSON *found NB_CLEANUP(cJSON_DeleteOwner) =
+			history_generation_copy(messages, turn, call);
+		cJSON_DeleteItemFromObjectCaseSensitive(generation, "prompt");
+		cJSON_DeleteItemFromObjectCaseSensitive(generation, "tool");
+		if (found) {
+			if (!cJSON_AddStringToObject(generation, "prompt",
+						     media_string(found, "prompt")) ||
+			    !cJSON_AddStringToObject(generation, "tool",
+						     media_string(found, "tool")))
+				return NB_ERR_NOMEM;
+		} else if (!cJSON_AddBoolToObject(generation, "prompt_unavailable", 1)) {
+			return NB_ERR_NOMEM;
+		}
+	}
+
+	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(generation);
+	return json ? store_artifact_generation_set(store, user, artifact_id, json) : NB_ERR_NOMEM;
+}
+
+int fcgi_media_history_enrich(struct fcgi_bridge *bridge, struct session_store *store,
+			      const char *user, const char *session, cJSON *history)
+{
+	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc = store_artifact_list_json(store, user, session, &json);
+	if (rc)
+		return rc;
+
+	cJSON *listed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+	if (!listed)
+		return NB_ERR_NOMEM;
+
+	cJSON *messages = cJSON_GetObjectItemCaseSensitive(history, "items");
+	cJSON *artifact;
+	cJSON_ArrayForEach (artifact, cJSON_GetObjectItemCaseSensitive(listed, "items")) {
+		cJSON *generation = cJSON_GetObjectItemCaseSensitive(artifact, "generation");
+		if (!generation) {
+			generation = cJSON_AddObjectToObject(artifact, "generation");
+			if (!generation)
+				return NB_ERR_NOMEM;
+		}
+
+		const char *agent = media_string(generation, "agent_id");
+		if (*agent && strcmp(agent, "/root"))
+			continue;
+
+		cJSON *matched = NULL;
+		const char *turn = media_string(generation, "turn_id");
+		const char *call = media_string(generation, "tool_call_id");
+		if (*turn && *call) {
+			cJSON *message;
+			cJSON_ArrayForEach (message, messages) {
+				if (!strcmp(media_string(message, "role"), "tool") &&
+				    !strcmp(media_string(message, "turn_id"), turn) &&
+				    !strcmp(media_string(message, "tool_call_id"), call))
+					matched = message;
+			}
+		} else {
+			struct artifact_record record = {0};
+			rc = store_artifact_get(store, media_string(artifact, "id"), user, &record);
+			if (rc)
+				return rc;
+
+			nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+			rc = nb_path_concat(&path, fcgi_artifact_output_dir_borrow(bridge),
+					    record.relative_path);
+			if (rc)
+				return rc;
+
+			matched = history_artifact_message(messages, nb_buf_cstr(&path));
+		}
+
+		if (!matched)
+			continue;
+
+		rc = history_generation_bind(store, user, media_string(artifact, "id"), messages,
+					     matched, generation);
+		if (rc)
+			return rc;
+
+		cJSON *attached = cJSON_GetObjectItemCaseSensitive(matched, "artifacts");
+		if (!attached)
+			attached = cJSON_AddArrayToObject(matched, "artifacts");
+
+		if (!attached ||
+		    !cJSON_AddStringToObject(artifact, "turn_id", media_string(matched, "turn_id")))
+			return NB_ERR_NOMEM;
+
+		int exists = 0;
+		const cJSON *existing;
+		cJSON_ArrayForEach (existing, attached) {
+			if (!strcmp(media_string(existing, "id"), media_string(artifact, "id")))
+				exists = 1;
+		}
+
+		if (!exists) {
+			cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(artifact, 1);
+			if (!copy || !cJSON_AddItemToArray(attached, copy))
+				return NB_ERR_NOMEM;
+
+			copy = NULL;
+		}
+	}
+
+	return NB_OK;
+}
+
+int fcgi_media_generation_restore(struct fcgi_bridge *bridge, struct session_store *store,
+				  const char *user, const char *path, cJSON *generation)
+{
+	if (!generation || *media_string(generation, "prompt") ||
+	    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(generation, "prompt_unavailable")))
+		return NB_OK;
+
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *history NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	if (!params || !cJSON_AddNumberToObject(params, "limit", 500))
+		return NB_ERR_NOMEM;
+
+	int rc = fcgi_bridge_session_request(bridge, user, media_string(generation, "session_id"),
+					     "history.list", params, &history);
+	if (rc)
+		return rc;
+
+	cJSON *messages = cJSON_GetObjectItemCaseSensitive(history, "items");
+	cJSON *message = history_artifact_message(messages, path);
+	if (message)
+		return history_generation_bind(store, user, media_string(generation, "artifact_id"),
+					       messages, message, generation);
+
+	if (!cJSON_AddBoolToObject(generation, "prompt_unavailable", 1)) {
+		return NB_ERR_NOMEM;
+	}
+
+	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(generation);
+	return json ? store_artifact_generation_set(store, user,
+						    media_string(generation, "artifact_id"), json)
+		    : NB_ERR_NOMEM;
 }
 
 static int append_artifact_tag(nb_buf *buf, const struct fcgi_turn_artifact *artifact)
@@ -179,62 +450,14 @@ static int append_artifact_tag(nb_buf *buf, const struct fcgi_turn_artifact *art
 		return NB_ERR_INVAL;
 
 	return nb_buf_printf(buf, "![Generated %s](%s)", artifact->kind, artifact->url)
-		       ? NB_OK : NB_ERR_NOMEM;
-}
-
-static int candidate_path(struct fcgi_turn_job *j, const char *token, char out[PATH_MAX])
-{
-	nb_buf output_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
-	int output_path_status = NB_OK;
-
-	if (!token || !*token)
-		return 0;
-	if (token[0] == '/' || token[0] == '~') {
-		snprintf(out, PATH_MAX, "%s", token);
-		return 1;
-	}
-	if (((output_path_status =
-		      nb_path_concat(&output_path_buffer, bridge_output_dir(j), token)) != NB_OK
-		     ? output_path_status
-	     : (output_path_status = nb_str_copy_to(nb_buf_str(&output_path_buffer), out,
-						    PATH_MAX)) == NB_ERR_RANGE
-		     ? NB_ERR_NAME_TOO_LONG
-		     : output_path_status) != 0)
-		return 0;
-	return 1;
+		       ? NB_OK
+		       : NB_ERR_NOMEM;
 }
 
 char *fcgi_media_refs_render_copy(struct fcgi_turn_job *job, const char *text)
 {
-	if (!text)
-		return strdup("");
-
-	/* Keep Markdown and persisted history identical. File presentation belongs
-	 * to the file manager; scanning only preserves legacy artifact discovery. */
-	const char *cursor = text;
-	while (*cursor) {
-		while (*cursor && !path_char((unsigned char)*cursor))
-			cursor++;
-
-		const char *start = cursor;
-		while (*cursor && path_char((unsigned char)*cursor))
-			cursor++;
-
-		size_t length = (size_t)(cursor - start);
-		char token[PATH_MAX];
-		char path[PATH_MAX];
-		if (!length || length >= sizeof(token))
-			continue;
-
-		memcpy(token, start, length);
-		token[length] = '\0';
-		trim_candidate_path(token);
-		const char *kind = artifact_kind_for_path(token);
-		if (kind && candidate_path(job, token, path))
-			fcgi_media_artifact_borrow(job, path, kind);
-	}
-
-	return strdup(text);
+	/* Referencing a file is not evidence that this execution created it. */
+	return job ? strdup(text ? text : "") : NULL;
 }
 
 char *fcgi_media_refs_summary_copy(struct fcgi_turn_job *j)

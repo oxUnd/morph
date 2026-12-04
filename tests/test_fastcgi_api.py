@@ -266,6 +266,12 @@ retry_count = 0
                 query = urllib.parse.urlencode({'root': 'output', 'path': 'result.txt'})
                 status, _, raw = call(endpoint, 'GET', files + '/content', query=query, user=user)
                 assert status == 200 and raw == 'generated', (status, raw)
+                status, _, raw = call(endpoint, 'GET', files + '/meta', query=query, user=user)
+                original_version = json.loads(raw)['version']
+                info = (output / 'result.txt').stat()
+                os.utime(output / 'result.txt', ns=(info.st_atime_ns, info.st_mtime_ns + 1))
+                status, _, raw = call(endpoint, 'GET', files + '/meta', query=query, user=user)
+                assert status == 200 and json.loads(raw)['version'] != original_version, raw
                 with (workspace / 'large.bin').open('wb') as large:
                     large.truncate(9 * 1024 * 1024)
                 status, _, raw = call(endpoint, 'GET', files + '/content',
@@ -283,6 +289,49 @@ retry_count = 0
                     assert status == 404, (path, status, raw)
                 status, _, raw = call(endpoint, 'GET', files + '/meta', query='path=%00', user=user)
                 assert status == 400, (status, raw)
+                for attachment in [
+                        {'root': 'workspace', 'path': '../secret.txt'},
+                        {'root': 'workspace', 'path': str(outside)},
+                        {'root': 'workspace', 'path': 'escape'},
+                        {'root': 'workspace', 'path': 'pipe'},
+                        {'root': 'workspace', 'path': 'demo'},
+                        {'root': 'unknown', 'path': 'file'}]:
+                    status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
+                                          {'prompt': 'Use file', 'attachments': [attachment]}, user)
+                    assert status in (400, 403, 404), (attachment, status, raw)
+                for attachments in [None, {}, ['bad'], [{'root': 'output', 'path': 'result.txt'}] * 17]:
+                    status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
+                                          {'prompt': 'Use file', 'attachments': attachments}, user)
+                    assert status == 400, (status, raw)
+                stream = harness.EventStream(endpoint, session, user)
+                try:
+                    display = 'Read the attachment\n\nAttached files:\n- [result.txt](morph-file://output/result.txt)'
+                    status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
+                                          {'prompt': display, 'attachments': [{'root': 'output', 'path': 'result.txt'}]}, user)
+                    assert status == 202, (status, raw)
+                    turn = json.loads(raw)['turn_id']
+                    body, release = harness.Model.requests.get(timeout=8)
+                    assert str(output / 'result.txt') in json.dumps(body), body
+                    feedback = 'Use the JSON too\n\nAttached files:\n- [data.json](morph-file://workspace/demo/data.json)'
+                    status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/actions',
+                                          {'type': 'prompt', 'payload': {'turn_id': turn, 'text': feedback,
+                                           'expedite': False, 'attachments': [{'root': 'workspace', 'path': 'demo/data.json'}]}}, user)
+                    assert status == 202, (status, raw)
+                    release.delta = {'tool_calls': [{'index': 0, 'id': 'read_attachment',
+                        'type': 'function', 'function': {'name': 'file_info',
+                        'arguments': json.dumps({'path': str(output / 'result.txt')})}}]}
+                    release.set()
+                    body, release = harness.Model.requests.get(timeout=8)
+                    assert str(folder / 'data.json') in json.dumps(body), body
+                    release.delta = {'content': 'Attachments are available.'}
+                    release.set()
+                    stream.wait('turn_end', turn=turn)
+                    status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}/messages', user=user)
+                    users = [item['content'] for item in json.loads(raw)['items'] if item['role'] == 'user']
+                    assert any(text.startswith(display) for text in users), users
+                    assert any(feedback in text for text in users), users
+                finally:
+                    stream.close()
                 status, _, raw = call(endpoint, 'GET', files, user='')
                 assert status == 401, (status, raw)
                 status, _, raw = call(endpoint, 'POST', '/api/admin/invitations',

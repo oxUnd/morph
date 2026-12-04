@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactElement } from "react";
+import { Children, isValidElement, memo, type ReactElement } from "react";
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -25,36 +25,43 @@ const components: Components = {
       <table {...props} />
     </div>
   ),
+  a: function MarkdownLink({ node: _node, href, children, ...props }) {
+    const manager = useFileManager();
+    const base = useFileBase();
+    const reference = manager && href ? fileReference(href, base) : null;
+    return reference ? (
+      <FileLink reference={reference}>{children}</FileLink>
+    ) : (
+      <a {...props} href={href} rel="noreferrer" target="_blank">
+        {children}
+      </a>
+    );
+  },
+  img: function MarkdownImage({ node: _node, src, alt, ...props }) {
+    const manager = useFileManager();
+    const base = useFileBase();
+    const reference = manager && typeof src === "string" ? fileReference(src, base) : null;
+    return reference && manager ? (
+      <FileMedia sessionId={manager.sessionId} reference={reference} alt={alt ?? ""} />
+    ) : (
+      <img {...props} src={src} alt={alt ?? ""} />
+    );
+  },
 };
 
-export function Markdown({ content, className }: { content: string; className?: string }) {
+export const Markdown = memo(function Markdown({
+  content,
+  className,
+}: {
+  content: string;
+  className?: string;
+}) {
   const manager = useFileManager();
   const base = useFileBase();
-  const renderers: Components = {
-    ...components,
-    a: ({ node: _node, href, children, ...props }) => {
-      const reference = manager && href ? fileReference(href, base) : null;
-      return reference ? (
-        <FileLink reference={reference}>{children}</FileLink>
-      ) : (
-        <a {...props} href={href} rel="noreferrer" target="_blank">
-          {children}
-        </a>
-      );
-    },
-    img: ({ node: _node, src, alt, ...props }) => {
-      const reference = manager && typeof src === "string" ? fileReference(src, base) : null;
-      return reference && manager ? (
-        <FileMedia sessionId={manager.sessionId} reference={reference} alt={alt ?? ""} />
-      ) : (
-        <img {...props} src={src} alt={alt ?? ""} />
-      );
-    },
-  };
   return (
     <div className={cn("prose-morph min-w-0", className)}>
       <ReactMarkdown
-        components={renderers}
+        components={components}
         urlTransform={(url) =>
           manager && fileReference(url, base) ? url : defaultUrlTransform(url)
         }
@@ -77,4 +84,4 @@ export function Markdown({ content, className }: { content: string; className?: 
       </ReactMarkdown>
     </div>
   );
-}
+});

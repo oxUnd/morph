@@ -43,6 +43,12 @@ static char *artifact_json_array(const struct norm_rows *rows)
 		cJSON_AddStringToObject(item, "status", row->status.ptr);
 		cJSON_AddNumberToObject(item, "created_at", (double)row->created_at);
 		cJSON_AddStringToObject(item, "url", url);
+		if (!row->missing_generation_json) {
+			cJSON *generation = cJSON_Parse(row->generation_json.ptr);
+			if (generation)
+				cJSON_AddItemToObject(item, "generation", generation);
+		}
+
 		cJSON_AddItemToArray(items, item);
 	}
 
@@ -85,7 +91,8 @@ static int artifact_quota_allows(struct orm_scope *scope, const char *user_id, c
 static int artifact_register_write(struct session_store *store, const char *user_id,
 				   const char *session_id, const char *kind, const char *mime,
 				   const char *filename, const char *relative_path,
-				   int64_t size_bytes, char *id, size_t capacity)
+				   int64_t size_bytes, const char *generation_json, char *id,
+				   size_t capacity)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};
@@ -112,6 +119,8 @@ static int artifact_register_write(struct session_store *store, const char *user
 		.status = NB_STR_LIT("ready"),
 		.created_at = fcgi_store_now(),
 		.missing_expires_at = true,
+		.generation_json = nb_str_from_cstr(generation_json ? generation_json : ""),
+		.missing_generation_json = !generation_json,
 	};
 
 	rc = orm_status(&store->db,
@@ -135,6 +144,16 @@ int store_artifact_register(struct session_store *store, const char *user_id,
 			    const char *filename, const char *relative_path, int64_t size_bytes,
 			    char out_artifact_id[64])
 {
+	return store_artifact_register_generated(store, user_id, session_id, kind, mime, filename,
+						 relative_path, size_bytes, NULL, out_artifact_id);
+}
+
+int store_artifact_register_generated(struct session_store *store, const char *user_id,
+				      const char *session_id, const char *kind, const char *mime,
+				      const char *filename, const char *relative_path,
+				      int64_t size_bytes, const char *generation_json,
+				      char out_artifact_id[64])
+{
 	char id[64];
 
 	if (!store || !user_id || !session_id || !kind || !mime || !filename || !relative_path)
@@ -147,7 +166,8 @@ int store_artifact_register(struct session_store *store, const char *user_id,
 
 	rc = fcgi_store_transaction_end(
 		store, artifact_register_write(store, user_id, session_id, kind, mime, filename,
-					       relative_path, size_bytes, id, sizeof(id)));
+					       relative_path, size_bytes, generation_json, id,
+					       sizeof(id)));
 	if (rc == 0 && out_artifact_id)
 		rc = nb_str_copy_to(nb_str_from_cstr(id), out_artifact_id, 64);
 
@@ -212,6 +232,85 @@ int store_artifact_get(struct session_store *store, const char *artifact_id, con
 	}
 
 	return rc;
+}
+
+int store_artifact_generation_set(struct session_store *store, const char *user_id,
+				  const char *artifact_id, const char *generation_json)
+{
+	if (!store || !user_id || !artifact_id || !generation_json)
+		return NB_ERR_INVAL;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	int rc = orm_scope_begin(&store->db, &scope);
+	const struct norm_expr predicates[] = {
+		norm_eq(norm_col(&orm_fcgi_artifacts, 0), orm_string(artifact_id)),
+		norm_eq(norm_col(&orm_fcgi_artifacts, 1), orm_string(user_id)),
+	};
+	const struct norm_assignment change = {
+		.column = norm_col(&orm_fcgi_artifacts, 11),
+		.value = orm_string(generation_json),
+	};
+	if (!rc)
+		rc = orm_update_rows(&scope, &orm_fcgi_artifacts, &change, 1,
+				     norm_and(predicates, 2), NULL);
+
+	return rc;
+}
+
+int store_artifact_generation_copy(struct session_store *store, const char *user_id,
+				   const char *relative_path, char **out_json)
+{
+	if (!store || !user_id || !relative_path || !out_json || *out_json)
+		return NB_ERR_INVAL;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	struct norm_error error = {0};
+	const struct norm_expr predicates[] = {
+		norm_eq(norm_col(&orm_fcgi_artifacts, 1), orm_string(user_id)),
+		norm_eq(norm_col(&orm_fcgi_artifacts, 6), orm_string(relative_path)),
+	};
+	const struct norm_order order = {
+		.column = norm_col(&orm_fcgi_artifacts, 9),
+		.direction = NORM_DESC,
+	};
+	const struct norm_select_query query = {
+		.where = norm_and(predicates, 2),
+		.order = &order,
+		.order_count = 1,
+		.has_limit = true,
+		.limit = 1,
+		.max_rows = 1,
+		.max_bytes = SIZE_MAX,
+	};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_status(&store->db,
+				norm_select(scope.connection, &orm_fcgi_artifacts, &query,
+					    orm_scope_call(&scope), &rows, &error),
+				&error);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_artifacts_row *row = norm_rows_at(rows, 0);
+	if (!row)
+		return NB_ERR_NOT_FOUND;
+
+	cJSON *generation NB_CLEANUP(cJSON_DeleteOwner) =
+		row->missing_generation_json ? cJSON_CreateObject()
+					     : cJSON_Parse(row->generation_json.ptr);
+	if (!generation || !cJSON_IsObject(generation))
+		return NB_ERR_NOMEM;
+
+	cJSON_DeleteItemFromObjectCaseSensitive(generation, "artifact_id");
+	cJSON_DeleteItemFromObjectCaseSensitive(generation, "session_id");
+	if (!cJSON_AddStringToObject(generation, "artifact_id", row->id.ptr) ||
+	    !cJSON_AddStringToObject(generation, "session_id", row->session_id.ptr))
+		return NB_ERR_NOMEM;
+
+	*out_json = cJSON_PrintUnformatted(generation);
+	return *out_json ? NB_OK : NB_ERR_NOMEM;
 }
 
 int store_artifact_list_json(struct session_store *store, const char *user_id,

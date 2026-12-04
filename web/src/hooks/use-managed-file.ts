@@ -3,7 +3,11 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { type FileReference, fileKey, PREVIEW_MAX_BYTES } from "@/lib/files";
 
-export function useManagedFile(sessionId: string, reference: FileReference) {
+export function useManagedFile(
+  sessionId: string,
+  reference: FileReference,
+  options: { preview?: boolean; collapseGenerated?: boolean } = {},
+) {
   const metadata = useQuery({
     queryKey: ["file", sessionId, fileKey(reference), "meta"],
     queryFn: () => api.fileMeta(sessionId, reference),
@@ -11,13 +15,21 @@ export function useManagedFile(sessionId: string, reference: FileReference) {
     retry: false,
   });
   const content = useQuery({
-    queryKey: ["file", sessionId, fileKey(reference), "content", metadata.data?.modified_at],
+    queryKey: [
+      "file",
+      sessionId,
+      fileKey(reference),
+      "content",
+      metadata.data?.version ?? metadata.data?.modified_at,
+    ],
     queryFn: () => api.fileContent(sessionId, reference, true),
     enabled:
+      options.preview !== false &&
+      !(options.collapseGenerated && metadata.data?.generation) &&
       !!metadata.data &&
       metadata.data.type === "file" &&
       metadata.data.size_bytes <= PREVIEW_MAX_BYTES,
-    staleTime: 3000,
+    staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
   const [objectUrl, setObjectUrl] = useState("");

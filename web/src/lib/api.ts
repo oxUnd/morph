@@ -195,10 +195,17 @@ export const api = {
     );
   },
 
-  sendTurn(sessionId: string, prompt: string): Promise<{ turn_id: string; status: string }> {
+  sendTurn(
+    sessionId: string,
+    prompt: string,
+    attachments?: FileReference[],
+  ): Promise<{ turn_id: string; status: string }> {
     return request<{ turn_id: string; status: string }>(
       `/api/sessions/${encodeURIComponent(sessionId)}/turns`,
-      { method: "POST", body: jsonBody({ prompt }) },
+      {
+        method: "POST",
+        body: jsonBody({ prompt, ...(attachments?.length ? { attachments } : {}) }),
+      },
     );
   },
 

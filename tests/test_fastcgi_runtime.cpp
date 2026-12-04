@@ -6,6 +6,7 @@ extern "C" {
 #include "sapi/fastcgi/services/turn_job_internal.h"
 #include "sapi/fastcgi/session_store.h"
 #include "persistence/orm/fcgi_sessions.h"
+#include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/database.h"
 #include "persistence/orm/session.h"
 #include <nb/cleanup.h>
@@ -131,7 +132,7 @@ TEST_F(FastcgiRuntimeTest, LegacyNewChatNameUsesThePersistedDisplayTitle)
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(created, "name")), "New chat");
 }
 
-TEST_F(FastcgiRuntimeTest, FileLinksKeepOriginalMarkdownAndUseFileManagerMediaUrls)
+TEST_F(FastcgiRuntimeTest, FileLinksKeepOriginalMarkdownWithoutRegisteringReferencedFiles)
 {
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	ASSERT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, nullptr), NB_OK);
@@ -148,7 +149,136 @@ TEST_F(FastcgiRuntimeTest, FileLinksKeepOriginalMarkdownAndUseFileManagerMediaUr
 		fcgi_media_refs_render_copy(&job, markdown.c_str());
 	ASSERT_NE(rendered, nullptr);
 	EXPECT_EQ(rendered, markdown);
+	ASSERT_EQ(job.artifacts_count, 0);
+	char *listed NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_artifact_list_json(store, "alice", "ses_files", &listed), NB_OK);
+	cJSON *files NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(listed);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(files, "items")), 0);
+}
+
+TEST_F(FastcgiRuntimeTest, GeneratedPromptsFollowTheirAgentAndPersistWithArtifacts)
+{
+	std::filesystem::create_directories(root + "/output/alice");
+	std::string image = root + "/output/alice/child.png";
+	std::ofstream(image) << "fixture";
+	struct fcgi_turn_job job{};
+	job.bridge = bridge;
+	job.store = store;
+	snprintf(job.user_id, sizeof(job.user_id), "%s", "alice");
+	snprintf(job.session_id, sizeof(job.session_id), "%s", "ses_generation");
+	snprintf(job.turn_id, sizeof(job.turn_id), "%s", "turn_generation");
+	cJSON *child NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse("{\"tool\":\"img_gen\",\"tool_call_id\":\"child_call\","
+			    "\"args\":{\"prompt\":\"Child image prompt\"}}");
+	cJSON *parent NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse("{\"tool\":\"img_gen\",\"args\":{\"prompt\":\"Parent image prompt\"}}");
+	ASSERT_EQ(fcgi_media_track_event(&job, "tool.result", "/root/child", child), NB_OK);
+	cJSON *generations NB_CLEANUP(cJSON_DeleteOwner) = job.generations;
+	ASSERT_EQ(fcgi_media_track_event(&job, "tool.result", "/root", parent), NB_OK);
+	cJSON *artifact NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON_AddStringToObject(artifact, "path", image.c_str());
+	cJSON_AddStringToObject(artifact, "kind", "image");
+	cJSON_AddStringToObject(artifact, "source", "img_gen");
+	ASSERT_EQ(fcgi_media_track_event(&job, "artifact.ready", "/root/child", artifact), NB_OK);
 	ASSERT_EQ(job.artifacts_count, 1);
-	EXPECT_EQ(std::string(job.artifacts[0].url).find(
-			  "/api/sessions/ses_files/files/content?artifact=art_"), 0U);
+	EXPECT_EQ(std::string(job.artifacts[0].url)
+			  .find("/api/sessions/ses_generation/files/content?artifact=art_"),
+		  0U);
+	char *json NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_artifact_generation_copy(store, "alice", "alice/child.png", &json), NB_OK);
+	cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "prompt")),
+		     "Child image prompt");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "turn_id")),
+		     "turn_generation");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "tool_call_id")),
+		     "child_call");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "agent_id")), "/root/child");
+	char *foreign NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(store_artifact_generation_copy(store, "bob", "alice/child.png", &foreign),
+		  NB_ERR_NOT_FOUND);
+}
+
+TEST_F(FastcgiRuntimeTest, HistoryOwnsArtifactPlacementAndRecoversLegacyIdentity)
+{
+	char old_id[64];
+	char new_id[64];
+	char child_id[64];
+	char orphan_id[64];
+	char foreign_id[64];
+	ASSERT_EQ(store_artifact_register(store, "alice", "ses_files", "image", "image/png",
+					  "old.png", "alice/old.png", 5, old_id),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register_generated(
+			  store, "alice", "ses_files", "image", "image/png", "new.png",
+			  "alice/new.png", 5,
+			  "{\"turn_id\":\"new\",\"tool_call_id\":\"call\",\"agent_id\":\"/root\","
+			  "\"prompt\":\"New prompt\"}",
+			  new_id),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register_generated(store, "alice", "ses_files", "image",
+						    "image/png", "child.png", "alice/child.png", 5,
+						    "{\"turn_id\":\"new\",\"tool_call_id\":"
+						    "\"call\",\"agent_id\":\"/root/child\","
+						    "\"prompt\":\"Child prompt\"}",
+						    child_id),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register(store, "alice", "ses_files", "image", "image/png",
+					  "orphan.png", "alice/orphan.png", 5, orphan_id),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register(store, "bob", "ses_files", "image", "image/png",
+					  "foreign.png", "bob/foreign.png", 5, foreign_id),
+		  NB_OK);
+
+	cJSON *history NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		"{\"items\":["
+		"{\"sequence_no\":2,\"turn_id\":\"old\",\"kind\":\"assistant_tool_calls\"},"
+		"{\"sequence_no\":3,\"turn_id\":\"old\",\"role\":\"tool\",\"tool_call_id\":"
+		"\"call\"},"
+		"{\"sequence_no\":4,\"turn_id\":\"old\",\"role\":\"assistant\"},"
+		"{\"sequence_no\":7,\"turn_id\":\"new\",\"role\":\"tool\",\"tool_call_id\":"
+		"\"call\"},"
+		"{\"sequence_no\":8,\"turn_id\":\"new\",\"role\":\"assistant\"}]}");
+	cJSON *messages = cJSON_GetObjectItem(history, "items");
+	cJSON_AddStringToObject(cJSON_GetArrayItem(messages, 0), "payload_json",
+				"{\"calls\":[{\"tool_call_id\":\"call\",\"name\":\"img_gen\","
+				"\"arguments\":{\"prompt\":\"Old prompt\"}}]}");
+	cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *paths = cJSON_AddArrayToObject(payload, "artifacts");
+	cJSON *path = cJSON_CreateObject();
+	std::string native_path =
+		std::string(fcgi_artifact_output_dir_borrow(bridge)) + "/alice/old.png";
+	cJSON_AddStringToObject(path, "path", native_path.c_str());
+	cJSON_AddItemToArray(paths, path);
+	char *payload_json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(payload);
+	cJSON_AddStringToObject(cJSON_GetArrayItem(messages, 1), "payload_json", payload_json);
+
+	ASSERT_EQ(fcgi_media_history_enrich(bridge, store, "alice", "ses_files", history), NB_OK);
+	ASSERT_EQ(fcgi_media_history_enrich(bridge, store, "alice", "ses_files", history), NB_OK);
+	cJSON *old_files = cJSON_GetObjectItem(cJSON_GetArrayItem(messages, 1), "artifacts");
+	cJSON *new_files = cJSON_GetObjectItem(cJSON_GetArrayItem(messages, 3), "artifacts");
+	ASSERT_EQ(cJSON_GetArraySize(old_files), 1);
+	ASSERT_EQ(cJSON_GetArraySize(new_files), 1);
+	EXPECT_STREQ(
+		cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(old_files, 0), "id")),
+		old_id);
+	EXPECT_STREQ(
+		cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(new_files, 0), "id")),
+		new_id);
+	EXPECT_EQ(cJSON_GetObjectItem(cJSON_GetArrayItem(messages, 2), "artifacts"), nullptr);
+	EXPECT_EQ(cJSON_GetObjectItem(cJSON_GetArrayItem(messages, 4), "artifacts"), nullptr);
+	char *saved_json NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_artifact_generation_copy(store, "alice", "alice/old.png", &saved_json),
+		  NB_OK);
+	cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved_json);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "turn_id")), "old");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "prompt")), "Old prompt");
+
+	cJSON *page NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *page_items = cJSON_AddArrayToObject(page, "items");
+	cJSON_AddItemToArray(page_items, cJSON_Duplicate(cJSON_GetArrayItem(messages, 3), 1));
+	ASSERT_EQ(fcgi_media_history_enrich(bridge, store, "alice", "ses_files", page), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(
+			  cJSON_GetObjectItem(cJSON_GetArrayItem(page_items, 0), "artifacts")),
+		  1);
 }

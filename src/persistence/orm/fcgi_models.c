@@ -104,6 +104,8 @@ static const struct norm_field fcgi_artifacts_fields[] = {
 		.null_offset = offsetof(struct orm_fcgi_artifacts_row, missing_expires_at),
 		.flags = NORM_FIELD_NULLABLE,
 	},
+	NORM_NULLABLE_FIELD(struct orm_fcgi_artifacts_row, generation_json, missing_generation_json,
+			    NORM_TYPE_TEXT, 0),
 };
 
 static const size_t idx_artifacts_user_session_fields[] = {1, 2};
@@ -668,7 +670,7 @@ const struct norm_model orm_fcgi_invitation_use = {
 	.indexes = invitation_use_indexes, .index_count = 1,
 };
 
-static int fcgi_title_schema_upgrade(struct orm_scope *scope)
+static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 {
 	struct norm_error error = {0};
 	bool has_title = false;
@@ -681,6 +683,16 @@ static int fcgi_title_schema_upgrade(struct orm_scope *scope)
 		rc = orm_status(scope->database,
 				norm_schema_add_column(scope->connection, &orm_fcgi_session_owner,
 						       3, orm_scope_call(scope), &error),
+				&error);
+	bool has_generation = false;
+	if (rc == NB_OK)
+		rc = orm_table_has_column(scope, NULL, "fcgi_artifacts", "generation_json",
+					  &has_generation);
+
+	if (rc == NB_OK && !has_generation)
+		rc = orm_status(scope->database,
+				norm_schema_add_column(scope->connection, &orm_fcgi_artifacts, 11,
+						       orm_scope_call(scope), &error),
 				&error);
 
 	if (rc == NB_OK)
@@ -720,7 +732,7 @@ int orm_fcgi_schema(struct db *db)
 	}
 
 	if (rc == NB_OK)
-		rc = fcgi_title_schema_upgrade(&scope);
+		rc = fcgi_web_schema_upgrade(&scope);
 
 	const struct orm_fcgi_quota_profiles_row defaults[] = {
 		{.name = NB_STR_LIT("admin"),

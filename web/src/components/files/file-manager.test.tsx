@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Markdown } from "@/components/markdown";
+import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
 import { api } from "@/lib/api";
 import { FileBaseContext, FileContext } from "@/lib/file-context";
 import { FileManagerProvider, FilesButton } from "./file-manager-provider";
@@ -58,9 +59,11 @@ it("browses real directory results and closes the panel", async () => {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <FileManagerProvider sessionId="s">
-        <FilesButton />
-      </FileManagerProvider>
+      <SessionStreamsProvider>
+        <FileManagerProvider sessionId="s">
+          <FilesButton />
+        </FileManagerProvider>
+      </SessionStreamsProvider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Files" }));

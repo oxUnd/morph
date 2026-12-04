@@ -1,8 +1,9 @@
 import { FolderOpen } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useSessionStreams } from "@/hooks/use-session-stream";
 import { FileContext, useFileManager } from "@/lib/file-context";
-import type { FileReference } from "@/lib/files";
+import type { FileReference, ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { FilePanel } from "./file-panel";
 
@@ -13,6 +14,7 @@ export function FileManagerProvider({
   sessionId: string;
   children: ReactNode;
 }) {
+  const streams = useSessionStreams();
   const [visible, setVisible] = useState(false);
   const [selected, setSelected] = useState<FileReference | null>(null);
   const context = useMemo(
@@ -26,8 +28,12 @@ export function FileManagerProvider({
       close() {
         setVisible(false);
       },
+      attach(file: ManagedFile) {
+        streams.get(sessionId).attach(file);
+        setVisible(false);
+      },
     }),
-    [sessionId, visible],
+    [sessionId, visible, streams],
   );
   return (
     <FileContext value={context}>

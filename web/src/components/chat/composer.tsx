@@ -1,7 +1,9 @@
-import { ArrowUp, Loader2, Square } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowUp, FileText, Loader2, Square, X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { FileLink } from "@/components/files/file-link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import type { DraftFile } from "@/lib/message-files";
 
 export function Composer({
   value,
@@ -12,6 +14,9 @@ export function Composer({
   disabled = false,
   onSend,
   onStop,
+  files = [],
+  onRemoveFile,
+  focusVersion = 0,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -21,10 +26,16 @@ export function Composer({
   disabled?: boolean;
   onSend: (text: string) => Promise<void>;
   onStop: () => Promise<void>;
+  files?: DraftFile[];
+  onRemoveFile?: (id: string) => void;
+  focusVersion?: number;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (focusVersion) textareaRef.current?.focus();
+  }, [focusVersion]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: resize on draft changes
-  useEffect(() => {
+  useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     textarea.style.height = "auto";
@@ -32,7 +43,7 @@ export function Composer({
   }, [value]);
 
   async function submit() {
-    if (!value.trim() || sending || stopping || disabled) return;
+    if ((!value.trim() && !files.length) || sending || stopping || disabled) return;
     try {
       await onSend(value);
     } catch {
@@ -41,6 +52,29 @@ export function Composer({
   }
   return (
     <div>
+      {files.length > 0 && (
+        <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-2">
+          {files.map(({ id, file }) => (
+            <li
+              key={id}
+              className="flex min-w-0 max-w-full items-center gap-2 rounded border border-border bg-background px-2 py-1 text-xs"
+            >
+              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+              <FileLink reference={file}>{file.name}</FileLink>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 shrink-0"
+                aria-label={`Remove ${file.name}`}
+                onClick={() => onRemoveFile?.(id)}
+              >
+                <X className="size-3" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex items-end gap-2 rounded-md border border-input bg-background p-2 focus-within:border-primary">
         <Textarea
           ref={textareaRef}
@@ -75,7 +109,7 @@ export function Composer({
           <Button
             size="sm"
             aria-label={running ? "Send feedback" : "Send message"}
-            disabled={!value.trim() || sending || stopping || disabled}
+            disabled={(!value.trim() && !files.length) || sending || stopping || disabled}
             onClick={() => void submit()}
           >
             {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}

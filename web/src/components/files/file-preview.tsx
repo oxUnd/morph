@@ -10,6 +10,7 @@ import { FileBaseContext, useFileManager } from "@/lib/file-context";
 import { type FileReference, fileKey, type ManagedFile, PREVIEW_MAX_BYTES } from "@/lib/files";
 import { prepareHtmlPreview } from "@/lib/html-preview";
 import { formatBytes } from "@/lib/utils";
+import { FileActions } from "./file-actions";
 
 function HtmlPreview({
   sessionId,
@@ -192,6 +193,7 @@ export function FilePreview({
             </Button>
           </fieldset>
         )}
+        <FileActions file={file} />
         <Button size="sm" variant="ghost" disabled={downloading} onClick={() => void download()}>
           <Download />
           {downloading ? "Downloading…" : "Download"}

@@ -10,6 +10,7 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactData }) {
       sessionId={manager.sessionId}
       reference={{ path: "", artifact: artifact.id }}
       alt={artifact.filename}
+      generated
     />
   );
 }

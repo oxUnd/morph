@@ -230,7 +230,14 @@ sends heartbeats every 15 seconds, and reconnects after a one-hour lifetime.
 Large records and eviction produce an explicit replay gap.
 
 Initial connections receive `ready` and `snapshot`. A snapshot includes runtime
-turn state, stream preview, history, pending interactions and Web artifacts.
+turn state, stream preview, history and pending interactions. FastCGI attaches
+registered artifacts to their originating tool-result history messages. The file
+inventory is not appended to the transcript. The browser renders this association
+and deduplicates live artifact deliveries by artifact ID; it does not infer file
+ownership from the current turn. Artifacts without a recorded origin remain in
+the file manager. Both the messages API and snapshot use this backend association.
+Only runtime artifact events register new outputs; mentioning an existing image
+in final Markdown does not register or announce another generated artifact.
 Reconnections with a retained `Last-Event-ID` replay subsequent records. An
 expired cursor or service restart emits `resync_required` and a fresh snapshot.
 Clients deduplicate by runtime sequence and recover history from the runtime API;
@@ -276,7 +283,35 @@ New text preserves the reading position; **Jump to latest** moves only the reade
 Copy always includes the full current text. Scrolling up also pauses conversation
 following; **Latest messages** resumes it. The conversation follows visible
 layout changes, coalesced to animation frames, instead of every hidden token.
+Draft edits and stream updates retain mounted Markdown media and links, preserving
+previews, playback and focus. Input resizing occurs before paint. Manually opened
+tool output stays open on completion. Temporary network/server errors during
+background account verification keep an already verified conversation mounted;
+initial verification and access rejection still block entry. Backend authorization
+remains authoritative for every request.
 Tool output is decoded for reading; full arguments and results remain in details.
+
+Generated output is a collapsed file card; expanding **Preview** loads its media.
+Generated image/video/file viewers expose a question-mark control for the exact
+recorded generation prompt and **Use in message** to attach that file to the
+current composer. Attachments retain the text draft, support removal and stay
+session-local across navigation. The limit is 16; attachment-only messages are
+supported. Failure preserves the draft and selected files. Success clears only
+submitted files and preserves concurrent edits. Reload clears unsent drafts/files.
+
+`POST /turns` and a `prompt` action accept an optional `attachments` array of
+file-manager references (`root`, `path`, or the current session's `artifact`).
+The server reuses the confined file reader to authorize regular files and adds
+their paths to runtime model input. Display text is submitted separately through
+`stored_user_input` / `display_text`; Web history renders the readable references
+without showing the appended model-only path context. No execution or persistence is reimplemented
+in the frontend. Running-turn attachments use the ordinary runtime input queue.
+Tool-result prompts and originating turn/call/agent identities are correlated
+with artifact events and stored
+atomically with artifact registration in Web ORM `generation_json`. Old stores
+receive that nullable column through ORM schema operations. Missing legacy
+provenance is recovered from matching artifact/call identities in up to 500 public
+runtime history records; unrecorded prompts are explicitly unavailable.
 
 The composer remains editable during execution. **Send feedback** posts a
 `prompt` action with the current `turn_id`, `text`, and `expedite: false`, using

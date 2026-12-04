@@ -14,6 +14,9 @@ function setStream(state: StreamState) {
   vi.mocked(useSessionStream).mockReturnValue({
     state,
     draft: "",
+    files: [],
+    focusVersion: 0,
+    removeFile: vi.fn(),
     sending: false,
     stopping: false,
     actionBusy: null,

@@ -441,6 +441,40 @@ TEST_F(FastcgiSessionStoreTest, UpgradesOldWebStoreAndKeepsTitlesAcrossReopen)
 	EXPECT_EQ(unlink(path), 0);
 }
 
+TEST_F(FastcgiSessionStoreTest, UpgradesGenerationMetadataAndKeepsItAcrossReopen)
+{
+	char path[] = "/tmp/morph-web-generation-XXXXXX";
+	int descriptor = mkstemp(path);
+	ASSERT_GE(descriptor, 0);
+	ASSERT_EQ(close(descriptor), 0);
+	struct session_store *file_store NB_CLEANUP(title_test_store_cleanup) =
+		session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	ASSERT_EQ(orm_fixture_execute(&file_store->db,
+				      "ALTER TABLE fcgi_artifacts DROP COLUMN generation_json"),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	char id[64];
+	ASSERT_EQ(store_artifact_register_generated(
+			  file_store, "user", "session", "image", "image/png", "image.png",
+			  "user/image.png", 5,
+			  "{\"prompt\":\"Watercolor cat\",\"tool\":\"img_gen\"}", id),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	char *json NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_artifact_generation_copy(file_store, "user", "user/image.png", &json),
+		  NB_OK);
+	cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "prompt")), "Watercolor cat");
+	session_store_close(file_store);
+	file_store = nullptr;
+	EXPECT_EQ(unlink(path), 0);
+}
+
 TEST_F(FastcgiSessionStoreTest, TitlesNormalizeWhitespaceAndRespectUtf8Boundaries)
 {
 	ASSERT_EQ(store_session_attach(store, "user", "unicode-title", 101), NB_OK);

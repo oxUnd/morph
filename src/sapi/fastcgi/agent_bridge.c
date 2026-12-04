@@ -412,6 +412,7 @@ static void channel_destroy(struct fcgi_channel *channel)
 		nb_thread_join_take(&channel->thread, NULL);
 
 	runtime_client_close(channel->client);
+	cJSON_Delete(channel->view.generations);
 	nb_cond_free(channel->changed);
 	nb_mutex_free(channel->submit_lock);
 	nb_mutex_free(channel->lock);
@@ -594,6 +595,12 @@ static int channel_call(struct fcgi_channel *channel, const char *method, const 
 int fcgi_bridge_start(struct fcgi_bridge *bridge, const char *user, const char *session,
 		      const char *input, cJSON **out)
 {
+	return fcgi_bridge_start_inputs(bridge, user, session, input, input, out);
+}
+
+int fcgi_bridge_start_inputs(struct fcgi_bridge *bridge, const char *user, const char *session,
+			     const char *input, const char *display, cJSON **out)
+{
 	if (!bridge || !user || !session || !input || !*input)
 		return NB_ERR_INVAL;
 
@@ -607,6 +614,7 @@ int fcgi_bridge_start(struct fcgi_bridge *bridge, const char *user, const char *
 
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	if (!params || !cJSON_AddStringToObject(params, "input", input) ||
+	    !cJSON_AddStringToObject(params, "stored_user_input", display) ||
 	    !cJSON_AddNumberToObject(params, "session_id", (double)channel->runtime_id))
 		return NB_ERR_NOMEM;
 
@@ -631,7 +639,7 @@ int fcgi_bridge_start(struct fcgi_bridge *bridge, const char *user, const char *
 		rc = channel_call(channel, "turn.start", params, out);
 		if (!rc && !previous_title) {
 			int title_rc =
-				fcgi_session_title_capture(bridge->store, user, session, input);
+				fcgi_session_title_capture(bridge->store, user, session, display);
 			if (title_rc)
 				nb_log_write(bridge->logger, NB_LOG_DEBUG,
 					     "Web session title capture failed: %d", title_rc);

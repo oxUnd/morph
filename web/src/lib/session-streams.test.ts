@@ -32,6 +32,44 @@ function fixture() {
   return { registry, signals };
 }
 describe("session stream ownership", () => {
+  it("keeps reusable files with each draft and sends them through the running turn queue", async () => {
+    const { registry } = fixture();
+    const first = registry.get("first");
+    const second = registry.get("second");
+    const file = {
+      root: "output" as const,
+      path: "image.png",
+      name: "image.png",
+      mime: "image/png",
+      type: "file" as const,
+      size_bytes: 10,
+      modified_at: 1,
+    };
+    first.attach(file);
+    first.attach(file);
+    expect(first.getSnapshot().files).toHaveLength(1);
+    expect(second.getSnapshot().files).toHaveLength(0);
+    first.setDraft("Edit this");
+    first.receive(event("turn_start", { turn_id: "running" }));
+    vi.mocked(api.postAction).mockRejectedValueOnce(new Error("Try again"));
+    await expect(first.sendPrompt("Edit this")).rejects.toThrow("Try again");
+    expect(first.getSnapshot().files).toHaveLength(1);
+    expect(first.getSnapshot().draft).toBe("Edit this");
+    vi.mocked(api.postAction).mockResolvedValue({ accepted: true });
+    await first.sendPrompt("Edit this");
+    expect(api.postAction).toHaveBeenLastCalledWith(
+      "first",
+      "prompt",
+      expect.objectContaining({
+        turn_id: "running",
+        expedite: false,
+        attachments: [{ root: "output", path: "image.png" }],
+      }),
+    );
+    expect(first.getSnapshot().files).toHaveLength(0);
+    expect(first.getSnapshot().draft).toBe("");
+    registry.dispose();
+  });
   it("keeps running sessions independent off screen and closes idle background streams", async () => {
     vi.useFakeTimers();
     const { registry, signals } = fixture();

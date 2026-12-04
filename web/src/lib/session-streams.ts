@@ -1,6 +1,8 @@
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
+import { fileKey, type ManagedFile } from "./files";
 import type { ActionRequest } from "./interactions";
+import { type DraftFile, messageWithFiles } from "./message-files";
 import { parseSSEData, type SSEFrame, SSEParser } from "./sse";
 import {
   createInitialStreamState,
@@ -12,6 +14,8 @@ import {
 export interface SessionView {
   state: StreamState;
   draft: string;
+  files: DraftFile[];
+  focusVersion: number;
   sending: boolean;
   stopping: boolean;
   actionBusy: string | null;
@@ -27,6 +31,8 @@ export class SessionStream {
   private view: SessionView = {
     state: createInitialStreamState(),
     draft: "",
+    files: [],
+    focusVersion: 0,
     sending: false,
     stopping: false,
     actionBusy: null,
@@ -72,6 +78,20 @@ export class SessionStream {
     this.update({ state: streamReducer(this.view.state, action) });
   }
   setDraft = (draft: string) => this.update({ draft });
+  attach = (file: ManagedFile) => {
+    if (file.type !== "file") return;
+    const existing = this.view.files.some((item) => fileKey(item.file) === fileKey(file));
+    if (!existing && this.view.files.length >= 16) {
+      this.update({ error: "You can attach up to 16 files to a message." });
+      return;
+    }
+    this.update({
+      files: existing ? this.view.files : [...this.view.files, { id: crypto.randomUUID(), file }],
+      focusVersion: this.view.focusVersion + 1,
+    });
+  };
+  removeFile = (id: string) =>
+    this.update({ files: this.view.files.filter((item) => item.id !== id) });
   clearError = () => this.update({ error: null });
 
   retain = () => {
@@ -209,7 +229,8 @@ export class SessionStream {
   }
 
   sendPrompt = async (text: string) => {
-    const prompt = text.trim();
+    const selected = this.view.files;
+    const prompt = messageWithFiles(text, selected);
     if (!prompt || this.view.sending || this.view.stopping) return;
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
@@ -217,7 +238,14 @@ export class SessionStream {
     this.dispatch({ type: "user", text: prompt, id, turnId });
     try {
       if (turnId) {
-        await api.postAction(this.id, "prompt", { turn_id: turnId, text: prompt, expedite: false });
+        await api.postAction(this.id, "prompt", {
+          turn_id: turnId,
+          text: prompt,
+          expedite: false,
+          ...(selected.length
+            ? { attachments: selected.map(({ file }) => ({ root: file.root, path: file.path })) }
+            : {}),
+        });
         this.dispatch({
           type: "accepted",
           id,
@@ -226,7 +254,13 @@ export class SessionStream {
           finished: this.ended.has(turnId),
         });
       } else {
-        const accepted = await api.sendTurn(this.id, prompt);
+        const accepted = selected.length
+          ? await api.sendTurn(
+              this.id,
+              prompt,
+              selected.map(({ file }) => ({ root: file.root, path: file.path })),
+            )
+          : await api.sendTurn(this.id, prompt);
         this.dispatch({ type: "accepted", id, turnId: accepted.turn_id, feedback: false });
         if (!this.ended.has(accepted.turn_id) && !this.view.state.turnId) {
           this.dispatch({
@@ -238,7 +272,13 @@ export class SessionStream {
       }
       this.refresh(this.id);
       // Clear only the submitted draft; preserve any edits made during the request.
-      if (this.view.draft.trim() === prompt) this.setDraft("");
+      if (this.view.draft.trim() === text.trim()) {
+        const submitted = new Set(selected.map((item) => item.id));
+        this.update({
+          draft: "",
+          files: this.view.files.filter((item) => !submitted.has(item.id)),
+        });
+      }
       if (!this.controller && !this.reconnectTimer) void this.connect();
     } catch (error) {
       this.dispatch({ type: "remove_user", id });

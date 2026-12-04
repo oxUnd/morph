@@ -17,6 +17,8 @@ struct orm_fcgi_artifacts_row {
 	int64_t created_at;
 	int64_t expires_at;
 	bool missing_expires_at;
+	nb_str generation_json;
+	bool missing_generation_json;
 };
 extern const struct norm_model orm_fcgi_artifacts;
 

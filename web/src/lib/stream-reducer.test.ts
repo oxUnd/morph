@@ -137,6 +137,48 @@ describe("streamReducer transcript", () => {
 });
 
 describe("runtime snapshots", () => {
+  it("restores backend message attachments without appending the session file inventory", () => {
+    const artifact = {
+      id: "image",
+      turn_id: "old",
+      kind: "image",
+      mime: "image/png",
+      filename: "image.png",
+      size_bytes: 5,
+      url: "/api/artifacts/image",
+    };
+    let restored = dispatchEvent(createInitialStreamState(), {
+      id: 0,
+      type: "snapshot",
+      data: {
+        turn_id: "latest",
+        status: "completed",
+        history: {
+          items: [
+            {
+              sequence_no: 2,
+              role: "tool",
+              tool_call_id: "call",
+              turn_id: "old",
+              content: "{}",
+              artifacts: [artifact],
+            },
+            { sequence_no: 3, role: "assistant", turn_id: "old", content: "Old answer" },
+            { sequence_no: 4, role: "user", turn_id: "latest", content: "Next question" },
+          ],
+        },
+        artifacts: {
+          items: Array.from({ length: 5 }, (_, index) => ({ ...artifact, id: `old-${index}` })),
+        },
+      },
+    });
+    expect(restored.items.map((item) => item.kind)).toEqual(["tool", "artifact", "final", "user"]);
+    restored = dispatchEvent(restored, { id: 0, type: "artifact_ready", data: artifact });
+    restored = dispatchEvent(restored, { id: 0, type: "artifact_ready", data: artifact });
+    expect(restored.items.filter((item) => item.kind === "artifact")).toHaveLength(1);
+    expect(restored.items[1]).toMatchObject({ kind: "artifact", id: "image" });
+  });
+
   it("restores a live preview and the exact pending approval id", () => {
     const restored = streamReducer(createInitialStreamState(), {
       type: "event",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SessionMessage } from "@/types/api";
+import type { ArtifactData, SessionMessage } from "@/types/api";
 import { toolFailed, toolOutput } from "./tool-output";
 import { historyItems, mergeTranscript } from "./transcript";
 
@@ -30,6 +30,15 @@ const history = [
   }),
   message(4, "assistant", "Found two files"),
 ];
+const image: ArtifactData = {
+  id: "artifact-image",
+  turn_id: "turn",
+  kind: "image",
+  mime: "image/png",
+  filename: "image.png",
+  size_bytes: 5,
+  url: "/api/artifacts/artifact-image",
+};
 describe("public runtime history presentation", () => {
   it("pairs calls/results and decodes nested stdout", () => {
     const tool = historyItems(history).find((item) => item.kind === "tool");
@@ -45,6 +54,22 @@ describe("public runtime history presentation", () => {
     expect(items.filter((item) => item.kind === "user")).toHaveLength(1);
     expect(items.filter((item) => item.kind === "tool")).toHaveLength(1);
     expect(items.filter((item) => item.kind === "final")).toHaveLength(1);
+  });
+  it("renders files only where the backend attached them and deduplicates live delivery", () => {
+    const messages = history.map((item) =>
+      item.role === "tool" ? { ...item, artifacts: [image] } : item,
+    );
+    const live = [{ kind: "artifact" as const, id: image.id, turnId: "turn", artifact: image }];
+    const items = mergeTranscript(messages, live);
+    expect(items.map((item) => item.kind)).toEqual([
+      "user",
+      "reasoning",
+      "tool",
+      "artifact",
+      "final",
+    ]);
+    expect(items.filter((item) => item.kind === "artifact")).toHaveLength(1);
+    expect(historyItems(history).filter((item) => item.kind === "artifact")).toHaveLength(0);
   });
 });
 

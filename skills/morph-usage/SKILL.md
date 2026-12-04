@@ -60,8 +60,11 @@ Do not assume an older installed binary supports unreleased source changes.
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - FastCGI deployment, storage boundaries, SSE recovery, Web thinking/reasoning
-  readers and scroll following, in-turn Web feedback,
-  concurrent sessions, persistent Web session titles, agent reports, file browsing/previews, user roles, admin invitations and Web actions: `*morph-fastcgi*`
+  readers and scroll following, input/output flicker, in-turn Web feedback,
+  concurrent sessions, persistent Web session titles, agent reports, file browsing/previews,
+  collapsed generated files, backend-owned artifact/message associations,
+  generation prompts, reusing files as message attachments,
+  user roles, admin invitations and Web actions: `*morph-fastcgi*`
   and [FastCGI configuration](references/configuration.md#fastcgi-web-adapter).
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.

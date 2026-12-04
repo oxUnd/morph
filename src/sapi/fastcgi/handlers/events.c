@@ -3,8 +3,8 @@
 #include "sapi/fastcgi/auth.h"
 #include "sapi/fastcgi/event_store.h"
 #include "sapi/fastcgi/stream_pool.h"
+#include "sapi/fastcgi/presentation/media_refs.h"
 #include "persistence/orm/fcgi_sessions.h"
-#include "persistence/orm/fcgi_artifacts.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
 #include <nb/signal.h>
@@ -26,20 +26,13 @@ static int snapshot_write(request_t *request, const char *session, int64_t *curs
 					     "history.list", NULL, &history);
 	if (!rc)
 		rc = fcgi_bridge_snapshot(request->bridge, request->user_id, session, &snapshot);
+	if (!rc)
+		rc = fcgi_media_history_enrich(request->bridge, request->store, request->user_id,
+					       session, history);
 
 	if (rc)
 		return rc;
 
-	char *artifacts_json NB_CLEANUP(nb_charp_cleanup) = NULL;
-	rc = store_artifact_list_json(request->store, request->user_id, session, &artifacts_json);
-	if (rc)
-		return rc;
-
-	cJSON *artifacts = cJSON_Parse(artifacts_json);
-	if (!artifacts)
-		return NB_ERR_NOMEM;
-
-	cJSON_AddItemToObject(snapshot, "artifacts", artifacts);
 	cJSON_AddItemToObject(snapshot, "history", history);
 	history = NULL;
 	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(snapshot);

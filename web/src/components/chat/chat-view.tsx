@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ChevronRight, Loader2, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -132,7 +132,7 @@ function Process({
   );
 }
 
-function Transcript({
+const Transcript = memo(function Transcript({
   items,
   turnId,
   onInspect,
@@ -160,7 +160,7 @@ function Transcript({
       <StreamItemView key={block.id} item={block.items[0] as StreamItem} onInspect={onInspect} />
     ),
   );
-}
+});
 
 function PendingInteractionView({
   interaction,
@@ -182,6 +182,9 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
   const {
     state,
     draft,
+    files,
+    focusVersion,
+    removeFile,
     setDraft,
     sending,
     stopping,
@@ -328,6 +331,9 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         )}
         <Composer
           value={draft}
+          files={files}
+          focusVersion={focusVersion}
+          onRemoveFile={removeFile}
           onChange={setDraft}
           running={running}
           sending={sending}

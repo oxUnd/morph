@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { isApiError } from "@/lib/api";
 import { clearAuth, useAuth } from "@/lib/auth";
 import { AuthScreen } from "./auth-screen";
 
@@ -17,7 +18,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
         Checking your account…
       </div>
     );
-  if (user.isError)
+  const accessRejected =
+    isApiError(user.error) &&
+    user.error.status >= 400 &&
+    user.error.status < 500 &&
+    ![408, 429].includes(user.error.status);
+  if (user.isError && (!user.data || accessRejected))
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6">
         <p role="alert" className="text-sm">

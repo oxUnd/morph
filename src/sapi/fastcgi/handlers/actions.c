@@ -1,7 +1,10 @@
 #include "sapi/fastcgi/handlers/handlers.h"
 #include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/handlers/files.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include <nb/cleanup.h>
+#include <nb/err.h>
+#include <string.h>
 
 void handle_post_action(request_t *request)
 {
@@ -19,10 +22,33 @@ void handle_post_action(request_t *request)
 	}
 
 	const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "type"));
-	const cJSON *payload = cJSON_GetObjectItemCaseSensitive(body, "payload");
+	cJSON *payload = cJSON_GetObjectItemCaseSensitive(body, "payload");
 	if (!type || !*type || !cJSON_IsObject(payload)) {
 		reply_400(request, "type and object payload are required");
 		return;
+	}
+
+	const cJSON *attachments = cJSON_GetObjectItemCaseSensitive(payload, "attachments");
+	if (!strcmp(type, "prompt") && attachments) {
+		const char *display =
+			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "text"));
+		char *model_input NB_CLEANUP(nb_charp_cleanup) = NULL;
+		rc = fcgi_files_model_input_copy(request, attachments, display, &model_input);
+		if (rc) {
+			reply_runtime_error(request, rc);
+			return;
+		}
+
+		if (!cJSON_AddStringToObject(payload, "display_text", display)) {
+			reply_runtime_error(request, NB_ERR_NOMEM);
+			return;
+		}
+
+		cJSON_DeleteItemFromObjectCaseSensitive(payload, "text");
+		if (!cJSON_AddStringToObject(payload, "text", model_input)) {
+			reply_runtime_error(request, NB_ERR_NOMEM);
+			return;
+		}
 	}
 
 	rc = fcgi_bridge_action(request->bridge, request->user_id, session, type, payload);
