@@ -14,6 +14,14 @@ void handle_login(request_t *r);
 void handle_logout(request_t *r);
 void handle_me_quota(request_t *r);
 
+void handle_me(request_t *r);
+void handle_admin_users(request_t *r);
+void handle_admin_user_update(request_t *r);
+void handle_admin_invites(request_t *r);
+void handle_admin_invite_create(request_t *r);
+void handle_admin_invite_update(request_t *r);
+void handle_admin_invite_uses(request_t *r);
+
 /* sessions */
 void handle_create_session(request_t *r);
 void handle_list_sessions(request_t *r);

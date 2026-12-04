@@ -1,5 +1,6 @@
 #include "sapi/fastcgi/handlers/handlers.h"
 #include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/auth.h"
 #include "sapi/fastcgi/event_store.h"
 #include "sapi/fastcgi/stream_pool.h"
 #include "persistence/orm/fcgi_sessions.h"
@@ -75,6 +76,7 @@ static void sse_serve(request_t *request)
 		return;
 
 	int64_t deadline = nb_time_deadline_after_ns(SSE_LIFETIME_NS);
+	int64_t identity_check = nb_time_monotonic_ms();
 	while (nb_time_remaining_ns(deadline)) {
 		if (request->shutdown && nb_atomic_int_load(request->shutdown))
 			break;
@@ -82,6 +84,14 @@ static void sse_serve(request_t *request)
 		struct event_record event = {0};
 		int rc = events_wait_after(request->store, session, cursor, SSE_HEARTBEAT_SECONDS,
 					   &event);
+		if (nb_time_monotonic_ms() - identity_check >= 15000) {
+			identity_check = nb_time_monotonic_ms();
+			if (!auth_check(request)) {
+				free(event.payload_json);
+				break;
+			}
+		}
+
 		if (rc == NB_ERR_STALE) {
 			sse_write_event(request, 0, "resync_required",
 					"{\"reason\":\"replay_gap\"}");

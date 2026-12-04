@@ -3,6 +3,8 @@
 #include "persistence/orm/fcgi_users.h"
 #include <nb/cleanup.h>
 #include <nb/time.h>
+#include <stdlib.h>
+#include <string.h>
 
 void handle_health(request_t *request)
 {
@@ -16,7 +18,11 @@ void handle_health(request_t *request)
 	int sessions = 0;
 	fcgi_bridge_status(request->bridge, &users, &sessions);
 	cJSON_AddStringToObject(root, "status", "ok");
-	cJSON_AddBoolToObject(root, "setup_required", store_setup_required(request->store));
+	int setup = store_setup_required(request->store);
+	cJSON_AddBoolToObject(root, "setup_required", setup);
+	const char *signup = getenv("MORPH_FCGI_ALLOW_SIGNUP");
+	cJSON_AddBoolToObject(root, "signup_enabled", !setup && (!signup || strcmp(signup, "0")));
+	cJSON_AddBoolToObject(root, "invitation_required", 1);
 	cJSON_AddNumberToObject(root, "ts", (double)(nb_time_now_ms() / 1000));
 	cJSON *runtime = cJSON_AddObjectToObject(root, "runtime");
 	cJSON_AddStringToObject(runtime, "interface", "client");

@@ -1369,8 +1369,26 @@ copy selects SQLite without modifying the original config. Generated files go
 under MORPH_FCGI_OUTPUT_DIR/<user-id>/ (parent default ~/.morph/output/fastcgi).
 
 Web account setup accepts usernames of 3-63 ASCII letters, digits, _, - or .
-and passwords of at least eight UTF-8 bytes. The form checks these rules before
+and passwords of 8-255 UTF-8 bytes. The form checks these rules before
 submission and shows the server's explanation when a request is rejected.
+
+The first installation creates an admin account. Later registrations require an
+invitation code and always create the user role. Administrators open /admin via
+Administration to list users, change admin/user roles and enable/disable accounts.
+Ordinary users cannot access management pages or APIs. Every request checks the
+current account role and status; disabling revokes existing tokens. Re-enabling
+requires a new sign-in. Existing SSE connections recheck within 15 seconds.
+Already accepted work is not automatically undone. ORM write transactions prevent
+concurrent changes from disabling or demoting the last enabled administrator.
+
+Administrators generate invitation codes in batches (1-100), set uses per code
+(1-1000), expiry (default seven days, or none) and an optional note. The full code
+is displayed once; only its hash and short hint are stored. The list shows active,
+disabled, expired and used states, counters and registered users. Registration
+and invitation consumption are atomic; failed duplicate-name signup does not
+consume a code. Set MORPH_FCGI_ALLOW_SIGNUP=0 to close registration; otherwise
+invitation-only signup is enabled. The old static MORPH_FCGI_SIGNUP_CODE no longer
+authorizes signup. No user wallet, recharge or billing enforcement is enabled.
 
 The Web New chat action omits the session name so runtime generates a unique
 name; the interface initially displays these conversations as New chat.

@@ -3,6 +3,7 @@
 #include "handlers.h"
 #include <nb/err.h>
 #include "persistence/orm/fcgi_users.h"
+#include "persistence/orm/fcgi_invitations.h"
 #include "persistence/orm/fcgi_quota.h"
 #include "persistence/orm/fcgi_tokens.h"
 #include "../session_store.h"
@@ -55,7 +56,9 @@ static int read_user_password(request_t *r, char **body_out, cJSON **root_out,
 	}
 	u = cJSON_GetObjectItem(root, "username");
 	p = cJSON_GetObjectItem(root, "password");
-	code = cJSON_GetObjectItem(root, "signup_code");
+	code = cJSON_GetObjectItemCaseSensitive(root, "invitation_code");
+	if (!code)
+		code = cJSON_GetObjectItemCaseSensitive(root, "signup_code");
 	if (!cJSON_IsString(u) || !u->valuestring || !cJSON_IsString(p) || !p->valuestring) {
 		cJSON_Delete(root);
 		free(body);
@@ -122,7 +125,6 @@ void handle_install(request_t *r)
 void handle_signup(request_t *r)
 {
 	const char *allow = getenv("MORPH_FCGI_ALLOW_SIGNUP");
-	const char *required_code = getenv("MORPH_FCGI_SIGNUP_CODE");
 	char *body = NULL;
 	cJSON *root = NULL;
 	const char *username = NULL;
@@ -137,7 +139,7 @@ void handle_signup(request_t *r)
 		reply_json(r, 403, "{\"error\":\"setup_required\"}");
 		return;
 	}
-	if (!allow || strcmp(allow, "1") != 0) {
+	if (allow && !strcmp(allow, "0")) {
 		reply_json(r, 403, "{\"error\":\"signup_disabled\"}");
 		return;
 	}
@@ -149,17 +151,14 @@ void handle_signup(request_t *r)
 			reply_body_error(r, rc);
 		return;
 	}
-	if (required_code && *required_code &&
-	    (!signup_code || strcmp(signup_code, required_code) != 0)) {
-		cJSON_Delete(root);
-		free(body);
-		reply_json(r, 403, "{\"error\":\"invalid_signup_code\"}");
-		return;
-	}
 	snprintf(username_buf, sizeof(username_buf), "%s", username);
-	rc = store_create_user(r->store, username, password, "user", user_id);
+	rc = store_signup_user(r->store, username, password, signup_code, user_id);
 	cJSON_Delete(root);
 	free(body);
+	if (rc == NB_ERR_NOT_PERMITTED) {
+		reply_json(r, 403, "{\"error\":\"invalid_invitation\",\"message\":\"Invitation code is invalid, disabled, expired or fully used\"}");
+		return;
+	}
 	if (rc == NB_ERR_EXISTS) {
 		reply_json(r, 409, "{\"error\":\"user_exists\"}");
 		return;
@@ -221,7 +220,6 @@ void handle_login(request_t *r)
 	}
 
 	expires = (int64_t)time(NULL) + 24 * 3600;
-	auth_token_created(r->auth, token, user.user_id, user.username, user.role, expires);
 	obj = cJSON_CreateObject();
 	if (!obj) {
 		reply_500(r, "oom");
@@ -251,7 +249,6 @@ void handle_logout(request_t *r)
 			return;
 		}
 
-		auth_token_revoked(r->auth, r->auth_hdr + 7);
 	}
 	reply_204(r);
 }

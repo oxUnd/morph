@@ -112,4 +112,28 @@ struct orm_fcgi_login_tokens_row {
 	int64_t expires_at;
 };
 extern const struct norm_model orm_fcgi_login_tokens;
+struct orm_fcgi_invitation_row {
+	nb_str id;
+	nb_str code_hash;
+	nb_str code_hint;
+	nb_str label;
+	nb_str created_by;
+	int64_t enabled;
+	int64_t max_uses;
+	int64_t uses;
+	int64_t expires_at;
+	bool missing_expires_at;
+	int64_t created_at;
+	int64_t last_used_at;
+	bool missing_last_used_at;
+};
+extern const struct norm_model orm_fcgi_invitation;
+
+struct orm_fcgi_invitation_use_row {
+	nb_str user_id;
+	nb_str invitation_id;
+	nb_str username;
+	int64_t used_at;
+};
+extern const struct norm_model orm_fcgi_invitation_use;
 #endif

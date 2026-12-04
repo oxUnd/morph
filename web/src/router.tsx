@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { AppShell } from "@/components/layout/app-shell";
+import { AdminPage } from "@/pages/admin-page";
 import { IndexPage } from "@/pages/index-page";
 import { SessionPage } from "@/pages/session-page";
 
@@ -28,7 +29,13 @@ const sessionRoute = createRoute({
   component: SessionPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, sessionRoute]);
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin",
+  component: AdminPage,
+});
+
+const routeTree = rootRoute.addChildren([indexRoute, sessionRoute, adminRoute]);
 
 export const router = createRouter({
   routeTree,

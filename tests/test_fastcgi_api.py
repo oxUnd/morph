@@ -285,8 +285,13 @@ retry_count = 0
                 assert status == 400, (status, raw)
                 status, _, raw = call(endpoint, 'GET', files, user='')
                 assert status == 401, (status, raw)
+                status, _, raw = call(endpoint, 'POST', '/api/admin/invitations',
+                                      {'max_uses': 1}, user=user)
+                assert status == 201, (status, raw)
+                invitation = json.loads(raw)['items'][0]['code']
                 status, _, raw = call(endpoint, 'POST', '/api/signup',
-                                      {'username': 'other-user', 'password': 'other-password'})
+                                      {'username': 'other-user', 'password': 'other-password',
+                                       'invitation_code': invitation})
                 assert status == 201, (status, raw)
                 other = json.loads(raw)['user_id']
                 status, _, raw = call(endpoint, 'GET', files, user=other)
@@ -327,6 +332,114 @@ retry_count = 0
                 status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=admin_auth)
                 assert status == 201, (status, raw)
                 assert Path(json.loads(raw)['workdir']).resolve() == workspace.resolve(), raw
+                # Role checks apply to the API, independently of Web navigation.
+                status, _, raw = call(endpoint, 'GET', '/api/me', extra=other_auth)
+                assert status == 200 and json.loads(raw)['role'] == 'user', raw
+                status, _, raw = call(endpoint, 'GET', '/api/admin/users', extra=other_auth)
+                assert status == 403, (status, raw)
+                status, _, raw = call(endpoint, 'POST', '/api/admin/invitations', {}, extra=other_auth)
+                assert status == 403, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{user}',
+                                      {'role': 'user'}, extra=admin_auth)
+                assert status == 409 and json.loads(raw)['error'] == 'last_admin', (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{other}',
+                                      {'role': 'owner'}, extra=admin_auth)
+                assert status == 400, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{other}',
+                                      {'role': 'admin'}, extra=admin_auth)
+                assert status == 204, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/admin/users', extra=other_auth)
+                assert status == 200 and 'password_hash' not in raw, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{other}',
+                                      {'role': 'user'}, extra=admin_auth)
+                assert status == 204, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/admin/users', extra=other_auth)
+                assert status == 403, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{other}',
+                                      {'disabled': True}, extra=admin_auth)
+                assert status == 204, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/me', extra=other_auth)
+                assert status == 401, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{other}',
+                                      {'disabled': False}, extra=admin_auth)
+                assert status == 204, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/me', extra=other_auth)
+                assert status == 401, (status, raw)
+                other_auth = login('other-user', 'other-password')
+
+                def invitation(settings):
+                    status, _, raw = call(endpoint, 'POST', '/api/admin/invitations',
+                                          settings, extra=admin_auth)
+                    assert status == 201, (status, raw)
+                    return json.loads(raw)['items'][0]
+
+                status, _, raw = call(endpoint, 'POST', '/api/signup',
+                                      {'username': 'missing-code', 'password': 'test-password'})
+                assert status == 403, (status, raw)
+                single = invitation({'count': 1, 'max_uses': 1, 'expires_at': None, 'label': 'single use'})
+                with ThreadPoolExecutor(max_workers=6) as executor:
+                    results = list(executor.map(lambda index: call(
+                        endpoint, 'POST', '/api/signup',
+                        {'username': f'invited-{index}', 'password': 'test-password',
+                         'role': 'admin', 'invitation_code': single['code']}), range(6)))
+                assert sum(status == 201 for status, _, _ in results) == 1, results
+                assert all(status in (201, 403) for status, _, _ in results), results
+                assert all(json.loads(raw)['role'] == 'user' for status, _, raw in results if status == 201)
+                status, _, raw = call(endpoint, 'GET',
+                    f"/api/admin/invitations/{single['id']}/uses", extra=admin_auth)
+                assert status == 200 and len(json.loads(raw)['items']) == 1, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/admin/invitations', extra=admin_auth)
+                assert status == 200 and single['code'] not in raw and 'code_hash' not in raw, raw
+                retry = invitation({'expires_at': None})
+                status, _, raw = call(endpoint, 'POST', '/api/signup',
+                                      {'username': 'other-user', 'password': 'test-password',
+                                       'invitation_code': retry['code']})
+                assert status == 409, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f"/api/admin/invitations/{retry['id']}",
+                                      {'enabled': False}, extra=admin_auth)
+                assert status == 204, (status, raw)
+                status, _, raw = call(endpoint, 'POST', '/api/signup',
+                                      {'username': 'retry-user', 'password': 'test-password',
+                                       'invitation_code': retry['code']})
+                assert status == 403, (status, raw)
+                status, _, raw = call(endpoint, 'PATCH', f"/api/admin/invitations/{retry['id']}",
+                                      {'enabled': True}, extra=admin_auth)
+                assert status == 204, (status, raw)
+                status, _, raw = call(endpoint, 'POST', '/api/signup',
+                                      {'username': 'retry-user', 'password': 'test-password',
+                                       'invitation_code': retry['code']})
+                assert status == 201, (status, raw)
+                expiry = int(time.time()) + 1
+                expired = invitation({'expires_at': expiry})
+                time.sleep(max(0, expiry - time.time()) + .05)
+                status, _, raw = call(endpoint, 'POST', '/api/signup',
+                                      {'username': 'expired-code', 'password': 'test-password',
+                                       'invitation_code': expired['code']})
+                assert status == 403, (status, raw)
+
+                # Credentials, roles and invitation redemption survive restart.
+                process.terminate()
+                process.wait(timeout=8)
+                process = subprocess.Popen([str(binary)], env=env, stdout=log, stderr=log)
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    try:
+                        status, _, raw = call(endpoint, 'GET', '/api/admin/invitations', extra=admin_auth)
+                        if status == 200:
+                            break
+                    except (OSError, AssertionError):
+                        pass
+                    assert process.poll() is None, (root / 'stderr.log').read_text()
+                    time.sleep(.05)
+                else:
+                    raise AssertionError('admin state unavailable after restart')
+                restored = {item['id']: item for item in json.loads(raw)['items']}
+                assert restored[single['id']]['status'] == 'used', restored
+                assert restored[single['id']]['uses'] == 1, restored
+                assert restored[expired['id']]['status'] == 'expired', restored
+                status, _, raw = call(endpoint, 'GET', '/api/admin/users', extra=other_auth)
+                assert status == 403, (status, raw)
+                print('PASS: administrator roles, disablement, invitation lifecycle, concurrency and restart')
                 print('PASS: two real logins have distinct workspaces and cannot cross file endpoints')
                 print('PASS: file protocol, previews, Unicode, pagination, authentication and traversal isolation')
                 print('PASS: pagination, history, update, escaping, limits and multiple default chats')

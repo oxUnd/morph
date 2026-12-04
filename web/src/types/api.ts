@@ -1,6 +1,8 @@
 export interface HealthResponse {
   status: string;
   setup_required: boolean;
+  signup_enabled?: boolean;
+  invitation_required?: boolean;
   ts: number;
   runtime?: { interface: string; users: number; sessions: number };
   metrics?: {

@@ -631,6 +631,43 @@ const struct norm_model orm_fcgi_login_tokens = {
 	.index_count = 1,
 };
 
+static const struct norm_field invitation_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_row, id, 64, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_row, code_hash, 64, NORM_FIELD_UNIQUE),
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_row, code_hint, 64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_row, label, 120, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_row, created_by, 64, 0),
+	NORM_FIELD(struct orm_fcgi_invitation_row, enabled, NORM_TYPE_I64, 0),
+	NORM_FIELD(struct orm_fcgi_invitation_row, max_uses, NORM_TYPE_I64, 0),
+	NORM_FIELD(struct orm_fcgi_invitation_row, uses, NORM_TYPE_I64, 0),
+	NORM_NULLABLE_FIELD(struct orm_fcgi_invitation_row, expires_at, missing_expires_at,
+			    NORM_TYPE_I64, 0),
+	NORM_FIELD(struct orm_fcgi_invitation_row, created_at, NORM_TYPE_I64, 0),
+	NORM_NULLABLE_FIELD(struct orm_fcgi_invitation_row, last_used_at, missing_last_used_at,
+			    NORM_TYPE_I64, 0),
+};
+const struct norm_model orm_fcgi_invitation =
+	NORM_MODEL(struct orm_fcgi_invitation_row, "fcgi_invitations", invitation_fields);
+
+static const struct norm_field invitation_use_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_use_row, user_id, 64, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_use_row, invitation_id, 64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_invitation_use_row, username, 64, 0),
+	NORM_FIELD(struct orm_fcgi_invitation_use_row, used_at, NORM_TYPE_I64, 0),
+};
+static const size_t invitation_use_index_fields[] = {1, 3};
+static const struct norm_index invitation_use_indexes[] = {
+	{.name = NB_STR_LIT("idx_invitation_uses"), .fields = invitation_use_index_fields,
+	 .field_count = 2},
+};
+const struct norm_model orm_fcgi_invitation_use = {
+	.table = NB_STR_LIT("fcgi_invitation_uses"),
+	.size = sizeof(struct orm_fcgi_invitation_use_row),
+	.alignment = _Alignof(struct orm_fcgi_invitation_use_row),
+	.fields = invitation_use_fields, .field_count = 4,
+	.indexes = invitation_use_indexes, .index_count = 1,
+};
+
 static int fcgi_title_schema_upgrade(struct orm_scope *scope)
 {
 	struct norm_error error = {0};
@@ -661,7 +698,7 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_login_tokens,	  &orm_fcgi_artifacts,	   &orm_fcgi_canvas_nodes,
 		&orm_fcgi_quota_profiles, &orm_fcgi_running_turns, &orm_fcgi_session_owner,
 		&orm_fcgi_usage_daily,	  &orm_fcgi_usage_storage, &orm_fcgi_user_quota,
-		&orm_fcgi_users,
+		&orm_fcgi_users, &orm_fcgi_invitation, &orm_fcgi_invitation_use,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};

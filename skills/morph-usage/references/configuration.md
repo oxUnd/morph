@@ -604,8 +604,25 @@ store. Runtime owns isolated per-user SQLite stores and workspaces under
 `MORPH_FCGI_RUNTIME_DIR` (default `<MORPH_FCGI_DB>.runtime`). The adapter creates a
 private config snapshot selecting SQLite; it does not edit the original config.
 For Web account setup, usernames contain 3–63 ASCII letters, digits, `_`, `-`
-or `.`; passwords need at least eight UTF-8 bytes. The form checks the rules and
+or `.`; passwords need 8–255 UTF-8 bytes. The form checks the rules and
 shows server explanations instead of only generic error codes.
+
+The first installation creates an `admin`; ordinary registration always creates
+`user` and requires an invitation. `/admin` manages account roles/status and
+invitation batches. Both the page and every management API require an enabled
+administrator. Role changes apply to existing tokens on their next request;
+disabling deletes tokens and SSE revalidates within 15 seconds. Re-enabling
+requires a new sign-in. The final enabled admin is protected by ORM transactions.
+Already accepted work is not automatically undone by disabling an account.
+
+Invitations support 1–100 codes per batch, 1–1000 uses per code, expiry (default
+seven days; null means none), and a note (120 UTF-8 bytes). Full codes appear once;
+only hashes/hints are stored. Active/disabled/used/expired states and registration
+history are available in the panel. Registration, quota initialization and code
+consumption share an ORM transaction; failures do not consume invitations.
+`MORPH_FCGI_ALLOW_SIGNUP=0` closes registration; otherwise invitations are required.
+Legacy `MORPH_FCGI_SIGNUP_CODE` no longer authorizes signup. Wallets, recharge and
+credit enforcement are deferred and are not enabled by this change.
 
 Outputs live in `MORPH_FCGI_OUTPUT_DIR/<user-id>/`, with parent default
 `~/.morph/output/fastcgi`. Login tokens are hashed and stored through ORM.

@@ -1,10 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { Check, Loader2, LogOut, MessageSquare, Moon, Plus, Sun, Trash2, X } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  LogOut,
+  MessageSquare,
+  Moon,
+  Plus,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useSessionActivity, useSessionStreams } from "@/hooks/use-session-stream";
 import { api } from "@/lib/api";
 import { clearAuth, useAuth } from "@/lib/auth";
@@ -106,6 +118,7 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const activity = useSessionActivity();
   const streams = useSessionStreams();
   const auth = useAuth();
+  const currentUser = useCurrentUser();
   const { theme, toggle } = useTheme();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -239,6 +252,14 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
       )}
 
       <div className="shrink-0 border-t border-sidebar-border p-3">
+        {currentUser.data?.role === "admin" && (
+          <Button asChild variant="ghost" size="sm" className="mb-2 w-full justify-start">
+            <Link to="/admin" onClick={onNavigate}>
+              <ShieldCheck />
+              Administration
+            </Link>
+          </Button>
+        )}
         <div className="flex items-center gap-2 rounded-lg px-1 py-1">
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-medium">{auth.username ?? "Operator"}</div>
@@ -257,7 +278,10 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
             size="icon-sm"
             variant="ghost"
             onClick={() => {
-              void api.logout().finally(() => clearAuth());
+              void api.logout().finally(() => {
+                queryClient.clear();
+                clearAuth();
+              });
             }}
           >
             <LogOut />

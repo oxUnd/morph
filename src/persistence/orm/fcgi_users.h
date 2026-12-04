@@ -20,4 +20,10 @@ int store_create_user(struct session_store *s, const char *username, const char 
 int store_verify_user(struct session_store *s, const char *username, const char *password,
 		      struct fcgi_user *out);
 
+int store_user_get_active(struct session_store *store, const char *user_id, struct fcgi_user *out);
+int store_user_is_admin(struct session_store *store, const char *user_id);
+int store_admin_users_list(struct session_store *store, const char *actor, int limit, int offset,
+			   char **out_json);
+int store_admin_user_update(struct session_store *store, const char *actor, const char *target,
+			    const char *role, int disabled);
 #endif

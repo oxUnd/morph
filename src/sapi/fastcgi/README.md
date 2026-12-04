@@ -122,8 +122,7 @@ clients. The HTTP gateway should also enforce body and request time limits.
 | `MORPH_FCGI_STREAM_THREADS` | `32` | SSE workers, clamped to 1–256 |
 | `MORPH_FCGI_STREAM_QUEUE` | `256` | Pending SSE capacity, clamped to 1–65536 |
 | `MORPH_FCGI_TRUST_HDR` | unset | Trusted proxy identity header |
-| `MORPH_FCGI_ALLOW_SIGNUP` | unset | Enable signup with `1` |
-| `MORPH_FCGI_SIGNUP_CODE` | unset | Optional signup invitation code |
+| `MORPH_FCGI_ALLOW_SIGNUP` | unset | Invitation-only signup enabled; set `0` to close registration |
 | `MORPH_FCGI_TURN_STALE_SECONDS` | `120` | Stale Web quota reservation expiry |
 
 The former `MORPH_FCGI_RUNTIME_WORKERS`, `MORPH_FCGI_RUNTIME_MIN_WORKERS`,
@@ -136,7 +135,10 @@ SQL transport or retention table.
 ## Authentication
 
 Initially only `GET /api/health` and `POST /api/install` are available. Install
-creates the first administrator; signup is disabled unless explicitly enabled.
+creates the first administrator. Later registrations require a valid ORM-managed
+invitation. Set `MORPH_FCGI_ALLOW_SIGNUP=0` to close registration; unset or `1`
+enables invitation-only registration. Legacy `MORPH_FCGI_SIGNUP_CODE` values no
+longer authorize registration.
 Usernames accept 3–63 ASCII letters, digits, underscores, hyphens or dots.
 Passwords must contain at least eight UTF-8 bytes. The account form checks these
 requirements before submission and displays server explanations for rejected
@@ -148,7 +150,8 @@ headers before injecting its own. It resolves to an existing enabled Web user.
 
 `POST /api/login` with Basic authentication returns a random token valid for
 24 hours. Only its SHA-256 hash and identity/expiry metadata are stored through
-ORM. `POST /api/logout` revokes it in the Web store and local cache. Tokens
+ORM. `POST /api/logout` revokes it in the Web store. Every authenticated request validates the stored
+credential and current enabled account/role; no stale role/token cache is used. Tokens
 survive ordinary restarts. No login token files are created under `/tmp`.
 
 ## API surface
@@ -157,9 +160,15 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 |---|---|---|
 | GET | `/api/health` | Setup, request metrics, `runtime.users` / `runtime.sessions` |
 | POST | `/api/install` | `{username,password}`; setup only |
-| POST | `/api/signup` | `{username,password,signup_code?}`; when enabled |
+| POST | `/api/signup` | `{username,password,invitation_code}`; invitation required (`signup_code` accepted as a compatibility field) |
 | POST | `/api/login` | Basic credentials → Bearer token |
 | POST | `/api/logout` | Revoke Bearer token |
+| GET | `/api/me` | Current enabled account identity and authoritative `role` |
+| GET | `/api/admin/users` | Administrator-only paginated user list |
+| PATCH | `/api/admin/users/:user` | Administrator-only `{role?,disabled?}`; last enabled admin protected |
+| GET / POST | `/api/admin/invitations` | Administrator-only list / batch generation |
+| PATCH | `/api/admin/invitations/:invite` | Administrator-only `{enabled}` |
+| GET | `/api/admin/invitations/:invite/uses` | Administrator-only registration history |
 | GET | `/api/me/quota` | Web quotas; core billing is not queried (`credits.available=false`) |
 | POST | `/api/sessions` | `{name?,model?,workdir?}` → session metadata with Web `id` |
 | GET | `/api/sessions` | Owned metadata, `limit` (1–200), `offset`, `has_more` |
@@ -324,3 +333,33 @@ are fetched through the protocol and converted to scoped blob URLs. Relative
 links in HTML/Markdown open the same manager. Preview caps: 8 MiB per file,
 64 HTML dependencies / 32 MiB total; recursion is bounded. Dynamic JavaScript
 fetch/module imports are not rewritten. Unsupported/larger files offer download.
+
+## User administration and invitation-only registration
+
+Open `/admin` or the administrator-only **Administration** navigation entry.
+Accounts have `admin` or `user` roles. Administrators can change roles and
+account enabled state; disabled accounts cannot sign in or use existing tokens.
+Disabling an account deletes its tokens atomically; enabling it requires a new
+sign-in. A role change takes effect on the next request, including for tokens
+issued before the change. Existing SSE connections revalidate within 15 seconds.
+Already accepted runtime work is not automatically undone by disabling an account.
+Concurrent role/status updates cannot remove the last enabled administrator.
+Privileged mutations recheck the actor's role inside the ORM write transaction.
+The first installation remains the only unauthenticated way to create an admin;
+ordinary signup always creates `user`, regardless of extra request fields.
+
+Invitation creation accepts `count` (1–100, default 1), `max_uses` (1–1000,
+default 1), `expires_at` (Unix seconds; default seven days, null for no expiry),
+and `label` (at most 120 UTF-8 bytes). Full random 128-bit codes are returned
+only by creation; the Web panel keeps them until dismissed. Only SHA-256 hashes
+and short hints are persisted. List responses contain active/disabled/used/
+expired status, usage limits, timestamps and creator identity; the uses endpoint
+returns registered users and redemption times. Disabling a code preserves its
+history; enabling it never resets expiry or the usage counter.
+
+User creation, default quota rows, invitation redemption and usage history share
+one ORM transaction/write guard. Invalid, expired, disabled and exhausted codes
+return 403 without creating an account. Duplicate usernames return 409 without
+consuming the code. Pagination uses `limit` (1–200, default 50), `offset`,
+`has_more`. Passwords contain 8–255 UTF-8 bytes and usernames 3–63 permitted ASCII
+characters. There are no credit wallet, recharge or billing changes in this release.

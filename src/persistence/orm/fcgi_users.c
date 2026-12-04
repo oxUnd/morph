@@ -1,5 +1,7 @@
+#include "persistence/orm/fcgi_accounts_internal.h"
 #include <norm/query.h>
 #include "persistence/orm/fcgi_users.h"
+#include "persistence/orm/fcgi_invitations.h"
 #include "persistence/orm/fcgi_store.h"
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/internal.h"
@@ -27,7 +29,6 @@ int store_setup_required(struct session_store *store)
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
 	struct norm_error error = {0};
 	const struct norm_select_query query = {
-		.where = norm_eq(norm_col(&orm_fcgi_users, 5), norm_i64(0)),
 		.has_limit = true,
 		.limit = 1,
 	};
@@ -114,7 +115,8 @@ static int create_user_write(struct session_store *store, const char *user_id, c
 static int create_user(struct session_store *store, const char *username, const char *password,
 		       const char *role, int installation, char out_user_id[64])
 {
-	if (!store || !username_valid(username) || !password || strlen(password) < 8 || !role ||
+	if (!store || !username_valid(username) || !password ||
+	    (strlen(password) < 8 || strlen(password) > 255) || !role ||
 	    (strcmp(role, "admin") && strcmp(role, "user")))
 		return NB_ERR_INVAL;
 
@@ -188,4 +190,73 @@ int store_verify_user(struct session_store *store, const char *username, const c
 	}
 
 	return rc == 0;
+}
+
+int store_user_get_active(struct session_store *store, const char *user_id, struct fcgi_user *out)
+{
+	if (!store || !user_id)
+		return NB_ERR_INVAL;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const struct norm_expr where[] = {
+		norm_eq(norm_col(&orm_fcgi_users, 1), orm_string(user_id)),
+		norm_eq(norm_col(&orm_fcgi_users, 5), norm_i64(0)),
+	};
+	const struct norm_select_query query = {.where = norm_and(where, 2)};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_select_rows(&scope, &orm_fcgi_users, &query, &rows);
+
+	const struct orm_fcgi_users_row *row = rc ? NULL : norm_rows_at(rows, 0);
+	if (!row)
+		return rc ? rc : NB_ERR_NOT_FOUND;
+
+	if (out) {
+		rc = nb_str_copy_to(row->user_id, out->user_id, sizeof(out->user_id));
+		if (!rc)
+			rc = nb_str_copy_to(row->username, out->username, sizeof(out->username));
+
+		if (!rc)
+			rc = nb_str_copy_to(row->role, out->role, sizeof(out->role));
+	}
+
+	return rc;
+}
+
+int store_user_is_admin(struct session_store *store, const char *user_id)
+{
+	struct fcgi_user user = {0};
+	return store_user_get_active(store, user_id, &user) == NB_OK && !strcmp(user.role, "admin");
+}
+
+int store_signup_user(struct session_store *store, const char *username, const char *password,
+		      const char *code, char out_user_id[64])
+{
+	if (!store || !username_valid(username) || !password ||
+	    (strlen(password) < 8 || strlen(password) > 255))
+		return NB_ERR_INVAL;
+
+	char user_id[64];
+	char hash[192];
+	int rc = fcgi_random_id("usr_", user_id, sizeof(user_id));
+	if (!rc)
+		rc = fcgi_password_hash(password, hash, sizeof(hash));
+
+	if (!rc)
+		rc = fcgi_store_transaction_begin(store);
+
+	if (rc)
+		return rc;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_fcgi_invitation_consume(&scope, code, user_id, username);
+
+	if (!rc)
+		rc = create_user_write(store, user_id, username, hash, "user", 0);
+
+	rc = fcgi_store_transaction_end(store, rc);
+	return rc ? rc : nb_str_copy_to(nb_str_from_cstr(user_id), out_user_id, 64);
 }

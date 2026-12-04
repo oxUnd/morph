@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   CheckCircle2,
@@ -25,6 +25,7 @@ function errorText(error: unknown): string {
 }
 
 export function AuthScreen() {
+  const queryClient = useQueryClient();
   const health = useQuery({
     queryKey: ["health"],
     queryFn: () => api.health(),
@@ -60,14 +61,23 @@ export function AuthScreen() {
       setError("Passwords do not match.");
       return;
     }
+    if (activeMode !== "login" && new TextEncoder().encode(password).length > 255) {
+      setError("Password must be at most 255 UTF-8 bytes.");
+      return;
+    }
+    if (activeMode === "signup" && !signupCode.trim()) {
+      setError("An invitation code is required to create an account.");
+      return;
+    }
     setSubmitting(true);
     try {
       if (activeMode === "install") {
         await api.install(username.trim(), password);
       } else if (activeMode === "signup") {
-        await api.signup(username.trim(), password, signupCode.trim() || undefined);
+        await api.signup(username.trim(), password, signupCode.trim());
       }
       const session = await api.login(username.trim(), password);
+      queryClient.clear();
       setAuth(session.token, session.username);
     } catch (submitError) {
       setError(errorText(submitError));
@@ -253,12 +263,13 @@ export function AuthScreen() {
                   {activeMode === "signup" && (
                     <label className="block space-y-1.5" htmlFor="auth-signup-code">
                       <span className="text-xs font-medium text-muted-foreground">
-                        Signup code <span className="font-normal">(if required)</span>
+                        Invitation code
                       </span>
                       <Input
                         id="auth-signup-code"
                         name="signupCode"
-                        placeholder="Optional"
+                        placeholder="Enter your invitation code"
+                        required
                         value={signupCode}
                         onChange={(event) => setSignupCode(event.target.value)}
                       />
@@ -288,10 +299,13 @@ export function AuthScreen() {
                     <div className="text-center text-xs text-muted-foreground">
                       {activeMode === "login" ? (
                         <>
-                          Need an account?{" "}
+                          {health.data?.signup_enabled === false
+                            ? "Registration is currently closed."
+                            : "Have an invitation?"}{" "}
                           <button
                             className="font-medium text-foreground underline-offset-4 hover:underline"
                             type="button"
+                            hidden={health.data?.signup_enabled === false}
                             onClick={() => switchMode("signup")}
                           >
                             Sign up

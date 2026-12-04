@@ -1,4 +1,12 @@
 import type {
+  CreateInvitations,
+  CurrentUser,
+  Invitation,
+  InvitationUse,
+  ManagedUser,
+  Page,
+} from "@/types/admin";
+import type {
   ActionResponse,
   CreateSessionResponse,
   HealthResponse,
@@ -120,11 +128,46 @@ export const api = {
     });
   },
 
-  async signup(username: string, password: string, signupCode?: string) {
+  async signup(username: string, password: string, invitationCode: string) {
     return request<{ user_id: string; username: string; role: string }>("/api/signup", {
       method: "POST",
-      body: jsonBody({ username, password, ...(signupCode ? { signup_code: signupCode } : {}) }),
+      body: jsonBody({ username, password, invitation_code: invitationCode }),
     });
+  },
+
+  me(): Promise<CurrentUser> {
+    return request<CurrentUser>("/api/me");
+  },
+  adminUsers(offset = 0): Promise<Page<ManagedUser>> {
+    return request<Page<ManagedUser>>(`/api/admin/users?offset=${offset}`);
+  },
+  updateUser(
+    userId: string,
+    changes: { role: CurrentUser["role"]; disabled: boolean },
+  ): Promise<void> {
+    return request<void>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body: jsonBody(changes),
+    });
+  },
+  invitations(offset = 0): Promise<Page<Invitation>> {
+    return request<Page<Invitation>>(`/api/admin/invitations?offset=${offset}`);
+  },
+  createInvitations(
+    settings: CreateInvitations,
+  ): Promise<{ items: (Invitation & { code: string })[] }> {
+    return request("/api/admin/invitations", { method: "POST", body: jsonBody(settings) });
+  },
+  setInvitationEnabled(id: string, enabled: boolean): Promise<void> {
+    return request<void>(`/api/admin/invitations/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: jsonBody({ enabled }),
+    });
+  },
+  invitationUses(id: string, offset = 0): Promise<Page<InvitationUse>> {
+    return request<Page<InvitationUse>>(
+      `/api/admin/invitations/${encodeURIComponent(id)}/uses?offset=${offset}`,
+    );
   },
 
   logout(): Promise<void> {
