@@ -135,3 +135,138 @@ describe("streamReducer transcript", () => {
     expect(withTool.items[1]).toMatchObject({ kind: "tool", tool: "file_read" });
   });
 });
+
+describe("runtime snapshots", () => {
+  it("restores a live preview and the exact pending approval id", () => {
+    const restored = streamReducer(createInitialStreamState(), {
+      type: "event",
+      eventId: 80,
+      event: {
+        id: 80,
+        type: "snapshot",
+        data: {
+          turn_id: "live",
+          status: "running",
+          stream_text: "partial",
+          history: { items: [{ role: "user", turn_id: "live", content: "inspect" }] },
+          pending_interactions: [
+            {
+              interaction_id: "approval-exact",
+              kind: "operation_approval",
+              request: { tool_name: "apply_patch", action: "write", target: "/tmp/file" },
+            },
+          ],
+        },
+      },
+    });
+    expect(restored.turnId).toBe("live");
+    expect(restored.pending[0]?.id).toBe("approval-exact");
+    expect(restored.phase).toBe("waiting");
+    expect(
+      restored.items.some((item) => item.kind === "reasoning" && item.text === "partial"),
+    ).toBe(true);
+  });
+
+  it("restores a completed answer without marking the turn active", () => {
+    const restored = streamReducer(createInitialStreamState(), {
+      type: "event",
+      eventId: 90,
+      event: {
+        id: 90,
+        type: "snapshot",
+        data: {
+          turn_id: "done",
+          status: "completed",
+          final_text: "persisted answer",
+          pending_interactions: [],
+        },
+      },
+    });
+    expect(restored.turnId).toBeNull();
+    expect(restored.phase).toBe("idle");
+    expect(restored.items).toContainEqual(
+      expect.objectContaining({ kind: "final", text: "persisted answer" }),
+    );
+  });
+});
+
+it("keeps repeated calls to the same tool separate and preserves tool failures", () => {
+  let state = createInitialStreamState();
+  for (const id of ["first", "second"]) {
+    state = dispatchEvent(state, {
+      id: 0,
+      type: "tool_call",
+      data: { turn_id: "turn", tool: "exec", tool_call_id: id, args: {} },
+    });
+  }
+  state = dispatchEvent(state, {
+    id: 0,
+    type: "tool_result",
+    data: {
+      turn_id: "turn",
+      tool: "exec",
+      tool_call_id: "first",
+      result: { ok: false, error: "denied" },
+    },
+  });
+  expect(state.items).toHaveLength(2);
+  expect(state.items[0]).toMatchObject({ toolCallId: "first", status: "error" });
+  expect(state.items[1]).toMatchObject({ toolCallId: "second", status: "running" });
+});
+
+it("preserves repeated queued feedback across a reconnect until consumption is confirmed", () => {
+  let state = dispatchEvent(createInitialStreamState(), {
+    id: 0,
+    type: "turn_start",
+    data: { turn_id: "turn" },
+  });
+  state = streamReducer(state, { type: "user", id: "initial", text: "Same text", turnId: "turn" });
+  state = streamReducer(state, {
+    type: "accepted",
+    id: "initial",
+    turnId: "turn",
+    feedback: false,
+  });
+  state = streamReducer(state, { type: "user", id: "feedback", text: "Same text", turnId: "turn" });
+  state = streamReducer(state, {
+    type: "accepted",
+    id: "feedback",
+    turnId: "turn",
+    feedback: true,
+  });
+  state = dispatchEvent(state, {
+    id: 0,
+    type: "snapshot",
+    data: {
+      turn_id: "turn",
+      status: "running",
+      history: { items: [{ role: "user", turn_id: "turn", content: "Same text" }] },
+    },
+  });
+  expect(state.items.filter((item) => item.kind === "user")).toHaveLength(2);
+  expect(state.items.find((item) => item.id === "feedback")).toMatchObject({ delivery: "queued" });
+  state = dispatchEvent(state, {
+    id: 0,
+    type: "runtime_event",
+    data: { turn_id: "turn", event: { name: "react.user.steer", data: { text: "Same text" } } },
+  });
+  expect(
+    state.items.filter((item) => item.kind === "user" && item.delivery === "delivered"),
+  ).toHaveLength(2);
+});
+
+it("scopes provider tool call ids to their turn", () => {
+  let state = dispatchEvent(createInitialStreamState(), {
+    id: 0,
+    type: "tool_call",
+    data: { turn_id: "old", tool: "exec", tool_call_id: "reused", args: { command: "old" } },
+  });
+  state = dispatchEvent(state, {
+    id: 0,
+    type: "tool_call",
+    data: { turn_id: "new", tool: "exec", tool_call_id: "reused", args: { command: "new" } },
+  });
+  expect(state.items).toHaveLength(2);
+  expect(state.items[0]).toMatchObject({ turnId: "old", args: { command: "old" } });
+  expect(state.items[1]).toMatchObject({ turnId: "new", args: { command: "new" } });
+});

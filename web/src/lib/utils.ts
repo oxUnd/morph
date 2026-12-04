@@ -31,6 +31,12 @@ export function formatDateTime(unixSeconds: number): string {
   }).format(new Date(ms));
 }
 
+export function formatSessionTitle(name: string | null | undefined, title?: string | null): string {
+  if (title) return title;
+  if (!name || /^session_[0-9a-f]{16}$/.test(name)) return "New chat";
+  return name;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];

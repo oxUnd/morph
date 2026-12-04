@@ -1,50 +1,29 @@
 #ifndef MORPH_FCGI_AGENT_BRIDGE_H
 #define MORPH_FCGI_AGENT_BRIDGE_H
-
-struct config;
-struct db;
+#include "cJSON.h"
+#include <stdint.h>
+#include <stddef.h>
 struct fcgi_bridge;
-struct fcgi_turn_ticket;
-struct runtime;
+struct session_store;
 
-struct fcgi_bridge_pool_status {
-	int workers;
-	int busy_workers;
-	int min_workers;
-	int max_workers;
-	int starting_workers;
-	int waiting_turns;
-	int queue_max;
-	int idle_seconds;
-};
-
-int fcgi_bridge_init(struct fcgi_bridge **out, const char *db_path);
-int fcgi_bridge_init_connection(struct fcgi_bridge **out, const char *db_path,
-				const struct db *database);
-void fcgi_bridge_shutdown(struct fcgi_bridge *pool);
-struct runtime *fcgi_bridge_runtime_borrow(struct fcgi_bridge *pool);
-/* Creates an empty-slot ticket owner. The pool waits for all tickets on shutdown. */
-int fcgi_bridge_turn_enqueue(struct fcgi_bridge *pool, const char *session_id,
-			     struct fcgi_turn_ticket **out, int *position);
-/* Borrows the ticket on every return path; destroy it after acquire returns.
- * Success returns a runtime lease, which keeps the pool alive until it is
- * released through fcgi_bridge_runtime_release(), never runtime_close(). */
-int fcgi_bridge_turn_acquire(struct fcgi_bridge *pool,
-			     struct fcgi_turn_ticket *ticket,
-			     struct runtime **out);
-/* Cancels a queued ticket without destroying its owner or a leased runtime. */
-void fcgi_bridge_turn_cancel(struct fcgi_bridge *pool,
-			     struct fcgi_turn_ticket *ticket);
-void fcgi_turn_ticket_destroy(struct fcgi_turn_ticket *ticket);
-void fcgi_turn_ticket_cleanup(struct fcgi_turn_ticket **owner);
-int fcgi_bridge_runtime_acquire(struct fcgi_bridge *pool, const char *session_id,
-				struct runtime **out);
-void fcgi_bridge_runtime_release(struct fcgi_bridge *pool, struct runtime *runtime);
-int fcgi_bridge_turn_begin(struct fcgi_bridge *pool);
-void fcgi_bridge_turn_end(struct fcgi_bridge *pool);
-int fcgi_bridge_runtime_count(struct fcgi_bridge *pool);
-void fcgi_bridge_pool_status(struct fcgi_bridge *pool, struct fcgi_bridge_pool_status *status);
-const struct config *fcgi_bridge_config_borrow(struct fcgi_bridge *pool);
-const char *fcgi_artifact_output_dir_borrow(struct fcgi_bridge *pool);
-
+int fcgi_bridge_init(struct fcgi_bridge **out, struct session_store *store, const char *state_path);
+void fcgi_bridge_stop(struct fcgi_bridge *bridge);
+void fcgi_bridge_shutdown(struct fcgi_bridge *bridge);
+/* Owned JSON results. All core operations go through runtime/client.h. */
+int fcgi_bridge_request(struct fcgi_bridge *bridge, const char *user, const char *method,
+			const cJSON *params, cJSON **out);
+int fcgi_bridge_session_request(struct fcgi_bridge *bridge, const char *user, const char *session,
+				const char *method, const cJSON *params, cJSON **out);
+int fcgi_bridge_start(struct fcgi_bridge *bridge, const char *user, const char *session,
+		      const char *input, cJSON **out);
+int fcgi_bridge_action(struct fcgi_bridge *bridge, const char *user, const char *session,
+		       const char *type, const cJSON *payload);
+int fcgi_bridge_snapshot(struct fcgi_bridge *bridge, const char *user, const char *session,
+			 cJSON **out);
+void fcgi_bridge_session_removed(struct fcgi_bridge *bridge, const char *user, const char *session);
+void fcgi_bridge_status(struct fcgi_bridge *bridge, int *users, int *sessions);
+const char *fcgi_artifact_output_dir_borrow(struct fcgi_bridge *bridge);
+/* Copies the authenticated user's file mounts; never exposes runtime state. */
+int fcgi_bridge_file_roots(struct fcgi_bridge *bridge, const char *user,
+			   char *workspace, char *output, size_t capacity);
 #endif

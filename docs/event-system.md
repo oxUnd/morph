@@ -315,8 +315,8 @@ the inbox record that clients can inspect after restarting. See the
   retained conversation, activity rows and tool transcript. [CLI tool feed](cli-tool-feed.md)
 - `morph --events json` writes NDJSON. Use `request_id` to correlate
   interaction responses and `tool_call_id` to match tool calls and results.
-- FastCGI maps runtime events to the web client's SSE names and persists
-  frontend events for replay. [FastCGI API](../src/sapi/fastcgi/README.md#api-surface)
+- FastCGI maps public runtime client messages to SSE using bounded memory
+  replay and snapshot recovery; live deltas are not persisted in its Web store. [FastCGI API](../src/sapi/fastcgi/README.md#api-surface)
 - Tests can use the event recorder to inspect serialized events in arrival
   order. [Recorder tests](../tests/test_event.cpp)
 

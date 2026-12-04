@@ -2,16 +2,7 @@ export interface HealthResponse {
   status: string;
   setup_required: boolean;
   ts: number;
-  runtime_pool?: {
-    workers: number;
-    busy: number;
-    starting: number;
-    min: number;
-    max: number;
-    waiting: number;
-    queue_max: number;
-    idle_seconds: number;
-  };
+  runtime?: { interface: string; users: number; sessions: number };
   metrics?: {
     requests_total: number;
     active: number;
@@ -31,6 +22,7 @@ export interface LoginResponse {
 
 export interface SessionSummary {
   id: string;
+  title?: string;
   name: string;
   model: string;
   created_at: number;
@@ -45,7 +37,12 @@ export interface SessionListResponse {
 }
 
 export interface SessionMessage {
-  id: string;
+  id: string | number;
+  sequence_no?: number;
+  kind?: string;
+  tool_name?: string;
+  tool_call_id?: string;
+  payload_json?: string;
   role: string;
   content: string;
   turn_id: string | null;
@@ -65,7 +62,7 @@ export interface CreateSessionResponse {
 }
 
 export interface ActionResponse {
-  queued: boolean;
+  accepted: boolean;
 }
 
 export interface AskUserData {
@@ -81,11 +78,13 @@ export interface AskUserData {
 }
 
 export interface ToolApprovalData {
+  request_id?: string;
   tool: string;
   args: unknown;
 }
 
 export interface OperationApprovalData {
+  request_id?: string;
   tool: string;
   action: string;
   target: string;

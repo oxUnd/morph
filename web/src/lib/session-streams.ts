@@ -1,0 +1,320 @@
+import { api, errorMessage } from "./api";
+import { authHeaders, clearAuth } from "./auth";
+import type { ActionRequest } from "./interactions";
+import { parseSSEData, type SSEFrame, SSEParser } from "./sse";
+import {
+  createInitialStreamState,
+  type StreamAction,
+  type StreamState,
+  streamReducer,
+} from "./stream-reducer";
+
+export interface SessionView {
+  state: StreamState;
+  draft: string;
+  sending: boolean;
+  stopping: boolean;
+  actionBusy: string | null;
+  error: string | null;
+}
+export interface SessionActivity {
+  running: boolean;
+  waiting: boolean;
+  unread: boolean;
+}
+
+export class SessionStream {
+  private view: SessionView = {
+    state: createInitialStreamState(),
+    draft: "",
+    sending: false,
+    stopping: false,
+    actionBusy: null,
+    error: null,
+  };
+  private listeners = new Set<() => void>();
+  private viewers = 0;
+  private controller: AbortController | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private releaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private seen = new Set<number>();
+  private ended = new Set<string>();
+  private lastEventId = 0;
+  private snapshotSequence = 0;
+  private attempt = 0;
+  private disposed = false;
+  private unread = false;
+
+  constructor(
+    readonly id: string,
+    private changed: (stream: SessionStream) => void,
+    private refresh: (id: string) => void,
+  ) {}
+
+  getSnapshot = () => this.view;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  activity = (): SessionActivity => ({
+    running: !!this.view.state.turnId || this.view.sending,
+    waiting: this.view.state.pending.length > 0,
+    unread: this.unread,
+  });
+
+  private update(patch: Partial<SessionView>) {
+    if (this.disposed) return;
+    this.view = { ...this.view, ...patch };
+    for (const listener of this.listeners) listener();
+    this.changed(this);
+  }
+  private dispatch(action: StreamAction) {
+    this.update({ state: streamReducer(this.view.state, action) });
+  }
+  setDraft = (draft: string) => this.update({ draft });
+  clearError = () => this.update({ error: null });
+
+  retain = () => {
+    this.viewers += 1;
+    this.unread = false;
+    if (this.releaseTimer) clearTimeout(this.releaseTimer);
+    this.changed(this);
+    if (!this.controller && !this.reconnectTimer) void this.connect();
+    return () => {
+      this.viewers = Math.max(0, this.viewers - 1);
+      this.releaseTimer = setTimeout(() => this.closeIfIdle(), 100);
+    };
+  };
+
+  private closeIfIdle() {
+    if (!this.viewers && !this.view.state.turnId && !this.view.sending) this.disconnect();
+  }
+  destroy = () => {
+    this.disposed = true;
+    this.disconnect();
+    this.listeners.clear();
+  };
+
+  disconnect = () => {
+    this.controller?.abort();
+    this.controller = null;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.releaseTimer) clearTimeout(this.releaseTimer);
+    this.reconnectTimer = null;
+  };
+
+  // This stream remains owned by the session while it works, even off screen.
+  private async connect() {
+    if (this.disposed) return;
+    const controller = new AbortController();
+    this.controller = controller;
+    try {
+      const headers: Record<string, string> = {
+        Accept: "text/event-stream",
+        "Cache-Control": "no-cache",
+        ...authHeaders(),
+      };
+      if (this.lastEventId) headers["Last-Event-ID"] = String(this.lastEventId);
+      const base = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
+      const response = await fetch(`${base}/api/sessions/${encodeURIComponent(this.id)}/events`, {
+        headers,
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      if (controller.signal.aborted) return;
+      if (response.status === 401) {
+        clearAuth();
+        this.disconnect();
+        return;
+      }
+      if (response.status === 404) {
+        this.update({ error: "This conversation is no longer available." });
+        this.disconnect();
+        return;
+      }
+      if (!response.ok || !response.body) throw new Error(`Connection failed (${response.status})`);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      const parser = new SSEParser();
+      while (!controller.signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const frame of parser.push(decoder.decode(value, { stream: true })))
+          this.receive(frame);
+      }
+      if (controller.signal.aborted) return;
+      for (const frame of parser.push(decoder.decode())) this.receive(frame);
+      for (const frame of parser.flush()) this.receive(frame);
+    } catch {
+      if (controller.signal.aborted) return;
+      this.dispatch({ type: "connection", connection: "offline" });
+    }
+    if (controller.signal.aborted) return;
+    this.controller = null;
+    if (!this.viewers && !this.view.state.turnId && !this.view.sending) return;
+    this.dispatch({ type: "connection", connection: "reconnecting" });
+    const delay = Math.min(8000, 500 * 2 ** this.attempt++) + Math.random() * 250;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, delay);
+  }
+
+  receive(frame: SSEFrame) {
+    if (this.disposed) return;
+    if (frame.id > 0) {
+      if (this.seen.has(frame.id)) return;
+      this.seen.add(frame.id);
+      if (this.seen.size > 4096) this.seen.delete(this.seen.values().next().value as number);
+      this.lastEventId = Math.max(this.lastEventId, frame.id);
+    }
+    const data = parseSSEData(frame.data);
+    const record = data as {
+      sequence?: number;
+      resume_from?: number;
+      turn_id?: string;
+      status?: string;
+      event?: { name?: string };
+    } | null;
+    if (frame.event === "snapshot") {
+      this.snapshotSequence = record?.sequence ?? 0;
+      if (!["running", "waiting", "queued", "cancelling"].includes(record?.status ?? ""))
+        this.update({ stopping: false });
+      this.refresh(this.id);
+    } else if (record?.sequence && record.sequence <= this.snapshotSequence) return;
+    if (frame.event === "turn_end" && record?.turn_id) {
+      this.ended.add(record.turn_id);
+      if (this.ended.size > 4096) this.ended.delete(this.ended.values().next().value as string);
+      this.unread = !this.viewers;
+      if (!this.view.state.turnId || this.view.state.turnId === record.turn_id)
+        this.update({ stopping: false });
+      this.refresh(this.id);
+    }
+    this.dispatch({
+      type: "event",
+      eventId: frame.id,
+      event: { id: frame.id, type: frame.event, data },
+    });
+    if (frame.event === "ready") {
+      this.attempt = 0;
+      this.lastEventId = Math.max(this.lastEventId, record?.resume_from ?? 0);
+      this.closeIfIdle();
+    }
+    if (
+      frame.event === "runtime_event" &&
+      ["react.user.steer", "react.agent.mail"].includes(record?.event?.name ?? "")
+    )
+      this.refresh(this.id);
+    if (frame.event === "turn_end") this.closeIfIdle();
+  }
+
+  sendPrompt = async (text: string) => {
+    const prompt = text.trim();
+    if (!prompt || this.view.sending || this.view.stopping) return;
+    const turnId = this.view.state.turnId;
+    const id = crypto.randomUUID();
+    this.update({ sending: true, error: null });
+    this.dispatch({ type: "user", text: prompt, id, turnId });
+    try {
+      if (turnId) {
+        await api.postAction(this.id, "prompt", { turn_id: turnId, text: prompt, expedite: false });
+        this.dispatch({
+          type: "accepted",
+          id,
+          turnId,
+          feedback: true,
+          finished: this.ended.has(turnId),
+        });
+      } else {
+        const accepted = await api.sendTurn(this.id, prompt);
+        this.dispatch({ type: "accepted", id, turnId: accepted.turn_id, feedback: false });
+        if (!this.ended.has(accepted.turn_id) && !this.view.state.turnId) {
+          this.dispatch({
+            type: "event",
+            eventId: 0,
+            event: { id: 0, type: "turn_start", data: accepted },
+          });
+        }
+      }
+      this.refresh(this.id);
+      // Clear only the submitted draft; preserve any edits made during the request.
+      if (this.view.draft.trim() === prompt) this.setDraft("");
+      if (!this.controller && !this.reconnectTimer) void this.connect();
+    } catch (error) {
+      this.dispatch({ type: "remove_user", id });
+      this.update({ error: errorMessage(error) });
+      throw error;
+    } finally {
+      this.update({ sending: false });
+      this.closeIfIdle();
+    }
+  };
+
+  stop = async () => {
+    const turnId = this.view.state.turnId;
+    if (!turnId || this.view.stopping) return;
+    this.update({ stopping: true, error: null });
+    try {
+      await api.postAction(this.id, "cancel", { turn_id: turnId });
+    } catch (error) {
+      this.update({ stopping: false, error: errorMessage(error) });
+    }
+  };
+
+  respond = async (interactionId: string, action: ActionRequest) => {
+    this.update({ actionBusy: interactionId, error: null });
+    try {
+      await api.postAction(this.id, action.type, action.payload);
+      this.dispatch({ type: "resolve", id: interactionId });
+    } catch (error) {
+      this.update({ error: errorMessage(error) });
+      throw error;
+    } finally {
+      this.update({ actionBusy: null });
+    }
+  };
+}
+
+export class SessionStreams {
+  private streams = new Map<string, SessionStream>();
+  private listeners = new Set<() => void>();
+  private overview: Record<string, SessionActivity> = {};
+  constructor(private refresh: (id: string) => void) {}
+  get = (id: string) => {
+    let stream = this.streams.get(id);
+    if (!stream) {
+      stream = new SessionStream(id, this.changed, this.refresh);
+      this.streams.set(id, stream);
+    }
+    return stream;
+  };
+  private changed = (stream: SessionStream) => {
+    const activity = stream.activity();
+    const previous = this.overview[stream.id];
+    if (
+      previous &&
+      Object.keys(activity).every(
+        (key) => previous[key as keyof SessionActivity] === activity[key as keyof SessionActivity],
+      )
+    )
+      return;
+    this.overview = { ...this.overview, [stream.id]: activity };
+    for (const listener of this.listeners) listener();
+  };
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  getSnapshot = () => this.overview;
+  forget = (id: string) => {
+    this.streams.get(id)?.destroy();
+    this.streams.delete(id);
+    const next = { ...this.overview };
+    delete next[id];
+    this.overview = next;
+    for (const listener of this.listeners) listener();
+  };
+  dispose = () => {
+    for (const stream of this.streams.values()) stream.destroy();
+  };
+}

@@ -5,16 +5,18 @@ import { useState } from "react";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSessionActivity, useSessionStreams } from "@/hooks/use-session-stream";
 import { api } from "@/lib/api";
 import { clearAuth, useAuth } from "@/lib/auth";
 import { queryKeys } from "@/lib/query-keys";
 import { useTheme } from "@/lib/theme";
-import { cn, formatDateTime } from "@/lib/utils";
+import { cn, formatDateTime, formatSessionTitle } from "@/lib/utils";
 
 function SessionRow({
   id,
   name,
   updatedAt,
+  status,
   active,
   confirming,
   deleting,
@@ -26,6 +28,7 @@ function SessionRow({
   id: string;
   name: string;
   updatedAt: number;
+  status: string;
   active: boolean;
   confirming: boolean;
   deleting: boolean;
@@ -43,7 +46,7 @@ function SessionRow({
         className={cn(
           "flex min-h-[52px] items-start gap-2.5 rounded-lg px-2.5 py-2 pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
           active
-            ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-[inset_2px_0_0_var(--sidebar-primary)]"
+            ? "bg-sidebar-accent text-sidebar-accent-foreground "
             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
         )}
       >
@@ -56,7 +59,7 @@ function SessionRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium leading-5">{name || "Untitled chat"}</span>
           <span className="mt-0.5 block truncate text-[10px] leading-4 text-muted-foreground">
-            {formatDateTime(updatedAt)}
+            {status || formatDateTime(updatedAt)}
           </span>
         </span>
       </Link>
@@ -100,6 +103,8 @@ function SessionRow({
 }
 
 export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const activity = useSessionActivity();
+  const streams = useSessionStreams();
   const auth = useAuth();
   const { theme, toggle } = useTheme();
   const queryClient = useQueryClient();
@@ -128,6 +133,7 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const remove = useMutation({
     mutationFn: (sessionId: string) => api.deleteSession(sessionId),
     onSuccess: (_data, sessionId) => {
+      streams.forget(sessionId);
       setConfirmingId(null);
       void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
       if (params.sessionId === sessionId) {
@@ -141,18 +147,9 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
     .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
 
   return (
-    <aside className="flex h-full w-[288px] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <aside className="flex h-full w-[220px] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <Brand />
-        <Button
-          aria-label="New chat"
-          disabled={create.isPending}
-          size="icon-sm"
-          variant="ghost"
-          onClick={() => create.mutate()}
-        >
-          {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}
-        </Button>
       </div>
 
       <div className="px-3 pb-1 pt-2">
@@ -168,9 +165,7 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <div className="px-4 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Conversations
-        </div>
+        <div className="px-4 pb-1 text-xs font-medium text-muted-foreground">Conversations</div>
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {sessions.isPending ? (
             <div className="space-y-2 px-1 py-1">
@@ -210,7 +205,16 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
                   confirming={confirmingId === session.id}
                   deleting={remove.isPending && remove.variables === session.id}
                   id={session.id}
-                  name={session.name}
+                  name={formatSessionTitle(session.name, session.title)}
+                  status={
+                    activity[session.id]?.waiting
+                      ? "Waiting for you"
+                      : activity[session.id]?.running
+                        ? "Running"
+                        : activity[session.id]?.unread
+                          ? "New response"
+                          : ""
+                  }
                   updatedAt={session.updated_at}
                   onAskDelete={() => setConfirmingId(session.id)}
                   onCancelDelete={() => setConfirmingId(null)}
@@ -236,9 +240,6 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <div className="shrink-0 border-t border-sidebar-border p-3">
         <div className="flex items-center gap-2 rounded-lg px-1 py-1">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-            {(auth.username ?? "?").slice(0, 1).toUpperCase()}
-          </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-medium">{auth.username ?? "Operator"}</div>
             <div className="text-[10px] text-muted-foreground">Signed in</div>

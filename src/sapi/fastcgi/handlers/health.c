@@ -1,35 +1,51 @@
-/* health.c — liveness probe */
-#include "handlers.h"
+#include "sapi/fastcgi/handlers/handlers.h"
+#include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_users.h"
-#include "../agent_bridge.h"
-#include <stdio.h>
-#include <time.h>
+#include <nb/cleanup.h>
+#include <nb/time.h>
 
-void handle_health(request_t *r)
+void handle_health(request_t *request)
 {
-	struct fcgi_bridge_pool_status pool;
-	unsigned long long total = 0, active = 0, ok = 0, client = 0;
-	unsigned long long server_errors = 0;
-	char buf[512];
-
-	fcgi_bridge_pool_status(r->bridge, &pool);
-	if (r->metrics) {
-		total = __atomic_load_n(&r->metrics->requests_total, __ATOMIC_RELAXED);
-		active = __atomic_load_n(&r->metrics->active, __ATOMIC_RELAXED);
-		ok = __atomic_load_n(&r->metrics->responses_2xx, __ATOMIC_RELAXED);
-		client = __atomic_load_n(&r->metrics->responses_4xx, __ATOMIC_RELAXED);
-		server_errors = __atomic_load_n(&r->metrics->responses_5xx, __ATOMIC_RELAXED);
+	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!root) {
+		reply_500(request, "response allocation failed");
+		return;
 	}
-	snprintf(buf, sizeof(buf),
-		 "{\"status\":\"ok\",\"setup_required\":%s,\"ts\":%lld,"
-		 "\"runtime_pool\":{\"workers\":%d,\"busy\":%d,"
-		 "\"starting\":%d,\"min\":%d,\"max\":%d,"
-		 "\"waiting\":%d,\"queue_max\":%d,\"idle_seconds\":%d},"
-		 "\"metrics\":{\"requests_total\":%llu,\"active\":%llu,"
-		 "\"2xx\":%llu,\"4xx\":%llu,\"5xx\":%llu}}",
-		 store_setup_required(r->store) ? "true" : "false", (long long)time(NULL),
-		 pool.workers, pool.busy_workers, pool.starting_workers, pool.min_workers,
-		 pool.max_workers, pool.waiting_turns, pool.queue_max, pool.idle_seconds, total,
-		 active, ok, client, server_errors);
-	reply_json(r, 200, buf);
+
+	int users = 0;
+	int sessions = 0;
+	fcgi_bridge_status(request->bridge, &users, &sessions);
+	cJSON_AddStringToObject(root, "status", "ok");
+	cJSON_AddBoolToObject(root, "setup_required", store_setup_required(request->store));
+	cJSON_AddNumberToObject(root, "ts", (double)(nb_time_now_ms() / 1000));
+	cJSON *runtime = cJSON_AddObjectToObject(root, "runtime");
+	cJSON_AddStringToObject(runtime, "interface", "client");
+	cJSON_AddNumberToObject(runtime, "users", users);
+	cJSON_AddNumberToObject(runtime, "sessions", sessions);
+	cJSON *metrics = cJSON_AddObjectToObject(root, "metrics");
+	if (request->metrics) {
+		cJSON_AddNumberToObject(metrics, "requests_total",
+					(double)__atomic_load_n(&request->metrics->requests_total,
+								__ATOMIC_RELAXED));
+		cJSON_AddNumberToObject(
+			metrics, "active",
+			(double)__atomic_load_n(&request->metrics->active, __ATOMIC_RELAXED));
+		cJSON_AddNumberToObject(metrics, "2xx",
+					(double)__atomic_load_n(&request->metrics->responses_2xx,
+								__ATOMIC_RELAXED));
+		cJSON_AddNumberToObject(metrics, "4xx",
+					(double)__atomic_load_n(&request->metrics->responses_4xx,
+								__ATOMIC_RELAXED));
+		cJSON_AddNumberToObject(metrics, "5xx",
+					(double)__atomic_load_n(&request->metrics->responses_5xx,
+								__ATOMIC_RELAXED));
+	}
+
+	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(root);
+	if (!json) {
+		reply_500(request, "response allocation failed");
+		return;
+	}
+
+	reply_200_json(request, json);
 }

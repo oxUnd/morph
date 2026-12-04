@@ -1,9 +1,8 @@
 # Runtime request and response protocol
 
 The runtime is an application service. CLI uses its asynchronous client API;
-GUI and embedded hosts can attach clients through the same interface. The
-existing FastCGI adapter retains its synchronous compatibility facade and wire
-contract. An asynchronous client submits requests and receives owned responses,
+GUI, embedded hosts and FastCGI attach clients through the same interface.
+FastCGI owns its independent Web storage and maps protocol events to SSE. An asynchronous client submits requests and receives owned responses,
 execution events and interaction requests. No terminal, window, selected tab,
 composer, scrolling or rendering state belongs to the runtime protocol.
 

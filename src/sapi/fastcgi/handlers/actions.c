@@ -1,67 +1,35 @@
-/* actions.c — Web → Agent command queue
- *
- * POST /api/sessions/:id/actions
- *   { "type": "approve" | "reject" | "cancel" | "prompt", "payload": {...} }
- */
-#define _GNU_SOURCE
-#include "handlers.h"
+#include "sapi/fastcgi/handlers/handlers.h"
+#include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_sessions.h"
-#include "persistence/orm/fcgi_events.h"
-#include "../session_store.h"
+#include <nb/cleanup.h>
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "cJSON.h"
-
-void handle_post_action(request_t *r)
+void handle_post_action(request_t *request)
 {
-	const char *sid = path_param_borrow(r, "id");
-	if (!sid) {
-		reply_400(r, "missing id");
-		return;
-	}
-	if (!store_session_owned_by(r->store, sid, r->user_id)) {
-		reply_403(r);
+	const char *session = path_param_borrow(request, "id");
+	if (!session || !store_session_owned_by(request->store, session, request->user_id)) {
+		reply_403(request);
 		return;
 	}
 
-	char *body = NULL;
-	size_t blen = 0;
-	{
-		int rc = fcgi_read_body(r, &body, &blen);
-		if (rc != 0) {
-			reply_body_error(r, rc);
-			return;
-		}
-	}
-
-	cJSON *root = cJSON_Parse(body ? body : "{}");
-	if (!cJSON_IsObject(root)) {
-		cJSON_Delete(root);
-		free(body);
-		reply_400(r, "invalid json");
-		return;
-	}
-	cJSON *type_j = cJSON_GetObjectItem(root, "type");
-	cJSON *payload_j = cJSON_GetObjectItem(root, "payload");
-	const char *type = cJSON_IsString(type_j) ? type_j->valuestring : NULL;
-	if (!type || !*type) {
-		cJSON_Delete(root);
-		free(body);
-		reply_400(r, "missing type");
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	int rc = fcgi_request_object(request, &body);
+	if (rc) {
+		reply_body_error(request, rc);
 		return;
 	}
 
-	char *payload_txt = payload_j ? cJSON_PrintUnformatted(payload_j) : strdup("{}");
-	int rc = actions_enqueue(r->store, sid, type, payload_txt);
-	free(payload_txt);
-	cJSON_Delete(root);
-	free(body);
-	if (rc != 0) {
-		reply_500(r, "enqueue failed");
+	const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "type"));
+	const cJSON *payload = cJSON_GetObjectItemCaseSensitive(body, "payload");
+	if (!type || !*type || !cJSON_IsObject(payload)) {
+		reply_400(request, "type and object payload are required");
 		return;
 	}
-	reply_202_json(r, "{\"queued\":true}");
+
+	rc = fcgi_bridge_action(request->bridge, request->user_id, session, type, payload);
+	if (rc) {
+		reply_runtime_error(request, rc);
+		return;
+	}
+
+	reply_202_json(request, "{\"accepted\":true}");
 }

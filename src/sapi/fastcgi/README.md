@@ -1,471 +1,326 @@
 # morph-fastcgi
 
-A FastCGI front-end for the Morph terminal-native agent — letting you put
-nginx (or any FastCGI-aware server) in front of Morph and serve a Web UI
-without bringing an HTTP stack into the core binary.
-
-`morph-fastcgi` speaks the FastCGI protocol, not HTTP. A browser or `curl`
-cannot connect to it directly; use nginx/Caddy/Apache in production, or the
-`cgi-fcgi` command for a local protocol-level smoke test. Docker is optional.
-
-Set `MORPH_FCGI_DB` to the CLI database path to share persisted sessions.
-The service defaults to SQLite at `/var/lib/morph/morph.db`. The `[database]`
-configuration selects PostgreSQL for both the session store and runtime workers;
-build with `-DENABLE_POSTGRESQL=ON` and provide the configured URL environment
-variable. See [PostgreSQL storage](../../../README.md#postgresql-storage).
+A FastCGI HTTP/SSE adapter over the public Morph runtime client protocol.
+It speaks FastCGI, not HTTP: put nginx, Apache or another FastCGI gateway in
+front of it. The supplied Web application consumes this API.
 
 ## Build and verification
 
-Install libfcgi, then enable the optional target explicitly:
+Install libfcgi and the prerequisites in the root [build guide](../../../README.md#build).
 
 ```sh
 cmake -S . -B build -DBUILD_FASTCGI=ON
 cmake --build build --parallel
+ctest --test-dir build -N -R '[Ff]ast[Cc][Gg][Ii]'
 ctest --test-dir build -R '[Ff]ast[Cc][Gg][Ii]' --output-on-failure
 ```
 
-An enabled build fails configuration if libfcgi is missing; it never silently
-skips the server. The suite includes authentication, storage and runtime unit
-checks plus protocol-level API routing, queued turns and question/reply
-integration checks against the actual server executable. Optional-build
-validation must use this configuration to cover the frontend.
+For a dedicated disposable PostgreSQL Web database, build with
+`-DENABLE_POSTGRESQL=ON` and run the registered control integration test with
+`MORPH_FCGI_TEST_DATABASE_URL=postgresql://...` in its environment. That test
+covers login token persistence/revocation, quota, session mappings, execution,
+approvals, replay and process restart through the real API. Use a fresh database
+for each integration run.
 
----
+The enabled build requires libfcgi; configuration fails if it is absent. Tests
+exercise the actual executable and SSE transport with a local mock model.
 
-## Layout
+## Runtime boundary
+
+FastCGI uses `runtime_client_request_copy`, `runtime_client_receive` and
+`runtime_client_reply_copy`. Session CRUD, model selection, history, execution,
+steering, cancellation and human interactions belong to runtime. The frontend
+never opens a core database, queries core tables, calls `runtime_execute_turn`,
+or constructs per-turn runtime replicas. An authenticated session retains its
+runtime client after completion so background and child events remain observable.
+
+Runtime events are translated into Web SSE events. Unmapped events retain the
+complete runtime envelope in `runtime_event`; primary and child agent identities
+are preserved. Web media URLs are presentation data: they are not written back
+into core conversation history.
+
+The independent Web store contains users, hashed login tokens, session ownership
+mappings, quotas, artifact registrations and Canvas data. All database operations,
+transactions and database locking live in `src/persistence/orm/fcgi_*` and use
+structured ORM APIs. Frontend mutexes protect only in-memory clients, requests
+and replay state.
+
+The Web New chat action omits `name` from `POST /api/sessions`, letting runtime
+generate a unique name. The sidebar and conversation header present these as
+New chat. Repeated and concurrent creation therefore support multiple sessions;
+each has its own history and event stream. Different sessions may execute
+concurrently within the user's turn quota. Explicit API names remain unique;
+creating another session with the same explicit `name` returns 409.
+
+## Storage and user isolation
+
+`MORPH_FCGI_DB` is the Web database, default `/var/lib/morph/web.db`. It must not
+be a CLI/core database. Startup rejects a database containing the core session
+schema. `[database]` configures this Web store, including PostgreSQL when built
+with `-DENABLE_POSTGRESQL=ON`. Use an independent PostgreSQL database/schema.
+
+The runtime public client contract leaves host visibility checks to the adapter.
+FastCGI checks its own ownership mapping on every session endpoint and binds an
+explicit authenticated identity/capability mask to each runtime client. Each user
+has a separate runtime owner, SQLite core store and workspace under:
 
 ```
-src/sapi/fastcgi/
-├── CMakeLists.txt
-├── PATCHES.md          # retired weak-symbol bridge notes
-├── README.md
-├── main.c              # FCGX_Init, request workers and signal handling
-├── stream_pool.{c,h}   # bounded pool for long-lived streams
-├── router.{c,h}        # /pattern/:id dispatcher (no regex)
-├── auth.{c,h}          # session token + Basic Auth + X-Remote-User
-├── security.{c,h}      # PBKDF2-SHA256, random ID, constant-time compare
-├── fcgi_io.{c,h}       # request_t, JSON & SSE helpers
-├── session_store.{c,h} # one serialized ORM connection, schema and maintenance
-├── storage/            # users, tokens, quota, artifacts, sessions, events/actions, canvas
-├── services/           # turn job submission, worker lifetime and runtime execution
-├── adapters/           # runtime events and interaction protocol
-├── presentation/       # media path/artifact references for Web output
-├── event_sink.{c,h}    # convenience wrappers around events_publish
-├── action_pump.{c,h}   # drain-with-wait for Web → Agent commands
-├── agent_bridge.c      # shared runtime lifecycle integration
-└── handlers/
-    ├── handlers.h
-    ├── health.c        # GET  /api/health
-    ├── users.c         # POST /api/install, /api/signup, /api/login, /api/logout
-    ├── sessions.c      # CRUD /api/sessions
-    ├── turns.c         # POST /api/sessions/:id/turns
-    ├── canvas.c        # GET/POST/PATCH /api/sessions/:id/canvas/...
-    ├── actions.c       # POST /api/sessions/:id/actions
-    ├── events.c        # GET  /api/sessions/:id/events  (SSE)
-    └── artifacts.c     # GET  /api/sessions/:id/artifacts, /api/artifacts/:id
+<MORPH_FCGI_RUNTIME_DIR>/<user-id>/core.db
+<MORPH_FCGI_RUNTIME_DIR>/<user-id>/workspace/
 ```
 
-Turn handlers validate HTTP input and submit a job. The turn service copies an
-acceptance receipt before starting the worker, so handlers never borrow worker
-storage. Adapters bridge runtime events and questions/approvals; media rendering
-stays separate from execution. All turns still enter `runtime_execute_turn`.
+Runtime alone opens these core stores. It owns session execution engines and
+worker scheduling. Per-user stores prevent history and memory queries from
+crossing Web identities without changing core. FastCGI makes a private 0600
+runtime configuration snapshot with `database.driver = "sqlite"`; this does not
+change the original config. Consequently a PostgreSQL Web store still uses
+isolated SQLite runtime stores. Model, skill, extension, MCP and permission
+settings otherwise come from the selected config. Supplied session working directories must stay within that user's workspace.
+Explicit session model IDs
+are honored within the configured text connection; after a service restart,
+runtime uses its configured model according to its normal model-selection policy.
 
-Storage modules borrow the same `session_store` connection. The shared transaction
-helpers hold its ORM connection mutex across the complete transaction. Artifact
-registration and quota updates remain atomic, and deleting a session still removes
-its frontend/core records in one cross-table transaction. Domain modules do not
-create independent connections. Login token files belong to `storage/tokens`.
+Generated files use `<MORPH_FCGI_OUTPUT_DIR>/<user-id>/`. Artifact registration
+accepts only the authenticated user's subtree. Downloads check artifact ownership
+and canonical paths. The process retains at most 64 user runtime owners and 256
+session controller clients; saturation returns 503. Deleting a session retires
+its controller. Deploy one process per Web/runtime state tree; replay and live
+controllers are process-local.
 
----
+## Run
+
+```sh
+export MORPH_FCGI_LISTEN=unix:/tmp/morph-fastcgi.sock
+export MORPH_FCGI_DB="$HOME/.morph/web.db"
+export MORPH_FCGI_RUNTIME_DIR="$HOME/.morph/web-runtime"
+export MORPH_FCGI_CONFIG="$HOME/.morph/config.toml"
+export MORPH_FCGI_OUTPUT_DIR="$HOME/.morph/output/fastcgi"
+export MORPH_FCGI_LOG_FILE="$HOME/.morph/log/fastcgi.log"
+# Match api_key_env in the config:
+export OPENAI_API_KEY="..."
+./build/bin/morph-fastcgi
+```
+
+Use environment-based API keys. The runtime directory is private (0700); the
+service user must be able to create its Web database, runtime and output roots.
+SIGINT/SIGTERM stops accepting requests and wakes frontend waits. Runtime closes
+its own workers and active operations before dependent state is released.
+Accepted sockets have five-second read/write timeouts, including stalled SSE
+clients. The HTTP gateway should also enforce body and request time limits.
+
+### Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MORPH_FCGI_LISTEN` | `unix:/run/morph-fastcgi.sock` | `unix:/path`, `:port`, `host:port` |
+| `MORPH_FCGI_DB` | `/var/lib/morph/web.db` | Independent Web SQLite path; `[database]` can select PostgreSQL |
+| `MORPH_FCGI_RUNTIME_DIR` | `<MORPH_FCGI_DB>.runtime` | Private runtime state root |
+| `MORPH_FCGI_CONFIG` | `~/.morph/config.toml` | Selected config |
+| `MORPH_FCGI_OUTPUT_DIR` | `~/.morph/output/fastcgi` | Parent of per-user output directories |
+| `MORPH_FCGI_LOG_FILE` | `/tmp/morph-fastcgi.log` for runtime logging | Log file |
+| `MORPH_FCGI_WORKERS` | `128` | Short request workers, clamped to 1–512 |
+| `MORPH_FCGI_STREAM_THREADS` | `32` | SSE workers, clamped to 1–256 |
+| `MORPH_FCGI_STREAM_QUEUE` | `256` | Pending SSE capacity, clamped to 1–65536 |
+| `MORPH_FCGI_TRUST_HDR` | unset | Trusted proxy identity header |
+| `MORPH_FCGI_ALLOW_SIGNUP` | unset | Enable signup with `1` |
+| `MORPH_FCGI_SIGNUP_CODE` | unset | Optional signup invitation code |
+| `MORPH_FCGI_TURN_STALE_SECONDS` | `120` | Stale Web quota reservation expiry |
+
+The former `MORPH_FCGI_RUNTIME_WORKERS`, `MORPH_FCGI_RUNTIME_MIN_WORKERS`,
+`MORPH_FCGI_RUNTIME_MAX_WORKERS`, `MORPH_FCGI_RUNTIME_QUEUE_MAX`,
+`MORPH_FCGI_RUNTIME_WAIT_SECONDS`, `MORPH_FCGI_RUNTIME_IDLE_SECONDS`,
+`MORPH_FCGI_EVENT_RETENTION_DAYS` and `MORPH_FCGI_ACTION_RETENTION_DAYS` no longer
+control this adapter. Runtime owns execution scheduling; events/actions have no
+SQL transport or retention table.
 
 ## Authentication
 
-morph-fastcgi supports three authentication modes, tried in order:
-
-### 1. Trusted proxy header (highest priority)
-
-Set `MORPH_FCGI_TRUST_HDR` to the HTTP header name your reverse proxy
-injects (e.g. `X-Remote-User`).  The header value becomes the identity.
-
-> Only use behind a trusted proxy that strips client-supplied identity
-> headers.  A misconfigured proxy allows identity spoofing.
-
-### 2. Session token (recommended for web UI)
-
-Login via `POST /api/login` with HTTP Basic Auth → receive a random
-Bearer token → use `Authorization: Bearer <token>` for all subsequent
+Initially only `GET /api/health` and `POST /api/install` are available. Install
+creates the first administrator; signup is disabled unless explicitly enabled.
+Usernames accept 3–63 ASCII letters, digits, underscores, hyphens or dots.
+Passwords must contain at least eight UTF-8 bytes. The account form checks these
+requirements before submission and displays server explanations for rejected
 requests.
 
-Tokens are stored as individual files under `/tmp/morph-sess/` (like PHP
-sessions) with a 24-hour TTL.  An in-memory hash cache avoids file I/O
-on every request; the cache is kept in sync on login/logout.
+Authentication uses, in order, a configured trusted proxy header, Bearer token,
+or HTTP Basic authentication. A trusted proxy must strip incoming identity
+headers before injecting its own. It resolves to an existing enabled Web user.
 
-Flow:
-```
-1. POST /api/login  (Basic Auth) → {token, user_id, username, role, expires_at}
-2. All requests: Authorization: Bearer <token>
-3. POST /api/logout → token revoked (file deleted + cache cleared)
-```
-
-### 3. HTTP Basic Auth (fallback)
-
-If no trust-header or Bearer token matches, Basic Auth is tried against
-the `fcgi_users` table with PBKDF2-SHA256 password verification.
-
-This is used internally by `POST /api/login` and during initial setup
-(`POST /api/install`).
-
-### First-run setup
-
-When no users exist (`GET /api/health` returns `setup_required: true`),
-only `POST /api/install` and `GET /api/health` are accessible.  The
-install endpoint creates the initial admin user.
-
----
-
-## Prerequisites and build
-
-The project vendors cJSON; do not install a separate cJSON development
-package. Prepare the MathJax and Markdown source checkouts in the [root build instructions](../../../README.md#build), then configure with libfcgi installed.
-
-### Debian/Ubuntu
-
-```bash
-sudo apt update
-sudo apt install build-essential cmake pkg-config \
-  libfcgi-dev libsqlite3-dev libcurl4-openssl-dev libvips-dev \
-  libcairo2-dev libpango1.0-dev libharfbuzz-dev libfreetype-dev \
-  libuv1-dev libreadline-dev libwebp-dev libffi-dev libxml2-dev git
-
-cmake -S . -B build -DBUILD_FASTCGI=ON
-cmake --build build -j
-```
-
-### macOS/Homebrew
-
-```bash
-brew install cmake pkgconf sqlite curl fcgi vips cairo pango harfbuzz freetype libuv readline webp libffi libxml2
-
-cmake -S . -B build -DBUILD_FASTCGI=ON
-cmake --build build -j
-```
-
-The binary lands at `build/bin/morph-fastcgi`.
-
-For a normal prefix install, including Morph's runtime data:
-
-```bash
-cmake --install build --prefix "$(brew --prefix)"
-command -v morph-fastcgi
-```
-
-For development, where every rebuild should immediately update the command,
-link the build artifact instead:
-
-```bash
-ln -sf "$PWD/build/bin/morph-fastcgi" \
-  "$(brew --prefix)/bin/morph-fastcgi"
-```
-
-This is a local Homebrew-prefix installation, not a published Homebrew formula.
-
-## Configure
-
-FastCGI and CLI use the same TOML configuration. Create it before launch and
-provide model credentials through environment variables; never put API keys in
-the TOML file.
-
-```bash
-mkdir -p "$HOME/.morph/log" "$HOME/.morph/output" \
-  "$HOME/.morph/skills" "$HOME/.morph/exts"
-cp config.toml.example "$HOME/.morph/config.toml"
-
-# Must match api_key_env in config.toml.
-export OPENAI_API_KEY="..."
-```
-
-At minimum, review `[model.text]` in `~/.morph/config.toml`. Skills are
-discovered from `~/.morph/skills/` and `~/.agents/skills/`. Extensions are
-loaded from `~/.morph/exts/` when their manifest supports the `fastcgi` front.
-
-MCP servers are configured in the same file:
-
-```toml
-[[mcp.servers]]
-name = "filesystem"
-transport = "stdio"
-command = "npx"
-args = ["-y", "@modelcontextprotocol/server-filesystem", "/allowed/path"]
-auto_connect = true
-```
-
-FastCGI eagerly connects servers with `auto_connect = true`. Each runtime owns
-its own MCP client and tool registry, so a stdio MCP server may have one child
-process per warm/active runtime. Include that cost when setting runtime limits.
-
----
-
-## Run without Docker
-
-For local development, use writable paths under the current user's home and a
-Unix socket under `/tmp`:
-
-```bash
-export MORPH_FCGI_LISTEN="unix:/tmp/morph-fastcgi.sock"
-export MORPH_FCGI_DB="$HOME/.morph/data.db"
-export MORPH_FCGI_CONFIG="$HOME/.morph/config.toml"
-export MORPH_FCGI_OUTPUT_DIR="$HOME/.morph/output"
-export MORPH_FCGI_LOG_FILE="$HOME/.morph/log/fastcgi.log"
-export MORPH_FCGI_WORKERS=128
-export MORPH_FCGI_RUNTIME_MIN_WORKERS=8
-export MORPH_FCGI_RUNTIME_MAX_WORKERS=64
-
-morph-fastcgi
-# Or, without installing: ./build/bin/morph-fastcgi
-```
-
-`MORPH_FCGI_LISTEN` accepts `unix:/path/sock`, `:9000`, or `127.0.0.1:9000`.
-Stop with `SIGINT` or `SIGTERM`; shutdown stops accepting requests, waits for
-accepted turn jobs, then closes elastic replicas and the primary runtime.
-
-For a protocol-level health check, install/use the `cgi-fcgi` program shipped
-with libfcgi and run:
-
-```bash
-SCRIPT_NAME=/api/health \
-DOCUMENT_URI=/api/health \
-REQUEST_URI=/api/health \
-REQUEST_METHOD=GET \
-cgi-fcgi -bind -connect /tmp/morph-fastcgi.sock
-```
-
-The response should contain `Status: 200` and a JSON body with `status: "ok"`.
-If `setup_required` is true, create the first administrator through the HTTP
-endpoint after putting nginx in front of the socket.
-
----
+`POST /api/login` with Basic authentication returns a random token valid for
+24 hours. Only its SHA-256 hash and identity/expiry metadata are stored through
+ORM. `POST /api/logout` revokes it in the Web store and local cache. Tokens
+survive ordinary restarts. No login token files are created under `/tmp`.
 
 ## API surface
 
-| Method | Path                                          | Notes                          |
-| ------ | --------------------------------------------- | ------------------------------ |
-| GET    | /api/health                                   | liveness, setup and runtime-pool status |
-| POST   | /api/install                                  | create admin (setup only)      |
-| POST   | /api/signup                                   | create user (if enabled)       |
-| POST   | /api/login                                    | Basic Auth → Bearer token      |
-| POST   | /api/logout                                   | revoke current token           |
-| GET    | /api/me/quota                                 | current user quota             |
-| POST   | /api/sessions                                 | `{name, model}` → `{id}`       |
-| GET    | /api/sessions                                 | sessions owned by user         |
-| GET    | /api/sessions/:id                             |                                |
-| DELETE | /api/sessions/:id                             | 409 if turn in progress        |
-| POST   | /api/sessions/:id/turns                       | `{prompt}` → 202 + SSE         |
-| GET    | /api/sessions/:id/events                      | SSE, honours Last-Event-ID     |
-| POST   | /api/sessions/:id/actions                     | `{type, payload}`              |
-| GET    | /api/sessions/:id/canvas                      |                                |
-| POST   | /api/sessions/:id/canvas/nodes                |                                |
-| PATCH  | /api/sessions/:id/canvas/nodes/:node          |                                |
-| GET    | /api/sessions/:id/artifacts                   | list artifacts for session     |
-| GET    | /api/artifacts/:artifact/meta                 | artifact metadata              |
-| GET    | /api/artifacts/:artifact                      | download artifact binary       |
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/api/health` | Setup, request metrics, `runtime.users` / `runtime.sessions` |
+| POST | `/api/install` | `{username,password}`; setup only |
+| POST | `/api/signup` | `{username,password,signup_code?}`; when enabled |
+| POST | `/api/login` | Basic credentials → Bearer token |
+| POST | `/api/logout` | Revoke Bearer token |
+| GET | `/api/me/quota` | Web quotas; core billing is not queried (`credits.available=false`) |
+| POST | `/api/sessions` | `{name?,model?,workdir?}` → session metadata with Web `id` |
+| GET | `/api/sessions` | Owned metadata, `limit` (1–200), `offset`, `has_more` |
+| GET / PATCH / DELETE | `/api/sessions/:id` | Runtime metadata/lifecycle; mutation while active returns 409 |
+| GET | `/api/sessions/:id/messages` | Runtime history; `limit` (1–500), `before` sequence cursor |
+| POST | `/api/sessions/:id/turns` | Nonempty string `{prompt}` → 202 `{accepted,turn_id,status,...}` |
+| POST | `/api/sessions/:id/actions` | Targeted execution controls and interaction replies |
+| GET | `/api/sessions/:id/events` | SSE with optional `Last-Event-ID` |
+| GET | `/api/sessions/:id/files` | File manager directory page: `root?`, `path?`, `offset?`, `limit?` |
+| GET | `/api/sessions/:id/files/meta` | File metadata by `root?` + `path`, or `artifact` ID |
+| GET | `/api/sessions/:id/files/content` | Authenticated binary download using the same reference |
+| GET | `/api/sessions/:id/artifacts` | Owned registered artifacts |
+| GET | `/api/artifacts/:artifact/meta` | Owned artifact metadata |
+| GET | `/api/artifacts/:artifact` | Owned artifact binary |
+| GET | `/api/sessions/:id/canvas` | Canvas nodes |
+| POST | `/api/sessions/:id/canvas/nodes` | Add a node |
+| PATCH | `/api/sessions/:id/canvas/nodes/:node` | Patch a node |
 
-SSE event types: `ready`, `turn_start`, `thought`, `tool_call`,
+History pages use `order="newest_first"`, `sequence_no` / `id` and
+`next_before_sequence`; these are runtime history sequences, not SQL message row
+IDs. Core history remains authoritative across restarts. The model `"default"`
+in session creation is a compatibility alias for the configured model.
+
+There is one primary turn per session. Another start while active returns 409;
+there is no second FastCGI FIFO or runtime pool. To steer, submit `prompt` as an
+action with the expected `turn_id`. An accepted start reserves Web quota;
+rejected admission releases its reservation and refunds its daily charge.
+Cancellation does not undo completed side effects or model usage.
+
+### Actions
+
+```json
+{"type":"cancel","payload":{"turn_id":"turn_..."}}
+{"type":"prompt","payload":{"turn_id":"turn_...","text":"Use another approach"}}
+{"type":"answer","payload":{"request_id":"interaction_...","answers":["A"]}}
+{"type":"progress","payload":{"request_id":"interaction_..."}}
+{"type":"approve","payload":{"request_id":"interaction_..."}}
+{"type":"always","payload":{"request_id":"interaction_..."}}
+{"type":"reject","payload":{"request_id":"interaction_..."}}
+```
+
+Questions and approvals expose their runtime interaction ID as `data.request_id`.
+Replies use that exact ID. Stale, repeated or wrong-session replies are rejected;
+they are never stored for a future operation. Every cancel/steer names its
+expected turn, so delayed controls cannot affect a replacement. Optional question
+progress disables its runtime idle timeout. Required questions still require an
+answer; preselection and timeout are not human approval.
+
+Malformed JSON/types return 400, oversized bodies return 413 (4 MiB limit),
+quota exhaustion returns 429, busy/stale controls return 409, capacity/shutdown
+returns 503 and bounded request waits expire with 504. A 202 reports runtime
+admission; completion/result/persistence status arrives in `turn_end`.
+
+## Streaming and recovery
+
+Live delta events are never written to a Web database. A process-wide memory
+ring retains at most 4096 records / 16 MiB. SSE reads directly from this ring,
+sends heartbeats every 15 seconds, and reconnects after a one-hour lifetime.
+Large records and eviction produce an explicit replay gap.
+
+Initial connections receive `ready` and `snapshot`. A snapshot includes runtime
+turn state, stream preview, history, pending interactions and Web artifacts.
+Reconnections with a retained `Last-Event-ID` replay subsequent records. An
+expired cursor or service restart emits `resync_required` and a fresh snapshot.
+Clients deduplicate by runtime sequence and recover history from the runtime API;
+they must not assume token-by-token replay survives restart. Runtime client
+queue overflow similarly resubscribes and obtains a snapshot.
+
+Common SSE names are `turn_start`, `thought`, `reasoning`, `tool_call`,
 `tool_stream`, `tool_result`, `reflection`, `final`, `turn_end`, `artifact_ready`,
-`canvas_node_added`, `canvas_node_patched`, `ask_user`, `approval_required`,
-`operation_approval_required`, `error`.
+`ask_user`, `approval_required`, `operation_approval_required`,
+`interaction.resolved`, `auth_required`, `runtime_event`, `snapshot`,
+`resync_required` and `error`. Payloads preserve turn/agent identity and sequence.
 
-### End-to-end HTTP example
+## Upgrade from the shared database implementation
 
-The following assumes nginx is serving the supplied configuration on
-`http://127.0.0.1` and that `jq` is installed. Run installation only once.
+Stop the old service and keep its database backup. Select a new Web database and
+private runtime root before starting this version. A legacy shared database is
+rejected; the adapter does not rewrite, delete or automatically migrate core
+history. Old `/tmp/morph-sess` credentials are not imported: sign in again.
+Web user/ownership data and runtime stores must be backed up together for this
+version. Keep credentials private. Do not point `MORPH_FCGI_DB` at a CLI database
+to share history; such integration must use runtime APIs.
 
-```bash
-export MORPH_BASE_URL="http://127.0.0.1"
-export MORPH_ADMIN_USER="admin"
-export MORPH_ADMIN_PASSWORD="replace-with-a-strong-password"
+## Deployment files
 
-curl -sS "$MORPH_BASE_URL/api/health" | jq
+`web/deploy/nginx.conf`, `morph-fastcgi.service` and `Dockerfile` provide examples.
+Disable FastCGI buffering for SSE and pass Authorization/Last-Event-ID through.
+Install the runtime data tree and `morph-js-runner` alongside the server for
+bundled prompts, skills and dynamic tools. Native installation:
 
-curl -sS -X POST "$MORPH_BASE_URL/api/install" \
-  -H 'Content-Type: application/json' \
-  --data "{\"username\":\"$MORPH_ADMIN_USER\",\
-\"password\":\"$MORPH_ADMIN_PASSWORD\"}" | jq
-
-MORPH_LOGIN_JSON=$(curl -sS -X POST "$MORPH_BASE_URL/api/login" \
-  -u "$MORPH_ADMIN_USER:$MORPH_ADMIN_PASSWORD")
-export MORPH_TOKEN=$(printf '%s' "$MORPH_LOGIN_JSON" | jq -r '.token')
-
-MORPH_SESSION_JSON=$(curl -sS -X POST "$MORPH_BASE_URL/api/sessions" \
-  -H "Authorization: Bearer $MORPH_TOKEN" \
-  -H 'Content-Type: application/json' \
-  --data '{"name":"browser session","model":"default"}')
-export MORPH_SESSION_ID=$(printf '%s' "$MORPH_SESSION_JSON" | jq -r '.id')
+```sh
+cmake --install build --prefix /usr/local
 ```
 
-Keep the SSE stream open in one terminal:
+### Web conversation workflow
 
-```bash
-curl -N "$MORPH_BASE_URL/api/sessions/$MORPH_SESSION_ID/events" \
-  -H "Authorization: Bearer $MORPH_TOKEN"
-```
+The conversation and composer are centered in the space next to navigation.
+Execution details appear inline while the turn runs and collapse when it ends.
+Tool output is decoded for reading; full arguments and results remain in details.
 
-Submit a turn from another terminal. The request returns `202` immediately;
-progress, the final answer, pool errors, and completion arrive through SSE.
+The composer remains editable during execution. **Send feedback** posts a
+`prompt` action with the current `turn_id`, `text`, and `expedite: false`, using
+runtime's existing input queue without interrupting the current step. Acceptance shows **Queued for this turn**;
+`react.user.steer` (in `runtime_event`) or runtime history confirms consumption.
+Rejected/stale sends preserve the draft instead of silently starting a new turn.
+**Stop** sends a targeted `cancel` and waits for the terminal event. It preserves
+the draft and completed work.
 
-```bash
-curl -sS -X POST \
-  "$MORPH_BASE_URL/api/sessions/$MORPH_SESSION_ID/turns" \
-  -H "Authorization: Bearer $MORPH_TOKEN" \
-  -H 'Content-Type: application/json' \
-  --data '{"prompt":"List the tools currently available."}'
-```
+Different sessions can execute concurrently within the user's quota. Navigation
+does not cancel running turns: the browser retains each active session stream,
+its draft, and pending interactions. The sidebar shows Running, Waiting for you,
+and New response. Unobserved idle streams close automatically. Drafts and these
+activity indicators live only in the current browser tab's memory; after reload,
+opening a session reconnects and restores its runtime snapshot. No new storage or
+frontend action queue is introduced.
 
-SSE connections last at most one hour, send a heartbeat every 15 seconds, and
-support reconnection with `Last-Event-ID`.
+Session list/get responses expose a persistent `title`. The first accepted prompt
+sets it once (up to 60 Unicode characters with whitespace normalized) through
+ORM in the independent Web store. Concurrent later prompts cannot replace it.
+Explicit runtime session names take precedence, except the legacy New chat placeholder. Existing stores receive a
+nullable title column through an ORM schema upgrade; missing titles are
+backfilled from the oldest user message through paginated public runtime history
+requests. Empty conversations keep the New chat placeholder until a prompt is
+accepted. The browser does not derive titles from a transcript cache.
 
-### Common responses
+Agent mailbox deliveries are a separate Web transcript category. History
+`payload_json.source=agent_mail` and live `react.agent.mail` events produce
+collapsible reports labeled by sender and message type. They never appear as
+You messages. Markdown renders in the expanded report; the original transport
+text remains in details. Ordinary human text that quotes a mailbox header stays
+a human message. Mailbox batches can contain multiple reports.
 
-| Status/event | Meaning |
-|--------------|---------|
-| HTTP 202 | Turn accepted; execution continues asynchronously |
-| HTTP 429 `quota_exceeded/turns` | User daily turn quota exhausted |
-| HTTP 429 `quota_exceeded/concurrent_turns` | User concurrency quota exhausted |
-| HTTP 503 `shutting_down` | Process is no longer accepting turn jobs |
-| SSE `error` after runtime queue saturation | Runtime wait queue was full |
-| SSE `error` after the runtime wait deadline | No runtime became available before the wait deadline |
+## File manager protocol
 
-The built-in admin quota allows four concurrent turns; the free-user profile
-allows one. These per-user quotas are separate from the process-wide runtime
-pool limits.
+The Web Files panel and all local message links/images/artifacts share the
+session-scoped `/files` protocol. Every operation authenticates the caller and
+checks Web session ownership through ORM. `root=workspace|output` selects a
+user-owned mount; `path` is a UTF-8 mount-relative path. Without `root`, relative
+paths resolve against the session workdir obtained through public `session.get`.
+Absolute legacy paths are canonicalized and must stay within these mounts.
+Core databases and runtime configuration are outside the mounts. Existing
+artifact downloads use the same confined descriptor-relative content reader.
+No additional persistent file index, SQL or copies of generated files are used.
 
-### Agent capabilities
+Metadata contains `root`, `path`, `name`, `type`, `mime`, `size_bytes` and
+`modified_at`. Directory responses add `items`, `offset`, `limit`, `has_more`;
+entries sort directories first then by name. Pages default to 200, maximum 500;
+directories exceeding 10000 entries return 413. Symlink
+entries and special files are excluded. Descriptor-relative opens reject symlink
+traversal and avoid FIFO/device blocking. Unknown/unowned files return 404;
+malformed references return 400. Automatic previews pass `preview=1`; the server rejects files over 8 MiB before
+streaming. Downloads omit that flag and use private/no-store, nosniff,
+attachment disposition with UTF-8 filenames, and a sandbox CSP.
 
-FastCGI uses the same runtime bootstrap as the CLI. At process startup it
-discovers Skills, loads extensions that support the `fastcgi` front, registers
-scheduled tasks and sub-agent tools, and connects configured MCP servers with
-`auto_connect = true`. Every runtime has an independent tool registry and MCP
-client set; replicas created during scale-out perform the same discovery and
-registration before becoming available to requests.
-
-Interactive turns use `POST /api/sessions/:id/actions`:
-
-- `{"type":"prompt","payload":{"text":"..."}}` steers a turn or answers
-  a free-form `ask_user` request;
-- `{"type":"answer","payload":{"answers":["..."]}}` answers a structured
-  `ask_user` request;
-- `{"type":"approve","payload":{}}` approves a pending HITL or filesystem
-  operation;
-- `{"type":"approve","payload":{"always":true}}` persists the grant where
-  supported;
-- `{"type":"reject","payload":{}}` denies it;
-- `{"type":"cancel","payload":{}}` cancels at the next ReAct checkpoint.
-
-Turn execution uses the [shared event system](../../../docs/event-system.md). FastCGI maps `react.*`, `tool.*`, and `artifact.ready`
-events to the SSE names above for compatibility with existing GUI clients.
-
----
-
-## Environment variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MORPH_FCGI_LISTEN` | `unix:/run/morph-fastcgi.sock` | Listen spec: `unix:/path`, `:port`, `host:port` |
-| `MORPH_FCGI_DB` | `/var/lib/morph/morph.db` | SQLite database path; `[database]` selects the backend |
-| `MORPH_FCGI_WORKERS` | `128` | Request workers (1–512). SSE requests are handed to the stream pool. |
-| `MORPH_FCGI_STREAM_THREADS` | `32` | Workers serving long-lived streams (1–256) |
-| `MORPH_FCGI_STREAM_QUEUE` | `256` | Streams that may wait for a worker (1–65536) |
-| `MORPH_FCGI_RUNTIME_MIN_WORKERS` | `8` | Prewarmed agent runtimes (1–256) |
-| `MORPH_FCGI_RUNTIME_MAX_WORKERS` | `64` | Maximum elastic agent runtimes (1–256) |
-| `MORPH_FCGI_RUNTIME_WORKERS` | _(none)_ | Legacy alias for the minimum worker count |
-| `MORPH_FCGI_RUNTIME_QUEUE_MAX` | `256` | Maximum turns waiting for a runtime |
-| `MORPH_FCGI_RUNTIME_WAIT_SECONDS` | `600` | Maximum runtime-pool wait time |
-| `MORPH_FCGI_RUNTIME_IDLE_SECONDS` | `300` | Elastic-worker idle lifetime; `0` disables shrinking |
-| `MORPH_FCGI_CONFIG` | `$HOME/.morph/config.toml` | Path to config file |
-| `MORPH_FCGI_OUTPUT_DIR` | _(from config)_ | Override artifact output directory |
-| `MORPH_FCGI_LOG_FILE` | `/tmp/morph-fastcgi.log` for the runtime pool | Set the FastCGI log file |
-| `MORPH_FCGI_TRUST_HDR` | _(none)_ | Trusted proxy identity header |
-| `MORPH_FCGI_ALLOW_SIGNUP` | _(none)_ | Set to `1` to enable public signup |
-| `MORPH_FCGI_SIGNUP_CODE` | _(none)_ | Optional invite code for signup |
-
----
-
-## Deployment
-
-Examples in `web/deploy/`:
-
-- `nginx.conf`         — fastcgi_pass + a separate location block for SSE
-                          with `fastcgi_buffering off`, `fastcgi_read_timeout 1h`;
-                          passes `HTTP_AUTHORIZATION` to FastCGI
-- `morph-fastcgi.service` — hardened systemd unit
-- `Dockerfile`         — multi-stage debian:bookworm-slim build
-
-### Docker image
-
-The [Dockerfile](../../../web/deploy/Dockerfile) builds the web frontend and
-copies its assets and the FastCGI executable into an nginx image. It omits the
-installed `share/morph` data tree (including prompt templates and bundled
-skills) and the `morph-js-runner` executable used by dynamic JavaScript tools.
-The [Docker build context](../../../.dockerignore) also excludes Markdown
-files, including bundled skill definitions.
-
-For an installation with these resources, follow the [native build and install
-steps](#prerequisites-and-build) and [local startup instructions](#run-without-docker).
-
----
-
-## Multi-process consistency
-
-When configured to share a database, both frontends open it with WAL +
-`busy_timeout=5000`.  Writers serialise; readers don't block.  Within a
-single FastCGI process the pthread cond-var is broadcast on every event
-write so all SSE workers wake up immediately.  Across processes, the
-worst-case latency is one `events_wait_after` poll (default 15 s, also the
-heartbeat cadence).
-
----
-
-## Runtime integration
-
-The FastCGI process owns an elastic pool of independent runtimes. It prewarms
-`MORPH_FCGI_RUNTIME_MIN_WORKERS`, creates replicas on demand up to
-`MORPH_FCGI_RUNTIME_MAX_WORKERS`, and reclaims elastic replicas after the idle
-timeout. Different sessions execute in parallel; turns for the same session
-are serialized to preserve history order. Once the maximum is reached, turns
-enter a bounded queue instead of failing with `EBUSY`. Each turn binds its
-authenticated user identity and session visibility into the selected tool
-runtime, so memory and credit queries remain tenant-scoped. Shutdown waits for
-accepted turn jobs before closing replicas and then the primary runtime.
-
-Three pools handle different workloads.
-
-- `MORPH_FCGI_WORKERS` handles incoming requests.
-- `MORPH_FCGI_STREAM_THREADS` serves long-lived SSE connections. A full stream
-  queue returns HTTP 503 with `stream_queue_full`.
-- `MORPH_FCGI_RUNTIME_*_WORKERS` controls simultaneous model/ReAct execution.
-  A runtime is a comparatively heavy independent agent instance.
-
-A local macOS measurement was approximately 31 MB RSS with one runtime and
-170 MB with eight runtimes, or roughly 20 MB for each additional runtime.
-Models, Skills, extensions, MCP clients, allocator behavior, and platform
-libraries can substantially change this number. Stdio MCP child processes are
-not included in the Morph process RSS and must be budgeted separately.
-
-Suggested starting points:
-
-| Deployment | Connection workers | Runtime min/max | Queue |
-|------------|-------------------:|----------------:|------:|
-| Developer laptop | 32 | 1 / 4 | 32 |
-| Small shared server | 128 | 4 / 32 | 256 |
-| Larger host | 256 | 8 / 64 | 512 |
-
-Treat these as initial values, not universal limits. Size stream workers for concurrent SSE clients and request workers for short
-API calls. Size runtime workers from available memory and provider rate limits.
-Model latency naturally causes queued demand to accumulate.
-
-The turn submission endpoint returns `202` before runtime acquisition. If the
-runtime queue is full or its wait deadline expires, the failure is published as
-an SSE `error` event for that session. It is not returned by the original HTTP
-request.
-
-`GET /api/health` exposes `runtime_pool.workers`, `busy`, `starting`, `waiting`,
-`min`, `max`, `queue_max`, and `idle_seconds` for autoscaling and alerting.
+Canonical frontend references use `morph-file://workspace/<encoded-path>` or
+`morph-file://output/<encoded-path>`. The browser also resolves existing relative,
+absolute and local `file:` Markdown references without changing core history.
+Bearer tokens travel only in request headers. HTML previews use a sandboxed
+iframe without same-origin access; local static src/href/CSS url() resources
+are fetched through the protocol and converted to scoped blob URLs. Relative
+links in HTML/Markdown open the same manager. Preview caps: 8 MiB per file,
+64 HTML dependencies / 32 MiB total; recursion is bounded. Dynamic JavaScript
+fetch/module imports are not rewritten. Unsupported/larger files offer download.

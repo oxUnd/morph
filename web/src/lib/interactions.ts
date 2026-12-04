@@ -76,8 +76,9 @@ export function buildAskUserAction(
   };
 }
 
-export function buildApprovalAction(decision: ApprovalDecision): ActionRequest {
-  if (decision === "always") return { type: "always", payload: {} };
-  if (decision === "approve") return { type: "approve", payload: { always: false } };
-  return { type: "reject", payload: {} };
+export function buildApprovalAction(decision: ApprovalDecision, requestId: string): ActionRequest {
+  if (decision === "always") return { type: "always", payload: { request_id: requestId } };
+  if (decision === "approve")
+    return { type: "approve", payload: { request_id: requestId, always: false } };
+  return { type: "reject", payload: { request_id: requestId } };
 }

@@ -89,7 +89,7 @@ limits, recommendations, policy, and timeout. Answer an optional question with:
 {
   "type": "answer",
   "payload": {
-    "request_id": "turn-id-ask-1",
+    "request_id": "runtime-interaction-id",
     "answers": ["SQLite"]
   }
 }
@@ -97,11 +97,10 @@ limits, recommendations, policy, and timeout. Answer an optional question with:
 
 Send `type: "progress"` with the same payload `request_id` when editing starts.
 Closing a question emits `interaction.resolved` containing its request ID and
-resolution. A matching cancel action closes the question without a default;
-an unscoped cancel still cancels the active turn. Stale scoped replies are
-consumed without answering a new question or becoming model steering text.
-Legacy required questions continue accepting unscoped answers; optional
-questions require scoped answers so their late replies can be isolated.
+reason. All answers require the runtime `request_id`; stale, repeated and
+wrong-session replies return an error. Cancelling execution requires an action
+with `payload.turn_id` naming the expected turn. It also wakes pending questions;
+no default answer is inferred from cancellation.
 
 ## Native hosts
 

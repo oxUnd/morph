@@ -14,9 +14,7 @@ function Field({ label, value }: { label: string; value: string }) {
   if (!value) return null;
   return (
     <div className="min-w-0">
-      <dt className="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
-        {label}
-      </dt>
+      <dt className="text-[10px] font-medium  text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 break-words text-xs text-foreground/90">{value}</dd>
     </div>
   );
@@ -40,7 +38,7 @@ export function ApprovalCard({
     if (busy) return;
     setError(null);
     try {
-      await onSubmit(buildApprovalAction(decision));
+      await onSubmit(buildApprovalAction(decision, interaction.id));
     } catch (submitError) {
       setError(errorMessage(submitError));
     }
@@ -49,8 +47,7 @@ export function ApprovalCard({
   const argsText = toolData ? formatMaybeJson(toolData.args) : "";
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-card shadow-[0_12px_36px_-24px_oklch(0.65_0.16_80/0.45)]">
-      <div className="absolute inset-x-0 top-0 h-0.5 bg-[linear-gradient(90deg,oklch(0.75_0.16_80),oklch(0.7_0.16_50),oklch(0.75_0.16_80))]" />
+    <div className="relative overflow-hidden rounded-lg border border-amber-500/30 bg-card">
       <div className="p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-700 dark:text-amber-300">
@@ -58,7 +55,7 @@ export function ApprovalCard({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">
+              <span className="text-[11px] font-semibold  text-amber-700 dark:text-amber-300">
                 {isOperation ? "Operation approval" : "Tool approval"}
               </span>
               <Badge variant="warning">
@@ -90,9 +87,7 @@ export function ApprovalCard({
             )}
             {operationData.programs && operationData.programs.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
-                  Programs
-                </span>
+                <span className="text-[10px] font-medium  text-muted-foreground">Programs</span>
                 {operationData.programs.map((program) => (
                   <Badge key={program} variant="outline">
                     <span className="font-mono">{program}</span>

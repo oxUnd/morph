@@ -1,7 +1,7 @@
 #include "auth.h"
 #include <nb/cleanup.h>
 #include "persistence/orm/fcgi_users.h"
-#include "sapi/fastcgi/storage/tokens.h"
+#include "persistence/orm/fcgi_tokens.h"
 
 #include <nb/thread.h>
 #include <nb/map.h>
@@ -88,9 +88,9 @@ static void cache_put(struct fcgi_auth *ctx, const char *token, const char *user
 			for (size_t bucket = 0; bucket < TOKEN_EVICTION_BUCKETS; bucket++) {
 				if (nb_queue_empty(&ctx->eviction[bucket]))
 					continue;
-				struct token_entry *victim = NB_QUEUE_DATA(
-					nb_queue_head(&ctx->eviction[bucket]), struct token_entry,
-						eviction);
+				struct token_entry *victim =
+					NB_QUEUE_DATA(nb_queue_head(&ctx->eviction[bucket]),
+						      struct token_entry, eviction);
 				cache_del(ctx, victim->token);
 				break;
 			}
@@ -100,7 +100,7 @@ static void cache_put(struct fcgi_auth *ctx, const char *token, const char *user
 		entry = created;
 		created = NULL;
 		nb_queue_insert_head(&ctx->eviction[token_eviction_bucket(token)],
-			&entry->eviction);
+				     &entry->eviction);
 	}
 	snprintf(entry->token, sizeof(entry->token), "%s", token);
 	snprintf(entry->user_id, sizeof(entry->user_id), "%s", user_id);
@@ -187,7 +187,7 @@ int auth_check(request_t *r)
 		/* cache miss or expired → read file */
 		int64_t expires = 0;
 		char uid[64] = {0}, uname[64] = {0}, urole[24] = {0};
-		if (login_token_verify(tok, uid, uname, urole, &expires)) {
+		if (login_token_verify(r->store, tok, uid, uname, urole, &expires)) {
 			snprintf(r->user_id, sizeof(r->user_id), "%s", uid);
 			snprintf(r->username, sizeof(r->username), "%s", uname);
 			snprintf(r->role, sizeof(r->role), "%s", urole);

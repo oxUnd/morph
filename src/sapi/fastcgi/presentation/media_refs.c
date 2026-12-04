@@ -4,7 +4,7 @@
 #include "sapi/fastcgi/services/turn_job_internal.h"
 #include "sapi/fastcgi/agent_bridge.h"
 #include "sapi/fastcgi/session_store.h"
-#include "persistence/orm/fcgi_events.h"
+#include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "cJSON.h"
 #include "errors.h"
@@ -34,9 +34,10 @@ static const char *artifact_mime(const char *kind, const char *path)
 			return "image/webp";
 		return "image/png";
 	}
-	if (dot && strcmp(dot, ".webm") == 0)
-		return "video/webm";
-	return "video/mp4";
+	if (!strcmp(kind, "video"))
+		return dot && !strcmp(dot, ".webm") ? "video/webm" : "video/mp4";
+
+	return "application/octet-stream";
 }
 
 static const char *artifact_kind_for_path(const char *path)
@@ -118,6 +119,11 @@ struct fcgi_turn_artifact *fcgi_media_artifact_borrow(struct fcgi_turn_job *j, c
 	}
 	free(expanded);
 	real = nb_buf_cstr(&canonical);
+	nb_buf tenant_root NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (nb_path_concat(&tenant_root, bridge_output_dir(j), j->user_id) != NB_OK ||
+	    !nb_path_is_within(real, nb_buf_cstr(&tenant_root), false))
+		return NULL;
+
 	if (!relative_under_root(bridge_output_dir(j), real, rel))
 		return NULL;
 	for (int i = 0; i < j->artifacts_count; i++) {
@@ -142,7 +148,8 @@ struct fcgi_turn_artifact *fcgi_media_artifact_borrow(struct fcgi_turn_job *j, c
 		return NULL;
 	}
 	snprintf(a->id, sizeof(a->id), "%s", artifact_id);
-	snprintf(a->url, sizeof(a->url), "/api/artifacts/%s", artifact_id);
+	snprintf(a->url, sizeof(a->url), "/api/sessions/%s/files/content?artifact=%s",
+		 j->session_id, artifact_id);
 	j->artifacts_count++;
 	artifact_publish_ready(j, a);
 	return a;
@@ -166,70 +173,13 @@ static void trim_candidate_path(char *path)
 	}
 }
 
-static void html_attr_escape(const char *src, char *dst, size_t dst_size)
+static int append_artifact_tag(nb_buf *buf, const struct fcgi_turn_artifact *artifact)
 {
-	size_t pos = 0;
-
-	if (!dst || dst_size == 0)
-		return;
-	dst[0] = '\0';
-	if (!src)
-		return;
-	for (const char *p = src; *p && pos + 1 < dst_size; p++) {
-		const char *rep = NULL;
-		switch (*p) {
-		case '&':
-			rep = "&amp;";
-			break;
-		case '"':
-			rep = "&quot;";
-			break;
-		case '<':
-			rep = "&lt;";
-			break;
-		case '>':
-			rep = "&gt;";
-			break;
-		default:
-			break;
-		}
-		if (rep) {
-			size_t rlen = strlen(rep);
-			if (pos + rlen >= dst_size)
-				break;
-			memcpy(dst + pos, rep, rlen);
-			pos += rlen;
-		} else {
-			dst[pos++] = *p;
-		}
-	}
-	dst[pos] = '\0';
-}
-
-static int append_artifact_tag(nb_buf *buf, const struct fcgi_turn_artifact *a)
-{
-	char tag[1400];
-	char filename[512];
-	char url[256];
-
-	if (!a)
+	if (!artifact)
 		return NB_ERR_INVAL;
-	html_attr_escape(a->filename, filename, sizeof(filename));
-	html_attr_escape(a->url, url, sizeof(url));
-	if (strcmp(a->kind, "image") == 0) {
-		snprintf(tag, sizeof(tag),
-			 "<a href=\"%s\">"
-			 "<img data-src=\"%s\" alt=\"%s\" loading=\"lazy\">"
-			 "</a>",
-			 url, url, filename);
-	} else {
-		snprintf(tag, sizeof(tag),
-			 "<a href=\"%s\">"
-			 "<video data-src=\"%s\" controls preload=\"metadata\""
-			 "></video></a>",
-			 url, url);
-	}
-	return (nb_buf_append_cstr(buf, tag) ? 0 : NB_ERR_NOMEM);
+
+	return nb_buf_printf(buf, "![Generated %s](%s)", artifact->kind, artifact->url)
+		       ? NB_OK : NB_ERR_NOMEM;
 }
 
 static int candidate_path(struct fcgi_turn_job *j, const char *token, char out[PATH_MAX])
@@ -254,63 +204,37 @@ static int candidate_path(struct fcgi_turn_job *j, const char *token, char out[P
 	return 1;
 }
 
-char *fcgi_media_refs_render_copy(struct fcgi_turn_job *j, const char *text)
+char *fcgi_media_refs_render_copy(struct fcgi_turn_job *job, const char *text)
 {
-	const char *p;
-	nb_buf out NB_CLEANUP(nb_buf_cleanup) = {0};
-
 	if (!text)
 		return strdup("");
-	if ((nb_buf_init(&out), nb_buf_reserve(&out, 256) ? 0 : NB_ERR_NOMEM) < 0)
-		return strdup("");
 
-	p = text;
-	while (*p) {
-		const char *start = p;
+	/* Keep Markdown and persisted history identical. File presentation belongs
+	 * to the file manager; scanning only preserves legacy artifact discovery. */
+	const char *cursor = text;
+	while (*cursor) {
+		while (*cursor && !path_char((unsigned char)*cursor))
+			cursor++;
+
+		const char *start = cursor;
+		while (*cursor && path_char((unsigned char)*cursor))
+			cursor++;
+
+		size_t length = (size_t)(cursor - start);
 		char token[PATH_MAX];
 		char path[PATH_MAX];
-		const char *kind;
-		struct fcgi_turn_artifact *a;
-		size_t raw_len;
-		size_t tok_len;
-
-		while (*p && !path_char((unsigned char)*p))
-			p++;
-		if (p > start)
-			nb_buf_append(&out, start, (size_t)(p - start));
-		start = p;
-		while (*p && path_char((unsigned char)*p))
-			p++;
-		raw_len = (size_t)(p - start);
-		if (raw_len == 0)
+		if (!length || length >= sizeof(token))
 			continue;
-		tok_len = raw_len < sizeof(token) ? raw_len : sizeof(token) - 1;
-		snprintf(token, sizeof(token), "%.*s", (int)tok_len, start);
+
+		memcpy(token, start, length);
+		token[length] = '\0';
 		trim_candidate_path(token);
-		kind = artifact_kind_for_path(token);
-		if (!kind || !candidate_path(j, token, path)) {
-			nb_buf_append(&out, start, raw_len);
-			continue;
-		}
-		a = fcgi_media_artifact_borrow(j, path, kind);
-		if (!a) {
-			nb_buf_append(&out, start, raw_len);
-			continue;
-		}
-		append_artifact_tag(&out, a);
-		if (strlen(token) < raw_len)
-			nb_buf_append(&out, start + strlen(token), raw_len - strlen(token));
+		const char *kind = artifact_kind_for_path(token);
+		if (kind && candidate_path(job, token, path))
+			fcgi_media_artifact_borrow(job, path, kind);
 	}
-	if (out.len == 0) {
-		nb_buf_cleanup(&out);
-		return strdup(text);
-	}
-	return (nb_buf_ok(&out) ? strdup(nb_buf_cstr(&out)) : NULL);
-}
 
-char *fcgi_media_refs_store_copy(const char *text, void *user_data)
-{
-	return fcgi_media_refs_render_copy((struct fcgi_turn_job *)user_data, text);
+	return strdup(text);
 }
 
 char *fcgi_media_refs_summary_copy(struct fcgi_turn_job *j)

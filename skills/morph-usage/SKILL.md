@@ -59,6 +59,9 @@ Do not assume an older installed binary supports unreleased source changes.
   see [MCP connection status](references/configuration.md#mcp-connection-status).
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
+- FastCGI deployment, storage boundaries, SSE recovery, in-turn Web feedback,
+  concurrent sessions, persistent Web session titles, agent reports, file browsing/previews and Web actions: `*morph-fastcgi*`
+  and [FastCGI configuration](references/configuration.md#fastcgi-web-adapter).
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.
   Already incurred usage remains recorded when a turn is cancelled.

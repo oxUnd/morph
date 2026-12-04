@@ -45,7 +45,10 @@ describe("ApprovalCard", () => {
 
     expect(screen.getByText("Tool approval")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /Approve once/ }));
-    expect(onSubmit).toHaveBeenCalledWith({ type: "approve", payload: { always: false } });
+    expect(onSubmit).toHaveBeenCalledWith({
+      type: "approve",
+      payload: { request_id: "turn-1:approval:exec", always: false },
+    });
   });
 
   it("allows an operation for the session", async () => {
@@ -55,7 +58,10 @@ describe("ApprovalCard", () => {
 
     expect(screen.getByText("Operation approval")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /Always allow/ }));
-    expect(onSubmit).toHaveBeenCalledWith({ type: "always", payload: {} });
+    expect(onSubmit).toHaveBeenCalledWith({
+      type: "always",
+      payload: { request_id: "turn-1:operation:exec" },
+    });
   });
 
   it("rejects an approval", async () => {
@@ -64,6 +70,9 @@ describe("ApprovalCard", () => {
     render(<ApprovalCard busy={false} interaction={approval("tool")} onSubmit={onSubmit} />);
 
     await user.click(screen.getByRole("button", { name: /Reject/ }));
-    expect(onSubmit).toHaveBeenCalledWith({ type: "reject", payload: {} });
+    expect(onSubmit).toHaveBeenCalledWith({
+      type: "reject",
+      payload: { request_id: "turn-1:approval:exec" },
+    });
   });
 });

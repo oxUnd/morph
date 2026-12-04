@@ -4,16 +4,6 @@
 #include "persistence/orm/database.h"
 #include <norm/orm.h>
 
-struct orm_fcgi_actions_row {
-	int64_t id;
-	nb_str session_id;
-	nb_str type;
-	nb_str payload;
-	int64_t ts;
-	int64_t consumed;
-};
-extern const struct norm_model orm_fcgi_actions;
-
 struct orm_fcgi_artifacts_row {
 	nb_str id;
 	nb_str user_id;
@@ -53,15 +43,6 @@ struct orm_fcgi_canvas_nodes_row {
 };
 extern const struct norm_model orm_fcgi_canvas_nodes;
 
-struct orm_fcgi_events_row {
-	int64_t id;
-	nb_str session_id;
-	nb_str type;
-	nb_str payload;
-	int64_t ts;
-};
-extern const struct norm_model orm_fcgi_events;
-
 struct orm_fcgi_quota_profiles_row {
 	nb_str name;
 	int64_t daily_turns;
@@ -84,6 +65,9 @@ extern const struct norm_model orm_fcgi_running_turns;
 struct orm_fcgi_session_owner_row {
 	nb_str session_id;
 	nb_str user_id;
+	int64_t runtime_id;
+	nb_str title;
+	bool missing_title;
 };
 extern const struct norm_model orm_fcgi_session_owner;
 
@@ -120,4 +104,12 @@ struct orm_fcgi_users_row {
 };
 extern const struct norm_model orm_fcgi_users;
 
+struct orm_fcgi_login_tokens_row {
+	nb_str token_hash;
+	nb_str user_id;
+	nb_str username;
+	nb_str role;
+	int64_t expires_at;
+};
+extern const struct norm_model orm_fcgi_login_tokens;
 #endif

@@ -74,11 +74,17 @@ describe("action builders", () => {
   });
 
   it("maps approval decisions to the FastCGI action contract", () => {
-    expect(buildApprovalAction("approve")).toEqual({
+    expect(buildApprovalAction("approve", "approval-1")).toEqual({
       type: "approve",
-      payload: { always: false },
+      payload: { request_id: "approval-1", always: false },
     });
-    expect(buildApprovalAction("always")).toEqual({ type: "always", payload: {} });
-    expect(buildApprovalAction("reject")).toEqual({ type: "reject", payload: {} });
+    expect(buildApprovalAction("always", "approval-1")).toEqual({
+      type: "always",
+      payload: { request_id: "approval-1" },
+    });
+    expect(buildApprovalAction("reject", "approval-1")).toEqual({
+      type: "reject",
+      payload: { request_id: "approval-1" },
+    });
   });
 });

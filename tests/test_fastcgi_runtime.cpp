@@ -1,218 +1,154 @@
 #include <gtest/gtest.h>
-#include <nb/err.h>
-
 extern "C" {
-#include "agent/tool_context.h"
-#include "config/config.h"
-#include "runtime/services.h"
 #include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/presentation/session_title.h"
+#include "sapi/fastcgi/presentation/media_refs.h"
+#include "sapi/fastcgi/services/turn_job_internal.h"
+#include "sapi/fastcgi/session_store.h"
+#include "persistence/orm/fcgi_sessions.h"
+#include "persistence/orm/database.h"
+#include "persistence/orm/session.h"
 #include <nb/cleanup.h>
+#include <nb/err.h>
 }
-
 #include <cstdlib>
-#include <cerrno>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <future>
 #include <string>
 #include <unistd.h>
 
-extern "C" int fcgi_turn_ask_user(
-	const char *, const char *const *, int, const char *, int, int,
-	const struct ask_user_options *,
-	char ***, int *, void *)
+class FastcgiRuntimeTest : public testing::Test
 {
-	return NB_ERR_UNSUPPORTED;
-}
-
-extern "C" enum tool_operation_verdict fcgi_turn_operation_approval(
-	const struct tool_operation *, void *)
-{
-	return TOOL_OP_DENY;
-}
-
-TEST(FastcgiRuntimeTest, SharedBootstrapLoadsSkillsMcpAndServerTools)
-{
-	const std::string root = "/tmp/morph_fastcgi_runtime_" +
-		std::to_string(getpid());
-	const std::string skills = root + "/skills";
-	const std::string exts = root + "/exts";
-	const std::string output = root + "/output";
-	const std::string config = root + "/config.toml";
-	const std::string database = root + "/morph.db";
-	const std::string log = root + "/fastcgi.log";
-	std::filesystem::remove_all(root);
-	std::filesystem::create_directories(skills + "/fastcgi-test");
-	std::filesystem::create_directories(exts);
-	{
-		std::ofstream skill(skills + "/fastcgi-test/SKILL.md");
-		skill << "---\nname: fastcgi-test\n"
-		      << "description: FastCGI runtime integration test.\n"
-		      << "---\nUse this test skill.\n";
-	}
-	{
-		std::ofstream cfg(config);
-		cfg << "[memory]\nenabled = false\n"
-		    << "[skill]\ndir = \"" << skills << "\"\n"
-		    << "[ext]\ndir = \"" << exts << "\"\n"
-		    << "[[mcp.servers]]\n"
-		    << "name = \"fastcgi-disabled\"\n"
-		    << "transport = \"http\"\n"
-		    << "url = \"http://127.0.0.1:1/mcp\"\n"
-		    << "auto_connect = false\n";
-	}
-	setenv("MORPH_FCGI_CONFIG", config.c_str(), 1);
-	setenv("MORPH_FCGI_OUTPUT_DIR", output.c_str(), 1);
-	setenv("MORPH_FCGI_LOG_FILE", log.c_str(), 1);
-	setenv("MORPH_FCGI_RUNTIME_MIN_WORKERS", "1", 1);
-	setenv("MORPH_FCGI_RUNTIME_MAX_WORKERS", "2", 1);
-	setenv("MORPH_FCGI_RUNTIME_QUEUE_MAX", "1", 1);
-	setenv("MORPH_FCGI_RUNTIME_IDLE_SECONDS", "1", 1);
-	setenv("MORPH_FCGI_RUNTIME_WAIT_SECONDS", "1", 1);
+      protected:
+	std::string root;
+	struct session_store *store = nullptr;
 	struct fcgi_bridge *bridge = nullptr;
-	ASSERT_EQ(fcgi_bridge_init(&bridge, database.c_str()), 0);
-	EXPECT_EQ(fcgi_bridge_runtime_count(bridge), 1);
-	struct runtime *runtime = fcgi_bridge_runtime_borrow(bridge);
-	ASSERT_NE(runtime, nullptr);
-	EXPECT_GT(runtime_skill_count(runtime), 0);
-	struct skill_entry skill{};
-	EXPECT_EQ(runtime_skill_find_borrow(runtime, "fastcgi-test", &skill), 0);
-	struct tool_desc tool{};
-	EXPECT_EQ(runtime_tool_find_borrow(runtime, "activate_skill", &tool), 0);
-	EXPECT_EQ(runtime_tool_find_borrow(runtime, "tasks", &tool), 0);
-	EXPECT_EQ(runtime_tool_find_borrow(runtime, "ask_user", &tool), 0);
-	EXPECT_EQ(runtime_tool_find_borrow(runtime, "apply_patch", &tool), 0);
-	EXPECT_EQ(runtime_mcp_count(runtime), 1);
-	struct runtime_mcp_status mcp{};
-	EXPECT_EQ(runtime_mcp_find(runtime, "fastcgi-disabled", &mcp), 0);
-	EXPECT_EQ(mcp.connected, 0);
-	const struct config *loaded = fcgi_bridge_config_borrow(bridge);
-	ASSERT_NE(loaded, nullptr);
-	EXPECT_STREQ(loaded->dynamic_tools.mode, "server");
-	EXPECT_STREQ(fcgi_artifact_output_dir_borrow(bridge), output.c_str());
-	struct runtime *first = nullptr;
-	struct runtime *second = nullptr;
-	ASSERT_EQ(fcgi_bridge_runtime_acquire(bridge, "session-a", &first), 0);
-	ASSERT_EQ(fcgi_bridge_runtime_acquire(bridge, "session-b", &second), 0);
-	ASSERT_NE(first, nullptr);
-	ASSERT_NE(second, nullptr);
-	EXPECT_NE(first, second);
-	EXPECT_EQ(fcgi_bridge_runtime_count(bridge), 2);
-	fcgi_bridge_runtime_release(bridge, second);
-	auto waiting = std::async(std::launch::async, [bridge] {
-		struct runtime *acquired = nullptr;
-		int rc = fcgi_bridge_runtime_acquire(bridge, "session-a", &acquired);
 
-		return std::make_pair(rc, acquired);
-	});
-	EXPECT_EQ(waiting.wait_for(std::chrono::milliseconds(50)),
-		  std::future_status::timeout);
-	fcgi_bridge_runtime_release(bridge, first);
-	ASSERT_EQ(waiting.wait_for(std::chrono::seconds(2)),
-		  std::future_status::ready);
-	auto waited = waiting.get();
-	EXPECT_EQ(waited.first, 0);
-	fcgi_bridge_runtime_release(bridge, waited.second);
-	for (int i = 0; i < 30 && fcgi_bridge_runtime_count(bridge) != 1; i++)
-		usleep(100000);
-	EXPECT_EQ(fcgi_bridge_runtime_count(bridge), 1);
-	first = nullptr;
-	second = nullptr;
-	ASSERT_EQ(fcgi_bridge_runtime_acquire(bridge, "queue-a", &first), 0);
-	ASSERT_EQ(fcgi_bridge_runtime_acquire(bridge, "queue-b", &second), 0);
-	auto queued = std::async(std::launch::async, [bridge] {
-		struct runtime *acquired = nullptr;
-		int rc = fcgi_bridge_runtime_acquire(bridge, "queue-c", &acquired);
-
-		return std::make_pair(rc, acquired);
-	});
-	struct fcgi_bridge_pool_status pool{};
-	for (int i = 0; i < 20; i++) {
-		fcgi_bridge_pool_status(bridge, &pool);
-		if (pool.waiting_turns == 1)
-			break;
-		usleep(10000);
+	void SetUp() override
+	{
+		char path[] = "/tmp/morph-fcgi-runtime-XXXXXX";
+		ASSERT_NE(mkdtemp(path), nullptr);
+		root = path;
+		std::ofstream config(root + "/config.toml");
+		config << "[memory]\nenabled = false\n[features]\nhooks = false\n"
+		       << "[model.text]\nmodel = \"configured-model\"\n";
+		config.close();
+		setenv("MORPH_FCGI_RUNTIME_DIR", (root + "/web.db.runtime").c_str(), 1);
+		setenv("MORPH_FCGI_CONFIG", (root + "/config.toml").c_str(), 1);
+		setenv("MORPH_FCGI_OUTPUT_DIR", (root + "/output").c_str(), 1);
+		setenv("MORPH_FCGI_LOG_FILE", (root + "/server.log").c_str(), 1);
+		store = session_store_open(nullptr, (root + "/web.db").c_str());
+		ASSERT_NE(store, nullptr);
+		ASSERT_EQ(fcgi_bridge_init(&bridge, store, (root + "/web.db").c_str()), NB_OK);
 	}
-	EXPECT_EQ(pool.waiting_turns, 1);
-	struct runtime *rejected = nullptr;
-	EXPECT_EQ(fcgi_bridge_runtime_acquire(bridge, "queue-d", &rejected), NB_ERR_AGAIN);
-	fcgi_bridge_runtime_release(bridge, first);
-	ASSERT_EQ(queued.wait_for(std::chrono::seconds(2)),
-		  std::future_status::ready);
-	auto queued_result = queued.get();
-	EXPECT_EQ(queued_result.first, 0);
-	fcgi_bridge_runtime_release(bridge, queued_result.second);
-	fcgi_bridge_runtime_release(bridge, second);
-	first = nullptr;
-	ASSERT_EQ(fcgi_bridge_runtime_acquire(bridge, "ticket-held", &first), 0);
-	struct fcgi_turn_ticket *ticket NB_CLEANUP(fcgi_turn_ticket_cleanup) = nullptr;
-	ASSERT_EQ(fcgi_bridge_turn_enqueue(bridge, "ticket-held", &ticket, nullptr), 0);
-	struct fcgi_turn_ticket *original = ticket;
-	struct runtime *timed_out = nullptr;
-	EXPECT_EQ(fcgi_bridge_turn_acquire(bridge, ticket, &timed_out), NB_ERR_TIMEOUT);
-	EXPECT_EQ(ticket, original);
-	EXPECT_EQ(timed_out, nullptr);
-	fcgi_bridge_pool_status(bridge, &pool);
-	EXPECT_EQ(pool.waiting_turns, 0);
-	fcgi_turn_ticket_cleanup(&ticket);
-	EXPECT_EQ(ticket, nullptr);
-	ASSERT_EQ(fcgi_bridge_turn_enqueue(bridge, "ticket-held", &ticket, nullptr), 0);
-	original = ticket;
-	auto cancelled = std::async(std::launch::async, [bridge, ticket] {
-		struct runtime *acquired = nullptr;
-		int rc = fcgi_bridge_turn_acquire(bridge, ticket, &acquired);
 
-		return std::make_pair(rc, acquired);
-	});
-	EXPECT_EQ(cancelled.wait_for(std::chrono::milliseconds(30)), std::future_status::timeout);
-	fcgi_bridge_turn_cancel(bridge, ticket);
-	ASSERT_EQ(cancelled.wait_for(std::chrono::seconds(2)), std::future_status::ready);
-	auto cancelled_result = cancelled.get();
-	EXPECT_EQ(cancelled_result.first, NB_ERR_CANCELLED);
-	EXPECT_EQ(cancelled_result.second, nullptr);
-	EXPECT_EQ(ticket, original);
-	fcgi_turn_ticket_cleanup(&ticket);
-	fcgi_turn_ticket_cleanup(&ticket);
-	fcgi_bridge_runtime_release(bridge, first);
-	ASSERT_EQ(fcgi_bridge_turn_enqueue(bridge, "ticket-success", &ticket, nullptr), 0);
-	first = nullptr;
-	ASSERT_EQ(fcgi_bridge_turn_acquire(bridge, ticket, &first), 0);
-	fcgi_turn_ticket_cleanup(&ticket);
-	fcgi_bridge_pool_status(bridge, &pool);
-	EXPECT_EQ(pool.waiting_turns, 0);
-	EXPECT_EQ(pool.busy_workers, 1);
-	fcgi_bridge_runtime_release(bridge, first);
-	const std::string second_output = root + "/second-output";
-	const std::string second_database = root + "/second.db";
-	setenv("MORPH_FCGI_OUTPUT_DIR", second_output.c_str(), 1);
-	struct fcgi_bridge *other = nullptr;
-	ASSERT_EQ(fcgi_bridge_init(&other, second_database.c_str()), 0);
-	EXPECT_NE(fcgi_bridge_runtime_borrow(bridge), fcgi_bridge_runtime_borrow(other));
-	EXPECT_STREQ(fcgi_artifact_output_dir_borrow(bridge), output.c_str());
-	EXPECT_STREQ(fcgi_artifact_output_dir_borrow(other), second_output.c_str());
-	fcgi_bridge_shutdown(other);
-	EXPECT_NE(fcgi_bridge_runtime_borrow(bridge), nullptr);
-	ASSERT_EQ(fcgi_bridge_turn_begin(bridge), 0);
-	ASSERT_EQ(fcgi_bridge_turn_enqueue(bridge, "shutdown-ticket", &ticket, nullptr), 0);
-	first = nullptr;
-	ASSERT_EQ(fcgi_bridge_turn_acquire(bridge, ticket, &first), 0);
+	void TearDown() override
+	{
+		fcgi_bridge_shutdown(bridge);
+		session_store_close(store);
+		unsetenv("MORPH_FCGI_CONFIG");
+		unsetenv("MORPH_FCGI_RUNTIME_DIR");
+		unsetenv("MORPH_FCGI_OUTPUT_DIR");
+		unsetenv("MORPH_FCGI_LOG_FILE");
+		std::filesystem::remove_all(root);
+	}
+};
 
-	auto shutdown = std::async(std::launch::async, [bridge] { fcgi_bridge_shutdown(bridge); });
-	EXPECT_EQ(shutdown.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
-	fcgi_turn_ticket_cleanup(&ticket);
-	fcgi_bridge_turn_end(bridge);
-	EXPECT_EQ(shutdown.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
-	fcgi_bridge_runtime_release(bridge, first);
-	ASSERT_EQ(shutdown.wait_for(std::chrono::seconds(2)), std::future_status::ready);
-	shutdown.get();
-	unsetenv("MORPH_FCGI_CONFIG");
-	unsetenv("MORPH_FCGI_OUTPUT_DIR");
-	unsetenv("MORPH_FCGI_LOG_FILE");
-	unsetenv("MORPH_FCGI_RUNTIME_MIN_WORKERS");
-	unsetenv("MORPH_FCGI_RUNTIME_MAX_WORKERS");
-	unsetenv("MORPH_FCGI_RUNTIME_QUEUE_MAX");
-	unsetenv("MORPH_FCGI_RUNTIME_IDLE_SECONDS");
-	unsetenv("MORPH_FCGI_RUNTIME_WAIT_SECONDS");
-	std::filesystem::remove_all(root);
+TEST_F(FastcgiRuntimeTest, SessionOperationsUseProtocolAndIsolateUserDatabases)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	cJSON_AddStringToObject(params, "name", "Web conversation");
+	cJSON_AddStringToObject(params, "model", "requested-model");
+	ASSERT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, &created), NB_OK);
+	const char *display = cJSON_GetStringValue(cJSON_GetObjectItem(created, "display_id"));
+	int64_t id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_NE(display, nullptr);
+	ASSERT_EQ(store_session_attach(store, "alice", display, id), NB_OK);
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	EXPECT_EQ(fcgi_bridge_session_request(bridge, "bob", display, "session.get", nullptr,
+					      &metadata),
+		  NB_ERR_NOT_FOUND);
+	ASSERT_EQ(fcgi_bridge_session_request(bridge, "alice", display, "model.get", nullptr,
+					      &metadata),
+		  NB_OK);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(metadata, "model")),
+		     "requested-model");
+	cJSON *other NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_request(bridge, "bob", "session.create", params, &other), NB_OK);
+	EXPECT_TRUE(std::filesystem::exists(root + "/web.db.runtime/alice/core.db"));
+	EXPECT_TRUE(std::filesystem::exists(root + "/web.db.runtime/bob/core.db"));
+	cJSON *history NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_session_request(bridge, "alice", display, "history.list", nullptr,
+					      &history),
+		  NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(history, "items")), 0);
+}
+
+TEST_F(FastcgiRuntimeTest, RejectsInvalidPrincipalsAndStoppedRequests)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	EXPECT_EQ(fcgi_bridge_request(bridge, "../escape", "session.create", params, nullptr),
+		  NB_ERR_INVAL);
+	fcgi_bridge_stop(bridge);
+	EXPECT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, nullptr),
+		  NB_ERR_CLOSED);
+}
+
+TEST_F(FastcgiRuntimeTest, RejectsCoreDatabaseAndEscapingSessionWorkspaces)
+{
+	struct db core NB_CLEANUP(db_close) = {};
+	std::string path = root + "/core-sentinel.db";
+	ASSERT_EQ(db_open(nullptr, &core, path.c_str()), NB_OK);
+	ASSERT_EQ(db_init_schema(&core), NB_OK);
+	struct session original{};
+	ASSERT_EQ(session_create(&core, "unchanged", "test", &original), NB_OK);
+	struct session_store *rejected = session_store_open(nullptr, path.c_str());
+	EXPECT_EQ(rejected, nullptr);
+	session_store_close(rejected);
+	struct session restored{};
+	ASSERT_EQ(session_get_by_id(&core, original.id, &restored), NB_OK);
+	EXPECT_STREQ(restored.name, "unchanged");
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON_AddStringToObject(params, "name", "escape");
+	cJSON_AddStringToObject(params, "workdir", root.c_str());
+	EXPECT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, nullptr),
+		  NB_ERR_NOT_PERMITTED);
+}
+
+TEST_F(FastcgiRuntimeTest, LegacyNewChatNameUsesThePersistedDisplayTitle)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	cJSON_AddStringToObject(params, "name", "New chat");
+	ASSERT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, &created), NB_OK);
+	const char *display = cJSON_GetStringValue(cJSON_GetObjectItem(created, "display_id"));
+	int64_t id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_EQ(store_session_attach(store, "alice", display, id), NB_OK);
+	ASSERT_EQ(store_session_title_set_once(store, display, "alice", "Initial task"), NB_OK);
+	ASSERT_EQ(fcgi_session_title_add(bridge, store, "alice", display, created), NB_OK);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(created, "title")), "Initial task");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(created, "name")), "New chat");
+}
+
+TEST_F(FastcgiRuntimeTest, FileLinksKeepOriginalMarkdownAndUseFileManagerMediaUrls)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	ASSERT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, nullptr), NB_OK);
+	std::filesystem::create_directories(root + "/output/alice");
+	std::string image = root + "/output/alice/image.png";
+	std::ofstream(image) << "fixture";
+	struct fcgi_turn_job job{};
+	job.bridge = bridge;
+	job.store = store;
+	snprintf(job.user_id, sizeof(job.user_id), "%s", "alice");
+	snprintf(job.session_id, sizeof(job.session_id), "%s", "ses_files");
+	std::string markdown = "![Image](" + image + ") [Page](demo/page.html)";
+	char *rendered NB_CLEANUP(nb_charp_cleanup) =
+		fcgi_media_refs_render_copy(&job, markdown.c_str());
+	ASSERT_NE(rendered, nullptr);
+	EXPECT_EQ(rendered, markdown);
+	ASSERT_EQ(job.artifacts_count, 1);
+	EXPECT_EQ(std::string(job.artifacts[0].url).find(
+			  "/api/sessions/ses_files/files/content?artifact=art_"), 0U);
 }

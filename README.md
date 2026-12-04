@@ -363,7 +363,7 @@ Setup offers OpenAI, Volcengine, DeepSeek and custom endpoints. Adapter support 
 Build with `cmake -S . -B build-postgresql -DENABLE_POSTGRESQL=ON`, then
 `cmake --build build-postgresql`. SQLite remains available for local databases
 and sync metadata. Configure the business database in the same TOML used by the
-CLI or FastCGI service:
+CLI or the independent FastCGI Web store:
 
 ```toml
 [database]
@@ -373,6 +373,9 @@ tls_mode = "verify_full"
 connect_timeout_ms = 5000
 query_timeout_ms = 30000
 ```
+
+FastCGI applies these settings to its independent Web store. Its per-user
+runtime stores remain SQLite; see [FastCGI storage and isolation](src/sapi/fastcgi/README.md#storage-and-user-isolation).
 
 Set `MORPH_DATABASE_URL` in the process environment to a PostgreSQL URL. Credentials
 are resolved once and retained by an owned connection configuration; background

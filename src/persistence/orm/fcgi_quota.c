@@ -1,6 +1,7 @@
 #include <norm/query.h>
 #include "persistence/orm/fcgi_store.h"
 #include "persistence/orm/fcgi_quota.h"
+#include "persistence/orm/internal.h"
 #include "sapi/fastcgi/session_store_internal.h"
 #include "sapi/fastcgi/security.h"
 #include "persistence/orm/fcgi_models.h"
@@ -34,42 +35,6 @@ static const struct norm_model quota_model = {
 	.fields = quota_fields,
 	.field_count = sizeof(quota_fields) / sizeof(quota_fields[0]),
 };
-
-struct quota_credit_view {
-	int64_t credits;
-	double cost;
-	int64_t events;
-	nb_str currency;
-};
-static const struct norm_field credit_fields[] = {
-	NORM_FIELD(struct quota_credit_view, credits, NORM_TYPE_I64, 0),
-	NORM_FIELD(struct quota_credit_view, cost, NORM_TYPE_F64, 0),
-	NORM_FIELD(struct quota_credit_view, events, NORM_TYPE_I64, 0),
-	NORM_FIELD(struct quota_credit_view, currency, NORM_TYPE_TEXT, 0),
-};
-static const struct norm_model credit_model = {
-	.size = sizeof(struct quota_credit_view),
-	.alignment = _Alignof(struct quota_credit_view),
-	.fields = credit_fields,
-	.field_count = sizeof(credit_fields) / sizeof(credit_fields[0]),
-};
-
-struct quota_credit_row {
-	int64_t credits;
-	double estimated_cost;
-	nb_str currency;
-	nb_str user_id;
-	int64_t created_at;
-};
-static const struct norm_field quota_credit_fields[] = {
-	NORM_FIELD(struct quota_credit_row, credits, NORM_TYPE_I64, 0),
-	NORM_FIELD(struct quota_credit_row, estimated_cost, NORM_TYPE_F64, 0),
-	NORM_FIELD(struct quota_credit_row, currency, NORM_TYPE_TEXT, 0),
-	NORM_FIELD(struct quota_credit_row, user_id, NORM_TYPE_TEXT, 0),
-	NORM_FIELD(struct quota_credit_row, created_at, NORM_TYPE_I64, 0),
-};
-static const struct norm_model quota_credit_model =
-	NORM_MODEL(struct quota_credit_row, "credit_events", quota_credit_fields);
 
 int orm_fcgi_quota_copy(struct orm_scope *scope, const char *user_id, struct norm_rows **rows)
 {
@@ -214,7 +179,6 @@ int store_user_quota_json(struct session_store *store, const char *user_id, char
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
-	struct norm_rows *credit_rows NB_CLEANUP(orm_rows_cleanup) = NULL;
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 
 	if (!store || !user_id || !out_json)
@@ -248,59 +212,16 @@ int store_user_quota_json(struct session_store *store, const char *user_id, char
 	add_limit_obj(daily, "videos", row->used_videos, row->daily_videos);
 	cJSON_AddNumberToObject(storage, "used_bytes", (double)row->used_bytes);
 	cJSON_AddNumberToObject(storage, "limit_bytes", (double)row->storage_bytes);
-	cJSON_AddNumberToObject(concurrent, "used", 0);
+	struct norm_rows *running NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const struct norm_select_query running_query = {
+		.where = norm_eq(norm_col(&orm_fcgi_running_turns, 1), orm_string(user_id))};
+	rc = orm_select_rows(&scope, &orm_fcgi_running_turns, &running_query, &running);
+	if (rc)
+		return rc;
+
+	cJSON_AddNumberToObject(concurrent, "used", (double)norm_rows_count(running));
 	cJSON_AddNumberToObject(concurrent, "limit", (double)row->max_concurrent_turns);
-	const struct norm_table_ref source = norm_table(&quota_credit_model, NB_STR_LIT("c"));
-	const struct norm_term credits_column = norm_term_column(norm_table_col(&source, 0));
-	const struct norm_term cost_column = norm_term_column(norm_table_col(&source, 1));
-	const struct norm_term currency_column = norm_term_column(norm_table_col(&source, 2));
-	const struct norm_term credits_default[] = {
-		norm_term_call(NORM_FUNCTION_SUM, &credits_column, 1),
-		norm_term_value(norm_i64(0)),
-	};
-	const struct norm_term cost_default[] = {
-		norm_term_call(NORM_FUNCTION_SUM, &cost_column, 1),
-		norm_term_value(norm_f64(0)),
-	};
-	const struct norm_term currency_default[] = {
-		norm_term_call(NORM_FUNCTION_MAX, &currency_column, 1),
-		norm_term_value(orm_string("USD")),
-	};
-	const struct norm_query_field fields[] = {
-		{.value = norm_term_call(NORM_FUNCTION_COALESCE, credits_default, 2), .into = 0},
-		{.value = norm_term_call(NORM_FUNCTION_COALESCE, cost_default, 2), .into = 1},
-		{.value = norm_term_call(NORM_FUNCTION_COUNT, NULL, 0), .into = 2},
-		{.value = norm_term_call(NORM_FUNCTION_COALESCE, currency_default, 2), .into = 3},
-	};
-	int64_t now = fcgi_store_now();
-	const struct norm_expr predicates[] = {
-		norm_eq(norm_table_col(&source, 3), orm_string(user_id)),
-		norm_ge(norm_table_col(&source, 4), norm_i64(now - now % 86400)),
-	};
-	const struct norm_query query = {
-		.from = &source,
-		.projection = &credit_model,
-		.fields = fields,
-		.field_count = 4,
-		.where = norm_and(predicates, 2),
-	};
-	struct norm_error error = {0};
-
-	rc = orm_status(&store->db,
-			norm_query_select(scope.connection, &query, orm_scope_call(&scope),
-					  &credit_rows, &error),
-			&error);
-	const struct quota_credit_view *credit = rc == 0 ? norm_rows_at(credit_rows, 0) : NULL;
-
-	if (credit) {
-		cJSON_AddNumberToObject(credits, "used_today", (double)credit->credits);
-		cJSON_AddNumberToObject(credits, "estimated_cost_today", credit->cost);
-		cJSON_AddNumberToObject(credits, "events_today", (double)credit->events);
-		cJSON_AddStringToObject(credits, "currency", credit->currency.ptr);
-	}
-
-	cJSON_AddNumberToObject(credits, "daily_limit", -1);
-	cJSON_AddBoolToObject(credits, "over_limit", 0);
+	cJSON_AddBoolToObject(credits, "available", 0);
 	char *json = cJSON_PrintUnformatted(root);
 
 	if (!json)
@@ -447,4 +368,59 @@ void store_turn_heartbeat(struct session_store *store, const char *turn_id)
 			    &error);
 
 	(void)rc;
+}
+
+static int abort_turn_write(struct session_store *store, const char *turn_id)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	int rc = orm_scope_begin(&store->db, &scope);
+	const struct norm_select_query query = {
+		.where = norm_eq(norm_col(&orm_fcgi_running_turns, 0), orm_string(turn_id))};
+	if (!rc)
+		rc = orm_select_rows(&scope, &orm_fcgi_running_turns, &query, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_running_turns_row *row = norm_rows_at(rows, 0);
+	if (!row)
+		return NB_ERR_NOT_FOUND;
+
+	char day[11];
+	struct tm utc = {0};
+	time_t started = (time_t)row->started_at;
+	if (!gmtime_r(&started, &utc) || strftime(day, sizeof(day), "%Y-%m-%d", &utc) != 10)
+		return NB_ERR_IO;
+
+	const struct norm_term terms[] = {
+		norm_term_column(norm_col(&orm_fcgi_usage_daily, 2)),
+		norm_term_value(norm_i64(1)),
+	};
+	const struct norm_term remaining =
+		norm_term_binary(NORM_BINARY_SUBTRACT, &terms[0], &terms[1]);
+	const struct norm_assignment update[] = {
+		{.column = norm_col(&orm_fcgi_usage_daily, 2), .expression = &remaining},
+	};
+	const struct norm_expr predicates[] = {
+		norm_eq(norm_col(&orm_fcgi_usage_daily, 0), norm_text(row->user_id)),
+		norm_eq(norm_col(&orm_fcgi_usage_daily, 1), orm_string(day)),
+	};
+	rc = orm_update_rows(&scope, &orm_fcgi_usage_daily, update, 1, norm_and(predicates, 2),
+			     NULL);
+	if (!rc)
+		rc = orm_delete_rows(
+			&scope, &orm_fcgi_running_turns,
+			norm_eq(norm_col(&orm_fcgi_running_turns, 0), orm_string(turn_id)), NULL);
+
+	return rc;
+}
+
+int store_quota_abort_turn(struct session_store *store, const char *turn_id)
+{
+	if (!store || !turn_id || !*turn_id)
+		return NB_ERR_INVAL;
+
+	int rc = fcgi_store_transaction_begin(store);
+	return rc ? rc : fcgi_store_transaction_end(store, abort_turn_write(store, turn_id));
 }

@@ -16,6 +16,7 @@ REPLACED = re.compile(
     r"clock_gettime|gettimeofday|timespec_get|nb_mem_set_allocator|nb_mem_set_oom_handler"
 )
 DIRECTORY_EXCEPTIONS = {
+    "src/sapi/fastcgi/handlers/files.c": "fdopendir/fstatat iteration within authenticated file mounts",
     "src/agent/tools/exec_tool.c": "fd-relative no-follow scratch cleanup",
     "src/agent/tools/file_list.c": "dirfd/fstatat metadata and checked directory iteration",
 }

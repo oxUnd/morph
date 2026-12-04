@@ -35,20 +35,18 @@ endif()
 set(FCGI_SOURCES
     fcgi_io.c
     security.c
-    session_store.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_store_lifecycle.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_models.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_store.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_artifacts.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_sessions.c
-    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_events.c
+    ${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/event_store.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas.c
-    storage/tokens.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_tokens.c
     auth.c
     router.c
-    event_sink.c
-    action_pump.c
     stream_pool.c
     agent_bridge.c
     main.c
@@ -56,12 +54,12 @@ set(FCGI_SOURCES
     handlers/users.c
     handlers/sessions.c
     handlers/turns.c
-    services/turn_job.c
     adapters/turn_events.c
-    adapters/turn_interactions.c
     presentation/media_refs.c
+    presentation/session_title.c
     handlers/canvas.c
     handlers/actions.c
+    handlers/files.c
     handlers/artifacts.c
     handlers/events.c)
 

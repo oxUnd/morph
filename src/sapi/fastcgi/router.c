@@ -53,6 +53,11 @@ static const route_t ROUTES[] = {
 	/* events (Agent → Web, SSE) */
 	{"GET", "/api/sessions/:id/events", handle_sse, 1, 0},
 
+	/* file manager */
+	{"GET", "/api/sessions/:id/files", handle_list_files, 1, 0},
+	{"GET", "/api/sessions/:id/files/meta", handle_file_meta, 1, 0},
+	{"GET", "/api/sessions/:id/files/content", handle_file_content, 1, 0},
+
 	/* artifacts */
 	{"GET", "/api/sessions/:id/artifacts", handle_list_artifacts, 1, 0},
 	{"GET", "/api/artifacts/:artifact/meta", handle_artifact_meta, 1, 0},

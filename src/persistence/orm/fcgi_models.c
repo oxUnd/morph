@@ -5,79 +5,6 @@
 #include <stddef.h>
 
 /* Existing SQLite text values have no application length bound. */
-static const struct norm_field fcgi_actions_fields[] = {
-	{
-		.column = NB_STR_LIT("id"),
-		.type = NORM_TYPE_I64,
-		.offset = offsetof(struct orm_fcgi_actions_row, id),
-		.size = sizeof(((struct orm_fcgi_actions_row *)0)->id),
-		.null_offset = SIZE_MAX,
-		.flags = NORM_FIELD_PRIMARY_KEY | NORM_FIELD_GENERATED,
-	},
-	{
-		.column = NB_STR_LIT("session_id"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_actions_row, session_id),
-		.size = sizeof(((struct orm_fcgi_actions_row *)0)->session_id),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("type"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_actions_row, type),
-		.size = sizeof(((struct orm_fcgi_actions_row *)0)->type),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("payload"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_actions_row, payload),
-		.size = sizeof(((struct orm_fcgi_actions_row *)0)->payload),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("ts"),
-		.type = NORM_TYPE_I64,
-		.offset = offsetof(struct orm_fcgi_actions_row, ts),
-		.size = sizeof(((struct orm_fcgi_actions_row *)0)->ts),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("consumed"),
-		.type = NORM_TYPE_I64,
-		.offset = offsetof(struct orm_fcgi_actions_row, consumed),
-		.size = sizeof(((struct orm_fcgi_actions_row *)0)->consumed),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-		.default_sql = NB_STR_LIT("0"),
-	},
-};
-
-static const size_t idx_actions_sess_fields[] = {1, 5, 0};
-static const struct norm_index fcgi_actions_indexes[] = {
-	{.name = NB_STR_LIT("idx_actions_sess"),
-	 .fields = idx_actions_sess_fields,
-	 .field_count = 3,
-	 .unique = false},
-};
-
-const struct norm_model orm_fcgi_actions = {
-	.table = NB_STR_LIT("fcgi_actions"),
-	.size = sizeof(struct orm_fcgi_actions_row),
-	.alignment = _Alignof(struct orm_fcgi_actions_row),
-	.fields = fcgi_actions_fields,
-	.field_count = sizeof(fcgi_actions_fields) / sizeof(fcgi_actions_fields[0]),
-	.indexes = fcgi_actions_indexes,
-	.index_count = sizeof(fcgi_actions_indexes) / sizeof(fcgi_actions_indexes[0]),
-};
-
 static const struct norm_field fcgi_artifacts_fields[] = {
 	{
 		.column = NB_STR_LIT("id"),
@@ -320,70 +247,6 @@ const struct norm_model orm_fcgi_canvas_nodes = {
 	.index_count = sizeof(fcgi_canvas_nodes_indexes) / sizeof(fcgi_canvas_nodes_indexes[0]),
 };
 
-static const struct norm_field fcgi_events_fields[] = {
-	{
-		.column = NB_STR_LIT("id"),
-		.type = NORM_TYPE_I64,
-		.offset = offsetof(struct orm_fcgi_events_row, id),
-		.size = sizeof(((struct orm_fcgi_events_row *)0)->id),
-		.null_offset = SIZE_MAX,
-		.flags = NORM_FIELD_PRIMARY_KEY | NORM_FIELD_GENERATED,
-	},
-	{
-		.column = NB_STR_LIT("session_id"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_events_row, session_id),
-		.size = sizeof(((struct orm_fcgi_events_row *)0)->session_id),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("type"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_events_row, type),
-		.size = sizeof(((struct orm_fcgi_events_row *)0)->type),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("payload"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_events_row, payload),
-		.size = sizeof(((struct orm_fcgi_events_row *)0)->payload),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-	{
-		.column = NB_STR_LIT("ts"),
-		.type = NORM_TYPE_I64,
-		.offset = offsetof(struct orm_fcgi_events_row, ts),
-		.size = sizeof(((struct orm_fcgi_events_row *)0)->ts),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
-};
-
-static const size_t idx_events_sess_fields[] = {1, 0};
-static const struct norm_index fcgi_events_indexes[] = {
-	{.name = NB_STR_LIT("idx_events_sess"),
-	 .fields = idx_events_sess_fields,
-	 .field_count = 2,
-	 .unique = false},
-};
-
-const struct norm_model orm_fcgi_events = {
-	.table = NB_STR_LIT("fcgi_events"),
-	.size = sizeof(struct orm_fcgi_events_row),
-	.alignment = _Alignof(struct orm_fcgi_events_row),
-	.fields = fcgi_events_fields,
-	.field_count = sizeof(fcgi_events_fields) / sizeof(fcgi_events_fields[0]),
-	.indexes = fcgi_events_indexes,
-	.index_count = sizeof(fcgi_events_indexes) / sizeof(fcgi_events_indexes[0]),
-};
-
 static const struct norm_field fcgi_quota_profiles_fields[] = {
 	{
 		.column = NB_STR_LIT("name"),
@@ -504,32 +367,43 @@ const struct norm_model orm_fcgi_running_turns = {
 };
 
 static const struct norm_field fcgi_session_owner_fields[] = {
-	{
-		.column = NB_STR_LIT("session_id"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_session_owner_row, session_id),
-		.size = sizeof(((struct orm_fcgi_session_owner_row *)0)->session_id),
-		.null_offset = SIZE_MAX,
-		.flags = NORM_FIELD_PRIMARY_KEY,
-	},
-	{
-		.column = NB_STR_LIT("user_id"),
-		.type = NORM_TYPE_TEXT,
-		.max_length = SIZE_MAX,
-		.offset = offsetof(struct orm_fcgi_session_owner_row, user_id),
-		.size = sizeof(((struct orm_fcgi_session_owner_row *)0)->user_id),
-		.null_offset = SIZE_MAX,
-		.flags = 0,
-	},
+	{.column = NB_STR_LIT("session_id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_session_owner_row, session_id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = NORM_FIELD_PRIMARY_KEY},
+	{.column = NB_STR_LIT("user_id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_session_owner_row, user_id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX},
+	NORM_FIELD(struct orm_fcgi_session_owner_row, runtime_id, NORM_TYPE_I64, 0),
+	{.column = NB_STR_LIT("title"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_session_owner_row, title),
+	 .size = sizeof(nb_str),
+	 .null_offset = offsetof(struct orm_fcgi_session_owner_row, missing_title),
+	 .flags = NORM_FIELD_NULLABLE},
 };
-
+static const size_t owner_fields[] = {1, 2};
+static const struct norm_index owner_indexes[] = {
+	{.name = NB_STR_LIT("idx_web_sessions_user"),
+	 .fields = owner_fields,
+	 .field_count = 2,
+	 .unique = true},
+};
 const struct norm_model orm_fcgi_session_owner = {
-	.table = NB_STR_LIT("fcgi_session_owner"),
+	.table = NB_STR_LIT("fcgi_web_sessions"),
 	.size = sizeof(struct orm_fcgi_session_owner_row),
 	.alignment = _Alignof(struct orm_fcgi_session_owner_row),
 	.fields = fcgi_session_owner_fields,
-	.field_count = sizeof(fcgi_session_owner_fields) / sizeof(fcgi_session_owner_fields[0]),
+	.field_count = 4,
+	.indexes = owner_indexes,
+	.index_count = 1,
 };
 
 static const struct norm_field fcgi_usage_daily_fields[] = {
@@ -728,18 +602,78 @@ const struct norm_model orm_fcgi_users = {
 	.field_count = sizeof(fcgi_users_fields) / sizeof(fcgi_users_fields[0]),
 };
 
+static const struct norm_field token_fields[] = {
+	{.column = NB_STR_LIT("token_hash"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_login_tokens_row, token_hash),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = NORM_FIELD_PRIMARY_KEY},
+	NORM_FIELD(struct orm_fcgi_login_tokens_row, user_id, NORM_TYPE_TEXT, 0),
+	NORM_FIELD(struct orm_fcgi_login_tokens_row, username, NORM_TYPE_TEXT, 0),
+	NORM_FIELD(struct orm_fcgi_login_tokens_row, role, NORM_TYPE_TEXT, 0),
+	NORM_FIELD(struct orm_fcgi_login_tokens_row, expires_at, NORM_TYPE_I64, 0),
+};
+static const size_t token_expiry_fields[] = {4};
+static const struct norm_index token_indexes[] = {
+	{.name = NB_STR_LIT("idx_web_tokens_expiry"),
+	 .fields = token_expiry_fields,
+	 .field_count = 1},
+};
+const struct norm_model orm_fcgi_login_tokens = {
+	.table = NB_STR_LIT("fcgi_login_tokens"),
+	.size = sizeof(struct orm_fcgi_login_tokens_row),
+	.alignment = _Alignof(struct orm_fcgi_login_tokens_row),
+	.fields = token_fields,
+	.field_count = 5,
+	.indexes = token_indexes,
+	.index_count = 1,
+};
+
+static int fcgi_title_schema_upgrade(struct orm_scope *scope)
+{
+	struct norm_error error = {0};
+	bool has_title = false;
+	int rc = orm_transaction_begin(scope, NORM_SQLITE_IMMEDIATE);
+	if (rc)
+		return rc;
+
+	rc = orm_table_has_column(scope, NULL, "fcgi_web_sessions", "title", &has_title);
+	if (rc == NB_OK && !has_title)
+		rc = orm_status(scope->database,
+				norm_schema_add_column(scope->connection, &orm_fcgi_session_owner,
+						       3, orm_scope_call(scope), &error),
+				&error);
+
+	if (rc == NB_OK)
+		rc = orm_transaction_commit(scope);
+
+	if (rc != NB_OK)
+		orm_transaction_rollback(scope);
+
+	return rc;
+}
+
 int orm_fcgi_schema(struct db *db)
 {
 	static const struct norm_model *const models[] = {
-		&orm_fcgi_actions,	 &orm_fcgi_artifacts,	   &orm_fcgi_canvas_nodes,
-		&orm_fcgi_events,	 &orm_fcgi_quota_profiles, &orm_fcgi_running_turns,
-		&orm_fcgi_session_owner, &orm_fcgi_usage_daily,	   &orm_fcgi_usage_storage,
-		&orm_fcgi_user_quota,	 &orm_fcgi_users,
+		&orm_fcgi_login_tokens,	  &orm_fcgi_artifacts,	   &orm_fcgi_canvas_nodes,
+		&orm_fcgi_quota_profiles, &orm_fcgi_running_turns, &orm_fcgi_session_owner,
+		&orm_fcgi_usage_daily,	  &orm_fcgi_usage_storage, &orm_fcgi_user_quota,
+		&orm_fcgi_users,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};
 	const struct norm_schema_options options = {.if_not_exists = true};
 	int rc = orm_scope_begin(db, &scope);
+
+	bool core_schema = false;
+	if (rc == NB_OK)
+		rc = orm_table_has_column(&scope, NULL, "sessions", "id", &core_schema);
+
+	if (rc == NB_OK && core_schema)
+		return NB_ERR_NOT_PERMITTED;
 
 	for (size_t i = 0; rc == 0 && i < sizeof(models) / sizeof(models[0]); i++) {
 		rc = orm_status(db,
@@ -747,6 +681,9 @@ int orm_fcgi_schema(struct db *db)
 						   orm_scope_call(&scope), &error),
 				&error);
 	}
+
+	if (rc == NB_OK)
+		rc = fcgi_title_schema_upgrade(&scope);
 
 	const struct orm_fcgi_quota_profiles_row defaults[] = {
 		{.name = NB_STR_LIT("admin"),

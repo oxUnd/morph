@@ -1,0 +1,87 @@
+export type FileRoot = "workspace" | "output";
+export interface FileReference {
+  root?: FileRoot;
+  path: string;
+  artifact?: string;
+}
+export interface ManagedFile extends FileReference {
+  root: FileRoot;
+  name: string;
+  type: "directory" | "file";
+  mime: string;
+  size_bytes: number;
+  modified_at: number;
+}
+export interface FileListing extends ManagedFile {
+  items: ManagedFile[];
+  offset: number;
+  limit: number;
+  has_more: boolean;
+}
+
+export function fileReference(value: string, base?: FileReference): FileReference | null {
+  if (!value || value.startsWith("#") || value.startsWith("//")) return null;
+  if (/^\/api\/sessions\/[^/]+\/files\/content\?/.test(value)) {
+    const url = new URL(value, "http://file-manager.local");
+    const root = url.searchParams.get("root");
+    const artifact = url.searchParams.get("artifact");
+    if (artifact && /^art_[\w-]+$/.test(artifact)) return { path: "", artifact };
+    if (root !== "workspace" && root !== "output") return null;
+    return { root, path: url.searchParams.get("path") ?? "" };
+  }
+  const artifact = /^\/api\/artifacts\/(art_[\w-]+)$/.exec(value);
+  if (artifact) return { path: "", artifact: artifact[1] };
+  if (value.startsWith("morph-file://")) {
+    try {
+      const url = new URL(value);
+      if (url.hostname !== "workspace" && url.hostname !== "output") return null;
+      return { root: url.hostname, path: decodeURIComponent(url.pathname.slice(1)) };
+    } catch {
+      return null;
+    }
+  }
+  if (value.startsWith("file:")) {
+    try {
+      const url = new URL(value);
+      if (url.hostname && url.hostname !== "localhost") return null;
+      return { path: decodeURIComponent(url.pathname) };
+    } catch {
+      return null;
+    }
+  }
+  if (/^[a-z][\w+.-]*:/i.test(value) || value.startsWith("/api/")) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(value.split(/[?#]/, 1)[0] ?? "");
+  } catch {
+    return null;
+  }
+  if (path.startsWith("/")) return { path };
+  const parent = base?.path.slice(0, base.path.lastIndexOf("/") + 1) ?? "";
+  const parts: string[] = [];
+  for (const part of `${parent}${path}`.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(part);
+  }
+  return { ...(base?.root ? { root: base.root } : {}), path: parts.join("/") };
+}
+
+export function fileQuery(reference: FileReference): string {
+  const query = new URLSearchParams({ path: reference.path });
+  if (reference.root) query.set("root", reference.root);
+  if (reference.artifact) query.set("artifact", reference.artifact);
+  return query.toString();
+}
+
+export function fileKey(reference: FileReference): string {
+  return `${reference.root ?? "session"}:${reference.artifact ?? reference.path}`;
+}
+
+export function fileUri(reference: FileReference): string {
+  return `morph-file://${reference.root ?? "workspace"}/${reference.path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;

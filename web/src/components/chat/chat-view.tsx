@@ -1,7 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, Loader2, Sparkles, TriangleAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ChevronRight, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSessionStream } from "@/hooks/use-session-stream";
@@ -9,7 +9,9 @@ import { api, errorMessage } from "@/lib/api";
 import type { ActionRequest } from "@/lib/interactions";
 import { queryKeys } from "@/lib/query-keys";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
+import { mergeTranscript } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
+import { AgentMessage } from "./agent-message";
 import { ApprovalCard } from "./approval-card";
 import { ArtifactCard } from "./artifact-card";
 import { ChatMessage } from "./chat-message";
@@ -19,28 +21,19 @@ import { AskUserCard } from "./question-card";
 import { ReasoningBlock } from "./reasoning-block";
 import { ToolCallCard } from "./tool-call-card";
 
-const connectionCopy = {
-  connecting: "Connecting",
-  live: "Live",
-  reconnecting: "Reconnecting",
-  offline: "Offline",
-} as const;
-
-function ReflectionBlock({ text }: { text: string }) {
-  return (
-    <div className="flex gap-2 rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-2">
-      <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary/70" />
-      <div className="whitespace-pre-wrap break-words text-[11px] leading-5 text-muted-foreground">
-        {text}
-      </div>
-    </div>
-  );
-}
-
 function StreamItemView({ item }: { item: StreamItem }) {
   switch (item.kind) {
+    case "agent_message":
+      return <AgentMessage item={item} />;
     case "user":
-      return <ChatMessage content={item.text} author="user" />;
+      return (
+        <ChatMessage
+          content={item.text}
+          author="user"
+          delivery={item.delivery}
+          feedback={item.feedback}
+        />
+      );
     case "reasoning":
       return <ReasoningBlock source={item.source} streaming={item.open} text={item.text} />;
     case "tool":
@@ -48,17 +41,92 @@ function StreamItemView({ item }: { item: StreamItem }) {
     case "final":
       return <ChatMessage content={item.text} author="assistant" />;
     case "reflection":
-      return <ReflectionBlock text={item.text} />;
+      return (
+        <p className="whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground">
+          {item.text}
+        </p>
+      );
     case "artifact":
       return <ArtifactCard artifact={item.artifact} />;
     case "error":
+      if (item.stopped)
+        return (
+          <p role="status" className="text-xs text-muted-foreground">
+            {item.message}
+          </p>
+        );
       return (
-        <div className="flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/[0.045] px-3 py-2.5 text-xs text-destructive">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <span className="leading-5">{item.message}</span>
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded border border-destructive/25 bg-destructive/5 p-3 text-xs text-destructive"
+        >
+          <TriangleAlert className="size-4 shrink-0" />
+          <span>{item.message}</span>
         </div>
       );
   }
+}
+
+const isProcess = (item: StreamItem) => ["tool", "reasoning", "reflection"].includes(item.kind);
+
+function Process({ items, active }: { items: StreamItem[]; active: boolean }) {
+  const hasError = items.some((item) => item.kind === "tool" && item.status === "error");
+  const [open, setOpen] = useState(active || hasError);
+  useEffect(() => {
+    setOpen(active || hasError);
+  }, [active, hasError]);
+  const tools = items.filter((item) => item.kind === "tool");
+  const done = tools.filter((item) => item.kind === "tool" && item.status === "done").length;
+  return (
+    <section className="min-w-0" aria-label="Execution process">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 rounded py-1 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => setOpen(!open)}
+      >
+        {active ? (
+          <Loader2 className="size-3.5 animate-spin text-primary" />
+        ) : (
+          <ChevronRight className={cn("size-3.5", open && "rotate-90")} />
+        )}
+        <span>{active ? "In progress" : "Execution details"}</span>
+        {tools.length > 0 && (
+          <span className="ml-auto text-[11px] tabular-nums">
+            {done} of {tools.length} tools completed
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="mt-1 space-y-1 pl-5">
+          {items.map((item) => (
+            <StreamItemView key={item.id} item={item} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Transcript({ items, turnId }: { items: StreamItem[]; turnId: string | null }) {
+  const blocks: { id: string; items: StreamItem[]; process: boolean }[] = [];
+  for (const item of items) {
+    const previous = blocks.at(-1);
+    if (isProcess(item) && previous?.process && previous.items[0]?.turnId === item.turnId)
+      previous.items.push(item);
+    else blocks.push({ id: item.id, items: [item], process: isProcess(item) });
+  }
+  return blocks.map((block) =>
+    block.process ? (
+      <Process
+        key={block.id}
+        items={block.items}
+        active={!!turnId && block.items[0]?.turnId === turnId}
+      />
+    ) : (
+      <StreamItemView key={block.id} item={block.items[0] as StreamItem} />
+    ),
+  );
 }
 
 function PendingInteractionView({
@@ -70,230 +138,188 @@ function PendingInteractionView({
   busy: boolean;
   onSubmit: (action: ActionRequest) => Promise<void>;
 }) {
-  if (interaction.kind === "ask_user") {
-    return <AskUserCard busy={busy} interaction={interaction} onSubmit={onSubmit} />;
-  }
-  return <ApprovalCard busy={busy} interaction={interaction} onSubmit={onSubmit} />;
+  return interaction.kind === "ask_user" ? (
+    <AskUserCard busy={busy} interaction={interaction} onSubmit={onSubmit} />
+  ) : (
+    <ApprovalCard busy={busy} interaction={interaction} onSubmit={onSubmit} />
+  );
 }
 
 export function ChatView({ sessionId, title }: { sessionId: string; title: string }) {
-  const { state, sendPrompt, respond, actionBusy, actionError, clearActionError } =
-    useSessionStream(sessionId);
-  const queryClient = useQueryClient();
+  const {
+    state,
+    draft,
+    setDraft,
+    sending,
+    stopping,
+    stop,
+    sendPrompt,
+    respond,
+    actionBusy,
+    actionError,
+    clearActionError,
+  } = useSessionStream(sessionId);
   const messagesQuery = useQuery({
     queryKey: queryKeys.messages(sessionId),
     queryFn: () => api.listMessages(sessionId),
     refetchOnMount: "always",
-    staleTime: 2_000,
+    staleTime: 2000,
   });
-
-  const history = useMemo(
-    () => [...(messagesQuery.data?.items ?? [])].sort((a, b) => a.created_at - b.created_at),
-    [messagesQuery.data?.items],
+  const items = useMemo(
+    () => mergeTranscript(messagesQuery.data?.items ?? [], state.items),
+    [messagesQuery.data?.items, state.items],
   );
-  const liveTurnIds = useMemo(
-    () =>
-      new Set(
-        state.items
-          .map((item) => item.turnId)
-          .filter((turnId): turnId is string => Boolean(turnId)),
-      ),
-    [state.items],
-  );
-  const visibleHistory = useMemo(
-    () => history.filter((message) => !message.turn_id || !liveTurnIds.has(message.turn_id)),
-    [history, liveTurnIds],
-  );
-
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [stick, setStick] = useState(true);
-  const previousTurnRef = useRef<string | null>(null);
-
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follow transcript updates only while near the bottom
   useEffect(() => {
-    const hadTurn = Boolean(previousTurnRef.current);
-    if (hadTurn && !state.turnId) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(sessionId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
-    }
-    previousTurnRef.current = state.turnId;
-  }, [queryClient, sessionId, state.turnId]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: transcript updates should keep the view pinned
-  useEffect(() => {
-    if (!stickRef.current) return;
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messagesQuery.isPending, state.items, state.pending]);
-
-  function handleScroll() {
-    const element = scrollRef.current;
-    if (!element) return;
-    const nextStick = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
-    stickRef.current = nextStick;
-    setStick(nextStick);
-  }
-
-  function jumpToLatest() {
-    stickRef.current = true;
-    setStick(true);
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }
-
-  async function handleSend(text: string) {
-    stickRef.current = true;
-    setStick(true);
-    await sendPrompt(text);
-  }
-
-  const waiting = state.pending.length > 0 || state.phase === "waiting";
-  const busy = state.turnId !== null || waiting;
-  const phaseBadge =
-    state.phase === "thinking"
-      ? { label: "Thinking", variant: "secondary" as const }
-      : state.phase === "working"
-        ? { label: "Working", variant: "default" as const }
-        : state.phase === "waiting"
-          ? { label: "Waiting for you", variant: "warning" as const }
-          : state.phase === "done"
-            ? { label: "Done", variant: "success" as const }
-            : null;
-  const showEmpty =
-    visibleHistory.length === 0 &&
-    state.items.length === 0 &&
-    state.pending.length === 0 &&
-    !messagesQuery.isPending;
-  const connectionTone =
-    state.connection === "live"
-      ? "bg-emerald-500"
-      : state.connection === "connecting" || state.connection === "reconnecting"
-        ? "bg-amber-500"
-        : "bg-destructive";
-
+    if (stickRef.current) endRef.current?.scrollIntoView({ block: "end" });
+  }, [items, state.pending, messagesQuery.isPending]);
+  const running = !!state.turnId;
+  const waiting = state.pending.length > 0;
+  const phase = stopping
+    ? "Stopping…"
+    : waiting
+      ? "Waiting for you"
+      : running
+        ? state.phase === "thinking"
+          ? "Thinking"
+          : "Working"
+        : sending
+          ? "Starting…"
+          : "";
+  const connected = state.connection === "live";
+  const connection = connected
+    ? "Connected"
+    : state.connection === "connecting"
+      ? "Connecting…"
+      : state.connection === "reconnecting"
+        ? "Reconnecting…"
+        : "Offline";
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/70 bg-background/80 px-4 backdrop-blur sm:px-6">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold tracking-tight">
-            {title || "Conversation"}
-          </h2>
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            <span className={cn("size-1.5 rounded-full", connectionTone)} />
-            <span>{connectionCopy[state.connection]}</span>
-            {state.queuePosition !== null && (
-              <>
-                <span className="text-border">·</span>
-                <span>queued #{state.queuePosition + 1}</span>
-              </>
+      <header className="flex min-h-[60px] shrink-0 items-center gap-3 border-b border-border px-5 sm:px-8">
+        <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>
+          {title || "Conversation"}
+        </h1>
+        {phase && (
+          <span
+            role="status"
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 text-xs",
+              waiting ? "text-amber-700 dark:text-amber-300" : "text-primary",
             )}
-          </div>
-        </div>
-        {phaseBadge && (
-          <Badge variant={phaseBadge.variant}>
-            {(state.phase === "thinking" || state.phase === "working") && (
-              <Loader2 className="size-3 animate-spin" />
-            )}
-            {phaseBadge.label}
-          </Badge>
+          >
+            {!waiting && <Loader2 className="size-3 animate-spin" />}
+            {phase}
+          </span>
         )}
+        <span
+          className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+          title="Event connection"
+        >
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              connected ? "bg-emerald-700 dark:bg-emerald-400" : "bg-amber-600 dark:bg-amber-400",
+            )}
+          />
+          <span className="hidden sm:inline">{connection}</span>
+        </span>
+        <FilesButton />
       </header>
-
       <div
         ref={scrollRef}
-        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pb-6"
-        onScroll={handleScroll}
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        onScroll={() => {
+          const element = scrollRef.current;
+          if (!element) return;
+          stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+          setStick(stickRef.current);
+        }}
       >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6">
+        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-5 py-7 sm:px-10">
           {messagesQuery.isError && (
-            <div className="flex items-center gap-2 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
-              <TriangleAlert className="size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1">
-                Could not load message history: {errorMessage(messagesQuery.error)}
+            <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+              <span className="flex-1">
+                Could not load history: {errorMessage(messagesQuery.error)}
               </span>
-              <Button size="sm" variant="ghost" onClick={() => void messagesQuery.refetch()}>
+              <Button variant="ghost" size="sm" onClick={() => void messagesQuery.refetch()}>
                 Retry
               </Button>
             </div>
           )}
-
-          {messagesQuery.isPending && visibleHistory.length === 0 && state.items.length === 0 && (
-            <div className="space-y-4 pt-4" role="status" aria-label="Loading conversation">
-              <div className="flex justify-end">
-                <Skeleton className="h-10 w-1/2 rounded-2xl" />
-              </div>
-              <div className="flex gap-3">
-                <Skeleton className="size-7 shrink-0 rounded-lg" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-4 w-1/3" />
-                  <Skeleton className="h-24 w-full rounded-xl" />
-                </div>
-              </div>
+          {messagesQuery.isPending && !items.length && (
+            <div role="status" aria-label="Loading conversation" className="space-y-3">
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-4 w-3/4" />
             </div>
           )}
-
-          {visibleHistory.map((message) => (
-            <ChatMessage key={message.id} content={message.content} author={message.role} />
-          ))}
-
-          {state.items.map((item) => (
-            <StreamItemView key={item.id} item={item} />
-          ))}
-
+          {!messagesQuery.isPending && !items.length && <EmptyState onPick={setDraft} />}
+          <Transcript items={items} turnId={state.turnId} />
           {state.pending.map((interaction) => (
             <PendingInteractionView
               key={interaction.id}
-              busy={actionBusy === interaction.id}
               interaction={interaction}
+              busy={actionBusy === interaction.id}
               onSubmit={(action) => respond(interaction.id, action)}
             />
           ))}
-
-          {actionError && (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1">{actionError}</span>
-              <Button size="sm" variant="ghost" onClick={clearActionError}>
-                Dismiss
-              </Button>
+          {(running || sending) && (
+            <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" />
+              {phase}
             </div>
           )}
-
-          {showEmpty && <EmptyState onPick={(prompt) => void handleSend(prompt)} />}
           <div ref={endRef} />
         </div>
-
         {!stick && (
-          <div className="pointer-events-none sticky bottom-3 z-10 flex justify-center">
+          <div className="pointer-events-none sticky bottom-3 flex justify-center">
             <Button
-              className="pointer-events-auto h-8 rounded-full border-border/80 bg-background/90 px-3 text-[11px] shadow-lg backdrop-blur"
-              size="sm"
               variant="outline"
-              onClick={jumpToLatest}
+              size="sm"
+              className="pointer-events-auto bg-background"
+              onClick={() => {
+                stickRef.current = true;
+                setStick(true);
+                endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+              }}
             >
               <ArrowDown />
-              Jump to latest
+              Latest messages
             </Button>
           </div>
         )}
       </div>
-
-      <div className="shrink-0 border-t border-border/60 bg-background/85 px-3 py-3 backdrop-blur sm:px-6">
-        <div className="mx-auto max-w-4xl">
-          <Composer
-            disabled={busy}
-            placeholder={
-              waiting
-                ? "Respond to the prompt above to continue…"
-                : busy
-                  ? "Morph is working…"
-                  : "Message Morph…"
-            }
-            onSend={handleSend}
-          />
-          <p className="mt-1.5 text-center text-[10px] leading-4 text-muted-foreground">
-            Review tool actions before approving. The agent can execute commands when you allow it.
-          </p>
-        </div>
+      <div className="mx-auto w-full max-w-[1040px] shrink-0 px-5 pb-5 pt-2 sm:px-10">
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center gap-2 rounded border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+          >
+            <TriangleAlert className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">{actionError}</span>
+            <Button variant="ghost" size="sm" onClick={clearActionError}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+        <Composer
+          value={draft}
+          onChange={setDraft}
+          running={running}
+          sending={sending}
+          stopping={stopping}
+          disabled={state.connection !== "live" && !running}
+          onSend={async (text) => {
+            stickRef.current = true;
+            setStick(true);
+            await sendPrompt(text);
+          }}
+          onStop={stop}
+        />
       </div>
     </div>
   );

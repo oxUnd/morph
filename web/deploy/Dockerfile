@@ -19,7 +19,7 @@ RUN cmake -S . -B build \
     -DBUILD_FASTCGI=ON \
     -DBUILD_TESTS=OFF \
     -DCMAKE_BUILD_TYPE=Release \
- && cmake --build build -j --target morph-fastcgi
+ && cmake --build build -j --target morph-fastcgi morph-js-runner
 
 # Stage 2 — compile the React SPA with the locked dependency graph.
 FROM node:22-alpine AS web-build
@@ -46,6 +46,8 @@ RUN sed -i 's|deb.debian.org|mirrors.huaweicloud.com|g; s|security.debian.org|mi
  && chown -R morph:morph /home/morph /var/lib/morph /var/lib/nginx /var/log/nginx
 
 COPY --from=build /src/build/bin/morph-fastcgi /usr/local/bin/morph-fastcgi
+COPY --from=build /src/build/bin/morph-js-runner /usr/local/bin/morph-js-runner
+COPY --from=build /src/build/share/morph /usr/local/share/morph
 COPY --from=web-build /web/dist /var/www/morph
 COPY web/deploy/nginx.conf /etc/nginx/sites-available/morph
 
@@ -54,7 +56,7 @@ RUN ln -sf /etc/nginx/sites-available/morph /etc/nginx/sites-enabled/default \
  && rm -f /etc/nginx/sites-enabled/nginx.conf
 
 ENV MORPH_FCGI_LISTEN=:9000
-ENV MORPH_FCGI_DB=/var/lib/morph/morph.db
+ENV MORPH_FCGI_DB=/var/lib/morph/web.db
 ENV MORPH_FCGI_WORKERS=4
 ENV MORPH_FCGI_CONFIG=/home/morph/.morph/config.toml
 ENV MORPH_FCGI_OUTPUT_DIR=/var/lib/morph/output

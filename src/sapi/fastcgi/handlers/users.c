@@ -4,7 +4,7 @@
 #include <nb/err.h>
 #include "persistence/orm/fcgi_users.h"
 #include "persistence/orm/fcgi_quota.h"
-#include "sapi/fastcgi/storage/tokens.h"
+#include "persistence/orm/fcgi_tokens.h"
 #include "../session_store.h"
 #include "../auth.h"
 #include "../security.h"
@@ -95,7 +95,7 @@ void handle_install(request_t *r)
 		return;
 	}
 	snprintf(username_buf, sizeof(username_buf), "%s", username);
-	rc = store_create_user(r->store, username, password, "admin", user_id);
+	rc = store_install_user(r->store, username, password, user_id);
 	cJSON_Delete(root);
 	free(body);
 	if (rc == NB_ERR_EXISTS) {
@@ -214,7 +214,7 @@ void handle_login(request_t *r)
 		return;
 	}
 
-	rc = login_token_create(user.user_id, user.username, user.role, 24, token);
+	rc = login_token_create(r->store, user.user_id, user.username, user.role, 24, token);
 	if (rc != 0) {
 		reply_500(r, "token create failed");
 		return;
@@ -245,8 +245,13 @@ void handle_login(request_t *r)
 void handle_logout(request_t *r)
 {
 	if (r->auth_hdr && strncmp(r->auth_hdr, "Bearer ", 7) == 0) {
+		int rc = login_token_revoke(r->store, r->auth_hdr + 7);
+		if (rc) {
+			reply_500(r, "token revocation failed");
+			return;
+		}
+
 		auth_token_revoked(r->auth, r->auth_hdr + 7);
-		login_token_revoke(r->auth_hdr + 7);
 	}
 	reply_204(r);
 }

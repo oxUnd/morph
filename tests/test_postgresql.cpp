@@ -6,7 +6,6 @@ extern "C" {
 #include "persistence/orm/checkpoint_store.h"
 #include "persistence/orm/credit_store.h"
 #include "persistence/orm/database.h"
-#include "persistence/orm/fcgi_events.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_users.h"
 #include "persistence/orm/memory_repository.h"
@@ -424,36 +423,15 @@ TEST_F(PostgresqlTest, CheckpointRestorePreservesOwnersAndIdentityHighWater)
 	EXPECT_EQ(model_history_count(&database, session.id, 1), 2);
 }
 
-TEST_F(PostgresqlTest, FastcgiSessionsEventsAndActions)
+TEST_F(PostgresqlTest, FastcgiRejectsSharingTheCoreDatabase)
 {
 	const struct db_options options = Options();
 	struct session_store *store NB_CLEANUP(postgresql_store_cleanup) =
 		session_store_open_options(logger, &options);
-	ASSERT_NE(store, nullptr);
-	char user_id[64] = {};
-	ASSERT_EQ(store_create_user(store, prefix.c_str(), "postgresql-test-password", "user",
-				    user_id),
-		  NB_OK);
-	char session_id[64] = {};
-	std::string name = prefix + "-fastcgi";
-	ASSERT_EQ(store_create_session(store, user_id, name.c_str(), "test", session_id), NB_OK);
-	EXPECT_EQ(store_session_owned_by(store, session_id, user_id), 1);
-	EXPECT_EQ(store_session_owned_by(store, session_id, "another-user"), 0);
-	ASSERT_EQ(events_publish(store, session_id, "delta", "{\"text\":\"hello\"}"), NB_OK);
-	struct event_record event{};
-	ASSERT_EQ(events_wait_after(store, session_id, 0, 0, &event), 1);
-	EXPECT_STREQ(event.type, "delta");
-	EXPECT_STREQ(event.payload_json, "{\"text\":\"hello\"}");
-	free(event.payload_json);
-	ASSERT_EQ(actions_enqueue(store, session_id, "continue", "{\"input\":\"next\"}"), NB_OK);
-	struct action_record action{};
-	ASSERT_EQ(actions_drain_one(store, session_id, &action), 1);
-	EXPECT_STREQ(action.type, "continue");
-	EXPECT_STREQ(action.payload_json, "{\"input\":\"next\"}");
-	free(action.payload_json);
-	action.payload_json = nullptr;
-	EXPECT_EQ(actions_drain_one(store, session_id, &action), 0);
-	EXPECT_EQ(store_delete_session(store, session_id, user_id), NB_OK);
+	EXPECT_EQ(store, nullptr);
+	struct session unchanged{};
+	ASSERT_EQ(session_get_by_id(&database, session.id, &unchanged), NB_OK);
+	EXPECT_STREQ(unchanged.name, session.name);
 }
 
 struct PostgresqlModelState {

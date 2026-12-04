@@ -25,6 +25,7 @@ CONTENTS						*morph-contents*
 	*morph-mcp*		MCP servers
 	*morph-exts*		Extensions
 	*morph-dynamic*		Dynamic JavaScript tools
+	*morph-fastcgi*		FastCGI Web adapter
 	*morph-memory*		Memory, context, and credits
 	*morph-config-validate*	Validating Morph configuration
 	*morph-troubleshooting*	Common problems
@@ -1350,6 +1351,90 @@ TROUBLESHOOTING					*morph-troubleshooting*
 "config changes did not take effect"
 
 	Restart Morph.  Most config values are loaded at startup.
+
+==============================================================================
+FASTCGI WEB ADAPTER				*morph-fastcgi*
+
+Build the optional server with -DBUILD_FASTCGI=ON and place an HTTP/FastCGI
+reverse proxy in front of it. It uses runtime request/response/event clients
+for session CRUD, history, models, execution, cancellation and human replies.
+
+MORPH_FCGI_DB is an independent Web database (default /var/lib/morph/web.db).
+Never point it at a CLI/core database. Web users, hashed login tokens, ownership,
+quotas, Canvas and artifact metadata use ORM transactions and ORM locking.
+The Web store can use [database] PostgreSQL settings. Runtime alone opens each
+user's separate SQLite core store and private workspace under
+MORPH_FCGI_RUNTIME_DIR (default <MORPH_FCGI_DB>.runtime). A private runtime config
+copy selects SQLite without modifying the original config. Generated files go
+under MORPH_FCGI_OUTPUT_DIR/<user-id>/ (parent default ~/.morph/output/fastcgi).
+
+Web account setup accepts usernames of 3-63 ASCII letters, digits, _, - or .
+and passwords of at least eight UTF-8 bytes. The form checks these rules before
+submission and shows the server's explanation when a request is rejected.
+
+The Web New chat action omits the session name so runtime generates a unique
+name; the interface initially displays these conversations as New chat.
+The first accepted prompt supplies a fixed display title (up to 60 Unicode
+characters), stored through ORM in the independent Web store. Session list/get
+responses include that title, so refresh and sign-in preserve it without opening
+each conversation. Existing untitled chats are backfilled from runtime history
+through the public protocol, including legacy chats internally named New chat.
+Other explicit session names retain their chosen titles. Multiple sessions
+keep separate histories and can run concurrently within the user's turn quota.
+An explicit name in POST /api/sessions must be unique; duplicates return 409.
+
+The Web composer stays editable during execution. Send feedback adds text to
+that session's existing runtime input queue, targeting its current turn ID
+with expedite=false. It waits for the next normal input boundary;
+it does not start another primary turn. The message shows Queued for this turn
+until react.user.steer or persisted runtime history confirms consumption. A
+failed/stale submission keeps the draft for retry. Stop interrupts only that
+session's current turn and preserves the draft and completed work.
+
+Switching conversations preserves each draft and running stream in the current
+browser tab. Background sessions continue running; the sidebar marks Running,
+Waiting for you and New response. Idle background streams close automatically.
+Drafts and these activity indicators are in browser memory, not persistent
+storage; after a page reload, opening a session restores its runtime snapshot.
+The conversation and composer share a centered content width. Execution details
+appear inline, expand while active, and collapse on completion. Tool stdout and
+stderr are readable output; arguments/full JSON remain available in details.
+Sub-agent mailbox deliveries are Agent messages with the sender and report type,
+never You messages. Reports are collapsed by default; expanding one renders its
+Markdown body, with the original transport envelope available in details.
+Live events and restored history use the same source classification.
+
+Files opens a file manager beside the conversation (full width on small screens).
+Workspace and Outputs browse the authenticated user's two file mounts. Message
+links, local images and registered artifacts all use the same authenticated file
+protocol, including restored history. Relative message paths resolve from the
+session working directory; links inside a Markdown/HTML preview resolve from
+that file's directory. Absolute paths are accepted only inside these mounts.
+The manager previews images, audio/video, HTML, Markdown and text/JSON; other
+formats remain downloadable. HTML runs in a sandbox without application-origin
+access. Static local images, scripts, styles and CSS url() dependencies use the
+same file protocol. Module imports and dynamic fetches in generated applications
+are not rewritten. Preview limit is 8 MiB per file; HTML dependencies are bounded
+to 64 resources / 32 MiB. Larger files can still be downloaded. Directory pages
+contain up to 500 entries (default 200); directories over 10000 entries return an explicit limit error. Symlink traversal and special
+files are refused; file content is never read from runtime databases.
+
+POST /api/sessions/:id/turns accepts a nonempty prompt and returns 202 with the
+runtime turn ID. An overlapping turn returns 409. Steering and cancellation
+must name payload.turn_id. Answers and approvals must name payload.request_id
+from the pending runtime interaction. Late/repeated replies are rejected.
+
+SSE deltas are kept only in bounded memory (4096 records / 16 MiB), with 15-second
+heartbeats. Initial connections get a snapshot of history, live turn state and
+pending interactions. Last-Event-ID replays retained events; gaps and restarts
+produce resync_required and a new snapshot. Core history remains authoritative.
+There is no token/delta SQL log, persisted action queue or FastCGI runtime pool.
+
+After upgrading from the shared-store server, select a new Web database/runtime
+root and sign in again. Legacy shared core databases and old /tmp login-token
+files are not automatically migrated. The adapter never rewrites core history.
+See src/sapi/fastcgi/README.md in the source checkout for deployment, all HTTP
+routes, environment variables, limits and upgrade instructions.
 
 ==============================================================================
  vim:tw=78:ts=8:noet:ft=help

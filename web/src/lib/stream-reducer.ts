@@ -16,12 +16,22 @@ import type {
   TurnEndEventData,
   TurnStartEventData,
 } from "@/types/events";
+import { type AgentMailItem, agentMailItems } from "./agent-mail";
+import { asRecord, toolFailed } from "./tool-output";
 
 export type StreamPhase = "idle" | "thinking" | "working" | "waiting" | "done";
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
 
 export type StreamItem =
-  | { kind: "user"; id: string; text: string; turnId: string | null }
+  | AgentMailItem
+  | {
+      kind: "user";
+      id: string;
+      text: string;
+      turnId: string | null;
+      feedback?: boolean;
+      delivery?: "sending" | "queued" | "delivered" | "unconfirmed";
+    }
   | {
       kind: "reasoning";
       id: string;
@@ -40,11 +50,11 @@ export type StreamItem =
       result?: unknown;
       stream?: string;
       streamKind?: string;
-      status: "running" | "done" | "error";
+      status: "running" | "done" | "error" | "stopped";
     }
   | { kind: "final"; id: string; turnId: string; text: string }
   | { kind: "reflection"; id: string; turnId: string; text: string }
-  | { kind: "error"; id: string; turnId: string | null; message: string }
+  | { kind: "error"; id: string; turnId: string | null; message: string; stopped?: boolean }
   | { kind: "artifact"; id: string; turnId: string; artifact: ArtifactData };
 
 export type PendingInteraction =
@@ -88,7 +98,9 @@ export type StreamAction =
   | { type: "reset" }
   | { type: "connection"; connection: ConnectionState }
   | { type: "event"; eventId: number; event: SessionEvent }
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; id?: string; turnId?: string | null }
+  | { type: "accepted"; id: string; turnId: string; feedback: boolean; finished?: boolean }
+  | { type: "remove_user"; id: string }
   | { type: "send_error"; message: string }
   | { type: "resolve"; id: string };
 
@@ -154,12 +166,20 @@ function findToolIndex(
   if (toolCallId) {
     for (let index = items.length - 1; index >= 0; index -= 1) {
       const item = items[index];
-      if (item?.kind === "tool" && item.toolCallId === toolCallId) return index;
+      if (item?.kind === "tool" && item.turnId === turnId && item.toolCallId === toolCallId)
+        return index;
     }
+    return -1;
   }
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index];
-    if (item?.kind === "tool" && item.turnId === turnId && item.tool === tool) return index;
+    if (
+      item?.kind === "tool" &&
+      item.turnId === turnId &&
+      item.tool === tool &&
+      item.status === "running"
+    )
+      return index;
   }
   return -1;
 }
@@ -221,13 +241,19 @@ function applyToolStream(items: StreamItem[], data: ToolStreamEventData): Stream
 }
 
 function applyToolResult(items: StreamItem[], data: ToolResultEventData): StreamItem[] {
+  const result = data.result ?? data;
+  const status = toolFailed(result) || toolFailed(data) ? "error" : "done";
   const next = closeReasoning(items);
   const existing = findToolIndex(next, data.turn_id, data.tool, data.tool_call_id ?? "");
   if (existing >= 0) {
     const item = next[existing];
     if (item?.kind === "tool") {
       const copy = next.slice();
-      copy[existing] = { ...item, result: data.result, status: "done" };
+      copy[existing] = {
+        ...item,
+        result,
+        status,
+      };
       return copy;
     }
   }
@@ -240,8 +266,8 @@ function applyToolResult(items: StreamItem[], data: ToolResultEventData): Stream
       tool: data.tool,
       toolCallId: data.tool_call_id ?? "",
       args: {},
-      result: data.result,
-      status: "done",
+      result,
+      status,
     },
   ];
 }
@@ -268,7 +294,7 @@ function applyAskUser(state: StreamState, data: AskUserEventData): StreamState {
 }
 
 function applyApproval(state: StreamState, data: ApprovalEventData): StreamState {
-  const id = `${data.turn_id}:approval:${data.data.tool}`;
+  const id = data.data.request_id ?? `${data.turn_id}:approval:${data.data.tool}`;
   if (state.pending.some((item) => item.id === id)) return state;
   return {
     ...state,
@@ -290,7 +316,9 @@ function applyApproval(state: StreamState, data: ApprovalEventData): StreamState
 }
 
 function applyOperationApproval(state: StreamState, data: OperationApprovalEventData): StreamState {
-  const id = `${data.turn_id}:operation:${data.data.tool}:${data.data.action}:${data.data.target}`;
+  const id =
+    data.data.request_id ??
+    `${data.turn_id}:operation:${data.data.tool}:${data.data.action}:${data.data.target}`;
   if (state.pending.some((item) => item.id === id)) return state;
   return {
     ...state,
@@ -311,8 +339,129 @@ function applyOperationApproval(state: StreamState, data: OperationApprovalEvent
   };
 }
 
+interface RuntimeSnapshot {
+  turn_id: string;
+  status: string;
+  final_text?: string;
+  stream_text?: string;
+  history?: { items: { role: string; content: string; turn_id: string; payload_json?: string }[] };
+  events?: { name: string; agent_id?: string; turn_id: string; data: unknown }[];
+  pending_interactions?: {
+    interaction_id: string;
+    kind: string;
+    request: AskUserData & ToolApprovalData & OperationApprovalData & { tool_name?: string };
+  }[];
+  artifacts?: { items: ArtifactData[] };
+}
+
+function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamState {
+  let next = {
+    ...createInitialStreamState(),
+    connection: state.connection,
+    lastEventId: state.lastEventId,
+  };
+  const active = ["queued", "running", "waiting", "cancelling"].includes(snapshot.status);
+  next.turnId = active ? snapshot.turn_id : null;
+  next.phase = active ? "working" : "idle";
+  for (const item of [...(snapshot.history?.items ?? [])].reverse()) {
+    if (item.role === "user" && item.turn_id === snapshot.turn_id) {
+      if (asRecord(item.payload_json).source === "agent_mail") {
+        next.items.push(...agentMailItems(item.content, item.turn_id, nextId("restored-mail")));
+        continue;
+      }
+      next.items.push({
+        kind: "user",
+        id: nextId("restored-user"),
+        text: item.content,
+        turnId: item.turn_id,
+        delivery: "delivered",
+        feedback: asRecord(item.payload_json).source === "user",
+      });
+    }
+  }
+  for (const event of snapshot.events ?? []) {
+    if (event.agent_id && event.agent_id !== "/root") continue;
+    const type =
+      event.name === "tool.call"
+        ? "tool_call"
+        : event.name === "tool.result" || event.name === "tool.failed"
+          ? "tool_result"
+          : null;
+    if (type)
+      next = applyEvent(next, {
+        id: 0,
+        type,
+        data: { ...(event.data as object), turn_id: event.turn_id },
+      });
+  }
+  if (active && snapshot.stream_text) {
+    next.items = appendReasoning(next.items, snapshot.turn_id, snapshot.stream_text, "thought");
+  }
+  if (!active && snapshot.final_text) {
+    next.items.push({
+      kind: "final",
+      id: `snapshot-${snapshot.turn_id}`,
+      turnId: snapshot.turn_id,
+      text: snapshot.final_text,
+    });
+  }
+  if (["interrupted", "cancelled", "failed"].includes(snapshot.status)) {
+    const stopped = snapshot.status !== "failed";
+    next.items.push({
+      kind: "error",
+      id: `snapshot-status-${snapshot.turn_id}`,
+      turnId: snapshot.turn_id,
+      stopped,
+      message: stopped ? "Stopped. Completed actions are kept." : "This turn failed.",
+    });
+  }
+  for (const interaction of snapshot.pending_interactions ?? []) {
+    const data = {
+      ...interaction.request,
+      request_id: interaction.interaction_id,
+      tool: interaction.request.tool ?? interaction.request.tool_name ?? "",
+    };
+    const event = { turn_id: snapshot.turn_id, message: interaction.kind, data };
+    if (interaction.kind === "ask_user") next = applyAskUser(next, event);
+    else if (interaction.kind === "tool_approval") next = applyApproval(next, event);
+    else if (interaction.kind === "operation_approval") next = applyOperationApproval(next, event);
+  }
+  for (const artifact of snapshot.artifacts?.items ?? []) {
+    next.items.push({
+      kind: "artifact",
+      id: artifact.id,
+      turnId: artifact.turn_id ?? "",
+      artifact,
+    });
+  }
+  const restoredCounts = new Map<string, number>();
+  const observedCounts = new Map<string, number>();
+  const userKey = (turnId: string | null, text: string) => JSON.stringify([turnId, text]);
+  for (const item of next.items) {
+    if (item.kind !== "user") continue;
+    const key = userKey(item.turnId, item.text);
+    restoredCounts.set(key, (restoredCounts.get(key) ?? 0) + 1);
+  }
+  for (const item of state.items) {
+    if (item.kind !== "user") continue;
+    const key = userKey(item.turnId ?? (active ? snapshot.turn_id : null), item.text);
+    const occurrence = (observedCounts.get(key) ?? 0) + 1;
+    observedCounts.set(key, occurrence);
+    if (!item.delivery || item.delivery === "delivered") continue;
+    if (occurrence <= (restoredCounts.get(key) ?? 0)) continue;
+    next.items.push({
+      ...item,
+      delivery: active && item.turnId === snapshot.turn_id ? item.delivery : "unconfirmed",
+    });
+  }
+  if (next.pending.length === 0) next.phase = active ? "working" : "idle";
+  return next;
+}
+
 function applyEvent(state: StreamState, event: SessionEvent): StreamState {
   switch (event.type) {
+    case "snapshot":
+      return restoreSnapshot(state, event.data as RuntimeSnapshot);
     case "ready": {
       const ready = event.data as { resume_from?: number };
       return {
@@ -394,12 +543,60 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
       const data = event.data as TurnEndEventData;
       return {
         ...state,
-        phase: "idle",
-        turnId: null,
-        queuePosition: null,
-        items: closeReasoning(state.items),
+        phase: state.turnId && state.turnId !== data.turn_id ? state.phase : "idle",
+        turnId: state.turnId && state.turnId !== data.turn_id ? state.turnId : null,
+        queuePosition: state.turnId && state.turnId !== data.turn_id ? state.queuePosition : null,
+        items: state.items.map((item) =>
+          item.kind === "reasoning" && item.turnId === data.turn_id
+            ? { ...item, open: false }
+            : item.kind === "tool" && item.turnId === data.turn_id && item.status === "running"
+              ? { ...item, status: "stopped" }
+              : item.kind === "user" && item.turnId === data.turn_id && item.delivery === "queued"
+                ? { ...item, delivery: "unconfirmed" }
+                : item,
+        ),
         pending: state.pending.filter((item) => item.turnId !== data.turn_id),
       };
+    }
+    case "runtime_event": {
+      const data = event.data as {
+        turn_id: string;
+        agent_id?: string;
+        event?: { name?: string; data?: { text?: string } };
+      };
+      if (data.agent_id && data.agent_id !== "/root") return state;
+      if (data.event?.name === "react.agent.mail") {
+        return {
+          ...state,
+          items: [
+            ...closeReasoning(state.items),
+            ...agentMailItems(data.event.data?.text ?? "", data.turn_id, nextId("agent-mail")),
+          ],
+        };
+      }
+      if (data.event?.name !== "react.user.steer") return state;
+      const text = data.event.data?.text ?? "";
+      const index = state.items.findIndex(
+        (item) =>
+          item.kind === "user" &&
+          item.turnId === data.turn_id &&
+          item.text === text &&
+          item.delivery !== "delivered",
+      );
+      const items = [...closeReasoning(state.items)];
+      if (index >= 0) {
+        const item = items[index];
+        if (item?.kind === "user") items[index] = { ...item, delivery: "delivered" };
+      } else
+        items.push({
+          kind: "user",
+          id: nextId("steer"),
+          turnId: data.turn_id,
+          text,
+          delivery: "delivered",
+          feedback: true,
+        });
+      return { ...state, items };
     }
     case "artifact_ready": {
       const artifact = event.data as ArtifactData;
@@ -417,7 +614,8 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
       };
     }
     case "error": {
-      const data = event.data as { turn_id?: string; message?: string };
+      const data = event.data as { turn_id?: string; message?: string; status?: string };
+      const stopped = data.status === "interrupted" || data.status === "cancelled";
       return {
         ...state,
         phase: "idle",
@@ -427,7 +625,10 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
             kind: "error",
             id: nextId("error"),
             turnId: data.turn_id ?? null,
-            message: data.message ?? "Turn failed",
+            message: stopped
+              ? "Stopped. Completed actions are kept."
+              : (data.message ?? "Turn failed"),
+            stopped,
           },
         ],
       };
@@ -470,11 +671,44 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
     case "user":
       return {
         ...state,
-        phase: "working",
+        phase: state.phase === "waiting" ? "waiting" : "working",
         items: [
           ...state.items,
-          { kind: "user", id: nextId("user"), text: action.text, turnId: null },
+          {
+            kind: "user",
+            id: action.id ?? nextId("user"),
+            text: action.text,
+            turnId: action.turnId ?? null,
+            delivery: "sending",
+            feedback: !!action.turnId,
+          },
         ],
+      };
+    case "accepted":
+      return {
+        ...state,
+        items: state.items.map((item) =>
+          item.id === action.id && item.kind === "user"
+            ? {
+                ...item,
+                turnId: action.turnId,
+                delivery:
+                  item.delivery === "delivered"
+                    ? "delivered"
+                    : action.finished
+                      ? "unconfirmed"
+                      : action.feedback
+                        ? "queued"
+                        : "delivered",
+              }
+            : item,
+        ),
+      };
+    case "remove_user":
+      return {
+        ...state,
+        phase: state.turnId ? state.phase : "idle",
+        items: state.items.filter((item) => item.id !== action.id),
       };
     case "send_error":
       return {

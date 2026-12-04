@@ -70,7 +70,6 @@ export function IndexPage() {
     <div className="flex h-full items-center justify-center overflow-y-auto p-6">
       <div className="flex max-w-lg flex-col items-center text-center">
         <div className="relative">
-          <div className="absolute inset-0 -z-10 scale-150 rounded-full bg-primary/20 blur-3xl" />
           <BrandMark className="size-16 rounded-2xl [&_svg]:size-9" />
         </div>
         <h1 className="mt-6 text-balance text-2xl font-semibold tracking-[-0.03em]">

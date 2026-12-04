@@ -1,22 +1,29 @@
-import { CornerDownLeft, Loader2, Send } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUp, Loader2, Square } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
 export function Composer({
-  disabled,
-  placeholder = "Message Morph…",
+  value,
+  onChange,
+  running,
+  sending,
+  stopping,
+  disabled = false,
   onSend,
+  onStop,
 }: {
-  disabled: boolean;
-  placeholder?: string;
+  value: string;
+  onChange: (value: string) => void;
+  running: boolean;
+  sending: boolean;
+  stopping: boolean;
+  disabled?: boolean;
   onSend: (text: string) => Promise<void>;
+  onStop: () => Promise<void>;
 }) {
-  const [value, setValue] = useState("");
-  const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: value changes must resize the textarea
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resize on draft changes
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -25,61 +32,62 @@ export function Composer({
   }, [value]);
 
   async function submit() {
-    const text = value.trim();
-    if (!text || disabled || sending) return;
-    setSending(true);
-    setValue("");
+    if (!value.trim() || sending || stopping || disabled) return;
     try {
-      await onSend(text);
+      await onSend(value);
     } catch {
-      setValue(text);
-    } finally {
-      setSending(false);
+      /* The session keeps the draft and displays the failure. */
     }
   }
-
   return (
-    <div className="rounded-2xl border border-border/70 bg-card/90 shadow-[0_14px_40px_-30px_oklch(0.4_0.03_280/0.55)] backdrop-blur transition-[border-color,box-shadow] focus-within:border-primary/35 focus-within:shadow-[0_18px_48px_-30px_oklch(0.5_0.18_280/0.55)]">
-      <Textarea
-        ref={textareaRef}
-        aria-label="Message"
-        className="min-h-[68px] resize-none border-0 bg-transparent px-4 pt-3.5 text-[13.5px] leading-6 shadow-none focus-visible:ring-0"
-        disabled={disabled}
-        placeholder={placeholder}
-        rows={2}
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            void submit();
-          }
-        }}
-      />
-      <div className="flex items-center gap-2 px-3 pb-2.5 pt-0.5">
-        <span className="hidden items-center gap-1 text-[10px] text-muted-foreground sm:inline-flex">
-          <kbd className="rounded border border-border/70 bg-muted/50 px-1 py-0.5 font-mono text-[9px]">
-            Enter
-          </kbd>
-          to send
-          <span className="mx-0.5 text-border">·</span>
-          <kbd className="rounded border border-border/70 bg-muted/50 px-1 py-0.5 font-mono text-[9px]">
-            Shift + Enter
-          </kbd>
-          for newline
-        </span>
-        <Button
-          aria-label="Send message"
-          className="ml-auto size-8 rounded-xl"
-          disabled={disabled || sending || !value.trim()}
-          size="icon"
-          type="button"
-          onClick={() => void submit()}
-        >
-          {sending ? <Loader2 className="animate-spin" /> : <Send />}
-          {!sending && <CornerDownLeft className="hidden" />}
-        </Button>
+    <div>
+      <div className="flex items-end gap-2 rounded-md border border-input bg-background p-2 focus-within:border-primary">
+        <Textarea
+          ref={textareaRef}
+          aria-label={running ? "Feedback for current turn" : "Message"}
+          className="min-h-[38px] flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm leading-6 shadow-none focus-visible:ring-0"
+          disabled={disabled}
+          placeholder={running ? "Add a correction or more context…" : "Message Morph…"}
+          rows={1}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <div className="mb-1 flex shrink-0 gap-1.5">
+          {running && (
+            <Button
+              aria-label={stopping ? "Stopping" : "Stop"}
+              variant="outline"
+              size="sm"
+              disabled={stopping}
+              onClick={() => void onStop()}
+            >
+              {stopping ? <Loader2 className="animate-spin" /> : <Square className="size-3" />}
+              <span className="hidden sm:inline">{stopping ? "Stopping" : "Stop"}</span>
+              <span className="sr-only sm:hidden">Stop</span>
+            </Button>
+          )}
+          <Button
+            size="sm"
+            aria-label={running ? "Send feedback" : "Send message"}
+            disabled={!value.trim() || sending || stopping || disabled}
+            onClick={() => void submit()}
+          >
+            {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+            <span className="hidden sm:inline">{running ? "Send feedback" : "Send"}</span>
+          </Button>
+        </div>
       </div>
+      <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+        {running
+          ? "Feedback is queued for the next input boundary. You can switch conversations while Morph works."
+          : "Enter to send · Shift + Enter for a new line"}
+      </p>
     </div>
   );
 }

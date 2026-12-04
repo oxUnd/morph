@@ -3,8 +3,8 @@
 `morph-runtime` is the process-level owner of the agent system. CLI enters
 through opaque runtime clients, submitting requests and receiving owned
 responses, events and interaction requests. GUI and embedded hosts can use the
-same interface; the existing FastCGI adapter retains its synchronous
-compatibility facade. Runtime owns execution, models, tools, persistence,
+same interface. FastCGI uses authenticated clients and independent Web
+storage, with runtime-owned per-user core stores. Runtime owns execution, models, tools, persistence,
 permissions and worker teardown.
 
 The [request/response protocol](runtime-request-response.md) defines the public

@@ -591,3 +591,74 @@ Plain-text file previews (including .org) wrap to the available width, including
 Chinese text. Syntax-highlighted code and Markdown source preserve long lines;
 use horizontal scrolling to see their right edge.
 This behavior requires no configuration.
+
+## FastCGI Web adapter
+
+Read `*morph-fastcgi*` and the source `src/sapi/fastcgi/README.md` for the full API.
+Build with `-DBUILD_FASTCGI=ON`. Set `MORPH_FCGI_CONFIG` to the model/tool config;
+credentials belong in `api_key_env` environment variables.
+
+`MORPH_FCGI_DB` (default `/var/lib/morph/web.db`) is an independent ORM Web store,
+never the CLI/core database. `[database]` PostgreSQL settings apply to this Web
+store. Runtime owns isolated per-user SQLite stores and workspaces under
+`MORPH_FCGI_RUNTIME_DIR` (default `<MORPH_FCGI_DB>.runtime`). The adapter creates a
+private config snapshot selecting SQLite; it does not edit the original config.
+For Web account setup, usernames contain 3–63 ASCII letters, digits, `_`, `-`
+or `.`; passwords need at least eight UTF-8 bytes. The form checks the rules and
+shows server explanations instead of only generic error codes.
+
+Outputs live in `MORPH_FCGI_OUTPUT_DIR/<user-id>/`, with parent default
+`~/.morph/output/fastcgi`. Login tokens are hashed and stored through ORM.
+
+FastCGI uses public runtime clients for sessions, history, model selection,
+turns and interactions. The Web New chat action lets runtime generate a unique
+session name and initially displays it as New chat, so repeated creation supports
+multiple conversations. The first accepted prompt supplies a fixed title (up to 60 Unicode characters),
+persisted through ORM in the independent Web store and returned by session list/get.
+Refresh and sign-in preserve titles without visiting each conversation. Existing
+untitled sessions are backfilled through public runtime history requests; explicit
+names remain unchanged, except the legacy `New chat` placeholder. Their histories remain separate; turns in different sessions can
+run concurrently within the user's quota. Explicit API session names must be
+unique; duplicate names return 409.
+
+The composer remains editable while a turn runs. **Send feedback** targets that
+turn through the existing runtime input queue, with `expedite: false`. It waits
+for the next normal input boundary and never
+starts a second primary turn. Feedback shows **Queued for this turn** until
+`react.user.steer` or runtime history confirms consumption. Failed/stale sends
+retain the draft. **Stop** targets the current turn and preserves the draft and
+completed work.
+
+Session drafts and active SSE streams survive navigation within the browser tab.
+The sidebar marks running sessions, pending interactions and new background
+responses. Idle background streams close automatically. This state is in memory;
+reload clears drafts and activity indicators, and opening a session restores its
+runtime snapshot. Progress appears inline and collapses after completion. Tool
+stdout/stderr appear as readable output, with full arguments/results in details.
+Another primary turn in a busy session returns 409.
+Cancel/steer actions require the expected `turn_id`; answers/approvals require
+the exact interaction `request_id`. Late/repeated replies are rejected.
+
+Streaming deltas use a 4096-record / 16 MiB memory ring. SSE reconnects replay
+retained records; expired cursors and service restarts return `resync_required`
+plus a snapshot. History is read from runtime, not from a FastCGI event table.
+The former runtime-pool, event-retention and action-retention environment knobs
+no longer control FastCGI. A legacy shared database is rejected; use a new Web
+store/runtime root and sign in again. No automatic core-history migration runs.
+
+Web agent mailbox deliveries (`react.agent.mail` or history `source=agent_mail`)
+are displayed as collapsible agent reports, labeled with their sender and message
+type. They are not human messages, even though the model-facing history role is
+`user`. Expanded reports render Markdown and retain the original envelope in
+secondary details; snapshot/reconnect presentation follows the same rule.
+
+The Web **Files** panel browses the authenticated user's Workspace and Outputs.
+All local Markdown links/images and registered artifacts use the session-scoped
+file manager protocol, including restored history. Relative links start at the
+session workdir; previewed Markdown/HTML dependencies start at the file directory.
+Absolute paths must resolve inside one of the user's mounts. HTML is sandboxed;
+static local assets use authenticated file fetches without exposing tokens to
+HTML. Dynamic fetch/module imports are not rewritten. Previews are limited to
+8 MiB per file, HTML dependencies to 64 resources / 32 MiB. Other/larger files can
+be downloaded. Directory pages default to 200 (maximum 500), with a 10000-entry
+scan cap. Symlink traversal and special files are refused. Core is unchanged.

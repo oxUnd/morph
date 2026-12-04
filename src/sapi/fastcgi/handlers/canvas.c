@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #include "handlers.h"
 #include "persistence/orm/fcgi_sessions.h"
-#include "persistence/orm/fcgi_events.h"
+#include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_canvas.h"
 #include "../session_store.h"
 

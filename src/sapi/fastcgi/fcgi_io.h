@@ -10,9 +10,10 @@
 #include <time.h>
 
 #include "session_store.h"
+#include "cJSON.h"
 
-#define FCGI_MAX_BODY_BYTES   (4 * 1024 * 1024)
-#define FCGI_MAX_PATH_PARAMS  4
+#define FCGI_MAX_BODY_BYTES (4 * 1024 * 1024)
+#define FCGI_MAX_PATH_PARAMS 4
 
 typedef struct {
 	char key[32];
@@ -35,38 +36,40 @@ struct fcgi_metrics {
 typedef struct request_s {
 	struct fcgi_bridge *bridge;
 	struct fcgi_auth *auth;
-	FCGX_Request    *fcgx;
+	FCGX_Request *fcgx;
 	struct fcgi_stream_pool *streams;
-	struct fcgi_metrics     *metrics;
+	struct fcgi_metrics *metrics;
 	struct nb_log *logger;
 	nb_atomic_int *shutdown;
-	int               handed_off;
-	int               status;
-	long long         started_ms;
-	char              request_id[64];
+	int handed_off;
+	int status;
+	long long started_ms;
+	char request_id[64];
 
-	const char      *method;
-	const char      *path;
-	const char      *query;
-	const char      *auth_hdr;
-	const char      *trust_user;
-	const char      *last_event_id;
-	const char      *content_type;
-	int              content_length;
+	const char *method;
+	const char *path;
+	const char *query;
+	const char *auth_hdr;
+	const char *trust_user;
+	const char *last_event_id;
+	const char *content_type;
+	int content_length;
 
 	fcgi_path_param_t params[FCGI_MAX_PATH_PARAMS];
-	int               n_params;
+	int n_params;
 
-	char             user_id[64];
-	char             username[64];
-	char             role[24];
+	char user_id[64];
+	char username[64];
+	char role[24];
 
 	struct session_store *store;
 } request_t;
 
 /* Borrows request. out must be NULL; success returns independent malloc bytes
  * and length, failure preserves both outputs. Release with free(). */
-int  fcgi_read_body(request_t *r, char **out, size_t *len);
+int fcgi_request_object(request_t *request, cJSON **out);
+void reply_runtime_error(request_t *request, int rc);
+int fcgi_read_body(request_t *r, char **out, size_t *len);
 const char *path_param_borrow(const request_t *r, const char *key);
 int64_t query_i64(const request_t *r, const char *key, int64_t def);
 void fcgi_record_status(request_t *r, int status);
@@ -84,9 +87,8 @@ void reply_404(request_t *r);
 void reply_500(request_t *r, const char *msg);
 
 void sse_write_headers(request_t *r);
-void sse_write_event(request_t *r, int64_t id, const char *type,
-		     const char *json_payload);
+void sse_write_event(request_t *r, int64_t id, const char *type, const char *json_payload);
 void sse_write_heartbeat(request_t *r);
-int  sse_flush(request_t *r);
+int sse_flush(request_t *r);
 
 #endif

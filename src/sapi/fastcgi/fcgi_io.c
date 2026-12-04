@@ -4,6 +4,7 @@
 #include "cJSON.h"
 
 #include <stdio.h>
+#include <nb/cleanup.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,9 +33,8 @@ int fcgi_read_body(request_t *r, char **out, size_t *len)
 
 	size_t offset = 0;
 	while (offset < (size_t)r->content_length) {
-		int got = FCGX_GetStr(buf + offset,
-				     (int)((size_t)r->content_length - offset),
-				     r->fcgx->in);
+		int got = FCGX_GetStr(buf + offset, (int)((size_t)r->content_length - offset),
+				      r->fcgx->in);
 		if (got <= 0) {
 			free(buf);
 			return NB_ERR_IO;
@@ -67,8 +67,7 @@ int64_t query_i64(const request_t *r, const char *key, int64_t def)
 	while (*p) {
 		const char *end = strchr(p, '&');
 		size_t seg = end ? (size_t)(end - p) : strlen(p);
-		if (seg > klen && p[klen] == '=' &&
-		    strncmp(p, key, klen) == 0) {
+		if (seg > klen && p[klen] == '=' && strncmp(p, key, klen) == 0) {
 			char buf[32];
 			size_t n = seg - klen - 1;
 			char *num_end = NULL;
@@ -80,8 +79,7 @@ int64_t query_i64(const request_t *r, const char *key, int64_t def)
 			buf[n] = '\0';
 			errno = 0;
 			value = strtoll(buf, &num_end, 10);
-			if (errno != 0 || num_end == buf || *num_end != '\0' ||
-			    value < 0)
+			if (errno != 0 || num_end == buf || *num_end != '\0' || value < 0)
 				return def;
 			return (int64_t)value;
 		}
@@ -95,20 +93,36 @@ int64_t query_i64(const request_t *r, const char *key, int64_t def)
 static const char *status_text(int code)
 {
 	switch (code) {
-	case 200: return "200 OK";
-	case 201: return "201 Created";
-	case 202: return "202 Accepted";
-	case 204: return "204 No Content";
-	case 400: return "400 Bad Request";
-	case 401: return "401 Unauthorized";
-	case 403: return "403 Forbidden";
-	case 404: return "404 Not Found";
-	case 409: return "409 Conflict";
-	case 413: return "413 Payload Too Large";
-	case 429: return "429 Too Many Requests";
-	case 500: return "500 Internal Server Error";
-	case 503: return "503 Service Unavailable";
-	default:  return "500 Internal Server Error";
+	case 200:
+		return "200 OK";
+	case 201:
+		return "201 Created";
+	case 202:
+		return "202 Accepted";
+	case 204:
+		return "204 No Content";
+	case 400:
+		return "400 Bad Request";
+	case 401:
+		return "401 Unauthorized";
+	case 403:
+		return "403 Forbidden";
+	case 404:
+		return "404 Not Found";
+	case 409:
+		return "409 Conflict";
+	case 413:
+		return "413 Payload Too Large";
+	case 429:
+		return "429 Too Many Requests";
+	case 500:
+		return "500 Internal Server Error";
+	case 503:
+		return "503 Service Unavailable";
+	case 504:
+		return "504 Gateway Timeout";
+	default:
+		return "500 Internal Server Error";
 	}
 }
 
@@ -118,14 +132,11 @@ void fcgi_record_status(request_t *r, int status)
 	if (!r->metrics)
 		return;
 	if (status >= 500)
-		__atomic_add_fetch(&r->metrics->responses_5xx, 1,
-				   __ATOMIC_RELAXED);
+		__atomic_add_fetch(&r->metrics->responses_5xx, 1, __ATOMIC_RELAXED);
 	else if (status >= 400)
-		__atomic_add_fetch(&r->metrics->responses_4xx, 1,
-				   __ATOMIC_RELAXED);
+		__atomic_add_fetch(&r->metrics->responses_4xx, 1, __ATOMIC_RELAXED);
 	else if (status >= 200 && status < 300)
-		__atomic_add_fetch(&r->metrics->responses_2xx, 1,
-				   __ATOMIC_RELAXED);
+		__atomic_add_fetch(&r->metrics->responses_2xx, 1, __ATOMIC_RELAXED);
 }
 
 void reply_json(request_t *r, int status, const char *body)
@@ -135,14 +146,15 @@ void reply_json(request_t *r, int status, const char *body)
 
 	fcgi_record_status(r, status);
 	FCGX_FPrintF(r->fcgx->out,
-		"Status: %s\r\n"
-		"Content-Type: application/json; charset=utf-8\r\n"
-		"Content-Length: %lu\r\n"
-		"Cache-Control: no-store\r\n"
-		"X-Request-Id: %s\r\n"
-		"\r\n",
-		status_text(status), (unsigned long)blen, rid);
-	if (blen) FCGX_PutStr(body, (int)blen, r->fcgx->out);
+		     "Status: %s\r\n"
+		     "Content-Type: application/json; charset=utf-8\r\n"
+		     "Content-Length: %lu\r\n"
+		     "Cache-Control: no-store\r\n"
+		     "X-Request-Id: %s\r\n"
+		     "\r\n",
+		     status_text(status), (unsigned long)blen, rid);
+	if (blen)
+		FCGX_PutStr(body, (int)blen, r->fcgx->out);
 }
 
 void reply_200_json(request_t *r, const char *body)
@@ -166,9 +178,10 @@ void reply_204(request_t *r)
 
 	fcgi_record_status(r, 204);
 	FCGX_FPrintF(r->fcgx->out,
-		"Status: 204 No Content\r\n"
-		"X-Request-Id: %s\r\n"
-		"\r\n", rid);
+		     "Status: 204 No Content\r\n"
+		     "X-Request-Id: %s\r\n"
+		     "\r\n",
+		     rid);
 }
 
 void reply_400(request_t *r, const char *msg)
@@ -234,23 +247,21 @@ void sse_write_headers(request_t *r)
 
 	fcgi_record_status(r, 200);
 	FCGX_FPrintF(r->fcgx->out,
-		"Status: 200 OK\r\n"
-		"Content-Type: text/event-stream; charset=utf-8\r\n"
-		"Cache-Control: no-cache, no-transform\r\n"
-		"Connection: keep-alive\r\n"
-		"X-Accel-Buffering: no\r\n"
-		"X-Request-Id: %s\r\n"
-		"\r\n", rid);
+		     "Status: 200 OK\r\n"
+		     "Content-Type: text/event-stream; charset=utf-8\r\n"
+		     "Cache-Control: no-cache, no-transform\r\n"
+		     "Connection: keep-alive\r\n"
+		     "X-Accel-Buffering: no\r\n"
+		     "X-Request-Id: %s\r\n"
+		     "\r\n",
+		     rid);
 	FCGX_FFlush(r->fcgx->out);
 }
 
-void sse_write_event(request_t *r, int64_t id, const char *type,
-		     const char *json_payload) {
-	FCGX_FPrintF(r->fcgx->out,
-		"id: %lld\nevent: %s\ndata: %s\n\n",
-		(long long)id,
-		type ? type : "message",
-		json_payload ? json_payload : "{}");
+void sse_write_event(request_t *r, int64_t id, const char *type, const char *json_payload)
+{
+	FCGX_FPrintF(r->fcgx->out, "id: %lld\nevent: %s\ndata: %s\n\n", (long long)id,
+		     type ? type : "message", json_payload ? json_payload : "{}");
 }
 
 void sse_write_heartbeat(request_t *r)
@@ -265,4 +276,59 @@ int sse_flush(request_t *r)
 	if (FCGX_GetError(r->fcgx->out) != 0)
 		return NB_ERR_IO;
 	return 0;
+}
+
+int fcgi_request_object(request_t *request, cJSON **out)
+{
+	char *body NB_CLEANUP(nb_charp_cleanup) = NULL;
+	size_t length = 0;
+	int rc = fcgi_read_body(request, &body, &length);
+	if (rc)
+		return rc;
+
+	const char *end = NULL;
+	cJSON *object = cJSON_ParseWithLengthOpts(body, length + 1, &end, 1);
+	if (!cJSON_IsObject(object) || end != body + length) {
+		cJSON_Delete(object);
+		return NB_ERR_INVAL;
+	}
+
+	*out = object;
+	return NB_OK;
+}
+
+void reply_runtime_error(request_t *request, int rc)
+{
+	if (rc == NB_ERR_NOT_FOUND || rc == NB_ERR_NO_DATA) {
+		reply_404(request);
+		return;
+	}
+
+	if (rc == NB_ERR_NOT_PERMITTED) {
+		reply_403(request);
+		return;
+	}
+
+	if (rc == NB_ERR_INVAL || rc == NB_ERR_RANGE || rc == NB_ERR_TOO_BIG) {
+		reply_400(request, "invalid request");
+		return;
+	}
+
+	if (rc == NB_ERR_BUSY || rc == NB_ERR_STALE || rc == NB_ERR_EXISTS) {
+		reply_json(request, 409, "{\"error\":\"conflict_or_stale_request\"}");
+		return;
+	}
+
+	if (rc == NB_ERR_CLOSED || rc == NB_ERR_AGAIN || rc == NB_ERR_NO_SPACE ||
+	    rc == NB_ERR_RESOURCE) {
+		reply_json(request, 503, "{\"error\":\"runtime_unavailable\",\"retryable\":true}");
+		return;
+	}
+
+	if (rc == NB_ERR_TIMEOUT) {
+		reply_json(request, 504, "{\"error\":\"runtime_request_timeout\"}");
+		return;
+	}
+
+	reply_500(request, "runtime request failed");
 }

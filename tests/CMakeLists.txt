@@ -110,16 +110,19 @@ set(TEST_SOURCES
 	test_fastcgi_session_store.cpp
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/security.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/agent_bridge.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/session_store.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/adapters/turn_events.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/media_refs.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/session_title.c
+	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_store_lifecycle.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_models.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_store.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_artifacts.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_sessions.c
-	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_events.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/event_store.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/storage/tokens.c
+	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_tokens.c
 )
 
 add_library(morph-orm-fixtures STATIC ${CMAKE_SOURCE_DIR}/src/persistence/orm/test_fixture.c)
@@ -383,6 +386,8 @@ if(Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_source_control_flow.py)
 	add_test(NAME source_naming_conventions
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_source_naming.py)
+	add_test(NAME fastcgi_boundary_conventions
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_boundary.py)
 	add_test(NAME orm_boundary_conventions
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_orm_boundary.py)
 	add_dependencies(morph-tests morph-session-sync-audit)
@@ -505,11 +510,11 @@ if(Python3_Interpreter_FOUND AND UNIX)
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_ask_user.py
 				$<TARGET_FILE:morph-fastcgi>)
 		set_tests_properties(fastcgi_ask_user_integration PROPERTIES TIMEOUT 45)
-		add_test(NAME fastcgi_queue_integration
+		add_test(NAME fastcgi_turn_control_integration
 			COMMAND ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_queue.py
 				$<TARGET_FILE:morph-fastcgi>)
-		set_tests_properties(fastcgi_queue_integration PROPERTIES TIMEOUT 45)
+		set_tests_properties(fastcgi_turn_control_integration PROPERTIES TIMEOUT 45)
 		add_test(NAME fastcgi_api_integration
 			COMMAND ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_api.py

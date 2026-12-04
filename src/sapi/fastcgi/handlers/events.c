@@ -1,106 +1,126 @@
-/* events.c — SSE stream
- *
- * GET /api/sessions/:id/events
- *
- * Honours `Last-Event-ID` for resume, sends a 15s heartbeat, hard-caps
- * connection lifetime at 1h to avoid pinning workers indefinitely.
- */
-#define _GNU_SOURCE
-#include "handlers.h"
-#include <nb/err.h>
+#include "sapi/fastcgi/handlers/handlers.h"
+#include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/event_store.h"
+#include "sapi/fastcgi/stream_pool.h"
 #include "persistence/orm/fcgi_sessions.h"
-#include "persistence/orm/fcgi_events.h"
-#include "../session_store.h"
-#include "../stream_pool.h"
+#include "persistence/orm/fcgi_artifacts.h"
+#include <nb/cleanup.h>
+#include <nb/err.h>
 #include <nb/signal.h>
-
+#include <nb/time.h>
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <time.h>
 
-#define SSE_HEARTBEAT_SEC 15
-#define SSE_MAX_LIFETIME 3600
+#define SSE_HEARTBEAT_SECONDS 15
+#define SSE_LIFETIME_NS INT64_C(3600000000000)
 
-static void sse_serve(request_t *r)
+static int snapshot_write(request_t *request, const char *session, int64_t *cursor)
 {
-	const char *sid = path_param_borrow(r, "id");
-	int64_t last_id = 0;
-	char *end = NULL;
+	cJSON *snapshot NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	cJSON *history NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	/* Capture before queries; later events remain readable and are deduplicated
+	 * against the runtime snapshot sequence by the browser. */
+	int64_t frontier = events_frontier(request->store);
+	int rc = fcgi_bridge_session_request(request->bridge, request->user_id, session,
+					     "history.list", NULL, &history);
+	if (!rc)
+		rc = fcgi_bridge_snapshot(request->bridge, request->user_id, session, &snapshot);
 
-	if (!sid)
-		return;
-	if (r->last_event_id && *r->last_event_id) {
-		long long parsed = strtoll(r->last_event_id, &end, 10);
+	if (rc)
+		return rc;
 
-		if (end && *end == '\0' && parsed >= 0)
-			last_id = (int64_t)parsed;
+	char *artifacts_json NB_CLEANUP(nb_charp_cleanup) = NULL;
+	rc = store_artifact_list_json(request->store, request->user_id, session, &artifacts_json);
+	if (rc)
+		return rc;
+
+	cJSON *artifacts = cJSON_Parse(artifacts_json);
+	if (!artifacts)
+		return NB_ERR_NOMEM;
+
+	cJSON_AddItemToObject(snapshot, "artifacts", artifacts);
+	cJSON_AddItemToObject(snapshot, "history", history);
+	history = NULL;
+	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(snapshot);
+	if (!json)
+		return NB_ERR_NOMEM;
+
+	sse_write_event(request, frontier, "snapshot", json);
+	*cursor = frontier;
+	return sse_flush(request);
+}
+
+static void sse_serve(request_t *request)
+{
+	const char *session = path_param_borrow(request, "id");
+	int64_t cursor = 0;
+	if (request->last_event_id && *request->last_event_id) {
+		char *end = NULL;
+		errno = 0;
+		long long parsed = strtoll(request->last_event_id, &end, 10);
+		if (errno || !end || *end || parsed < 0) {
+			reply_400(request, "invalid Last-Event-ID");
+			return;
+		}
+
+		cursor = (int64_t)parsed;
 	}
 
-	sse_write_headers(r);
-	/* opening handshake event */
-	char hello[128];
-	snprintf(hello, sizeof(hello), "{\"resume_from\":%lld,\"ts\":%lld}", (long long)last_id,
-		 (long long)time(NULL));
-	sse_write_event(r, 0, "ready", hello);
-	if (sse_flush(r) != 0)
+	sse_write_headers(request);
+	sse_write_event(request, 0, "ready", "{}");
+	if (sse_flush(request))
 		return;
 
-	time_t start = time(NULL);
+	if (!cursor && snapshot_write(request, session, &cursor))
+		return;
 
-	while (time(NULL) - start < SSE_MAX_LIFETIME) {
-		struct event_record rec = {0};
+	int64_t deadline = nb_time_deadline_after_ns(SSE_LIFETIME_NS);
+	while (nb_time_remaining_ns(deadline)) {
+		if (request->shutdown && nb_atomic_int_load(request->shutdown))
+			break;
 
-		if (r->shutdown && nb_atomic_int_load(r->shutdown))
-			break;
-		int got = events_wait_after(r->store, sid, last_id, SSE_HEARTBEAT_SEC, &rec);
-		if (got < 0)
-			break;
-		if (r->shutdown && nb_atomic_int_load(r->shutdown)) {
-			free(rec.payload_json);
-			break;
+		struct event_record event = {0};
+		int rc = events_wait_after(request->store, session, cursor, SSE_HEARTBEAT_SECONDS,
+					   &event);
+		if (rc == NB_ERR_STALE) {
+			sse_write_event(request, 0, "resync_required",
+					"{\"reason\":\"replay_gap\"}");
+			if (snapshot_write(request, session, &cursor))
+				break;
+
+			continue;
 		}
-		if (got == 1) {
-			sse_write_event(r, rec.id, rec.type,
-					rec.payload_json ? rec.payload_json : "{}");
-			free(rec.payload_json);
-			last_id = rec.id;
+
+		if (rc < 0)
+			break;
+
+		if (rc) {
+			sse_write_event(request, event.id, event.type, event.payload_json);
+			cursor = event.id;
+			free(event.payload_json);
 		} else {
-			sse_write_heartbeat(r);
+			sse_write_heartbeat(request);
 		}
-		if (sse_flush(r) != 0)
+
+		if (sse_flush(request))
 			break;
 	}
 }
 
-void handle_sse(request_t *r)
+void handle_sse(request_t *request)
 {
-	const char *sid = path_param_borrow(r, "id");
-	int rc;
+	const char *session = path_param_borrow(request, "id");
+	if (!session || !store_session_owned_by(request->store, session, request->user_id)) {
+		reply_403(request);
+		return;
+	}
 
-	if (!sid) {
-		reply_400(r, "missing id");
+	if (!request->streams) {
+		reply_500(request, "stream pool unavailable");
 		return;
 	}
-	if (!store_session_owned_by(r->store, sid, r->user_id)) {
-		reply_403(r);
-		return;
-	}
-	if (!r->streams) {
-		reply_500(r, "stream pool unavailable");
-		return;
-	}
-	rc = fcgi_stream_pool_submit_take(r->streams, &r, sse_serve);
-	if (rc == 0)
-		return;
-	if (rc == NB_ERR_AGAIN) {
-		reply_json(r, 503, "{\"error\":\"stream_queue_full\"}");
-		return;
-	}
-	if (rc == NB_ERR_CLOSED) {
-		reply_json(r, 503, "{\"error\":\"shutting_down\"}");
-		return;
-	}
-	reply_500(r, "stream unavailable");
+
+	int rc = fcgi_stream_pool_submit_take(request->streams, &request, sse_serve);
+	if (rc)
+		reply_runtime_error(request, rc);
 }

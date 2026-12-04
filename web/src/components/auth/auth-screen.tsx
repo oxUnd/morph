@@ -48,6 +48,14 @@ export function AuthScreen() {
       setError("Username and password are required.");
       return;
     }
+    if (activeMode !== "login" && !/^[A-Za-z0-9_.-]{3,63}$/.test(username.trim())) {
+      setError("Username must be 3–63 letters, numbers, underscores, hyphens or dots.");
+      return;
+    }
+    if (activeMode !== "login" && new TextEncoder().encode(password).length < 8) {
+      setError("Password is too short. Use 8 or more characters.");
+      return;
+    }
     if ((activeMode === "install" || activeMode === "signup") && password !== confirm) {
       setError("Passwords do not match.");
       return;
@@ -76,12 +84,11 @@ export function AuthScreen() {
 
   return (
     <div className="relative flex min-h-dvh overflow-hidden bg-background">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,oklch(0.72_0.16_280/0.12),transparent_35%),radial-gradient(circle_at_85%_85%,oklch(0.7_0.14_190/0.1),transparent_35%)]" />
       <section className="relative hidden w-[46%] min-w-[420px] flex-col justify-between border-r border-border/60 bg-muted/20 p-10 lg:flex xl:p-14">
         <Brand />
         <div className="max-w-md">
           <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-border/70 bg-background/70 px-3 py-1 text-xs text-muted-foreground backdrop-blur">
-            <span className="size-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_oklch(0.72_0.17_160)]" />
+            <span className="size-1.5 rounded-full bg-emerald-500 " />
             FastCGI runtime console
           </div>
           <h1 className="text-balance text-4xl font-semibold tracking-[-0.04em] xl:text-5xl">
@@ -113,7 +120,7 @@ export function AuthScreen() {
               return (
                 <div
                   key={String(title)}
-                  className="flex gap-3 rounded-xl border border-border/60 bg-background/55 p-3.5 backdrop-blur-sm"
+                  className="flex gap-3 rounded-xl border border-border/60 bg-background/55 p-3.5 "
                 >
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <FeatureIcon className="size-4" />
@@ -140,7 +147,7 @@ export function AuthScreen() {
           <div className="mb-6 flex justify-center lg:hidden">
             <Brand />
           </div>
-          <Card className="border-border/70 bg-card/85 shadow-[0_24px_80px_-32px_oklch(0.2_0.03_270/0.35)] backdrop-blur-xl">
+          <Card className="border-border/70 bg-card/85 ">
             <CardHeader className="gap-2 p-6 pb-5">
               <div className="mb-2 flex size-10 items-center justify-center rounded-xl border border-border/70 bg-background shadow-sm">
                 {activeMode === "install" ? (
@@ -200,6 +207,11 @@ export function AuthScreen() {
                         onChange={(event) => setUsername(event.target.value)}
                       />
                     </div>
+                    {activeMode !== "login" && (
+                      <span className="block text-xs text-muted-foreground">
+                        3–63 letters, numbers, underscores, hyphens or dots.
+                      </span>
+                    )}
                   </label>
                   <label className="block space-y-1.5" htmlFor="auth-password">
                     <span className="text-xs font-medium text-muted-foreground">Password</span>
@@ -216,6 +228,11 @@ export function AuthScreen() {
                         onChange={(event) => setPassword(event.target.value)}
                       />
                     </div>
+                    {activeMode !== "login" && (
+                      <span className="block text-xs text-muted-foreground">
+                        Use a long, unique password. Aim for 8 or more characters.
+                      </span>
+                    )}
                   </label>
                   {activeMode !== "login" && (
                     <label className="block space-y-1.5" htmlFor="auth-confirm">
@@ -248,7 +265,10 @@ export function AuthScreen() {
                     </label>
                   )}
                   {error && (
-                    <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive"
+                    >
                       {error}
                     </div>
                   )}

@@ -1,0 +1,102 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { Markdown } from "@/components/markdown";
+import { api } from "@/lib/api";
+import { FileBaseContext, FileContext } from "@/lib/file-context";
+import { FileManagerProvider, FilesButton } from "./file-manager-provider";
+import { FilePreview } from "./file-preview";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it("routes old and canonical Markdown links into the manager without changing external links", () => {
+  const open = vi.fn();
+  render(
+    <FileContext value={{ sessionId: "s", visible: false, open, close: vi.fn() }}>
+      <FileBaseContext value={{ root: "workspace", path: "demo/report.md" }}>
+        <Markdown
+          content={
+            "[page](page.html) [file](file:///workspace/a.md) [output](morph-file://output/a.json) [external](https://example.com)"
+          }
+        />
+      </FileBaseContext>
+    </FileContext>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "page" }));
+  expect(open).toHaveBeenLastCalledWith({ root: "workspace", path: "demo/page.html" });
+  fireEvent.click(screen.getByRole("button", { name: "file" }));
+  expect(open).toHaveBeenLastCalledWith({ path: "/workspace/a.md" });
+  fireEvent.click(screen.getByRole("button", { name: "output" }));
+  expect(open).toHaveBeenLastCalledWith({ root: "output", path: "a.json" });
+  expect(screen.getByRole("link", { name: "external" }).getAttribute("href")).toBe(
+    "https://example.com",
+  );
+});
+
+it("browses real directory results and closes the panel", async () => {
+  const file = {
+    root: "workspace" as const,
+    path: "demo",
+    name: "demo",
+    type: "directory" as const,
+    mime: "application/octet-stream",
+    size_bytes: 0,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "listFiles").mockResolvedValue({
+    ...file,
+    path: "",
+    items: [file],
+    has_more: false,
+    offset: 0,
+    limit: 200,
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <FileManagerProvider sessionId="s">
+        <FilesButton />
+      </FileManagerProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Files" }));
+  fireEvent.click(await screen.findByRole("button", { name: "demo" }));
+  await waitFor(() =>
+    expect(api.listFiles).toHaveBeenLastCalledWith("s", { root: "workspace", path: "demo" }, 0),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close files" }));
+  expect(screen.queryByRole("complementary", { name: "File manager" })).toBeNull();
+});
+
+it("previews generated HTML in a sandbox and provides its source", async () => {
+  const file = {
+    root: "workspace" as const,
+    path: "demo/page.html",
+    name: "page.html",
+    type: "file" as const,
+    mime: "text/html",
+    size_bytes: 20,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  vi.spyOn(api, "fileContent").mockResolvedValue(
+    new Blob(["<h1>Generated page</h1>"], { type: "text/html" }),
+  );
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:html");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const frame = await screen.findByTitle("HTML file preview");
+  await waitFor(() => expect(frame.getAttribute("srcdoc")).toContain("Generated page"));
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  expect(screen.queryByTitle("HTML file preview")).toBeNull();
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+});

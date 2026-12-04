@@ -36,6 +36,11 @@ void handle_post_action(request_t *r);
 /* events (Agent → Web, SSE) */
 void handle_sse(request_t *r);
 
+/* File manager: owned mounts, metadata and authenticated content. */
+void handle_list_files(request_t *r);
+void handle_file_meta(request_t *r);
+void handle_file_content(request_t *r);
+
 /* artifacts */
 void handle_list_artifacts(request_t *r);
 void handle_artifact_meta(request_t *r);

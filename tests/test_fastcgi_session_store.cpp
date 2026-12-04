@@ -6,14 +6,16 @@ extern "C" {
 #include "persistence/orm/fcgi_quota.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_sessions.h"
-#include "persistence/orm/fcgi_events.h"
+#include "sapi/fastcgi/event_store.h"
+#include "sapi/fastcgi/presentation/session_title.h"
 #include "persistence/orm/fcgi_canvas.h"
-#include "sapi/fastcgi/storage/tokens.h"
+#include "persistence/orm/fcgi_tokens.h"
+#include "persistence/orm/fcgi_users.h"
 #include <nb/file.h>
 #include <nb/cleanup.h>
 #include "cJSON.h"
 
-#include "sapi/fastcgi/session_store.h"
+#include "sapi/fastcgi/session_store_internal.h"
 }
 
 #include <atomic>
@@ -30,139 +32,66 @@ extern "C" {
 #include <sys/wait.h>
 #include <unistd.h>
 
-class FastcgiLoginTokenTest : public ::testing::Test
+class FastcgiLoginTokenTest : public testing::Test
 {
       protected:
-	std::vector<std::string> owned;
-
-	std::string create()
+	struct session_store *store = nullptr;
+	void SetUp() override
 	{
-		char token[64] = {0};
-		int rc = login_token_create("token-user", "alice", "user", 1, token);
-		EXPECT_EQ(rc, NB_OK);
-		if (rc != NB_OK)
-			return {};
-		owned.emplace_back(token);
-		return token;
-	}
-
-	std::string path(const std::string &token)
-	{
-		return "/tmp/morph-sess/" + token + ".json";
-	}
-
-	std::string record(int64_t expires, size_t padding = 0)
-	{
-		return "{\"padding\":\"" + std::string(padding, 'x') +
-		       "\",\"user_id\":\"token-user\",\"username\":\"alice\",\"role\":\"user\","
-		       "\"expires_at\":" +
-		       std::to_string(expires) + "}";
-	}
-
-	void write(const std::string &token, const std::string &content)
-	{
-		ASSERT_EQ(nb_file_write_all(path(token).c_str(), content.data(), content.size(),
-					    nullptr),
-			  NB_OK);
+		store = session_store_open(nullptr, ":memory:");
+		ASSERT_NE(store, nullptr);
 	}
 
 	void TearDown() override
 	{
-		for (const auto &token : owned)
-			login_token_revoke(token.c_str());
+		session_store_close(store);
 	}
 };
 
-TEST_F(FastcgiLoginTokenTest, PublishesPrivateCompleteCredentialAndRevokesIt)
+TEST_F(FastcgiLoginTokenTest, PersistsOnlyHashAndRevokesThroughOrm)
 {
-	auto token = create();
-	ASSERT_FALSE(token.empty());
-	nb_file_info info{};
-	ASSERT_EQ(nb_file_stat(path(token).c_str(), false, &info, nullptr), NB_OK);
-	EXPECT_EQ(info.mode & 0777u, 0600u);
-	ASSERT_EQ(nb_file_stat("/tmp/morph-sess", false, &info, nullptr), NB_OK);
-	EXPECT_EQ(info.mode & 0777u, 0700u);
-	char user[64] = {0}, name[64] = {0}, role[24] = {0};
-	ASSERT_EQ(login_token_verify(token.c_str(), user, name, role, nullptr), 1);
-	EXPECT_STREQ(user, "token-user");
-	EXPECT_STREQ(name, "alice");
-	EXPECT_STREQ(role, "user");
-	login_token_revoke(token.c_str());
-	EXPECT_FALSE(nb_file_exists(path(token).c_str()));
-	EXPECT_EQ(login_token_verify(token.c_str(), user, name, role, nullptr), 0);
-	EXPECT_EQ(login_token_verify("../escaped", user, name, role, nullptr), 0);
-}
-
-TEST_F(FastcgiLoginTokenTest, ReadsLongCompleteRecordsAndPrunesOnlyParsedExpiredTokens)
-{
-	auto active = create(), expired = create(), malformed = create();
-	ASSERT_FALSE(active.empty());
-	ASSERT_FALSE(expired.empty());
-	ASSERT_FALSE(malformed.empty());
-	const int64_t future = INT64_MAX / 1000 - 1;
-	write(active, record(future, 5000));
-	write(expired, record(1, 6000));
-	write(malformed, "{malformed");
-	char user[64] = {0}, name[64] = {0}, role[24] = {0};
+	char token[64];
+	ASSERT_EQ(login_token_create(store, "user", "alice", "user", 24, token), NB_OK);
+	char user[64], name[64], role[24];
 	int64_t expires = 0;
-	ASSERT_EQ(login_token_verify(active.c_str(), user, name, role, &expires), 1);
-	EXPECT_EQ(expires, future);
-	EXPECT_STREQ(user, "token-user");
+	ASSERT_EQ(login_token_verify(store, token, user, name, role, &expires), 1);
+	EXPECT_STREQ(user, "user");
 	EXPECT_STREQ(name, "alice");
 	EXPECT_STREQ(role, "user");
-	ASSERT_EQ(login_token_prune(), NB_OK);
-	EXPECT_TRUE(nb_file_exists(path(active).c_str()));
-	EXPECT_FALSE(nb_file_exists(path(expired).c_str()));
-	EXPECT_TRUE(nb_file_exists(path(malformed).c_str()));
+	EXPECT_GT(expires, fcgi_store_now());
+	int64_t length = 0;
+	ASSERT_EQ(orm_fixture_integer(&store->db,
+				      "SELECT length(token_hash) FROM fcgi_login_tokens", &length),
+		  NB_OK);
+	EXPECT_EQ(length, 64);
+	EXPECT_LT(strlen(token), 64u);
+	ASSERT_EQ(login_token_revoke(store, token), NB_OK);
+	EXPECT_EQ(login_token_verify(store, token, user, name, role, nullptr), 0);
 }
 
-TEST_F(FastcgiLoginTokenTest, RejectsOversizeOrTrailingBytesWithoutDeletingInvalidRecords)
+TEST_F(FastcgiLoginTokenTest, ExpiryAndPruningUseTheWebDatabase)
 {
-	auto oversized = create(), trailing = create(), invalid_expiry = create(),
-	     rounded_expiry = create();
-	ASSERT_FALSE(oversized.empty());
-	ASSERT_FALSE(trailing.empty());
-	ASSERT_FALSE(invalid_expiry.empty());
-	ASSERT_FALSE(rounded_expiry.empty());
-	write(oversized, record(1, 65536));
-	write(trailing, record(1) + std::string(1, '\0') + "trailing");
-	write(invalid_expiry, "{\"expires_at\":1e100}");
-	write(rounded_expiry, record(INT64_MAX));
-	for (const auto &token : {oversized, trailing, invalid_expiry, rounded_expiry})
-		EXPECT_EQ(login_token_verify(token.c_str(), nullptr, nullptr, nullptr, nullptr), 0);
-	ASSERT_EQ(login_token_prune(), NB_OK);
-	for (const auto &token : {oversized, trailing, invalid_expiry, rounded_expiry})
-		EXPECT_TRUE(nb_file_exists(path(token).c_str()));
-	char output[64] = "unchanged";
-	std::string too_long(65536, 'x');
-	EXPECT_EQ(login_token_create("id", too_long.c_str(), "user", 1, output), NB_ERR_TOO_BIG);
-	EXPECT_STREQ(output, "unchanged");
+	char expired[64], active[64];
+	ASSERT_EQ(login_token_create(store, "old", "alice", "user", 1, expired), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&store->db, "UPDATE fcgi_login_tokens SET expires_at=1"),
+		  NB_OK);
+	ASSERT_EQ(login_token_create(store, "new", "bob", "user", 1, active), NB_OK);
+	EXPECT_EQ(login_token_verify(store, expired, nullptr, nullptr, nullptr, nullptr), 0);
+	ASSERT_EQ(login_token_prune(store), NB_OK);
+	EXPECT_EQ(login_token_verify(store, active, nullptr, nullptr, nullptr, nullptr), 1);
+	int64_t rows = 0;
+	ASSERT_EQ(orm_fixture_integer(&store->db, "SELECT count(*) FROM fcgi_login_tokens", &rows),
+		  NB_OK);
+	EXPECT_EQ(rows, 1);
 }
 
-TEST_F(FastcgiLoginTokenTest, FailedCredentialWriteDoesNotPublishAToken)
+TEST_F(FastcgiLoginTokenTest, FailedInsertNeverPublishesACredential)
 {
-	auto initial = create();
-	ASSERT_FALSE(initial.empty());
-	pid_t child = fork();
-	ASSERT_GE(child, 0);
-	if (child == 0) {
-		struct rlimit limit{};
-		if (getrlimit(RLIMIT_FSIZE, &limit) != 0)
-			_exit(2);
-		limit.rlim_cur = 0;
-		if (setrlimit(RLIMIT_FSIZE, &limit) != 0 || signal(SIGXFSZ, SIG_IGN) == SIG_ERR)
-			_exit(3);
-		char token[64] = "unchanged";
-		int rc = login_token_create("id", "name", "user", 1, token);
-		bool failed = rc < 0 && strcmp(token, "unchanged") == 0;
-		if (rc == NB_OK)
-			login_token_revoke(token);
-		_exit(failed ? 0 : 1);
-	}
-	int status = 0;
-	ASSERT_EQ(waitpid(child, &status, 0), child);
-	ASSERT_TRUE(WIFEXITED(status));
-	EXPECT_EQ(WEXITSTATUS(status), 0);
+	ASSERT_EQ(orm_fixture_execute(&store->db, "DROP TABLE fcgi_login_tokens"), NB_OK);
+	char token[64] = "unchanged";
+	EXPECT_NE(login_token_create(store, "user", "alice", "user", 24, token), NB_OK);
+	EXPECT_STREQ(token, "unchanged");
+	EXPECT_EQ(login_token_verify(store, "../invalid", nullptr, nullptr, nullptr, nullptr), 0);
 }
 
 class FastcgiSessionStoreTest : public ::testing::Test
@@ -359,10 +288,7 @@ TEST_F(FastcgiSessionStoreTest, FailedBeginPreservesTheExistingTransaction)
 	ASSERT_EQ(orm_fixture_execute(&store->db, "BEGIN IMMEDIATE"), 0);
 	EXPECT_EQ(register_artifact(), NB_ERR_IO);
 	EXPECT_EQ(store_quota_begin_turn(store, "user", "session", nullptr), NB_ERR_IO);
-	EXPECT_EQ(store_delete_session(store, "session", "user"), NB_ERR_IO);
-	struct action_record action{};
-
-	EXPECT_EQ(actions_drain_one(store, "actions", &action), 0);
+	EXPECT_EQ(store_session_forget(store, "session", "user"), NB_ERR_IO);
 	EXPECT_EQ(orm_fixture_transaction_idle(&store->db), 0);
 	ASSERT_EQ(orm_fixture_execute(&store->db, "ROLLBACK"), 0);
 	concurrently(1, [&](int) { EXPECT_EQ(register_artifact(), 0); });
@@ -373,14 +299,9 @@ TEST_F(FastcgiSessionStoreTest, ArtifactTransactionsCoexistWithOtherStoreOperati
 	std::vector<std::string> sessions;
 
 	for (int i = 0; i < 100; i++) {
-		char session_id[64];
 		std::string name = "session-" + std::to_string(i);
-
-		ASSERT_EQ(
-			store_create_session(store, "user", name.c_str(), "test-model", session_id),
-			0);
-		sessions.emplace_back(session_id);
-		ASSERT_EQ(actions_enqueue(store, "actions", "test", "{}"), 0);
+		ASSERT_EQ(store_session_attach(store, "user", name.c_str(), i + 1), NB_OK);
+		sessions.emplace_back(name);
 	}
 	concurrently(5, [&](int worker) {
 		for (int i = 0; i < 100; i++) {
@@ -394,12 +315,12 @@ TEST_F(FastcgiSessionStoreTest, ArtifactTransactionsCoexistWithOtherStoreOperati
 				if (rc == 0)
 					store_quota_end_turn(store, turn_id);
 			} else if (worker == 2) {
-				struct action_record action{};
-
-				EXPECT_EQ(actions_drain_one(store, "actions", &action), 1);
-				free(action.payload_json);
+				int64_t runtime_id = 0;
+				EXPECT_EQ(store_session_resolve(store, "session-0", "stranger",
+								&runtime_id),
+					  NB_ERR_NOT_FOUND);
 			} else if (worker == 3) {
-				EXPECT_EQ(store_delete_session(
+				EXPECT_EQ(store_session_forget(
 						  store, sessions[static_cast<size_t>(i)].c_str(),
 						  "user"),
 					  0);
@@ -413,7 +334,119 @@ TEST_F(FastcgiSessionStoreTest, ArtifactTransactionsCoexistWithOtherStoreOperati
 	EXPECT_EQ(query("SELECT images FROM fcgi_usage_daily"), 100);
 	EXPECT_EQ(query("SELECT turns FROM fcgi_usage_daily"), 100);
 	EXPECT_EQ(query("SELECT count(*) FROM fcgi_running_turns"), 0);
-	EXPECT_EQ(query("SELECT count(*) FROM fcgi_actions WHERE consumed=1"), 100);
-	EXPECT_EQ(query("SELECT count(*) FROM fcgi_session_owner"), 0);
-	EXPECT_EQ(query("SELECT count(*) FROM fcgi_events"), 100);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_web_sessions"), 0);
+	EXPECT_EQ(query("SELECT count(*) FROM sqlite_master WHERE name IN "
+			"('sessions','messages','credit_events','fcgi_events','fcgi_actions')"),
+		  0);
+}
+
+TEST_F(FastcgiSessionStoreTest, MemoryReplayIsBoundedAndIndependentOfOrmTransactions)
+{
+	ASSERT_EQ(orm_fixture_execute(&store->db, "BEGIN IMMEDIATE"), NB_OK);
+	for (int i = 0; i < 4200; i++)
+		ASSERT_EQ(events_publish(store, "live", "thought", "{\"text\":\"x\"}"), NB_OK);
+
+	EXPECT_EQ(query("SELECT count(*) FROM sqlite_master WHERE name='fcgi_events'"), 0);
+	ASSERT_EQ(orm_fixture_execute(&store->db, "ROLLBACK"), NB_OK);
+	struct event_record event{};
+	EXPECT_EQ(events_wait_after(store, "live", store->event_epoch, 0, &event), NB_ERR_STALE);
+	ASSERT_EQ(events_wait_after(store, "live", 0, 0, &event), 1);
+	EXPECT_STREQ(event.type, "thought");
+	free(event.payload_json);
+	EXPECT_LE(store->event_count, 4096u);
+	EXPECT_LE(store->event_bytes, 16u * 1024u * 1024u);
+}
+
+TEST_F(FastcgiSessionStoreTest, RejectedAdmissionRefundsOnlyItsOwnReservation)
+{
+	char turn[64];
+	ASSERT_EQ(store_quota_begin_turn(store, "user", "session", turn), NB_OK);
+	EXPECT_EQ(query("SELECT turns FROM fcgi_usage_daily"), 1);
+	ASSERT_EQ(store_quota_abort_turn(store, turn), NB_OK);
+	EXPECT_EQ(query("SELECT turns FROM fcgi_usage_daily"), 0);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_running_turns"), 0);
+	EXPECT_EQ(store_quota_abort_turn(store, turn), NB_ERR_NOT_FOUND);
+	EXPECT_EQ(query("SELECT turns FROM fcgi_usage_daily"), 0);
+}
+
+TEST_F(FastcgiSessionStoreTest, ConcurrentInstallationCreatesOnlyOneAdministrator)
+{
+	std::atomic<int> installed{0};
+	concurrently(2, [&](int worker) {
+		std::string username = "admin-" + std::to_string(worker);
+		int rc = store_install_user(store, username.c_str(), "test-password-123", nullptr);
+		EXPECT_TRUE(rc == NB_OK || rc == NB_ERR_EXISTS);
+		if (rc == NB_OK)
+			installed++;
+	});
+	EXPECT_EQ(installed.load(), 1);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_users WHERE role='admin'"), 1);
+}
+
+TEST_F(FastcgiSessionStoreTest, SessionTitleIsOwnedAndAssignedOnlyOnce)
+{
+	ASSERT_EQ(store_session_attach(store, "user", "titled-session", 100), NB_OK);
+	char *title NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_session_title_copy(store, "titled-session", "user", &title), NB_OK);
+	EXPECT_EQ(title, nullptr);
+	EXPECT_EQ(store_session_title_set_once(store, "titled-session", "stranger", "Wrong"),
+		  NB_ERR_NOT_FOUND);
+	ASSERT_EQ(store_session_title_set_once(store, "titled-session", "user", "Original title"),
+		  NB_OK);
+	concurrently(8, [&](int) {
+		EXPECT_EQ(store_session_title_set_once(store, "titled-session", "user",
+						       "Later prompt"),
+			  NB_OK);
+	});
+	ASSERT_EQ(store_session_title_copy(store, "titled-session", "user", &title), NB_OK);
+	EXPECT_STREQ(title, "Original title");
+	char *foreign_title NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(store_session_title_copy(store, "titled-session", "stranger", &foreign_title),
+		  NB_ERR_NOT_FOUND);
+	EXPECT_EQ(foreign_title, nullptr);
+}
+
+static void title_test_store_cleanup(struct session_store **store)
+{
+	session_store_close(*store);
+	*store = nullptr;
+}
+
+TEST_F(FastcgiSessionStoreTest, UpgradesOldWebStoreAndKeepsTitlesAcrossReopen)
+{
+	char path[] = "/tmp/morph-web-title-XXXXXX";
+	int descriptor = mkstemp(path);
+	ASSERT_GE(descriptor, 0);
+	ASSERT_EQ(close(descriptor), 0);
+	struct session_store *file_store NB_CLEANUP(title_test_store_cleanup) =
+		session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	ASSERT_EQ(store_session_attach(file_store, "user", "legacy", 1), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&file_store->db,
+				      "ALTER TABLE fcgi_web_sessions DROP COLUMN title"),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	ASSERT_EQ(store_session_title_set_once(file_store, "legacy", "user", "Persistent title"),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	char *title NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_session_title_copy(file_store, "legacy", "user", &title), NB_OK);
+	EXPECT_STREQ(title, "Persistent title");
+	session_store_close(file_store);
+	file_store = nullptr;
+	EXPECT_EQ(unlink(path), 0);
+}
+
+TEST_F(FastcgiSessionStoreTest, TitlesNormalizeWhitespaceAndRespectUtf8Boundaries)
+{
+	ASSERT_EQ(store_session_attach(store, "user", "unicode-title", 101), NB_OK);
+	ASSERT_EQ(fcgi_session_title_capture(store, "user", "unicode-title", "  中文 😀\n title  "),
+		  NB_OK);
+	char *title NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_session_title_copy(store, "unicode-title", "user", &title), NB_OK);
+	EXPECT_STREQ(title, "中文 😀 title");
 }

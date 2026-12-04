@@ -1,13 +1,66 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-500-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
   --font-sans:
-    "InterVariable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+    "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
-    "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
+    "IBM Plex Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -46,66 +99,66 @@
 }
 
 :root {
-  --background: oklch(0.985 0.003 270);
-  --foreground: oklch(0.21 0.02 280);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.02 280);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.02 280);
-  --primary: oklch(0.55 0.22 285);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.008 280);
-  --secondary-foreground: oklch(0.28 0.02 280);
-  --muted: oklch(0.965 0.005 280);
-  --muted-foreground: oklch(0.52 0.02 280);
-  --accent: oklch(0.95 0.02 285);
-  --accent-foreground: oklch(0.3 0.05 285);
-  --destructive: oklch(0.58 0.22 27);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.91 0.008 280);
-  --input: oklch(0.91 0.008 280);
-  --ring: oklch(0.6 0.18 285);
-  --radius: 0.75rem;
-
-  --sidebar: oklch(0.975 0.004 280);
-  --sidebar-foreground: oklch(0.25 0.02 280);
-  --sidebar-primary: oklch(0.55 0.22 285);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.94 0.015 285);
-  --sidebar-accent-foreground: oklch(0.3 0.05 285);
-  --sidebar-border: oklch(0.91 0.008 280);
-  --sidebar-ring: oklch(0.6 0.18 285);
+  color-scheme: light;
+  --background: #fff;
+  --foreground: #28323d;
+  --card: #fff;
+  --card-foreground: #28323d;
+  --popover: #fff;
+  --popover-foreground: #28323d;
+  --primary: #325d85;
+  --primary-foreground: #fff;
+  --secondary: #edf1f5;
+  --secondary-foreground: #28323d;
+  --muted: #f4f6f8;
+  --muted-foreground: #616e7a;
+  --accent: #e6edf4;
+  --accent-foreground: #325d85;
+  --destructive: #ad342e;
+  --destructive-foreground: #fff;
+  --border: #dde3e8;
+  --input: #b7c2cd;
+  --ring: #325d85;
+  --radius: 0.375rem;
+  --sidebar: #f4f6f8;
+  --sidebar-foreground: #28323d;
+  --sidebar-primary: #325d85;
+  --sidebar-primary-foreground: #fff;
+  --sidebar-accent: #e6edf4;
+  --sidebar-accent-foreground: #325d85;
+  --sidebar-border: #dde3e8;
+  --sidebar-ring: #325d85;
 }
 
 .dark {
-  --background: oklch(0.145 0.012 280);
-  --foreground: oklch(0.95 0.006 280);
-  --card: oklch(0.18 0.012 280);
-  --card-foreground: oklch(0.95 0.006 280);
-  --popover: oklch(0.18 0.012 280);
-  --popover-foreground: oklch(0.95 0.006 280);
-  --primary: oklch(0.68 0.19 285);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.24 0.015 280);
-  --secondary-foreground: oklch(0.93 0.006 280);
-  --muted: oklch(0.22 0.012 280);
-  --muted-foreground: oklch(0.68 0.015 280);
-  --accent: oklch(0.26 0.03 285);
-  --accent-foreground: oklch(0.95 0.006 280);
-  --destructive: oklch(0.65 0.2 27);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.65 0.18 285);
-
-  --sidebar: oklch(0.165 0.012 280);
-  --sidebar-foreground: oklch(0.92 0.006 280);
-  --sidebar-primary: oklch(0.68 0.19 285);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.23 0.02 285);
-  --sidebar-accent-foreground: oklch(0.97 0.006 280);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.65 0.18 285);
+  color-scheme: dark;
+  --background: #171b20;
+  --foreground: #e1e7ed;
+  --card: #1d232b;
+  --card-foreground: #e1e7ed;
+  --popover: #1d232b;
+  --popover-foreground: #e1e7ed;
+  --primary: #96bfdf;
+  --primary-foreground: #152738;
+  --secondary: #28313c;
+  --secondary-foreground: #e1e7ed;
+  --muted: #202730;
+  --muted-foreground: #a3afba;
+  --accent: #283d4e;
+  --accent-foreground: #c6def1;
+  --destructive: #ff9d96;
+  --destructive-foreground: #331b19;
+  --border: #343e49;
+  --input: #5a6a7a;
+  --ring: #96bfdf;
+  --sidebar: #1d232b;
+  --sidebar-foreground: #e1e7ed;
+  --sidebar-primary: #96bfdf;
+  --sidebar-primary-foreground: #152738;
+  --sidebar-accent: #283d4e;
+  --sidebar-accent-foreground: #c6def1;
+  --sidebar-border: #343e49;
+  --sidebar-ring: #96bfdf;
 }
 
 @layer base {
@@ -137,6 +190,7 @@
   textarea,
   select {
     font: inherit;
+    caret-color: var(--primary);
   }
 
   ::selection {
@@ -172,7 +226,7 @@
 
 .prose-morph {
   overflow-wrap: anywhere;
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.72;
   color: var(--foreground);
 }
@@ -263,8 +317,8 @@
 
 .prose-morph blockquote {
   margin: 0.75rem 0;
-  border-left: 2px solid color-mix(in oklch, var(--primary) 45%, var(--border));
-  padding: 0.1rem 0 0.1rem 0.8rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--muted);
   color: var(--muted-foreground);
 }
 
@@ -299,7 +353,7 @@
   background: transparent;
   padding: 0;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.65;
   color: color-mix(in oklch, var(--foreground) 88%, var(--muted-foreground));
 }
@@ -374,3 +428,8 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.prose-morph p { max-width: 72ch; }
+.prose-morph pre code { white-space: pre; }
+a, summary { text-underline-offset: 3px; }
+:focus-visible { outline-offset: 3px; }

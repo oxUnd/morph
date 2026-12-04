@@ -1,5 +1,7 @@
 """Verify session pagination/history, JSON escaping, request ids, and limits."""
+import base64
 import http.server
+from concurrent.futures import ThreadPoolExecutor
 from loopback_http import LoopbackHTTPServer
 import json
 import os
@@ -110,12 +112,18 @@ api_base = "http://127.0.0.1:{model.server_port}/v1"
 api_key_env = "MORPH_API_TEST_KEY"
 retry_count = 0
 ''')
+            if os.environ.get('MORPH_FCGI_TEST_DATABASE_URL'):
+                with config.open('a') as database_config:
+                    database_config.write('\n[database]\ndriver = "postgresql"\n'
+                                          'url_env = "MORPH_FCGI_TEST_DATABASE_URL"\n'
+                                          'tls_mode = "disable"\n')
             env = dict(os.environ,
-                       MORPH_FCGI_CONFIG=str(config),
+                       MORPH_FCGI_CONFIG=str(config), MORPH_FCGI_RUNTIME_DIR=str(root / "runtime"),
                        MORPH_FCGI_DB=str(database),
                        MORPH_FCGI_LISTEN='unix:' + str(endpoint),
                        MORPH_FCGI_WORKERS='2',
                        MORPH_FCGI_TRUST_HDR='X-Remote-User',
+                       MORPH_FCGI_ALLOW_SIGNUP='1',
                        MORPH_FCGI_RUNTIME_MIN_WORKERS='1',
                        MORPH_FCGI_RUNTIME_MAX_WORKERS='1',
                        MORPH_FCGI_RUNTIME_QUEUE_MAX='2',
@@ -184,6 +192,33 @@ retry_count = 0
                 health = json.loads(raw)
                 assert health['metrics']['requests_total'] >= 1, health
 
+                # The browser omits the name for new chats. Runtime generates
+                # unique names even when an older chat is called "New chat".
+                status, _, raw = call(endpoint, 'POST', '/api/sessions',
+                                      {'name': 'New chat', 'model': 'default'}, user)
+                assert status == 201, (status, raw)
+                created = []
+                for _ in range(3):
+                    status, _, raw = call(endpoint, 'POST', '/api/sessions',
+                                          {'model': 'default'}, user)
+                    assert status == 201, (status, raw)
+                    created.append(json.loads(raw))
+                with ThreadPoolExecutor(max_workers=4) as workers:
+                    pending = [workers.submit(call, endpoint, 'POST', '/api/sessions',
+                                              {'model': 'default'}, user) for _ in range(4)]
+                    for future in pending:
+                        status, _, raw = future.result()
+                        assert status == 201, (status, raw)
+                        created.append(json.loads(raw))
+                assert len({item['id'] for item in created}) == 7, created
+                assert len({item['name'] for item in created}) == 7, created
+                for item in created:
+                    status, _, raw = call(endpoint, 'GET', f"/api/sessions/{item['id']}", user=user)
+                    assert status == 200 and json.loads(raw)['name'] == item['name'], (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/sessions', user=user)
+                listed = {item['id'] for item in json.loads(raw)['items']}
+                assert status == 200 and all(item['id'] in listed for item in created), raw
+
                 status, _, raw = call(
                     endpoint, 'POST', '/api/sessions',
                     content_length=FCGI_MAX_BODY_BYTES + 1, user=user)
@@ -192,7 +227,109 @@ retry_count = 0
                     endpoint, 'POST', '/api/sessions',
                     content_length='abc', user=user)
                 assert status == 413, (status, raw)
-                print('PASS: pagination, history, update, escaping, limits')
+                # File manager protocol: arbitrary workspace formats, original
+                # absolute history links, output mounts and confined downloads.
+                workspace = root / 'runtime' / user / 'workspace'
+                folder = workspace / 'demo'
+                folder.mkdir()
+                (folder / 'agents').mkdir()
+                contents = {'page.html': '<h1>preview</h1>',
+                            '报告 #1.md': '# report\n',
+                            'data.json': '{"ok":true}',
+                            'image.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>'}
+                for filename, text in contents.items():
+                    (folder / filename).write_text(text)
+                output = root / 'output' / user
+                output.mkdir(exist_ok=True, parents=True)
+                (output / 'result.txt').write_text('generated')
+                files = f'/api/sessions/{session}/files'
+                query = urllib.parse.urlencode({'root': 'workspace', 'path': 'demo', 'limit': 2})
+                status, _, raw = call(endpoint, 'GET', files, query=query, user=user)
+                listing = json.loads(raw)
+                assert status == 200 and listing['has_more'], (status, raw)
+                assert listing['items'][0]['type'] == 'directory', listing
+                assert listing['items'][0]['path'] == 'demo/agents', listing
+                for filename, text in contents.items():
+                    query = urllib.parse.urlencode({'path': f'demo/{filename}'})
+                    status, _, raw = call(endpoint, 'GET', files + '/meta', query=query, user=user)
+                    metadata = json.loads(raw)
+                    assert status == 200 and metadata['name'] == filename, (status, raw)
+                    assert metadata['path'] == f'demo/{filename}', metadata
+                    status, headers, raw = call(endpoint, 'GET', files + '/content', query=query, user=user)
+                    assert status == 200 and raw == text, (status, raw)
+                    assert headers['x-content-type-options'] == 'nosniff', headers
+                    assert headers['content-security-policy'] == 'sandbox', headers
+                    assert 'filename*=UTF-8' in headers['content-disposition'], headers
+                    query = urllib.parse.urlencode({'path': str(folder / filename)})
+                    status, _, raw = call(endpoint, 'GET', files + '/meta', query=query, user=user)
+                    assert status == 200, (status, raw)
+                query = urllib.parse.urlencode({'root': 'output', 'path': 'result.txt'})
+                status, _, raw = call(endpoint, 'GET', files + '/content', query=query, user=user)
+                assert status == 200 and raw == 'generated', (status, raw)
+                with (workspace / 'large.bin').open('wb') as large:
+                    large.truncate(9 * 1024 * 1024)
+                status, _, raw = call(endpoint, 'GET', files + '/content',
+                                      query='root=workspace&path=large.bin&preview=1', user=user)
+                assert status == 413, (status, raw)
+                outside = root / 'secret.txt'
+                outside.write_text('not public')
+                (workspace / 'escape').symlink_to(outside)
+                (workspace / 'escape-dir').symlink_to(root, target_is_directory=True)
+                os.mkfifo(workspace / 'pipe')
+                for path in ['../secret.txt', str(outside), 'escape', 'escape-dir/secret.txt',
+                             'pipe', str(root / 'runtime' / user / 'core.db')]:
+                    query = urllib.parse.urlencode({'root': 'workspace', 'path': path})
+                    status, _, raw = call(endpoint, 'GET', files + '/content', query=query, user=user)
+                    assert status == 404, (path, status, raw)
+                status, _, raw = call(endpoint, 'GET', files + '/meta', query='path=%00', user=user)
+                assert status == 400, (status, raw)
+                status, _, raw = call(endpoint, 'GET', files, user='')
+                assert status == 401, (status, raw)
+                status, _, raw = call(endpoint, 'POST', '/api/signup',
+                                      {'username': 'other-user', 'password': 'other-password'})
+                assert status == 201, (status, raw)
+                other = json.loads(raw)['user_id']
+                status, _, raw = call(endpoint, 'GET', files, user=other)
+                assert status == 404, (status, raw)
+                # Authenticate two accounts without proxy identity injection.
+                def login(username, password):
+                    credential = base64.b64encode(f'{username}:{password}'.encode()).decode()
+                    status, _, raw = call(endpoint, 'POST', '/api/login',
+                                          extra={'HTTP_AUTHORIZATION': 'Basic ' + credential})
+                    assert status == 200, (status, raw)
+                    return {'HTTP_AUTHORIZATION': 'Bearer ' + json.loads(raw)['token']}
+
+                admin_auth = login('apitest', 'test-password-123')
+                other_auth = login('other-user', 'other-password')
+                status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=other_auth)
+                assert status == 201, (status, raw)
+                other_session = json.loads(raw)
+                other_workspace = root / 'runtime' / other / 'workspace'
+                assert Path(other_session['workdir']).resolve() == other_workspace.resolve(), other_session
+                assert other_workspace.resolve() != workspace.resolve()
+                (workspace / 'same-name.txt').write_text('admin-only')
+                (other_workspace / 'same-name.txt').write_text('other-only')
+                other_files = f"/api/sessions/{other_session['id']}/files"
+                query = 'root=workspace&path=same-name.txt'
+                status, _, raw = call(endpoint, 'GET', files + '/content', query=query, extra=admin_auth)
+                assert status == 200 and raw == 'admin-only', (status, raw)
+                status, _, raw = call(endpoint, 'GET', other_files + '/content', query=query, extra=other_auth)
+                assert status == 200 and raw == 'other-only', (status, raw)
+                status, _, raw = call(endpoint, 'GET', files + '/content', query=query, extra=other_auth)
+                assert status == 404, (status, raw)
+                query = urllib.parse.urlencode({'path': str(workspace / 'same-name.txt')})
+                status, _, raw = call(endpoint, 'GET', other_files + '/content', query=query, extra=other_auth)
+                assert status == 404, (status, raw)
+                status, _, raw = call(endpoint, 'POST', '/api/sessions',
+                                      {'workdir': str(workspace)}, extra=other_auth)
+                assert status == 403, (status, raw)
+                # Current contract: conversations of one account share its root.
+                status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=admin_auth)
+                assert status == 201, (status, raw)
+                assert Path(json.loads(raw)['workdir']).resolve() == workspace.resolve(), raw
+                print('PASS: two real logins have distinct workspaces and cannot cross file endpoints')
+                print('PASS: file protocol, previews, Unicode, pagination, authentication and traversal isolation')
+                print('PASS: pagination, history, update, escaping, limits and multiple default chats')
     finally:
         if process is not None:
             process.terminate()

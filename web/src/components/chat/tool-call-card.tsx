@@ -1,70 +1,85 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { CheckCircle2, ChevronDown, Loader2, SquareTerminal, Wrench } from "lucide-react";
+import { Check, ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
 import type { StreamItem } from "@/lib/stream-reducer";
+import { toolOutput, toolSummary } from "@/lib/tool-output";
 import { cn, formatMaybeJson } from "@/lib/utils";
 
 type ToolItem = Extract<StreamItem, { kind: "tool" }>;
-
 export function ToolCallCard({ item }: { item: ToolItem }) {
-  const [open, setOpen] = useState(item.status === "running");
+  const [open, setOpen] = useState(item.status === "running" || item.status === "error");
   useEffect(() => {
-    if (item.status === "running") setOpen(true);
+    setOpen(item.status === "running" || item.status === "error");
   }, [item.status]);
-
-  const args = formatMaybeJson(item.args);
-  const result = item.result === undefined ? "" : formatMaybeJson(item.result);
-  const hasArgs = args && args !== "{}" && args !== "[]";
-
+  const output = toolOutput(item.result) || item.stream || "";
+  const summary = toolSummary(item.args);
+  const Icon =
+    item.status === "running"
+      ? Loader2
+      : item.status === "error"
+        ? TriangleAlert
+        : item.status === "stopped"
+          ? Minus
+          : Check;
   return (
-    <div className="rounded-xl border border-border/70 bg-card/55">
-      <Collapsible.Root open={open} onOpenChange={setOpen}>
-        <Collapsible.Trigger asChild>
-          <button
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left outline-none transition-colors hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring/60"
-            type="button"
-          >
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-              <Wrench className="size-3.5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-mono text-[11px] font-medium">{item.tool}</span>
-              <span className="block text-[10px] text-muted-foreground">
-                {item.status === "done" ? "Completed" : "Running"}
-              </span>
-            </span>
-            <Badge variant={item.status === "done" ? "success" : "warning"}>
-              {item.status === "done" ? (
-                <CheckCircle2 className="size-3" />
-              ) : (
-                <Loader2 className="size-3 animate-spin" />
-              )}
-              {item.status === "done" ? "Done" : "Live"}
-            </Badge>
-            <ChevronDown
-              className={cn(
-                "size-3.5 text-muted-foreground transition-transform",
-                open && "rotate-180",
-              )}
-            />
-          </button>
-        </Collapsible.Trigger>
-        <Collapsible.Content>
-          <div className="space-y-2.5 border-t border-border/60 px-3 py-3">
-            {hasArgs && <CodeBlock label="Arguments" value={args} />}
-            {item.stream && <CodeBlock label="Stream" value={item.stream} />}
-            {result && <CodeBlock label="Result" value={result} />}
-            {!hasArgs && !result && !item.stream && (
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <SquareTerminal className="size-3.5" />
-                Waiting for tool output…
-              </div>
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 py-1.5">
+      <Collapsible.Trigger asChild>
+        <button
+          type="button"
+          className="flex w-full items-start gap-2 rounded py-1 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Icon
+            className={cn(
+              "mt-0.5 size-3.5 shrink-0",
+              item.status === "running"
+                ? "animate-spin text-primary"
+                : item.status === "error"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
             )}
-          </div>
-        </Collapsible.Content>
-      </Collapsible.Root>
-    </div>
+          />
+          <span className="min-w-0 flex-1">
+            <span className="font-medium">{item.tool}</span>
+            {summary && (
+              <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
+                {summary}
+              </span>
+            )}
+          </span>
+          <span
+            className={cn(
+              "mt-0.5 shrink-0 text-[11px]",
+              item.status === "error" ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {item.status === "running"
+              ? "Running"
+              : item.status === "done"
+                ? "Done"
+                : item.status === "stopped"
+                  ? "Stopped"
+                  : "Failed"}
+          </span>
+          <ChevronRight
+            className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")}
+          />
+        </button>
+      </Collapsible.Trigger>
+      <Collapsible.Content className="ml-5 min-w-0 pt-1">
+        {output ? (
+          <CodeBlock label={item.status === "running" ? "Live output" : "Output"} value={output} />
+        ) : item.status === "running" ? (
+          <p className="py-2 text-xs text-muted-foreground">Waiting for tool output…</p>
+        ) : null}
+        <details className="my-2 text-[11px] text-muted-foreground">
+          <summary className="cursor-pointer rounded py-1">Arguments and full result</summary>
+          <CodeBlock label="Arguments" value={formatMaybeJson(item.args)} />
+          {item.result !== undefined && (
+            <CodeBlock label="Full result" value={formatMaybeJson(item.result)} />
+          )}
+        </details>
+      </Collapsible.Content>
+    </Collapsible.Root>
   );
 }

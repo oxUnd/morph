@@ -2,9 +2,11 @@
 #define _GNU_SOURCE
 #include <nb/cleanup.h>
 #include "handlers.h"
+#include "sapi/fastcgi/handlers/files.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "../session_store.h"
+#include "../agent_bridge.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -15,27 +17,6 @@
 
 #include "cJSON.h"
 #include <nb/file.h>
-
-__attribute__((weak)) const char *fcgi_artifact_output_dir_borrow(struct fcgi_bridge *bridge);
-
-static const char *artifact_root(request_t *r)
-{
-	if (fcgi_artifact_output_dir_borrow)
-		return fcgi_artifact_output_dir_borrow(r->bridge);
-	return "/var/lib/morph/output";
-}
-
-static int path_within_root(const char *root, const char *rel, char out_path[PATH_MAX])
-{
-	nb_buf path NB_CLEANUP(nb_buf_destroy) = {0};
-	if (!root || !rel || rel[0] == '/' || strstr(rel, ".."))
-		return 0;
-	if (nb_path_concat(&path, root, rel) != NB_OK ||
-	    nb_path_canonical(&path, nb_buf_cstr(&path), NULL) != NB_OK ||
-	    !nb_path_is_within(nb_buf_cstr(&path), root, false))
-		return 0;
-	return nb_str_copy_to(nb_buf_str(&path), out_path, PATH_MAX) == NB_OK;
-}
 
 static char *artifact_meta_json(const struct artifact_record *a)
 {
@@ -58,21 +39,6 @@ static char *artifact_meta_json(const struct artifact_record *a)
 	json = cJSON_PrintUnformatted(root);
 	cJSON_Delete(root);
 	return json;
-}
-
-static void artifact_safe_filename(const char *src, char out[256])
-{
-	size_t n = 0;
-
-	if (!src || !*src)
-		src = "artifact";
-	for (; *src && n + 1 < 256; src++) {
-		unsigned char c = (unsigned char)*src;
-		if (c == '"' || c == '\\' || c == '\r' || c == '\n' || c < 0x20)
-			c = '_';
-		out[n++] = (char)c;
-	}
-	out[n] = '\0';
 }
 
 void handle_list_artifacts(request_t *r)
@@ -122,50 +88,11 @@ void handle_artifact_meta(request_t *r)
 void handle_get_artifact(request_t *r)
 {
 	const char *aid = path_param_borrow(r, "artifact");
-	const char *rid;
-	struct artifact_record a;
-	char path[PATH_MAX];
-	char filename[256];
-	struct stat st;
-	FILE *fp;
-	char buf[BUFSIZ];
-	size_t rd;
+	struct artifact_record artifact;
+	if (!aid || store_artifact_get(r->store, aid, r->user_id, &artifact)) {
+		reply_404(r);
+		return;
+	}
 
-	if (!aid) {
-		reply_400(r, "missing artifact");
-		return;
-	}
-	if (store_artifact_get(r->store, aid, r->user_id, &a) != 0) {
-		reply_404(r);
-		return;
-	}
-	if (!path_within_root(artifact_root(r), a.relative_path, path)) {
-		reply_404(r);
-		return;
-	}
-	if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
-		reply_404(r);
-		return;
-	}
-	fp = fopen(path, "rb");
-	if (!fp) {
-		reply_500(r, "open artifact failed");
-		return;
-	}
-	artifact_safe_filename(a.filename[0] ? a.filename : a.id, filename);
-	rid = r->request_id[0] ? r->request_id : "-";
-	fcgi_record_status(r, 200);
-	FCGX_FPrintF(r->fcgx->out,
-		     "Status: 200 OK\r\n"
-		     "Content-Type: %s\r\n"
-		     "Content-Length: %lld\r\n"
-		     "Cache-Control: private, no-store\r\n"
-		     "X-Request-Id: %s\r\n"
-		     "Content-Disposition: attachment; filename=\"%s\"\r\n"
-		     "\r\n",
-		     a.mime[0] ? a.mime : "application/octet-stream", (long long)st.st_size, rid,
-		     filename);
-	while ((rd = fread(buf, 1, sizeof(buf), fp)) > 0)
-		FCGX_PutStr(buf, (int)rd, r->fcgx->out);
-	fclose(fp);
+	fcgi_file_send(r, fcgi_artifact_output_dir_borrow(r->bridge), artifact.relative_path);
 }

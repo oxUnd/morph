@@ -76,8 +76,7 @@ export function AskUserCard({
   const max = Number.isFinite(data.max_choices) ? data.max_choices : 0;
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-card shadow-[0_12px_36px_-24px_oklch(0.5_0.2_280/0.5)]">
-      <div className="absolute inset-x-0 top-0 h-0.5 bg-[linear-gradient(90deg,var(--primary),oklch(0.65_0.18_190),var(--primary))] opacity-80" />
+    <div className="relative overflow-hidden rounded-lg border border-primary/25 bg-card">
       <div className="p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -85,9 +84,7 @@ export function AskUserCard({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
-                Input requested
-              </span>
+              <span className="text-[11px] font-semibold  text-primary">Input requested</span>
               <Badge variant={data.response_policy === "optional" ? "outline" : "warning"}>
                 {data.response_policy === "optional" ? "Optional" : "Required"}
               </Badge>
@@ -117,7 +114,7 @@ export function AskUserCard({
                   className={cn(
                     "group flex min-h-11 w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm outline-none transition-[border-color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring/60",
                     active
-                      ? "border-primary/60 bg-primary/[0.07] shadow-[inset_0_0_0_1px_oklch(0.55_0.2_280/0.15)]"
+                      ? "border-primary/60 bg-primary/[0.07]"
                       : "border-border/70 bg-background/60 hover:border-primary/35 hover:bg-primary/[0.03]",
                     atLimit && "cursor-not-allowed opacity-55",
                   )}

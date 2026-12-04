@@ -3,7 +3,7 @@
 #include "persistence/orm/database.h"
 #include "persistence/orm/session.h"
 #include "persistence/orm/unit_of_work.h"
-#include "sapi/fastcgi/session_store.h"
+#include "sapi/fastcgi/session_store_internal.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
 #include <nb/log.h>

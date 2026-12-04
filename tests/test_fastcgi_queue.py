@@ -1,92 +1,29 @@
-"""Verify per-session turn queueing, ordering, and queue-full rejection."""
-import http.server
-from loopback_http import LoopbackHTTPServer
+"""Verify runtime admission, targeted cancellation and replay through real SSE."""
 import json
+import base64
 import os
+import queue
 from pathlib import Path
-import socket
-import sqlite3
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-
+from loopback_http import LoopbackHTTPServer
+import test_fastcgi_api as api
 import test_fastcgi_ask_user as harness
 
 
-def request_status(path, route, payload, user='', expected=(200, 201, 202)):
-    body = json.dumps(payload).encode()
-    params = {'REQUEST_METHOD': 'POST', 'REQUEST_URI': route, 'PATH_INFO': route,
-              'SCRIPT_NAME': '', 'QUERY_STRING': '',
-              'CONTENT_TYPE': 'application/json',
-              'CONTENT_LENGTH': str(len(body)),
-              'HTTP_X_REMOTE_USER': user}
-    encoded = b''
-    for key, value in params.items():
-        key, value = key.encode(), value.encode()
-
-        def length(n):
-            return bytes([n]) if n < 128 else struct.pack('!I', n | 0x80000000)
-
-        encoded += length(len(key)) + length(len(value)) + key + value
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(10)
-        client.connect(str(path))
-        client.sendall(harness.record(1, struct.pack('!HB5x', 1, 0)) +
-                       harness.record(4, encoded) + harness.record(4) +
-                       harness.record(5, body) + harness.record(5))
-        output = b''
-        while True:
-            _, kind, _, size, padding, _ = struct.unpack(
-                '!BBHHBB', harness.read_exact(client, 8))
-            data = harness.read_exact(client, size + padding)[:size]
-            if kind == 6:
-                output += data
-            if kind == 3:
-                break
-    head, body = output.decode().split('\r\n\r\n', 1)
-    status = next(int(line.split()[1]) for line in head.split('\r\n')
-                  if line.startswith('Status:'))
-    assert status in expected, (status, output)
-    return status, json.loads(body)
-
-
-def wait_turn_event(database, session, kind, turn_id):
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        with sqlite3.connect(database) as db:
-            rows = db.execute(
-                'SELECT id,payload FROM fcgi_events '
-                'WHERE session_id=? AND type=? ORDER BY id', (session, kind))
-            for row_id, payload in rows:
-                data = json.loads(payload)
-                if data.get('turn_id') == turn_id:
-                    return row_id, data
-        time.sleep(.03)
-    raise AssertionError(f'No {kind} event for {turn_id}')
-
-
-def turn_events(database, session, kind):
-    with sqlite3.connect(database) as db:
-        rows = db.execute(
-            'SELECT payload FROM fcgi_events '
-            'WHERE session_id=? AND type=? ORDER BY id', (session, kind))
-        return [json.loads(payload) for (payload,) in rows]
-
-
 def main():
-    binary = Path(sys.argv[1]).resolve()
     model = LoopbackHTTPServer(('127.0.0.1', 0), harness.Model)
     model.daemon_threads = True
     threading.Thread(target=model.serve_forever, daemon=True).start()
     releases = []
+    streams = []
     process = None
     try:
-        with tempfile.TemporaryDirectory(prefix='morph-fcgi-queue-') as temp:
+        with tempfile.TemporaryDirectory(prefix='morph-fcgi-control-') as temp:
             root = Path(temp)
-            database = root / 'test.db'
             endpoint = root / 'server.sock'
             config = root / 'config.toml'
             config.write_text(f'''[general]
@@ -95,97 +32,259 @@ output_dir = "{root}/output"
 enabled = false
 [features]
 hooks = false
+[permissions]
+access = "read_only"
+approval = "on_request"
+reviewer = "user"
+[react]
+guardrail_enabled = false
 [model.text]
 provider = "openai"
-model = "queue-test"
+model = "configured-model"
 api_base = "http://127.0.0.1:{model.server_port}/v1"
-api_key_env = "MORPH_QUEUE_TEST_KEY"
+api_key_env = "MORPH_CONTROL_TEST_KEY"
 retry_count = 0
 ''')
-            env = dict(os.environ,
-                       MORPH_FCGI_CONFIG=str(config),
-                       MORPH_FCGI_DB=str(database),
-                       MORPH_FCGI_LISTEN='unix:' + str(endpoint),
-                       MORPH_FCGI_WORKERS='2',
-                       MORPH_FCGI_TRUST_HDR='X-Remote-User',
-                       MORPH_FCGI_RUNTIME_MIN_WORKERS='1',
-                       MORPH_FCGI_RUNTIME_MAX_WORKERS='1',
-                       MORPH_FCGI_RUNTIME_QUEUE_MAX='1',
+            if os.environ.get('MORPH_FCGI_TEST_DATABASE_URL'):
+                with config.open('a') as database_config:
+                    database_config.write('\n[database]\ndriver = "postgresql"\n'
+                                          'url_env = "MORPH_FCGI_TEST_DATABASE_URL"\n'
+                                          'tls_mode = "disable"\n')
+            env = dict(os.environ, MORPH_FCGI_CONFIG=str(config), MORPH_FCGI_RUNTIME_DIR=str(root / "runtime"),
+                       MORPH_FCGI_DB=str(root / 'web.db'), MORPH_FCGI_LISTEN='unix:' + str(endpoint),
+                       MORPH_FCGI_WORKERS='4', MORPH_FCGI_TRUST_HDR='X-Remote-User',
                        MORPH_FCGI_LOG_FILE=str(root / 'server.log'),
-                       MORPH_FCGI_OUTPUT_DIR=str(root / 'output'),
-                       MORPH_QUEUE_TEST_KEY='local-test',
+                       MORPH_FCGI_OUTPUT_DIR=str(root / 'output'), MORPH_CONTROL_TEST_KEY='test',
                        HOME=str(root))
             with (root / 'stderr.log').open('w') as log:
-                process = subprocess.Popen([str(binary)], env=env,
+                process = subprocess.Popen([str(Path(sys.argv[1]).resolve())], env=env,
                                            stdout=log, stderr=log)
-                deadline = time.monotonic() + 10
+                admin = api.wait_for_install(endpoint, process, root / 'stderr.log')
+                user = admin['user_id']
+                basic = base64.b64encode(b'apitest:test-password-123').decode()
+                status, _, login = api.call(endpoint, 'POST', '/api/login',
+                    extra={'HTTP_AUTHORIZATION': 'Basic ' + basic})
+                assert status == 200, (status, login)
+                bearer = {'HTTP_AUTHORIZATION': 'Bearer ' + json.loads(login)['token']}
+                status, _, quota = api.call(endpoint, 'GET', '/api/me/quota', extra=bearer)
+                assert status == 200 and json.loads(quota)['credits']['available'] is False
+
+                def call(method, path, payload=None):
+                    status, _, raw = api.call(endpoint, method, path, payload, user=user)
+                    return status, json.loads(raw) if raw else None
+                status, data = call('POST', '/api/sessions',
+                                    {'name': 'Control', 'model': 'requested-model'})
+                assert status == 201, (status, data)
+                session = data['id']
+                base = f'/api/sessions/{session}'
+                stream = harness.EventStream(endpoint, session, user)
+                streams.append(stream)
+                stream.wait('snapshot')
+                status, accepted = call('POST', base + '/turns', {'prompt': 'first'})
+                assert status == 202, (status, accepted)
+                turn = accepted['turn_id']
+                try:
+                    body, release = harness.Model.requests.get(timeout=8)
+                except Exception:
+                    raise AssertionError((stream.events, (root / 'server.log').read_text()[-10000:],
+                                          (root / 'stderr.log').read_text()))
+                releases.append(release)
+                assert body['model'] == 'requested-model', body['model']
+                # Creating and running another chat must work while the first
+                # session's model request remains blocked.
+                status, other = call('POST', '/api/sessions', {'model': 'default'})
+                assert status == 201, (status, other)
+                other_base = f"/api/sessions/{other['id']}"
+                other_stream = harness.EventStream(endpoint, other['id'], user)
+                streams.append(other_stream)
+                other_stream.wait('snapshot')
+                status, other_turn = call('POST', other_base + '/turns', {'prompt': 'independent chat'})
+                assert status == 202, (status, other_turn)
+                other_body, other_release = harness.Model.requests.get(timeout=8)
+                releases.append(other_release)
+                assert other_body['model'] == 'configured-model', other_body['model']
+                assert not release.is_set(), 'First chat was released before the second could run'
+                other_release.delta = {'content': 'independent chat done'}
+                other_release.set()
+                other_stream.wait('turn_end', turn=other_turn['turn_id'])
+                status, other_history = call('GET', other_base + '/messages')
+                assert status == 200, (status, other_history)
+                assert any(item['content'] == 'independent chat done' for item in other_history['items'])
+                status, first_history = call('GET', base + '/messages')
+                assert status == 200, (status, first_history)
+                assert all(item['content'] != 'independent chat done' for item in first_history['items'])
+                status, other_metadata = call('GET', other_base)
+                assert status == 200 and other_metadata['title'] == 'independent chat', other_metadata
+                first_title = other_metadata['title']
+                # Feedback joins the existing runtime input queue while both
+                # sessions are active; acceptance is distinct from consumption.
+                status, steering = call('POST', other_base + '/turns', {'prompt': 'steering target'})
+                assert status == 202, (status, steering)
+                _, held_feedback = harness.Model.requests.get(timeout=8)
+                releases.append(held_feedback)
+                feedback = 'Use the revised requirement from the Web input queue'
+                assert call('POST', other_base + '/actions', {'type': 'prompt',
+                    'payload': {'turn_id': 'stale-turn', 'text': feedback}})[0] == 409
+                assert call('POST', other_base + '/actions', {'type': 'prompt',
+                    'payload': {'turn_id': steering['turn_id'], 'text': feedback,
+                                'expedite': False}})[0] == 202
+                try:
+                    unexpected = harness.Model.requests.get(timeout=.2)
+                except queue.Empty:
+                    pass
+                else:
+                    releases.append(unexpected[1])
+                    raise AssertionError('Ordinary queued feedback interrupted the held model')
+                held_feedback.delta = {'content': 'superseded by queued feedback'}
+                held_feedback.set()
+                revised_body, revised_release = harness.Model.requests.get(timeout=8)
+                releases.append(revised_release)
+                assert any(message.get('role') == 'user' and feedback in message.get('content', '')
+                           for message in revised_body['messages']), revised_body
+                assert not release.is_set(), 'Other session was unblocked by feedback'
+                revised_release.delta = {'content': 'revised feedback applied'}
+                revised_release.set()
+                other_stream.wait('turn_end', turn=steering['turn_id'])
+                consumed = [data for _, kind, data in other_stream.events
+                            if kind == 'runtime_event' and
+                            data.get('event', {}).get('name') == 'react.user.steer']
+                assert any(data['event']['data']['text'] == feedback for data in consumed), consumed
+                status, feedback_history = call('GET', other_base + '/messages')
+                assert status == 200 and any(item['content'] == feedback
+                                             for item in feedback_history['items'])
+                status, titled_metadata = call('GET', other_base)
+                assert status == 200 and titled_metadata['title'] == first_title, titled_metadata
+                assert call('POST', other_base + '/actions', {'type': 'prompt',
+                    'payload': {'turn_id': steering['turn_id'], 'text': 'too late'}})[0] == 409
+                for payload in ([], {}, {'prompt': 3}, {'prompt': ''}):
+                    assert call('POST', base + '/turns', payload)[0] == 400
+                assert call('POST', base + '/turns', {'prompt': 'overlapping'})[0] == 409
+                assert call('DELETE', base)[0] == 409
+                assert call('PATCH', base, {'name': 'busy'})[0] == 409
+                assert call('POST', base + '/actions', {'type': 'cancel', 'payload': {}})[0] == 400
+                assert call('POST', base + '/actions',
+                            {'type': 'cancel', 'payload': {'turn_id': 'wrong'}})[0] == 409
+                started = time.monotonic()
+                assert call('POST', base + '/actions',
+                            {'type': 'cancel', 'payload': {'turn_id': turn}})[0] == 202
+                _, ended = stream.wait('turn_end', turn=turn, timeout=3)
+                assert time.monotonic() - started < 3
+                assert ended['status'] == 'interrupted', ended
+                assert not release.is_set(), 'Backend released before cancellation was checked'
+                release.delta = {'content': 'Late cancelled output'}
+                release.set()
+                status, accepted = call('POST', base + '/turns', {'prompt': 'second'})
+                assert status == 202, (status, accepted)
+                replacement = accepted['turn_id']
+                _, release = harness.Model.requests.get(timeout=8)
+                releases.append(release)
+                assert call('POST', base + '/actions',
+                            {'type': 'cancel', 'payload': {'turn_id': turn}})[0] == 409
+                assert call('POST', base + '/actions',
+                            {'type': 'approve', 'payload': {}})[0] == 400
+                assert call('POST', base + '/actions',
+                            {'type': 'approve', 'payload': {'request_id': 'old-approval'}})[0] in (404, 409)
+                release.delta = {'content': 'second done'}
+                release.set()
+                final_id, final = stream.wait('final', turn=replacement)
+                stream.wait('turn_end', turn=replacement)
+                assert final['text'] == 'second done', final
+                replay = harness.EventStream(endpoint, session, user, last_id=final_id - 1)
+                streams.append(replay)
+                assert replay.wait('final', turn=replacement)[0] == final_id
+                stale = harness.EventStream(endpoint, session, user, last_id=1)
+                streams.append(stale)
+                stale.wait('resync_required')
+                _, snapshot = stale.wait('snapshot')
+                assert snapshot['final_text'] == 'second done', snapshot
+                assert any(item['content'] == 'second done' for item in snapshot['history']['items'])
+                assert call('GET', base + '/messages')[0] == 200
+                # Approvals are runtime interactions, never pre-authorized queue entries.
+                target = Path(snapshot['workdir']) / 'approved.txt'
+                patch = '*** Begin Patch\n*** Add File: approved.txt\n+approved\n*** End Patch\n'
+                previous_request = None
+                for decision in ('reject', 'approve'):
+                    status, admitted = call('POST', base + '/turns', {'prompt': 'review a patch'})
+                    assert status == 202, (status, admitted)
+                    current = admitted['turn_id']
+                    _, release = harness.Model.requests.get(timeout=8)
+                    releases.append(release)
+                    release.delta = {'tool_calls': [{'index': 0, 'id': 'patch-' + decision,
+                        'type': 'function', 'function': {'name': 'apply_patch',
+                        'arguments': patch}}]}
+                    release.set()
+                    _, approval = stream.wait('operation_approval_required', turn=current)
+                    request_id = approval['data']['request_id']
+                    if previous_request:
+                        assert call('POST', base + '/actions', {'type': 'approve',
+                            'payload': {'request_id': previous_request}})[0] in (404, 409)
+                    assert not target.exists()
+                    assert call('POST', base + '/actions', {'type': decision,
+                        'payload': {'request_id': request_id}})[0] == 202
+                    _, release = harness.Model.requests.get(timeout=8)
+                    releases.append(release)
+                    assert target.exists() == (decision == 'approve')
+                    release.delta = {'content': decision + ' complete'}
+                    release.set()
+                    stream.wait('turn_end', turn=current)
+                    previous_request = request_id
+                assert target.read_text() == 'approved\n'
+                # Restart loses ephemeral replay, while history and ownership survive.
+                for opened in streams:
+                    opened.close()
+                streams.clear()
+                process.terminate()
+                process.wait(timeout=8)
+                assert process.returncode == 0, (root / 'stderr.log').read_text()
+                endpoint.unlink(missing_ok=True)
+                process = subprocess.Popen([str(Path(sys.argv[1]).resolve())], env=env,
+                                           stdout=log, stderr=log)
+                deadline = time.monotonic() + 8
                 while time.monotonic() < deadline:
                     if endpoint.exists():
                         try:
-                            admin = harness.request(
-                                endpoint, '/api/install',
-                                {'username': 'queuetest',
-                                 'password': 'test-password-123'})
-                            break
-                        except (OSError, AssertionError):
+                            if call('GET', '/api/health')[0] == 200:
+                                break
+                        except OSError:
                             pass
-                    assert process.poll() is None, (root / 'stderr.log').read_text()
-                    time.sleep(.05)
+                    assert process.poll() is None
+                    time.sleep(.03)
                 else:
-                    raise AssertionError('FastCGI server did not start')
-                user = admin['user_id']
-                session = harness.request(
-                    endpoint, '/api/sessions', {'name': 'Queue'}, user)['id']
-
-                first = harness.request(
-                    endpoint, f'/api/sessions/{session}/turns',
-                    {'prompt': 'first'}, user)
-                assert first['queue_position'] == 1, first
-                body, release = harness.Model.requests.get(timeout=10)
-                releases.append(release)
-
-                second = harness.request(
-                    endpoint, f'/api/sessions/{session}/turns',
-                    {'prompt': 'second'}, user)
-                assert second['queue_position'] == 1, second
-                status, body = request_status(
-                    endpoint, f'/api/sessions/{session}/turns',
-                    {'prompt': 'third'}, user, expected=(429,))
-                assert status == 429 and body['error'] == 'queue_full', body
-
-                wait_turn_event(database, session, 'turn_queued',
-                                second['turn_id'])
-                release.delta = {'content': 'first done'}
-                release.set()
-                wait_turn_event(database, session, 'turn_end',
-                                first['turn_id'])
-                body, release = harness.Model.requests.get(timeout=10)
-                releases.append(release)
-                release.delta = {'content': 'second done'}
-                release.set()
-                wait_turn_event(database, session, 'turn_end',
-                                second['turn_id'])
-
-                starts = turn_events(database, session, 'turn_start')
-                order = [event['turn_id'] for event in starts]
-                assert order == [first['turn_id'], second['turn_id']], order
-                queued = turn_events(database, session, 'turn_queued')
-                assert [event['turn_id'] for event in queued] == order, queued
-                print('PASS: per-session FIFO queue, queue position, queue_full')
+                    raise AssertionError('Restart did not become healthy')
+                recovered = harness.EventStream(endpoint, session, user, last_id=final_id)
+                streams.append(recovered)
+                recovered.wait('resync_required')
+                _, snapshot = recovered.wait('snapshot')
+                assert any(item['content'] == 'approve complete' for item in snapshot['history']['items'])
+                status, reloaded_sessions = call('GET', '/api/sessions')
+                assert status == 200, reloaded_sessions
+                restored_metadata = next(item for item in reloaded_sessions['items'] if item['id'] == other['id'])
+                assert restored_metadata['title'] == first_title, restored_metadata
+                status, other_history = call('GET', other_base + '/messages')
+                assert status == 200, (status, other_history)
+                assert any(item['content'] == 'independent chat done' for item in other_history['items'])
+                assert call('DELETE', other_base)[0] == 204
+                assert api.call(endpoint, 'GET', '/api/me/quota', extra=bearer)[0] == 200
+                assert api.call(endpoint, 'POST', '/api/logout', extra=bearer)[0] == 204
+                assert api.call(endpoint, 'GET', '/api/me/quota', extra=bearer)[0] == 401
+                assert call('DELETE', base)[0] == 204
+                print('PASS: model, validation, busy admission, cancellation while held, stale isolation, replay and snapshots')
     finally:
+        for stream in streams:
+            stream.close()
         for release in releases:
             if not release.is_set():
-                release.delta = {'content': 'Done.'}
+                release.delta = {'content': 'Done'}
                 release.set()
-        if process is not None:
+        if process:
             process.terminate()
             try:
                 process.wait(timeout=8)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+                raise AssertionError('FastCGI did not shut down cleanly')
         model.shutdown()
-
 
 if __name__ == '__main__':
     main()

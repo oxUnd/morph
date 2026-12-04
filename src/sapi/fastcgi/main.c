@@ -13,8 +13,8 @@
 #include <nb/cleanup.h>
 #include <nb/file.h>
 #include <fcgiapp.h>
-#include "persistence/orm/fcgi_events.h"
-#include "sapi/fastcgi/storage/tokens.h"
+#include "sapi/fastcgi/event_store.h"
+#include "persistence/orm/fcgi_tokens.h"
 #include <nb/time.h>
 #include <ctype.h>
 #include <errno.h>
@@ -31,6 +31,7 @@
 
 #include "fcgi_io.h"
 #include "session_store.h"
+#include "persistence/orm/database.h"
 #include "router.h"
 #include "auth.h"
 #include "agent_bridge.h"
@@ -43,6 +44,7 @@
 #include <nb/str.h>
 #include <nb/signal.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 
 #define FCGI_WORKERS_DEFAULT "128"
 #define FCGI_WORKERS_MAX 512
@@ -149,6 +151,7 @@ static void server_stop(struct fcgi_server *server)
 	nb_atomic_int_store(&server->shutdown, 1);
 	FCGX_ShutdownPending();
 	store_wake_all(server->store);
+	fcgi_bridge_stop(server->bridge);
 	if (!__atomic_exchange_n(&server->listen_closed, 1, __ATOMIC_RELAXED)) {
 		(void)shutdown(server->listen_fd, SHUT_RDWR);
 		close(server->listen_fd);
@@ -247,6 +250,15 @@ static void *worker_main(void *arg)
 		if (rc < 0)
 			break;
 
+		const struct timeval io_deadline = {.tv_sec = 5};
+		if (setsockopt(req->ipcFd, SOL_SOCKET, SO_SNDTIMEO, &io_deadline,
+			       sizeof(io_deadline)) != 0 ||
+		    setsockopt(req->ipcFd, SOL_SOCKET, SO_RCVTIMEO, &io_deadline,
+			       sizeof(io_deadline)) != 0) {
+			FCGX_Finish_r(req);
+			continue;
+		}
+
 		request_t r;
 		char log_method[BUFSIZ];
 		char log_path[PATH_MAX];
@@ -296,7 +308,7 @@ static void *maintenance_main(void *arg)
 
 	while (!nb_atomic_int_load(&server->shutdown)) {
 		(void)store_maintenance(server->store);
-		(void)login_token_prune();
+		(void)login_token_prune(server->store);
 		for (int i = 0; i < 300 && !nb_atomic_int_load(&server->shutdown); i++)
 			nanosleep(&tick, NULL);
 	}
@@ -328,8 +340,8 @@ static int server_run_workers(struct fcgi_server *server, const char *database,
 
 	config_set_defaults(NULL, config);
 	result = nb_path_expand(&config_path, configured_path, NULL);
-	if (result == NB_OK && (getenv("MORPH_FCGI_CONFIG") ||
-				nb_file_exists(nb_buf_cstr(&config_path))))
+	if (result == NB_OK &&
+	    (getenv("MORPH_FCGI_CONFIG") || nb_file_exists(nb_buf_cstr(&config_path))))
 		result = config_load(NULL, config, nb_buf_cstr(&config_path));
 
 	if (result == NB_OK)
@@ -338,12 +350,14 @@ static int server_run_workers(struct fcgi_server *server, const char *database,
 	if (result != NB_OK)
 		return 3;
 
-	server->store = session_store_open_options(NULL, &connection);
+	server->store = session_store_open_options(server->logger, &connection);
 	if (!server->store) {
+		fprintf(stderr,
+			"Cannot open independent Web store; use a database without core tables.\n");
 		result = 3;
 		return result;
 	}
-	if (fcgi_bridge_init_connection(&server->bridge, database, &server->store->db) != 0) {
+	if (fcgi_bridge_init(&server->bridge, server->store, database) != 0) {
 		result = 5;
 		return result;
 	}
@@ -358,7 +372,7 @@ static int server_run_workers(struct fcgi_server *server, const char *database,
 	if (nb_thread_create(&server->maintenance_thread, maintenance_main, server, NULL) == 0)
 		server->maintenance_started = 1;
 	fprintf(stderr, "morph-fastcgi: listening on %s, %d workers, db=%s\n", listen_spec, workers,
-		db_backend(&server->store->db) == DB_BACKEND_POSTGRESQL ? "postgresql" : database);
+		database);
 	for (; started < workers && !nb_atomic_int_load(&server->shutdown); started++) {
 		int error = nb_thread_create(&threads[started], worker_main, server, &options);
 
@@ -386,7 +400,7 @@ int main(int argc, char **argv)
 	nb_thread **threads = NULL;
 	int result = 0;
 	const char *listen_spec = getenv_or("MORPH_FCGI_LISTEN", "unix:/run/morph-fastcgi.sock");
-	const char *database = getenv_or("MORPH_FCGI_DB", "/var/lib/morph/morph.db");
+	const char *database = getenv_or("MORPH_FCGI_DB", "/var/lib/morph/web.db");
 	const char *trust_header = getenv("MORPH_FCGI_TRUST_HDR");
 	int workers = atoi(getenv_or("MORPH_FCGI_WORKERS", FCGI_WORKERS_DEFAULT));
 	int stream_threads = atoi(getenv_or("MORPH_FCGI_STREAM_THREADS", "32"));
@@ -425,8 +439,8 @@ int main(int argc, char **argv)
 		close(server->listen_fd);
 		return 1;
 	}
-	result = server_run_workers(server, database, trust_header, stream_threads,
-				    stream_queue, workers, listen_spec, &threads);
+	result = server_run_workers(server, database, trust_header, stream_threads, stream_queue,
+				    workers, listen_spec, &threads);
 	if (!nb_atomic_int_load(&server->listen_closed))
 		server_stop(server);
 	nb_signal_listener_stop(&server->signals, NULL);

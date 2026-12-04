@@ -7,6 +7,7 @@ import type {
   SessionListResponse,
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
+import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 
@@ -45,8 +46,8 @@ function messageFromBody(body: string, fallback: string): string {
   if (!body) return fallback;
   try {
     const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
-    if (typeof parsed.error === "string" && parsed.error) return parsed.error;
     if (typeof parsed.message === "string" && parsed.message) return parsed.message;
+    if (typeof parsed.error === "string" && parsed.error) return parsed.error;
   } catch {
     /* plain text */
   }
@@ -137,7 +138,7 @@ export const api = {
   createSession(name?: string): Promise<CreateSessionResponse> {
     return request<CreateSessionResponse>("/api/sessions", {
       method: "POST",
-      body: jsonBody({ name: name ?? "New chat", model: "default" }),
+      body: jsonBody({ name, model: "default" }),
     });
   },
 
@@ -151,11 +152,8 @@ export const api = {
     );
   },
 
-  sendTurn(
-    sessionId: string,
-    prompt: string,
-  ): Promise<{ turn_id: string; queue_position: number }> {
-    return request<{ turn_id: string; queue_position: number }>(
+  sendTurn(sessionId: string, prompt: string): Promise<{ turn_id: string; status: string }> {
+    return request<{ turn_id: string; status: string }>(
       `/api/sessions/${encodeURIComponent(sessionId)}/turns`,
       { method: "POST", body: jsonBody({ prompt }) },
     );
@@ -172,13 +170,32 @@ export const api = {
     });
   },
 
-  async fetchArtifact(url: string): Promise<Blob> {
+  listFiles(sessionId: string, reference: FileReference, offset = 0): Promise<FileListing> {
+    return request<FileListing>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/files?${fileQuery(reference)}&offset=${offset}`,
+    );
+  },
+
+  fileMeta(sessionId: string, reference: FileReference): Promise<ManagedFile> {
+    return request<ManagedFile>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/files/meta?${fileQuery(reference)}`,
+    );
+  },
+
+  async fileContent(sessionId: string, reference: FileReference, preview = false): Promise<Blob> {
     const headers = new Headers();
     const token = getToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(buildUrl(url.startsWith("/") ? url : `/${url}`), { headers });
+    const response = await fetch(
+      buildUrl(
+        `/api/sessions/${encodeURIComponent(sessionId)}/files/content?${fileQuery(reference)}${preview ? "&preview=1" : ""}`,
+      ),
+      { headers },
+    );
     if (!response.ok) {
-      throw new ApiError(response.status, "Could not load artifact");
+      if (response.status === 401) clearAuth();
+      const body = await response.text();
+      throw new ApiError(response.status, messageFromBody(body, "Could not load file"), body);
     }
     return response.blob();
   },
