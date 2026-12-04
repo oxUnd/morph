@@ -1415,7 +1415,14 @@ Waiting for you and New response. Idle background streams close automatically.
 Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
 The conversation and composer share a centered content width. Execution details
-appear inline, expand while active, and collapse on completion. Tool stdout and
+appear inline, expand while active, and collapse on completion unless manually
+inspected. Thinking and reasoning default to a compact status row without a
+moving text preview. Expand a row to read its full text in a bounded scroll area;
+live text updates in batches and completion shows the final text immediately.
+Reading does not auto-scroll; Jump to latest moves only that reader. Opening
+details or scrolling up pauses conversation following; Latest messages resumes
+it. Only visible layout changes trigger conversation following. Copy includes
+the full current text, including deltas not yet displayed. Tool stdout and
 stderr are readable output; arguments/full JSON remain available in details.
 Sub-agent mailbox deliveries are Agent messages with the sender and report type,
 never You messages. Reports are collapsed by default; expanding one renders its

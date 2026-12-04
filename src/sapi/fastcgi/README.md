@@ -267,7 +267,15 @@ cmake --install build --prefix /usr/local
 ### Web conversation workflow
 
 The conversation and composer are centered in the space next to navigation.
-Execution details appear inline while the turn runs and collapse when it ends.
+Execution details appear inline while the turn runs and collapse when it ends,
+unless the user has manually inspected them. Thinking and reasoning stay in
+compact, collapsed rows without a moving text preview. Expanding a row pauses
+conversation following and opens a bounded, independently scrollable reader.
+Live reader text updates every 250 ms; completion flushes the full text at once.
+New text preserves the reading position; **Jump to latest** moves only the reader.
+Copy always includes the full current text. Scrolling up also pauses conversation
+following; **Latest messages** resumes it. The conversation follows visible
+layout changes, coalesced to animation frames, instead of every hidden token.
 Tool output is decoded for reading; full arguments and results remain in details.
 
 The composer remains editable during execution. **Send feedback** posts a

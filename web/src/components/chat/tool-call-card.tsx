@@ -7,7 +7,7 @@ import { toolOutput, toolSummary } from "@/lib/tool-output";
 import { cn, formatMaybeJson } from "@/lib/utils";
 
 type ToolItem = Extract<StreamItem, { kind: "tool" }>;
-export function ToolCallCard({ item }: { item: ToolItem }) {
+export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: () => void }) {
   const [open, setOpen] = useState(item.status === "running" || item.status === "error");
   useEffect(() => {
     setOpen(item.status === "running" || item.status === "error");
@@ -23,7 +23,14 @@ export function ToolCallCard({ item }: { item: ToolItem }) {
           ? Minus
           : Check;
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 py-1.5">
+    <Collapsible.Root
+      open={open}
+      onOpenChange={(expanded) => {
+        onInspect();
+        setOpen(expanded);
+      }}
+      className="min-w-0 py-1.5"
+    >
       <Collapsible.Trigger asChild>
         <button
           type="button"

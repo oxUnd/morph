@@ -650,8 +650,15 @@ Session drafts and active SSE streams survive navigation within the browser tab.
 The sidebar marks running sessions, pending interactions and new background
 responses. Idle background streams close automatically. This state is in memory;
 reload clears drafts and activity indicators, and opening a session restores its
-runtime snapshot. Progress appears inline and collapses after completion. Tool
-stdout/stderr appear as readable output, with full arguments/results in details.
+runtime snapshot. Progress appears inline and collapses after completion unless
+manually inspected. Thinking/reasoning rows are collapsed by default, without a
+moving tail preview. Expanded text uses a bounded reader, updates at most every
+250 ms while streaming, and flushes immediately on completion. The reader keeps
+its scroll position; **Jump to latest** moves only the reader. Opening details
+or scrolling up pauses conversation following; **Latest messages** resumes it.
+Conversation following responds to visible layout changes rather than hidden
+token deltas. Copy includes all current text, even before the next display update.
+Tool stdout/stderr appear as readable output, with full arguments/results in details.
 Another primary turn in a busy session returns 409.
 Cancel/steer actions require the expected `turn_id`; answers/approvals require
 the exact interaction `request_id`. Late/repeated replies are rejected.

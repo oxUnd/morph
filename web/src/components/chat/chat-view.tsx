@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ChevronRight, Loader2, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSessionStream } from "@/hooks/use-session-stream";
+import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
 import { api, errorMessage } from "@/lib/api";
 import type { ActionRequest } from "@/lib/interactions";
 import { queryKeys } from "@/lib/query-keys";
@@ -21,7 +22,7 @@ import { AskUserCard } from "./question-card";
 import { ReasoningBlock } from "./reasoning-block";
 import { ToolCallCard } from "./tool-call-card";
 
-function StreamItemView({ item }: { item: StreamItem }) {
+function StreamItemView({ item, onInspect }: { item: StreamItem; onInspect: () => void }) {
   switch (item.kind) {
     case "agent_message":
       return <AgentMessage item={item} />;
@@ -35,9 +36,16 @@ function StreamItemView({ item }: { item: StreamItem }) {
         />
       );
     case "reasoning":
-      return <ReasoningBlock source={item.source} streaming={item.open} text={item.text} />;
+      return (
+        <ReasoningBlock
+          source={item.source}
+          streaming={item.open}
+          text={item.text}
+          onInspect={onInspect}
+        />
+      );
     case "tool":
-      return <ToolCallCard item={item} />;
+      return <ToolCallCard item={item} onInspect={onInspect} />;
     case "final":
       return <ChatMessage content={item.text} author="assistant" />;
     case "reflection":
@@ -69,12 +77,25 @@ function StreamItemView({ item }: { item: StreamItem }) {
 
 const isProcess = (item: StreamItem) => ["tool", "reasoning", "reflection"].includes(item.kind);
 
-function Process({ items, active }: { items: StreamItem[]; active: boolean }) {
+function Process({
+  items,
+  active,
+  onInspect,
+}: {
+  items: StreamItem[];
+  active: boolean;
+  onInspect: () => void;
+}) {
   const hasError = items.some((item) => item.kind === "tool" && item.status === "error");
   const [open, setOpen] = useState(active || hasError);
+  const [inspecting, setInspecting] = useState(false);
   useEffect(() => {
-    setOpen(active || hasError);
-  }, [active, hasError]);
+    if (!inspecting) setOpen(active || hasError);
+  }, [active, hasError, inspecting]);
+  const inspect = () => {
+    setInspecting(true);
+    onInspect();
+  };
   const tools = items.filter((item) => item.kind === "tool");
   const done = tools.filter((item) => item.kind === "tool" && item.status === "done").length;
   return (
@@ -83,7 +104,10 @@ function Process({ items, active }: { items: StreamItem[]; active: boolean }) {
         type="button"
         aria-expanded={open}
         className="flex w-full items-center gap-2 rounded py-1 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          inspect();
+          setOpen(!open);
+        }}
       >
         {active ? (
           <Loader2 className="size-3.5 animate-spin text-primary" />
@@ -100,7 +124,7 @@ function Process({ items, active }: { items: StreamItem[]; active: boolean }) {
       {open && (
         <div className="mt-1 space-y-1 pl-5">
           {items.map((item) => (
-            <StreamItemView key={item.id} item={item} />
+            <StreamItemView key={item.id} item={item} onInspect={inspect} />
           ))}
         </div>
       )}
@@ -108,7 +132,15 @@ function Process({ items, active }: { items: StreamItem[]; active: boolean }) {
   );
 }
 
-function Transcript({ items, turnId }: { items: StreamItem[]; turnId: string | null }) {
+function Transcript({
+  items,
+  turnId,
+  onInspect,
+}: {
+  items: StreamItem[];
+  turnId: string | null;
+  onInspect: () => void;
+}) {
   const blocks: { id: string; items: StreamItem[]; process: boolean }[] = [];
   for (const item of items) {
     const previous = blocks.at(-1);
@@ -122,9 +154,10 @@ function Transcript({ items, turnId }: { items: StreamItem[]; turnId: string | n
         key={block.id}
         items={block.items}
         active={!!turnId && block.items[0]?.turnId === turnId}
+        onInspect={onInspect}
       />
     ) : (
-      <StreamItemView key={block.id} item={block.items[0] as StreamItem} />
+      <StreamItemView key={block.id} item={block.items[0] as StreamItem} onInspect={onInspect} />
     ),
   );
 }
@@ -169,14 +202,8 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     () => mergeTranscript(messagesQuery.data?.items ?? [], state.items),
     [messagesQuery.data?.items, state.items],
   );
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
-  const stickRef = useRef(true);
-  const [stick, setStick] = useState(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow transcript updates only while near the bottom
-  useEffect(() => {
-    if (stickRef.current) endRef.current?.scrollIntoView({ block: "end" });
-  }, [items, state.pending, messagesQuery.isPending]);
+  const { viewportRef, contentRef, following, onScroll, pause, jumpToLatest } =
+    useTranscriptScroll();
   const running = !!state.turnId;
   const waiting = state.pending.length > 0;
   const phase = stopping
@@ -231,16 +258,14 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         <FilesButton />
       </header>
       <div
-        ref={scrollRef}
+        ref={viewportRef}
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
-        onScroll={() => {
-          const element = scrollRef.current;
-          if (!element) return;
-          stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
-          setStick(stickRef.current);
-        }}
+        onScroll={onScroll}
       >
-        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-5 py-7 sm:px-10">
+        <div
+          ref={contentRef}
+          className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-5 py-7 sm:px-10"
+        >
           {messagesQuery.isError && (
             <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
               <span className="flex-1">
@@ -258,7 +283,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             </div>
           )}
           {!messagesQuery.isPending && !items.length && <EmptyState onPick={setDraft} />}
-          <Transcript items={items} turnId={state.turnId} />
+          <Transcript items={items} turnId={state.turnId} onInspect={pause} />
           {state.pending.map((interaction) => (
             <PendingInteractionView
               key={interaction.id}
@@ -273,19 +298,14 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               {phase}
             </div>
           )}
-          <div ref={endRef} />
         </div>
-        {!stick && (
+        {!following && (
           <div className="pointer-events-none sticky bottom-3 flex justify-center">
             <Button
               variant="outline"
               size="sm"
               className="pointer-events-auto bg-background"
-              onClick={() => {
-                stickRef.current = true;
-                setStick(true);
-                endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-              }}
+              onClick={jumpToLatest}
             >
               <ArrowDown />
               Latest messages
@@ -314,8 +334,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           stopping={stopping}
           disabled={state.connection !== "live" && !running}
           onSend={async (text) => {
-            stickRef.current = true;
-            setStick(true);
+            jumpToLatest();
             await sendPrompt(text);
           }}
           onStop={stop}
