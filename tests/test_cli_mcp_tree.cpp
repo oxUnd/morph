@@ -333,6 +333,12 @@ TEST(CliCatalogTest, RowsAdaptToWidthWithoutTreesOrBrokenNames)
 			size_t end = text.find('\n', start);
 			EXPECT_NE(text.substr(start, end - start).find("enabled"), std::string::npos);
 		}
+
+		if (columns >= 120) {
+			size_t start = text.find(name);
+			size_t end = text.find('\n', start);
+			EXPECT_NE(text.substr(start, end - start).find("disabled"), std::string::npos);
+		}
 	}
 }
 

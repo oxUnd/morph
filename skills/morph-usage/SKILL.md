@@ -40,6 +40,8 @@ Do not assume an older installed binary supports unreleased source changes.
   use `/help <command>`, `/ext info <name>` or `/skill info <name>` for details.
   Results have a two-column inset; `/help` keeps aliases beside full command names.
   Help is alphabetical, with no category headings or counts.
+  Tool and skill rows show a status circle, name and description without repeated state words.
+  Long names widen the name column when room remains for the description.
 - Markdown rendering and links: `*morph-cli*`. Native chat file links open the
   sidebar relative to the session workspace; links in previewed Markdown resolve
   relative to that file. Terminal-managed OSC 8 clicks depend on terminal support

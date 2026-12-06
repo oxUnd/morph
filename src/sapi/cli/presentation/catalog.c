@@ -11,6 +11,8 @@
 #include <nb/utf8.h>
 #include <string.h>
 
+#define CLI_CATALOG_MIN_DETAILS_COLUMNS 24
+
 int cli_catalog_text(nb_buf *out, const char *text, const char *prefix,
 		     const char *continuation, const char *style, int columns)
 {
@@ -108,7 +110,7 @@ static int cli_catalog_row(nb_buf *out, const struct cli_catalog_item *item, int
 	const char *metadata = item->metadata ? item->metadata : "";
 	const char *description = item->description ? item->description : "";
 	size_t width = nb_utf8_width_cstr(name);
-	int inline_row = columns - prefix_width - name_width - 2 >= 24 &&
+	int inline_row = columns - prefix_width - name_width - 2 >= CLI_CATALOG_MIN_DETAILS_COLUMNS &&
 		width <= (size_t)name_width;
 	nb_buf prefix NB_CLEANUP(nb_buf_cleanup) = {0};
 	if (*marker && !nb_buf_printf(&prefix, "%s ", marker))
@@ -158,6 +160,20 @@ int cli_catalog_render(nb_buf *out, const char *title, const struct cli_catalog_
 {
 	if (!out || (!items && count) || name_width < 1 || columns < 1)
 		return NB_ERR_INVAL;
+
+	/* Reserve the marker, column gap and a useful description. */
+	int maximum_name_width = columns - 4 - CLI_CATALOG_MIN_DETAILS_COLUMNS;
+	for (size_t index = 0; maximum_name_width > name_width && index < count; index++) {
+		const char *name = items[index].name ? items[index].name : "";
+		char *safe NB_CLEANUP(nb_charp_cleanup) = morph_terminal_sanitize_dup(
+			name, strlen(name), MORPH_TERMINAL_TEXT_SINGLE_LINE, NULL);
+		if (!safe)
+			return NB_ERR_NOMEM;
+
+		size_t width = nb_utf8_width_cstr(safe);
+		if (width > (size_t)name_width && width <= (size_t)maximum_name_width)
+			name_width = (int)width;
+	}
 
 	int rc = NB_OK;
 	if (title && *title)

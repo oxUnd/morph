@@ -642,9 +642,6 @@ int cli_skill_list_render(struct cli_application *ctx, const struct cli_skill_li
 				.status = rows[index].state == CLI_SKILL_LIST_ACTIVE
 					? CLI_OUTPUT_STATUS_DONE : CLI_OUTPUT_STATUS_PENDING,
 				.name = rows[index].name,
-				.metadata = rows[index].state == CLI_SKILL_LIST_ACTIVE ? "active"
-					: rows[index].state == CLI_SKILL_LIST_DISABLED
-						? "disabled" : "available",
 				.description = rows[index].description,
 			};
 			if (!nb_vec_push_copy(&items, &item))
@@ -739,7 +736,6 @@ int cli_tool_list_render(struct cli_application *ctx, const struct cli_tool_list
 					.status = rows[i].enabled ? CLI_OUTPUT_STATUS_DONE
 						: CLI_OUTPUT_STATUS_PENDING,
 					.name = rows[i].name,
-					.metadata = rows[i].enabled ? "enabled" : "disabled",
 					.description = rows[i].description,
 				};
 				if (!nb_vec_push_copy(&items, &item))

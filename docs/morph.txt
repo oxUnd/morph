@@ -646,9 +646,10 @@ usage.
 Interactive command results have a two-column inset below the submitted command.
 /help lists commands alphabetically without category headings or counts and
 shows full command names with aliases in parentheses. /ext list and /skill list
-show names, explicit states and compact descriptions. Rows stay on one line
-when enough space remains for a description; otherwise details move below the
-complete name. Use
+use status circles beside names and compact descriptions, without repeating
+state words on every row. Rows stay on one
+line when enough space remains for a description. The name column expands for
+long names when space permits; otherwise details move below the complete name. Use
 /help <command>, /ext info <name> or /skill info <name> for full details.
 Detail fields wrap complete values and reflow when resized. Branch lines are
 reserved for hierarchical data such as nested tool schemas. Plain and JSON

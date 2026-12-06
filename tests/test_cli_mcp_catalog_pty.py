@@ -16,7 +16,7 @@ SERVER_NAME = 'Fixture MCP 中文🙂 with a longer name that wraps across narro
 FIRST_DESCRIPTION = ('Read the complete original document without changing its contents '
                      'or losing the description when the terminal is resized.')
 FIRST_URI = 'fixture://documents/first/' + 'nested-segment-' * 5 + 'end'
-SKILL_NAME = 'zzz_catalog_fixture'
+SKILL_NAME = 'zzz_lark-workflow-meeting-summary'
 SKILL_DESCRIPTION = ('Read complete fixture details, including 中文🙂, without losing '
                      'the description in a narrow terminal.')
 
@@ -126,15 +126,28 @@ def run_case(binary, model, width, color, production):
             assert_catalog(screen, ('Use /help <command>',))
             terminal.send('/clear\r/ext list\r')
             screen = wait_visible(terminal, 'inspect')
-            assert_catalog(screen, ('echo', 'inspect', 'enabled'))
+            assert_catalog(screen, ('echo', 'inspect'))
+            for name in ('echo', 'inspect'):
+                tool_row = next(row for row in screen.splitlines() if name in row)
+                assert tool_row.startswith('  ● '), tool_row
+            assert 'enabled ·' not in screen and 'disabled ·' not in screen, screen
             terminal.send('/clear\r/skill list\r')
             screen = wait_visible(terminal, SKILL_NAME)
-            assert_catalog(screen, (SKILL_NAME, 'available'))
+            assert_catalog(screen, (SKILL_NAME,))
+            skill_row = next(row for row in screen.splitlines() if SKILL_NAME in row)
+            assert skill_row.startswith('  ◯ '), skill_row
+            if width >= 80:
+                assert 'Read complete fixture details' in skill_row, screen
+            assert 'available ·' not in screen, screen
             alternate_width = 60 if width != 60 else 80
             terminal.send('catalog draft 中文🙂')
             wait_visible(terminal, 'catalog draft 中文🙂')
             resized = resize(terminal, alternate_width, SKILL_NAME)
-            assert_catalog(resized, (SKILL_NAME, 'available', 'catalog draft 中文🙂'))
+            assert_catalog(resized, (SKILL_NAME, 'catalog draft 中文🙂'))
+            if alternate_width >= 80:
+                skill_row = next(row for row in resized.splitlines() if SKILL_NAME in row)
+                assert 'Read complete fixture details' in skill_row, resized
+            assert 'available ·' not in resized, resized
             resize(terminal, width, SKILL_NAME)
             terminal.send('\x15/clear\r/skill info ' + SKILL_NAME + '\r')
             screen = wait_visible(terminal, 'Description')
