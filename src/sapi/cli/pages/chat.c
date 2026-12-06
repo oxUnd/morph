@@ -14,6 +14,7 @@
 #include "sapi/cli/commands/media.h"
 #include "sapi/cli/commands/registry.h"
 #include "sapi/cli/components/banner.h"
+#include "sapi/cli/components/catalog.h"
 #include "sapi/cli/components/empty_state.h"
 #include "sapi/cli/components/disclosure.h"
 #include "sapi/cli/components/command.h"
@@ -23,7 +24,7 @@
 #include "sapi/cli/components/turn_question.h"
 #include "sapi/cli/components/status_bar.h"
 #include "sapi/cli/components/workspace_sidebar.h"
-#include "sapi/cli/components/mcp_tree.h"
+#include "sapi/cli/components/mcp_report.h"
 #include "sapi/cli/pages/mcp_status.h"
 #include "sapi/cli/components/media.h"
 #include "sapi/cli/components/message.h"
@@ -32,7 +33,6 @@
 #include "sapi/cli/components/recap.h"
 #include "sapi/cli/components/report.h"
 #include "sapi/cli/components/rich_document.h"
-#include "sapi/cli/components/skill_tree.h"
 #include "sapi/cli/components/tool_call.h"
 #include "sapi/cli/models/composer.h"
 #include "sapi/cli/models/files.h"
@@ -1059,7 +1059,9 @@ int cli_chat_media(struct cli_application *ctx, const char *type, const char *pa
 	cli_chat_page_boundary(page);
 	const struct nt_view_options options = {
 		.margin = {.top = page->command_group ? 0 : 1}};
-	cli_media_add(page->builder, page->command_group ? page->command_group : page->feed,
+	struct nt_view *parent = page->command_group
+		? cli_command_results(page->builder, page->command_group) : page->feed;
+	cli_media_add(page->builder, parent,
 		      cli_output_color_enabled(ctx), type, path, &options);
 	return cli_chat_page_error(page);
 }
@@ -1068,23 +1070,42 @@ static struct nt_view *cli_chat_page_report_parent(struct cli_chat_page *page)
 {
 	cli_chat_page_boundary(page);
 	if (page->command_group)
-		return page->command_group;
+		return cli_command_results(page->builder, page->command_group);
 
 	return nt_stack_view_add(page->builder, page->feed, NT_STACK_VIEW_VERTICAL, 0,
 				 &(struct nt_view_options){.margin = {.top = 1}});
 }
 
-int cli_chat_skills(struct cli_application *ctx, const struct cli_skill_list_row *skills,
-		    size_t count)
+int cli_chat_catalog(struct cli_application *ctx, const char *title,
+	const struct cli_catalog_item *items, size_t count, int name_width)
 {
-	struct cli_chat_page *page = ctx->chat;
-	/* Keep the existing result heading and tree in the same output group. */
-	struct nt_view *group = page->output_container;
-	cli_chat_page_boundary(page);
-	if (!group)
-		group = cli_chat_page_report_parent(page);
+	if (!cli_chat_active(ctx))
+		return NB_ERR_INVAL;
 
-	cli_skill_tree_add(page->builder, group, skills, count);
+	struct cli_chat_page *page = ctx->chat;
+	struct nt_view *parent = cli_chat_page_report_parent(page);
+	cli_catalog_add(page->builder, parent, title, items, count, name_width,
+		cli_output_color_enabled(ctx));
+	return cli_chat_page_error(page);
+}
+
+int cli_chat_field(struct cli_application *ctx, const char *label, const char *value, int label_width)
+{
+	if (!cli_chat_active(ctx))
+		return NB_ERR_INVAL;
+
+	struct cli_chat_page *page = ctx->chat;
+	if (page->output_view)
+		cli_chat_page_boundary(page);
+
+	if (!page->output_container) {
+		struct nt_view *parent = cli_chat_page_report_parent(page);
+		page->output_container = nt_column_add(page->builder, parent, 0,
+			&(struct nt_view_options){.width = NT_FILL});
+	}
+
+	cli_catalog_field_add(page->builder, page->output_container, label, value, label_width,
+		cli_output_color_enabled(ctx));
 	return cli_chat_page_error(page);
 }
 
@@ -1096,8 +1117,20 @@ int cli_chat_mcp_servers(struct cli_application *ctx, const struct runtime_mcp_s
 
 	struct cli_chat_page *page = ctx->chat;
 	struct nt_view *parent = cli_chat_page_report_parent(page);
-	cli_mcp_tree_servers_add_borrow(page->builder, parent, servers, count,
-		cli_output_color_enabled(ctx));
+	cli_mcp_report_servers_add_borrow(page->builder, parent, servers, count,
+		cli_output_color_enabled(ctx), 0);
+	return cli_chat_page_error(page);
+}
+
+int cli_chat_mcp_info(struct cli_application *ctx, const struct runtime_mcp_status *server)
+{
+	if (!cli_chat_active(ctx))
+		return NB_ERR_INVAL;
+
+	struct cli_chat_page *page = ctx->chat;
+	struct nt_view *parent = cli_chat_page_report_parent(page);
+	cli_mcp_report_servers_add_borrow(page->builder, parent, server, 1,
+		cli_output_color_enabled(ctx), 1);
 	return cli_chat_page_error(page);
 }
 
@@ -1109,7 +1142,7 @@ int cli_chat_mcp_items(struct cli_application *ctx, const char *kind, const char
 
 	struct cli_chat_page *page = ctx->chat;
 	struct nt_view *parent = cli_chat_page_report_parent(page);
-	cli_mcp_tree_items_add_borrow(page->builder, parent, kind, server, items, count,
+	cli_mcp_report_items_add_borrow(page->builder, parent, kind, server, items, count,
 		cli_output_color_enabled(ctx));
 	return cli_chat_page_error(page);
 }
@@ -1164,8 +1197,10 @@ int cli_chat_output(struct cli_application *ctx, const char *text)
 	if (!page->output_view) {
 		const struct nt_view_options options = {
 			.margin = {.top = page->command_group ? 0 : 1}};
+		struct nt_view *parent = page->command_group
+			? cli_command_results(page->builder, page->command_group) : page->feed;
 		struct nt_view *container = nt_stack_view_add(
-			page->builder, page->command_group ? page->command_group : page->feed,
+			page->builder, parent,
 			NT_STACK_VIEW_VERTICAL, 0, &options);
 		page->output_container = container;
 		page->output_view = cli_rich_document_add_borrow(page->builder, container);

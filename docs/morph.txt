@@ -617,9 +617,10 @@ Common interactive commands:
 	/skill info <name>
 	/skill activate <name>
 	/mcp list	List MCP servers.
+	/mcp info <name>
 	/mcp connect <name>
 	/mcp tools <name>
-	/ext list	List extension tools.
+	/ext list	List registered tools by source.
 	/image <path>	Inject an image into context.
 	/render <path>	Render an image, video, or markdown file.
 
@@ -641,6 +642,17 @@ default application instead; the sidebar reports whether that handoff succeeded.
 Most commands have short aliases: /q, /h, /n, /s, /rn, /del, /m,
 /cfg, /t, /ctx, /cp, /r, /mem, /perms, /x.  Use /help /command for exact
 usage.
+
+Interactive command results have a two-column inset below the submitted command.
+/help lists commands alphabetically without category headings or counts and
+shows full command names with aliases in parentheses. /ext list and /skill list
+show names, explicit states and compact descriptions. Rows stay on one line
+when enough space remains for a description; otherwise details move below the
+complete name. Use
+/help <command>, /ext info <name> or /skill info <name> for full details.
+Detail fields wrap complete values and reflow when resized. Branch lines are
+reserved for hierarchical data such as nested tool schemas. Plain and JSON
+output keep their existing formats.
 
 Clipboard: Ctrl+Cmd+V on macOS or Ctrl+Alt+V on Windows pastes an image
 explicitly. Normal paste tries text first, then an image. Windows/Cygwin uses
@@ -1124,11 +1136,18 @@ HTTP example:
 Commands:
 
 	/mcp list
+	/mcp info <server>
 	/mcp connect <server>
 	/mcp disconnect <server>
 	/mcp tools <server>
 	/mcp resources <server>
 	/mcp prompts <server>
+
+In interactive chat, /mcp (or /mcp list) shows a compact server overview with
+state, transport and any connection error. /mcp info shows one server's full
+name, version, negotiated protocol, capabilities and available timing/error
+details. Tool, resource and prompt lists use flat entries with complete wrapped
+descriptions and resource URIs.
 
 If tools do not appear, confirm the server starts, auth env vars are set, and
 connect_timeout is long enough for the server.
@@ -1151,7 +1170,7 @@ Install from GitHub:
 	/ext install github:owner/repo@v1.2.0
 	/ext install github:owner/repo//exts/foo
 
-List installed extension tools:
+List registered tools (built-in, extensions, MCP and dynamic):
 
 	/ext list
 	/ext info <name>

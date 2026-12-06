@@ -524,6 +524,14 @@ full contract, and check installed-version support before suggesting this option
 
 ## MCP Connection Status
 
+In interactive chat, `/mcp` and `/mcp list` show a compact flat overview of
+server states, transports and connection errors. Use `/mcp info <server>` for
+the full server name, version, protocol, capabilities and timing/error details.
+`/mcp tools|resources|prompts <server>` lists complete descriptions and resource
+URIs with wrapping. These views reflow when resized and need no new settings.
+Interactive command results share a two-column inset below the submitted command;
+full detail fields also reflow instead of retaining old line breaks after resize.
+
 Click the footer MCP status to open the floating connection panel. It remains
 above the conversation when sessions are created or switched and while replies
 stream. Scroll inside the panel to browse servers; **Esc** or a click outside

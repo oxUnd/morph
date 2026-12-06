@@ -84,6 +84,23 @@ static int cli_mcp_list_from_client(struct cli_application *ctx, const char *kin
 static int cli_mcp_command_mcp(struct cli_application *ctx, int argc, char **argv)
 {
 	const char *sub = cli_cmd_arg_borrow(argc, argv, 1);
+	if (sub && !strcmp(sub, "info")) {
+		const char *name = cli_cmd_arg_borrow(argc, argv, 2);
+		if (!name || argc != 3) {
+			CMD_ERROR(ctx, "usage: /mcp info <server_name>");
+			return NB_ERR_INVAL;
+		}
+
+		struct runtime_mcp_status server;
+		int rc = runtime_mcp_find(ctx->runtime, name, &server);
+		if (rc) {
+			CMD_ERROR(ctx, "failed to inspect MCP server '%s': %s", name,
+				nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+			return rc;
+		}
+
+		return cli_mcp_info_write(ctx, &server);
+	}
 
 	if (!sub || strcmp(sub, "list") == 0 || strcmp(sub, "status") == 0) {
 		int count = runtime_mcp_count(ctx->runtime);
@@ -246,7 +263,7 @@ static int cli_mcp_command_mcp(struct cli_application *ctx, int argc, char **arg
 	}
 
 	CMD_ERROR(ctx,
-		  "unknown MCP subcommand: %s. Try: list, tools, resources, "
+		  "unknown MCP subcommand: %s. Try: list, info, tools, resources, "
 		  "prompts, connect, disconnect",
 		  sub);
 	return NB_ERR_INVAL;

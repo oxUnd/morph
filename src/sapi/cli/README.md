@@ -30,6 +30,7 @@ cli/
     setup/                     startup setup page and scripted fallback
   components/                  NT views for the composer, messages, reports, lists and panels
     command                    submitted slash commands, result spacing and outer margins
+    catalog, mcp_report         retained flat catalogs and MCP overview/detail reports
     chat_dock, activity        four-region bottom layout and bounded live status/details
     turn_question              pinned original question for the currently browsed turn
     status_bar, mcp_status     native footer controls and aligned connection state rows
@@ -171,9 +172,14 @@ formatting lives in `presentation/`.
 `components/command` composes each submitted slash-command heading and its results.
 Its margins provide the surrounding blank rows, accounting for the preceding
 component's bottom margin. Native column spacing separates the heading from its
-first result when output arrives.
-Interactive trees reuse NT's tree view. Streaming and plain reports share
-`presentation/tree.c` for branch prefixes, continuation rows and column limits.
+first result when output arrives. A lazy result column supplies a shared
+two-column inset without adding empty space to commands that open panels.
+Interactive command, tool and skill catalogs use `components/catalog` and
+`presentation/catalog` for flat rows that reflow with terminal width. MCP
+overview, detail and capability lists use `components/mcp_report`. Full detail
+fields retain their values and reflow; compact descriptions can be shortened in
+catalogs. Branches remain for actual hierarchy. Legacy plain trees use `presentation/tree.c` and
+`presentation/skill_tree.c` for compatible output.
 Plain and JSON modes retain their separate output contracts.
 
 Full-screen pages compose `components/page_layout`. Its fixed breadcrumb starts

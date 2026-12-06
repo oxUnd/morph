@@ -53,6 +53,7 @@ def result_gap(terminal, result, draft=''):
     output_row = max(index for index, row in enumerate(rows)
                      if (row.strip() == result if result.startswith('/') else result in row))
     if not rows[output_row].startswith('/'):
+        assert rows[output_row].startswith('  '), '\n'.join(rows)
         heading = max(index for index, row in enumerate(rows[:output_row])
                       if row.startswith('/'))
         assert output_row == heading + 2, '\n'.join(rows)

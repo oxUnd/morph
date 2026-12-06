@@ -9,7 +9,7 @@ struct morph_event;
 struct cli_feed_block;
 struct runtime_mcp_status;
 struct cli_mcp_tree_item;
-struct cli_skill_list_row;
+struct cli_catalog_item;
 struct nt_view;
 struct nt_builder;
 struct cli_chat_session_state;
@@ -19,8 +19,11 @@ int cli_chat_present(struct cli_application *);
 int cli_chat_active(const struct cli_application *);
 int cli_chat_output(struct cli_application *, const char *text);
 int cli_chat_media(struct cli_application *, const char *type, const char *path);
-int cli_chat_skills(struct cli_application *, const struct cli_skill_list_row *, size_t count);
+int cli_chat_catalog(struct cli_application *, const char *title,
+	const struct cli_catalog_item *, size_t count, int name_width);
+int cli_chat_field(struct cli_application *, const char *label, const char *value, int label_width);
 int cli_chat_mcp_servers(struct cli_application *, const struct runtime_mcp_status *, size_t count);
+int cli_chat_mcp_info(struct cli_application *, const struct runtime_mcp_status *);
 int cli_chat_mcp_items(struct cli_application *, const char *kind, const char *server,
 	const struct cli_mcp_tree_item *, size_t count);
 int cli_chat_command_input(struct cli_application *, const char *text);

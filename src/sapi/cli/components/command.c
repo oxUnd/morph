@@ -39,3 +39,16 @@ struct nt_view *cli_command_add(struct nt_builder *builder, struct nt_view *pare
 
 	return group;
 }
+
+struct nt_view *cli_command_results(struct nt_builder *builder, struct nt_view *group)
+{
+	struct nt_view *results = nt_view_child(group, 1);
+	if (results)
+		return results;
+
+	const struct nt_view_options options = {
+		.width = NT_FILL,
+		.padding = {.left = CLI_COMMAND_RESULT_INDENT},
+	};
+	return nt_column_add(builder, group, 1, &options);
+}

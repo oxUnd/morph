@@ -2,6 +2,7 @@
 
 extern "C" {
 #include "sapi/cli/presentation/mcp_tree.h"
+#include "sapi/cli/presentation/catalog.h"
 #include "sapi/cli/presentation/style.h"
 #include "runtime/runtime.h"
 #include <nb/cleanup.h>
@@ -69,6 +70,17 @@ static void mcp_tree_expect_width(const std::string &output, int columns)
 		EXPECT_EQ(nb_utf8_validate(nb_str_from_cstr(line.c_str()), NULL), NB_UTF8_OK)
 			<< line;
 	}
+}
+
+static std::string mcp_catalog_compact(const std::string &text)
+{
+	std::string result;
+	for (char character : text) {
+		if (character != ' ' && character != '\t' && character != '\r' && character != '\n')
+			result.push_back(character);
+	}
+
+	return result;
 }
 
 TEST(CliMcpTreeTest, EmptyReportHasARealTreeChildAndNoTablePadding)
@@ -293,4 +305,125 @@ TEST(CliMcpTreeTest, InvalidArgumentsDoNotAppendPartialTreeOutput)
 	EXPECT_EQ(cli_mcp_tree_items_render(&output, "tools", "fixture", nullptr, 1, 80, 0),
 		  NB_ERR_INVAL);
 	EXPECT_STREQ(nb_buf_cstr(&output), "retained");
+}
+
+TEST(CliCatalogTest, RowsAdaptToWidthWithoutTreesOrBrokenNames)
+{
+	const char *name = "workspace_中文🙂_tool_with_a_complete_long_identifier";
+	const struct cli_catalog_item items[] = {
+		{CLI_OUTPUT_STATUS_DONE, "file_read", "enabled", "Read a local file"},
+		{CLI_OUTPUT_STATUS_PENDING, name, "disabled", "Description with \033[2Jcontrols"},
+	};
+	for (int columns : {120, 80, 60, 20, 1}) {
+		nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+		ASSERT_EQ(cli_catalog_render(&output, "Tools", items, 2, 24, columns, 0), NB_OK);
+		std::string text = nb_buf_cstr(&output);
+		EXPECT_EQ(text.find("├"), std::string::npos);
+		EXPECT_EQ(text.find("└"), std::string::npos);
+		EXPECT_EQ(text.find("│"), std::string::npos);
+		EXPECT_EQ(text.find('\033'), std::string::npos);
+		mcp_tree_expect_width(text, columns);
+		if (columns >= 20) {
+			EXPECT_NE(mcp_tree_unwrap(text).find(name), std::string::npos);
+			EXPECT_NE(text.find("disabled"), std::string::npos);
+		}
+
+		if (columns >= 60) {
+			size_t start = text.find("file_read");
+			size_t end = text.find('\n', start);
+			EXPECT_NE(text.substr(start, end - start).find("enabled"), std::string::npos);
+		}
+	}
+}
+
+TEST(CliCatalogTest, DetailFieldsWrapCompleteValuesAndIgnoreColorForLayout)
+{
+	const char *value = "完整说明🙂 with a long path /workspace/projects/fixture/nested/file.md";
+	for (int columns : {120, 80, 60, 20}) {
+		nb_buf plain NB_CLEANUP(nb_buf_cleanup) = {0};
+		nb_buf styled NB_CLEANUP(nb_buf_cleanup) = {0};
+		ASSERT_EQ(cli_catalog_field(&plain, "Description", value, 14, columns, 0), NB_OK);
+		ASSERT_EQ(cli_catalog_field(&styled, "Description", value, 14, columns, 1), NB_OK);
+		EXPECT_EQ(mcp_tree_plain(nb_buf_cstr(&styled)), nb_buf_cstr(&plain));
+		EXPECT_NE(mcp_tree_unwrap(nb_buf_cstr(&plain)).find(value), std::string::npos);
+		mcp_tree_expect_width(nb_buf_cstr(&plain), columns);
+	}
+}
+
+TEST(CliCatalogTest, DetailFieldsPreferCompleteWordsWhenWrapping)
+{
+	const char *value = "Read the original document and keep extraordinaryword intact.";
+	nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+	ASSERT_EQ(cli_catalog_field(&output, "Description", value, 14, 60, 0), NB_OK);
+	std::string text = nb_buf_cstr(&output);
+	EXPECT_NE(text.find("extraordinaryword"), std::string::npos);
+	EXPECT_NE(mcp_tree_unwrap(text).find(value), std::string::npos);
+	mcp_tree_expect_width(text, 60);
+}
+
+TEST(CliMcpCatalogTest, SummaryShowsStatesAndErrorsWhileDetailsPreserveMetadata)
+{
+	std::vector<struct runtime_mcp_status> servers(2);
+	auto &ready = servers.front();
+	std::strcpy(ready.config.name, "fixture_ready");
+	ready.config.transport = MCP_TRANSPORT_STDIO;
+	ready.state = RUNTIME_MCP_READY;
+	ready.connected = 1;
+	ready.supports_tools = 1;
+	ready.supports_prompts = 1;
+	std::strcpy(ready.server_name, "Fixture MCP 中文🙂 with complete metadata");
+	std::strcpy(ready.server_version, "1.2.3");
+	std::strcpy(ready.negotiated_version, "2025-06-18");
+	std::strcpy(ready.config.http_auth_token_env, "PRIVATE_FIXTURE_KEY");
+	auto &failed = servers.back();
+	std::strcpy(failed.config.name, "fixture_failed");
+	failed.config.transport = MCP_TRANSPORT_STREAMABLE_HTTP;
+	failed.state = RUNTIME_MCP_FAILED;
+	failed.error_code = NB_ERR_TIMEOUT;
+	for (int columns : {120, 80, 60}) {
+		for (int styled : {0, 1}) {
+			nb_buf summary NB_CLEANUP(nb_buf_cleanup) = {0};
+			nb_buf detail NB_CLEANUP(nb_buf_cleanup) = {0};
+			ASSERT_EQ(cli_mcp_catalog_render(&summary, servers.data(), servers.size(),
+				columns, styled, 0), NB_OK);
+			std::string text = mcp_tree_plain(nb_buf_cstr(&summary));
+			EXPECT_NE(text.find("fixture_ready"), std::string::npos);
+			EXPECT_NE(text.find("fixture_failed"), std::string::npos);
+			EXPECT_NE(text.find("TIMEOUT"), std::string::npos);
+			EXPECT_NE(text.find("Error"), std::string::npos);
+			EXPECT_EQ(text.find("Protocol"), std::string::npos);
+			EXPECT_EQ(text.find("Capabilities"), std::string::npos);
+			EXPECT_EQ(text.find("├"), std::string::npos);
+			EXPECT_EQ(text.find("└"), std::string::npos);
+			EXPECT_EQ(text.find("PRIVATE_FIXTURE_KEY"), std::string::npos);
+			mcp_tree_expect_width(text, columns);
+			ASSERT_EQ(cli_mcp_catalog_render(&detail, &ready, 1, columns, styled, 1), NB_OK);
+			text = mcp_tree_plain(nb_buf_cstr(&detail));
+			EXPECT_NE(mcp_tree_unwrap(text).find(ready.server_name), std::string::npos);
+			EXPECT_NE(text.find("1.2.3"), std::string::npos);
+			EXPECT_NE(text.find("2025-06-18"), std::string::npos);
+			EXPECT_NE(text.find("Tools: yes"), std::string::npos);
+			EXPECT_EQ(text.find("PRIVATE_FIXTURE_KEY"), std::string::npos);
+			mcp_tree_expect_width(text, columns);
+		}
+	}
+}
+
+TEST(CliMcpCatalogTest, CapabilityListsKeepCompleteDescriptionsAndResourceUris)
+{
+	const char *description = "Read the full original document without losing details when resized.";
+	const char *uri = "fixture://resources/complete/long/path/with/query?name=中文🙂";
+	const struct cli_mcp_tree_item item = {"Fixture document", description, uri};
+	for (int columns : {120, 80, 60}) {
+		nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+		ASSERT_EQ(cli_mcp_catalog_items_render(&output, "resources", "fixture", &item, 1,
+			columns, 0), NB_OK);
+		std::string text = nb_buf_cstr(&output);
+		EXPECT_NE(mcp_catalog_compact(text).find(mcp_catalog_compact(description)),
+			std::string::npos);
+		EXPECT_NE(mcp_catalog_compact(text).find(mcp_catalog_compact(uri)), std::string::npos);
+		EXPECT_EQ(text.find("├"), std::string::npos);
+		EXPECT_EQ(text.find("└"), std::string::npos);
+		mcp_tree_expect_width(text, columns);
+	}
 }

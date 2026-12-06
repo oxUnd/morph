@@ -351,6 +351,85 @@ int cli_command_dispatch(struct cli_application *ctx, const char *input)
 	return rc;
 }
 
+static void cli_registry_help_items_cleanup(nb_vec *items)
+{
+	for (size_t index = 0; index < items->len; index++) {
+		struct cli_help_item *item = nb_vec_at(items, index);
+		free((char *)item->alias);
+	}
+
+	nb_vec_destroy(items);
+}
+
+static int cli_registry_help_item_add(nb_vec *items, int index, int count)
+{
+	const struct cli_command *command = cli_registry_command_at(index, NULL);
+	const struct cli_command *primary = command;
+	for (int candidate = 0; candidate < count; candidate++) {
+		const struct cli_command *entry = cli_registry_command_at(candidate, NULL);
+		if (entry->handler == command->handler && strncmp(entry->desc, "Alias for", 9)) {
+			primary = entry;
+			break;
+		}
+	}
+
+	nb_buf aliases NB_CLEANUP(nb_buf_cleanup) = {0};
+	for (int candidate = 0; candidate < count; candidate++) {
+		const struct cli_command *entry = cli_registry_command_at(candidate, NULL);
+		if (entry == primary || entry->handler != primary->handler)
+			continue;
+
+		if ((aliases.len && !nb_buf_append_cstr(&aliases, ", ")) ||
+		    !nb_buf_append_cstr(&aliases, entry->name))
+			return NB_ERR_NOMEM;
+	}
+
+	char *alias NB_CLEANUP(nb_charp_cleanup) = aliases.len ? strdup(nb_buf_cstr(&aliases)) : NULL;
+	if (aliases.len && !alias)
+		return NB_ERR_NOMEM;
+
+	const struct cli_help_item item = {
+		.name = primary->name, .alias = alias, .description = primary->desc,
+	};
+	if (!nb_vec_push_copy(items, &item))
+		return NB_ERR_NOMEM;
+
+	nb_charp_steal(&alias);
+	return NB_OK;
+}
+
+static int cli_registry_help_item_compare(const void *left, const void *right)
+{
+	const struct cli_help_item *left_item = left;
+	const struct cli_help_item *right_item = right;
+	return strcmp(left_item->name, right_item->name);
+}
+
+static int cli_registry_help_catalog(struct cli_application *ctx, int count)
+{
+	nb_vec items NB_CLEANUP(cli_registry_help_items_cleanup) = {0};
+	nb_vec_init(&items, sizeof(struct cli_help_item));
+	for (int index = 0; index < count; index++) {
+		const struct cli_command *command = cli_registry_command_at(index, NULL);
+		int duplicate = 0;
+		for (int previous = 0; !duplicate && previous < index; previous++) {
+			const struct cli_command *entry = cli_registry_command_at(previous, NULL);
+			duplicate = command->handler == entry->handler;
+		}
+
+		if (duplicate)
+			continue;
+
+		int rc = cli_registry_help_item_add(&items, index, count);
+		if (rc)
+			return rc;
+	}
+
+	qsort(items.data, items.len, sizeof(struct cli_help_item), cli_registry_help_item_compare);
+	cli_help_group(ctx, NULL, (const void *)items.data, (int)items.len, 1);
+	return NB_OK;
+}
+
 void cli_print_help(struct cli_application *ctx)
 {
 	int group_start = 0;
@@ -360,6 +439,16 @@ void cli_print_help(struct cli_application *ctx)
 		num_commands++;
 
 	cli_help_begin(ctx);
+	if (ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE) {
+		int rc = cli_registry_help_catalog(ctx, num_commands);
+		if (rc)
+			CMD_ERROR(ctx, "Unable to render command list: %s", nb_err_str(
+				morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+
+		cli_help_end(ctx);
+		return;
+	}
+
 	while (group_start < num_commands) {
 		const char *category = NULL;
 		int group_end = group_start;

@@ -35,9 +35,9 @@ add_library(morph-cli STATIC
 	components/setup_form.c
 	components/agents_browser.c
 	components/banner.c
+	components/catalog.c
 	components/empty_state.c
 	components/disclosure.c
-	components/skill_tree.c
 	components/selector.c
 	components/question_form.c
 	components/composer.c
@@ -49,7 +49,7 @@ add_library(morph-cli STATIC
 	components/sidebar_notice.c
 	components/command.c
 	components/message.c
-	components/mcp_tree.c
+	components/mcp_report.c
 	components/mcp_status.c
 	components/media.c
 	components/rich_document.c
@@ -156,6 +156,7 @@ add_library(morph-cli STATIC
 	presentation/output.c
 	presentation/recap.c
 	presentation/command_output.c
+	presentation/catalog.c
 	presentation/composer_footer.c
 	presentation/confirm.c
 	presentation/agents.c
@@ -165,6 +166,7 @@ add_library(morph-cli STATIC
 	presentation/tool_preview.c
 	presentation/diff.c
 	presentation/terminal_text.c
+	presentation/skill_tree.c
 	presentation/tree.c
 	presentation/work_status.c
 	presentation/activity.c

@@ -1,4 +1,4 @@
-#include "sapi/cli/components/mcp_tree.h"
+#include "sapi/cli/components/mcp_report.h"
 #include <nb/err.h>
 #include "sapi/cli/presentation/mcp_tree.h"
 #include "sapi/cli/components/report.h"
@@ -8,79 +8,81 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct cli_mcp_tree {
+struct cli_mcp_report {
 	struct cli_report report;
 	nb_vec servers, items;
 	char *kind, *server;
+	int details;
 };
 
-static int cli_mcp_tree_format(struct cli_report *report, nb_buf *out, int width)
+static int cli_mcp_report_format(struct cli_report *report, nb_buf *out, int width)
 {
-	struct cli_mcp_tree *tree = (struct cli_mcp_tree *)report;
-	if (tree->kind)
-		return cli_mcp_tree_items_render(out, tree->kind, tree->server,
-						 (void *)tree->items.data, tree->items.len,
+	struct cli_mcp_report *component = (struct cli_mcp_report *)report;
+	if (component->kind)
+		return cli_mcp_catalog_items_render(out, component->kind, component->server,
+						 (void *)component->items.data, component->items.len,
 						 width > 0 ? width : 1, report->styled);
 
-	return cli_mcp_tree_render(out, (void *)tree->servers.data, tree->servers.len,
-				   width > 0 ? width : 1, report->styled);
+	return cli_mcp_catalog_render(out, (void *)component->servers.data, component->servers.len,
+				   width > 0 ? width : 1, report->styled, component->details);
 }
 
-static void cli_mcp_tree_destroy(struct nt_view *view)
+static void cli_mcp_report_destroy(struct nt_view *view)
 {
-	struct cli_mcp_tree *tree = (struct cli_mcp_tree *)view;
+	struct cli_mcp_report *component = (struct cli_mcp_report *)view;
 	struct cli_mcp_tree_item *item;
-	for (size_t _i_ = 0; _i_ < nb_vec_len(&tree->items) &&
-			     (item = (struct cli_mcp_tree_item *)nb_vec_at(&tree->items, _i_));
+	for (size_t _i_ = 0; _i_ < nb_vec_len(&component->items) &&
+			     (item = (struct cli_mcp_tree_item *)nb_vec_at(&component->items, _i_));
 	     _i_++) {
 		free((char *)item->name);
 		free((char *)item->description);
 		free((char *)item->uri);
 	}
 
-	nb_vec_cleanup(&tree->items);
-	nb_vec_cleanup(&tree->servers);
-	free(tree->kind);
-	free(tree->server);
+	nb_vec_cleanup(&component->items);
+	nb_vec_cleanup(&component->servers);
+	free(component->kind);
+	free(component->server);
 }
 
-static struct cli_mcp_tree *cli_mcp_tree_add(struct nt_builder *builder, struct nt_view *parent,
+static struct cli_mcp_report *cli_mcp_report_add(struct nt_builder *builder, struct nt_view *parent,
 					     int styled)
 {
-	static const struct nt_view_class cli_mcp_tree_class = {.superclass = &cli_report_class,
+	static const struct nt_view_class cli_mcp_report_class = {.superclass = &cli_report_class,
 								.instance_size =
-									sizeof(struct cli_mcp_tree),
-								.kind = "cli_mcp_tree",
-								.deinit = cli_mcp_tree_destroy};
+									sizeof(struct cli_mcp_report),
+								.kind = "cli_mcp_report",
+								.deinit = cli_mcp_report_destroy};
 	const struct nt_view_options options = {
 		.width = NT_FILL,
 		.padding = {.right = (int)CLI_CONTENT_RIGHT_PADDING}};
-	struct cli_mcp_tree *tree = (struct cli_mcp_tree *)cli_report_add(
-		builder, parent, &cli_mcp_tree_class, &options, styled, cli_mcp_tree_format);
-	if (!tree)
+	struct cli_mcp_report *component = (struct cli_mcp_report *)cli_report_add(
+		builder, parent, &cli_mcp_report_class, &options, styled, cli_mcp_report_format);
+	if (!component)
 		return NULL;
 
-	return tree;
+	return component;
 }
 
-struct nt_view *cli_mcp_tree_servers_add_borrow(struct nt_builder *builder, struct nt_view *parent,
+struct nt_view *cli_mcp_report_servers_add_borrow(struct nt_builder *builder, struct nt_view *parent,
 						const struct runtime_mcp_status *servers,
-						size_t count, int styled)
+						size_t count, int styled, int details)
 {
 	if (!servers && count) {
 		nt_builder_fail(builder, NB_ERR_INVAL);
 		return NULL;
 	}
 
-	struct cli_mcp_tree *tree = cli_mcp_tree_add(builder, parent, styled);
-	if (!tree)
+	struct cli_mcp_report *component = cli_mcp_report_add(builder, parent, styled);
+	if (!component)
 		return NULL;
 
+	component->details = details;
 	struct runtime_mcp_status snapshot;
-	int rc = (nb_vec_init(&tree->servers, sizeof(snapshot)),
-		  nb_vec_reserve(&tree->servers, count ? count : 1) ? 0 : NB_ERR_NOMEM);
+	int rc = (nb_vec_init(&component->servers, sizeof(snapshot)),
+		  nb_vec_reserve(&component->servers, count ? count : 1) ? 0 : NB_ERR_NOMEM);
 	for (size_t i = 0; !rc && i < count; i++) {
-		struct runtime_mcp_status *copy = nb_vec_push(&tree->servers);
+		struct runtime_mcp_status *copy = nb_vec_push(&component->servers);
 		if (!copy) {
 			rc = NB_ERR_NOMEM;
 			break;
@@ -88,6 +90,7 @@ struct nt_view *cli_mcp_tree_servers_add_borrow(struct nt_builder *builder, stru
 
 		/* Copy display fields only; credentials and process configuration
 		 * do not belong to the retained report. */
+		*copy = (struct runtime_mcp_status){0};
 		copy->state = servers[i].state;
 		copy->connected = servers[i].connected;
 		copy->error_code = servers[i].error_code;
@@ -105,10 +108,10 @@ struct nt_view *cli_mcp_tree_servers_add_borrow(struct nt_builder *builder, stru
 	}
 
 	nt_builder_fail(builder, rc);
-	return &tree->report.base;
+	return &component->report.base;
 }
 
-struct nt_view *cli_mcp_tree_items_add_borrow(struct nt_builder *builder, struct nt_view *parent,
+struct nt_view *cli_mcp_report_items_add_borrow(struct nt_builder *builder, struct nt_view *parent,
 					      const char *kind, const char *server,
 					      const struct cli_mcp_tree_item *items, size_t count,
 					      int styled)
@@ -118,19 +121,19 @@ struct nt_view *cli_mcp_tree_items_add_borrow(struct nt_builder *builder, struct
 		return NULL;
 	}
 
-	struct cli_mcp_tree *tree = cli_mcp_tree_add(builder, parent, styled);
-	if (!tree)
+	struct cli_mcp_report *component = cli_mcp_report_add(builder, parent, styled);
+	if (!component)
 		return NULL;
 
-	tree->kind = strdup(kind);
-	tree->server = strdup(server);
+	component->kind = strdup(kind);
+	component->server = strdup(server);
 	struct cli_mcp_tree_item item;
-	int rc = tree->kind && tree->server
-			 ? (nb_vec_init(&tree->items, sizeof(item)),
-			    nb_vec_reserve(&tree->items, count ? count : 1) ? 0 : NB_ERR_NOMEM)
+	int rc = component->kind && component->server
+			 ? (nb_vec_init(&component->items, sizeof(item)),
+			    nb_vec_reserve(&component->items, count ? count : 1) ? 0 : NB_ERR_NOMEM)
 			 : NB_ERR_NOMEM;
 	for (size_t i = 0; !rc && i < count; i++) {
-		struct cli_mcp_tree_item *copy = nb_vec_push(&tree->items);
+		struct cli_mcp_tree_item *copy = nb_vec_push(&component->items);
 		if (!copy) {
 			rc = NB_ERR_NOMEM;
 			break;
@@ -144,5 +147,5 @@ struct nt_view *cli_mcp_tree_items_add_borrow(struct nt_builder *builder, struct
 	}
 
 	nt_builder_fail(builder, rc);
-	return &tree->report.base;
+	return &component->report.base;
 }

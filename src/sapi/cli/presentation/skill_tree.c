@@ -1,4 +1,4 @@
-#include "sapi/cli/components/skill_tree.h"
+#include "sapi/cli/presentation/skill_tree.h"
 #include "sapi/cli/presentation/command_output.h"
 #include "sapi/cli/presentation/style.h"
 #include "sapi/cli/presentation/tree.h"
@@ -65,19 +65,6 @@ static int cli_skill_tree_populate(struct nt_tree_view_state *state,
 
 	int rc = nt_tree_view_state_update(state, 0, count);
 	return rc < 0 ? rc : 0;
-}
-
-struct nt_view *cli_skill_tree_add(struct nt_builder *builder, struct nt_view *parent,
-				   const struct cli_skill_list_row *rows, size_t count)
-{
-	struct nt_view *tree = nt_tree_view_add(builder, parent, 0, NULL);
-	if (tree) {
-		nt_builder_fail(builder, nt_view_set_focusable(tree, 0));
-		nt_builder_fail(builder,
-				cli_skill_tree_populate(nt_tree_view_state(tree), rows, count));
-	}
-
-	return tree;
 }
 
 int cli_skill_tree_render(nb_buf *out, int width, const struct cli_skill_list_row *rows,

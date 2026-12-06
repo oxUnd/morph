@@ -70,6 +70,7 @@ int cli_command_output_group(struct cli_application *ctx, const char *name, int 
 int cli_command_output_status_rows(struct cli_application *ctx,
 				   const struct cli_output_status_row *rows, size_t count);
 const char *cli_command_output_status_marker(enum cli_output_status status);
+const char *cli_command_output_status_marker_for(enum cli_output_status status, int styled);
 
 /* Field values may be text, integers, fixed-precision decimals or borrowed
    item lists. Separators default to "=". */

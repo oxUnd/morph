@@ -76,7 +76,9 @@ Paths such as `components/` and `presentation/` below are relative to this direc
   indicators; keep completed history static and no-color/plain output steady.
   Update dots in place without erasing the composer or replaying tool output.
 - Align every top-level status marker in the same leftmost column, including
-  `Working`, background summaries, tools, plans and completion receipts. Represent
+  `Working`, background summaries, tools and plans. Command results share a
+  two-column native inset; their status markers align with their result headings.
+  Represent
   parent/child relationships with explicit `├` / `└` branches and `│` continuation
   lines where needed; indentation alone must never imply a relationship.
   Activity details (queued messages and their overflow count, live
@@ -119,6 +121,13 @@ Paths such as `components/` and `presentation/` below are relative to this direc
 - Queries print their command/result heading and results in the normal output
   area. State changes print a concise success receipt. Neither uses user-message
   padding or the composer's background. Failures retain an explicit error.
+  The command component owns a two-column result inset, applied once to text,
+  catalogs, detail fields, media and receipts. Submitted command lines stay at
+  the feed edge. Keep result creation lazy so cancelled panels add no empty gap.
+- Command, tool, skill and MCP catalogs use flat lists; object properties use
+  aligned fields. Use branches only for actual hierarchy, such as nested schemas
+  or parent/child work. Catalog names stay complete, descriptions may compact,
+  and detail views wrap complete values. Retained catalogs reflow on resize.
 - Preserve the composer's vertical position while streaming output or refreshing
   live tools/background jobs. A shrinking preview, wait transition or batch of
   completion events must not pull a bottom-positioned composer upward. Reclaim

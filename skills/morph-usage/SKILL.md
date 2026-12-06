@@ -36,6 +36,10 @@ Do not assume an older installed binary supports unreleased source changes.
   Cancelling history preparation leaves stored history unchanged.
 - Commands, session switching, clipboard shortcuts (macOS Ctrl+Cmd+V; Windows
   Ctrl+Alt+V for images), and interactive details: `*morph-cli*`.
+  Interactive `/help`, `/ext list` and `/skill list` use compact flat lists;
+  use `/help <command>`, `/ext info <name>` or `/skill info <name>` for details.
+  Results have a two-column inset; `/help` keeps aliases beside full command names.
+  Help is alphabetical, with no category headings or counts.
 - Markdown rendering and links: `*morph-cli*`. Native chat file links open the
   sidebar relative to the session workspace; links in previewed Markdown resolve
   relative to that file. Terminal-managed OSC 8 clicks depend on terminal support
@@ -55,6 +59,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - AppleScript/System Events errors or explicit host execution: `*morph-tools*`
   and [Host execution](references/configuration.md#explicit-host-execution).
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
+  `/mcp list` shows server states and errors; `/mcp info <server>` shows metadata.
   The footer MCP status opens a floating connection panel above the chat;
   see [MCP connection status](references/configuration.md#mcp-connection-status).
 - Checkpoints and rewind: `*morph-checkpoints*`.

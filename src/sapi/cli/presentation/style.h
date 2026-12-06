@@ -5,6 +5,7 @@
 
 /* Shared right gutter for conversation text and compact tool rows. */
 #define CLI_CONTENT_RIGHT_PADDING 2u
+#define CLI_COMMAND_RESULT_INDENT 2
 
 #define ANSI_BOLD "\033[1m"
 #define ANSI_DIM "\033[2m"

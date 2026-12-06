@@ -530,7 +530,7 @@ TEST(CliListTest, QuitPrintsResumeCommandsOnlyForSavedInteractiveSessions)
 	(void)std::filesystem::remove_all(directory, error);
 }
 
-TEST(CliListTest, HelpUsesTreeLayout)
+TEST(CliListTest, InteractiveHelpUsesAlphabeticalCommandsWithoutGroupHeadings)
 {
 	struct cli_application _cli_output_context = {0};
 	struct cli_application *_cli_output_context_ptr = &_cli_output_context;
@@ -540,16 +540,39 @@ TEST(CliListTest, HelpUsesTreeLayout)
 	std::string output = testing::internal::GetCapturedStdout();
 
 	EXPECT_NE(output.find("Commands"), std::string::npos);
-	EXPECT_NE(output.find("├"), std::string::npos);
-	EXPECT_NE(output.find("└"), std::string::npos);
-	EXPECT_NE(output.find("Core"), std::string::npos);
+	EXPECT_EQ(output.find("├"), std::string::npos);
+	EXPECT_EQ(output.find("└"), std::string::npos);
+	EXPECT_EQ(output.find("Core"), std::string::npos);
 	EXPECT_NE(output.find("/help"), std::string::npos);
 	EXPECT_NE(output.find("/resume"), std::string::npos);
+	EXPECT_NE(output.find("/quit (/q)"), std::string::npos);
+	EXPECT_NE(output.find("/compress (/cp)"), std::string::npos);
+	EXPECT_NE(output.find("/context (/ctx)"), std::string::npos);
+	EXPECT_EQ(output.find("/q[uit]"), std::string::npos);
+	EXPECT_EQ(output.find("Alias for /compress"), std::string::npos);
+	EXPECT_EQ(output.find("Session ("), std::string::npos);
+	EXPECT_EQ(output.find("Runtime ("), std::string::npos);
+	EXPECT_EQ(output.find("Sessions ("), std::string::npos);
+	EXPECT_LT(output.find("/agents"), output.find("/clear"));
+	EXPECT_LT(output.find("/context"), output.find("/copy"));
+	EXPECT_LT(output.find("/share"), output.find("/switch"));
 	EXPECT_EQ(cli_command_find_borrow("/list"), nullptr);
 	EXPECT_EQ(cli_command_find_borrow("/ls"), nullptr);
 	EXPECT_EQ(output.find("/list"), std::string::npos);
 	EXPECT_EQ(output.find("/ls"), std::string::npos);
 
+}
+
+TEST(CliListTest, PlainHelpPreservesTreeLayout)
+{
+	struct cli_application context{};
+	context.presentation_mode = CLI_PRESENT_ONCE_PLAIN;
+	testing::internal::CaptureStdout();
+	cli_print_help(&context);
+	std::string output = testing::internal::GetCapturedStdout();
+	EXPECT_NE(output.find("├"), std::string::npos);
+	EXPECT_NE(output.find("└"), std::string::npos);
+	EXPECT_NE(output.find("/help"), std::string::npos);
 }
 
 TEST(CliListTest, JsonModeWrapsHelpAsCommandEvents)

@@ -1,4 +1,4 @@
-"""MCP command trees in the retained feed, including capability lists."""
+"""Compact command catalogs and MCP details in the retained feed."""
 import http.server
 from loopback_http import LoopbackHTTPServer
 import json
@@ -16,6 +16,9 @@ SERVER_NAME = 'Fixture MCP 中文🙂 with a longer name that wraps across narro
 FIRST_DESCRIPTION = ('Read the complete original document without changing its contents '
                      'or losing the description when the terminal is resized.')
 FIRST_URI = 'fixture://documents/first/' + 'nested-segment-' * 5 + 'end'
+SKILL_NAME = 'zzz_catalog_fixture'
+SKILL_DESCRIPTION = ('Read complete fixture details, including 中文🙂, without losing '
+                     'the description in a narrow terminal.')
 
 SERVER = ('SERVER_NAME = ' + repr(SERVER_NAME) + '\n'
           'FIRST_DESCRIPTION = ' + repr(FIRST_DESCRIPTION) + '\n'
@@ -59,16 +62,17 @@ for line in sys.stdin:
 '''
 
 
-def assert_tree(screen, names):
+def assert_catalog(screen, names):
     for name in names:
-        row = next((line for line in screen.splitlines() if name in line), None)
-        assert row is not None, screen
-        assert '├ ' in row or '└ ' in row, row
-    assert '├ ' in screen and '└ ' in screen, screen
+        assert name in screen, screen
+        row = next(row for row in screen.splitlines() if name in row and not row.startswith('/'))
+        if not row.startswith(('› ', '> ')):
+            assert row.startswith('  '), row
+    assert not any(glyph in screen for glyph in ('├', '└', '│')), screen
 
 
-def compact_tree(text):
-    return ''.join(character for character in text if character not in '│├└ \t\r\n')
+def compact_report(text):
+    return ''.join(character for character in text if character not in ' \t\r\n')
 
 
 def resize(terminal, columns, expected):
@@ -84,8 +88,13 @@ def resize(terminal, columns, expected):
 
 
 def run_case(binary, model, width, color, production):
-    with tempfile.TemporaryDirectory(prefix='morph-mcp-tree-') as temp:
+    with tempfile.TemporaryDirectory(prefix='morph-command-catalog-') as temp:
         directory = Path(temp)
+        skill_directory = directory / 'home' / '.agents' / 'skills' / SKILL_NAME
+        skill_directory.mkdir(parents=True)
+        (skill_directory / 'SKILL.md').write_text(
+            f'---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n'
+            'Read fixture details when explicitly requested.\n')
         script = directory / 'fixture_mcp.py'
         script.write_text(SERVER)
         config = ('\n[[mcp.servers]]\n'
@@ -112,25 +121,61 @@ def run_case(binary, model, width, color, production):
             terminal.stream = pyte.Stream(terminal.screen)
             terminal.wait_for_composer()
             wait_visible(terminal, 'MCP 1/4')
+            terminal.send('/clear\r/help\r')
+            screen = wait_visible(terminal, 'Use /help <command>')
+            assert_catalog(screen, ('Use /help <command>',))
+            terminal.send('/clear\r/ext list\r')
+            screen = wait_visible(terminal, 'inspect')
+            assert_catalog(screen, ('echo', 'inspect', 'enabled'))
+            terminal.send('/clear\r/skill list\r')
+            screen = wait_visible(terminal, SKILL_NAME)
+            assert_catalog(screen, (SKILL_NAME, 'available'))
+            alternate_width = 60 if width != 60 else 80
+            terminal.send('catalog draft 中文🙂')
+            wait_visible(terminal, 'catalog draft 中文🙂')
+            resized = resize(terminal, alternate_width, SKILL_NAME)
+            assert_catalog(resized, (SKILL_NAME, 'available', 'catalog draft 中文🙂'))
+            resize(terminal, width, SKILL_NAME)
+            terminal.send('\x15/clear\r/skill info ' + SKILL_NAME + '\r')
+            screen = wait_visible(terminal, 'Description')
+            assert_catalog(screen, (SKILL_NAME, 'Directory', 'Description'))
+            assert compact_report(SKILL_DESCRIPTION) in compact_report(screen), screen
+            for columns in (alternate_width, width):
+                resized = resize(terminal, columns, 'Description')
+                assert_catalog(resized, (SKILL_NAME, 'Directory', 'Description'))
+                assert compact_report(SKILL_DESCRIPTION) in compact_report(resized), resized
+                assert compact_report(str(skill_directory)) in compact_report(resized), resized
+                rows = resized.splitlines()
+                directory_row = next(index for index, row in enumerate(rows) if 'Directory' in row)
+                description_row = next(index for index, row in enumerate(rows) if 'Description' in row)
+                for row in rows[directory_row + 1:description_row]:
+                    if row.strip():
+                        assert row.startswith(' ' * 18), resized
             terminal.send('/clear\r/mcp\r')
-            screen = wait_visible(terminal, 'Capabilities')
+            screen = wait_visible(terminal, 'Use /mcp info')
             assert 'MCP servers (4)' in screen, screen
-            ready = next(row for row in screen.splitlines() if 'fixture_tree [stdio]' in row)
-            manual = next(row for row in screen.splitlines() if 'manual_peer [stdio]' in row)
-            assert ready.startswith('● fixture_tree [stdio]'), ready
-            assert manual.startswith('◯ manual_peer [stdio]'), manual
-            assert 'ready' in ready and 'disconnected' in manual, screen
-            assert 'Fixture MCP' in screen and '2025-06-18' in screen, screen
-            assert compact_tree(SERVER_NAME) in compact_tree(screen), screen
-            for capability in ('Tools: yes', 'Resources: yes', 'Prompts: yes'):
-                assert capability in screen, screen
-            assert '│ ' in screen, screen
-            alternate_width = 60 if width == 80 else 80
+            assert_catalog(screen, ('fixture_tree', 'manual_peer'))
+            ready = next(row for row in screen.splitlines() if 'fixture_tree' in row)
+            manual = next(row for row in screen.splitlines() if 'manual_peer' in row)
+            assert ready.startswith('  ● fixture_tree'), ready
+            assert manual.startswith('  ◯ manual_peer'), manual
+            assert 'ready' in screen and 'disconnected' in screen, screen
+            assert 'Capabilities' not in screen and 'Protocol' not in screen, screen
             resized = resize(terminal, alternate_width, 'manual_peer')
-            assert compact_tree(SERVER_NAME) in compact_tree(resized), resized
-            assert '2025-06-18' in resized and 'Capabilities' in resized, resized
-            assert '│ ' in resized and '└ ' in resized, resized
+            assert_catalog(resized, ('fixture_tree', 'manual_peer'))
             resize(terminal, width, 'manual_peer')
+            terminal.send('/clear\r/mcp info fixture_tree\r')
+            screen = wait_visible(terminal, 'Capabilities')
+            assert_catalog(screen, ('MCP server fixture_tree', 'Protocol'))
+            assert compact_report(SERVER_NAME) in compact_report(screen), screen
+            assert '2025-06-18' in screen and '1.2.3' in screen, screen
+            for capability in ('Tools: yes', 'Resources: yes', 'Prompts: yes'):
+                assert compact_report(capability) in compact_report(screen), screen
+            resized = resize(terminal, alternate_width, 'Capabilities')
+            assert compact_report(SERVER_NAME) in compact_report(resized), resized
+            assert '2025-06-18' in resized, resized
+            assert_catalog(resized, ('MCP server fixture_tree', 'Capabilities'))
+            resize(terminal, width, 'Capabilities')
             for command, heading, names in (
                     ('tools', 'MCP tools', ('echo', 'inspect')),
                     ('resources', 'MCP resources', ('Fixture document', 'Fixture image')),
@@ -138,15 +183,15 @@ def run_case(binary, model, width, color, production):
                 terminal.send('/clear\r/mcp ' + command + ' fixture_tree\r')
                 screen = wait_visible(terminal, names[-1])
                 assert heading in screen, screen
-                assert_tree(screen, names)
+                assert_catalog(screen, names)
                 if command == 'resources':
-                    assert FIRST_URI in compact_tree(screen), screen
-                    assert compact_tree(FIRST_DESCRIPTION) in compact_tree(screen), screen
+                    assert FIRST_URI in compact_report(screen), screen
+                    assert compact_report(FIRST_DESCRIPTION) in compact_report(screen), screen
                     assert 'fixture://documents/second' in screen, screen
                     resized = resize(terminal, alternate_width, 'Fixture image')
-                    assert_tree(resized, names)
-                    assert FIRST_URI in compact_tree(resized), resized
-                    assert compact_tree(FIRST_DESCRIPTION) in compact_tree(resized), resized
+                    assert_catalog(resized, names)
+                    assert FIRST_URI in compact_report(resized), resized
+                    assert compact_report(FIRST_DESCRIPTION) in compact_report(resized), resized
                     assert 'fixture://documents/second' in resized, resized
                     resize(terminal, width, 'Fixture image')
             for command, result, marker in (
@@ -163,7 +208,7 @@ def run_case(binary, model, width, color, production):
                 terminal.send('/clear\r/mcp ' + command + '\r')
                 screen = wait_visible(terminal, result)
                 receipt = next(row for row in screen.splitlines() if result in row)
-                assert receipt.startswith(marker), screen
+                assert receipt.startswith('  ' + marker), screen
                 assert screen.count(result) == 1, screen
                 assert 'Connecting' not in screen and 'Discovering capabilities' not in screen
                 assert any(row.rstrip() == '/mcp ' + command
@@ -178,7 +223,7 @@ def run_case(binary, model, width, color, production):
             assert terminal.child.exitstatus == 0, terminal.raw[-4000:]
             if not color:
                 assert '\x1b[48;5;' not in terminal.raw
-            print(f'PASS MCP tree: width={width}, color={color}', flush=True)
+            print(f'PASS command catalogs: width={width}, color={color}', flush=True)
         finally:
             terminal.child.close(force=True)
 
@@ -190,6 +235,7 @@ def main():
     model.daemon_threads = True
     threading.Thread(target=model.serve_forever, daemon=True).start()
     try:
+        run_case(driver, model, 120, True, False)
         run_case(driver, model, 80, True, False)
         run_case(production, model, 60, False, True)
     finally:

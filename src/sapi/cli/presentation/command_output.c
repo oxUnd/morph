@@ -1,9 +1,10 @@
 #include "sapi/cli/presentation/command_output.h"
 #include "sapi/cli/presentation/tree.h"
+#include "sapi/cli/presentation/catalog.h"
 #include <nb/err.h>
 #include "sapi/cli/pages/chat.h"
 #include "sapi/cli/services/event_queue.h"
-#include "sapi/cli/components/skill_tree.h"
+#include "sapi/cli/presentation/skill_tree.h"
 
 #include "sapi/cli/application.h"
 #include "sapi/cli/application_internal.h"
@@ -14,6 +15,7 @@
 #include <nb/buf.h>
 #include <nb/cleanup.h>
 #include <nb/utf8.h>
+#include <nb/vec.h>
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -137,21 +139,26 @@ int cli_command_output_newline(struct cli_application *ctx)
 
 const char *cli_command_output_status_marker(enum cli_output_status status)
 {
+	return cli_command_output_status_marker_for(status, 1);
+}
+
+const char *cli_command_output_status_marker_for(enum cli_output_status status, int styled)
+{
 	switch (status) {
 	case CLI_OUTPUT_STATUS_RUNNING:
-		return ANSI_CYAN CLI_FEED_RUNNING ANSI_RESET;
+		return styled ? ANSI_CYAN CLI_FEED_RUNNING ANSI_RESET : CLI_FEED_RUNNING;
 	case CLI_OUTPUT_STATUS_DONE:
-		return ANSI_GREEN CLI_FEED_DONE ANSI_RESET;
+		return styled ? ANSI_GREEN CLI_FEED_DONE ANSI_RESET : CLI_FEED_DONE;
 	case CLI_OUTPUT_STATUS_FAILED:
-		return CLI_FEED_FAILED_STYLE CLI_FEED_FAILED ANSI_RESET;
+		return styled ? CLI_FEED_FAILED_STYLE CLI_FEED_FAILED ANSI_RESET : CLI_FEED_FAILED;
 	case CLI_OUTPUT_STATUS_CANCELLED:
-		return ANSI_DIM CLI_FEED_CANCELLED ANSI_RESET;
+		return styled ? ANSI_DIM CLI_FEED_CANCELLED ANSI_RESET : CLI_FEED_CANCELLED;
 	case CLI_OUTPUT_STATUS_WARNING:
-		return ANSI_YELLOW CLI_FEED_WARNING ANSI_RESET;
+		return styled ? ANSI_YELLOW CLI_FEED_WARNING ANSI_RESET : CLI_FEED_WARNING;
 	case CLI_OUTPUT_STATUS_QUESTION:
-		return CLI_FEED_QUESTION_STYLE CLI_FEED_QUESTION ANSI_RESET;
+		return styled ? CLI_FEED_QUESTION_STYLE CLI_FEED_QUESTION ANSI_RESET : CLI_FEED_QUESTION;
 	case CLI_OUTPUT_STATUS_PENDING:
-		return ANSI_DIM CLI_FEED_PENDING ANSI_RESET;
+		return styled ? ANSI_DIM CLI_FEED_PENDING ANSI_RESET : CLI_FEED_PENDING;
 	case CLI_OUTPUT_STATUS_NONE:
 	default:
 		return "";
@@ -517,9 +524,63 @@ void cli_help_begin(struct cli_application *ctx)
 	cli_output_printf(ctx, "\n" ANSI_BOLD ANSI_CYAN "Commands" ANSI_RESET "\n");
 }
 
+static void cli_command_output_help_rows_cleanup(nb_vec *rows)
+{
+	for (size_t index = 0; index < rows->len; index++) {
+		struct cli_catalog_item *item = nb_vec_at(rows, index);
+		free((char *)item->name);
+	}
+
+	nb_vec_destroy(rows);
+}
+
+static int cli_command_output_help_catalog(struct cli_application *ctx, const char *name,
+	const struct cli_help_item *items, int count)
+{
+	nb_vec rows NB_CLEANUP(cli_command_output_help_rows_cleanup) = {0};
+	int name_width = 12;
+	nb_vec_init(&rows, sizeof(struct cli_catalog_item));
+	for (int index = 0; items && index < count; index++) {
+		nb_buf display NB_CLEANUP(nb_buf_cleanup) = {0};
+		if (!nb_buf_printf(&display, "%s%s%s%s", items[index].name,
+			items[index].alias ? " (" : "", items[index].alias ? items[index].alias : "",
+			items[index].alias ? ")" : ""))
+			return NB_ERR_NOMEM;
+
+		char *copy NB_CLEANUP(nb_charp_cleanup) = strdup(nb_buf_cstr(&display));
+		if (!copy)
+			return NB_ERR_NOMEM;
+
+		size_t width = nb_utf8_width_cstr(copy);
+		if (width > (size_t)name_width)
+			name_width = width > 28 ? 28 : (int)width;
+
+		struct cli_catalog_item row = {.name = copy,
+			.description = items[index].description};
+		if (!nb_vec_push_copy(&rows, &row))
+			return NB_ERR_NOMEM;
+
+		nb_charp_steal(&copy);
+	}
+
+	nb_buf title NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (name && *name && !nb_buf_printf(&title, "%s (%d)", name, count))
+		return NB_ERR_NOMEM;
+
+	return cli_catalog_write(ctx, nb_buf_cstr(&title), (const void *)rows.data, rows.len,
+		name_width);
+}
+
 void cli_help_group(struct cli_application *ctx, const char *name,
 		    const struct cli_help_item *items, int count, int is_last)
 {
+	if (ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE) {
+		if (cli_command_output_help_catalog(ctx, name, items, count))
+			cli_output_printf(ctx, CLI_FEED_FAILED " Unable to render command list.\n");
+
+		return;
+	}
+
 	const char *ancestor = cli_tree_branch(is_last, 1);
 	int columns = cli_list_columns();
 
@@ -573,16 +634,34 @@ int cli_skill_list_render(struct cli_application *ctx, const struct cli_skill_li
 	}
 
 	int rc;
-	if (cli_chat_active(ctx))
-		rc = cli_chat_skills(ctx, rows, count);
-	else {
+	if (ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE) {
+		nb_vec items NB_CLEANUP(nb_vec_destroy) = {0};
+		nb_vec_init(&items, sizeof(struct cli_catalog_item));
+		for (size_t index = 0; index < count; index++) {
+			struct cli_catalog_item item = {
+				.status = rows[index].state == CLI_SKILL_LIST_ACTIVE
+					? CLI_OUTPUT_STATUS_DONE : CLI_OUTPUT_STATUS_PENDING,
+				.name = rows[index].name,
+				.metadata = rows[index].state == CLI_SKILL_LIST_ACTIVE ? "active"
+					: rows[index].state == CLI_SKILL_LIST_DISABLED
+						? "disabled" : "available",
+				.description = rows[index].description,
+			};
+			if (!nb_vec_push_copy(&items, &item))
+				return NB_ERR_NOMEM;
+		}
+
+		rc = cli_catalog_write(ctx, NULL, (const void *)items.data, items.len, 28);
+	} else {
 		rc = cli_skill_tree_render(&output, cli_list_columns(), rows, count);
 		if (!rc)
 			cli_output_fputs(ctx, nb_buf_cstr(&output), stdout);
 	}
 
-	cli_output_printf(ctx, "\n  " ANSI_DIM CLI_FEED_DONE " active   " CLI_FEED_PENDING
-			  " available   × disabled" ANSI_RESET "\n");
+	if (!ctx || ctx->presentation_mode != CLI_PRESENT_INTERACTIVE)
+		cli_output_printf(ctx, "\n  " ANSI_DIM CLI_FEED_DONE " active   " CLI_FEED_PENDING
+			" available   × disabled" ANSI_RESET "\n");
+
 	return rc;
 }
 
@@ -649,6 +728,36 @@ int cli_tool_list_render(struct cli_application *ctx, const struct cli_tool_list
 			continue;
 
 		name_width = cli_command_output_tool_group_name_width(rows, row_count, groups[g].id);
+		if (ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE) {
+			nb_vec items NB_CLEANUP(nb_vec_destroy) = {0};
+			nb_vec_init(&items, sizeof(struct cli_catalog_item));
+			for (size_t i = 0; i < row_count; i++) {
+				if (rows[i].group != groups[g].id)
+					continue;
+
+				struct cli_catalog_item item = {
+					.status = rows[i].enabled ? CLI_OUTPUT_STATUS_DONE
+						: CLI_OUTPUT_STATUS_PENDING,
+					.name = rows[i].name,
+					.metadata = rows[i].enabled ? "enabled" : "disabled",
+					.description = rows[i].description,
+				};
+				if (!nb_vec_push_copy(&items, &item))
+					return NB_ERR_NOMEM;
+			}
+
+			nb_buf title NB_CLEANUP(nb_buf_cleanup) = {0};
+			if (!nb_buf_printf(&title, "%s (%d)", groups[g].name, count))
+				return NB_ERR_NOMEM;
+
+			int rc = cli_catalog_write(ctx, nb_buf_cstr(&title),
+				(const void *)items.data, items.len, name_width);
+			if (rc)
+				return rc;
+
+			continue;
+		}
+
 		ancestor = cli_tree_branch(is_last, 1);
 		if (printed_groups > 0)
 			cli_output_putchar(ctx, '\n');
@@ -665,8 +774,9 @@ int cli_tool_list_render(struct cli_application *ctx, const struct cli_tool_list
 		}
 	}
 
-	cli_output_printf(ctx, "\n  " ANSI_DIM CLI_FEED_DONE " enabled   " CLI_FEED_PENDING
-			  " disabled" ANSI_RESET "\n");
+	if (!ctx || ctx->presentation_mode != CLI_PRESENT_INTERACTIVE)
+		cli_output_printf(ctx, "\n  " ANSI_DIM CLI_FEED_DONE " enabled   " CLI_FEED_PENDING
+				  " disabled" ANSI_RESET "\n");
 	return 0;
 }
 

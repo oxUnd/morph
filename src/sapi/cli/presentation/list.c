@@ -1,5 +1,6 @@
 #include "sapi/cli/presentation/list.h"
 #include "sapi/cli/presentation/tree.h"
+#include "sapi/cli/presentation/catalog.h"
 #include <nb/cleanup.h>
 #include <nb/utf8.h>
 #include <nothing/tui/terminal/text.h>
@@ -226,6 +227,14 @@ void cli_list_row(struct cli_application *ctx, const char *id, const char *name,
 void cli_list_value_field(struct cli_application *ctx, const char *label, const char *value,
 			  int is_last, int label_width, int columns)
 {
+	if (ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE) {
+		int rc = cli_catalog_field_write(ctx, label, value, label_width, columns);
+		if (rc)
+			cli_output_printf(ctx, CLI_FEED_FAILED " Unable to render detail field.\n");
+
+		return;
+	}
+
 	char safe_label[CLI_LIST_TEXT_MAX];
 	int used;
 
@@ -269,6 +278,11 @@ static const char *cli_list_wrap_end(const char *text, int width)
 void cli_list_text_field(struct cli_application *ctx, const char *label, const char *value,
 			 int is_last, int columns)
 {
+	if (ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE) {
+		cli_list_value_field(ctx, label, value, is_last, 14, columns);
+		return;
+	}
+
 	char compact[CLI_LIST_TEXT_MAX];
 	char safe_label[CLI_LIST_TEXT_MAX];
 	const char *line;
