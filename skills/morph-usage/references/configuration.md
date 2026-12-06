@@ -386,7 +386,15 @@ query_timeout_ms = 30000
 Export the connection URL before launch; do not print credentials. The database
 role needs schema migration permissions. In PostgreSQL mode, file sync omits the
 legacy primary `data.db`; use database administration tools for database backup
-and restore. See the README's PostgreSQL storage section for deployment limits.
+and restore. TLS modes are `verify_full` (default), `verify_ca`, `require` and
+`disable`; `ca_file`, `cert_file` and `key_file` select certificate paths. Use
+`disable` only for an isolated local test server. The database role must own its
+schema or have permission to create and migrate tables, indexes, triggers and
+identity sequences.
+
+Execution runtimes and workspaces belong to one host. FastCGI uses PostgreSQL
+only for its independent Web store; per-user runtime stores remain SQLite. See
+[FastCGI storage and isolation](../../../src/sapi/fastcgi/README.md#storage-and-user-isolation).
 
 Use `[memory] max_reply_chars = 3000` for the injected memory character budget.
 `max_context_chars` is a compatibility alias. The independent defaults

@@ -340,7 +340,8 @@ Export MORPH_DATABASE_URL before launch. The database role must be able to
 create and migrate the application schema. File sync still handles files and
 attachments, but omits the legacy data.db primary database entry in PostgreSQL
 mode; use PostgreSQL administration tools for database backups and restores.
-See README.md, "PostgreSQL storage", for build, TLS and deployment details.
+Build with ENABLE_POSTGRESQL=ON. See the bundled morph-usage configuration
+reference, "Storage and Memory Budgets", for TLS and deployment details.
 
 ==============================================================================
 MODELS							*morph-models*
