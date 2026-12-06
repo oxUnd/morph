@@ -63,6 +63,7 @@ static const route_t ROUTES[] = {
 
 	/* file manager */
 	{"GET", "/api/sessions/:id/files", handle_list_files, 1, 0},
+	{"POST", "/api/sessions/:id/files", handle_upload_file, 1, 0},
 	{"GET", "/api/sessions/:id/files/meta", handle_file_meta, 1, 0},
 	{"GET", "/api/sessions/:id/files/content", handle_file_content, 1, 0},
 

@@ -5,6 +5,8 @@
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
+#include "sapi/fastcgi/security.h"
+#include "sapi/fastcgi/services/video_clip.h"
 #include <nb/cleanup.h>
 #include <nb/encoding.h>
 #include <nb/file.h>
@@ -14,6 +16,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +25,16 @@
 #include <unistd.h>
 
 #define FILE_DIRECTORY_MAX 10000U
+#define FILE_UPLOAD_MAX_BYTES (64 * 1024 * 1024)
+
+struct file_upload {
+	int parent;
+	int directory;
+	int descriptor;
+	int committed;
+	char id[64];
+	char name[241];
+};
 
 struct managed_file {
 	int fd;
@@ -90,7 +103,9 @@ static const char *file_mime(const char *path)
 		{".js", "text/javascript; charset=utf-8"}, {".svg", "image/svg+xml"},
 		{".png", "image/png"}, {".jpg", "image/jpeg"}, {".jpeg", "image/jpeg"},
 		{".gif", "image/gif"}, {".webp", "image/webp"}, {".avif", "image/avif"},
+		{".bmp", "image/bmp"},
 		{".mp4", "video/mp4"}, {".webm", "video/webm"}, {".mov", "video/quicktime"},
+		{".m4v", "video/mp4"}, {".ogv", "video/ogg"},
 		{".mp3", "audio/mpeg"}, {".wav", "audio/wav"}, {".ogg", "audio/ogg"},
 		{".pdf", "application/pdf"}, {".woff2", "font/woff2"},
 	};
@@ -368,6 +383,262 @@ static void file_reply_json(request_t *request, cJSON *json)
 		reply_500(request, "file response failed");
 	else
 		reply_200_json(request, body);
+}
+
+static void file_upload_cleanup(struct file_upload *upload)
+{
+	if (upload->descriptor >= 0)
+		close(upload->descriptor);
+
+	if (upload->directory >= 0) {
+		if (!upload->committed) {
+			unlinkat(upload->directory, ".partial", 0);
+			unlinkat(upload->directory, ".clip", 0);
+			unlinkat(upload->directory, upload->name, 0);
+		}
+
+		close(upload->directory);
+		if (!upload->committed)
+			unlinkat(upload->parent, upload->id, AT_REMOVEDIR);
+	}
+
+	if (upload->parent >= 0)
+		close(upload->parent);
+}
+
+/* Uploads never accept a destination path. Descriptor-relative creation keeps
+ * writes inside a fresh private directory, including when mounts change. */
+static int file_upload_open(request_t *request, struct file_upload *upload)
+{
+	char workspace[PATH_MAX], output[PATH_MAX];
+	int rc = fcgi_bridge_file_roots(request->bridge, request->user_id, workspace, output,
+					sizeof(workspace));
+	if (rc)
+		return rc;
+
+	struct managed_file root NB_CLEANUP(file_cleanup) = {.fd = -1};
+	root.fd = open(workspace, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (root.fd < 0)
+		return nb_status_from_errno(errno, NULL);
+
+	if (mkdirat(root.fd, "uploads", 0700) && errno != EEXIST)
+		return nb_status_from_errno(errno, NULL);
+
+	upload->parent = openat(root.fd, "uploads", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (upload->parent < 0)
+		return nb_status_from_errno(errno, NULL);
+
+	rc = fcgi_random_id("upload_", upload->id, sizeof(upload->id));
+	if (rc)
+		return rc;
+
+	if (mkdirat(upload->parent, upload->id, 0700))
+		return nb_status_from_errno(errno, NULL);
+
+	upload->directory = openat(upload->parent, upload->id,
+				   O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (upload->directory < 0) {
+		rc = nb_status_from_errno(errno, NULL);
+		unlinkat(upload->parent, upload->id, AT_REMOVEDIR);
+		return rc;
+	}
+
+	upload->descriptor = openat(upload->directory, ".partial",
+				    O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+	return upload->descriptor < 0 ? nb_status_from_errno(errno, NULL) : NB_OK;
+}
+
+static int file_upload_receive(request_t *request, struct file_upload *upload)
+{
+	char buffer[BUFSIZ];
+	int remaining = request->content_length;
+	while (remaining > 0) {
+		if (request->shutdown && nb_atomic_int_load(request->shutdown))
+			return NB_ERR_CANCELLED;
+
+		int chunk = remaining < (int)sizeof(buffer) ? remaining : (int)sizeof(buffer);
+		int received = FCGX_GetStr(buffer, chunk, request->fcgx->in);
+		if (received <= 0)
+			return NB_ERR_IO;
+
+		size_t offset = 0;
+		while (offset < (size_t)received) {
+			ssize_t written = write(upload->descriptor, buffer + offset,
+						(size_t)received - offset);
+			if (written < 0 && errno == EINTR)
+				continue;
+
+			if (written < 0)
+				return nb_status_from_errno(errno, NULL);
+
+			if (!written)
+				return NB_ERR_IO;
+
+			offset += (size_t)written;
+		}
+
+		remaining -= received;
+	}
+
+	return NB_OK;
+}
+
+static int file_clip_number(request_t *request, const char *key, double *value, int *present)
+{
+	char text[64];
+	int rc = query_string(request, key, text, sizeof(text));
+	if (rc || !text[0])
+		return rc;
+
+	char *end = NULL;
+	errno = 0;
+	double number = strtod(text, &end);
+	if (errno || end == text || *end || !isfinite(number))
+		return NB_ERR_INVAL;
+
+	*value = number;
+	*present = 1;
+	return NB_OK;
+}
+
+static int file_clip_selection(request_t *request, struct fcgi_video_clip *clip)
+{
+	int start = 0, end = 0, crop = 0;
+	int rc = file_clip_number(request, "clip_start", &clip->start, &start);
+	if (!rc)
+		rc = file_clip_number(request, "clip_end", &clip->end, &end);
+
+	const char *const keys[] = {"crop_x", "crop_y", "crop_width", "crop_height"};
+	double *const values[] = {&clip->x, &clip->y, &clip->width, &clip->height};
+	for (size_t index = 0; !rc && index < sizeof(keys) / sizeof(keys[0]); index++)
+		rc = file_clip_number(request, keys[index], values[index], &crop);
+
+	clip->enabled = start && end;
+	if (rc || (start != end) || (crop && !clip->enabled) ||
+	    (clip->enabled && (clip->start < 0 || clip->end - clip->start + 1e-9 < 0.05 ||
+		clip->end > 86400 || clip->x < 0 || clip->y < 0 || clip->width <= 0 ||
+		clip->height <= 0 || clip->x + clip->width > 100 || clip->y + clip->height > 100)))
+		return NB_ERR_INVAL;
+
+	return NB_OK;
+}
+
+static int file_upload_finish(request_t *request, struct file_upload *upload,
+			      const struct fcgi_video_clip *clip)
+{
+	struct managed_file output NB_CLEANUP(file_cleanup) = {.fd = -1};
+	if (clip->enabled) {
+		output.fd = openat(upload->directory, ".clip",
+			O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+		if (output.fd < 0)
+			return nb_status_from_errno(errno, NULL);
+
+		int rc = fcgi_video_clip_write(request, clip, upload->descriptor, output.fd,
+			FILE_UPLOAD_MAX_BYTES);
+		if (rc)
+			return rc;
+
+		close(upload->descriptor);
+		upload->descriptor = output.fd;
+		output.fd = -1;
+		if (unlinkat(upload->directory, ".partial", 0))
+			return nb_status_from_errno(errno, NULL);
+	}
+
+	if (renameat(upload->directory, clip->enabled ? ".clip" : ".partial",
+		     upload->directory, upload->name))
+		return nb_status_from_errno(errno, NULL);
+
+	return NB_OK;
+}
+
+void handle_upload_file(request_t *request)
+{
+	const char *session = path_param_borrow(request, "id");
+	if (!session || !store_session_owned_by(request->store, session, request->user_id)) {
+		reply_404(request);
+		return;
+	}
+
+	if (request->content_length > FILE_UPLOAD_MAX_BYTES) {
+		reply_json(request, 413, "{\"error\":\"Uploads are limited to 64 MiB per file.\"}");
+		return;
+	}
+
+	if (!request->content_type || strcmp(request->content_type, "application/octet-stream")) {
+		reply_400(request, "upload body must be application/octet-stream");
+		return;
+	}
+
+	struct file_upload upload NB_CLEANUP(file_upload_cleanup) = {
+		.parent = -1, .directory = -1, .descriptor = -1,
+	};
+	struct fcgi_video_clip clip = {.width = 100, .height = 100};
+	if (file_clip_selection(request, &clip)) {
+		reply_400(request, "invalid clip range or crop "
+			  "(minimum 0.05 seconds; maximum end 24 hours)");
+		return;
+	}
+
+	int rc = query_string(request, "name", upload.name, sizeof(upload.name));
+	if (rc || !upload.name[0] || !strcmp(upload.name, ".") || !strcmp(upload.name, "..")) {
+		reply_400(request, "invalid upload filename (maximum 240 UTF-8 bytes)");
+		return;
+	}
+
+	for (const unsigned char *cursor = (const unsigned char *)upload.name; *cursor; cursor++) {
+		if (*cursor < 32 || *cursor == 127 || *cursor == '/' || *cursor == '\\') {
+			reply_400(request, "upload filename must not contain paths or control characters");
+			return;
+		}
+	}
+
+	const char *extension = strrchr(upload.name, '.');
+	if (clip.enabled && (!extension || strcasecmp(extension, ".mp4"))) {
+		reply_400(request, "video clip filename must end in .mp4");
+		return;
+	}
+
+	rc = file_upload_open(request, &upload);
+	if (!rc)
+		rc = file_upload_receive(request, &upload);
+
+	if (!rc)
+		rc = file_upload_finish(request, &upload, &clip);
+
+	if (clip.enabled && rc) {
+		if (rc == NB_ERR_NOT_FOUND)
+			reply_json(request, 501, "{\"error\":\"Video clipping requires ffmpeg and "
+				"ffprobe with the fd protocol, libx264 and AAC.\"}");
+		else if (rc == NB_ERR_TOO_BIG)
+			reply_json(request, 413, "{\"error\":\"The video clip exceeds 64 MiB. "
+				"Select a shorter range.\"}");
+		else if (rc == NB_ERR_INVAL || rc == NB_ERR_RANGE)
+			reply_400(request, "Video clipping failed. Check the selected range and video format.");
+		else
+			reply_runtime_error(request, rc);
+
+		return;
+	}
+
+	struct stat info = {0};
+	if (!rc && fstat(upload.descriptor, &info))
+		rc = nb_status_from_errno(errno, NULL);
+
+	nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!rc && !nb_buf_printf(&path, "uploads/%s/%s", upload.id, upload.name))
+		rc = NB_ERR_NOMEM;
+
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
+		rc ? NULL : file_metadata("workspace", nb_buf_cstr(&path), &info);
+	char *body NB_CLEANUP(nb_charp_cleanup) = metadata ? cJSON_PrintUnformatted(metadata) : NULL;
+	if (rc || !body) {
+		reply_500(request, "file upload failed");
+		return;
+	}
+
+	upload.committed = 1;
+	reply_201_json(request, body);
 }
 
 void handle_file_meta(request_t *request)

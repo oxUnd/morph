@@ -5,6 +5,16 @@ export interface DraftFile {
   file: ManagedFile;
 }
 
+export class AttachmentUploadError extends Error {
+  constructor(
+    message: string,
+    readonly remaining: File[],
+  ) {
+    super(message);
+    this.name = "AttachmentUploadError";
+  }
+}
+
 const separator = "\n\nAttached files:\n";
 const modelContext = "\n\nAttached local files for file and media tools:\n";
 

@@ -183,6 +183,8 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     state,
     draft,
     files,
+    uploading,
+    uploadFiles,
     focusVersion,
     removeFile,
     setDraft,
@@ -330,10 +332,13 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           </div>
         )}
         <Composer
+          key={sessionId}
           value={draft}
           files={files}
           focusVersion={focusVersion}
           onRemoveFile={removeFile}
+          uploading={uploading > 0}
+          onUpload={uploadFiles}
           onChange={setDraft}
           running={running}
           sending={sending}

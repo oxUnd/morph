@@ -63,7 +63,8 @@ Do not assume an older installed binary supports unreleased source changes.
   readers and scroll following, input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, agent reports, file browsing/previews,
   collapsed generated files, backend-owned artifact/message associations,
-  generation prompts, reusing files as message attachments,
+  generation prompts, reusing files as message attachments, local file uploads,
+  image crop selection, video time-range clipping and video frame selection,
   user roles, admin invitations and Web actions: `*morph-fastcgi*`
   and [FastCGI configuration](references/configuration.md#fastcgi-web-adapter).
 - Scheduled work and delivered results: `*morph-tasks*`.

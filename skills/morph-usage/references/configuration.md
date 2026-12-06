@@ -694,11 +694,57 @@ sends preserve edits and newly added files made during the request. Running turn
 receive attachments through the existing feedback queue with `expedite: false`.
 Draft attachments are held in browser memory and clear on page reload.
 
+The input paperclip selects multiple local files, images or videos. **Attach
+original** uploads unchanged bytes; **Attach selected region** uploads an image
+crop chosen by dragging or percentage bounds. Video playback/seek controls and
+the frame-position slider select a moment; **Add current frame** captures it,
+optionally cropped by percentage bounds. Repeat, remove unwanted thumbnails and
+attach the selected frames in capture order. Crop/frame selection uploads only
+the resulting PNG images, with a maximum 4096-pixel longest edge. Unsupported
+browser media can still be attached as originals. The model handles file reading
+and text extraction through existing tools; upload itself does not parse a
+document or run a model turn.
+
+The **Video clip** timeline supports dragging either start/end handle and moving
+the highlighted selection without changing its length, including nonzero start
+times. Focused handles/selection support arrows (0.05 seconds; Shift: one second)
+and Home/End. **Preview selected clip** plays the interval; **Attach selected
+clip** produces an H.264/AAC MP4 attachment with audio when present and the
+percentage crop. Only that clip is retained/attached. The source is temporarily
+transferred for encoding and then removed. Export failures preserve the range.
+
+The raw upload endpoint accepts `clip_start`/`clip_end` seconds and optional
+`crop_x`, `crop_y`, `crop_width`, `crop_height` percentages (0, 0, 100, 100 by
+default), with an `.mp4` output name. Ranges are at least 0.05 seconds, fit the
+source and end within 24 hours. The server needs ffmpeg/ffprobe on PATH with the
+fd protocol, libx264 and AAC; no new Morph settings are needed. Source and output
+files each have a 64 MiB limit. Probe/encode share a 120-second monotonic deadline
+and cancel on shutdown or oversized output. File/network input protocols and
+playlists are disabled; processes receive only inherited media descriptors.
+Invalid ranges/media return 400, missing executables 501. Original uploads and
+frame captures do not require these executables.
+
+`POST /api/sessions/:id/files?name=...` accepts raw `application/octet-stream`
+bodies and returns file-manager metadata (201). Authenticated uploads are saved
+under the user's `workspace/uploads/upload_<random-id>/<filename>`; no destination
+path is accepted. Files may be empty or binary and are limited to 64 MiB each.
+Names allow 240 UTF-8 bytes without paths/control characters. Symlinks and
+cross-user sessions are rejected; incomplete files are cleaned up and duplicate
+names get separate directories. The bundled nginx config sets
+`client_max_body_size 64m`; custom proxies must permit the same size. JSON APIs
+retain their 4 MiB limit. No additional Morph configuration keys are needed.
+Each original/crop/video clip/frame uses one of the 16 attachment slots. Sending waits for
+uploads; failed uploads retain completed attachments and the selection for
+retry. Partial frame retries upload only remaining frames. Removing a draft
+attachment does not delete its uploaded file. Uploaded files survive reload and
+restart and stay in **Files**; local selections before upload clear on navigation
+or reload.
+
 Submission validates file references against the authenticated user's mounts,
 rejecting missing files, directories, special files, symlinks and cross-user
 paths before runtime submission. The existing runtime input protocol receives
-local paths; human-facing history retains file-manager references. No core changes
-or binary upload storage are involved. Generation prompts are persisted once per
+local paths; human-facing history retains file-manager references. Uploaded
+bytes live in the user's workspace; no core changes are involved. Generation prompts are persisted once per
 artifact in the independent Web ORM. Older artifacts are matched against up to
 500 runtime history entries; missing provenance is labeled unavailable.
 The backend attaches artifacts to their originating tool-result messages in both

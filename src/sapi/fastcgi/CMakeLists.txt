@@ -60,6 +60,7 @@ set(FCGI_SOURCES
     adapters/turn_events.c
     presentation/media_refs.c
     presentation/session_title.c
+    services/video_clip.c
     handlers/canvas.c
     handlers/actions.c
     handlers/files.c
@@ -80,6 +81,7 @@ target_include_directories(morph-fastcgi PRIVATE
 target_link_libraries(morph-fastcgi PRIVATE
     ${FCGI_LIBRARIES}
     morph-runtime
+    nbase::nbase
     nothing_orm::sqlite
     Threads::Threads)
 

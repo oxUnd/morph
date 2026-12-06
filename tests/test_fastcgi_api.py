@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import shutil
 import struct
 import subprocess
 import sys
@@ -21,8 +22,9 @@ FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
 
 def call(endpoint, method, route, payload=None, user='', query='',
-         content_length=None, extra=None):
-    body = b'' if payload is None else json.dumps(payload).encode()
+         content_length=None, extra=None, binary=False):
+    body = payload if isinstance(payload, bytes) else (
+        b'' if payload is None else json.dumps(payload).encode())
     params = {
         'REQUEST_METHOD': method,
         'REQUEST_URI': route,
@@ -49,8 +51,10 @@ def call(endpoint, method, route, payload=None, user='', query='',
         client.settimeout(10)
         client.connect(str(endpoint))
         client.sendall(harness.record(1, struct.pack('!HB5x', 1, 0)) +
-                       harness.record(4, encoded) + harness.record(4) +
-                       harness.record(5, body) + harness.record(5))
+                       harness.record(4, encoded) + harness.record(4))
+        for offset in range(0, len(body), 60000):
+            client.sendall(harness.record(5, body[offset:offset + 60000]))
+        client.sendall(harness.record(5))
         output = b''
         while True:
             _, kind, _, size, padding, _ = struct.unpack(
@@ -60,7 +64,8 @@ def call(endpoint, method, route, payload=None, user='', query='',
                 output += data
             if kind == 3:
                 break
-    head, raw = output.decode().split('\r\n\r\n', 1)
+    head_bytes, raw_bytes = output.split(b'\r\n\r\n', 1)
+    head, raw = head_bytes.decode(), raw_bytes if binary else raw_bytes.decode()
     lines = head.split('\r\n')
     status = next(int(line.split()[1]) for line in lines
                   if line.startswith('Status:'))
@@ -85,6 +90,67 @@ def wait_for_install(endpoint, process, stderr):
         assert process.poll() is None, stderr.read_text()
         time.sleep(.05)
     raise AssertionError('FastCGI server did not start')
+
+
+def verify_video_clip(endpoint, files, user, workspace):
+    ffmpeg = shutil.which('ffmpeg')
+    ffprobe = shutil.which('ffprobe')
+    assert ffmpeg and ffprobe, 'FastCGI video tests require ffmpeg and ffprobe'
+    with tempfile.TemporaryDirectory(prefix='morph-video-fixture-') as temporary:
+        source = Path(temporary) / 'source.mp4'
+        subprocess.run([
+            ffmpeg, '-v', 'error', '-f', 'lavfi', '-i',
+            'color=red:size=160x96:rate=20:duration=1', '-f', 'lavfi', '-i',
+            'color=green:size=160x96:rate=20:duration=1', '-f', 'lavfi', '-i',
+            'color=blue:size=160x96:rate=20:duration=1', '-f', 'lavfi', '-i',
+            'sine=frequency=440:duration=3', '-filter_complex',
+            '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]', '-map', '[v]', '-map', '3:a',
+            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(source)
+        ], check=True, capture_output=True, timeout=10)
+        content = source.read_bytes()
+        options = {'name': 'source-clip-1.200-1.700s.mp4', 'clip_start': '1.2',
+                   'clip_end': '1.7', 'crop_x': '25', 'crop_y': '25',
+                   'crop_width': '50', 'crop_height': '50'}
+
+        def clip(changes=None, body=content):
+            return call(endpoint, 'POST', files, body, user,
+                        query=urllib.parse.urlencode(dict(options, **(changes or {}))),
+                        extra={'CONTENT_TYPE': 'application/octet-stream'})
+
+        status, _, raw = clip()
+        assert status == 201, (status, raw)
+        metadata = json.loads(raw)
+        assert metadata['mime'] == 'video/mp4', metadata
+        saved = workspace / metadata['path']
+        assert [item.name for item in saved.parent.iterdir()] == [metadata['name']]
+        assert saved.read_bytes() != content, 'clip must be an encoded video, not the source'
+        info = json.loads(subprocess.check_output([
+            ffprobe, '-v', 'error', '-show_entries',
+            'stream=codec_type,width,height:format=duration', '-of', 'json', str(saved)
+        ], timeout=5))
+        video = next(item for item in info['streams'] if item['codec_type'] == 'video')
+        assert (video['width'], video['height']) == (80, 48), info
+        assert any(item['codec_type'] == 'audio' for item in info['streams']), info
+        assert abs(float(info['format']['duration']) - .5) < .1, info
+        pixel = subprocess.check_output([
+            ffmpeg, '-v', 'error', '-i', str(saved), '-frames:v', '1',
+            '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'
+        ], timeout=5)
+        assert len(pixel) == 3 and pixel[1] > pixel[0] + 50 and pixel[1] > pixel[2] + 50, pixel
+        before = set((workspace / 'uploads').iterdir())
+        for changes in [
+                {'clip_start': '-1'}, {'clip_start': 'nan'}, {'clip_end': 'inf'},
+                {'clip_start': '2', 'clip_end': '1'}, {'clip_end': '4'},
+                {'clip_start': '3', 'clip_end': '3.5'}, {'clip_start': ''},
+                {'crop_x': '90'}, {'crop_width': '0'}, {'crop_height': 'nan'},
+                {'name': 'not-mp4.webm'}]:
+            status, _, raw = clip(changes)
+            assert status == 400, (changes, status, raw)
+        for invalid in [b'not a video', b'#EXTM3U\nfile:///etc/passwd\n']:
+            status, _, raw = clip(body=invalid)
+            assert status == 400, (status, raw)
+        assert set((workspace / 'uploads').iterdir()) == before, 'failed clips must clean up'
+        return metadata
 
 
 def main():
@@ -243,6 +309,55 @@ retry_count = 0
                 output.mkdir(exist_ok=True, parents=True)
                 (output / 'result.txt').write_text('generated')
                 files = f'/api/sessions/{session}/files'
+                # Upload raw bytes, including empty/binary files and bodies
+                # larger than the JSON limit. Preserve names without trusting
+                # client paths or allowing replacement of existing uploads.
+                def upload(name, content=b'', identity=user, **options):
+                    return call(endpoint, 'POST', files, content, identity,
+                                query=urllib.parse.urlencode({'name': name}),
+                                extra={'CONTENT_TYPE': 'application/octet-stream'},
+                                **options)
+
+                uploaded = []
+                for content in [b'', b'\x00\xff\x80binary\r\n', b'x' * (FCGI_MAX_BODY_BYTES + 1)]:
+                    status, _, raw = upload('报告 #1.txt', content)
+                    assert status == 201, (status, raw)
+                    item = json.loads(raw)
+                    assert item['name'] == '报告 #1.txt' and item['root'] == 'workspace', item
+                    assert item['size_bytes'] == len(content), item
+                    assert item['path'].startswith('uploads/upload_'), item
+                    assert (workspace / item['path']).read_bytes() == content
+                    uploaded.append(item)
+                    status, _, downloaded = call(endpoint, 'GET', files + '/content',
+                        query=urllib.parse.urlencode({'root': 'workspace', 'path': item['path']}),
+                        user=user, binary=True)
+                    assert status == 200 and downloaded == content, (status, len(downloaded))
+                assert len({item['path'] for item in uploaded}) == 3, uploaded
+                uploaded_clip = verify_video_clip(endpoint, files, user, workspace)
+                for name in ['', '.', '..', '../escape.txt', '/tmp/escape', 'folder/file',
+                             'folder\\file', 'nul\x00.txt', 'line\n.txt', 'a' * 241]:
+                    status, _, raw = upload(name, b'denied')
+                    assert status == 400, (name, status, raw)
+                status, _, raw = upload('too-large.bin', content_length=64 * 1024 * 1024 + 1)
+                assert status == 413, (status, raw)
+                status, _, raw = upload('bad-length.bin', content_length='abc')
+                assert status == 413, (status, raw)
+                status, _, raw = upload('unauthorized.txt', identity='')
+                assert status == 401, (status, raw)
+                before = set((workspace / 'uploads').iterdir())
+                status, _, raw = upload('incomplete.txt', b'partial', content_length=100)
+                assert status == 500, (status, raw)
+                assert set((workspace / 'uploads').iterdir()) == before
+                status, _, raw = call(endpoint, 'POST', files, {'name': 'wrong-body'}, user)
+                assert status == 400, (status, raw)
+                # Reject an attacker-controlled upload-directory symlink.
+                (workspace / 'uploads').rename(workspace / 'saved-uploads')
+                (workspace / 'uploads').symlink_to(root, target_is_directory=True)
+                status, _, raw = upload('escape.txt', b'not written')
+                assert status == 500, (status, raw)
+                assert not (root / 'escape.txt').exists()
+                (workspace / 'uploads').unlink()
+                (workspace / 'saved-uploads').rename(workspace / 'uploads')
                 query = urllib.parse.urlencode({'root': 'workspace', 'path': 'demo', 'limit': 2})
                 status, _, raw = call(endpoint, 'GET', files, query=query, user=user)
                 listing = json.loads(raw)
@@ -312,6 +427,11 @@ retry_count = 0
                     turn = json.loads(raw)['turn_id']
                     body, release = harness.Model.requests.get(timeout=8)
                     assert str(output / 'result.txt') in json.dumps(body), body
+                    upload_feedback = uploaded[1]
+                    status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/actions',
+                        {'type': 'prompt', 'payload': {'turn_id': turn, 'text': 'Read uploaded bytes',
+                         'expedite': False, 'attachments': [upload_feedback, uploaded_clip]}}, user)
+                    assert status == 202, (status, raw)
                     feedback = 'Use the JSON too\n\nAttached files:\n- [data.json](morph-file://workspace/demo/data.json)'
                     status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/actions',
                                           {'type': 'prompt', 'payload': {'turn_id': turn, 'text': feedback,
@@ -323,6 +443,9 @@ retry_count = 0
                     release.set()
                     body, release = harness.Model.requests.get(timeout=8)
                     assert str(folder / 'data.json') in json.dumps(body), body
+                    assert str(workspace / upload_feedback['path']) in json.dumps(
+                        body, ensure_ascii=False), body['messages']
+                    assert str(workspace / uploaded_clip['path']) in json.dumps(body), body['messages']
                     release.delta = {'content': 'Attachments are available.'}
                     release.set()
                     stream.wait('turn_end', turn=turn)
@@ -343,6 +466,8 @@ retry_count = 0
                                        'invitation_code': invitation})
                 assert status == 201, (status, raw)
                 other = json.loads(raw)['user_id']
+                status, _, raw = upload('other-user.txt', b'not written', identity=other)
+                assert status == 404, (status, raw)
                 status, _, raw = call(endpoint, 'GET', files, user=other)
                 assert status == 404, (status, raw)
                 # Authenticate two accounts without proxy identity injection.

@@ -2,7 +2,8 @@ import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
 import { fileKey, type ManagedFile } from "./files";
 import type { ActionRequest } from "./interactions";
-import { type DraftFile, messageWithFiles } from "./message-files";
+import type { VideoClip } from "./media-selection";
+import { AttachmentUploadError, type DraftFile, messageWithFiles } from "./message-files";
 import { parseSSEData, type SSEFrame, SSEParser } from "./sse";
 import {
   createInitialStreamState,
@@ -17,6 +18,7 @@ export interface SessionView {
   files: DraftFile[];
   focusVersion: number;
   sending: boolean;
+  uploading: number;
   stopping: boolean;
   actionBusy: string | null;
   error: string | null;
@@ -34,6 +36,7 @@ export class SessionStream {
     files: [],
     focusVersion: 0,
     sending: false,
+    uploading: 0,
     stopping: false,
     actionBusy: null,
     error: null,
@@ -81,7 +84,7 @@ export class SessionStream {
   attach = (file: ManagedFile) => {
     if (file.type !== "file") return;
     const existing = this.view.files.some((item) => fileKey(item.file) === fileKey(file));
-    if (!existing && this.view.files.length >= 16) {
+    if (!existing && this.view.files.length + this.view.uploading >= 16) {
       this.update({ error: "You can attach up to 16 files to a message." });
       return;
     }
@@ -93,6 +96,36 @@ export class SessionStream {
   removeFile = (id: string) =>
     this.update({ files: this.view.files.filter((item) => item.id !== id) });
   clearError = () => this.update({ error: null });
+
+  upload = async (files: File[], clip?: VideoClip) => {
+    if (clip && files.length !== 1) throw new Error("Select one source video for a clip.");
+    if (this.view.files.length + this.view.uploading + files.length > 16)
+      throw new Error("You can attach up to 16 files to a message.");
+    for (const file of files) {
+      if (file.size > 64 * 1024 * 1024)
+        throw new Error(`${file.name}: uploads are limited to 64 MiB per file.`);
+    }
+    this.update({ uploading: this.view.uploading + files.length, error: null });
+    let pending = files.length;
+    try {
+      for (const file of files) {
+        const uploaded = clip
+          ? await api.uploadFile(this.id, file, clip)
+          : await api.uploadFile(this.id, file);
+        pending -= 1;
+        this.update({
+          uploading: this.view.uploading - 1,
+          files: [...this.view.files, { id: crypto.randomUUID(), file: uploaded }],
+          focusVersion: this.view.focusVersion + 1,
+        });
+      }
+    } catch (error) {
+      this.update({ error: errorMessage(error) });
+      throw new AttachmentUploadError(errorMessage(error), files.slice(files.length - pending));
+    } finally {
+      this.update({ uploading: this.view.uploading - pending });
+    }
+  };
 
   retain = () => {
     this.viewers += 1;
@@ -231,7 +264,7 @@ export class SessionStream {
   sendPrompt = async (text: string) => {
     const selected = this.view.files;
     const prompt = messageWithFiles(text, selected);
-    if (!prompt || this.view.sending || this.view.stopping) return;
+    if (!prompt || this.view.sending || this.view.stopping || this.view.uploading) return;
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
     this.update({ sending: true, error: null });

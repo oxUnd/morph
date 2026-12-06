@@ -3,7 +3,9 @@ import { useLayoutEffect, useRef } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import type { VideoClip } from "@/lib/media-selection";
 import type { DraftFile } from "@/lib/message-files";
+import { AttachmentPicker } from "./attachment-picker";
 
 export function Composer({
   value,
@@ -17,6 +19,8 @@ export function Composer({
   files = [],
   onRemoveFile,
   focusVersion = 0,
+  uploading = false,
+  onUpload,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -29,6 +33,8 @@ export function Composer({
   files?: DraftFile[];
   onRemoveFile?: (id: string) => void;
   focusVersion?: number;
+  uploading?: boolean;
+  onUpload?: (files: File[], clip?: VideoClip) => Promise<void>;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -43,7 +49,7 @@ export function Composer({
   }, [value]);
 
   async function submit() {
-    if ((!value.trim() && !files.length) || sending || stopping || disabled) return;
+    if ((!value.trim() && !files.length) || sending || stopping || disabled || uploading) return;
     try {
       await onSend(value);
     } catch {
@@ -93,6 +99,7 @@ export function Composer({
           }}
         />
         <div className="mb-1 flex shrink-0 gap-1.5">
+          {onUpload && <AttachmentPicker disabled={disabled || uploading} onUpload={onUpload} />}
           {running && (
             <Button
               aria-label={stopping ? "Stopping" : "Stop"}
@@ -109,7 +116,9 @@ export function Composer({
           <Button
             size="sm"
             aria-label={running ? "Send feedback" : "Send message"}
-            disabled={(!value.trim() && !files.length) || sending || stopping || disabled}
+            disabled={
+              (!value.trim() && !files.length) || sending || stopping || disabled || uploading
+            }
             onClick={() => void submit()}
           >
             {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
@@ -117,6 +126,11 @@ export function Composer({
           </Button>
         </div>
       </div>
+      {uploading && (
+        <p role="status" className="mt-2 text-xs text-muted-foreground">
+          Uploading attachments…
+        </p>
+      )}
       <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
         {running
           ? "Feedback is queued for the next input boundary. You can switch conversations while Morph works."

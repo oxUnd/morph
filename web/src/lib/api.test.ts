@@ -87,3 +87,51 @@ it("fetches file content with header authentication and escaped paths", async ()
     clearAuth();
   }
 });
+
+it("uploads raw file bytes with authenticated headers and an escaped filename", async () => {
+  setAuth("upload-token", "fixture");
+  const file = new File(["\u0000binary"], "报告 #1.txt");
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ path: "uploads/test/报告 #1.txt" }), { status: 201 }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await api.uploadFile("ses_files", file);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toContain("/api/sessions/ses_files/files?name=");
+    expect(new URL(url, "http://test").searchParams.get("name")).toBe(file.name);
+    expect(init.body).toBe(file);
+    expect(init.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(init.headers.get("Authorization")).toBe("Bearer upload-token");
+    expect(url).not.toContain("upload-token");
+  } finally {
+    clearAuth();
+  }
+});
+
+it("requests a real MP4 clip from the chosen source range and crop", async () => {
+  const source = new File(["source bytes"], "source.webm");
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ path: "uploads/clip.mp4" }), { status: 201 }));
+  vi.stubGlobal("fetch", fetch);
+  await api.uploadFile("session", source, {
+    start: 2.5,
+    end: 7,
+    crop: { x: 25, y: 10, width: 50, height: 80 },
+  });
+  const [url, init] = fetch.mock.calls[0];
+  const params = new URL(url, "http://test").searchParams;
+  expect(Object.fromEntries(params)).toEqual({
+    name: "source-clip-2.500-7.000s.mp4",
+    clip_start: "2.5",
+    clip_end: "7",
+    crop_x: "25",
+    crop_y: "10",
+    crop_width: "50",
+    crop_height: "80",
+  });
+  expect(init.body).toBe(source);
+});

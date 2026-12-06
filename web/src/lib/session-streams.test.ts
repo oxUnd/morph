@@ -4,7 +4,7 @@ import { SessionStreams } from "./session-streams";
 
 vi.mock("./auth", () => ({ authHeaders: () => ({}), clearAuth: vi.fn() }));
 vi.mock("./api", () => ({
-  api: { sendTurn: vi.fn(), postAction: vi.fn() },
+  api: { sendTurn: vi.fn(), postAction: vi.fn(), uploadFile: vi.fn() },
   errorMessage: (error: Error) => error.message,
 }));
 afterEach(() => {
@@ -193,5 +193,68 @@ it("does not leave feedback queued if completion beats the HTTP acknowledgement"
   await pending;
   expect(stream.getSnapshot().state.turnId).toBeNull();
   expect(stream.getSnapshot().state.items[0]).toMatchObject({ delivery: "unconfirmed" });
+  registry.dispose();
+});
+
+it("keeps uploaded files session-local, blocks premature sends and retries only remaining files", async () => {
+  const { registry } = fixture();
+  const stream = registry.get("uploads");
+  const files = [new File(["one"], "one.txt"), new File(["two"], "two.txt")];
+  const metadata = (name: string) => ({
+    root: "workspace" as const,
+    path: `uploads/${name}`,
+    name,
+    mime: "text/plain",
+    type: "file" as const,
+    size_bytes: 3,
+    modified_at: 1,
+  });
+  let finish!: (file: ReturnType<typeof metadata>) => void;
+  vi.mocked(api.uploadFile).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  vi.mocked(api.uploadFile).mockRejectedValueOnce(new Error("Connection lost"));
+  stream.setDraft("Read these");
+  const upload = stream.upload(files);
+  expect(stream.getSnapshot().uploading).toBe(2);
+  await stream.sendPrompt("Read these");
+  expect(api.sendTurn).not.toHaveBeenCalled();
+  finish(metadata("one.txt"));
+  await expect(upload).rejects.toMatchObject({ message: "Connection lost", remaining: [files[1]] });
+  expect(stream.getSnapshot().uploading).toBe(0);
+  expect(stream.getSnapshot().error).toBe("Connection lost");
+  expect(stream.getSnapshot().files.map((item) => item.file.name)).toEqual(["one.txt"]);
+  expect(registry.get("other").getSnapshot().files).toHaveLength(0);
+  expect(files).toHaveLength(2);
+  vi.mocked(api.uploadFile).mockResolvedValueOnce(metadata("two.txt"));
+  await stream.upload([files[1]]);
+  expect(stream.getSnapshot().error).toBeNull();
+  expect(stream.getSnapshot().files.map((item) => item.file.name)).toEqual(["one.txt", "two.txt"]);
+  vi.mocked(api.sendTurn).mockResolvedValue({ turn_id: "uploaded", status: "running" });
+  await stream.sendPrompt("Read these");
+  expect(api.sendTurn).toHaveBeenCalledWith(
+    "uploads",
+    expect.stringContaining("morph-file://workspace/uploads/one.txt"),
+    [
+      { root: "workspace", path: "uploads/one.txt" },
+      { root: "workspace", path: "uploads/two.txt" },
+    ],
+  );
+  expect(stream.getSnapshot().files).toHaveLength(0);
+  registry.dispose();
+});
+
+it("reserves attachment slots during uploads and rejects oversized files before sending bytes", async () => {
+  const { registry } = fixture();
+  const stream = registry.get("uploads");
+  const files = Array.from({ length: 17 }, (_, index) => new File([], `${index}.txt`));
+  await expect(stream.upload(files)).rejects.toThrow("16 files");
+  const large = new File([], "large.bin");
+  Object.defineProperty(large, "size", { value: 64 * 1024 * 1024 + 1 });
+  await expect(stream.upload([large])).rejects.toThrow("64 MiB");
+  expect(api.uploadFile).not.toHaveBeenCalled();
+  expect(stream.getSnapshot().uploading).toBe(0);
   registry.dispose();
 });

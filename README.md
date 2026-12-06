@@ -51,6 +51,11 @@ libcurl ≥ 7.85 with asynchronous DNS, libuv ≥ 1.44, GNU Readline ≥ 8, zlib
 FreeType, HarfBuzz, libvips, Cairo and PangoCairo. A fresh checkout also needs
 the MathJax source tree at the path shown below.
 
+FastCGI Web video clipping also needs `ffmpeg` and `ffprobe` on the server PATH,
+with the `fd` protocol, libx264 and AAC. The FastCGI API integration test requires
+them and validates real clip encoding/decoding. Original uploads and browser
+frame capture work without these executables. On macOS, use `brew install ffmpeg`.
+
 On macOS, install the dependencies with Homebrew:
 
 ```bash

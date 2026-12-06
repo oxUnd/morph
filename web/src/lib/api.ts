@@ -16,6 +16,7 @@ import type {
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
 import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
+import { captureName, type VideoClip } from "./media-selection";
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 
@@ -230,6 +231,25 @@ export const api = {
     return request<ManagedFile>(
       `/api/sessions/${encodeURIComponent(sessionId)}/files/meta?${fileQuery(reference)}`,
     );
+  },
+
+  uploadFile(sessionId: string, file: File, clip?: VideoClip): Promise<ManagedFile> {
+    const query = new URLSearchParams({
+      name: clip
+        ? captureName(file.name, `clip-${clip.start.toFixed(3)}-${clip.end.toFixed(3)}s`, "mp4")
+        : file.name,
+    });
+    if (clip) {
+      query.set("clip_start", String(clip.start));
+      query.set("clip_end", String(clip.end));
+      for (const key of ["x", "y", "width", "height"] as const)
+        query.set(`crop_${key}`, String(clip.crop[key]));
+    }
+    return request<ManagedFile>(`/api/sessions/${encodeURIComponent(sessionId)}/files?${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
   },
 
   async fileContent(sessionId: string, reference: FileReference, preview = false): Promise<Blob> {

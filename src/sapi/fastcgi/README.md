@@ -178,6 +178,7 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | POST | `/api/sessions/:id/actions` | Targeted execution controls and interaction replies |
 | GET | `/api/sessions/:id/events` | SSE with optional `Last-Event-ID` |
 | GET | `/api/sessions/:id/files` | File manager directory page: `root?`, `path?`, `offset?`, `limit?` |
+| POST | `/api/sessions/:id/files?name=...` | Raw `application/octet-stream` upload (64 MiB), returns file metadata (201) |
 | GET | `/api/sessions/:id/files/meta` | File metadata by `root?` + `path`, or `artifact` ID |
 | GET | `/api/sessions/:id/files/content` | Authenticated binary download using the same reference |
 | GET | `/api/sessions/:id/artifacts` | Owned registered artifacts |
@@ -217,7 +218,7 @@ expected turn, so delayed controls cannot affect a replacement. Optional questio
 progress disables its runtime idle timeout. Required questions still require an
 answer; preselection and timeout are not human approval.
 
-Malformed JSON/types return 400, oversized bodies return 413 (4 MiB limit),
+Malformed JSON/types return 400, oversized JSON bodies return 413 (4 MiB limit),
 quota exhaustion returns 429, busy/stale controls return 409, capacity/shutdown
 returns 503 and bounded request waits expire with 504. A 202 reports runtime
 admission; completion/result/persistence status arrives in `turn_end`.
@@ -298,6 +299,56 @@ current composer. Attachments retain the text draft, support removal and stay
 session-local across navigation. The limit is 16; attachment-only messages are
 supported. Failure preserves the draft and selected files. Success clears only
 submitted files and preserves concurrent edits. Reload clears unsent drafts/files.
+
+The composer's paperclip accepts multiple local files, images and videos. Each
+selection opens a preview: **Attach original** keeps its bytes; images also offer
+drag selection or numeric percentage bounds and **Attach selected region**.
+For videos, use playback/seek controls and the frame-position slider, then
+**Add current frame** at each desired moment. Optional percentage bounds crop
+each frame. Remove unwanted thumbnails and attach the selected frames in capture
+order. Only those PNGs are sent when choosing a crop or frames; the original is
+uploaded only when explicitly selected. Captures retain native pixels up to a
+4096-pixel longest edge. Unsupported browser media can still be attached as an
+original. No document parser runs in the browser or upload handler: the model
+uses the existing file/media tools to read or extract the needed text/content.
+
+Videos also offer a **Video clip** timeline. Drag either boundary to choose an
+arbitrary start/end, or drag the highlighted range to move the selection while
+keeping its length. Arrow keys move a focused boundary/range by 0.05 seconds;
+Shift uses one second, Home/End move to the available limits. **Preview selected
+clip** plays that range. **Attach selected clip** exports a real H.264/AAC MP4
+with the selected time range and percentage crop; audio is retained when present.
+The clip joins the draft as one video attachment for the model's media tools.
+The source is transferred temporarily for encoding, then removed; only the
+result is retained. Failed exports preserve the selected range for retry.
+
+Clip uploads use the same raw endpoint with `clip_start` and `clip_end` in
+seconds and optional `crop_x`, `crop_y`, `crop_width`, `crop_height` percentages
+(defaults 0, 0, 100, 100). The requested name must end in `.mp4`. Ranges must be
+at least 0.05 seconds, end no later than 24 hours, and fit the decoded source.
+Sources and outputs each have a 64 MiB limit. The server needs `ffmpeg` and
+`ffprobe` on PATH with the `fd` protocol, libx264 and AAC. Media processes receive
+only inherited upload/output descriptors; file/network input protocols and
+playlist demuxers are unavailable. Probe/encode share a 120-second monotonic
+deadline and stop on shutdown or output-size overflow. Unsupported/invalid media
+returns 400; missing executables return 501. The FastCGI API integration test
+requires these executables and decodes a nonzero-range clip to verify its content,
+duration, audio, crop dimensions and cleanup on failure.
+
+Uploads are authenticated and session-owned, streamed into fresh private
+`workspace/uploads/upload_<random-id>/<filename>` directories. They accept any
+file type, including empty and binary files, up to 64 MiB per uploaded file;
+filenames are limited to 240 UTF-8 bytes and cannot contain path separators or
+control characters. JSON endpoints retain their 4 MiB limit. The nginx example
+allows 64 MiB request bodies; custom proxies must allow that size too. No
+destination path is accepted, symlinks are refused, duplicate names do not
+overwrite files, and incomplete uploads are removed. Uploading does not start a
+model turn. Completed uploads join the session draft; send waits for uploads to
+finish. Failures keep completed attachments and the selection for retry; a
+partial multi-frame retry uploads only remaining frames. Removing an attachment
+or skipping a selection does not delete already uploaded workspace files. Those
+files survive reload/restart and remain accessible through **Files**, while
+unsubmitted local selections clear on navigation or reload.
 
 `POST /turns` and a `prompt` action accept an optional `attachments` array of
 file-manager references (`root`, `path`, or the current session's `artifact`).

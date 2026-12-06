@@ -15,6 +15,8 @@ function setStream(state: StreamState) {
     state,
     draft: "",
     files: [],
+    uploading: 0,
+    uploadFiles: vi.fn(),
     focusVersion: 0,
     removeFile: vi.fn(),
     sending: false,

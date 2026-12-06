@@ -46,6 +46,7 @@ void handle_sse(request_t *r);
 
 /* File manager: owned mounts, metadata and authenticated content. */
 void handle_list_files(request_t *r);
+void handle_upload_file(request_t *r);
 void handle_file_meta(request_t *r);
 void handle_file_content(request_t *r);
 
