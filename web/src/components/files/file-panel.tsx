@@ -1,12 +1,13 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, File, Folder, RefreshCw, X } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import type { FileReference, FileRoot, ManagedFile } from "@/lib/files";
 import { formatBytes } from "@/lib/utils";
 import { FilePreview } from "./file-preview";
+import { FileTimestamps } from "./file-timestamps";
 
 export function FilePanel({
   sessionId,
@@ -19,6 +20,7 @@ export function FilePanel({
   onSelect: (file: FileReference | null) => void;
   onClose: () => void;
 }) {
+  const rowId = useId();
   const [root, setRoot] = useState<FileRoot>("workspace");
   const [path, setPath] = useState("");
   const locate = useCallback(
@@ -137,7 +139,7 @@ export function FilePanel({
                 </span>
               ))}
           </nav>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <div className="@container min-h-0 flex-1 overflow-y-auto p-2">
             {query.isPending && (
               <div className="space-y-3 p-3" role="status" aria-label="Loading files">
                 <Skeleton className="h-4 w-3/4" />
@@ -168,23 +170,28 @@ export function FilePanel({
               <button
                 key={entry.path}
                 type="button"
-                className="flex w-full items-center gap-3 rounded px-3 py-2.5 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                aria-label={entry.name}
+                aria-describedby={`${rowId}-${encodeURIComponent(entry.path)}`}
+                title={entry.name}
+                className="grid w-full grid-cols-[minmax(0,1fr)_4rem] items-center gap-x-3 gap-y-1 rounded px-3 py-2.5 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring @min-[520px]:grid-cols-[minmax(0,1fr)_auto_4rem]"
                 onClick={() => (entry.type === "directory" ? setPath(entry.path) : onSelect(entry))}
               >
-                {entry.type === "directory" ? (
-                  <Folder className="size-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <File className="size-4 shrink-0 text-muted-foreground" />
-                )}
-                <span className="min-w-0 flex-1 break-all">{entry.name}</span>
-                {entry.type === "file" && (
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {formatBytes(entry.size_bytes)}
-                  </span>
-                )}
-                {entry.type === "directory" && (
-                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
+                <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
+                  {entry.type === "directory" ? (
+                    <Folder className="size-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <File className="size-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="min-w-0 break-all">{entry.name}</span>
+                </span>
+                <FileTimestamps id={`${rowId}-${encodeURIComponent(entry.path)}`} file={entry} />
+                <span className="col-start-2 row-start-1 justify-self-end text-xs tabular-nums text-muted-foreground @min-[520px]:col-start-3">
+                  {entry.type === "file" ? (
+                    formatBytes(entry.size_bytes)
+                  ) : (
+                    <ChevronRight className="size-3.5" />
+                  )}
+                </span>
               </button>
             ))}
             {query.hasNextPage && (

@@ -486,8 +486,13 @@ Core databases and runtime configuration are outside the mounts. Existing
 artifact downloads use the same confined descriptor-relative content reader.
 No additional persistent file index, SQL or copies of generated files are used.
 
-Metadata contains `root`, `path`, `name`, `type`, `mime`, `size_bytes` and
-`modified_at`. Directory responses add `items`, `offset`, `limit`, `has_more`;
+Metadata contains `root`, `path`, `name`, `type`, `mime`, `size_bytes`,
+`created_at` and `modified_at`. Times are Unix seconds. `created_at` is the
+filesystem birth time (macOS stat / Linux statx where available), or null when
+unsupported; POSIX ctime is never used as creation time. List rows display both
+times in the browser's local time zone, between name and size on wide panels
+and below the name on narrow panels; unavailable values display a dash.
+Directory responses add `items`, `offset`, `limit`, `has_more`;
 entries sort directories first then by name. Pages default to 200, maximum 500;
 directories exceeding 10000 entries return 413. Symlink
 entries and special files are excluded. Descriptor-relative opens reject symlink

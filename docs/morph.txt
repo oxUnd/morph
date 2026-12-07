@@ -1644,9 +1644,13 @@ Only runtime artifact events register outputs. Referencing an existing file in
 an answer does not register another generated result.
 
 Files opens a file manager beside the conversation (full width on small screens).
-Workspace and Outputs browse the authenticated user's two file mounts. Message
-links, local images and registered artifacts all use the same authenticated file
-protocol, including restored history. Relative message paths resolve from the
+Workspace and Outputs browse the authenticated user's two file mounts.
+The list shows each entry's Created and Modified times in the browser's local
+time zone, including the date and year. Times sit between the name and size in
+wider panels and below the name in narrow panels. Created uses the filesystem's
+birth time; unavailable timestamps display a dash, never a substituted ctime.
+Message links, local images and registered artifacts use the same authenticated
+file protocol, including restored history. Relative message paths resolve from the
 session working directory; links inside a Markdown/HTML preview resolve from
 that file's directory. Absolute paths are accepted only inside these mounts.
 The manager previews images, audio/video, HTML, Markdown and text/JSON; other

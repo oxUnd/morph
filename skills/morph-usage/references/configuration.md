@@ -788,6 +788,11 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
+List rows show Created and Modified timestamps (date, year and time) in the
+browser's local time zone, between the filename and size on wide panels and
+below the name on narrow panels. Created is the filesystem birth time; an
+unavailable timestamp displays a dash. Metadata-change time is never substituted
+for creation time.
 Desktop panel widths are adjustable: drag the conversation list's right edge or
 the Files panel's left edge. Each width is remembered in this browser, independently
 of `config.toml`. Double-click a divider or focus it and press Enter to restore its

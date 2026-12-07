@@ -174,6 +174,34 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
     print('PASS: authenticated native media, byte ranges, HEAD, confinement and revocation')
 
 
+def verify_file_times(endpoint, files, folder, user):
+    fixture = folder / 'file-times.txt'
+    fixture.write_text('timestamps')
+    query = urllib.parse.urlencode({'root': 'workspace', 'path': 'demo/file-times.txt'})
+    status, _, raw = call(endpoint, 'GET', files + '/meta', query=query, user=user)
+    metadata = json.loads(raw)
+    assert status == 200 and 'created_at' in metadata, (status, raw)
+    info = fixture.stat()
+    created = metadata['created_at']
+    assert created is None or created > 0, metadata
+    if hasattr(info, 'st_birthtime'):
+        assert created == int(info.st_birthtime), (metadata, info)
+    assert metadata['modified_at'] == int(info.st_mtime), metadata
+
+    modified = int(info.st_mtime) + 120
+    os.utime(fixture, (info.st_atime, modified))
+    fixture.chmod(0o600)
+    status, _, raw = call(endpoint, 'GET', files + '/meta', query=query, user=user)
+    changed = json.loads(raw)
+    assert status == 200 and changed['created_at'] == created, (status, raw)
+    assert changed['modified_at'] == modified, changed
+    query = urllib.parse.urlencode({'root': 'workspace', 'path': 'demo'})
+    status, _, raw = call(endpoint, 'GET', files, query=query, user=user)
+    listed = next(item for item in json.loads(raw)['items'] if item['name'] == fixture.name)
+    assert status == 200 and listed['created_at'] == created, (status, listed)
+    assert listed['modified_at'] == modified, listed
+
+
 def verify_video_clip(endpoint, files, user, workspace, database):
     ffmpeg = shutil.which('ffmpeg')
     ffprobe = shutil.which('ffprobe')
@@ -408,6 +436,7 @@ retry_count = 0
                 output.mkdir(exist_ok=True, parents=True)
                 (output / 'result.txt').write_text('generated')
                 files = f'/api/sessions/{session}/files'
+                verify_file_times(endpoint, files, folder, user)
                 # Upload raw bytes, including empty/binary files and bodies
                 # larger than the JSON limit. Preserve names without trusting
                 # client paths or allowing replacement of existing uploads.

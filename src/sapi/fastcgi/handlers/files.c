@@ -349,7 +349,32 @@ static void file_error(request_t *request, int rc)
 		reply_404(request);
 }
 
-static cJSON *file_metadata(const char *root, const char *path, const struct stat *info)
+/* Birth time is optional. POSIX ctime tracks metadata changes, not creation. */
+static int64_t file_created_at(int directory, const char *name, const struct stat *info)
+{
+#if defined(__APPLE__)
+	(void)directory;
+	(void)name;
+	return info->st_birthtimespec.tv_sec > 0 ? (int64_t)info->st_birthtimespec.tv_sec : 0;
+#elif defined(__linux__) && defined(STATX_BTIME) && defined(AT_EMPTY_PATH)
+	struct statx details = {0};
+	int flags = AT_SYMLINK_NOFOLLOW | (name[0] ? 0 : AT_EMPTY_PATH);
+	if (!statx(directory, name, flags, STATX_BTIME | STATX_INO, &details) &&
+	    (details.stx_mask & STATX_BTIME) && (details.stx_mask & STATX_INO) &&
+	    details.stx_ino == (uint64_t)info->st_ino && details.stx_btime.tv_sec > 0)
+		return details.stx_btime.tv_sec;
+
+	return 0;
+#else
+	(void)directory;
+	(void)name;
+	(void)info;
+	return 0;
+#endif
+}
+
+static cJSON *file_metadata(const char *root, const char *path, const struct stat *info,
+			    int64_t created_at)
 {
 	cJSON *json = cJSON_CreateObject();
 	if (!json)
@@ -376,7 +401,9 @@ static cJSON *file_metadata(const char *root, const char *path, const struct sta
 	    !cJSON_AddStringToObject(json, "mime", file_mime(path)) ||
 	    !cJSON_AddStringToObject(json, "version", nb_buf_cstr(&version)) ||
 	    !cJSON_AddNumberToObject(json, "size_bytes", (double)info->st_size) ||
-	    !cJSON_AddNumberToObject(json, "modified_at", (double)info->st_mtime)) {
+	    !cJSON_AddNumberToObject(json, "modified_at", (double)info->st_mtime) ||
+	    !(created_at > 0 ? cJSON_AddNumberToObject(json, "created_at", (double)created_at)
+			    : cJSON_AddNullToObject(json, "created_at"))) {
 		cJSON_Delete(json);
 		return NULL;
 	}
@@ -674,7 +701,8 @@ void handle_upload_file(request_t *request)
 		rc = NB_ERR_NOMEM;
 
 	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
-		rc ? NULL : file_metadata("workspace", nb_buf_cstr(&path), &info);
+		rc ? NULL : file_metadata("workspace", nb_buf_cstr(&path), &info,
+					 file_created_at(upload.descriptor, "", &info));
 	char *body NB_CLEANUP(nb_charp_cleanup) = metadata ? cJSON_PrintUnformatted(metadata) : NULL;
 	if (rc || !body) {
 		reply_500(request, "file upload failed");
@@ -710,7 +738,8 @@ void handle_file_meta(request_t *request)
 		return;
 	}
 
-	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info);
+	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info,
+		file_created_at(file.fd, "", &file.info));
 	if (json && !strcmp(file.root, "output")) {
 		nb_buf relative NB_CLEANUP(nb_buf_cleanup) = {0};
 		char *generation_json NB_CLEANUP(nb_charp_cleanup) = NULL;
@@ -840,7 +869,8 @@ void handle_list_files(request_t *request)
 		return;
 	}
 
-	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info);
+	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info,
+		file_created_at(dirfd(directory), "", &file.info));
 	cJSON *items = json ? cJSON_AddArrayToObject(json, "items") : NULL;
 	if (!items) {
 		file_error(request, NB_ERR_NOMEM);
@@ -855,7 +885,8 @@ void handle_list_files(request_t *request)
 		const struct file_entry *item = nb_vec_at(&entries, index);
 		nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
 		rc = nb_path_concat(&path, file.path, item->name);
-		cJSON *metadata = rc ? NULL : file_metadata(file.root, nb_buf_cstr(&path), &item->info);
+		cJSON *metadata = rc ? NULL : file_metadata(file.root, nb_buf_cstr(&path), &item->info,
+			file_created_at(dirfd(directory), item->name, &item->info));
 		if (!metadata || !cJSON_AddItemToArray(items, metadata)) {
 			cJSON_Delete(metadata);
 			file_error(request, NB_ERR_NOMEM);

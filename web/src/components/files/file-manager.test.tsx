@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Markdown } from "@/components/markdown";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
 import { api } from "@/lib/api";
 import { FileBaseContext, FileContext } from "@/lib/file-context";
 import { FileManagerProvider, FilesButton } from "./file-manager-provider";
+import { FilePanel } from "./file-panel";
 import { FilePreview } from "./file-preview";
 
 afterEach(() => {
@@ -73,6 +74,48 @@ it("browses real directory results and closes the panel", async () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Close files" }));
   expect(screen.queryByRole("complementary", { name: "File manager" })).toBeNull();
+});
+
+it("shows distinct creation and modification times in each file row and keeps it selectable", async () => {
+  const file = {
+    root: "output" as const,
+    path: "clip.mp4",
+    name: "clip.mp4",
+    type: "file" as const,
+    mime: "video/mp4",
+    size_bytes: 2048,
+    created_at: 1796601600,
+    modified_at: 1796688000,
+  };
+  vi.spyOn(api, "listFiles").mockResolvedValue({
+    ...file,
+    items: [file, { ...file, path: "old.mp4", name: "old.mp4", created_at: null, modified_at: 0 }],
+    has_more: false,
+    offset: 0,
+    limit: 200,
+  });
+  const select = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePanel sessionId="s" selected={null} onSelect={select} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const row = await screen.findByRole("button", { name: "clip.mp4" });
+  expect(within(row).getByText("Created")).toBeTruthy();
+  expect(within(row).getByText("Modified")).toBeTruthy();
+  const description = document.getElementById(row.getAttribute("aria-describedby") ?? "");
+  expect(description?.textContent).toContain("Created");
+  expect(description?.textContent).toContain("Modified");
+  expect(Array.from(row.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
+    "2026-12-07T00:00:00.000Z",
+    "2026-12-08T00:00:00.000Z",
+  ]);
+  const unknown = screen.getByRole("button", { name: "old.mp4" });
+  expect(unknown.querySelector("time")).toBeNull();
+  expect(within(unknown).getByTitle("Created time unavailable").textContent).toBe("—");
+  expect(within(unknown).getByTitle("Modified time unavailable").textContent).toBe("—");
+  fireEvent.click(row.querySelector("time") as HTMLTimeElement);
+  expect(select).toHaveBeenCalledWith(file);
 });
 
 it("previews generated HTML in a sandbox and provides its source", async () => {

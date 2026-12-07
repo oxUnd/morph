@@ -10,6 +10,7 @@ export interface ManagedFile extends FileReference {
   type: "directory" | "file";
   mime: string;
   size_bytes: number;
+  created_at?: number | null;
   modified_at: number;
   version?: string;
   stream_url?: string;
