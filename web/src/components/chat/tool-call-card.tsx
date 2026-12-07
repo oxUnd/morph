@@ -8,21 +8,27 @@ import { cn, formatMaybeJson } from "@/lib/utils";
 
 type ToolItem = Extract<StreamItem, { kind: "tool" }>;
 export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: () => void }) {
-  const [open, setOpen] = useState(item.status === "running" || item.status === "error");
+  const phase = item.phase ?? (item.result !== undefined ? "result" : "call");
+  const [open, setOpen] = useState(
+    (phase === "stream" && item.status === "running") || item.status === "error",
+  );
   const [inspecting, setInspecting] = useState(false);
   useEffect(() => {
-    if (!inspecting) setOpen(item.status === "running" || item.status === "error");
-  }, [item.status, inspecting]);
+    if (!inspecting)
+      setOpen((phase === "stream" && item.status === "running") || item.status === "error");
+  }, [phase, item.status, inspecting]);
   const output = toolOutput(item.result) || item.stream || "";
   const summary = toolSummary(item.args);
   const Icon =
-    item.status === "running"
-      ? Loader2
-      : item.status === "error"
-        ? TriangleAlert
-        : item.status === "stopped"
-          ? Minus
-          : Check;
+    phase === "call"
+      ? ChevronRight
+      : item.status === "running"
+        ? Loader2
+        : item.status === "error"
+          ? TriangleAlert
+          : item.status === "stopped"
+            ? Minus
+            : Check;
   return (
     <Collapsible.Root
       open={open}
@@ -41,7 +47,7 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
           <Icon
             className={cn(
               "mt-0.5 size-3.5 shrink-0",
-              item.status === "running"
+              item.status === "running" && phase !== "call"
                 ? "animate-spin text-primary"
                 : item.status === "error"
                   ? "text-destructive"
@@ -50,6 +56,9 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
           />
           <span className="min-w-0 flex-1">
             <span className="font-medium">{item.tool}</span>
+            <span className="ml-2 text-muted-foreground">
+              {phase === "call" ? "Call" : phase === "result" ? "Result" : "Live output"}
+            </span>
             {summary && (
               <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
                 {summary}
@@ -57,13 +66,15 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
             )}
           </span>
           <span className="sr-only">
-            {item.status === "running"
-              ? "Running"
-              : item.status === "done"
-                ? "Done"
-                : item.status === "stopped"
-                  ? "Stopped"
-                  : "Failed"}
+            {phase === "call"
+              ? "Requested"
+              : item.status === "running"
+                ? "Running"
+                : item.status === "done"
+                  ? "Done"
+                  : item.status === "stopped"
+                    ? "Stopped"
+                    : "Failed"}
           </span>
           <ChevronRight
             className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")}
@@ -73,7 +84,7 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
       <Collapsible.Content className="ml-5 min-w-0 pt-1">
         {output ? (
           <CodeBlock label={item.status === "running" ? "Live output" : "Output"} value={output} />
-        ) : item.status === "running" ? (
+        ) : item.status === "running" && phase !== "call" ? (
           <p className="py-2 text-xs text-muted-foreground">Waiting for tool output…</p>
         ) : null}
         <details className="my-2 text-[11px] text-muted-foreground">

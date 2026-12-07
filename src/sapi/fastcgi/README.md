@@ -301,16 +301,18 @@ cmake --install build --prefix /usr/local
 The conversation and composer are centered in the space next to navigation;
 user messages have a subtle background. The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
-History loads 100 records at a time; **Load earlier messages** follows the
-previous sequence cursor and retains already loaded pages. Merging recent pages
-with the live stream preserves chronological turn order, with one rendered copy
-of each answer. An identical trailing Working preview is
-replaced by the completed reply; distinct reasoning remains available.
-Execution-details groups contain consecutive process rows, separated by replies
-and consumed feedback. Generated files remain compact links in their group and
-in Files. Tool icons convey status, with accessible text labels. The latest active
-group expands while running; earlier groups collapse unless failed or manually
-inspected. Thought and reasoning stay in
+The transcript is a flat timeline in server delivery order; restored history uses
+`sequence_no`. Turn IDs do not group or reorder rows. Tool calls, streamed output
+and results each keep their own positions, including when concurrent work finishes
+out of order or user feedback arrives between a call and its result. Only adjacent
+chunks of the same text stream extend a row. Different sources and intervening
+messages remain boundaries. Distinct events with identical content remain distinct;
+replayed event IDs/runtime sequences are deduplicated. Final completion replaces
+the current answer preview without moving other rows. Live questions and approvals
+remain at their arrival positions. **Load earlier messages** fetches previous
+100-record history pages without moving existing live rows. Generated files stay
+compact links at their delivered positions and in Files. Each row expands
+independently; there is no execution-group wrapper. Thought and reasoning stay in
 compact, collapsed rows without a moving text preview. Expanding a row pauses
 conversation following and opens a bounded, independently scrollable reader.
 Live reader text updates every 250 ms; completion flushes the full text at once.

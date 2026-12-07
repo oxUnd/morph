@@ -129,7 +129,7 @@ describe("streamReducer transcript", () => {
     expect(state.items).toHaveLength(1);
     expect(state.items[0]).toMatchObject({ kind: "final", text: "The video is ready." });
     const replayed = dispatchEvent(state, {
-      id: 4,
+      id: 3,
       type: "final",
       data: { turn_id: "turn", text: "The video is ready." },
     });
@@ -175,10 +175,17 @@ describe("streamReducer transcript", () => {
 
     expect(withTool.items[0]).toMatchObject({
       kind: "reasoning",
-      text: "Looking at files",
+      text: "Looking ",
+      source: "reasoning",
       open: false,
     });
-    expect(withTool.items[1]).toMatchObject({ kind: "tool", tool: "file_read" });
+    expect(withTool.items[1]).toMatchObject({
+      kind: "reasoning",
+      text: "at files",
+      source: "thought",
+      open: false,
+    });
+    expect(withTool.items[2]).toMatchObject({ kind: "tool", phase: "call", tool: "file_read" });
   });
 });
 
@@ -219,9 +226,10 @@ describe("runtime snapshots", () => {
       },
     });
     expect(restored.items.map((item) => item.kind)).toEqual(["tool", "artifact", "final", "user"]);
-    restored = dispatchEvent(restored, { id: 0, type: "artifact_ready", data: artifact });
-    restored = dispatchEvent(restored, { id: 0, type: "artifact_ready", data: artifact });
-    expect(restored.items.filter((item) => item.kind === "artifact")).toHaveLength(1);
+    restored = dispatchEvent(restored, { id: 20, type: "artifact_ready", data: artifact });
+    const replayed = dispatchEvent(restored, { id: 20, type: "artifact_ready", data: artifact });
+    expect(replayed.items).toEqual(restored.items);
+    expect(restored.items.filter((item) => item.kind === "artifact")).toHaveLength(2);
     expect(restored.items[1]).toMatchObject({ kind: "artifact", id: "image" });
   });
 
@@ -297,9 +305,10 @@ it("keeps repeated calls to the same tool separate and preserves tool failures",
       result: { ok: false, error: "denied" },
     },
   });
-  expect(state.items).toHaveLength(2);
-  expect(state.items[0]).toMatchObject({ toolCallId: "first", status: "error" });
-  expect(state.items[1]).toMatchObject({ toolCallId: "second", status: "running" });
+  expect(state.items).toHaveLength(3);
+  expect(state.items[0]).toMatchObject({ toolCallId: "first", phase: "call", status: "running" });
+  expect(state.items[1]).toMatchObject({ toolCallId: "second", phase: "call", status: "running" });
+  expect(state.items[2]).toMatchObject({ toolCallId: "first", phase: "result", status: "error" });
 });
 
 it("preserves repeated queued feedback across a reconnect until consumption is confirmed", () => {
@@ -401,4 +410,214 @@ it("scopes provider tool call ids to their turn", () => {
   expect(state.items).toHaveLength(2);
   expect(state.items[0]).toMatchObject({ turnId: "old", args: { command: "old" } });
   expect(state.items[1]).toMatchObject({ turnId: "new", args: { command: "new" } });
+});
+
+describe("strict server chronology", () => {
+  it("does not join text deltas across a consumed user message or a different source", () => {
+    let state = createInitialStreamState();
+    const events: SessionEvent[] = [
+      { id: 1, type: "reasoning", data: { turn_id: "A", text: "Before" } },
+      {
+        id: 2,
+        type: "runtime_event",
+        data: { turn_id: "A", event: { name: "react.user.steer", data: { text: "Correction" } } },
+      },
+      { id: 3, type: "reasoning", data: { turn_id: "A", text: "After" } },
+      { id: 4, type: "thought", data: { turn_id: "A", text: "Public update" } },
+      { id: 5, type: "reasoning", data: { turn_id: "B", text: "Other turn" } },
+      { id: 6, type: "reasoning", data: { turn_id: "A", text: "A resumes" } },
+    ];
+    for (const event of events) state = dispatchEvent(state, event);
+    expect(state.items.map((item) => "text" in item && item.text)).toEqual([
+      "Before",
+      "Correction",
+      "After",
+      "Public update",
+      "Other turn",
+      "A resumes",
+    ]);
+  });
+
+  it("keeps parallel calls and reversed completion order as four separate events", () => {
+    let state = createInitialStreamState();
+    for (const [id, type, call] of [
+      [1, "tool_call", "A"],
+      [2, "tool_call", "B"],
+      [3, "tool_result", "B"],
+      [4, "tool_result", "A"],
+    ] as const) {
+      state = dispatchEvent(state, {
+        id,
+        type,
+        data: { turn_id: "turn", tool: "exec", tool_call_id: call, args: {}, result: call },
+      });
+    }
+    expect(
+      state.items.map((item) => item.kind === "tool" && [item.phase, item.toolCallId]),
+    ).toEqual([
+      ["call", "A"],
+      ["call", "B"],
+      ["result", "B"],
+      ["result", "A"],
+    ]);
+    expect(state.items[0]).not.toHaveProperty("result");
+  });
+
+  it("does not pull later streamed output backwards across another server event", () => {
+    let state = createInitialStreamState();
+    const events: SessionEvent[] = [
+      {
+        id: 1,
+        type: "tool_call",
+        data: { turn_id: "turn", tool: "exec", tool_call_id: "call", args: {} },
+      },
+      {
+        id: 2,
+        type: "tool_stream",
+        data: {
+          turn_id: "turn",
+          tool: "exec",
+          tool_call_id: "call",
+          kind: "stdout",
+          text: "first",
+        },
+      },
+      { id: 3, type: "reflection", data: { turn_id: "turn", text: "boundary" } },
+      {
+        id: 4,
+        type: "tool_stream",
+        data: {
+          turn_id: "turn",
+          tool: "exec",
+          tool_call_id: "call",
+          kind: "stdout",
+          text: "second",
+        },
+      },
+      {
+        id: 5,
+        type: "tool_result",
+        data: { turn_id: "turn", tool: "exec", tool_call_id: "call", result: "done" },
+      },
+    ];
+    for (const event of events) state = dispatchEvent(state, event);
+    expect(state.items.map((item) => (item.kind === "tool" ? item.phase : item.kind))).toEqual([
+      "call",
+      "stream",
+      "reflection",
+      "stream",
+      "result",
+    ]);
+    expect(state.items[1]).toMatchObject({ stream: "first" });
+    expect(state.items[3]).toMatchObject({ stream: "second" });
+  });
+
+  it("deduplicates a replayed runtime event but retains another event with identical text", () => {
+    let state = createInitialStreamState();
+    state = dispatchEvent(state, {
+      id: 1,
+      type: "final",
+      data: { turn_id: "turn", text: "Same", sequence: 10 },
+    });
+    state = dispatchEvent(state, {
+      id: 2,
+      type: "final",
+      data: { turn_id: "turn", text: "Same", sequence: 10 },
+    });
+    state = dispatchEvent(state, {
+      id: 3,
+      type: "final",
+      data: { turn_id: "turn", text: "Same", sequence: 11 },
+    });
+    expect(state.items).toHaveLength(2);
+    expect(state.items.map((item) => item.eventKey)).toEqual(["runtime:10", "runtime:11"]);
+  });
+
+  it("deduplicates repeated delta events even after they extended an existing row", () => {
+    let state = createInitialStreamState();
+    for (const [id, sequence, text] of [
+      [1, 10, "first"],
+      [2, 11, " second"],
+      [3, 11, " second"],
+    ] as const) {
+      state = dispatchEvent(state, {
+        id,
+        type: "reasoning",
+        data: { turn_id: "turn", text, sequence },
+      });
+    }
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({ text: "first second" });
+  });
+
+  it("restores snapshot events in their given interleaved order, including consumed input", () => {
+    const state = dispatchEvent(createInitialStreamState(), {
+      id: 30,
+      type: "snapshot",
+      data: {
+        turn_id: "A",
+        status: "running",
+        sequence: 20,
+        events: [
+          {
+            name: "tool.call",
+            turn_id: "A",
+            sequence: 1,
+            data: { tool: "exec", tool_call_id: "call", args: {} },
+          },
+          { name: "react.user.steer", turn_id: "A", sequence: 2, data: { text: "Correction" } },
+          { name: "react.final", turn_id: "B", sequence: 3, data: { text: "B finished" } },
+          {
+            name: "tool.result",
+            turn_id: "A",
+            sequence: 4,
+            data: { tool: "exec", tool_call_id: "call", result: "A result" },
+          },
+          {
+            name: "react.reasoning.delta",
+            turn_id: "A",
+            sequence: 5,
+            data: { text: "A continues" },
+          },
+        ],
+      },
+    });
+    expect(state.items.map((item) => (item.kind === "tool" ? item.phase : item.kind))).toEqual([
+      "call",
+      "user",
+      "final",
+      "result",
+      "reasoning",
+    ]);
+    expect(state.items.map((item) => item.eventKey)).toEqual([
+      "runtime:1",
+      "runtime:2",
+      "runtime:3",
+      "runtime:4",
+      "runtime:5",
+    ]);
+  });
+});
+
+it("does not mutate a prior closed text row while attaching its call identity", () => {
+  const state = createInitialStreamState();
+  state.items = [
+    {
+      kind: "reasoning",
+      id: "closed",
+      turnId: "turn",
+      source: "reasoning",
+      text: "Analysis",
+      open: false,
+    },
+  ];
+  Object.freeze(state.items[0]);
+  Object.freeze(state.items);
+  const next = dispatchEvent(state, {
+    id: 1,
+    type: "tool_call",
+    data: { turn_id: "turn", tool: "exec", tool_call_id: "call", args: {} },
+  });
+  expect(state.items[0]).not.toHaveProperty("callAnchor");
+  expect(next.items[0]).toMatchObject({ id: "closed", callAnchor: "call" });
 });

@@ -19,14 +19,13 @@ import type {
   TurnStartEventData,
 } from "@/types/events";
 import { type AgentMailItem, agentMailItems } from "./agent-mail";
-import { fileMessageDisplay } from "./message-files";
 import { asRecord, toolFailed } from "./tool-output";
 import { mergeTranscript } from "./transcript";
 
 export type StreamPhase = "idle" | "thinking" | "working" | "waiting" | "done";
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
 
-export type StreamItem =
+export type StreamItem = (
   | AgentMailItem
   | {
       kind: "user";
@@ -42,10 +41,12 @@ export type StreamItem =
       turnId: string;
       text: string;
       source: "thought" | "reasoning";
+      callAnchor?: string;
       open: boolean;
     }
   | {
       kind: "tool";
+      phase?: "call" | "stream" | "result";
       id: string;
       turnId: string;
       tool: string;
@@ -66,7 +67,9 @@ export type StreamItem =
     }
   | { kind: "reflection"; id: string; turnId: string; text: string }
   | { kind: "error"; id: string; turnId: string | null; message: string; stopped?: boolean }
-  | { kind: "artifact"; id: string; turnId: string; artifact: ArtifactData };
+  | { kind: "interaction"; id: string; turnId: string; label: string }
+  | { kind: "artifact"; id: string; turnId: string; artifact: ArtifactData }
+) & { eventKey?: string };
 
 export type PendingInteraction =
   | {
@@ -103,6 +106,7 @@ export interface StreamState {
   items: StreamItem[];
   pending: PendingInteraction[];
   lastEventId: number;
+  seenEvents: string[];
 }
 
 export type StreamAction =
@@ -130,6 +134,7 @@ export function createInitialStreamState(): StreamState {
     items: [],
     pending: [],
     lastEventId: 0,
+    seenEvents: [],
   };
 }
 
@@ -152,65 +157,38 @@ function appendReasoning(
   source: "thought" | "reasoning",
 ): StreamItem[] {
   if (!text) return items;
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index];
-    if (!item) continue;
-    if (item.kind === "reasoning" && item.turnId === turnId && item.open) {
-      const next = items.slice();
-      next[index] = { ...item, text: item.text + text, source };
-      return next;
-    }
-    if (item.kind === "reasoning" || item.kind === "tool") break;
+  const last = items.at(-1);
+  if (last?.kind === "reasoning" && last.turnId === turnId && last.open && last.source === source) {
+    return [...items.slice(0, -1), { ...last, text: last.text + text }];
   }
   return [
-    ...items,
+    ...closeReasoning(items),
     { kind: "reasoning", id: nextId("reasoning"), turnId, text, source, open: true },
   ];
 }
 
-function findToolIndex(
-  items: StreamItem[],
-  turnId: string,
-  tool: string,
-  toolCallId: string,
-): number {
-  if (toolCallId) {
-    for (let index = items.length - 1; index >= 0; index -= 1) {
-      const item = items[index];
-      if (item?.kind === "tool" && item.turnId === turnId && item.toolCallId === toolCallId)
-        return index;
-    }
-    return -1;
-  }
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index];
-    if (
-      item?.kind === "tool" &&
-      item.turnId === turnId &&
-      item.tool === tool &&
-      item.status === "running"
-    )
-      return index;
-  }
-  return -1;
-}
-
 function applyToolCall(items: StreamItem[], data: ToolCallEventData): StreamItem[] {
-  const next = closeReasoning(items);
-  const existing = findToolIndex(next, data.turn_id, data.tool, data.tool_call_id ?? "");
-  if (existing >= 0) {
-    const item = next[existing];
-    if (item?.kind === "tool") {
-      const copy = next.slice();
-      copy[existing] = { ...item, tool: data.tool, args: data.args, status: "running" };
-      return copy;
-    }
+  const next = [...closeReasoning(items)];
+  const preceding: number[] = [];
+  const sources = new Map<string, number>();
+  for (let index = next.length - 1; index >= 0; index--) {
+    const item = next[index];
+    if (item?.kind !== "reasoning" || item.turnId !== data.turn_id || item.callAnchor) break;
+    preceding.push(index);
+    sources.set(item.source, (sources.get(item.source) ?? 0) + 1);
   }
+  if (data.tool_call_id)
+    for (const index of preceding) {
+      const item = next[index];
+      if (item?.kind === "reasoning" && sources.get(item.source) === 1)
+        next[index] = { ...item, callAnchor: data.tool_call_id };
+    }
   return [
     ...next,
     {
       kind: "tool",
-      id: nextId("tool"),
+      phase: "call",
+      id: nextId("tool-call"),
       turnId: data.turn_id,
       tool: data.tool,
       toolCallId: data.tool_call_id ?? "",
@@ -222,24 +200,23 @@ function applyToolCall(items: StreamItem[], data: ToolCallEventData): StreamItem
 
 function applyToolStream(items: StreamItem[], data: ToolStreamEventData): StreamItem[] {
   const next = closeReasoning(items);
-  const existing = findToolIndex(next, data.turn_id, data.tool, data.tool_call_id ?? "");
-  if (existing >= 0) {
-    const item = next[existing];
-    if (item?.kind === "tool") {
-      const copy = next.slice();
-      copy[existing] = {
-        ...item,
-        stream: `${item.stream ?? ""}${data.text}`,
-        streamKind: data.kind ?? item.streamKind,
-      };
-      return copy;
-    }
+  const last = next.at(-1);
+  if (
+    last?.kind === "tool" &&
+    last.phase === "stream" &&
+    last.turnId === data.turn_id &&
+    last.toolCallId === (data.tool_call_id ?? "") &&
+    last.tool === data.tool &&
+    last.streamKind === data.kind
+  ) {
+    return [...next.slice(0, -1), { ...last, stream: `${last.stream ?? ""}${data.text}` }];
   }
   return [
     ...next,
     {
       kind: "tool",
-      id: nextId("tool"),
+      phase: "stream",
+      id: nextId("tool-stream"),
       turnId: data.turn_id,
       tool: data.tool,
       toolCallId: data.tool_call_id ?? "",
@@ -253,32 +230,18 @@ function applyToolStream(items: StreamItem[], data: ToolStreamEventData): Stream
 
 function applyToolResult(items: StreamItem[], data: ToolResultEventData): StreamItem[] {
   const result = data.result ?? data;
-  const status = toolFailed(result) || toolFailed(data) ? "error" : "done";
-  const next = closeReasoning(items);
-  const existing = findToolIndex(next, data.turn_id, data.tool, data.tool_call_id ?? "");
-  if (existing >= 0) {
-    const item = next[existing];
-    if (item?.kind === "tool") {
-      const copy = next.slice();
-      copy[existing] = {
-        ...item,
-        result,
-        status,
-      };
-      return copy;
-    }
-  }
   return [
-    ...next,
+    ...closeReasoning(items),
     {
       kind: "tool",
-      id: nextId("tool"),
+      phase: "result",
+      id: nextId("tool-result"),
       turnId: data.turn_id,
       tool: data.tool,
       toolCallId: data.tool_call_id ?? "",
       args: {},
       result,
-      status,
+      status: toolFailed(result) || toolFailed(data) ? "error" : "done",
     },
   ];
 }
@@ -290,7 +253,10 @@ function applyAskUser(state: StreamState, data: AskUserEventData): StreamState {
   return {
     ...state,
     phase: "waiting",
-    items: closeReasoning(state.items),
+    items: [
+      ...closeReasoning(state.items),
+      { kind: "interaction", id: requestId, turnId: data.turn_id, label: data.data.question },
+    ],
     pending: [
       ...state.pending,
       {
@@ -310,7 +276,10 @@ function applyApproval(state: StreamState, data: ApprovalEventData): StreamState
   return {
     ...state,
     phase: "waiting",
-    items: closeReasoning(state.items),
+    items: [
+      ...closeReasoning(state.items),
+      { kind: "interaction", id, turnId: data.turn_id, label: data.message },
+    ],
     pending: [
       ...state.pending,
       {
@@ -334,7 +303,10 @@ function applyOperationApproval(state: StreamState, data: OperationApprovalEvent
   return {
     ...state,
     phase: "waiting",
-    items: closeReasoning(state.items),
+    items: [
+      ...closeReasoning(state.items),
+      { kind: "interaction", id, turnId: data.turn_id, label: data.message },
+    ],
     pending: [
       ...state.pending,
       {
@@ -356,7 +328,7 @@ interface RuntimeSnapshot {
   final_text?: string;
   stream_text?: string;
   history?: { items: SessionMessage[] };
-  events?: { name: string; agent_id?: string; turn_id: string; data: unknown }[];
+  events?: { name: string; agent_id?: string; turn_id: string; sequence?: number; data: unknown }[];
   pending_interactions?: {
     interaction_id: string;
     kind: string;
@@ -373,43 +345,54 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
   const active = ["queued", "running", "waiting", "cancelling"].includes(snapshot.status);
   next.turnId = active ? snapshot.turn_id : null;
   next.phase = active ? "working" : "idle";
-  for (const item of [...(snapshot.history?.items ?? [])].reverse()) {
-    if (item.role === "user" && item.turn_id === snapshot.turn_id) {
-      if (asRecord(item.payload_json).source === "agent_mail") {
-        next.items.push(
-          ...agentMailItems(item.content, item.turn_id ?? "", nextId("restored-mail")),
-        );
-        continue;
-      }
-      next.items.push({
-        kind: "user",
-        id: nextId("restored-user"),
-        text: fileMessageDisplay(item.content),
-        turnId: item.turn_id,
-        delivery: "delivered",
-        feedback: asRecord(item.payload_json).source === "user",
-      });
-    }
-  }
+  const types: Record<string, string> = {
+    "tool.call": "tool_call",
+    "tool.result": "tool_result",
+    "tool.failed": "tool_result",
+    "tool.stream.delta": "tool_stream",
+    "react.reasoning.delta": "reasoning",
+    "react.content.delta": "thought",
+    "react.thought.delta": "thought",
+    "react.final.delta": "thought",
+    "react.final": "final",
+    "react.reflection": "reflection",
+    "react.user.steer": "runtime_event",
+    "react.agent.mail": "runtime_event",
+  };
   for (const event of snapshot.events ?? []) {
     if (event.agent_id && event.agent_id !== "/root") continue;
-    const type =
-      event.name === "tool.call"
-        ? "tool_call"
-        : event.name === "tool.result" || event.name === "tool.failed"
-          ? "tool_result"
-          : null;
-    if (type)
-      next = applyEvent(next, {
-        id: 0,
-        type,
-        data: { ...(event.data as object), turn_id: event.turn_id },
-      });
+    const type = types[event.name];
+    if (!type) continue;
+    const data = {
+      ...asRecord(event.data),
+      turn_id: event.turn_id,
+      sequence: event.sequence,
+      ...(type === "runtime_event" ? { event } : {}),
+    };
+    next = applyEvent(next, { id: 0, type, data });
   }
   if (active && snapshot.stream_text) {
-    next.items = appendReasoning(next.items, snapshot.turn_id, snapshot.stream_text, "thought");
+    const last = next.items.at(-1);
+    if (
+      last?.kind === "reasoning" &&
+      last.source === "thought" &&
+      last.open &&
+      last.turnId === snapshot.turn_id
+    ) {
+      next.items = [...next.items.slice(0, -1), { ...last, text: snapshot.stream_text }];
+    } else
+      next.items = appendReasoning(next.items, snapshot.turn_id, snapshot.stream_text, "thought");
   }
-  if (!active && snapshot.final_text) {
+  if (
+    !active &&
+    snapshot.final_text &&
+    !next.items.some(
+      (item) =>
+        item.kind === "final" &&
+        item.turnId === snapshot.turn_id &&
+        item.text === snapshot.final_text,
+    )
+  ) {
     next.items.push({
       kind: "final",
       id: `snapshot-${snapshot.turn_id}`,
@@ -459,11 +442,34 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
       delivery: active && item.turnId === snapshot.turn_id ? item.delivery : "unconfirmed",
     });
   }
+  if (!active)
+    next.items = closeReasoning(next.items).map((item) =>
+      item.kind === "tool" && item.status === "running" ? { ...item, status: "stopped" } : item,
+    );
   if (next.pending.length === 0) next.phase = active ? "working" : "idle";
   return next;
 }
 
 function applyEvent(state: StreamState, event: SessionEvent): StreamState {
+  const data = asRecord(event.data);
+  const eventKey =
+    typeof data.sequence === "number" && data.sequence > 0
+      ? `runtime:${data.sequence}`
+      : event.id > 0
+        ? `sse:${event.id}`
+        : undefined;
+  if (event.type !== "snapshot" && eventKey && state.seenEvents.includes(eventKey)) return state;
+  const next = applyEventData(state, event);
+  if (!eventKey || event.type === "snapshot") return next;
+  const existing = new Set(state.items.map((item) => item.id));
+  return {
+    ...next,
+    seenEvents: [...next.seenEvents, eventKey].slice(-4096),
+    items: next.items.map((item) => (existing.has(item.id) ? item : { ...item, eventKey })),
+  };
+}
+
+function applyEventData(state: StreamState, event: SessionEvent): StreamState {
   switch (event.type) {
     case "snapshot":
       return restoreSnapshot(state, event.data as RuntimeSnapshot);
@@ -531,14 +537,11 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
     }
     case "final": {
       const data = event.data as TextEventData;
-      const exists = state.items.some(
-        (item) => item.kind === "final" && item.turnId === data.turn_id,
-      );
-      if (exists) return state;
       const last = state.items.at(-1);
       const items =
         last?.kind === "reasoning" &&
         last.source === "thought" &&
+        last.open &&
         last.turnId === data.turn_id &&
         last.text.trim() === data.text.trim()
           ? state.items.slice(0, -1)
@@ -614,21 +617,17 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
     }
     case "artifact_ready": {
       const artifact = event.data as ArtifactData;
-      const item: StreamItem = {
-        kind: "artifact",
-        id: artifact.id,
-        turnId: artifact.turn_id,
-        artifact,
-      };
-      const existing = state.items.findIndex(
-        (entry) => entry.kind === "artifact" && entry.id === artifact.id,
-      );
       return {
         ...state,
-        items:
-          existing < 0
-            ? [...state.items, item]
-            : state.items.map((entry, index) => (index === existing ? item : entry)),
+        items: [
+          ...closeReasoning(state.items),
+          {
+            kind: "artifact",
+            id: nextId("artifact"),
+            turnId: artifact.turn_id,
+            artifact,
+          },
+        ],
       };
     }
     case "error": {

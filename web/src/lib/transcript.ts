@@ -24,23 +24,29 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         feedback: payload.source === "user",
       });
     } else if (message.kind === "assistant_tool_calls") {
-      const text = [payload.reasoning_content, message.content]
-        .filter((part) => typeof part === "string" && part)
-        .join("\n\n");
-      if (text)
-        items.push({
-          kind: "reasoning",
-          id: `${id}-reasoning`,
-          turnId,
-          text,
-          source: "reasoning",
-          open: false,
-        });
-      for (const call of Array.isArray(payload.calls) ? payload.calls : []) {
+      const calls = Array.isArray(payload.calls) ? payload.calls : [];
+      const callAnchor = String(asRecord(calls[0]).tool_call_id ?? "") || undefined;
+      for (const [source, text] of [
+        ["reasoning", payload.reasoning_content],
+        ["thought", message.content],
+      ] as const) {
+        if (typeof text === "string" && text)
+          items.push({
+            kind: "reasoning",
+            id: `${id}-${source}`,
+            turnId,
+            text,
+            source,
+            callAnchor,
+            open: false,
+          });
+      }
+      for (const call of calls) {
         const entry = asRecord(call);
         const callId = String(entry.tool_call_id ?? "");
         items.push({
           kind: "tool",
+          phase: "call",
           id: `${id}-${callId}`,
           turnId,
           tool: String(entry.name ?? "Tool"),
@@ -51,27 +57,17 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
       }
     } else if (message.role === "tool") {
       const result = parseJson(message.content);
-      const index = items.findIndex(
-        (item) =>
-          item.kind === "tool" &&
-          item.turnId === turnId &&
-          !!message.tool_call_id &&
-          item.toolCallId === message.tool_call_id,
-      );
-      const status = toolFailed(result) ? "error" : "done";
-      const existing = items[index];
-      if (existing?.kind === "tool") items[index] = { ...existing, result, status };
-      else
-        items.push({
-          kind: "tool",
-          id,
-          turnId,
-          tool: message.tool_name ?? "Tool",
-          toolCallId: message.tool_call_id ?? "",
-          args: {},
-          result,
-          status,
-        });
+      items.push({
+        kind: "tool",
+        phase: "result",
+        id,
+        turnId,
+        tool: message.tool_name ?? "Tool",
+        toolCallId: message.tool_call_id ?? "",
+        args: {},
+        result,
+        status: toolFailed(result) ? "error" : "done",
+      });
     } else if (message.role === "assistant" && message.content) {
       items.push({
         kind: "final",
@@ -91,92 +87,99 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
   return items;
 }
 
-// History is authoritative. Overlay live updates by identity rather than hiding
-// a whole turn, which would drop earlier tool results after a reconnect.
+function identity(item: StreamItem): string {
+  const scope = [item.turnId, item.kind];
+  if (item.kind === "tool")
+    return JSON.stringify([
+      ...scope,
+      item.phase ?? (item.result !== undefined ? "result" : "call"),
+      item.toolCallId || item.id,
+    ]);
+  if (item.kind === "artifact") return JSON.stringify([item.kind, item.artifact.id]);
+  if (item.kind === "reasoning")
+    return JSON.stringify([
+      ...scope,
+      item.source,
+      item.callAnchor ? ["call", item.callAnchor] : ["text", item.text],
+    ]);
+  if (item.kind === "user") return JSON.stringify([...scope, !!item.feedback, item.text]);
+  if ("text" in item) return JSON.stringify([...scope, item.text]);
+  return JSON.stringify([...scope, item.id]);
+}
+
+function overlay(stored: StreamItem, live: StreamItem): StreamItem {
+  if (
+    stored.kind === "reasoning" &&
+    live.kind === "reasoning" &&
+    stored.callAnchor &&
+    stored.callAnchor === live.callAnchor
+  )
+    return { ...live, text: stored.text };
+  if (stored.kind === "final" && live.kind === "final")
+    return {
+      ...live,
+      feedbackId: stored.feedbackId ?? live.feedbackId,
+      feedbackRating: stored.feedbackId ? stored.feedbackRating : live.feedbackRating,
+    };
+  if (stored.kind === "user" && live.kind === "user")
+    return { ...live, delivery: "delivered", feedback: stored.feedback };
+  return live;
+}
+
+// Live rows retain server delivery order. History only fills missing rows at
+// shared record boundaries; turn IDs never form groups or sorting keys.
 export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]): StreamItem[] {
   const stored = historyItems(messages);
-  const turns = new Map<string, StreamItem[]>();
-  const keyOf = (item: StreamItem) => item.turnId ?? item.id;
-  const order = [...new Set(stored.map(keyOf))];
-  const liveOrder = [...new Set(live.map(keyOf))];
-  for (let index = 0; index < liveOrder.length; index++) {
-    const key = liveOrder[index] as string;
-    if (order.includes(key)) continue;
-    // A recent history page may omit whole earlier turns. Keep them before
-    // the next shared turn instead of appending old answers after new ones.
-    const anchor = liveOrder.slice(index + 1).find((next) => order.includes(next));
-    order.splice(anchor === undefined ? order.length : order.indexOf(anchor), 0, key);
+  const matched = new Map<number, number>();
+  const used = new Set<number>();
+  const byIdentity = new Map<string, number[]>();
+  const byId = new Map<string, number>();
+  stored.forEach((item, index) => {
+    byId.set(item.id, index);
+    const key = identity(item);
+    const indices = byIdentity.get(key) ?? [];
+    indices.push(index);
+    byIdentity.set(key, indices);
+  });
+  const result = live.map((item, position) => {
+    const exact = byId.get(item.id);
+    const candidates = byIdentity.get(identity(item)) ?? [];
+    while (candidates.length && used.has(candidates[0] as number)) candidates.shift();
+    const index = exact !== undefined && !used.has(exact) ? exact : candidates.shift();
+    if (index === undefined) return item;
+    used.add(index);
+    matched.set(index, position);
+    return overlay(stored[index] as StreamItem, item);
+  });
+  const before = new Map<number, StreamItem[]>();
+  const boundaries = new Map(matched);
+  // A primary prompt and all earlier history precede that request's first
+  // emitted event, including partial replay rows with no persisted counterpart.
+  stored.forEach((item, index) => {
+    if (item.kind !== "user" || item.feedback || matched.has(index)) return;
+    const firstEvent = live.findIndex((entry) => entry.turnId === item.turnId);
+    if (firstEvent >= 0) boundaries.set(index, firstEvent);
+  });
+  let next: number | undefined;
+  const following = new Map<number, number>();
+  for (let index = stored.length - 1; index >= 0; index--) {
+    const position = boundaries.get(index);
+    if (position !== undefined) next = position;
+    if (next !== undefined) following.set(index, next);
   }
-  for (const item of [...stored, ...live]) {
-    const key = keyOf(item);
-    if (!turns.has(key)) turns.set(key, []);
-  }
-  for (const [turnId] of turns) {
-    const baseline = stored.filter((item) => (item.turnId ?? item.id) === turnId);
-    const updates = live.filter((item) => (item.turnId ?? item.id) === turnId);
-    const used = new Set<string>();
-    const matches = (item: StreamItem, other: StreamItem) =>
-      (item.kind === "user" &&
-        other.kind === "user" &&
-        item.text === other.text &&
-        (!item.feedback || other.feedback)) ||
-      (item.kind === "agent_message" &&
-        other.kind === "agent_message" &&
-        item.text === other.text) ||
-      (item.kind === "tool" &&
-        other.kind === "tool" &&
-        !!item.toolCallId &&
-        item.toolCallId === other.toolCallId) ||
-      (item.kind === "final" && other.kind === "final" && item.text === other.text) ||
-      item.id === other.id;
-    const replacedReasoning = new Set<string>();
-    for (let position = 0; position < updates.length; position++) {
-      if (updates[position]?.kind !== "reasoning") continue;
-      const next = updates
-        .slice(position + 1)
-        .find((item) => item.kind !== "reasoning" && item.kind !== "artifact");
-      if (!next || (next.kind !== "tool" && next.kind !== "final")) continue;
-      const anchor = baseline.findIndex((item) => matches(next, item));
-      for (let index = anchor - 1; index >= 0; index--) {
-        const item = baseline[index];
-        if (item?.kind !== "reasoning") break;
-        replacedReasoning.add(item.id);
-      }
+  let previous: number | undefined;
+  stored.forEach((item, index) => {
+    const position = matched.get(index);
+    if (position !== undefined) {
+      previous = position;
+      return;
     }
-    const result = baseline.filter((item) => !replacedReasoning.has(item.id));
-    for (let position = 0; position < updates.length; position++) {
-      const item = updates[position] as StreamItem;
-      const index = result.findIndex((other) => !used.has(other.id) && matches(item, other));
-      if (index < 0) {
-        // Insert transient reasoning before the next known call/final, keeping
-        // the process ahead of the answer when persisted history catches up.
-        const anchor = updates
-          .slice(position + 1)
-          .map((next) => result.findIndex((other) => !used.has(other.id) && matches(next, other)))
-          .find((index) => index >= 0);
-        result.splice(anchor ?? result.length, 0, item);
-      } else {
-        const other = result[index];
-        if (other) used.add(other.id);
-        result[index] =
-          item.kind === "user" && other?.kind === "user"
-            ? { ...item, feedback: item.feedback ?? other.feedback, delivery: "delivered" }
-            : item.kind === "tool" && other?.kind === "tool"
-              ? {
-                  ...item,
-                  result: item.result ?? other.result,
-                  status:
-                    other.result !== undefined && item.result === undefined
-                      ? other.status
-                      : item.status,
-                }
-              : item.kind === "final" && other?.kind === "final" && other.feedbackId
-                ? { ...item, feedbackId: other.feedbackId, feedbackRating: other.feedbackRating }
-                : item;
-      }
-      used.add(item.id);
-    }
-    turns.set(turnId, result);
-  }
-  return order.flatMap((key) => turns.get(key) ?? []);
+    const boundary = following.get(index) ?? (previous === undefined ? 0 : previous + 1);
+    const rows = before.get(boundary) ?? [];
+    rows.push(item);
+    before.set(boundary, rows);
+  });
+  return result
+    .flatMap((item, index) => [...(before.get(index) ?? []), item])
+    .concat(before.get(result.length) ?? []);
 }

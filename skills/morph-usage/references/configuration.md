@@ -788,20 +788,21 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
-User messages have a subtle background. The transcript preserves runtime history
-and event order across paginated history and live updates; retained earlier turns
-keep their original chronological position instead of reappearing at the end. History loads
-100 records at a time. **Load earlier messages** follows the previous sequence
-cursor, retaining loaded pages and merging replies already present in the stream.
-The completed reply replaces an identical trailing Working preview; distinct
-reasoning remains available. Execution groups contain only consecutive rows;
-consumed user feedback, agent mail and replies separate groups within a turn. Later tools stay
-below the input that preceded them. Only the latest active group shows Working;
-earlier groups collapse unless failed or manually inspected. Generated files stay
-as compact links in their execution group and are also available in Files.
-Intermediate images/videos never insert standalone media cards. Final replies
-show media where the model explicitly references it. Tool status uses an icon
-with an accessible text label.
+User messages have a subtle background. The transcript renders individual rows
+in server delivery order, with no turn grouping or turn-based sorting. Restored
+history follows `sequence_no`. Calls, live tool output and results remain separate
+rows; a late result stays after any input or other output delivered before it.
+Only consecutive chunks of the same text stream extend the current row. Different
+reasoning/Working sources and intervening messages never join across a boundary.
+Identical text from distinct events is preserved; only replayed transport IDs or
+runtime sequences are deduplicated. Final completion replaces its current answer
+preview without moving surrounding rows. Live questions and approvals stay at
+their arrival positions. History loads 100 records at a time; **Load earlier
+messages** follows the previous sequence cursor and retains loaded pages, without
+moving live rows. Generated files stay compact links at their delivered positions
+and are also available in Files. Intermediate images/videos never insert
+standalone media cards. Final replies show media where the model explicitly
+references it. Each row can be expanded independently for reading.
 
 Each response footer offers copying the original Markdown, quoting the entire
 response, sharing and helpful/unhelpful feedback. Quotes appear above the composer

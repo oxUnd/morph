@@ -5,6 +5,7 @@ import { ToolCallCard } from "./tool-call-card";
 
 const running: Extract<StreamItem, { kind: "tool" }> = {
   kind: "tool",
+  phase: "stream",
   id: "tool",
   turnId: "turn",
   tool: "exec",

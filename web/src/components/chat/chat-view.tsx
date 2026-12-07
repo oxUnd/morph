@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ArrowDown, ChevronRight, Loader2, TriangleAlert } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { ArrowDown, Loader2, TriangleAlert } from "lucide-react";
+import { memo, useMemo } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
@@ -89,6 +89,8 @@ function StreamItemView({
           </FileLink>
         </div>
       );
+    case "interaction":
+      return <p className="text-xs text-muted-foreground">{item.label}</p>;
     case "error":
       if (item.stopped)
         return (
@@ -108,64 +110,6 @@ function StreamItemView({
   }
 }
 
-const isProcess = (item: StreamItem) => ["tool", "reasoning", "reflection"].includes(item.kind);
-
-function Process({
-  items,
-  active,
-  working,
-  onInspect,
-}: {
-  items: StreamItem[];
-  active: boolean;
-  working: boolean;
-  onInspect: () => void;
-}) {
-  const hasError = items.some((item) => item.kind === "tool" && item.status === "error");
-  const [open, setOpen] = useState(active || hasError);
-  const [inspecting, setInspecting] = useState(false);
-  useEffect(() => {
-    if (!inspecting) setOpen(active || hasError);
-  }, [active, hasError, inspecting]);
-  const inspect = () => {
-    setInspecting(true);
-    onInspect();
-  };
-  const tools = items.filter((item) => item.kind === "tool");
-  return (
-    <section className="min-w-0" aria-label="Execution process">
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 rounded py-1 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        onClick={() => {
-          inspect();
-          setOpen(!open);
-        }}
-      >
-        {working ? (
-          <WorkingIndicator />
-        ) : (
-          <ChevronRight className={cn("size-3.5", open && "rotate-90")} />
-        )}
-        {!working && <span>Execution details</span>}
-        {tools.length > 0 && (
-          <span className="ml-auto text-[11px] tabular-nums">
-            {tools.length} {tools.length === 1 ? "tool" : "tools"}
-          </span>
-        )}
-      </button>
-      {open && (
-        <div className="mt-1 space-y-1 pl-5">
-          {items.map((item) => (
-            <StreamItemView key={item.id} item={item} onInspect={inspect} working={working} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 const Transcript = memo(function Transcript({
   items,
   turnId,
@@ -173,57 +117,44 @@ const Transcript = memo(function Transcript({
   onInspect,
   sessionId,
   onQuote,
+  pending,
+  actionBusy,
+  respond,
 }: {
   items: StreamItem[];
+  pending: PendingInteraction[];
+  actionBusy: string | null;
+  respond: (id: string, action: ActionRequest) => Promise<void>;
   turnId: string | null;
   working: boolean;
   onInspect: () => void;
   sessionId: string;
   onQuote: (quote: QuotedReply) => void;
 }) {
-  const blocks: { id: string; items: StreamItem[]; process: boolean; responseId?: string }[] = [];
-  const responseCounts = new Map<string, number>();
-  for (const item of items) {
-    if (isProcess(item) || item.kind === "artifact") {
-      let process = blocks.at(-1);
-      if (!process?.process || process.items[0]?.turnId !== item.turnId) {
-        process = { id: item.id, items: [], process: true };
-        blocks.push(process);
-      }
-      process.items.push(item);
-      continue;
-    }
-    const responseIndex = responseCounts.get(item.turnId ?? "") ?? 0;
-    if (item.kind === "final") responseCounts.set(item.turnId, responseIndex + 1);
-    blocks.push({
-      id: item.id,
-      items: [item],
-      process: false,
-      responseId: item.kind === "final" ? `${item.turnId || item.id}:${responseIndex}` : undefined,
-    });
-  }
-  return blocks.map((block) =>
-    block.process ? (
-      <Process
-        key={block.id}
-        items={block.items}
-        active={!!turnId && block.items[0]?.turnId === turnId && block === blocks.at(-1)}
-        working={
-          working && !!turnId && block.items[0]?.turnId === turnId && block === blocks.at(-1)
-        }
-        onInspect={onInspect}
-      />
-    ) : (
+  return items.map((item) => {
+    const interaction =
+      item.kind === "interaction" ? pending.find((entry) => entry.id === item.id) : undefined;
+    if (interaction)
+      return (
+        <PendingInteractionView
+          key={item.id}
+          interaction={interaction}
+          busy={actionBusy === item.id}
+          onSubmit={(action) => respond(item.id, action)}
+        />
+      );
+    return (
       <StreamItemView
-        key={`message:${block.id}`}
-        item={block.items[0] as StreamItem}
+        key={item.id}
+        item={item}
         onInspect={onInspect}
         sessionId={sessionId}
-        responseId={block.responseId}
+        responseId={item.kind === "final" ? (item.feedbackId ?? item.id) : undefined}
         onQuote={onQuote}
+        working={working && item.turnId === turnId}
       />
-    ),
-  );
+    );
+  });
 });
 
 function PendingInteractionView({
@@ -391,15 +322,23 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               onInspect={pause}
               sessionId={sessionId}
               onQuote={quoteReply}
+              pending={state.pending}
+              actionBusy={actionBusy}
+              respond={respond}
             />
-            {state.pending.map((interaction) => (
-              <PendingInteractionView
-                key={interaction.id}
-                interaction={interaction}
-                busy={actionBusy === interaction.id}
-                onSubmit={(action) => respond(interaction.id, action)}
-              />
-            ))}
+            {state.pending
+              .filter(
+                (entry) =>
+                  !items.some((item) => item.kind === "interaction" && item.id === entry.id),
+              )
+              .map((interaction) => (
+                <PendingInteractionView
+                  key={interaction.id}
+                  interaction={interaction}
+                  busy={actionBusy === interaction.id}
+                  onSubmit={(action) => respond(interaction.id, action)}
+                />
+              ))}
             {(running || sending) && (
               <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
                 {phase === "Working" ? (

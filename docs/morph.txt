@@ -1498,17 +1498,18 @@ Waiting for you and New response. Idle background streams close automatically.
 Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
 The conversation and composer share a centered content width. User messages have
-a subtle background. The transcript follows runtime history and event order.
+a subtle background. The transcript is a flat server-ordered timeline. Live rows
+keep delivery order; restored history follows sequence_no. Turn IDs never group
+or sort rows. Tool calls, streamed output and results appear separately at their
+own positions, so later results cannot move ahead of intervening user input.
+Only adjacent chunks of the same text stream extend one row. Reasoning, Working
+text, user input, agent mail and different turns remain separate boundaries.
+Distinct server events with identical text remain distinct; replayed event IDs
+or runtime sequences are ignored. Completing the current answer preview replaces
+that preview with the final reply at the same position.
 History loads in pages of 100 records. Load earlier messages fetches the previous
-page without repeating answers already shown from the live stream. Older retained
-turns keep their original place before newer turns. When a Working preview is
-exactly the completed answer, the final reply replaces that preview; distinct
-reasoning and earlier work remain in execution details.
-Only consecutive execution rows are grouped; consumed user feedback, agent mail
-and replies separate groups even within the same turn. Later tools stay below
-the input that preceded them. The latest execution group expands while active;
-earlier groups collapse unless they contain an error or were manually inspected.
-Generated files appear as compact links in their execution group and remain
+page and reconciles stored records without moving existing live rows.
+Generated files appear as compact links at their delivered positions and remain
 available through Files. Intermediate images and videos do not create standalone
 media cards; final replies display media where the model explicitly references it.
 Tool status is represented by its icon, with an accessible text label.
