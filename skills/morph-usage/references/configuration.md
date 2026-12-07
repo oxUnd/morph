@@ -655,6 +655,7 @@ private config snapshot selecting SQLite; it does not edit the original config.
 For Web account setup, usernames contain 3–63 ASCII letters, digits, `_`, `-`
 or `.`; passwords need 8–255 UTF-8 bytes. The form checks the rules and
 shows server explanations instead of only generic error codes.
+The browser tab title is **Morph Workspace**.
 Signed-out visitors see the public homepage at `/`. **Sign in** and **Open
 workspace** open the existing account form at `/signin`. Protected conversation
 links request sign-in without replacing their destination. The account form
@@ -737,8 +738,10 @@ failed saves keep the proposed name for retry.
 The composer remains editable while a turn runs. **Send feedback** targets that
 turn through the existing runtime input queue, with `expedite: false`. It waits
 for the next normal input boundary and never
-starts a second primary turn. Feedback shows **Queued for this turn** until
-`react.user.steer` or runtime history confirms consumption. Failed/stale sends
+starts a second primary turn. Pending feedback stays beside the composer as
+**Queued for this turn** until `react.user.steer` or runtime history confirms
+consumption. It then enters the transcript at that input boundary, between
+earlier work and the steps that follow it. Failed/stale sends
 retain the draft. **Stop** targets the current turn and preserves the draft and
 completed work.
 
@@ -785,10 +788,15 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
-User messages have a subtle background. Execution details form one group per turn,
-including generated-file links. Results referenced in the answer do not also
-get separate artifact cards; unreferenced outputs remain as cards. Tool status uses
-an icon with an accessible text label.
+User messages have a subtle background. The transcript preserves runtime history
+and event order. Execution groups contain only consecutive rows; consumed user
+feedback, agent mail and replies separate groups within a turn. Later tools stay
+below the input that preceded them. Only the latest active group shows Working;
+earlier groups collapse unless failed or manually inspected. Generated files stay
+as compact links in their execution group and are also available in Files.
+Intermediate images/videos never insert standalone media cards. Final replies
+show media where the model explicitly references it. Tool status uses an icon
+with an accessible text label.
 
 Each response footer offers copying the original Markdown, quoting the entire
 response, sharing and helpful/unhelpful feedback. Quotes appear above the composer
@@ -810,7 +818,8 @@ bytes: at most 16 PNG/JPEG/GIF/WebP images, 8 MiB each and 16 MiB total. Exports
 local file links, external image loads and executable HTML; no public link is
 created. Clipboard/export errors are displayed for retry.
 
-Generated outputs default to compact file cards with titles and metadata.
+Generated files referenced in final replies use compact file cards with titles
+and metadata. Intermediate outputs use execution-file links.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
 PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview.
 The question-mark control shows the recorded generation

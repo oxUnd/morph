@@ -73,7 +73,8 @@ Do not assume an older installed binary supports unreleased source changes.
   light/dark themes, storage boundaries, SSE recovery, Web Working indicators, thought/reasoning
   readers and scroll following, input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, agent reports, file browsing/previews,
-  user-message backgrounds, grouped execution details, response copy/quote/share,
+  user-message backgrounds, chronological execution/feedback boundaries,
+  intermediate-output file links, response copy/quote/share,
   server-persisted helpful/unhelpful ratings, title editing, compact generated files,
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompts, reusing files as message attachments, local file uploads

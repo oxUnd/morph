@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionStream } from "@/hooks/use-session-stream";
 import { createInitialStreamState, type StreamState } from "@/lib/stream-reducer";
@@ -10,11 +10,6 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 vi.mock("@/components/files/file-manager-provider", () => ({ FilesButton: () => null }));
-vi.mock("./artifact-card", () => ({
-  ArtifactCard: ({ artifact }: { artifact: { id: string } }) => (
-    <div data-testid={`artifact-${artifact.id}`} />
-  ),
-}));
 vi.mock("@/components/markdown", () => ({
   Markdown: ({ content }: { content: string }) => <div>{content}</div>,
 }));
@@ -125,7 +120,7 @@ describe("execution detail reading", () => {
     expect(screen.getByRole("button", { name: "Reasoning" })).toBeTruthy();
   });
 
-  it("groups all execution rows for a turn across artifact cards and renders referenced results once", () => {
+  it("keeps consecutive execution rows together and renders referenced results once", () => {
     const state = complete(thinking());
     state.items = [
       { kind: "user", id: "prompt", turnId: "turn", text: "Create an image" },
@@ -191,7 +186,7 @@ describe("execution detail reading", () => {
     });
   });
 
-  it("keeps unreferenced outputs available and does not combine different turns", () => {
+  it("keeps intermediate outputs as process links and does not combine different turns", () => {
     const state = complete(thinking());
     state.items.splice(1, 0, {
       kind: "artifact",
@@ -218,7 +213,98 @@ describe("execution detail reading", () => {
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
     expect(screen.getAllByRole("region", { name: "Execution process" })).toHaveLength(2);
-    expect(screen.getByTestId("artifact-art_unused")).toBeTruthy();
+    expect(screen.queryByTestId("artifact-art_unused")).toBeNull();
+    for (const process of screen.getAllByRole("region", { name: "Execution process" })) {
+      const trigger = within(process).getByRole("button", { name: /Execution details/ });
+      fireEvent.click(trigger);
+    }
+    expect(screen.getByRole("button", { name: "unused.png" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  });
+
+  it("keeps consumed feedback between the preceding and following tool calls", () => {
+    const state = thinking();
+    state.items = [
+      {
+        kind: "tool",
+        id: "before",
+        turnId: "turn",
+        tool: "img_gen",
+        toolCallId: "image",
+        args: {},
+        status: "error",
+      },
+      {
+        kind: "user",
+        id: "feedback",
+        turnId: "turn",
+        text: "Use my revised prompt",
+        feedback: true,
+        delivery: "delivered",
+      },
+      {
+        kind: "tool",
+        id: "after",
+        turnId: "turn",
+        tool: "vid_gen",
+        toolCallId: "video",
+        args: {},
+        status: "running",
+      },
+    ];
+    setStream(state);
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const processes = screen.getAllByRole("region", { name: "Execution process" });
+    expect(processes).toHaveLength(2);
+    const before = processes[0] as HTMLElement;
+    const after = processes[1] as HTMLElement;
+    const feedback = screen.getByText("Use my revised prompt");
+    expect(
+      before.compareDocumentPosition(feedback) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(feedback.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(before).queryByText("Working")).toBeNull();
+    expect(within(before).getByRole("button", { name: /img_gen/ })).toBeTruthy();
+    expect(within(before).queryByRole("button", { name: /vid_gen/ })).toBeNull();
+    expect(within(after).getByRole("button", { name: /vid_gen/ })).toBeTruthy();
+    expect(screen.getByText("Added to model context")).toBeTruthy();
+  });
+
+  it("keeps unconsumed feedback beside the composer and intermediate images in the process", () => {
+    const state = thinking();
+    state.items.push(
+      {
+        kind: "user",
+        id: "queued",
+        turnId: "turn",
+        text: "Queued correction",
+        feedback: true,
+        delivery: "queued",
+      },
+      {
+        kind: "artifact",
+        id: "intermediate",
+        turnId: "turn",
+        artifact: {
+          id: "art_intermediate",
+          turn_id: "turn",
+          kind: "image",
+          mime: "image/png",
+          filename: "intermediate.png",
+          size_bytes: 4,
+          url: "/api/artifacts/art_intermediate",
+        },
+      },
+    );
+    setStream(state);
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const process = screen.getByRole("region", { name: "Execution process" });
+    expect(within(process).queryByText("Queued correction")).toBeNull();
+    expect(within(process).getByRole("button", { name: "intermediate.png" })).toBeTruthy();
+    const pending = screen.getByRole("region", { name: "Pending feedback" });
+    expect(within(pending).getByText("Queued correction")).toBeTruthy();
+    expect(within(pending).getByText("Queued for this turn")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
   });
 
   it("keeps inspected reasoning open when execution finishes", () => {

@@ -584,14 +584,15 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
       const index = state.items.findIndex(
         (item) =>
           item.kind === "user" &&
+          item.feedback &&
           item.turnId === data.turn_id &&
           item.text === text &&
           item.delivery !== "delivered",
       );
       const items = [...closeReasoning(state.items)];
       if (index >= 0) {
-        const item = items[index];
-        if (item?.kind === "user") items[index] = { ...item, delivery: "delivered" };
+        const [item] = items.splice(index, 1);
+        if (item?.kind === "user") items.push({ ...item, delivery: "delivered" });
       } else
         items.push({
           kind: "user",

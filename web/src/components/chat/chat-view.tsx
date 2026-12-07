@@ -11,13 +11,11 @@ import { api, errorMessage } from "@/lib/api";
 import type { ActionRequest } from "@/lib/interactions";
 import { queryKeys } from "@/lib/query-keys";
 import type { QuotedReply } from "@/lib/quoted-reply";
-import { responseFiles } from "@/lib/response-files";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
 import { mergeTranscript } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
 import { AgentMessage } from "./agent-message";
 import { ApprovalCard } from "./approval-card";
-import { ArtifactCard } from "./artifact-card";
 import { ChatMessage } from "./chat-message";
 import { Composer } from "./composer";
 import { ConversationTitle } from "./conversation-title";
@@ -84,7 +82,13 @@ function StreamItemView({
         </p>
       );
     case "artifact":
-      return <ArtifactCard artifact={item.artifact} />;
+      return (
+        <div className="py-1 text-xs text-muted-foreground">
+          <FileLink reference={{ path: "", artifact: item.artifact.id }}>
+            {item.artifact.filename}
+          </FileLink>
+        </div>
+      );
     case "error":
       if (item.stopped)
         return (
@@ -153,17 +157,9 @@ function Process({
       </button>
       {open && (
         <div className="mt-1 space-y-1 pl-5">
-          {items.map((item) =>
-            item.kind === "artifact" ? (
-              <div key={item.id} className="py-1 text-xs text-muted-foreground">
-                <FileLink reference={{ path: "", artifact: item.artifact.id }}>
-                  {item.artifact.filename}
-                </FileLink>
-              </div>
-            ) : (
-              <StreamItemView key={item.id} item={item} onInspect={inspect} working={working} />
-            ),
-          )}
+          {items.map((item) => (
+            <StreamItemView key={item.id} item={item} onInspect={inspect} working={working} />
+          ))}
         </div>
       )}
     </section>
@@ -186,34 +182,16 @@ const Transcript = memo(function Transcript({
   onQuote: (quote: QuotedReply) => void;
 }) {
   const blocks: { id: string; items: StreamItem[]; process: boolean; responseId?: string }[] = [];
-  const processes = new Map<string, (typeof blocks)[number]>();
   const responseCounts = new Map<string, number>();
-  const references = items.flatMap((item) =>
-    item.kind === "final"
-      ? responseFiles(item.text).map((file) => ({ turnId: item.turnId, ...file.reference }))
-      : [],
-  );
   for (const item of items) {
     if (isProcess(item) || item.kind === "artifact") {
-      const key = item.turnId || item.id;
-      let process = processes.get(key);
-      if (!process) {
+      let process = blocks.at(-1);
+      if (!process?.process || process.items[0]?.turnId !== item.turnId) {
         process = { id: item.id, items: [], process: true };
-        processes.set(key, process);
         blocks.push(process);
       }
       process.items.push(item);
-      if (
-        item.kind !== "artifact" ||
-        references.some(
-          (image) =>
-            image.turnId === item.turnId &&
-            (image.artifact === item.artifact.id ||
-              image.path === item.artifact.filename ||
-              image.path.endsWith(`/${item.artifact.filename}`)),
-        )
-      )
-        continue;
+      continue;
     }
     const responseIndex = responseCounts.get(item.turnId ?? "") ?? 0;
     if (item.kind === "final") responseCounts.set(item.turnId, responseIndex + 1);
@@ -229,8 +207,10 @@ const Transcript = memo(function Transcript({
       <Process
         key={block.id}
         items={block.items}
-        active={!!turnId && block.items[0]?.turnId === turnId}
-        working={working && !!turnId && block.items[0]?.turnId === turnId}
+        active={!!turnId && block.items[0]?.turnId === turnId && block === blocks.at(-1)}
+        working={
+          working && !!turnId && block.items[0]?.turnId === turnId && block === blocks.at(-1)
+        }
         onInspect={onInspect}
       />
     ) : (
@@ -294,6 +274,11 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     () => mergeTranscript(messagesQuery.data?.items ?? [], state.items),
     [messagesQuery.data?.items, state.items],
   );
+  const pendingFeedback = items.filter(
+    (item) =>
+      item.kind === "user" && item.feedback && item.delivery && item.delivery !== "delivered",
+  );
+  const transcript = items.filter((item) => !pendingFeedback.includes(item));
   const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();
   const running = !!state.turnId;
@@ -380,7 +365,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             )}
             {!messagesQuery.isPending && !items.length && <EmptyState onPick={setDraft} />}
             <Transcript
-              items={items}
+              items={transcript}
               turnId={state.turnId}
               working={phase === "Working"}
               onInspect={pause}
@@ -424,6 +409,16 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         )}
       </div>
       <div className="mx-auto w-full max-w-[1040px] shrink-0 px-5 pb-5 pt-2 sm:px-10">
+        {pendingFeedback.length > 0 && (
+          <section
+            aria-label="Pending feedback"
+            className="mb-3 max-h-48 space-y-2 overflow-y-auto"
+          >
+            {pendingFeedback.map((item) => (
+              <StreamItemView key={item.id} item={item} onInspect={pause} />
+            ))}
+          </section>
+        )}
         {actionError && (
           <div
             role="alert"

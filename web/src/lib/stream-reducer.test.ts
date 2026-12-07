@@ -297,6 +297,50 @@ it("preserves repeated queued feedback across a reconnect until consumption is c
   ).toHaveLength(2);
 });
 
+it("places feedback at its consumption event after work that continued while it was queued", () => {
+  let state = dispatchEvent(createInitialStreamState(), {
+    id: 0,
+    type: "turn_start",
+    data: { turn_id: "turn" },
+  });
+  state = streamReducer(state, {
+    type: "user",
+    id: "feedback",
+    text: "Revised input",
+    turnId: "turn",
+  });
+  state = streamReducer(state, {
+    type: "accepted",
+    id: "feedback",
+    turnId: "turn",
+    feedback: true,
+  });
+  state = dispatchEvent(state, {
+    id: 1,
+    type: "reasoning",
+    data: { turn_id: "turn", text: "Earlier reasoning" },
+  });
+  state = dispatchEvent(state, {
+    id: 2,
+    type: "tool_call",
+    data: { turn_id: "turn", tool: "img_gen", tool_call_id: "before", args: {} },
+  });
+  state = dispatchEvent(state, {
+    id: 3,
+    type: "runtime_event",
+    data: { turn_id: "turn", event: { name: "react.user.steer", data: { text: "Revised input" } } },
+  });
+  state = dispatchEvent(state, {
+    id: 4,
+    type: "reasoning",
+    data: { turn_id: "turn", text: "Revised reasoning" },
+  });
+  expect(state.items.map((item) => item.kind)).toEqual(["reasoning", "tool", "user", "reasoning"]);
+  expect(state.items[2]).toMatchObject({ id: "feedback", delivery: "delivered" });
+  expect(state.items[0]).toMatchObject({ text: "Earlier reasoning", open: false });
+  expect(state.items[3]).toMatchObject({ text: "Revised reasoning", open: true });
+});
+
 it("scopes provider tool call ids to their turn", () => {
   let state = dispatchEvent(createInitialStreamState(), {
     id: 0,

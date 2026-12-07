@@ -129,3 +129,52 @@ it("preserves server feedback when live answers merge into paged history", () =>
   const items = mergeTranscript([message(6, "assistant", "Earlier"), stored], live);
   expect(items.find((item) => item.id === "live-final")).toMatchObject({ feedbackId: "7.digest" });
 });
+
+it("preserves earlier persisted reasoning when live updates follow a feedback boundary", () => {
+  const messages = [
+    ...history.slice(0, 3),
+    message(4, "user", "Revised input", { payload_json: { source: "user" } }),
+    message(5, "assistant", "Persisted revised reasoning", {
+      kind: "assistant_tool_calls",
+      payload_json: { calls: [{ tool_call_id: "revised", name: "vid_gen", arguments: "{}" }] },
+    }),
+  ];
+  const merged = mergeTranscript(messages, [
+    {
+      kind: "user",
+      id: "feedback",
+      turnId: "turn",
+      text: "Revised input",
+      feedback: true,
+      delivery: "delivered",
+    },
+    {
+      kind: "reasoning",
+      id: "new-reasoning",
+      turnId: "turn",
+      text: "Live revised reasoning",
+      source: "reasoning",
+      open: false,
+    },
+    {
+      kind: "tool",
+      id: "new-tool",
+      turnId: "turn",
+      tool: "vid_gen",
+      toolCallId: "revised",
+      args: {},
+      status: "running",
+    },
+  ]);
+  expect(merged.map((item) => item.kind)).toEqual([
+    "user",
+    "reasoning",
+    "tool",
+    "user",
+    "reasoning",
+    "tool",
+  ]);
+  expect(merged[1]).toMatchObject({ text: "Reading source" });
+  expect(merged[3]).toMatchObject({ text: "Revised input", delivery: "delivered" });
+  expect(merged[4]).toMatchObject({ text: "Live revised reasoning" });
+});

@@ -1402,6 +1402,7 @@ under MORPH_FCGI_OUTPUT_DIR/<user-id>/ (parent default ~/.morph/output/fastcgi).
 Web account setup accepts usernames of 3-63 ASCII letters, digits, _, - or .
 and passwords of 8-255 UTF-8 bytes. The form checks these rules before
 submission and shows the server's explanation when a request is rejected.
+The browser tab title is Morph Workspace.
 Signed-out visitors open the public homepage at /. Sign in and Open workspace
 open the existing account form at /signin. Protected conversation links keep
 their destination while requesting sign-in. The account form uses the bundled
@@ -1485,8 +1486,10 @@ The Web composer stays editable during execution. Send feedback adds text to
 that session's existing runtime input queue, targeting its current turn ID
 with expedite=false. It waits for the next normal input boundary;
 it does not start another primary turn. The message shows Queued for this turn
-until react.user.steer or persisted runtime history confirms consumption. A
-failed/stale submission keeps the draft for retry. Stop interrupts only that
+beside the composer until react.user.steer or persisted runtime history confirms
+consumption. Consumed feedback enters the transcript at that exact input boundary,
+between earlier work and the steps that follow it. A failed/stale submission
+keeps the draft for retry. Stop interrupts only that
 session's current turn and preserves the draft and completed work.
 
 Switching conversations preserves each draft and running stream in the current
@@ -1495,10 +1498,14 @@ Waiting for you and New response. Idle background streams close automatically.
 Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
 The conversation and composer share a centered content width. User messages have
-a subtle background. Each turn has one execution-details group, including links
-to its generated files; results referenced in the answer are not also
-shown as separate artifact cards. Other outputs remain available as cards.
-Details expand while active and collapse on completion unless manually inspected.
+a subtle background. The transcript follows runtime history and event order.
+Only consecutive execution rows are grouped; consumed user feedback, agent mail
+and replies separate groups even within the same turn. Later tools stay below
+the input that preceded them. The latest execution group expands while active;
+earlier groups collapse unless they contain an error or were manually inspected.
+Generated files appear as compact links in their execution group and remain
+available through Files. Intermediate images and videos do not create standalone
+media cards; final replies display media where the model explicitly references it.
 Tool status is represented by its icon, with an accessible text label.
 Thought and reasoning default to a compact status row without a
 moving text preview. Expand a row to read its full text in a bounded scroll area;
@@ -1544,7 +1551,8 @@ messages and execution details. Images are opt-in: PNG/JPEG/GIF/WebP, up to 16,
 exports remove local file links and do not load external images or run scripts.
 No public sharing link is created. Copy/export failures are shown for retry.
 
-Generated output appears as a compact file card with a title and file metadata.
+Generated files referenced in a final reply appear as compact file cards with
+a title and file metadata. Intermediate output uses execution-file links.
 Full previews stay collapsed until Preview is selected. Visible cards can load
 thumbnails for PNG/JPEG/GIF/WebP images up to 2 MiB; larger files and videos load
 only on preview. The question-mark control shows the recorded generation prompt

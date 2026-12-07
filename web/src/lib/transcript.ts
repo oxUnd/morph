@@ -103,12 +103,12 @@ export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]):
   for (const [turnId] of turns) {
     const baseline = stored.filter((item) => (item.turnId ?? item.id) === turnId);
     const updates = live.filter((item) => (item.turnId ?? item.id) === turnId);
-    const result = baseline.filter(
-      (item) => item.kind !== "reasoning" || !updates.some((update) => update.kind === "reasoning"),
-    );
     const used = new Set<string>();
     const matches = (item: StreamItem, other: StreamItem) =>
-      (item.kind === "user" && other.kind === "user" && item.text === other.text) ||
+      (item.kind === "user" &&
+        other.kind === "user" &&
+        item.text === other.text &&
+        (!item.feedback || other.feedback)) ||
       (item.kind === "agent_message" &&
         other.kind === "agent_message" &&
         item.text === other.text) ||
@@ -118,6 +118,21 @@ export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]):
         item.toolCallId === other.toolCallId) ||
       (item.kind === "final" && other.kind === "final" && item.text === other.text) ||
       item.id === other.id;
+    const replacedReasoning = new Set<string>();
+    for (let position = 0; position < updates.length; position++) {
+      if (updates[position]?.kind !== "reasoning") continue;
+      const next = updates
+        .slice(position + 1)
+        .find((item) => item.kind !== "reasoning" && item.kind !== "artifact");
+      if (!next || (next.kind !== "tool" && next.kind !== "final")) continue;
+      const anchor = baseline.findIndex((item) => matches(next, item));
+      for (let index = anchor - 1; index >= 0; index--) {
+        const item = baseline[index];
+        if (item?.kind !== "reasoning") break;
+        replacedReasoning.add(item.id);
+      }
+    }
+    const result = baseline.filter((item) => !replacedReasoning.has(item.id));
     for (let position = 0; position < updates.length; position++) {
       const item = updates[position] as StreamItem;
       const index = result.findIndex((other) => !used.has(other.id) && matches(item, other));
