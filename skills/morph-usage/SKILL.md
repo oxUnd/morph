@@ -74,7 +74,9 @@ Do not assume an older installed binary supports unreleased source changes.
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompts, reusing files as message attachments, local file uploads,
   image crop selection, video time-range clipping and video frame selection,
-  user roles, admin invitations and Web actions: `*morph-fastcgi*`
+  user roles, admin invitations, ledger-backed total/per-user token statistics,
+  date filters, daily token trends and annual activity heatmaps
+  and Web actions: `*morph-fastcgi*`
   and [FastCGI configuration](references/configuration.md#fastcgi-web-adapter).
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.

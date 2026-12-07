@@ -16,6 +16,7 @@ void handle_me_quota(request_t *r);
 
 void handle_me(request_t *r);
 void handle_admin_users(request_t *r);
+void handle_admin_usage(request_t *r);
 void handle_admin_user_update(request_t *r);
 void handle_admin_invites(request_t *r);
 void handle_admin_invite_create(request_t *r);

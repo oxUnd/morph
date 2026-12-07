@@ -8,6 +8,35 @@ export interface ManagedUser extends CurrentUser {
   created_at: number;
   updated_at: number;
 }
+export interface TokenCounts {
+  input_tokens: string;
+  output_tokens: string;
+  total_tokens: string;
+}
+export interface UserTokenUsage extends CurrentUser {
+  disabled: boolean;
+  usage: TokenCounts | null;
+}
+export interface TokenUsagePage extends Page<UserTokenUsage> {
+  totals: TokenCounts;
+  user_count: number;
+  unavailable_users: number;
+  complete: boolean;
+  as_of: number;
+  daily: TokenUsageDay[];
+  activity: TokenUsageDay[];
+  year: number;
+  timezone: "UTC";
+}
+export interface TokenUsageDay {
+  date: string;
+  usage: TokenCounts;
+}
+export interface TokenUsageFilter {
+  from: string;
+  to: string;
+  year: number;
+}
 export interface Invitation {
   id: string;
   code_hint: string;

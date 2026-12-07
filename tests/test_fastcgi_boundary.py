@@ -1,4 +1,4 @@
-"""The Web adapter may use only the runtime protocol and its own ORM models."""
+"""Web execution uses runtime; admin usage has one read-only ledger projection."""
 from pathlib import Path
 import re
 import unittest
@@ -20,7 +20,7 @@ class FastcgiBoundaryTest(unittest.TestCase):
                                 (str(path), include))
             self.assertNotIn('<norm/', source, str(path))
 
-    def test_frontend_models_never_query_core_tables(self):
+    def test_frontend_models_do_not_call_core_persistence_apis(self):
         for path in (ROOT / 'src/persistence/orm').glob('fcgi_*.c'):
             source = path.read_text()
             self.assertNotRegex(source, r'#include "persistence/orm/(?:session|message|credit|history)', str(path))
@@ -32,6 +32,18 @@ class FastcgiBoundaryTest(unittest.TestCase):
         self.assertTrue(all(name.startswith('fcgi_') for name in tables), tables)
         self.assertNotIn('"fcgi_events"', schema)
         self.assertNotIn('"fcgi_actions"', schema)
+
+    def test_admin_usage_reads_only_credit_counts_without_writes_or_migrations(self):
+        source = (ROOT / 'src/persistence/orm/fcgi_usage.c').read_text()
+        self.assertIn('.read_only = true', source)
+        self.assertIn('"credit_events"', source)
+        self.assertIn('norm_query_select', source)
+        self.assertNotRegex(source, r'\b(?:norm_(?:insert\w*|update\w*|delete\w*|schema_\w*|'
+                            r'index_\w*|trigger_\w*)|orm_(?:insert\w*|update\w*|delete\w*|'
+                            r'write_\w*|transaction_\w*)|db_open\w*|db_init_\w*)\s*\(')
+        for path in (ROOT / 'src/persistence/orm').glob('fcgi_*.c'):
+            if path.name != 'fcgi_usage.c':
+                self.assertNotIn('"credit_events"', path.read_text(), str(path))
 
     def test_runtime_clients_are_identity_bound(self):
         source = (ROOT / 'src/sapi/fastcgi/agent_bridge.c').read_text()

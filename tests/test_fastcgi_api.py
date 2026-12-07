@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import shutil
 import struct
 import subprocess
@@ -483,6 +484,55 @@ retry_count = 0
                 status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=other_auth)
                 assert status == 201, (status, raw)
                 other_session = json.loads(raw)
+                # Ledger-backed totals include historical usage, independently of SSE/history.
+                status, _, raw = call(endpoint, 'GET', '/api/admin/usage', extra=admin_auth)
+                assert status == 200, (status, raw)
+                baseline = json.loads(raw)
+                assert baseline['complete'] and baseline['user_count'] == 2, baseline
+                before_input = int(baseline['totals']['input_tokens'])
+                before_output = int(baseline['totals']['output_tokens'])
+                for identity, input_tokens, output_tokens in [(user, 100, 20), (other, 200, 30)]:
+                    with sqlite3.connect(root / 'runtime' / identity / 'core.db') as ledger:
+                        ledger.execute('INSERT INTO credit_events '
+                                       '(user_id,session_id,kind,input_tokens,output_tokens,created_at) '
+                                       'VALUES (?,?,?,?,?,?)',
+                                       ('local', 'deleted-session', 'model_text', input_tokens,
+                                        output_tokens, int(time.time())))
+                for offset in (0, 1):
+                    status, _, raw = call(endpoint, 'GET', '/api/admin/usage',
+                                          query=f'limit=1&offset={offset}', extra=admin_auth)
+                    assert status == 200, (status, raw)
+                    usage = json.loads(raw)
+                    assert usage['totals'] == {
+                        'input_tokens': str(before_input + 300),
+                        'output_tokens': str(before_output + 50),
+                        'total_tokens': str(before_input + before_output + 350)}, usage
+                    assert usage['complete'] and len(usage['items']) == 1, usage
+                    assert usage['has_more'] is (offset == 0), usage
+                    assert 'password_hash' not in raw and str(root) not in raw, raw
+                status, _, raw = call(endpoint, 'GET', '/api/admin/usage')
+                assert status == 401, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/admin/usage', extra=other_auth)
+                assert status == 403, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/admin/usage',
+                                      query='limit=0', extra=admin_auth)
+                assert status == 400, (status, raw)
+                day_start = int(time.time()) // 86400 * 86400
+                status, _, raw = call(endpoint, 'GET', '/api/admin/usage',
+                                      query=f'from={day_start}&until={day_start + 86400}&year=2024',
+                                      extra=admin_auth)
+                assert status == 200, (status, raw)
+                dated = json.loads(raw)
+                assert dated['totals']['total_tokens'] == str(before_input + before_output + 350), dated
+                assert len(dated['daily']) == 1 and len(dated['activity']) == 366, dated
+                assert dated['timezone'] == 'UTC' and dated['year'] == 2024, dated
+                for invalid in ['from=abc&until=86400', 'from=0&until=0',
+                                'from=0', 'until=86400', 'year=2200',
+                                'from=1&until=86400', 'from=86400&until=0',
+                                'from=0&until=9999999999', 'year=2024&year=2025']:
+                    status, _, raw = call(endpoint, 'GET', '/api/admin/usage',
+                                          query=invalid, extra=admin_auth)
+                    assert status == 400, (invalid, status, raw)
                 other_workspace = root / 'runtime' / other / 'workspace'
                 assert Path(other_session['workdir']).resolve() == other_workspace.resolve(), other_session
                 assert other_workspace.resolve() != workspace.resolve()
@@ -524,6 +574,8 @@ retry_count = 0
                 assert status == 204, (status, raw)
                 status, _, raw = call(endpoint, 'GET', '/api/admin/users', extra=other_auth)
                 assert status == 200 and 'password_hash' not in raw, (status, raw)
+                status, _, raw = call(endpoint, 'GET', '/api/admin/usage', extra=other_auth)
+                assert status == 200, (status, raw)
                 status, _, raw = call(endpoint, 'PATCH', f'/api/admin/users/{other}',
                                       {'role': 'user'}, extra=admin_auth)
                 assert status == 204, (status, raw)

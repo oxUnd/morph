@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { Link } from "@tanstack/react-router";
 import { Check, Copy, RefreshCw, ShieldCheck } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { TokenUsagePanel } from "@/components/admin/token-usage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -440,7 +441,7 @@ function InvitationsPanel() {
 
 export function AdminPage() {
   const user = useCurrentUser();
-  const [tab, setTab] = useState<"users" | "invitations">("users");
+  const [tab, setTab] = useState<"usage" | "users" | "invitations">("usage");
   if (user.isPending)
     return (
       <div role="status" className="p-8 text-sm text-muted-foreground">
@@ -477,13 +478,20 @@ export function AdminPage() {
             Administration
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage users and invitation-only registration.
+            Review token usage, manage users and invitation-only registration.
           </p>
         </header>
         <nav
           aria-label="Administration sections"
           className="mb-7 flex gap-2 border-b border-border pb-3"
         >
+          <Button
+            variant={tab === "usage" ? "secondary" : "ghost"}
+            aria-pressed={tab === "usage"}
+            onClick={() => setTab("usage")}
+          >
+            Usage
+          </Button>
           <Button
             variant={tab === "users" ? "secondary" : "ghost"}
             aria-pressed={tab === "users"}
@@ -499,7 +507,13 @@ export function AdminPage() {
             Invitations
           </Button>
         </nav>
-        {tab === "users" ? <UsersPanel /> : <InvitationsPanel />}
+        {tab === "usage" ? (
+          <TokenUsagePanel />
+        ) : tab === "users" ? (
+          <UsersPanel />
+        ) : (
+          <InvitationsPanel />
+        )}
       </div>
     </div>
   );

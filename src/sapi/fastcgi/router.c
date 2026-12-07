@@ -33,6 +33,7 @@ static const route_t ROUTES[] = {
 
 	{"GET", "/api/me", handle_me, 1, 0},
 	{"GET", "/api/admin/users", handle_admin_users, 1, 0},
+	{"GET", "/api/admin/usage", handle_admin_usage, 1, 0},
 	{"PATCH", "/api/admin/users/:user", handle_admin_user_update, 1, 0},
 	{"GET", "/api/admin/invitations", handle_admin_invites, 1, 0},
 	{"POST", "/api/admin/invitations", handle_admin_invite_create, 1, 0},

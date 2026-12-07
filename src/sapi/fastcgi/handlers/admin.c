@@ -1,8 +1,14 @@
 #include "handlers.h"
 #include "persistence/orm/fcgi_users.h"
 #include "persistence/orm/fcgi_invitations.h"
+#include "persistence/orm/fcgi_usage.h"
+#include "sapi/fastcgi/agent_bridge.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
+#include <nb/url.h>
+#include <nb/encoding.h>
+#include <nb/buf.h>
+#include <nb/str.h>
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -73,6 +79,60 @@ void handle_admin_users(request_t *request)
 
 	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
 	int rc = store_admin_users_list(request->store, request->user_id, limit, offset, &json);
+	if (rc)
+		admin_error(request, rc);
+	else
+		reply_200_json(request, json);
+}
+
+static int usage_filter(request_t *request, struct fcgi_usage_filter *filter)
+{
+	nb_url_query_iter iterator;
+	nb_url_query_init(&iterator, nb_str_from_cstr(request->query));
+	nb_str key, value;
+	unsigned seen = 0;
+	while (nb_url_query_next(&iterator, &key, &value)) {
+		unsigned field = nb_str_eq(key, NB_STR_LIT("from")) ? 1U
+			: nb_str_eq(key, NB_STR_LIT("until")) ? 2U
+			: nb_str_eq(key, NB_STR_LIT("year")) ? 4U : 0U;
+		if (!field)
+			continue;
+
+		nb_buf decoded NB_CLEANUP(nb_buf_cleanup) = {0};
+		int64_t number;
+		if ((seen & field) || !value.ptr || nb_url_decode(value, true, &decoded, NULL) ||
+		    !nb_str_to_i64(nb_buf_str(&decoded), &number) || number < 0)
+			return NB_ERR_INVAL;
+
+		seen |= field;
+		if (field == 1U)
+			filter->from = number;
+		else if (field == 2U)
+			filter->until = number;
+		else if (number >= 1970 && number <= 2100)
+			filter->year = (int)number;
+		else
+			return NB_ERR_INVAL;
+	}
+
+	return (seen & 3U) == 1U || (seen & 3U) == 2U || ((seen & 3U) == 3U && !filter->until)
+		? NB_ERR_INVAL : NB_OK;
+}
+
+void handle_admin_usage(request_t *request)
+{
+	int limit, offset;
+	if (!admin_required(request) || !pagination(request, &limit, &offset))
+		return;
+
+	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
+	struct fcgi_usage_filter filter = {0};
+	int rc = usage_filter(request, &filter);
+	if (!rc)
+		rc = store_admin_token_usage_filtered(request->store, request->user_id,
+			fcgi_bridge_state_dir_borrow(request->bridge), limit, offset,
+			&filter, &json);
+
 	if (rc)
 		admin_error(request, rc);
 	else

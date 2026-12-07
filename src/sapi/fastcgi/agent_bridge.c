@@ -896,6 +896,11 @@ const char *fcgi_artifact_output_dir_borrow(struct fcgi_bridge *bridge)
 	return bridge->output;
 }
 
+const char *fcgi_bridge_state_dir_borrow(struct fcgi_bridge *bridge)
+{
+	return bridge->state;
+}
+
 int fcgi_bridge_file_roots(struct fcgi_bridge *bridge, const char *user,
 			   char *workspace, char *output, size_t capacity)
 {

@@ -638,6 +638,34 @@ disabling deletes tokens and SSE revalidates within 15 seconds. Re-enabling
 requires a new sign-in. The final enabled admin is protected by ORM transactions.
 Already accepted work is not automatically undone by disabling an account.
 
+`/admin` opens **Usage**: input/output/total tokens and per-user counts,
+including administrators and disabled accounts. **Refresh usage** reloads them;
+the visible page refreshes every 30 seconds. Input includes cached tokens once.
+The default date range is the last 30 UTC days; presets include 7 days, this
+month and all time. Custom ranges allow up to 366 inclusive days. The daily
+input/output trend supports hover and a keyboard date slider. The annual
+GitHub-style activity heatmap shows one square per UTC day with exact counts on
+hover/focus; clicking a day filters totals, trend and user rows. Arrow keys move
+by day/week. Selecting a year filters to that calendar year, through today when
+current. All-time totals remain lifetime counts; charts show the selected year.
+Totals include all accounts independently of pagination. The administrator-only
+`GET /api/admin/usage?limit=50&offset=0` accepts limits 1–200; counts are exact
+decimal strings, with `totals`, user `items`, `complete`, `unavailable_users`,
+`user_count`, `as_of` and pagination metadata. Unavailable rows have `usage: null`.
+Optional `from`/`until` use inclusive/exclusive UTC-midnight Unix seconds, supplied
+together, at most 366 days. `year` is 1970–2100 (current UTC year by default).
+Responses add `daily`, `activity`, `year` and `timezone: "UTC"`; day entries have
+`date` and `usage`. Missing days are filled with zero, including leap days.
+Malformed, duplicated or incomplete filters return 400. Per-user totals and
+daily groups share a read-only transaction snapshot.
+Figures use a read-only ORM projection of `credit_events` in isolated per-user
+SQLite stores, including all recorded kinds/actors and deleted-session usage.
+No runtime initialization, SSE replay, core writes or schema changes are needed.
+Active responses appear when saved; the ledger cannot recover unrecorded usage.
+Accounts with no runtime directory show zero; missing/unreadable existing ledgers
+and reads exceeding the ten-second budget are marked unavailable, with partial
+totals explicitly labeled. Other core persistence remains runtime-owned.
+
 Invitations support 1–100 codes per batch, 1–1000 uses per code, expiry (default
 seven days; null means none), and a note (120 UTF-8 bytes). Full codes appear once;
 only hashes/hints are stored. Active/disabled/used/expired states and registration

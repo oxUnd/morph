@@ -30,8 +30,10 @@ exercise the actual executable and SSE transport with a local mock model.
 FastCGI uses `runtime_client_request_copy`, `runtime_client_receive` and
 `runtime_client_reply_copy`. Session CRUD, model selection, history, execution,
 steering, cancellation and human interactions belong to runtime. The frontend
-never opens a core database, queries core tables, calls `runtime_execute_turn`,
-or constructs per-turn runtime replicas. An authenticated session retains its
+never calls `runtime_execute_turn` or constructs per-turn runtime replicas.
+Administrator token statistics have one explicit exception: the ORM usage
+projection reads only `credit_events` through a read-only connection, without
+initializing runtime or changing core tables. An authenticated session retains its
 runtime client after completion so background and child events remain observable.
 
 Runtime events are translated into Web SSE events. Unmapped events retain the
@@ -69,7 +71,9 @@ has a separate runtime owner, SQLite core store and workspace under:
 <MORPH_FCGI_RUNTIME_DIR>/<user-id>/workspace/
 ```
 
-Runtime alone opens these core stores. It owns session execution engines and
+Runtime owns initialization and writes in these core stores. Administrator token
+statistics use a separate read-only ORM projection of the credit ledger; other
+core persistence stays behind the runtime protocol. Runtime owns session execution engines and
 worker scheduling. Per-user stores prevent history and memory queries from
 crossing Web identities without changing core. FastCGI makes a private 0600
 runtime configuration snapshot with `database.driver = "sqlite"`; this does not
@@ -165,6 +169,7 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | POST | `/api/logout` | Revoke Bearer token |
 | GET | `/api/me` | Current enabled account identity and authoritative `role` |
 | GET | `/api/admin/users` | Administrator-only paginated user list |
+| GET | `/api/admin/usage` | Administrator-only total/per-user token usage, daily series and yearly heatmap; `limit`, `offset`, `from`, `until`, `year` |
 | PATCH | `/api/admin/users/:user` | Administrator-only `{role?,disabled?}`; last enabled admin protected |
 | GET / POST | `/api/admin/invitations` | Administrator-only list / batch generation |
 | PATCH | `/api/admin/invitations/:invite` | Administrator-only `{enabled}` |
@@ -455,6 +460,43 @@ fetch/module imports are not rewritten. Unsupported/larger files offer download.
 ## User administration and invitation-only registration
 
 Open `/admin` or the administrator-only **Administration** navigation entry.
+The default **Usage** tab shows total/input/output tokens and paginated
+per-user figures, including administrators and disabled accounts. Totals cover
+all users regardless of the current page. Input includes cached tokens once;
+total is input plus output. The visible page refreshes every 30 seconds, with
+**Refresh usage** for an immediate reload.
+It defaults to the last 30 UTC days, with 7-day, current-month, all-time and
+custom presets. Custom dates cover at most 366 inclusive days. The daily
+input/output trend exposes exact counts through hover or its keyboard slider.
+The GitHub-style annual heatmap shows one square per UTC day, with intensity
+based on token consumption, hover/focus counts and keyboard day/week navigation.
+Clicking a square filters totals, trend and user rows to that day; choosing a
+year filters to the full year (through today for the current year). All-time
+totals stay lifetime counts while charts show the selected year.
+
+`GET /api/admin/usage` returns `totals`, `items`, `user_count`, `complete`,
+`unavailable_users`, `as_of`, `limit`, `offset` and `has_more`. Each item contains
+identity/role/status and `usage` (input/output/total), or `null` when unavailable.
+Optional `from` and `until` are inclusive/exclusive UTC-midnight Unix seconds,
+supplied together, at most 366 days. Omit both for lifetime totals. `year` selects
+the annual calendar (1970–2100, default current UTC year). Responses include
+`year`, `timezone: "UTC"`, `daily` and `activity` arrays of `{date,usage}`, with
+zero-filled empty days and 366 entries in leap-year activity. All-time daily
+series cover the calendar year; otherwise they cover the selected date interval.
+Malformed/duplicated/incomplete filters return 400. Each account's aggregate and
+day groups use one read-only snapshot so a concurrent usage write cannot split them.
+Counts are decimal strings so JavaScript can preserve exact 64-bit integers.
+Figures read all `credit_events` rows in each account's isolated SQLite store,
+including child/compression/vision usage and deleted sessions, independently of
+SSE, session mapping and ledger actor IDs. Active calls appear when usage is
+recorded; unrecorded usage cannot be reconstructed. New users with no runtime
+directory show zero; an existing directory with a missing/unreadable ledger is
+unavailable. A ten-second read budget bounds collection; unread accounts are
+marked unavailable and global figures explicitly partial. Read-only connections
+do not create runtime directories, initialize/migrate schemas, modify accounting
+or expose prompts, database paths and credentials. Wallets and billing enforcement
+remain unchanged, including `credits.available=false` on `/api/me/quota`.
+
 Accounts have `admin` or `user` roles. Administrators can change roles and
 account enabled state; disabled accounts cannot sign in or use existing tokens.
 Disabling an account deletes its tokens atomically; enabling it requires a new

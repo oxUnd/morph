@@ -1383,7 +1383,7 @@ for session CRUD, history, models, execution, cancellation and human replies.
 MORPH_FCGI_DB is an independent Web database (default /var/lib/morph/web.db).
 Never point it at a CLI/core database. Web users, hashed login tokens, ownership,
 quotas, Canvas and artifact metadata use ORM transactions and ORM locking.
-The Web store can use [database] PostgreSQL settings. Runtime alone opens each
+The Web store can use [database] PostgreSQL settings. Runtime owns each
 user's separate SQLite core store and private workspace under
 MORPH_FCGI_RUNTIME_DIR (default <MORPH_FCGI_DB>.runtime). A private runtime config
 copy selects SQLite without modifying the original config. Generated files go
@@ -1401,6 +1401,39 @@ current account role and status; disabling revokes existing tokens. Re-enabling
 requires a new sign-in. Existing SSE connections recheck within 15 seconds.
 Already accepted work is not automatically undone. ORM write transactions prevent
 concurrent changes from disabling or demoting the last enabled administrator.
+
+Administration opens the Usage tab with total, input and output tokens
+and a paginated breakdown by user. The default period is the last 30 UTC days;
+Last 7 days, This month, All time and custom date ranges are available.
+Apply dates accepts up to 366 inclusive days. Daily token usage plots input and
+output consumption with exact counts on hover or through its keyboard slider.
+Usage activity is a GitHub-style annual heatmap: one square per UTC day, darker
+green for higher consumption. Hover/focus reads a day's count; click selects
+that day across totals, the trend and user rows. Arrow keys navigate days/weeks.
+Changing Activity year filters to that calendar year (through today if current).
+All time preserves lifetime totals while the charts show the selected year.
+Administrators and disabled accounts are
+included. Refresh usage reloads the figures; the visible page refreshes every
+30 seconds. Input includes cached tokens once; total is input plus output.
+Counts come from credit_events in each user's isolated runtime database through
+an administrator-only, read-only ORM projection, not SSE or conversation token
+estimates. All recorded kinds/actors count, including child agents, compression,
+vision and usage belonging to deleted sessions. No runtime is opened to inspect
+usage and no core schema, ledger or accounting behavior is changed. Responses
+still running appear after their usage has been recorded; unrecorded usage cannot
+be recovered from this ledger. New accounts without a runtime directory show 0.
+Unreadable/missing ledgers in an existing directory show Usage unavailable;
+totals are explicitly partial. A ten-second read budget also marks unfinished
+accounts unavailable. Global totals include all accounts, regardless of the
+current user page. GET /api/admin/usage uses limit (1-200, default 50) and offset;
+token counts are decimal strings to preserve exact 64-bit integers. It requires
+an enabled administrator and returns no prompts, paths or credentials.
+Optional from/until are UTC-midnight Unix seconds, inclusive/exclusive; supply
+both or neither. Custom spans cannot exceed 366 days. year selects the annual
+heatmap (1970-2100, current UTC year by default). daily and activity contain
+zero-filled date/usage records; leap years contain 366 activity days. Invalid,
+duplicated or incomplete date parameters return 400. Each user's totals and
+day buckets share a read-only database snapshot.
 
 Administrators generate invitation codes in batches (1-100), set uses per code
 (1-1000), expiry (default seven days, or none) and an optional note. The full code

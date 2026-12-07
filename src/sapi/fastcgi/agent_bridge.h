@@ -25,6 +25,8 @@ int fcgi_bridge_snapshot(struct fcgi_bridge *bridge, const char *user, const cha
 void fcgi_bridge_session_removed(struct fcgi_bridge *bridge, const char *user, const char *session);
 void fcgi_bridge_status(struct fcgi_bridge *bridge, int *users, int *sessions);
 const char *fcgi_artifact_output_dir_borrow(struct fcgi_bridge *bridge);
+/* Used only by the administrator's read-only credit-ledger projection. */
+const char *fcgi_bridge_state_dir_borrow(struct fcgi_bridge *bridge);
 /* Copies the authenticated user's file mounts; never exposes runtime state. */
 int fcgi_bridge_file_roots(struct fcgi_bridge *bridge, const char *user,
 			   char *workspace, char *output, size_t capacity);

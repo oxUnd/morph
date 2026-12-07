@@ -5,6 +5,8 @@ import type {
   InvitationUse,
   ManagedUser,
   Page,
+  TokenUsageFilter,
+  TokenUsagePage,
 } from "@/types/admin";
 import type {
   ActionResponse,
@@ -141,6 +143,17 @@ export const api = {
   },
   adminUsers(offset = 0): Promise<Page<ManagedUser>> {
     return request<Page<ManagedUser>>(`/api/admin/users?offset=${offset}`);
+  },
+  adminUsage(offset = 0, filter?: TokenUsageFilter): Promise<TokenUsagePage> {
+    const query = new URLSearchParams({ offset: String(offset) });
+    if (filter) {
+      query.set("year", String(filter.year));
+      if (filter.from && filter.to) {
+        query.set("from", String(Date.parse(`${filter.from}T00:00:00Z`) / 1000));
+        query.set("until", String(Date.parse(`${filter.to}T00:00:00Z`) / 1000 + 86400));
+      }
+    }
+    return request<TokenUsagePage>(`/api/admin/usage?${query}`);
   },
   updateUser(
     userId: string,

@@ -39,6 +39,7 @@ set(FCGI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_models.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_store.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_admin.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_usage.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_invitations.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c
