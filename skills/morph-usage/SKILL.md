@@ -70,7 +70,7 @@ Do not assume an older installed binary supports unreleased source changes.
   readers and scroll following, input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, agent reports, file browsing/previews,
   user-message backgrounds, grouped execution details, response copy/quote/share,
-  browser-local helpful/unhelpful ratings, title editing, compact generated files,
+  server-persisted helpful/unhelpful ratings, title editing, compact generated files,
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompts, reusing files as message attachments, local file uploads,
   image crop selection, video time-range clipping and video frame selection,

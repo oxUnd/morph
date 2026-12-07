@@ -2,6 +2,7 @@ import type {
   ArtifactData,
   AskUserData,
   OperationApprovalData,
+  ResponseRating,
   SessionMessage,
   ToolApprovalData,
 } from "@/types/api";
@@ -55,7 +56,14 @@ export type StreamItem =
       streamKind?: string;
       status: "running" | "done" | "error" | "stopped";
     }
-  | { kind: "final"; id: string; turnId: string; text: string }
+  | {
+      kind: "final";
+      id: string;
+      turnId: string;
+      text: string;
+      feedbackId?: string;
+      feedbackRating?: ResponseRating;
+    }
   | { kind: "reflection"; id: string; turnId: string; text: string }
   | { kind: "error"; id: string; turnId: string | null; message: string; stopped?: boolean }
   | { kind: "artifact"; id: string; turnId: string; artifact: ArtifactData };

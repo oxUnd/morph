@@ -72,6 +72,8 @@ function StreamItemView({
           author="assistant"
           sessionId={sessionId}
           responseId={responseId}
+          feedbackId={item.feedbackId}
+          feedbackRating={item.feedbackRating}
           onQuote={onQuote}
         />
       );

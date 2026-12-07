@@ -311,8 +311,19 @@ Each response has a footer for copying its original Markdown, quoting the entire
 response, sharing, and helpful/unhelpful feedback. Quotes are removable and
 expandable above the composer, preserve the draft/files, and enter the existing
 turn/feedback request as text. They remain session-local across navigation and
-failed sends; reload clears them. Feedback is exclusive and cancellable, stored
-only in this browser by signed-in user, session and response, without a server write.
+failed sends; reload clears them. Helpful/unhelpful ratings use authenticated
+`PUT /api/sessions/:id/responses/:response/feedback` with
+`{"rating":"up"}`, `{"rating":"down"}` or `{"rating":null}` to cancel.
+The separate Web table `fcgi_response_feedback` stores user/session/response IDs,
+message sequence, turn ID, rating, and creation/update timestamps. History returns
+`feedback_id` and `feedback_rating` for saved assistant responses. IDs bind sequence,
+turn and original content, so pagination and replaced answers cannot reassign a
+rating. Each user/session/response has at most one rating, restored across reloads
+and devices. Session deletion cleans its feedback; failed saves retain the prior
+state for retry. Live answers enable ratings after history persistence. Earlier
+browser-only ratings are not imported because their IDs cannot reliably identify
+persisted responses. This uses the Web ORM and public history API, without changing
+core data or sending ratings to the model.
 Sharing copies one response or exports standalone HTML, excluding other messages
 and execution details. Image inclusion is opt-in: at most 16 PNG/JPEG/GIF/WebP
 images, 8 MiB each and 16 MiB total, fetched with existing authenticated file APIs

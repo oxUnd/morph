@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { clearAuth, setAuth } from "./auth";
+import { clearAuth, getToken, setAuth } from "./auth";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -149,4 +149,40 @@ it("requests a real MP4 clip from the chosen source range and crop", async () =>
     crop_height: "80",
   });
   expect(init.body).toBe(source);
+});
+
+it("saves and cancels server feedback using authenticated PUT requests", async () => {
+  setAuth("feedback-token", "fixture");
+  const fetch = vi.fn().mockImplementation(async (_url, init) => new Response(init.body));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    expect(await api.setResponseFeedback("ses/test", "7.digest", "up")).toEqual({ rating: "up" });
+    expect(await api.setResponseFeedback("ses/test", "7.digest", null)).toEqual({ rating: null });
+    expect(fetch.mock.calls[0]?.[0]).toBe("/api/sessions/ses%2Ftest/responses/7.digest/feedback");
+    for (const [, init] of fetch.mock.calls) {
+      expect(init.method).toBe("PUT");
+      expect(init.headers.get("Authorization")).toBe("Bearer feedback-token");
+    }
+  } finally {
+    clearAuth();
+  }
+});
+
+it("does not clear a replacement login when an earlier feedback request returns 401", async () => {
+  setAuth("old-token", "alice");
+  let finish!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    ),
+  );
+  const save = api.setResponseFeedback("session", "7.digest", "up");
+  setAuth("new-token", "bob");
+  finish(new Response('{"error":"expired"}', { status: 401 }));
+  await expect(save).rejects.toMatchObject({ status: 401 });
+  expect(getToken()).toBe("new-token");
+  clearAuth();
 });

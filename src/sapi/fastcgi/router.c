@@ -46,6 +46,7 @@ static const route_t ROUTES[] = {
 	{"GET", "/api/sessions/:id", handle_get_session, 1, 0},
 	{"PATCH", "/api/sessions/:id", handle_update_session, 1, 0},
 	{"GET", "/api/sessions/:id/messages", handle_list_messages, 1, 0},
+	{"PUT", "/api/sessions/:id/responses/:response/feedback", handle_response_feedback, 1, 0},
 	{"DELETE", "/api/sessions/:id", handle_delete_session, 1, 0},
 
 	/* turns (one ReAct round) */

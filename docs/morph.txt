@@ -1508,8 +1508,12 @@ Markdown. Quote adds a removable, expandable copy of the full response above the
 composer, preserving its text and attachments. Sending includes the quote as
 text through the existing turn/feedback API; failed sends retain it. Quotes stay
 with each draft across navigation in the current tab and clear on reload.
-Feedback is exclusive and cancellable, saved only in this browser for the signed-in
-user, session and response; it is not sent to the model or synchronized to a server.
+Feedback is exclusive and cancellable, saved in the Web database table
+fcgi_response_feedback by signed-in user, session and persisted response. History
+restores it across reloads and devices. Saving failures preserve the previous
+rating and show an error; deleting a session deletes its feedback. Ratings become
+available when the response is persisted, and are not sent to the model. Earlier
+browser-only ratings are not imported because they lack a stable response ID.
 Share copies this response or downloads a standalone HTML file, excluding other
 messages and execution details. Images are opt-in: PNG/JPEG/GIF/WebP, up to 16,
 8 MiB each and 16 MiB total. Authenticated file reads embed selected image bytes;

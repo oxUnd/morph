@@ -4,6 +4,7 @@ import { messageFiles } from "@/lib/message-files";
 import { type QuotedReply, quotedMessage } from "@/lib/quoted-reply";
 import type { StreamItem } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
+import type { ResponseRating } from "@/types/api";
 import { ResponseActions } from "./response-actions";
 
 export function ChatMessage({
@@ -13,6 +14,8 @@ export function ChatMessage({
   feedback,
   sessionId,
   responseId,
+  feedbackId,
+  feedbackRating,
   onQuote,
 }: {
   author: string;
@@ -21,6 +24,8 @@ export function ChatMessage({
   delivery?: Extract<StreamItem, { kind: "user" }>["delivery"];
   sessionId?: string;
   responseId?: string;
+  feedbackId?: string;
+  feedbackRating?: ResponseRating;
   onQuote?: (quote: QuotedReply) => void;
 }) {
   if (!content) return null;
@@ -80,6 +85,8 @@ export function ChatMessage({
             <ResponseActions
               sessionId={sessionId}
               responseId={responseId}
+              feedbackId={feedbackId}
+              feedbackRating={feedbackRating}
               content={content}
               onQuote={onQuote}
             />

@@ -3,6 +3,7 @@
 #include "sapi/fastcgi/security.h"
 #include "sapi/fastcgi/presentation/session_title.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
+#include "sapi/fastcgi/presentation/response_feedback.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
@@ -199,6 +200,10 @@ void handle_list_messages(request_t *request)
 	int rc = fcgi_bridge_session_request(request->bridge, request->user_id,
 					     path_param_borrow(request, "id"), "history.list",
 					     params, &result);
+	if (!rc)
+		rc = fcgi_response_feedback_enrich(request->store, request->user_id,
+						   path_param_borrow(request, "id"), result);
+
 	if (!rc)
 		rc = fcgi_media_history_enrich(request->bridge, request->store, request->user_id,
 					       path_param_borrow(request, "id"), result);

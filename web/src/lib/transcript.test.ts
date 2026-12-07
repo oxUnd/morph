@@ -111,3 +111,21 @@ it("keeps live process details before the final when persisted history catches u
     "final",
   ]);
 });
+
+it("preserves server feedback when live answers merge into paged history", () => {
+  const stored = message(7, "assistant", "Answer", {
+    feedback_id: "7.digest",
+    feedback_rating: "up",
+  });
+  const live = [{ kind: "final" as const, id: "live-final", turnId: "turn", text: "Answer" }];
+  expect(mergeTranscript([stored], live)).toEqual([
+    { ...live[0], feedbackId: "7.digest", feedbackRating: "up" },
+  ]);
+  expect(mergeTranscript([{ ...stored, feedback_rating: null }], live)[0]).toMatchObject({
+    id: "live-final",
+    feedbackId: "7.digest",
+    feedbackRating: null,
+  });
+  const items = mergeTranscript([message(6, "assistant", "Earlier"), stored], live);
+  expect(items.find((item) => item.id === "live-final")).toMatchObject({ feedbackId: "7.digest" });
+});

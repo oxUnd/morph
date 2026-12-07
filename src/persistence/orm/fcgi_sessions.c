@@ -182,6 +182,7 @@ static int forget_write(struct session_store *store, const char *session_id, con
 	} tables[] = {
 		{&orm_fcgi_artifacts, 2},
 		{&orm_fcgi_canvas_nodes, 1},
+		{&orm_fcgi_response_feedback, 1},
 		{&orm_fcgi_session_owner, 0},
 	};
 	for (size_t i = 0; !rc && i < NB_ARRAY_SIZE(tables); i++)

@@ -464,6 +464,86 @@ const struct norm_model orm_fcgi_usage_daily = {
 	.field_count = sizeof(fcgi_usage_daily_fields) / sizeof(fcgi_usage_daily_fields[0]),
 };
 
+static const struct norm_field fcgi_response_feedback_fields[] = {
+	{
+		.column = NB_STR_LIT("user_id"),
+		.type = NORM_TYPE_TEXT,
+		.max_length = 63,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, user_id),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->user_id),
+		.null_offset = SIZE_MAX,
+		.flags = NORM_FIELD_PRIMARY_KEY,
+	},
+	{
+		.column = NB_STR_LIT("session_id"),
+		.type = NORM_TYPE_TEXT,
+		.max_length = 63,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, session_id),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->session_id),
+		.null_offset = SIZE_MAX,
+		.flags = NORM_FIELD_PRIMARY_KEY,
+	},
+	{
+		.column = NB_STR_LIT("response_id"),
+		.type = NORM_TYPE_TEXT,
+		.max_length = 95,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, response_id),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->response_id),
+		.null_offset = SIZE_MAX,
+		.flags = NORM_FIELD_PRIMARY_KEY,
+	},
+	{
+		.column = NB_STR_LIT("message_sequence"),
+		.type = NORM_TYPE_I64,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, message_sequence),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->message_sequence),
+		.null_offset = SIZE_MAX,
+		.flags = 0,
+	},
+	{
+		.column = NB_STR_LIT("turn_id"),
+		.type = NORM_TYPE_TEXT,
+		.max_length = 63,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, turn_id),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->turn_id),
+		.null_offset = SIZE_MAX,
+		.flags = 0,
+	},
+	{
+		.column = NB_STR_LIT("rating"),
+		.type = NORM_TYPE_TEXT,
+		.max_length = 4,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, rating),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->rating),
+		.null_offset = SIZE_MAX,
+		.flags = 0,
+	},
+	{
+		.column = NB_STR_LIT("created_at"),
+		.type = NORM_TYPE_I64,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, created_at),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->created_at),
+		.null_offset = SIZE_MAX,
+		.flags = 0,
+	},
+	{
+		.column = NB_STR_LIT("updated_at"),
+		.type = NORM_TYPE_I64,
+		.offset = offsetof(struct orm_fcgi_response_feedback_row, updated_at),
+		.size = sizeof(((struct orm_fcgi_response_feedback_row *)0)->updated_at),
+		.null_offset = SIZE_MAX,
+		.flags = 0,
+	},
+};
+
+const struct norm_model orm_fcgi_response_feedback = {
+	.table = NB_STR_LIT("fcgi_response_feedback"),
+	.size = sizeof(struct orm_fcgi_response_feedback_row),
+	.alignment = _Alignof(struct orm_fcgi_response_feedback_row),
+	.fields = fcgi_response_feedback_fields,
+	.field_count = NB_ARRAY_SIZE(fcgi_response_feedback_fields),
+};
+
 static const struct norm_field fcgi_usage_storage_fields[] = {
 	{
 		.column = NB_STR_LIT("user_id"),
@@ -711,6 +791,7 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_quota_profiles, &orm_fcgi_running_turns, &orm_fcgi_session_owner,
 		&orm_fcgi_usage_daily,	  &orm_fcgi_usage_storage, &orm_fcgi_user_quota,
 		&orm_fcgi_users, &orm_fcgi_invitation, &orm_fcgi_invitation_use,
+		&orm_fcgi_response_feedback,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};

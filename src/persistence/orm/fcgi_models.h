@@ -73,6 +73,18 @@ struct orm_fcgi_session_owner_row {
 };
 extern const struct norm_model orm_fcgi_session_owner;
 
+struct orm_fcgi_response_feedback_row {
+	nb_str user_id;
+	nb_str session_id;
+	nb_str response_id;
+	int64_t message_sequence;
+	nb_str turn_id;
+	nb_str rating;
+	int64_t created_at;
+	int64_t updated_at;
+};
+extern const struct norm_model orm_fcgi_response_feedback;
+
 struct orm_fcgi_usage_daily_row {
 	nb_str user_id;
 	nb_str day;

@@ -38,7 +38,11 @@ export interface SessionListResponse {
   has_more: boolean;
 }
 
+export type ResponseRating = "up" | "down" | null;
+
 export interface SessionMessage {
+  feedback_id?: string;
+  feedback_rating?: ResponseRating;
   id: string | number;
   sequence_no?: number;
   kind?: string;

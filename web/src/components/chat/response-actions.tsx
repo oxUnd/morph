@@ -1,60 +1,97 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Quote, Share2, ThumbsDown, ThumbsUp } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useAuth } from "@/lib/auth";
+import { api, errorMessage } from "@/lib/api";
+import { getAuthSnapshot, useAuth } from "@/lib/auth";
+import { queryKeys } from "@/lib/query-keys";
 import type { QuotedReply } from "@/lib/quoted-reply";
+import type { MessageListResponse, ResponseRating } from "@/types/api";
 import { ResponseShare } from "./response-share";
-
-type Rating = "up" | "down" | null;
 
 export function ResponseActions({
   sessionId,
   responseId,
+  feedbackId,
+  feedbackRating,
   content,
   onQuote,
 }: {
   sessionId: string;
   responseId: string;
+  feedbackId?: string;
+  feedbackRating?: ResponseRating;
   content: string;
   onQuote: (quote: QuotedReply) => void;
 }) {
-  const { username } = useAuth();
-  const key = `morph.response-rating:${JSON.stringify([username, sessionId, responseId])}`;
-  const [rating, setRating] = useState<Rating>(null);
+  const { username, token } = useAuth();
+  const queryClient = useQueryClient();
+  const key = JSON.stringify([username, token, sessionId, feedbackId]);
+  const currentKey = useRef(key);
+  const pending = useRef<string | null>(null);
+  currentKey.current = key;
+  const [saved, setSaved] = useState({ key, rating: feedbackRating ?? null });
+  const [savingKey, setSavingKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState("");
+  const rating = saved.key === key ? saved.rating : (feedbackRating ?? null);
+  const saving = savingKey === key;
   useEffect(() => {
-    setRating(null);
-    if (!username) return;
-    try {
-      const saved = localStorage.getItem(key);
-      setRating(saved === "up" || saved === "down" ? saved : null);
-    } catch {
-      /* Ratings remain usable when browser storage is unavailable. */
-    }
-  }, [key, username]);
+    currentKey.current = key;
+    setSaved({ key, rating: feedbackRating ?? null });
+    setError("");
+    return () => {
+      currentKey.current = "";
+    };
+  }, [key, feedbackRating]);
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 1600);
     return () => window.clearTimeout(timer);
   }, [copied]);
-  function rate(value: Exclude<Rating, null>) {
+  async function rate(value: Exclude<ResponseRating, null>) {
+    if (!feedbackId || !username || !token || pending.current === key) return;
     const next = rating === value ? null : value;
-    setRating(next);
+    pending.current = key;
+    setSavingKey(key);
     setError("");
+    const stillCurrent = () => currentKey.current === key && getAuthSnapshot().token === token;
     try {
-      if (!username) throw new Error("No signed-in user");
-      if (next) localStorage.setItem(key, next);
-      else localStorage.removeItem(key);
-    } catch {
-      setError("Feedback could not be saved in this browser.");
+      await queryClient.cancelQueries({ queryKey: queryKeys.messages(sessionId) });
+      if (!stillCurrent()) return;
+      const result = await api.setResponseFeedback(sessionId, feedbackId, next);
+      if (!stillCurrent()) return;
+      await queryClient.cancelQueries({ queryKey: queryKeys.messages(sessionId) });
+      if (!stillCurrent()) return;
+      setSaved({ key, rating: result.rating });
+      queryClient.setQueryData<MessageListResponse>(
+        queryKeys.messages(sessionId),
+        (history) =>
+          history && {
+            ...history,
+            items: history.items.map((message) =>
+              message.feedback_id === feedbackId
+                ? { ...message, feedback_rating: result.rating }
+                : message,
+            ),
+          },
+      );
+    } catch (cause) {
+      if (stillCurrent()) setError(`Feedback could not be saved. ${errorMessage(cause)}`);
+    } finally {
+      if (pending.current === key) pending.current = null;
+      setSavingKey((active) => (active === key ? null : active));
     }
   }
   const buttonClass = "size-8 text-muted-foreground hover:text-foreground";
   return (
     <div className="mt-3">
-      <fieldset aria-label="Response actions" className="flex items-center gap-1">
+      <fieldset
+        aria-busy={saving}
+        aria-label="Response actions"
+        className="flex items-center gap-1"
+      >
         <Button
           variant="ghost"
           size="icon-sm"
@@ -100,7 +137,8 @@ export function ResponseActions({
           className={buttonClass}
           aria-label="Helpful response"
           aria-pressed={rating === "up"}
-          title="Helpful · saved in this browser"
+          title={feedbackId ? "Helpful" : "Available after the response is saved"}
+          disabled={!feedbackId || !token || saving}
           onClick={() => rate("up")}
         >
           <ThumbsUp className={rating === "up" ? "fill-primary/15 text-primary" : ""} />
@@ -111,7 +149,8 @@ export function ResponseActions({
           className={buttonClass}
           aria-label="Unhelpful response"
           aria-pressed={rating === "down"}
-          title="Unhelpful · saved in this browser"
+          title={feedbackId ? "Unhelpful" : "Available after the response is saved"}
+          disabled={!feedbackId || !token || saving}
           onClick={() => rate("down")}
         >
           <ThumbsDown className={rating === "down" ? "fill-primary/15 text-primary" : ""} />

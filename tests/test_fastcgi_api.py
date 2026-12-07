@@ -481,6 +481,53 @@ retry_count = 0
 
                 admin_auth = login('apitest', 'test-password-123')
                 other_auth = login('other-user', 'other-password')
+                # Response feedback is durable Web data, scoped to the authenticated owner.
+                messages_path = f'/api/sessions/{session}/messages'
+                status, _, raw = call(endpoint, 'GET', messages_path, extra=admin_auth)
+                assert status == 200, (status, raw)
+                history = json.loads(raw)['items']
+                answer = next(item for item in history
+                              if item.get('content') == 'Attachments are available.')
+                response_id = answer['feedback_id']
+                assert answer['feedback_rating'] is None, answer
+                feedback_path = f'/api/sessions/{session}/responses/{response_id}/feedback'
+                status, _, raw = call(endpoint, 'PUT', feedback_path, {'rating': 'up'})
+                assert status == 401, (status, raw)
+                status, _, raw = call(endpoint, 'PUT', feedback_path, {'rating': 'up'}, extra=other_auth)
+                assert status == 404, (status, raw)
+                for invalid in [{}, {'rating': True}, {'rating': 'bad'}, {'rating': {}}]:
+                    status, _, raw = call(endpoint, 'PUT', feedback_path, invalid, extra=admin_auth)
+                    assert status == 400, (invalid, status, raw)
+                for rating in ['up', 'down', None, 'up']:
+                    status, _, raw = call(endpoint, 'PUT', feedback_path, {'rating': rating}, extra=admin_auth)
+                    assert status == 200 and json.loads(raw)['rating'] == rating, (status, raw)
+                    status, _, raw = call(endpoint, 'GET', messages_path, extra=admin_auth)
+                    assert status == 200, (status, raw)
+                    restored = next(item for item in json.loads(raw)['items']
+                                    if item.get('feedback_id') == response_id)
+                    assert restored['feedback_rating'] == rating, restored
+                    status, _, raw = call(endpoint, 'GET', messages_path,
+                                          query=f"before={answer['sequence_no'] + 1}&limit=1", extra=admin_auth)
+                    assert status == 200, (status, raw)
+                    assert json.loads(raw)['items'][0]['feedback_id'] == response_id, raw
+                stale_id = response_id[:-1] + ('0' if response_id[-1] != '0' else '1')
+                for identity, expected in [('invalid', 400), ('999999.' + response_id.split('.')[1], 404),
+                                           (stale_id, 409)]:
+                    status, _, raw = call(endpoint, 'PUT',
+                        f'/api/sessions/{session}/responses/{identity}/feedback',
+                        {'rating': 'down'}, extra=admin_auth)
+                    assert status == expected, (identity, status, raw)
+                question = next(item for item in history if item['role'] == 'user')
+                question_id = str(question['sequence_no']) + '.' + response_id.split('.')[1]
+                status, _, raw = call(endpoint, 'PUT',
+                    f'/api/sessions/{session}/responses/{question_id}/feedback',
+                    {'rating': 'up'}, extra=admin_auth)
+                assert status == 400, (status, raw)
+                status, _, raw = call(endpoint, 'GET', messages_path, extra=admin_auth)
+                assert status == 200, (status, raw)
+                restored = next(item for item in json.loads(raw)['items']
+                                if item.get('feedback_id') == response_id)
+                assert restored['feedback_rating'] == 'up', restored
                 status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=other_auth)
                 assert status == 201, (status, raw)
                 other_session = json.loads(raw)
@@ -665,6 +712,21 @@ retry_count = 0
                 assert restored[expired['id']]['status'] == 'expired', restored
                 status, _, raw = call(endpoint, 'GET', '/api/admin/users', extra=other_auth)
                 assert status == 403, (status, raw)
+                status, _, raw = call(endpoint, 'GET', messages_path, extra=admin_auth)
+                assert status == 200, (status, raw)
+                restored = next(item for item in json.loads(raw)['items']
+                                if item.get('feedback_id') == response_id)
+                assert restored['feedback_rating'] == 'up', restored
+                with sqlite3.connect(database) as web_database:
+                    saved = web_database.execute(
+                        'SELECT user_id,session_id,response_id,message_sequence,turn_id,rating '
+                        'FROM fcgi_response_feedback').fetchall()
+                assert saved == [(user, session, response_id, answer['sequence_no'], answer['turn_id'], 'up')], saved
+                status, _, raw = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=admin_auth)
+                assert status == 204, (status, raw)
+                with sqlite3.connect(database) as web_database:
+                    assert web_database.execute('SELECT count(*) FROM fcgi_response_feedback').fetchone()[0] == 0
+                print('PASS: persistent response ratings, cancellation, ownership, stale IDs, restart and deletion')
                 print('PASS: administrator roles, disablement, invitation lifecycle, concurrency and restart')
                 print('PASS: two real logins have distinct workspaces and cannot cross file endpoints')
                 print('PASS: file protocol, previews, Unicode, pagination, authentication and traversal isolation')

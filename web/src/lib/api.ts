@@ -14,6 +14,7 @@ import type {
   HealthResponse,
   LoginResponse,
   MessageListResponse,
+  ResponseRating,
   SessionListResponse,
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
@@ -72,17 +73,15 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
-  if (options.auth !== false) {
-    const token = getToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-  }
+  const token = options.auth !== false ? getToken() : null;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const response = await fetch(buildUrl(path), { ...init, headers });
   const body = await readResponse(response);
   if (!response.ok) {
-    if (response.status === 401 && options.auth !== false) clearAuth();
+    if (response.status === 401 && options.auth !== false && getToken() === token) clearAuth();
     throw new ApiError(response.status, messageFromBody(body, response.statusText), body);
   }
   if (!body) return undefined as T;
@@ -213,6 +212,17 @@ export const api = {
   listMessages(sessionId: string, limit = 100): Promise<MessageListResponse> {
     return request<MessageListResponse>(
       `/api/sessions/${encodeURIComponent(sessionId)}/messages?limit=${limit}`,
+    );
+  },
+
+  setResponseFeedback(
+    sessionId: string,
+    responseId: string,
+    rating: ResponseRating,
+  ): Promise<{ rating: ResponseRating }> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/responses/${encodeURIComponent(responseId)}/feedback`,
+      { method: "PUT", body: jsonBody({ rating }) },
     );
   },
 

@@ -751,8 +751,16 @@ Each response footer offers copying the original Markdown, quoting the entire
 response, sharing and helpful/unhelpful feedback. Quotes appear above the composer
 as removable, expandable blocks without replacing text/files; they are sent as text
 through existing turn/feedback requests. Navigation and failed sends preserve
-quotes; reload clears them. Ratings are exclusive and cancellable, saved only in
-this browser by signed-in user, session and response, without server/model feedback.
+quotes; reload clears them. Ratings are exclusive and cancellable, persisted in
+the separate Web database table `fcgi_response_feedback`, keyed by authenticated
+user, session and stable persisted response ID. History restores the saved rating
+across reloads/devices; deleting a session removes its feedback. Ratings become
+available after the response is persisted. Failed saves preserve the previous state
+and show an error. `PUT /api/sessions/:id/responses/:response/feedback` accepts
+`rating: "up"`, `"down"` or `null` (cancel). History includes `feedback_id` and
+`feedback_rating`; stale or foreign response IDs are rejected. Core is unchanged
+and ratings are not sent to the model. Earlier browser-only ratings are not imported
+because they lack a stable persisted response ID.
 Sharing copies one response or downloads standalone HTML, excluding other messages
 and execution details. Optional images use authenticated file reads and embedded
 bytes: at most 16 PNG/JPEG/GIF/WebP images, 8 MiB each and 16 MiB total. Exports remove

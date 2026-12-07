@@ -73,7 +73,14 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
           status,
         });
     } else if (message.role === "assistant" && message.content) {
-      items.push({ kind: "final", id, turnId, text: message.content });
+      items.push({
+        kind: "final",
+        id,
+        turnId,
+        text: message.content,
+        feedbackId: message.feedback_id,
+        feedbackRating: message.feedback_rating,
+      });
     } else if (message.role === "system" && message.content) {
       items.push({ kind: "reflection", id, turnId, text: message.content });
     }
@@ -137,7 +144,9 @@ export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]):
                       ? other.status
                       : item.status,
                 }
-              : item;
+              : item.kind === "final" && other?.kind === "final" && other.feedbackId
+                ? { ...item, feedbackId: other.feedbackId, feedbackRating: other.feedbackRating }
+                : item;
       }
       used.add(item.id);
     }
