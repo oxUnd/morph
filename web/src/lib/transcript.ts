@@ -96,8 +96,19 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
 export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]): StreamItem[] {
   const stored = historyItems(messages);
   const turns = new Map<string, StreamItem[]>();
+  const keyOf = (item: StreamItem) => item.turnId ?? item.id;
+  const order = [...new Set(stored.map(keyOf))];
+  const liveOrder = [...new Set(live.map(keyOf))];
+  for (let index = 0; index < liveOrder.length; index++) {
+    const key = liveOrder[index] as string;
+    if (order.includes(key)) continue;
+    // A recent history page may omit whole earlier turns. Keep them before
+    // the next shared turn instead of appending old answers after new ones.
+    const anchor = liveOrder.slice(index + 1).find((next) => order.includes(next));
+    order.splice(anchor === undefined ? order.length : order.indexOf(anchor), 0, key);
+  }
   for (const item of [...stored, ...live]) {
-    const key = item.turnId ?? item.id;
+    const key = keyOf(item);
     if (!turns.has(key)) turns.set(key, []);
   }
   for (const [turnId] of turns) {
@@ -167,5 +178,5 @@ export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]):
     }
     turns.set(turnId, result);
   }
-  return [...turns.values()].flat();
+  return order.flatMap((key) => turns.get(key) ?? []);
 }

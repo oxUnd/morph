@@ -59,6 +59,7 @@ export interface SessionMessage {
 }
 
 export interface MessageListResponse {
+  next_before_sequence?: number;
   items: SessionMessage[];
   limit: number;
   has_more: boolean;

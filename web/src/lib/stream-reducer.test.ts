@@ -110,6 +110,52 @@ describe("streamReducer interactions", () => {
 });
 
 describe("streamReducer transcript", () => {
+  it("replaces the completed answer preview instead of leaving a duplicate Working block", () => {
+    let state = dispatchEvent(createInitialStreamState(), {
+      id: 1,
+      type: "thought",
+      data: { turn_id: "turn", text: "The video " },
+    });
+    state = dispatchEvent(state, {
+      id: 2,
+      type: "thought",
+      data: { turn_id: "turn", text: "is ready." },
+    });
+    state = dispatchEvent(state, {
+      id: 3,
+      type: "final",
+      data: { turn_id: "turn", text: "The video is ready." },
+    });
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({ kind: "final", text: "The video is ready." });
+    const replayed = dispatchEvent(state, {
+      id: 4,
+      type: "final",
+      data: { turn_id: "turn", text: "The video is ready." },
+    });
+    expect(replayed.items).toEqual(state.items);
+  });
+
+  it("retains genuine reasoning and earlier work when the final response arrives", () => {
+    for (const [type, text] of [
+      ["reasoning", "Answer"],
+      ["thought", "Checking the video"],
+    ] as const) {
+      let state = dispatchEvent(createInitialStreamState(), {
+        id: 1,
+        type,
+        data: { turn_id: "turn", text },
+      });
+      state = dispatchEvent(state, {
+        id: 2,
+        type: "final",
+        data: { turn_id: "turn", text: "Answer" },
+      });
+      expect(state.items).toHaveLength(2);
+      expect(state.items[0]).toMatchObject({ kind: "reasoning", text, open: false });
+    }
+  });
+
   it("merges reasoning deltas and closes them when a tool starts", () => {
     const first = dispatchEvent(createInitialStreamState(), {
       id: 1,

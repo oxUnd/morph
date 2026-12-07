@@ -301,11 +301,16 @@ cmake --install build --prefix /usr/local
 The conversation and composer are centered in the space next to navigation;
 user messages have a subtle background. The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
-Each turn has one execution-details group, including generated-file links.
-Results referenced in the answer do not also get separate artifact cards;
-unreferenced outputs remain available as cards. Tool icons convey status, with
-accessible text labels. Execution details expand while the turn runs and collapse when it ends,
-unless the user has manually inspected them. Thought and reasoning stay in
+History loads 100 records at a time; **Load earlier messages** follows the
+previous sequence cursor and retains already loaded pages. Merging recent pages
+with the live stream preserves chronological turn order, with one rendered copy
+of each answer. An identical trailing Working preview is
+replaced by the completed reply; distinct reasoning remains available.
+Execution-details groups contain consecutive process rows, separated by replies
+and consumed feedback. Generated files remain compact links in their group and
+in Files. Tool icons convey status, with accessible text labels. The latest active
+group expands while running; earlier groups collapse unless failed or manually
+inspected. Thought and reasoning stay in
 compact, collapsed rows without a moving text preview. Expanding a row pauses
 conversation following and opens a bounded, independently scrollable reader.
 Live reader text updates every 250 ms; completion flushes the full text at once.

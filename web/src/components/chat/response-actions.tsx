@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Quote, Share2, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -65,16 +65,19 @@ export function ResponseActions({
       await queryClient.cancelQueries({ queryKey: queryKeys.messages(sessionId) });
       if (!stillCurrent()) return;
       setSaved({ key, rating: result.rating });
-      queryClient.setQueryData<MessageListResponse>(
+      queryClient.setQueryData<InfiniteData<MessageListResponse>>(
         queryKeys.messages(sessionId),
         (history) =>
           history && {
             ...history,
-            items: history.items.map((message) =>
-              message.feedback_id === feedbackId
-                ? { ...message, feedback_rating: result.rating }
-                : message,
-            ),
+            pages: history.pages.map((page) => ({
+              ...page,
+              items: page.items.map((message) =>
+                message.feedback_id === feedbackId
+                  ? { ...message, feedback_rating: result.rating }
+                  : message,
+              ),
+            })),
           },
       );
     } catch (cause) {

@@ -69,7 +69,11 @@ describe("response footer", () => {
   });
   it("saves exclusive, cancellable ratings through the server and updates cached history", async () => {
     client.setQueryData(queryKeys.messages("session"), {
-      items: [{ id: 7, feedback_id: "7.digest", feedback_rating: null }],
+      pages: [
+        { items: [{ id: 9, feedback_id: "9.other", feedback_rating: "up" }] },
+        { items: [{ id: 7, feedback_id: "7.digest", feedback_rating: null }] },
+      ],
+      pageParams: [0, 9],
     });
     const view = render(actions());
     const helpful = () => screen.getByRole("button", { name: "Helpful response" });
@@ -83,7 +87,11 @@ describe("response footer", () => {
     expect(helpful().getAttribute("aria-pressed")).toBe("false");
     expect(api.setResponseFeedback).toHaveBeenLastCalledWith("session", "7.digest", "down");
     expect(client.getQueryData(queryKeys.messages("session"))).toMatchObject({
-      items: [{ feedback_id: "7.digest", feedback_rating: "down" }],
+      pages: [
+        { items: [{ feedback_id: "9.other", feedback_rating: "up" }] },
+        { items: [{ feedback_id: "7.digest", feedback_rating: "down" }] },
+      ],
+      pageParams: [0, 9],
     });
     fireEvent.click(unhelpful());
     await waitFor(() => expect(unhelpful().getAttribute("aria-pressed")).toBe("false"));

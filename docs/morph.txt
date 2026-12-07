@@ -1499,6 +1499,11 @@ Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
 The conversation and composer share a centered content width. User messages have
 a subtle background. The transcript follows runtime history and event order.
+History loads in pages of 100 records. Load earlier messages fetches the previous
+page without repeating answers already shown from the live stream. Older retained
+turns keep their original place before newer turns. When a Working preview is
+exactly the completed answer, the final reply replaces that preview; distinct
+reasoning and earlier work remain in execution details.
 Only consecutive execution rows are grouped; consumed user feedback, agent mail
 and replies separate groups even within the same turn. Later tools stay below
 the input that preceded them. The latest execution group expands while active;

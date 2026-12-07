@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDown, ChevronRight, Loader2, TriangleAlert } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { FileLink } from "@/components/files/file-link";
@@ -264,15 +264,19 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     actionError,
     clearActionError,
   } = useSessionStream(sessionId);
-  const messagesQuery = useQuery({
+  const messagesQuery = useInfiniteQuery({
     queryKey: queryKeys.messages(sessionId),
-    queryFn: () => api.listMessages(sessionId),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.listMessages(sessionId, 100, pageParam || undefined),
+    getNextPageParam: (page) =>
+      page.has_more && page.next_before_sequence ? page.next_before_sequence : undefined,
     refetchOnMount: "always",
     staleTime: 2000,
   });
   const items = useMemo(
-    () => mergeTranscript(messagesQuery.data?.items ?? [], state.items),
-    [messagesQuery.data?.items, state.items],
+    () =>
+      mergeTranscript(messagesQuery.data?.pages.flatMap((page) => page.items) ?? [], state.items),
+    [messagesQuery.data?.pages, state.items],
   );
   const pendingFeedback = items.filter(
     (item) =>
@@ -347,6 +351,22 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             ref={contentRef}
             className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-5 py-6 sm:px-10"
           >
+            {messagesQuery.hasNextPage && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-center"
+                disabled={messagesQuery.isFetchingNextPage}
+                onClick={() => {
+                  pause();
+                  void messagesQuery.fetchNextPage();
+                }}
+              >
+                {messagesQuery.isFetchingNextPage
+                  ? "Loading earlier messages…"
+                  : "Load earlier messages"}
+              </Button>
+            )}
             {messagesQuery.isError && (
               <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
                 <span className="flex-1">

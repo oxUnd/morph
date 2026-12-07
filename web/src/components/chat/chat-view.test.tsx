@@ -1,3 +1,4 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionStream } from "@/hooks/use-session-stream";
@@ -6,7 +7,7 @@ import { ChatView } from "./chat-view";
 
 vi.mock("@/hooks/use-session-stream", () => ({ useSessionStream: vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { items: [] }, isPending: false, isError: false }),
+  useInfiniteQuery: vi.fn(),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 vi.mock("@/components/files/file-manager-provider", () => ({ FilesButton: () => null }));
@@ -72,6 +73,11 @@ function complete(state: StreamState): StreamState {
 
 describe("execution detail reading", () => {
   beforeEach(() => {
+    vi.mocked(useInfiniteQuery).mockReturnValue({
+      data: { pages: [{ items: [] }] },
+      isPending: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useInfiniteQuery>);
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -86,6 +92,65 @@ describe("execution detail reading", () => {
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("loads earlier history pages without repeating live answers or changing their order", () => {
+    const state = createInitialStreamState();
+    state.items = [
+      { kind: "final", id: "old-live", turnId: "old", text: "Old answer" },
+      { kind: "final", id: "recent-live", turnId: "recent", text: "Recent answer" },
+    ];
+    const recent = {
+      id: 110,
+      sequence_no: 110,
+      role: "assistant",
+      turn_id: "recent",
+      content: "Recent answer",
+    };
+    const old = { id: 4, sequence_no: 4, role: "assistant", turn_id: "old", content: "Old answer" };
+    const load = vi.fn().mockResolvedValue(undefined);
+    const query = {
+      data: { pages: [{ items: [recent] }], pageParams: [0] },
+      isPending: false,
+      isError: false,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage: load,
+    };
+    vi.mocked(useInfiniteQuery).mockReturnValue(
+      query as unknown as ReturnType<typeof useInfiniteQuery>,
+    );
+    setStream(state);
+    const view = render(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.getAllByText("Old answer")).toHaveLength(1);
+    expect(screen.getAllByText("Recent answer")).toHaveLength(1);
+    expect(
+      screen.getByText("Old answer").compareDocumentPosition(screen.getByText("Recent answer")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+    expect(load).toHaveBeenCalledTimes(1);
+    vi.mocked(useInfiniteQuery).mockReturnValue({
+      ...query,
+      isFetchingNextPage: true,
+    } as unknown as ReturnType<typeof useInfiniteQuery>);
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(
+      screen.getByRole("button", { name: "Loading earlier messages…" }).getAttribute("disabled"),
+    ).not.toBeNull();
+    vi.mocked(useInfiniteQuery).mockReturnValue({
+      ...query,
+      data: { pages: [{ items: [recent] }, { items: [old] }], pageParams: [0, 110] },
+      hasNextPage: false,
+    } as unknown as ReturnType<typeof useInfiniteQuery>);
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.queryByRole("button", { name: "Load earlier messages" })).toBeNull();
+    expect(screen.getAllByText("Old answer")).toHaveLength(1);
+    expect(screen.getAllByText("Recent answer")).toHaveLength(1);
+    expect(
+      screen.getByText("Old answer").compareDocumentPosition(screen.getByText("Recent answer")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 
   it("labels active work consistently and stops the working indicator while waiting", () => {
     const state = thinking();

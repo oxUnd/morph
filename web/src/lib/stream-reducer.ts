@@ -535,11 +535,19 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
         (item) => item.kind === "final" && item.turnId === data.turn_id,
       );
       if (exists) return state;
+      const last = state.items.at(-1);
+      const items =
+        last?.kind === "reasoning" &&
+        last.source === "thought" &&
+        last.turnId === data.turn_id &&
+        last.text.trim() === data.text.trim()
+          ? state.items.slice(0, -1)
+          : state.items;
       return {
         ...state,
         phase: "done",
         items: [
-          ...closeReasoning(state.items),
+          ...closeReasoning(items),
           { kind: "final", id: nextId("final"), turnId: data.turn_id, text: data.text },
         ],
       };

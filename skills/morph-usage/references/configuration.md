@@ -789,8 +789,13 @@ secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
 User messages have a subtle background. The transcript preserves runtime history
-and event order. Execution groups contain only consecutive rows; consumed user
-feedback, agent mail and replies separate groups within a turn. Later tools stay
+and event order across paginated history and live updates; retained earlier turns
+keep their original chronological position instead of reappearing at the end. History loads
+100 records at a time. **Load earlier messages** follows the previous sequence
+cursor, retaining loaded pages and merging replies already present in the stream.
+The completed reply replaces an identical trailing Working preview; distinct
+reasoning remains available. Execution groups contain only consecutive rows;
+consumed user feedback, agent mail and replies separate groups within a turn. Later tools stay
 below the input that preceded them. Only the latest active group shows Working;
 earlier groups collapse unless failed or manually inspected. Generated files stay
 as compact links in their execution group and are also available in Files.

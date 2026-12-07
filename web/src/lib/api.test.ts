@@ -200,3 +200,20 @@ it("does not clear a replacement login when an earlier feedback request returns 
   expect(getToken()).toBe("new-token");
   clearAuth();
 });
+
+it("loads the next history page with the persisted sequence cursor", async () => {
+  const fetch = vi.fn().mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          items: [],
+          has_more: false,
+          next_before_sequence: 0,
+          limit: 100,
+        }),
+      ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await api.listMessages("session", 100, 76);
+  expect(fetch.mock.calls[0]?.[0]).toBe("/api/sessions/session/messages?limit=100&before=76");
+});

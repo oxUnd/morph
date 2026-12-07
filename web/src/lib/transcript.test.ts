@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArtifactData, SessionMessage } from "@/types/api";
+import type { StreamItem } from "./stream-reducer";
 import { toolFailed, toolOutput } from "./tool-output";
 import { historyItems, mergeTranscript } from "./transcript";
 
@@ -71,6 +72,57 @@ describe("public runtime history presentation", () => {
     expect(items.filter((item) => item.kind === "artifact")).toHaveLength(1);
     expect(historyItems(history).filter((item) => item.kind === "artifact")).toHaveLength(0);
   });
+});
+
+it("keeps earlier live turns before a recent history page instead of repeating them at the end", () => {
+  const live: StreamItem[] = [
+    { kind: "user", id: "first-user", turnId: "first", text: "Discuss the script" },
+    { kind: "final", id: "first-answer", turnId: "first", text: "Script outline" },
+    { kind: "user", id: "second-user", turnId: "second", text: "Start production" },
+    { kind: "final", id: "second-answer", turnId: "second", text: "Video ready" },
+    { kind: "user", id: "third-user", turnId: "third", text: "Add sound" },
+    { kind: "final", id: "third-answer", turnId: "third", text: "Sound ready" },
+  ];
+  const page = [
+    message(110, "assistant", "Video ready", { turn_id: "second" }),
+    message(111, "user", "Add sound", { turn_id: "third" }),
+    message(127, "assistant", "Sound ready", { turn_id: "third" }),
+  ];
+  const merged = mergeTranscript(page, live);
+  expect(merged.filter((item) => item.kind === "final").map((item) => item.text)).toEqual([
+    "Script outline",
+    "Video ready",
+    "Sound ready",
+  ]);
+  expect(merged.map((item) => item.id)).toEqual(live.map((item) => item.id));
+  expect(mergeTranscript(page.slice(1), merged)).toEqual(merged);
+  expect(
+    mergeTranscript(
+      [
+        message(1, "user", "Discuss the script", { turn_id: "first" }),
+        message(4, "assistant", "Script outline", { turn_id: "first" }),
+        ...page,
+      ],
+      merged,
+    ).map((item) => item.id),
+  ).toEqual(merged.map((item) => item.id));
+});
+
+it("appends a new live turn after persisted turns rather than putting live items first", () => {
+  const live: StreamItem[] = [
+    { kind: "user", id: "new-user", turnId: "new", text: "Next question" },
+    {
+      kind: "reasoning",
+      id: "new-work",
+      turnId: "new",
+      text: "Checking",
+      source: "reasoning",
+      open: true,
+    },
+  ];
+  const merged = mergeTranscript(history, live);
+  expect(merged.slice(-2)).toEqual(live);
+  expect(merged[0]).toMatchObject({ kind: "user", text: "Inspect" });
 });
 
 it("keeps live process details before the final when persisted history catches up", () => {

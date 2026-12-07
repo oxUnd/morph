@@ -209,9 +209,11 @@ export const api = {
     });
   },
 
-  listMessages(sessionId: string, limit = 100): Promise<MessageListResponse> {
+  listMessages(sessionId: string, limit = 100, before?: number): Promise<MessageListResponse> {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (before !== undefined) query.set("before", String(before));
     return request<MessageListResponse>(
-      `/api/sessions/${encodeURIComponent(sessionId)}/messages?limit=${limit}`,
+      `/api/sessions/${encodeURIComponent(sessionId)}/messages?${query}`,
     );
   },
 
