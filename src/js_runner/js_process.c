@@ -69,18 +69,12 @@ static JSValue js_exec(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
 	(void)this_val;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "exec(command) requires command");
-	if (!runner_has_cap("shell") && !runner_has_cap("process"))
-		return runner_throw_cap(ctx, "shell");
 	command = JS_ToCStringLen(ctx, &command_len, argv[0]);
 	if (!command)
 		return JS_EXCEPTION;
 	if (memchr(command, '\0', command_len)) {
 		JS_FreeCString(ctx, command);
 		return JS_ThrowTypeError(ctx, "exec command must not contain NUL bytes");
-	}
-	if (!runner_list_allows("MORPH_DYNAMIC_ALLOWED_COMMANDS", command)) {
-		JS_FreeCString(ctx, command);
-		return JS_ThrowTypeError(ctx, "command denied");
 	}
 	rc = capture_command(ctx, command, &output, &error, &status, &signal_number);
 	JS_FreeCString(ctx, command);

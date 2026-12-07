@@ -52,8 +52,7 @@ class RunnerHostIoTest(unittest.TestCase):
             result, response = self.run_script(
                 "function run(args) { try { morph.fs.writeFile(args.path, 'x'); } "
                 "catch (error) { return String(error); } }",
-                {"path": root}, MORPH_DYNAMIC_CAPS="fs_write",
-                MORPH_DYNAMIC_ALLOWED_WRITE=root, MORPH_DYNAMIC_OUTPUT_DIR=root,
+                {"path": root}, MORPH_DYNAMIC_OUTPUT_DIR=root,
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("I/O error", response["result"])
@@ -75,9 +74,6 @@ class RunnerHostIoTest(unittest.TestCase):
                 " return { length: binary.length, first: binary[0], nul: binary[1],"
                 " last: binary[binary.length - 1], text, empty }; }",
                 {"path": str(path), "empty": str(Path(directory) / "empty")},
-                MORPH_DYNAMIC_CAPS="fs_read,fs_write",
-                MORPH_DYNAMIC_ALLOWED_READ=directory,
-                MORPH_DYNAMIC_ALLOWED_WRITE=directory,
                 MORPH_DYNAMIC_OUTPUT_DIR=directory,
             )
             self.assertEqual(result.returncode, 0, (result.stderr, response))
@@ -105,9 +101,6 @@ class RunnerHostIoTest(unittest.TestCase):
     def run_script(self, source, params=None, **overrides):
         environment = os.environ.copy()
         environment.update({
-            "MORPH_DYNAMIC_CAPS": "network,shell",
-            "MORPH_DYNAMIC_ALLOWED_COMMANDS": "*",
-            "MORPH_DYNAMIC_ALLOWED_NETWORK": self.base,
             "MORPH_DYNAMIC_TIMEOUT": "5",
             "NO_PROXY": "127.0.0.1,localhost,::1",
             "no_proxy": "127.0.0.1,localhost,::1",
@@ -266,7 +259,6 @@ class RunnerHostIoTest(unittest.TestCase):
             url = f"http://127.0.0.1:{reserved.getsockname()[1]}"
             result, response = self.run_script(
                 "function run(args) { return morph.fetch(args.url); }", {"url": url},
-                MORPH_DYNAMIC_ALLOWED_NETWORK="*",
             )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("fetch failed", response["error"]["message"])
@@ -279,23 +271,9 @@ class RunnerHostIoTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("fetch failed", response["error"]["message"])
 
-    def test_fetch_preserves_capability_and_allowlist_checks(self):
-        for overrides, message in [
-            ({"MORPH_DYNAMIC_CAPS": "shell"}, "capability denied"),
-            ({"MORPH_DYNAMIC_ALLOWED_NETWORK": self.base + "/allowed"}, "target denied"),
-        ]:
-            with self.subTest(overrides=overrides):
-                result, response = self.run_script(
-                    "function run(args) { return morph.fetch(args.url); }",
-                    {"url": self.base + "/ok"}, **overrides,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(message, response["error"]["message"])
-
     def test_fetch_does_not_treat_files_as_network_requests(self):
         result, response = self.run_script(
             "function run() { return morph.fetch('file:///etc/hosts'); }",
-            MORPH_DYNAMIC_ALLOWED_NETWORK="*",
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("HTTP or HTTPS", response["error"]["message"])

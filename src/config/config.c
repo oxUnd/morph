@@ -421,8 +421,6 @@ void config_set_defaults(struct nb_log *logger, struct config *cfg)
 	cfg->dynamic_tools.enabled = 1;
 	strncpy(cfg->dynamic_tools.runtime, "quickjs",
 		sizeof(cfg->dynamic_tools.runtime) - 1);
-	strncpy(cfg->dynamic_tools.mode, "local",
-		sizeof(cfg->dynamic_tools.mode) - 1);
 	strncpy(cfg->dynamic_tools.session_dir, "~/.morph/runtime/tools",
 		sizeof(cfg->dynamic_tools.session_dir) - 1);
 	strncpy(cfg->dynamic_tools.persistent_dir, "~/.morph/tools",
@@ -434,29 +432,6 @@ void config_set_defaults(struct nb_log *logger, struct config *cfg)
 	cfg->dynamic_tools.max_source_bytes = 262144;
 	cfg->dynamic_tools.default_timeout_seconds = 30;
 	cfg->dynamic_tools.default_max_output_bytes = 1048576;
-	{
-		static const char *const caps[] = {
-			"fs_read", "fs_write", "network", "process",
-			"env", "mcp", "model", "shell", "image", "wasm"
-		};
-		for (int i = 0; i < 10; i++) {
-			strncpy(cfg->dynamic_tools.local.default_capabilities[i],
-				caps[i], DYNAMIC_TOOL_CAP_LEN_MAX - 1);
-		}
-		cfg->dynamic_tools.local.default_capabilities_count = 10;
-		strncpy(cfg->dynamic_tools.local.allowed_read_paths[0], "*",
-			DYNAMIC_TOOL_ALLOW_LEN_MAX - 1);
-		strncpy(cfg->dynamic_tools.local.allowed_write_paths[0], "*",
-			DYNAMIC_TOOL_ALLOW_LEN_MAX - 1);
-		strncpy(cfg->dynamic_tools.local.allowed_commands[0], "*",
-			DYNAMIC_TOOL_ALLOW_LEN_MAX - 1);
-		strncpy(cfg->dynamic_tools.local.allowed_network[0], "*",
-			DYNAMIC_TOOL_ALLOW_LEN_MAX - 1);
-		cfg->dynamic_tools.local.allowed_read_paths_count = 1;
-		cfg->dynamic_tools.local.allowed_write_paths_count = 1;
-		cfg->dynamic_tools.local.allowed_commands_count = 1;
-		cfg->dynamic_tools.local.allowed_network_count = 1;
-	}
 
 	cfg->sync.enabled = 0;
 	cfg->sync.interval_seconds = 300;
@@ -645,58 +620,6 @@ static void migrate_legacy_sync_includes(struct config *cfg)
 	strncpy(cfg->sync.include[6], "ui-history.db", SYNC_INCLUDE_LEN_MAX - 1);
 	strncpy(cfg->sync.include[7], "input", SYNC_INCLUDE_LEN_MAX - 1);
 	cfg->sync.include_count = 8;
-}
-
-static void load_cap_array(const nb_toml_value *tbl, const char *key,
-			   char values[][DYNAMIC_TOOL_CAP_LEN_MAX], int *out_count)
-{
-	const nb_toml_value *arr;
-	int count;
-
-	if (!tbl || !key || !values || !out_count)
-		return;
-	arr = nb_toml_table_get_cstr(tbl, key);
-	if (!arr)
-		return;
-	count = 0;
-	for (; count < DYNAMIC_TOOL_CAP_MAX; count++) {
-		nb_str val;
-		if (!nb_toml_get_string(nb_toml_array_get(arr, (size_t)(count)), &val))
-			break;
-		strncpy(values[count], val.ptr, DYNAMIC_TOOL_CAP_LEN_MAX - 1);
-		values[count][DYNAMIC_TOOL_CAP_LEN_MAX - 1] = '\0';
-	}
-	*out_count = count;
-}
-
-static void load_dynamic_profile(const nb_toml_value *tbl,
-				 struct config_dynamic_tool_profile *profile)
-{
-	if (!tbl || !profile)
-		return;
-	load_cap_array(tbl, "default_capabilities",
-		       profile->default_capabilities,
-		       &profile->default_capabilities_count);
-	load_string_array(tbl, "allowed_read_paths",
-			  profile->allowed_read_paths,
-			  &profile->allowed_read_paths_count,
-			  DYNAMIC_TOOL_ALLOW_MAX,
-			  DYNAMIC_TOOL_ALLOW_LEN_MAX);
-	load_string_array(tbl, "allowed_write_paths",
-			  profile->allowed_write_paths,
-			  &profile->allowed_write_paths_count,
-			  DYNAMIC_TOOL_ALLOW_MAX,
-			  DYNAMIC_TOOL_ALLOW_LEN_MAX);
-	load_string_array(tbl, "allowed_commands",
-			  profile->allowed_commands,
-			  &profile->allowed_commands_count,
-			  DYNAMIC_TOOL_ALLOW_MAX,
-			  DYNAMIC_TOOL_ALLOW_LEN_MAX);
-	load_string_array(tbl, "allowed_network",
-			  profile->allowed_network,
-			  &profile->allowed_network_count,
-			  DYNAMIC_TOOL_ALLOW_MAX,
-			  DYNAMIC_TOOL_ALLOW_LEN_MAX);
 }
 
 static void expand_path_field(char *buf, size_t len)
@@ -1130,14 +1053,8 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 
 	const nb_toml_value *dynamic = table_path(tbl, "dynamic_tools");
 	if (dynamic) {
-		nb_str mode;
 		CFG_BOOL(dynamic, "enabled", cfg->dynamic_tools.enabled);
 		CFG_STR(dynamic, "runtime", cfg->dynamic_tools.runtime);
-		if (nb_toml_get_string(nb_toml_table_get_cstr(dynamic, "mode"), &mode)) {
-			strncpy(cfg->dynamic_tools.mode, mode.ptr,
-				sizeof(cfg->dynamic_tools.mode) - 1);
-			cfg->dynamic_tools.mode_explicit = 1;
-		}
 		CFG_STR(dynamic, "session_dir", cfg->dynamic_tools.session_dir);
 		CFG_STR(dynamic, "persistent_dir",
 			cfg->dynamic_tools.persistent_dir);
@@ -1153,10 +1070,6 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 			cfg->dynamic_tools.default_timeout_seconds);
 		CFG_INT(dynamic, "default_max_output_bytes",
 			cfg->dynamic_tools.default_max_output_bytes);
-		load_dynamic_profile(nb_toml_table_get_cstr(dynamic, "local"),
-				     &cfg->dynamic_tools.local);
-		load_dynamic_profile(nb_toml_table_get_cstr(dynamic, "server"),
-				     &cfg->dynamic_tools.server);
 	}
 
 	const nb_toml_value *prompt = table_path(tbl, "prompt");

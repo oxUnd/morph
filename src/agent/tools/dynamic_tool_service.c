@@ -559,8 +559,8 @@ static int service_create(const char *args_json, struct tool_result *result, voi
 	}
 	if (rc == 0) {
 		stage = "check_js";
-		rc = dynamic_tool_runner_check_unpublished_source(source_item->valuestring,
-								  &check_error);
+		rc = dynamic_tool_runner_check_unpublished_source(ctx->tctx, ctx->cfg, dt->name,
+						 source_item->valuestring, &check_error);
 	}
 	if (rc == 0) {
 		stage = "create_checkpoint";
@@ -1305,7 +1305,8 @@ static int service_rollback(const char *args_json, struct tool_result *result, v
 		      ? NB_ERR_NAME_TOO_LONG
 		      : source_path_status);
 	if (rc == 0)
-		rc = dynamic_tool_runner_check_js_source(source_path, &check_error);
+		rc = dynamic_tool_runner_check_js_source(ctx->tctx, ctx->cfg, name, source_path,
+						 &check_error);
 	if (rc < 0) {
 		int out_rc;
 		out_rc = tool_result_error_format(

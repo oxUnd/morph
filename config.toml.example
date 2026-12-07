@@ -465,8 +465,7 @@ default_max_cpu_seconds = 30
 # Agent-created JavaScript tools powered by the built-in QuickJS runner.
 enabled = true
 runtime = "quickjs"
-# CLI defaults to local. FastCGI/server defaults to server unless this is set.
-mode = "local"              # local | server
+# Access follows [permissions] and the shared process sandbox on every frontend.
 session_dir = "~/.morph/runtime/tools"
 persistent_dir = "~/.morph/tools"
 default_lifetime = "session"
@@ -475,20 +474,6 @@ promote_requires_approval = true
 max_source_bytes = 262144
 default_timeout_seconds = 30
 default_max_output_bytes = 1048576
-
-[dynamic_tools.local]
-default_capabilities = ["fs_read", "fs_write", "network", "process", "env", "mcp", "model", "shell", "image", "wasm"]
-allowed_read_paths = ["*"]
-allowed_write_paths = ["*"]
-allowed_commands = ["*"]
-allowed_network = ["*"]
-
-[dynamic_tools.server]
-default_capabilities = []
-allowed_read_paths = []
-allowed_write_paths = []
-allowed_commands = []
-allowed_network = []
 
 [prompt]
 # "append" keeps the default behavior and adds custom instructions.

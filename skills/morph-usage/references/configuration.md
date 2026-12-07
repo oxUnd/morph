@@ -413,6 +413,32 @@ from the text model's output budget. Project guidance has a combined default
 `project_doc_max_bytes = 32768`; omitted files remain readable with `file_read`.
 Prefer narrower searches and ranged reads before increasing these budgets.
 
+## Dynamic Tool Permissions
+
+Dynamic JavaScript tools follow `[permissions]` and the shared process sandbox
+on both CLI and FastCGI. Calls use the ordinary tool review gate; approval does
+not widen the sandbox. The runner derives its filesystem and network boundaries
+from effective access and directory grants for the tool. Ask uses user review,
+Auto uses model review, Full permits host execution without an approval adapter,
+and Read Only prevents workspace writes even after a call is approved.
+Source validation also evaluates top-level JavaScript inside this sandbox.
+
+Image, Canvas and WebAssembly APIs have no separate capability switches. File
+and image reads resolve relative to workdir; writes resolve relative to output_dir.
+Shell commands launched by `morph.exec` inherit the runner's sandbox. Acquire any
+needed directory grants through the shared permission flow before calling the
+tool again. `morph.tool.call` is not implemented yet.
+
+`[dynamic_tools]` retains enablement, storage paths, lifetime, source size, timeout,
+output limits and management approval-routing settings. The
+`create_requires_approval` and `promote_requires_approval` checks use the shared
+policy and respect Full's existing authority.
+
+Migration: remove `dynamic_tools.mode`, `[dynamic_tools.local]` and
+`[dynamic_tools.server]` from old configurations; these keys now produce a
+migration error. Configure access/approval/reviewer under `[permissions]` and
+trusted directory roots under `[[react.permission_profiles]]`.
+
 ## Process Wait Budgets
 
 Configure the maximum duration of an individual `background` collection call:

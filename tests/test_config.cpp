@@ -493,6 +493,20 @@ TEST(ConfigValidationTest, ValidatesTextWithoutLoadingRuntime)
 	EXPECT_STREQ(error.message, "");
 }
 
+TEST(ConfigValidationTest, DynamicToolsRejectRemovedPermissionProfiles)
+{
+	for (const char *text : {"[dynamic_tools]\nmode='local'\n",
+				 "[dynamic_tools]\nmode='server'\n",
+				 "[dynamic_tools.local]\nallowed_read_paths=['*']\n",
+				 "[dynamic_tools.server]\ndefault_capabilities=[]\n"}) {
+		struct config_validation_error error = {};
+		EXPECT_EQ(config_validate_text(text, &error), MORPH_ERR_CONFIG);
+		EXPECT_EQ(error.code, CONFIG_VALIDATION_VALUE);
+		EXPECT_NE(std::string(error.message).find("was removed"), std::string::npos);
+		EXPECT_NE(std::string(error.message).find("[permissions]"), std::string::npos);
+	}
+}
+
 TEST(ConfigValidationTest, ReportsTomlLine)
 {
 	struct config_validation_error error = {};

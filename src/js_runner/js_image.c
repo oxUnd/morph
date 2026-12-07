@@ -81,15 +81,6 @@ static JSValue js_image_convert_fn(JSContext *ctx, JSValueConst this_val, int ar
 static JSValue js_image_frame_fn(JSContext *ctx, JSValueConst this_val, int argc,
 				 JSValueConst *argv);
 
-int js_image_require(JSContext *ctx)
-{
-	if (!runner_has_cap("image")) {
-		runner_throw_cap(ctx, "image");
-		return 0;
-	}
-	return 1;
-}
-
 static void sharp_finalizer(JSRuntime *rt, JSValue val)
 {
 	struct sharp_image *img = JS_GetOpaque(val, JS_GetClassID(val));
@@ -174,7 +165,7 @@ static VipsImage *sharp_load_input(JSContext *ctx, JSValueConst value)
 		path = JS_ToCString(ctx, value);
 		if (!path)
 			return NULL;
-		resolved = runner_authorize_path_copy(ctx, path, 0);
+		resolved = runner_resolve_path_copy(ctx, path, 0);
 		JS_FreeCString(ctx, path);
 		if (!resolved)
 			return NULL;
@@ -593,8 +584,6 @@ JSValue js_image_open_value(JSContext *ctx, JSValueConst this_val, int argc, JSV
 	JSValue create = JS_UNDEFINED;
 
 	(void)this_val;
-	if (!js_image_require(ctx))
-		return JS_EXCEPTION;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "sharp(input) requires input");
 	if (JS_IsObject(argv[0])) {
@@ -976,7 +965,7 @@ static JSValue js_sharp_to_file(JSContext *ctx, JSValueConst this_val, int argc,
 	path = JS_ToCString(ctx, argv[0]);
 	if (!path)
 		return JS_EXCEPTION;
-	resolved = runner_authorize_path_copy(ctx, path, 1);
+	resolved = runner_resolve_path_copy(ctx, path, 1);
 	JS_FreeCString(ctx, path);
 	if (!resolved)
 		return JS_EXCEPTION;
@@ -1223,14 +1212,12 @@ static JSValue js_image_frame_fn(JSContext *ctx, JSValueConst this_val, int argc
 
 	(void)this_val;
 	(void)argc;
-	if (!js_image_require(ctx))
-		return JS_EXCEPTION;
 	if (argc < 1 || !JS_IsObject(argv[0]))
 		return JS_ThrowTypeError(ctx, "morph.image.frame(options)");
 	output = js_values_object_string_prop_copy(ctx, argv[0], "output");
 	if (!output)
 		return JS_ThrowTypeError(ctx, "morph.image.frame requires output");
-	resolved_output = runner_authorize_path_copy(ctx, output, 1);
+	resolved_output = runner_resolve_path_copy(ctx, output, 1);
 	if (!resolved_output) {
 		JS_FreeCString(ctx, output);
 		return JS_EXCEPTION;

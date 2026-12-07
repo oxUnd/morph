@@ -41,7 +41,6 @@ struct wasm_instance {
 	int export_count;
 };
 
-static int require_wasm(JSContext *ctx);
 static void wasm_instance_owner_cleanup(struct wasm_instance **owner);
 static void wasm_module_finalizer(JSRuntime *rt, JSValue val);
 static void wasm_instance_finalizer(JSRuntime *rt, JSValue val);
@@ -61,15 +60,6 @@ static JSValue js_wasm_instantiate(JSContext *ctx, JSValueConst this_val, int ar
 				   JSValueConst *argv);
 static JSValue js_wasm_memory_ctor(JSContext *ctx, JSValueConst new_target, int argc,
 				   JSValueConst *argv);
-
-static int require_wasm(JSContext *ctx)
-{
-	if (!runner_has_cap("wasm")) {
-		runner_throw_cap(ctx, "wasm");
-		return 0;
-	}
-	return 1;
-}
 
 static void wasm_module_finalizer(JSRuntime *rt, JSValue val)
 {
@@ -200,8 +190,6 @@ static JSValue js_wasm_module_ctor(JSContext *ctx, JSValueConst new_target, int 
 	size_t len;
 
 	(void)new_target;
-	if (!require_wasm(ctx))
-		return JS_EXCEPTION;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "WebAssembly.Module(bytes)");
 	bytes = JS_GetArrayBuffer(ctx, &len, argv[0]);
@@ -350,8 +338,6 @@ static JSValue js_wasm_instance_ctor(JSContext *ctx, JSValueConst new_target, in
 	struct wasm_module *module;
 
 	(void)new_target;
-	if (!require_wasm(ctx))
-		return JS_EXCEPTION;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "WebAssembly.Instance(module)");
 	module = JS_GetOpaque2(ctx, argv[0], js_values_state_borrow(ctx)->wasm_module_class_id);
@@ -375,8 +361,6 @@ static JSValue js_wasm_instantiate(JSContext *ctx, JSValueConst this_val, int ar
 	JSValue out;
 
 	(void)this_val;
-	if (!require_wasm(ctx))
-		return JS_EXCEPTION;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "WebAssembly.instantiate(bytes)");
 	module = JS_GetOpaque(argv[0], js_values_state_borrow(ctx)->wasm_module_class_id);
@@ -414,8 +398,6 @@ static JSValue js_wasm_memory_ctor(JSContext *ctx, JSValueConst new_target, int 
 	uint8_t *zero;
 
 	(void)new_target;
-	if (!require_wasm(ctx))
-		return JS_EXCEPTION;
 	if (argc > 0 && JS_IsObject(argv[0])) {
 		desc = argv[0];
 		initial_val = JS_GetPropertyStr(ctx, desc, "initial");

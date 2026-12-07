@@ -60,6 +60,9 @@ Do not assume an older installed binary supports unreleased source changes.
   [Independent monitors](references/configuration.md#independent-monitors).
 - AppleScript/System Events errors or explicit host execution: `*morph-tools*`
   and [Host execution](references/configuration.md#explicit-host-execution).
+- Dynamic JavaScript tools: `*morph-dynamic*` and
+  [Dynamic tool permissions](references/configuration.md#dynamic-tool-permissions).
+  They follow the shared permission policy and process sandbox on all frontends.
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
   `/mcp list` shows server states and errors; `/mcp info <server>` shows metadata.
   The footer MCP status opens a floating connection panel above the chat;

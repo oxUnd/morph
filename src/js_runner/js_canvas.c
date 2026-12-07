@@ -233,8 +233,6 @@ static JSValue js_create_canvas(JSContext *ctx, JSValueConst this_val, int argc,
 	int32_t height;
 
 	(void)this_val;
-	if (!js_image_require(ctx))
-		return JS_EXCEPTION;
 	if (argc < 2)
 		return JS_ThrowTypeError(ctx, "morph.canvas.create(width, height)");
 	if (JS_ToInt32(ctx, &width, argv[0]) < 0 || JS_ToInt32(ctx, &height, argv[1]) < 0)
@@ -952,7 +950,7 @@ static JSValue canvas_to_file(JSContext *ctx, JSValueConst this_val, int argc, J
 	path = JS_ToCString(ctx, argv[0]);
 	if (!path)
 		return JS_EXCEPTION;
-	resolved = runner_authorize_path_copy(ctx, path, 1);
+	resolved = runner_resolve_path_copy(ctx, path, 1);
 	JS_FreeCString(ctx, path);
 	if (!resolved)
 		return JS_EXCEPTION;
@@ -992,8 +990,6 @@ static JSValue canvas_to_buffer(JSContext *ctx, JSValueConst this_val, int argc,
 static JSValue js_load_image(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
 	(void)this_val;
-	if (!js_image_require(ctx))
-		return JS_EXCEPTION;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "loadImage(path)");
 	return js_image_open_value(ctx, JS_UNDEFINED, 1, argv);

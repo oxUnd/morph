@@ -27,7 +27,7 @@ static JSValue js_fs_read_text(JSContext *ctx, JSValueConst this_val, int argc, 
 	path = JS_ToCString(ctx, argv[0]);
 	if (!path)
 		return JS_EXCEPTION;
-	resolved = runner_authorize_path_copy(ctx, path, 0);
+	resolved = runner_resolve_path_copy(ctx, path, 0);
 	JS_FreeCString(ctx, path);
 	if (!resolved)
 		return JS_EXCEPTION;
@@ -54,7 +54,7 @@ static JSValue js_fs_write_text(JSContext *ctx, JSValueConst this_val, int argc,
 	path = JS_ToCString(ctx, argv[0]);
 	if (!path)
 		return JS_EXCEPTION;
-	resolved = runner_authorize_path_copy(ctx, path, 1);
+	resolved = runner_resolve_path_copy(ctx, path, 1);
 	JS_FreeCString(ctx, path);
 	if (!resolved)
 		return JS_EXCEPTION;
@@ -90,7 +90,7 @@ static JSValue js_fs_read_file(JSContext *ctx, JSValueConst this_val, int argc, 
 	path = JS_ToCString(ctx, argv[0]);
 	if (!path)
 		return JS_EXCEPTION;
-	resolved = runner_authorize_path_copy(ctx, path, 0);
+	resolved = runner_resolve_path_copy(ctx, path, 0);
 	JS_FreeCString(ctx, path);
 	if (!resolved)
 		return JS_EXCEPTION;
@@ -119,7 +119,7 @@ static JSValue js_fs_write_file_sync(JSContext *ctx, JSValueConst this_val, int 
 	path = JS_ToCString(ctx, argv[0]);
 	if (!path)
 		return JS_EXCEPTION;
-	resolved = runner_authorize_path_copy(ctx, path, 1);
+	resolved = runner_resolve_path_copy(ctx, path, 1);
 	JS_FreeCString(ctx, path);
 	if (!resolved)
 		return JS_EXCEPTION;

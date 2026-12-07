@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "agent_http_test_support.hpp"
 #include <nb/err.h>
 extern "C" {
 #include "agent/tools/dynamic_tools.h"
@@ -87,8 +88,14 @@ static std::string json_string_field(const char *json, const char *field)
 	return out;
 }
 
+static const char *result_text(const struct tool_result *result)
+{
+	return result->text.ptr ? result->text.ptr : "";
+}
+
 struct DynamicToolsTest : public ::testing::Test {
 	std::string root;
+	std::string external_root;
 	struct config cfg;
 	struct tool_registry reg;
 	struct tool_context *tctx;
@@ -117,8 +124,19 @@ struct DynamicToolsTest : public ::testing::Test {
 	{
 		tool_context_destroy(tctx);
 		tool_registry_cleanup(&reg);
-		std::string cmd = "rm -rf " + root;
-		(void)system(cmd.c_str());
+		EXPECT_EQ(nb_file_remove_all(root.c_str(), 0, nullptr), NB_OK);
+		if (!external_root.empty())
+			EXPECT_EQ(nb_file_remove_all(external_root.c_str(), 0, nullptr), NB_OK);
+	}
+
+	void create_external_root()
+	{
+		nb_buf directory NB_CLEANUP(nb_buf_destroy) = {};
+		const char *user_directory = getenv("HOME");
+		ASSERT_NE(user_directory, nullptr);
+		ASSERT_EQ(nb_file_temp_dir(&directory, user_directory, "morph-dynamic-policy-",
+					  nullptr), NB_OK);
+		external_root = nb_buf_cstr(&directory);
 	}
 
 	std::string create_args(const std::string &name,
@@ -542,32 +560,7 @@ TEST_F(DynamicToolsTest, ToolCreateDoesNotOverwriteStaticTool)
 	tool_result_cleanup(&result);
 }
 
-TEST_F(DynamicToolsTest, ServerProfileDeniesFileReadByDefault)
-{
-	strncpy(cfg.dynamic_tools.mode, "server",
-		sizeof(cfg.dynamic_tools.mode) - 1);
-	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), 0);
-	std::string file = root + "/secret.txt";
-	ASSERT_EQ(nb_file_write_all(file.c_str(), "secret", 6, NULL), 0);
-	std::string source =
-		"function run(args) {"
-		"  return morph.fs.readText(args.path);"
-		"}";
-	std::string args = create_args("read_secret", source);
-	struct tool_result result;
-	tool_result_init(&result);
-	ASSERT_EQ(tool_exec(&reg, "tool_create", args.c_str(), &result), 0);
-	tool_result_cleanup(&result);
-
-	std::string call = "{\"path\":\"" + file + "\"}";
-	tool_result_init(&result);
-	EXPECT_NE(tool_exec(&reg, "read_secret", call.c_str(), &result), 0);
-	ASSERT_NE(result.text.ptr, nullptr);
-	EXPECT_NE(std::string(result.text.ptr).find("capability denied"), std::string::npos);
-	tool_result_cleanup(&result);
-}
-
-TEST_F(DynamicToolsTest, ToolUsesProfileCapabilitiesWithoutArgs)
+TEST_F(DynamicToolsTest, ToolUsesSharedWorkspaceWithoutCapabilityMetadata)
 {
 	nb_buf metadata_contents_buffer NB_CLEANUP(nb_buf_destroy) = {};
 	char *metadata_contents_copy NB_CLEANUP(nb_charp_cleanup) = NULL;
@@ -583,12 +576,12 @@ TEST_F(DynamicToolsTest, ToolUsesProfileCapabilitiesWithoutArgs)
 
 	tool_result_init(&result);
 	ASSERT_EQ(tool_exec(&reg, "tool_create",
-			    create_args("read_profile", source).c_str(),
+			    create_args("read_workspace", source).c_str(),
 			    &result), 0);
 	tool_result_cleanup(&result);
 	{
 		std::string meta_path =
-			root + "/session/sess/read_profile/tool.json";
+			root + "/session/sess/read_workspace/tool.json";
 		size_t meta_len = 0;
 		char *meta =
 			(nb_file_read_all(meta_path.c_str(), &metadata_contents_buffer, 0, NULL) ==
@@ -611,10 +604,234 @@ TEST_F(DynamicToolsTest, ToolUsesProfileCapabilitiesWithoutArgs)
 
 	std::string call = "{\"path\":\"" + file + "\"}";
 	tool_result_init(&result);
-	ASSERT_EQ(tool_exec(&reg, "read_profile", call.c_str(), &result), 0);
+	ASSERT_EQ(tool_exec(&reg, "read_workspace", call.c_str(), &result), 0);
 	ASSERT_NE(result.text.ptr, nullptr);
 	EXPECT_NE(std::string(result.text.ptr).find("\"text\":\"secret\""), std::string::npos);
 	tool_result_cleanup(&result);
+}
+
+TEST_F(DynamicToolsTest, FullRunsHostApisWithoutAnApprovalAdapter)
+{
+	create_external_root();
+	ASSERT_FALSE(external_root.empty());
+	struct permission_policy policy{PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(tctx, &policy), NB_OK);
+	reg.permission_context = tctx;
+	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), NB_OK);
+	const std::string source =
+		"function run(args) {"
+		" morph.fs.writeText(args.path, 'written');"
+		" const canvas = morph.canvas.create({width:8,height:8});"
+		" morph.canvas.toFile({canvas:canvas,output:args.image});"
+		" return {text:morph.fs.readText(args.path),"
+		" command:morph.exec('printf allowed'),image:true}; }";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	ASSERT_EQ(tool_exec(&reg, "tool_create", create_args("host_apis", source).c_str(),
+			    &result), NB_OK) << result_text(&result);
+	const std::string args = "{\"path\":\"" + external_root + "/result\",\"image\":\"" +
+		external_root + "/image.png\"}";
+	ASSERT_EQ(tool_exec(&reg, "host_apis", args.c_str(), &result), NB_OK)
+		<< result_text(&result);
+	EXPECT_EQ(json_string_field(result_text(&result), "text"), "written");
+	EXPECT_EQ(json_string_field(result_text(&result), "command"), "allowed");
+	EXPECT_TRUE(nb_file_exists((external_root + "/image.png").c_str()));
+}
+
+TEST_F(DynamicToolsTest, SharedPolicyControlsApprovalAndSandboxWrites)
+{
+	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), NB_OK);
+	const std::string source =
+		"function run(args) {"
+		" if (args.write) morph.fs.writeText(args.path, 'changed');"
+		" return {text:morph.fs.readText(args.path)}; }";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	ASSERT_EQ(tool_exec(&reg, "tool_create", create_args("policy_io", source).c_str(),
+			    &result), NB_OK);
+	reg.permission_context = tctx;
+	struct reviews {
+		int calls;
+		enum tool_operation_verdict verdict;
+	};
+	const auto review = [](const struct tool_operation *, struct permission_review *out,
+			       void *opaque) -> int {
+		auto *state = static_cast<reviews *>(opaque);
+		state->calls++;
+		out->verdict = state->verdict;
+		return NB_OK;
+	};
+	const struct permission_policy policies[] = {
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL},
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER}
+	};
+	for (const auto &policy : policies) {
+		SCOPED_TRACE(permission_access_name(policy.access));
+		SCOPED_TRACE(permission_reviewer_name(policy.reviewer));
+		ASSERT_EQ(tool_context_set_permission_policy(tctx, &policy), NB_OK);
+		tool_context_set_review_adapters(tctx, nullptr, nullptr, nullptr, nullptr);
+		const std::string path = root + "/policy-state";
+		ASSERT_EQ(nb_file_write_all(path.c_str(), "original", 8, nullptr), NB_OK);
+		const std::string write = "{\"write\":true,\"path\":\"" + path + "\"}";
+		const std::string read = "{\"path\":\"" + path + "\"}";
+		EXPECT_EQ(tool_exec(&reg, "policy_io", write.c_str(), &result),
+			  NB_ERR_NOT_PERMITTED);
+		reviews user{0, TOOL_OP_DENY}, model{0, TOOL_OP_DENY};
+		tool_context_set_review_adapters(tctx, review, &user, review, &model);
+		EXPECT_EQ(tool_exec(&reg, "policy_io", write.c_str(), &result), NB_ERR_PERMISSION);
+		nb_buf contents NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_file_read_all(path.c_str(), &contents, 0, nullptr), NB_OK);
+		EXPECT_STREQ(nb_buf_cstr(&contents), "original");
+		user.verdict = TOOL_OP_SESSION;
+		model.verdict = TOOL_OP_ALLOW;
+		const int rc = tool_exec(&reg, "policy_io", write.c_str(), &result);
+		if (policy.access == PERMISSION_READ_ONLY) {
+			EXPECT_NE(rc, NB_OK);
+			EXPECT_NE(std::string(result_text(&result)).find("failed to write file"),
+				  std::string::npos);
+		} else {
+			EXPECT_EQ(rc, NB_OK) << result_text(&result);
+		}
+
+		ASSERT_EQ(tool_exec(&reg, "policy_io", read.c_str(), &result), NB_OK)
+			<< result_text(&result);
+		EXPECT_EQ(json_string_field(result_text(&result), "text"),
+			  policy.access == PERMISSION_READ_ONLY ? "original" : "changed");
+		EXPECT_EQ(user.calls, policy.reviewer == PERMISSION_USER ? 2 : 0);
+		EXPECT_EQ(model.calls, policy.reviewer == PERMISSION_MODEL ? 3 : 0);
+		tool_context_set_review_adapters(tctx, nullptr, nullptr, nullptr, nullptr);
+	}
+}
+
+TEST_F(DynamicToolsTest, SharedSandboxControlsNetworkAccess)
+{
+	AgentHttpServer server;
+	server.start();
+	ASSERT_GT(server.port, 0);
+	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), NB_OK);
+	const std::string source =
+		"function run(args) { return {status:morph.fetch(args.url).status}; }";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	ASSERT_EQ(tool_exec(&reg, "tool_create", create_args("network_probe", source).c_str(),
+			    &result), NB_OK);
+	reg.permission_context = tctx;
+	const std::string args = "{\"url\":\"http://127.0.0.1:" +
+		std::to_string(server.port) + "/\"}";
+	for (enum permission_access access : {PERMISSION_WORKSPACE, PERMISSION_READ_ONLY}) {
+		struct permission_policy policy{access, PERMISSION_ON_REQUEST, PERMISSION_USER};
+		ASSERT_EQ(tool_context_set_permission_policy(tctx, &policy), NB_OK);
+		tool_context_set_operation_approval(tctx,
+			[](const struct tool_operation *, void *) { return TOOL_OP_ALLOW; },
+			nullptr);
+		EXPECT_NE(tool_exec(&reg, "network_probe", args.c_str(), &result), NB_OK);
+		EXPECT_NE(std::string(result_text(&result)).find("fetch failed"),
+			  std::string::npos);
+		std::lock_guard<std::mutex> lock(server.mutex);
+		EXPECT_TRUE(server.requests.empty());
+	}
+
+	struct permission_policy full{PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(tctx, &full), NB_OK);
+	tool_context_set_operation_approval(tctx, nullptr, nullptr);
+	ASSERT_EQ(tool_exec(&reg, "network_probe", args.c_str(), &result), NB_OK)
+		<< result_text(&result);
+	EXPECT_NE(std::string(result_text(&result)).find("\"status\":200"), std::string::npos);
+	std::lock_guard<std::mutex> lock(server.mutex);
+	EXPECT_EQ(server.requests.size(), 1u);
+}
+
+TEST_F(DynamicToolsTest, ReadOnlySandboxBlocksShellAndImageWrites)
+{
+	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), NB_OK);
+	const std::string source =
+		"function run() { let shell=false; let image=false;"
+		" try { morph.exec('printf changed > blocked-shell'); } catch(e) {shell=true;}"
+		" const canvas=morph.canvas.create({width:8,height:8});"
+		" try { morph.canvas.toFile({canvas:canvas,output:'blocked-image.png'}); }"
+		" catch(e) {image=true;} return {shell:shell,image:image}; }";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	ASSERT_EQ(tool_exec(&reg, "tool_create", create_args("readonly_probe", source).c_str(),
+			    &result), NB_OK);
+	struct permission_policy policy{PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(tctx, &policy), NB_OK);
+	ASSERT_EQ(tool_exec(&reg, "readonly_probe", "{}", &result), NB_OK)
+		<< result_text(&result);
+	EXPECT_NE(std::string(result_text(&result)).find("\"shell\":true"), std::string::npos);
+	EXPECT_NE(std::string(result_text(&result)).find("\"image\":true"), std::string::npos);
+	EXPECT_FALSE(nb_file_exists((root + "/blocked-shell").c_str()));
+	EXPECT_FALSE(nb_file_exists((root + "/blocked-image.png").c_str()));
+}
+
+TEST_F(DynamicToolsTest, SharedDirectoryGrantsConstrainPathsAndSymlinks)
+{
+	create_external_root();
+	ASSERT_FALSE(external_root.empty());
+	const std::string allowed = external_root + "/allowed";
+	const std::string sibling = external_root + "/allowed-other";
+	ASSERT_EQ(nb_file_mkdir(allowed.c_str(), true, nullptr), NB_OK);
+	ASSERT_EQ(nb_file_mkdir(sibling.c_str(), true, nullptr), NB_OK);
+	ASSERT_EQ(nb_file_write_all((allowed + "/note").c_str(), "allowed", 7, nullptr), NB_OK);
+	ASSERT_EQ(nb_file_write_all((sibling + "/secret").c_str(), "secret", 6, nullptr), NB_OK);
+	ASSERT_EQ(symlink(sibling.c_str(), (allowed + "/escape").c_str()), 0);
+	tool_context_set_operation_approval(tctx,
+		[](const struct tool_operation *, void *) { return TOOL_OP_SESSION; }, nullptr);
+	struct tool_directory_access_request request{};
+	request.access = TOOL_PATH_ACCESS_READ | TOOL_PATH_ACCESS_WRITE;
+	request.principal = "boundary_probe";
+	request.command = "Allow the dynamic tool to access the selected directory";
+	request.path = allowed.c_str();
+	request.session_scope = 1;
+	char resolved[PATH_MAX];
+	ASSERT_EQ(tool_context_request_directory_access(tctx, &request, resolved, sizeof(resolved)),
+		  NB_OK);
+	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), NB_OK);
+	const std::string source =
+		"function run(args) { if (args.write) {"
+		" morph.fs.writeText(args.path, 'ok'); return {ok:true}; }"
+		" return {text:morph.fs.readText(args.path)}; }";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	ASSERT_EQ(tool_exec(&reg, "tool_create", create_args("boundary_probe", source).c_str(),
+			    &result), NB_OK);
+	for (const std::string &path : {allowed + "/ok", sibling + "/result",
+					 allowed + "/escape/result"}) {
+		const std::string args = "{\"write\":true,\"path\":\"" + path + "\"}";
+		const int rc = tool_exec(&reg, "boundary_probe", args.c_str(), &result);
+		EXPECT_EQ(rc == NB_OK, path == allowed + "/ok") << result_text(&result);
+	}
+
+	for (const std::string &path : {allowed + "/note", sibling + "/secret",
+					 allowed + "/escape/secret"}) {
+		const std::string args = "{\"path\":\"" + path + "\"}";
+		const int rc = tool_exec(&reg, "boundary_probe", args.c_str(), &result);
+		EXPECT_EQ(rc == NB_OK, path == allowed + "/note") << result_text(&result);
+	}
+
+	EXPECT_FALSE(nb_file_exists((sibling + "/result").c_str()));
+}
+
+TEST_F(DynamicToolsTest, SourceValidationUsesTheSharedSandbox)
+{
+	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), NB_OK);
+	const std::string source =
+		"morph.fs.writeText('validation-state', 'created');"
+		"function run() { return {ok:true}; }";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	ASSERT_EQ(tool_exec(&reg, "tool_create", create_args("validation_write", source).c_str(),
+			    &result), NB_OK) << result_text(&result);
+	EXPECT_TRUE(nb_file_exists((root + "/validation-state").c_str()));
+	ASSERT_EQ(nb_file_remove((root + "/validation-state").c_str(), nullptr), NB_OK);
+	struct permission_policy policy{PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(tctx, &policy), NB_OK);
+	EXPECT_NE(tool_exec(&reg, "tool_create", create_args("denied_validation", source).c_str(),
+			    &result), NB_OK);
+	EXPECT_NE(std::string(result_text(&result)).find("check_js"), std::string::npos);
+	EXPECT_FALSE(nb_file_exists((root + "/validation-state").c_str()));
+	EXPECT_EQ(tool_borrow(&reg, "denied_validation"), nullptr);
 }
 
 TEST_F(DynamicToolsTest, RelativeFsPathsAndExecUseToolContextRoots)
@@ -640,10 +857,6 @@ TEST_F(DynamicToolsTest, RelativeFsPathsAndExecUseToolContextRoots)
 	tool_context_destroy(tctx);
 	tctx = tool_context_create(NULL, workdir.c_str(), output_dir.c_str());
 	ASSERT_NE(tctx, nullptr);
-	strncpy(cfg.dynamic_tools.local.allowed_read_paths[0],
-		workdir.c_str(), DYNAMIC_TOOL_ALLOW_LEN_MAX - 1);
-	strncpy(cfg.dynamic_tools.local.allowed_write_paths[0],
-		output_dir.c_str(), DYNAMIC_TOOL_ALLOW_LEN_MAX - 1);
 	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), 0);
 
 	tool_result_init(&result);
@@ -1275,77 +1488,6 @@ TEST_F(DynamicToolsTest, WebAssemblyApiCallsExport)
 	tool_result_cleanup(&result);
 }
 
-TEST_F(DynamicToolsTest, ServerProfileDeniesImageCapability)
-{
-	strncpy(cfg.dynamic_tools.mode, "server",
-		sizeof(cfg.dynamic_tools.mode) - 1);
-	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), 0);
-	std::string source =
-		"function run(args) {"
-		"  const canvas = morph.canvas.create({ width: 8, height: 8 });"
-		"  morph.canvas.toFile({ canvas: canvas, output: args.output });"
-		"  return { ok: true };"
-		"}";
-	struct tool_result result;
-
-	tool_result_init(&result);
-	ASSERT_EQ(tool_exec(&reg, "tool_create",
-			    create_args("canvas_denied", source).c_str(),
-			    &result), 0);
-	tool_result_cleanup(&result);
-
-	std::string output = root + "/denied.png";
-	std::string call = "{\"output\":\"" + output + "\"}";
-	tool_result_init(&result);
-	EXPECT_NE(tool_exec(&reg, "canvas_denied", call.c_str(), &result), 0);
-	ASSERT_NE(result.text.ptr, nullptr);
-	EXPECT_NE(std::string(result.text.ptr).find("capability denied"), std::string::npos);
-	tool_result_cleanup(&result);
-}
-
-TEST_F(DynamicToolsTest, FilesystemAllowlistRejectsSiblingPrefixesAndSymlinks)
-{
-	std::string allowed = root + "/allowed";
-	std::string sibling = root + "/allowed-other";
-	ASSERT_EQ(nb_file_mkdir(allowed.c_str(), true, NULL), 0);
-	ASSERT_EQ(nb_file_mkdir(sibling.c_str(), true, NULL), 0);
-	ASSERT_EQ(nb_file_write_all((sibling + "/secret").c_str(), "secret", 6, NULL), 0);
-	ASSERT_EQ(symlink(sibling.c_str(), (allowed + "/escape").c_str()), 0);
-	snprintf(cfg.dynamic_tools.local.allowed_read_paths[0],
-		sizeof(cfg.dynamic_tools.local.allowed_read_paths[0]), "%s", allowed.c_str());
-	cfg.dynamic_tools.local.allowed_read_paths_count = 1;
-	snprintf(cfg.dynamic_tools.local.allowed_write_paths[0],
-		sizeof(cfg.dynamic_tools.local.allowed_write_paths[0]), "%s", allowed.c_str());
-	cfg.dynamic_tools.local.allowed_write_paths_count = 1;
-	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), 0);
-	std::string source = "function run(args) { if (args.write) {"
-		"morph.fs.writeText(args.path, 'ok'); return {ok:true}; }"
-		"return {text:morph.fs.readText(args.path)}; }";
-	struct tool_result result;
-	tool_result_init(&result);
-	ASSERT_EQ(tool_exec(&reg, "tool_create",
-		create_args("boundary_probe", source).c_str(), &result), 0);
-	tool_result_cleanup(&result);
-	for (const std::string &path : {allowed + "/ok", sibling + "/result",
-		allowed + "/escape/result"}) {
-		tool_result_init(&result);
-		std::string args = "{\"write\":true,\"path\":\"" + path + "\"}";
-		int rc = tool_exec(&reg, "boundary_probe", args.c_str(), &result);
-		if (path == allowed + "/ok")
-			EXPECT_EQ(rc, 0);
-		else
-			EXPECT_NE(rc, 0);
-		tool_result_cleanup(&result);
-	}
-	for (const std::string &path : {sibling + "/secret", allowed + "/escape/secret"}) {
-		tool_result_init(&result);
-		std::string args = "{\"path\":\"" + path + "\"}";
-		EXPECT_NE(tool_exec(&reg, "boundary_probe", args.c_str(), &result), 0);
-		tool_result_cleanup(&result);
-	}
-	EXPECT_FALSE(nb_file_exists((sibling + "/result").c_str()));
-}
-
 TEST_F(DynamicToolsTest, MetadataCommitKeepsSourceCoherentAfterInterruptedMirrorWrite)
 {
 	ASSERT_EQ(dynamic_tools_init(&reg, tctx, &cfg.dynamic_tools, "sess"), 0);
@@ -1457,7 +1599,7 @@ TEST_F(DynamicToolsTest, RetainedExecutionKeepsItsSourceAfterUpdateAndDeletion)
 	tool_result_cleanup(&result);
 	tool_result_init(&result);
 	EXPECT_EQ(tool_exec(&reg, "retained", "{}", &result), 0);
-	EXPECT_NE(std::string(result.text.ptr ? result.text.ptr : "").find("\"version\":2"),
+	EXPECT_NE(std::string(result_text(&result)).find("\"version\":2"),
 		  std::string::npos);
 	tool_result_cleanup(&result);
 	tool_result_init(&result);
@@ -1468,7 +1610,7 @@ TEST_F(DynamicToolsTest, RetainedExecutionKeepsItsSourceAfterUpdateAndDeletion)
 	tool_result_init(&result);
 	EXPECT_EQ(retained.exec("{}", &result, retained.user_data), 0);
 	EXPECT_EQ(tool_result_finalize(&result), 0);
-	EXPECT_NE(std::string(result.text.ptr ? result.text.ptr : "").find("\"version\":1"),
+	EXPECT_NE(std::string(result_text(&result)).find("\"version\":1"),
 		  std::string::npos);
 	tool_result_cleanup(&result);
 	tool_handle_release(&retained);

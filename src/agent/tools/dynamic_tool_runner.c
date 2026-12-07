@@ -33,19 +33,6 @@
 #include <dlfcn.h>
 #endif
 
-static const char *runner_path(char buffer[PATH_MAX]);
-static const struct config_dynamic_tool_profile *
-active_profile(const struct config_dynamic_tools *cfg);
-static int append_list(nb_buf *buf, const char *value, int *first);
-static char *join_caps(char caps[][DYNAMIC_TOOL_CAP_LEN_MAX], int count);
-static char *join_allow(const char values[][DYNAMIC_TOOL_ALLOW_LEN_MAX], int count);
-static char *join_path_allow(const char values[][DYNAMIC_TOOL_ALLOW_LEN_MAX], int count,
-			     const char *root);
-
-static int effective_caps(struct dynamic_tool *dt,
-			  char out[DYNAMIC_TOOL_CAP_MAX][DYNAMIC_TOOL_CAP_LEN_MAX], int *out_count);
-static int set_child_env(struct dynamic_tool *dt);
-
 static const char *runner_path(char buffer[PATH_MAX])
 {
 #ifdef __ANDROID__
@@ -79,119 +66,6 @@ static const char *runner_path(char buffer[PATH_MAX])
 	return "morph-js-runner";
 }
 
-static const struct config_dynamic_tool_profile *
-active_profile(const struct config_dynamic_tools *cfg)
-{
-	if (!cfg)
-		return NULL;
-	if (strcmp(cfg->mode, "server") == 0)
-		return &cfg->server;
-	return &cfg->local;
-}
-
-static int append_list(nb_buf *buf, const char *value, int *first)
-{
-	int rc;
-
-	if (!value || !*value)
-		return 0;
-	if (!*first) {
-		rc = (nb_buf_append_char(buf, ',') ? 0 : NB_ERR_NOMEM);
-		if (rc != 0)
-			return rc;
-	}
-	*first = 0;
-	return (nb_buf_append_cstr(buf, value) ? 0 : NB_ERR_NOMEM);
-}
-
-static char *join_caps(char caps[][DYNAMIC_TOOL_CAP_LEN_MAX], int count)
-{
-	nb_buf buf NB_CLEANUP(nb_buf_cleanup) = {0};
-	int first = 1;
-
-	if ((nb_buf_init(&buf), nb_buf_reserve(&buf, 128) ? 0 : NB_ERR_NOMEM) != 0)
-		return NULL;
-	for (int i = 0; i < count; i++) {
-		if (append_list(&buf, caps[i], &first) != 0) {
-			nb_buf_cleanup(&buf);
-			return NULL;
-		}
-	}
-	return (nb_buf_ok(&buf) ? strdup(nb_buf_cstr(&buf)) : NULL);
-}
-
-static char *join_allow(const char values[][DYNAMIC_TOOL_ALLOW_LEN_MAX], int count)
-{
-	nb_buf buf NB_CLEANUP(nb_buf_cleanup) = {0};
-	int first = 1;
-
-	if ((nb_buf_init(&buf), nb_buf_reserve(&buf, 128) ? 0 : NB_ERR_NOMEM) != 0)
-		return NULL;
-	for (int i = 0; i < count; i++) {
-		if (append_list(&buf, values[i], &first) != 0) {
-			nb_buf_cleanup(&buf);
-			return NULL;
-		}
-	}
-	return (nb_buf_ok(&buf) ? strdup(nb_buf_cstr(&buf)) : NULL);
-}
-
-static char *join_path_allow(const char values[][DYNAMIC_TOOL_ALLOW_LEN_MAX], int count,
-			     const char *root)
-{
-	nb_buf candidate_path NB_CLEANUP(nb_buf_destroy) = {0};
-	nb_buf resolved NB_CLEANUP(nb_buf_destroy) = {0};
-	nb_buf buf NB_CLEANUP(nb_buf_destroy) = {0};
-	int first = 1;
-
-	if (!nb_buf_reserve(&buf, 128))
-		return NULL;
-	for (int i = 0; i < count; i++) {
-		int rc;
-
-		if (!values[i][0])
-			continue;
-		if (strcmp(values[i], "*") == 0) {
-			rc = append_list(&buf, values[i], &first);
-		} else {
-			const char *candidate = values[i];
-
-			if (!nb_path_is_absolute(candidate)) {
-				if (nb_path_join(&candidate_path, root, candidate) != NB_OK)
-					return NULL;
-				candidate = nb_buf_cstr(&candidate_path);
-			}
-			if (nb_path_expand(&resolved, candidate, NULL) != NB_OK ||
-			    nb_path_canonical_missing(&resolved, nb_buf_cstr(&resolved), NULL) != NB_OK)
-				return NULL;
-			rc = append_list(&buf, nb_buf_cstr(&resolved), &first);
-		}
-		if (rc != 0)
-			return NULL;
-	}
-	return nb_buf_ok(&buf) ? strdup(nb_buf_cstr(&buf)) : NULL;
-}
-
-static int effective_caps(struct dynamic_tool *dt,
-			  char out[DYNAMIC_TOOL_CAP_MAX][DYNAMIC_TOOL_CAP_LEN_MAX], int *out_count)
-{
-	const struct config_dynamic_tool_profile *profile;
-	int count = 0;
-
-	if (!dt || !dt->cfg || !out || !out_count)
-		return NB_ERR_INVAL;
-	profile = active_profile(dt->cfg);
-	if (!profile)
-		return NB_ERR_INVAL;
-	for (int i = 0; i < profile->default_capabilities_count && count < DYNAMIC_TOOL_CAP_MAX;
-	     i++) {
-		strncpy(out[count], profile->default_capabilities[i], DYNAMIC_TOOL_CAP_LEN_MAX - 1);
-		count++;
-	}
-	*out_count = count;
-	return 0;
-}
-
 void dynamic_tool_runner_destroy(void *opaque)
 {
 	struct dynamic_tool *tool = opaque;
@@ -210,73 +84,34 @@ int dynamic_tool_runner_cancelled(void *opaque)
 	return result->runtime != NULL && http_wait_cancelable(&result->runtime->http, 0) != 0;
 }
 
-static int set_child_env(struct dynamic_tool *dt)
+static int set_child_env(const struct tool_context *tctx,
+			 const struct config_dynamic_tools *cfg)
 {
-	const struct config_dynamic_tool_profile *profile;
-	const char *workdir;
-	const char *output_dir;
-	char caps[DYNAMIC_TOOL_CAP_MAX][DYNAMIC_TOOL_CAP_LEN_MAX];
-	int caps_count = 0;
-	char *cap_str;
-	char *read_str;
-	char *write_str;
-	char *command_str;
-	char *network_str;
-	char timeout_buf[32];
-	char capture_buf[32];
-	int rc;
+	const char *workdir = tool_context_workdir_borrow(tctx);
+	const char *output_dir = tool_context_output_dir_borrow(tctx);
+	char timeout[32];
+	char capture[32];
 
-	if (!dt || !dt->tctx)
+	if (!cfg || !workdir || !*workdir || !output_dir || !*output_dir)
 		return NB_ERR_INVAL;
-	workdir = tool_context_workdir_borrow(dt->tctx);
-	output_dir = tool_context_output_dir_borrow(dt->tctx);
-	if (!workdir || !*workdir || !output_dir || !*output_dir)
-		return NB_ERR_INVAL;
-	profile = active_profile(dt->cfg);
-	rc = effective_caps(dt, caps, &caps_count);
-	if (rc < 0)
-		return rc;
-	cap_str = join_caps(caps, caps_count);
-	read_str = join_path_allow(profile->allowed_read_paths, profile->allowed_read_paths_count,
-				   workdir);
-	write_str = join_path_allow(profile->allowed_write_paths,
-				    profile->allowed_write_paths_count, output_dir);
-	command_str = join_allow(profile->allowed_commands, profile->allowed_commands_count);
-	network_str = join_allow(profile->allowed_network, profile->allowed_network_count);
-	if (!cap_str || !read_str || !write_str || !command_str || !network_str) {
-		free(cap_str);
-		free(read_str);
-		free(write_str);
-		free(command_str);
-		free(network_str);
-		return NB_ERR_NOMEM;
-	}
-	snprintf(timeout_buf, sizeof(timeout_buf), "%d",
-		 dt->cfg->default_timeout_seconds > 0 ? dt->cfg->default_timeout_seconds : 30);
-	snprintf(capture_buf, sizeof(capture_buf), "%d",
-		 dt->cfg->default_max_output_bytes > 0
-			? dt->cfg->default_max_output_bytes : DYN_TOOL_OUTPUT_LIMIT);
-	rc = 0;
-	if (setenv("MORPH_DYNAMIC_CAPS", cap_str, 1) != 0 ||
-	    setenv("MORPH_DYNAMIC_ALLOWED_READ", read_str, 1) != 0 ||
-	    setenv("MORPH_DYNAMIC_ALLOWED_WRITE", write_str, 1) != 0 ||
-	    setenv("MORPH_DYNAMIC_ALLOWED_COMMANDS", command_str, 1) != 0 ||
-	    setenv("MORPH_DYNAMIC_ALLOWED_NETWORK", network_str, 1) != 0 ||
-	    setenv("MORPH_DYNAMIC_TIMEOUT", timeout_buf, 1) != 0 ||
-	    setenv("MORPH_RUNNER_MAX_CAPTURE_BYTES", capture_buf, 1) != 0 ||
+
+	snprintf(timeout, sizeof(timeout), "%d",
+		 cfg->default_timeout_seconds > 0 ? cfg->default_timeout_seconds : 30);
+	snprintf(capture, sizeof(capture), "%d",
+		 cfg->default_max_output_bytes > 0
+			 ? cfg->default_max_output_bytes : DYN_TOOL_OUTPUT_LIMIT);
+	if (setenv("MORPH_DYNAMIC_TIMEOUT", timeout, 1) != 0 ||
+	    setenv("MORPH_RUNNER_MAX_CAPTURE_BYTES", capture, 1) != 0 ||
 	    setenv("MORPH_DYNAMIC_WORKDIR", workdir, 1) != 0 ||
 	    setenv("MORPH_DYNAMIC_OUTPUT_DIR", output_dir, 1) != 0)
-		rc = nb_status_from_errno(errno, NULL);
-	free(cap_str);
-	free(read_str);
-	free(write_str);
-	free(command_str);
-	free(network_str);
-	return rc;
+		return nb_status_from_errno(errno, NULL);
+
+	return NB_OK;
 }
 
 struct dynamic_child_context {
-	struct dynamic_tool *tool;
+	struct tool_context *tctx;
+	const struct config_dynamic_tools *cfg;
 	struct sandbox_config *sandbox;
 };
 
@@ -285,10 +120,47 @@ static nb_status dynamic_prepare_child(void *opaque)
 	struct dynamic_child_context *context = opaque;
 	/* The child uses only its private configuration, without parent locks. */
 	context->sandbox->logger = NULL;
-	int rc = set_child_env(context->tool);
+	int rc = set_child_env(context->tctx, context->cfg);
 	if (rc == NB_OK && !context->sandbox->read_all)
 		rc = sandbox_enter(context->sandbox);
 	return (nb_status)rc;
+}
+
+static int add_runner_read_path(struct sandbox_config *sandbox, const char *path)
+{
+	nb_buf resolved NB_CLEANUP(nb_buf_destroy) = {0};
+	char *copy NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc = nb_path_canonical_missing(&resolved, path, NULL);
+	if (rc != NB_OK)
+		return rc;
+
+	copy = strdup(nb_buf_cstr(&resolved));
+	if (!copy)
+		return NB_ERR_NOMEM;
+
+	char **slot = nb_vec_push(&sandbox->owned_paths.read);
+	if (!slot)
+		return NB_ERR_NOMEM;
+
+	*slot = nb_charp_steal(&copy);
+	sandbox->read_paths = nb_vec_at(&sandbox->owned_paths.read, 0);
+	sandbox->read_paths_count = (int)sandbox->owned_paths.read.len;
+	return NB_OK;
+}
+
+static int prepare_runner_sandbox(struct tool_context *tctx, const char *principal,
+				 const char *source, const char *runner,
+				 struct sandbox_config *sandbox)
+{
+	int rc = sandbox_permission_prepare(tctx, principal, NULL, sandbox);
+	if (rc != NB_OK || sandbox->read_all)
+		return rc;
+
+	rc = add_runner_read_path(sandbox, source);
+	if (rc == NB_OK)
+		rc = add_runner_read_path(sandbox, runner);
+
+	return rc;
 }
 
 int dynamic_tool_runner_execute(const char *args_json, struct tool_result *result, void *user_data)
@@ -318,37 +190,18 @@ int dynamic_tool_runner_execute(const char *args_json, struct tool_result *resul
 	}
 
 	struct sandbox_config sandbox NB_CLEANUP(sandbox_config_cleanup) = {0};
-	nb_vec read_views NB_CLEANUP(nb_vec_cleanup) = {0};
 	char runner_storage[PATH_MAX];
 	const char *runner = runner_path(runner_storage);
 
-	rc = sandbox_permission_prepare(dt->tctx, dt->name, NULL, &sandbox);
-	if (rc != 0) {
-
+	rc = prepare_runner_sandbox(dt->tctx, dt->name, snapshot, runner, &sandbox);
+	if (rc != NB_OK) {
 		unlink(snapshot);
 		return rc;
 	}
-	if (!sandbox.read_all) {
-		rc = (nb_vec_init(&read_views, sizeof(char *)),
-		      nb_vec_reserve(&read_views, (size_t)sandbox.read_paths_count + 2)
-			      ? 0
-			      : NB_ERR_NOMEM);
-		char **reads =
-			rc == 0 ? nb_vec_push_n(&read_views, (size_t)sandbox.read_paths_count + 2)
-				: NULL;
 
-		if (!reads) {
-
-			unlink(snapshot);
-			return NB_ERR_NOMEM;
-		}
-		memcpy(reads, sandbox.read_paths,
-		       (size_t)sandbox.read_paths_count * sizeof(*reads));
-		reads[sandbox.read_paths_count++] = snapshot;
-		reads[sandbox.read_paths_count++] = (char *)runner;
-		sandbox.read_paths = reads;
-	}
-	struct dynamic_child_context context = {.tool = dt, .sandbox = &sandbox};
+	struct dynamic_child_context context = {
+		.tctx = dt->tctx, .cfg = dt->cfg, .sandbox = &sandbox
+	};
 	const char *argv[] = {nb_file_exists(runner) ? runner : "morph-js-runner", snapshot, NULL};
 	nb_process_options options = {
 		.argv = argv,
@@ -480,23 +333,36 @@ int dynamic_tool_runner_execute(const char *args_json, struct tool_result *resul
 	return rc;
 }
 
-int dynamic_tool_runner_check_js_source(const char *source_path, char **error_out)
+int dynamic_tool_runner_check_js_source(struct tool_context *tctx,
+				       const struct config_dynamic_tools *cfg,
+				       const char *principal, const char *source_path,
+				       char **error_out)
 {
-	if (!source_path || (error_out && *error_out))
+	if (!tctx || !cfg || !principal || !source_path || (error_out && *error_out))
 		return NB_ERR_INVAL;
+
 	char runner_storage[PATH_MAX];
 	const char *runner = runner_path(runner_storage);
+	struct sandbox_config sandbox NB_CLEANUP(sandbox_config_cleanup) = {0};
+	int rc = prepare_runner_sandbox(tctx, principal, source_path, runner, &sandbox);
+	if (rc != NB_OK)
+		return rc;
+
+	struct dynamic_child_context context = {.tctx = tctx, .cfg = cfg, .sandbox = &sandbox};
 	const char *argv[] = {nb_file_exists(runner) ? runner : "morph-js-runner", "--check",
 			      source_path, NULL};
 	nb_process_options options = {
 		.argv = argv,
+		.cwd = tool_context_workdir_borrow(tctx),
 		.search_path = true,
 		.close_fds = true,
 		.new_session = true,
 		.merge_stderr = true,
+		.prepare = dynamic_prepare_child,
+		.prepare_ctx = &context,
 	};
 	nb_process *child NB_CLEANUP(nb_process_cleanup) = NULL;
-	int rc = nb_process_spawn(&options, &child, NULL);
+	rc = nb_process_spawn(&options, &child, NULL);
 	if (rc != NB_OK)
 		return rc;
 	nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -528,7 +394,9 @@ int dynamic_tool_runner_check_js_source(const char *source_path, char **error_ou
 	return NB_OK;
 }
 
-int dynamic_tool_runner_check_unpublished_source(const char *source, char **error_out)
+int dynamic_tool_runner_check_unpublished_source(struct tool_context *tctx,
+					const struct config_dynamic_tools *cfg,
+					const char *principal, const char *source, char **error_out)
 {
 	nb_buf temporary NB_CLEANUP(nb_buf_cleanup) = {0};
 	int rc;
@@ -545,7 +413,7 @@ int dynamic_tool_runner_check_unpublished_source(const char *source, char **erro
 		rc = nb_file_write_all(path, source, strlen(source), NULL);
 	}
 	if (rc == 0) {
-		rc = dynamic_tool_runner_check_js_source(path, error_out);
+		rc = dynamic_tool_runner_check_js_source(tctx, cfg, principal, path, error_out);
 	}
 	if (unlink(path) != 0 && rc == 0) {
 		rc = nb_status_from_errno(errno, NULL);

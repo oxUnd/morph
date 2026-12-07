@@ -54,7 +54,6 @@ struct runtime_options {
 	const struct db_connection_config *database;
 	const char *workdir;
 	const char *output_dir_override;
-	const char *default_dynamic_tools_mode;
 	const char *default_session;
 	/* Existing session to restore before runtime components start. */
 	const char *resume_session_ref;

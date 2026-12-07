@@ -233,7 +233,6 @@ static const struct schema_entry schema[] = {
 	TABLE("dynamic_tools"),
 	BOOL("dynamic_tools.enabled"),
 	ENUM("dynamic_tools.runtime", 15, "quickjs"),
-	ENUM("dynamic_tools.mode", 15, "local|server"),
 	STRING("dynamic_tools.session_dir", PATH_MAX - 1),
 	STRING("dynamic_tools.persistent_dir", PATH_MAX - 1),
 	ENUM("dynamic_tools.default_lifetime", 15, "session|persistent"),
@@ -242,28 +241,7 @@ static const struct schema_entry schema[] = {
 	INT("dynamic_tools.max_source_bytes", 1, INT_MAX),
 	INT("dynamic_tools.default_timeout_seconds", 1, INT_MAX),
 	INT("dynamic_tools.default_max_output_bytes", 1, INT_MAX),
-	TABLE("dynamic_tools.local"),
-	STRINGS("dynamic_tools.local.default_capabilities", DYNAMIC_TOOL_CAP_MAX,
-		DYNAMIC_TOOL_CAP_LEN_MAX - 1),
-	STRINGS("dynamic_tools.local.allowed_read_paths", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	STRINGS("dynamic_tools.local.allowed_write_paths", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	STRINGS("dynamic_tools.local.allowed_commands", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	STRINGS("dynamic_tools.local.allowed_network", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	TABLE("dynamic_tools.server"),
-	STRINGS("dynamic_tools.server.default_capabilities", DYNAMIC_TOOL_CAP_MAX,
-		DYNAMIC_TOOL_CAP_LEN_MAX - 1),
-	STRINGS("dynamic_tools.server.allowed_read_paths", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	STRINGS("dynamic_tools.server.allowed_write_paths", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	STRINGS("dynamic_tools.server.allowed_commands", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
-	STRINGS("dynamic_tools.server.allowed_network", DYNAMIC_TOOL_ALLOW_MAX,
-		DYNAMIC_TOOL_ALLOW_LEN_MAX - 1),
+
 	TABLE("prompt"),
 	ENUM("prompt.mode", 15, "append|replace"),
 	STRING("prompt.system_prompt_file", PATH_MAX - 1),
@@ -793,6 +771,18 @@ static int validate_relations(const nb_toml_value *root, struct config_validatio
 	if (legacy_agents)
 		return set_error(error, CONFIG_VALIDATION_VALUE, legacy_agents, "agent.sub_agents",
 			"agent.sub_agents was removed; configure [agents] and use spawn_agent instead");
+
+	const nb_toml_value *dynamic = table_get(root, "dynamic_tools");
+	static const char *const removed_dynamic_keys[] = {"mode", "local", "server"};
+	for (size_t i = 0; i < sizeof(removed_dynamic_keys) / sizeof(removed_dynamic_keys[0]);
+	     i++) {
+		const nb_toml_value *removed = table_get(dynamic, removed_dynamic_keys[i]);
+		if (removed)
+			return set_error(error, CONFIG_VALIDATION_VALUE, removed, "dynamic_tools",
+				"dynamic_tools.%s was removed; dynamic tools use [permissions] "
+				"and the shared process sandbox", removed_dynamic_keys[i]);
+	}
+
 	if (shell && !nb_toml_string(shell).ptr[0])
 		return set_error(error, CONFIG_VALIDATION_VALUE, shell,
 			"exec.shell", "exec.shell must not be empty");

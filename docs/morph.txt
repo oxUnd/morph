@@ -306,7 +306,7 @@ Important sections:
 	[sync]		Optional backup of the ~/.morph directory.
 	[render]	Terminal image protocol and video player arguments.
 	[ext]		Extension directory and sandbox resource defaults.
-	[dynamic_tools]	JavaScript tool execution profiles.
+	[dynamic_tools]	JavaScript tool execution settings.
 	[prompt]	Extra system prompt file or prompt directory.
 	[skill]		Custom skill directory.
 	[[mcp.servers]]	MCP server definitions.
@@ -896,7 +896,7 @@ trusted roots at startup and never weakens the OS sandbox:
 	active_profile = "developer"
 	request_tool_enabled = true
 
-	[[react.permission_profiles]]
+	[[[react.permission_profiles]]]
 	name = "developer"
 	workspace_roots = []
 	write_paths = []
@@ -1010,16 +1010,26 @@ morph.exec, morph.fetch, morph.image (metadata, resize, crop,
 extend, rotate, convert, compose, frame, open), morph.canvas (create,
 loadImage, toFile, toBuffer), and WebAssembly.
 
-Capabilities are controlled by the active profile under [dynamic_tools], not
-by the tool itself:
+Dynamic tools use the shared [permissions] policy and process sandbox on every
+frontend. Their calls pass the ordinary tool review gate. File, image and shell
+operations run inside the sandbox derived from effective access and directory
+grants for that tool. An approved call does not widen the sandbox. Full permits
+host execution without an approval adapter; Read Only keeps workspace writes
+blocked even when the tool call is approved. Source validation evaluates top-level
+JavaScript inside the same sandbox used for execution.
 
-	[dynamic_tools.local]
-	default_capabilities = ["fs_read", "fs_write", "network", "process",
-	                        "env", "mcp", "model", "shell", "image", "wasm"]
+There is no separate dynamic-tool capability list or command/network allowlist.
+Image, Canvas and WebAssembly APIs are available; their system effects remain
+subject to the process sandbox. morph.tool.call is not implemented yet.
+[dynamic_tools] retains enablement, storage, lifetime, approval-routing and
+execution-limit settings. create_requires_approval and promote_requires_approval
+route their management actions through the shared permission policy, including
+Full's existing authority.
 
-The server profile starts from an empty capability list.  Set
-dynamic_tools.mode to "server" to use it. FastCGI selects server mode by
-default. A CLI invocation with -p still uses the CLI configuration.
+Migration: remove dynamic_tools.mode and the [dynamic_tools.local] /
+[dynamic_tools.server] tables from old configurations. They are rejected with a
+migration error. Configure access and review under [permissions], and directory
+roots under [[react.permission_profiles]]. CLI and FastCGI share these rules.
 
 See docs/quickjs-tools.md for the full API surface and sandbox details.
 

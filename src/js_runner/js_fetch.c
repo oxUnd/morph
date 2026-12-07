@@ -274,8 +274,6 @@ static JSValue js_fetch(JSContext *ctx, JSValueConst this_val, int argc, JSValue
 	(void)this_val;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "fetch(url) requires url");
-	if (!runner_has_cap("network"))
-		return runner_throw_cap(ctx, "network");
 	url = JS_ToCStringLen(ctx, &url_len, argv[0]);
 	if (!url)
 		return JS_EXCEPTION;
@@ -286,10 +284,6 @@ static JSValue js_fetch(JSContext *ctx, JSValueConst this_val, int argc, JSValue
 	if (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) {
 		JS_FreeCString(ctx, url);
 		return JS_ThrowTypeError(ctx, "fetch requires an HTTP or HTTPS URL");
-	}
-	if (!runner_list_allows("MORPH_DYNAMIC_ALLOWED_NETWORK", url)) {
-		JS_FreeCString(ctx, url);
-		return JS_ThrowTypeError(ctx, "network target denied");
 	}
 	rc = fetch_headers_create(&headers, argc > 1 ? argv[1] : JS_UNDEFINED);
 	if (rc != 0) {

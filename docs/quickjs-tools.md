@@ -76,7 +76,7 @@ checkpoint、恢复与提升使用一致快照。直接修改已升级工具的 
 ### ReAct 集成
 
 - CLI 和 FastCGI 共用 runtime 的动态工具注册流程。
-- FastCGI/server 形态如果没有显式配置 `dynamic_tools.mode`，默认强制使用 `server`。
+- CLI 和 FastCGI 的动态工具都使用统一 `[permissions]` 策略和进程沙盒。
 - ReAct 每轮 LLM 调用前重新收集 active tools。
 - 因此 `tool_create` 刚创建的新工具能在同一次任务后续步骤中被模型直接调用。
 - 模型收到的工具描述带来源前缀，例如 `[system built-in]`、`[dynamic session]`、`[dynamic persistent]`、`[mcp]`、`[ext]`。
@@ -111,7 +111,7 @@ WebAssembly.instantiate(bytes, imports)
 
 动态工具中的相对读取路径以 runtime workdir 为基准，相对写入路径以
 runtime 已解析的 output_dir 为基准；`morph.exec()` 在 workdir 中执行。
-绝对路径保持不变，并在规范化后接受对应 allowlist 检查。
+绝对路径在规范化后交给进程沙盒检查访问权限。
 
 动态工具不是 Node.js。不要使用 `require()`、`Buffer`、`process`、
 `node:` 模块、`fs`/`http`/`https`/`child_process`、`__dirname`、
@@ -126,7 +126,7 @@ HTTP 状态码来自实际响应，`ok` 仅在 2xx 时为真。4xx/5xx 仍返回
 禁止换行、NUL 等控制字符。连接失败、取消、超时或正文超过配置的捕获预算时抛出异常。
 捕获预算与 `dynamic_tools.default_max_output_bytes` 一致，默认 1 MiB。
 请求复用项目 HTTP 实现，
-接受 runner 截止时间约束，并保留 network capability 和目标 allowlist 检查。
+接受 runner 截止时间约束；网络访问由共享权限生成的进程沙盒限制。
 
 `morph.exec(command)` 成功时返回标准输出；非零退出、信号终止、超时或输出超过
 同一配置预算时抛出异常，标准输出和标准错误均检查该预算。
@@ -221,36 +221,28 @@ async function run(args) {
 `Memory`、`compile()` 和 `instantiate()` 的常用路径；不包含 WASI、
 streaming compile、threads、SIMD 或完整浏览器宿主对象。
 
-### 能力和权限模型
+### 权限与沙盒
 
-能力项：
+动态工具和其他工具共用 `[permissions]`，调用经过 registry 的统一审批入口。
+独立的 `morph-js-runner` 进程使用有效 access 和该工具的目录授权生成沙盒；
+文件、图像、网络和子命令的系统访问由操作系统沙盒约束。审批一个工具调用
+不会额外开放沙盒外的路径或网络。需要访问额外目录时，先通过共享权限流程
+获取授权，再重新调用工具。命令由 `morph.exec` 在同一沙盒内执行。
 
-- `fs_read`
-- `fs_write`
-- `network`
-- `process`
-- `env`
-- `mcp`
-- `model`
-- `shell`
-- `image`
-- `wasm`
+- Ask 使用用户审批，Auto 使用模型审批；不可用的审批适配器不会默许执行。
+- Full 已具备主机访问权限，无需审批回调即可执行动态工具。
+- Read Only 下，即使批准了调用，沙盒仍禁止修改工作区文件。
+- Image、Canvas 和 WebAssembly API 不需要独立的能力开关；文件访问遵循沙盒。
+- 相对读取路径以会话 workdir 为基准，相对写入路径以 output_dir 为基准。
+- 创建或恢复检查点时，源码校验也在同一沙盒内执行顶层 JS 并检查全局 `run`。
+- `create_requires_approval` 和 `promote_requires_approval` 保留为管理动作的共享
+  权限检查开关；它们遵循统一策略，Full 的既有权限仍有效。
+- `morph.tool.call` 尚未实现；动态工具不能借此调用 MCP 或模型工具。
 
-实际能力由当前 profile 的 `default_capabilities` 决定，模型创建工具
-时不声明权限。路径、命令、网络访问再继续受对应 allowlist 约束。
-
-当前实现中：
-
-- `fs_read` 受 `allowed_read_paths` 控制。
-- `fs_write` 受 `allowed_write_paths` 控制。
-- 文件路径 allowlist 按完整目录边界匹配，授权目录不包含同名前缀的相邻目录；符号链接在检查前解析。
-- `shell` / `process` 受 `allowed_commands` 控制。
-- `network` 受 `allowed_network` 控制。
-- `sharp` / `canvas` / `loadImage` 需要 `image`；读写图片路径仍同时受
-  `fs_read` / `fs_write` 和对应 allowlist 控制。
-- `WebAssembly` 需要 `wasm`。
-- `create_requires_approval` 会通过 `tool_context_check_operation()` 审批创建动作。
-- `promote_requires_approval` 会通过 `tool_context_check_operation()` 审批持久化动作。
+已移除 `dynamic_tools.mode`、`[dynamic_tools.local]` 和 `[dynamic_tools.server]`。
+旧配置包含这些字段时会报告迁移错误；删除这些字段，并通过 `[permissions]`
+和 `[[react.permission_profiles]]` 配置统一权限与目录授权。CLI 和 FastCGI 不再
+选择各自的动态工具权限档。
 
 ## 配置
 
@@ -260,7 +252,6 @@ streaming compile、threads、SIMD 或完整浏览器宿主对象。
 [dynamic_tools]
 enabled = true
 runtime = "quickjs"
-mode = "local"              # local | server
 session_dir = "~/.morph/runtime/tools"
 persistent_dir = "~/.morph/tools"
 default_lifetime = "session"
@@ -269,28 +260,6 @@ promote_requires_approval = true
 max_source_bytes = 262144
 default_timeout_seconds = 30
 default_max_output_bytes = 1048576
-```
-
-本地模式默认配置：
-
-```toml
-[dynamic_tools.local]
-default_capabilities = ["fs_read", "fs_write", "network", "process", "env", "mcp", "model", "shell", "image", "wasm"]
-allowed_read_paths = ["*"]
-allowed_write_paths = ["*"]
-allowed_commands = ["*"]
-allowed_network = ["*"]
-```
-
-服务端模式默认配置：
-
-```toml
-[dynamic_tools.server]
-default_capabilities = []
-allowed_read_paths = []
-allowed_write_paths = []
-allowed_commands = []
-allowed_network = []
 ```
 
 ## 文件布局

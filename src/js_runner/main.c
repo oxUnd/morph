@@ -42,94 +42,16 @@ static int runner_capture_configure(struct runner_state *state)
 	return 0;
 }
 
-int runner_has_cap(const char *cap)
-{
-	const char *caps;
-	size_t cap_len;
-	const char *p;
-
-	if (!cap || !*cap)
-		return 0;
-	caps = getenv("MORPH_DYNAMIC_CAPS");
-	if (!caps || !*caps)
-		return 0;
-	if (strcmp(caps, "*") == 0)
-		return 1;
-	cap_len = strlen(cap);
-	p = caps;
-	while (*p) {
-		while (*p == ',' || *p == ' ' || *p == '\t')
-			p++;
-		if (strncmp(p, cap, cap_len) == 0 && (p[cap_len] == '\0' || p[cap_len] == ',' ||
-						      p[cap_len] == ' ' || p[cap_len] == '\t'))
-			return 1;
-		while (*p && *p != ',')
-			p++;
-	}
-	return 0;
-}
-
-int runner_list_allows(const char *env_name, const char *value)
-{
-	const char *list;
-	size_t value_len;
-	const char *p;
-
-	list = getenv(env_name);
-	if (!list || !*list)
-		return 0;
-	if (strcmp(list, "*") == 0)
-		return 1;
-	value_len = strlen(value ? value : "");
-	p = list;
-	while (*p) {
-		const char *start;
-		size_t len;
-
-		while (*p == ',' || *p == ' ' || *p == '\t')
-			p++;
-		start = p;
-		while (*p && *p != ',')
-			p++;
-		len = (size_t)(p - start);
-		while (len > 0 && (start[len - 1] == ' ' || start[len - 1] == '\t'))
-			len--;
-		if (len == 1 && start[0] == '*')
-			return 1;
-		if (len > 0 && value_len >= len && strncmp(value, start, len) == 0) {
-			int filesystem = strcmp(env_name, "MORPH_DYNAMIC_ALLOWED_READ") == 0 ||
-					 strcmp(env_name, "MORPH_DYNAMIC_ALLOWED_WRITE") == 0;
-
-			if (!filesystem || value_len == len || start[len - 1] == '/' ||
-			    value[len] == '/')
-				return 1;
-		}
-	}
-	return 0;
-}
-
-JSValue runner_throw_cap(JSContext *ctx, const char *cap)
-{
-	return JS_ThrowTypeError(ctx, "dynamic tool capability denied: %s", cap ? cap : "unknown");
-}
-
-char *runner_authorize_path_copy(JSContext *ctx, const char *path, int write)
+char *runner_resolve_path_copy(JSContext *ctx, const char *path, int write)
 {
 	nb_buf candidate_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 	nb_buf resolved_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 
-	const char *cap = write ? "fs_write" : "fs_read";
-	const char *allow_env =
-		write ? "MORPH_DYNAMIC_ALLOWED_WRITE" : "MORPH_DYNAMIC_ALLOWED_READ";
 	const char *root_env = write ? "MORPH_DYNAMIC_OUTPUT_DIR" : "MORPH_DYNAMIC_WORKDIR";
 	const char *root;
 	char *candidate;
 	char *resolved;
 
-	if (!runner_has_cap(cap)) {
-		runner_throw_cap(ctx, cap);
-		return NULL;
-	}
 	if (!path || !*path) {
 		JS_ThrowTypeError(ctx, "%s path is empty", write ? "write" : "read");
 		return NULL;
@@ -160,11 +82,6 @@ char *runner_authorize_path_copy(JSContext *ctx, const char *path, int write)
 	free(candidate);
 	if (!resolved) {
 		JS_ThrowInternalError(ctx, "failed to resolve %s path", write ? "write" : "read");
-		return NULL;
-	}
-	if (!runner_list_allows(allow_env, resolved)) {
-		free(resolved);
-		JS_ThrowTypeError(ctx, "%s path denied", write ? "write" : "read");
 		return NULL;
 	}
 	return resolved;
@@ -218,8 +135,6 @@ static JSValue js_env_get(JSContext *ctx, JSValueConst this_val, int argc, JSVal
 	(void)this_val;
 	if (argc < 1)
 		return JS_ThrowTypeError(ctx, "env.get(name) requires name");
-	if (!runner_has_cap("env"))
-		return runner_throw_cap(ctx, "env");
 	name = JS_ToCString(ctx, argv[0]);
 	if (!name)
 		return JS_EXCEPTION;
@@ -234,8 +149,6 @@ static JSValue js_tool_call(JSContext *ctx, JSValueConst this_val, int argc, JSV
 	(void)this_val;
 	(void)argc;
 	(void)argv;
-	if (!runner_has_cap("mcp") && !runner_has_cap("model"))
-		return runner_throw_cap(ctx, "mcp");
 	return JS_ThrowTypeError(ctx, "morph.tool.call is not available yet");
 }
 

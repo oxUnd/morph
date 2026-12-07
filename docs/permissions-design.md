@@ -81,7 +81,10 @@ that may retain earlier filesystem grants after those grants expire.
 Remote MCP authority is enforced at the call boundary, not claimed to be an
 OS sandbox around a remote service. Executable extensions and dynamic tools
 receive bounded process policy; restricted native extensions must not claim
-enforcement that cannot be provided.
+enforcement that cannot be provided. Dynamic tools use this same policy during
+both source validation and execution, without a separate local/server capability
+or allowlist policy. Their JS host APIs and child commands rely on the resulting
+process sandbox for system access.
 
 The runtime review adapter normalizes tool and operation requests into the same
 review API. The model reviewer uses an independent model client, no tools, and

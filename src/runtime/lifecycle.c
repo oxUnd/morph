@@ -263,17 +263,6 @@ static int runtime_load_config(struct runtime *runtime, struct config_file_error
 		ctx->config.general.output_dir[
 			sizeof(ctx->config.general.output_dir) - 1] = '\0';
 	}
-	if (!ctx->config.dynamic_tools.mode_explicit &&
-	    runtime->options.default_dynamic_tools_mode &&
-	    runtime->options.default_dynamic_tools_mode[0]) {
-		(void)nb_str_copy_to(
-			nb_str_from_parts(
-				runtime->options.default_dynamic_tools_mode,
-				nb_utf8_clamp_bytes(runtime->options.default_dynamic_tools_mode,
-						    sizeof(ctx->config.dynamic_tools.mode) - 1)),
-			ctx->config.dynamic_tools.mode,
-			(sizeof(ctx->config.dynamic_tools.mode) - 1) + 1);
-	}
 	free(expanded);
 	free(expanded_output);
 	return 0;

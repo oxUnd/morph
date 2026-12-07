@@ -16,12 +16,10 @@ struct runner_state {
 	JSClassID wasm_instance_class_id;
 };
 
-int runner_has_cap(const char *cap);
-int runner_list_allows(const char *env_name, const char *value);
-JSValue runner_throw_cap(JSContext *ctx, const char *cap);
 size_t runner_capture_limit(JSContext *ctx);
-/* Returns an independent authorized path; caller releases it with free(). */
-char *runner_authorize_path_copy(JSContext *ctx, const char *path, int write);
+/* Resolves against the work/output root; OS sandbox enforces access.
+ * Caller releases the independent path with free(). */
+char *runner_resolve_path_copy(JSContext *ctx, const char *path, int write);
 
 int js_media_init(void);
 void js_media_shutdown(void);
