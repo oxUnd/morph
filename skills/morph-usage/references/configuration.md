@@ -660,6 +660,8 @@ untitled sessions are backfilled through public runtime history requests; explic
 names remain unchanged, except the legacy `New chat` placeholder. Their histories remain separate; turns in different sessions can
 run concurrently within the user's quota. Explicit API session names must be
 unique; duplicate names return 409.
+The header pencil renames a conversation through the existing session update API;
+failed saves keep the proposed name for retry.
 
 The composer remains editable while a turn runs. **Send feedback** targets that
 turn through the existing runtime input queue, with `expedite: false`. It waits
@@ -674,11 +676,16 @@ The sidebar marks running sessions, pending interactions and new background
 responses. Idle background streams close automatically. This state is in memory;
 reload clears drafts and activity indicators, and opening a session restores its
 runtime snapshot. Progress appears inline and collapses after completion unless
-manually inspected. Thinking/reasoning rows are collapsed by default, without a
+manually inspected. Thought/reasoning rows are collapsed by default, without a
 moving tail preview. Expanded text uses a bounded reader, updates at most every
 250 ms while streaming, and flushes immediately on completion. The reader keeps
 its scroll position; **Jump to latest** moves only the reader. Opening details
 or scrolling up pauses conversation following; **Latest messages** resumes it.
+This overlay hides at the bottom or when content fits, including after resizing
+or collapsing details, and adds no scrollable space. Reaching the bottom hides
+the button without undoing an explicit reading pause. Active work displays
+**Working**, a gently pulsing dot and a text shimmer; reduced-motion and
+forced-color settings disable these animations. Waiting/completed states stay still.
 Conversation following responds to visible layout changes rather than hidden
 token deltas. Copy includes all current text, even before the next display update.
 Tool stdout/stderr appear as readable output, with full arguments/results in details.
@@ -707,8 +714,27 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
-Generated outputs default to collapsed file cards. **Preview** expands content
-on demand. The upper-right question-mark control shows the recorded generation
+User messages have a subtle background. Execution details form one group per turn,
+including generated-file links. Results referenced in the answer do not also
+get separate artifact cards; unreferenced outputs remain as cards. Tool status uses
+an icon with an accessible text label.
+
+Each response footer offers copying the original Markdown, quoting the entire
+response, sharing and helpful/unhelpful feedback. Quotes appear above the composer
+as removable, expandable blocks without replacing text/files; they are sent as text
+through existing turn/feedback requests. Navigation and failed sends preserve
+quotes; reload clears them. Ratings are exclusive and cancellable, saved only in
+this browser by signed-in user, session and response, without server/model feedback.
+Sharing copies one response or downloads standalone HTML, excluding other messages
+and execution details. Optional images use authenticated file reads and embedded
+bytes: at most 16 PNG/JPEG/GIF/WebP images, 8 MiB each and 16 MiB total. Exports remove
+local file links, external image loads and executable HTML; no public link is
+created. Clipboard/export errors are displayed for retry.
+
+Generated outputs default to compact file cards with titles and metadata.
+**Preview** expands full content on demand; nearby cards can load thumbnails for
+PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview.
+The question-mark control shows the recorded generation
 prompt on hover or keyboard focus, including in file previews. **Use in message**
 adds a file to the current session's composer and focuses it without replacing
 the draft. Attachments can be removed, deduplicated and submitted with or without

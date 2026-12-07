@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { VideoClip } from "@/lib/media-selection";
 import type { DraftFile } from "@/lib/message-files";
+import type { QuotedReply } from "@/lib/quoted-reply";
 import { AttachmentPicker } from "./attachment-picker";
 
 export function Composer({
@@ -21,6 +22,8 @@ export function Composer({
   focusVersion = 0,
   uploading = false,
   onUpload,
+  quote,
+  onRemoveQuote,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -35,6 +38,8 @@ export function Composer({
   focusVersion?: number;
   uploading?: boolean;
   onUpload?: (files: File[], clip?: VideoClip) => Promise<void>;
+  quote?: QuotedReply | null;
+  onRemoveQuote?: () => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -49,7 +54,8 @@ export function Composer({
   }, [value]);
 
   async function submit() {
-    if ((!value.trim() && !files.length) || sending || stopping || disabled || uploading) return;
+    if ((!value.trim() && !files.length && !quote) || sending || stopping || disabled || uploading)
+      return;
     try {
       await onSend(value);
     } catch {
@@ -58,6 +64,29 @@ export function Composer({
   }
   return (
     <div>
+      {quote && (
+        <div className="mb-2 flex min-w-0 gap-3 rounded-lg border border-primary/15 bg-primary/5 px-3 py-2">
+          <details className="group/quote min-w-0 flex-1 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">
+              Quoting Morph's response
+              <span className="mt-1 block truncate group-open/quote:hidden">
+                {quote.text.split("\n", 1)[0]}
+              </span>
+            </summary>
+            <blockquote className="mt-2 max-h-44 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
+              {quote.text}
+            </blockquote>
+          </details>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Remove quoted response"
+            onClick={onRemoveQuote}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
       {files.length > 0 && (
         <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-2">
           {files.map(({ id, file }) => (
@@ -117,7 +146,11 @@ export function Composer({
             size="sm"
             aria-label={running ? "Send feedback" : "Send message"}
             disabled={
-              (!value.trim() && !files.length) || sending || stopping || disabled || uploading
+              (!value.trim() && !files.length && !quote) ||
+              sending ||
+              stopping ||
+              disabled ||
+              uploading
             }
             onClick={() => void submit()}
           >

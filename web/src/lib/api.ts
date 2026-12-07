@@ -190,6 +190,13 @@ export const api = {
     return request<void>(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
   },
 
+  renameSession(sessionId: string, name: string): Promise<void> {
+    return request<void>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      body: jsonBody({ name }),
+    });
+  },
+
   listMessages(sessionId: string, limit = 100): Promise<MessageListResponse> {
     return request<MessageListResponse>(
       `/api/sessions/${encodeURIComponent(sessionId)}/messages?limit=${limit}`,

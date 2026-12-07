@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ChevronRight, Loader2, TriangleAlert } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
+import { FileLink } from "@/components/files/file-link";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,6 +10,8 @@ import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
 import { api, errorMessage } from "@/lib/api";
 import type { ActionRequest } from "@/lib/interactions";
 import { queryKeys } from "@/lib/query-keys";
+import type { QuotedReply } from "@/lib/quoted-reply";
+import { responseFiles } from "@/lib/response-files";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
 import { mergeTranscript } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
@@ -17,12 +20,28 @@ import { ApprovalCard } from "./approval-card";
 import { ArtifactCard } from "./artifact-card";
 import { ChatMessage } from "./chat-message";
 import { Composer } from "./composer";
+import { ConversationTitle } from "./conversation-title";
 import { EmptyState } from "./empty-state";
 import { AskUserCard } from "./question-card";
 import { ReasoningBlock } from "./reasoning-block";
 import { ToolCallCard } from "./tool-call-card";
+import { WorkingIndicator } from "./working-indicator";
 
-function StreamItemView({ item, onInspect }: { item: StreamItem; onInspect: () => void }) {
+function StreamItemView({
+  item,
+  onInspect,
+  sessionId,
+  responseId,
+  onQuote,
+  working,
+}: {
+  item: StreamItem;
+  onInspect: () => void;
+  sessionId?: string;
+  responseId?: string;
+  onQuote?: (quote: QuotedReply) => void;
+  working?: boolean;
+}) {
   switch (item.kind) {
     case "agent_message":
       return <AgentMessage item={item} />;
@@ -39,7 +58,7 @@ function StreamItemView({ item, onInspect }: { item: StreamItem; onInspect: () =
       return (
         <ReasoningBlock
           source={item.source}
-          streaming={item.open}
+          streaming={item.open && working !== false}
           text={item.text}
           onInspect={onInspect}
         />
@@ -47,7 +66,15 @@ function StreamItemView({ item, onInspect }: { item: StreamItem; onInspect: () =
     case "tool":
       return <ToolCallCard item={item} onInspect={onInspect} />;
     case "final":
-      return <ChatMessage content={item.text} author="assistant" />;
+      return (
+        <ChatMessage
+          content={item.text}
+          author="assistant"
+          sessionId={sessionId}
+          responseId={responseId}
+          onQuote={onQuote}
+        />
+      );
     case "reflection":
       return (
         <p className="whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground">
@@ -80,10 +107,12 @@ const isProcess = (item: StreamItem) => ["tool", "reasoning", "reflection"].incl
 function Process({
   items,
   active,
+  working,
   onInspect,
 }: {
   items: StreamItem[];
   active: boolean;
+  working: boolean;
   onInspect: () => void;
 }) {
   const hasError = items.some((item) => item.kind === "tool" && item.status === "error");
@@ -97,7 +126,6 @@ function Process({
     onInspect();
   };
   const tools = items.filter((item) => item.kind === "tool");
-  const done = tools.filter((item) => item.kind === "tool" && item.status === "done").length;
   return (
     <section className="min-w-0" aria-label="Execution process">
       <button
@@ -109,23 +137,31 @@ function Process({
           setOpen(!open);
         }}
       >
-        {active ? (
-          <Loader2 className="size-3.5 animate-spin text-primary" />
+        {working ? (
+          <WorkingIndicator />
         ) : (
           <ChevronRight className={cn("size-3.5", open && "rotate-90")} />
         )}
-        <span>{active ? "In progress" : "Execution details"}</span>
+        {!working && <span>Execution details</span>}
         {tools.length > 0 && (
           <span className="ml-auto text-[11px] tabular-nums">
-            {done} of {tools.length} tools completed
+            {tools.length} {tools.length === 1 ? "tool" : "tools"}
           </span>
         )}
       </button>
       {open && (
         <div className="mt-1 space-y-1 pl-5">
-          {items.map((item) => (
-            <StreamItemView key={item.id} item={item} onInspect={inspect} />
-          ))}
+          {items.map((item) =>
+            item.kind === "artifact" ? (
+              <div key={item.id} className="py-1 text-xs text-muted-foreground">
+                <FileLink reference={{ path: "", artifact: item.artifact.id }}>
+                  {item.artifact.filename}
+                </FileLink>
+              </div>
+            ) : (
+              <StreamItemView key={item.id} item={item} onInspect={inspect} working={working} />
+            ),
+          )}
         </div>
       )}
     </section>
@@ -135,18 +171,56 @@ function Process({
 const Transcript = memo(function Transcript({
   items,
   turnId,
+  working,
   onInspect,
+  sessionId,
+  onQuote,
 }: {
   items: StreamItem[];
   turnId: string | null;
+  working: boolean;
   onInspect: () => void;
+  sessionId: string;
+  onQuote: (quote: QuotedReply) => void;
 }) {
-  const blocks: { id: string; items: StreamItem[]; process: boolean }[] = [];
+  const blocks: { id: string; items: StreamItem[]; process: boolean; responseId?: string }[] = [];
+  const processes = new Map<string, (typeof blocks)[number]>();
+  const responseCounts = new Map<string, number>();
+  const references = items.flatMap((item) =>
+    item.kind === "final"
+      ? responseFiles(item.text).map((file) => ({ turnId: item.turnId, ...file.reference }))
+      : [],
+  );
   for (const item of items) {
-    const previous = blocks.at(-1);
-    if (isProcess(item) && previous?.process && previous.items[0]?.turnId === item.turnId)
-      previous.items.push(item);
-    else blocks.push({ id: item.id, items: [item], process: isProcess(item) });
+    if (isProcess(item) || item.kind === "artifact") {
+      const key = item.turnId || item.id;
+      let process = processes.get(key);
+      if (!process) {
+        process = { id: item.id, items: [], process: true };
+        processes.set(key, process);
+        blocks.push(process);
+      }
+      process.items.push(item);
+      if (
+        item.kind !== "artifact" ||
+        references.some(
+          (image) =>
+            image.turnId === item.turnId &&
+            (image.artifact === item.artifact.id ||
+              image.path === item.artifact.filename ||
+              image.path.endsWith(`/${item.artifact.filename}`)),
+        )
+      )
+        continue;
+    }
+    const responseIndex = responseCounts.get(item.turnId ?? "") ?? 0;
+    if (item.kind === "final") responseCounts.set(item.turnId, responseIndex + 1);
+    blocks.push({
+      id: item.id,
+      items: [item],
+      process: false,
+      responseId: item.kind === "final" ? `${item.turnId || item.id}:${responseIndex}` : undefined,
+    });
   }
   return blocks.map((block) =>
     block.process ? (
@@ -154,10 +228,18 @@ const Transcript = memo(function Transcript({
         key={block.id}
         items={block.items}
         active={!!turnId && block.items[0]?.turnId === turnId}
+        working={working && !!turnId && block.items[0]?.turnId === turnId}
         onInspect={onInspect}
       />
     ) : (
-      <StreamItemView key={block.id} item={block.items[0] as StreamItem} onInspect={onInspect} />
+      <StreamItemView
+        key={`message:${block.id}`}
+        item={block.items[0] as StreamItem}
+        onInspect={onInspect}
+        sessionId={sessionId}
+        responseId={block.responseId}
+        onQuote={onQuote}
+      />
     ),
   );
 });
@@ -183,6 +265,9 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     state,
     draft,
     files,
+    quote,
+    quoteReply,
+    removeQuote,
     uploading,
     uploadFiles,
     focusVersion,
@@ -207,7 +292,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     () => mergeTranscript(messagesQuery.data?.items ?? [], state.items),
     [messagesQuery.data?.items, state.items],
   );
-  const { viewportRef, contentRef, following, onScroll, pause, jumpToLatest } =
+  const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();
   const running = !!state.turnId;
   const waiting = state.pending.length > 0;
@@ -216,9 +301,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     : waiting
       ? "Waiting for you"
       : running
-        ? state.phase === "thinking"
-          ? "Thinking"
-          : "Working"
+        ? "Working"
         : sending
           ? "Starting…"
           : "";
@@ -233,9 +316,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex min-h-[60px] shrink-0 items-center gap-3 border-b border-border px-5 sm:px-8">
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>
-          {title || "Conversation"}
-        </h1>
+        <ConversationTitle key={sessionId} sessionId={sessionId} title={title} />
         {phase && (
           <span
             role="status"
@@ -244,8 +325,14 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               waiting ? "text-amber-700 dark:text-amber-300" : "text-primary",
             )}
           >
-            {!waiting && <Loader2 className="size-3 animate-spin" />}
-            {phase}
+            {phase === "Working" ? (
+              <WorkingIndicator />
+            ) : (
+              <>
+                {!waiting && <Loader2 className="size-3 animate-spin" />}
+                {phase}
+              </>
+            )}
           </span>
         )}
         <span
@@ -262,50 +349,65 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         </span>
         <FilesButton />
       </header>
-      <div
-        ref={viewportRef}
-        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
-        onScroll={onScroll}
-      >
+      <div className="relative min-h-0 flex-1">
         <div
-          ref={contentRef}
-          className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-5 py-7 sm:px-10"
+          ref={viewportRef}
+          className="h-full overflow-y-auto overscroll-contain"
+          onScroll={onScroll}
         >
-          {messagesQuery.isError && (
-            <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
-              <span className="flex-1">
-                Could not load history: {errorMessage(messagesQuery.error)}
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => void messagesQuery.refetch()}>
-                Retry
-              </Button>
-            </div>
-          )}
-          {messagesQuery.isPending && !items.length && (
-            <div role="status" aria-label="Loading conversation" className="space-y-3">
-              <Skeleton className="h-4 w-48" />
-              <Skeleton className="h-4 w-3/4" />
-            </div>
-          )}
-          {!messagesQuery.isPending && !items.length && <EmptyState onPick={setDraft} />}
-          <Transcript items={items} turnId={state.turnId} onInspect={pause} />
-          {state.pending.map((interaction) => (
-            <PendingInteractionView
-              key={interaction.id}
-              interaction={interaction}
-              busy={actionBusy === interaction.id}
-              onSubmit={(action) => respond(interaction.id, action)}
+          <div
+            ref={contentRef}
+            className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-5 py-6 sm:px-10"
+          >
+            {messagesQuery.isError && (
+              <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+                <span className="flex-1">
+                  Could not load history: {errorMessage(messagesQuery.error)}
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => void messagesQuery.refetch()}>
+                  Retry
+                </Button>
+              </div>
+            )}
+            {messagesQuery.isPending && !items.length && (
+              <div role="status" aria-label="Loading conversation" className="space-y-3">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-4 w-3/4" />
+              </div>
+            )}
+            {!messagesQuery.isPending && !items.length && <EmptyState onPick={setDraft} />}
+            <Transcript
+              items={items}
+              turnId={state.turnId}
+              working={phase === "Working"}
+              onInspect={pause}
+              sessionId={sessionId}
+              onQuote={quoteReply}
             />
-          ))}
-          {(running || sending) && (
-            <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" />
-              {phase}
-            </div>
-          )}
+            {state.pending.map((interaction) => (
+              <PendingInteractionView
+                key={interaction.id}
+                interaction={interaction}
+                busy={actionBusy === interaction.id}
+                onSubmit={(action) => respond(interaction.id, action)}
+              />
+            ))}
+            {(running || sending) && (
+              <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                {phase === "Working" ? (
+                  <WorkingIndicator />
+                ) : (
+                  <>
+                    {!waiting && <Loader2 className="size-3.5 animate-spin" />}
+                    {phase}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-        {!following && (
-          <div className="pointer-events-none sticky bottom-3 flex justify-center">
+        {showLatest && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
             <Button
               variant="outline"
               size="sm"
@@ -335,6 +437,8 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           key={sessionId}
           value={draft}
           files={files}
+          quote={quote}
+          onRemoveQuote={removeQuote}
           focusVersion={focusVersion}
           onRemoveFile={removeFile}
           uploading={uploading > 0}

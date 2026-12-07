@@ -7,7 +7,7 @@ describe("reasoning reader", () => {
   afterEach(() => vi.useRealTimers());
 
   it.each([
-    ["thought", "Thinking"],
+    ["thought", "Working"],
     ["reasoning", "Reasoning"],
   ] as const)("keeps %s deltas out of the collapsed transcript", (source, label) => {
     const inspect = vi.fn();
@@ -78,7 +78,7 @@ describe("reasoning reader", () => {
     const view = render(
       <ReasoningBlock text="Start" source="thought" streaming onInspect={inspect} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Thinking In progress" }));
+    fireEvent.click(screen.getByRole("button", { name: "Working In progress" }));
     view.rerender(
       <ReasoningBlock
         text="Start and all new text"
@@ -88,9 +88,9 @@ describe("reasoning reader", () => {
       />,
     );
     expect(screen.getByRole("region").textContent).toBe("Start");
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy thinking" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy working" })));
     expect(writeText).toHaveBeenCalledWith("Start and all new text");
-    fireEvent.click(screen.getByRole("button", { name: "Thinking In progress" }));
+    fireEvent.click(screen.getByRole("button", { name: "Working In progress" }));
     expect(screen.queryByRole("region")).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });

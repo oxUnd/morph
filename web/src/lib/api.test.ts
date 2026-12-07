@@ -5,6 +5,21 @@ import { clearAuth, setAuth } from "./auth";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("session creation", () => {
+  it("renames a session through the existing authenticated update endpoint", async () => {
+    setAuth("rename-token", "fixture");
+    const fetch = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await api.renameSession("ses_named", "雪纳瑞设计");
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toBe("/api/sessions/ses_named");
+      expect(init.method).toBe("PATCH");
+      expect(JSON.parse(init.body)).toEqual({ name: "雪纳瑞设计" });
+      expect(init.headers.get("Authorization")).toBe("Bearer rename-token");
+    } finally {
+      clearAuth();
+    }
+  });
   it("leaves default names to runtime across repeated and concurrent creations", async () => {
     let sequence = 0;
     const fetch = vi.fn().mockImplementation(async () => {

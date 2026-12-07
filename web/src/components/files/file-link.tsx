@@ -1,9 +1,9 @@
 import { ChevronRight, FileText } from "lucide-react";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { useFileManager } from "@/lib/file-context";
 import type { FileReference } from "@/lib/files";
-import { cn } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { FileActions } from "./file-actions";
 
 const FileLinkScope = createContext(false);
@@ -41,14 +41,35 @@ export function FileMedia({
   generated?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [nearby, setNearby] = useState(false);
+  const card = useRef<HTMLSpanElement>(null);
   const nested = useContext(FileLinkScope);
   const { metadata, content, objectUrl } = useManagedFile(sessionId, reference, {
     preview: !generated || expanded,
     collapseGenerated: !expanded,
+    thumbnail: nearby,
   });
   const file = metadata.data;
   const collapsible = generated || !!file?.generation;
+  useEffect(() => {
+    if (!collapsible || !card.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearby(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "160px" },
+    );
+    observer.observe(card.current);
+    return () => observer.disconnect();
+  }, [collapsible]);
   const unavailable = metadata.isError || content.isError;
+  const title =
+    alt && !/^Generated (image|video|file)$/i.test(alt)
+      ? alt
+      : file?.name || alt || "Generated file";
   const media =
     file?.mime.startsWith("image/") && objectUrl ? (
       <FileLink reference={file}>
@@ -80,21 +101,46 @@ export function FileMedia({
   if (collapsible) {
     if (nested) return <span>{file?.name || alt || "Generated file"}</span>;
     return (
-      <span className="my-2 block min-w-0 rounded-md border border-border bg-background">
-        <span className="flex items-center gap-2 px-3 py-2">
+      <span ref={card} className="my-3 block min-w-0 rounded-xl border border-border bg-background">
+        <span className="flex items-center gap-3 px-4 pt-3">
+          <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+            {file?.mime.startsWith("image/") && objectUrl ? (
+              <img src={objectUrl} alt="" className="size-full object-cover" />
+            ) : (
+              <FileText className="size-5" />
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium" title={title}>
+              {title}
+            </span>
+            {file && (
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {file.mime.split("/")[1]?.toUpperCase()} · {formatBytes(file.size_bytes)}
+              </span>
+            )}
+            {file && title !== file.name && (
+              <span
+                className="mt-0.5 block truncate text-[11px] text-muted-foreground"
+                title={file.name}
+              >
+                {file.name}
+              </span>
+            )}
+          </span>
+        </span>
+        <span className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-2">
           <button
             type="button"
             aria-expanded={expanded}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left text-xs focus-visible:outline-2 focus-visible:outline-ring"
+            aria-label={`${file?.name || alt || "Generated file"} ${expanded ? "Hide" : "Preview"}`}
+            className="flex h-8 items-center gap-1 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             onClick={() => setExpanded(!expanded)}
           >
             <ChevronRight
               className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
             />
-            <span className="truncate">{file?.name || alt || "Generated file"}</span>
-            <span className="ml-auto text-[11px] text-muted-foreground">
-              {expanded ? "Hide" : "Preview"}
-            </span>
+            <span>{expanded ? "Hide" : "Preview"}</span>
           </button>
           {file && <FileActions file={file} generated />}
         </span>

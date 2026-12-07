@@ -21,6 +21,8 @@ export function useSessionStream(sessionId: string) {
     ...view,
     sendPrompt: stream.sendPrompt,
     setDraft: stream.setDraft,
+    quoteReply: stream.quoteReply,
+    removeQuote: stream.removeQuote,
     removeFile: stream.removeFile,
     uploadFiles: stream.upload,
     stop: stream.stop,

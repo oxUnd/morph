@@ -56,12 +56,7 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
               </span>
             )}
           </span>
-          <span
-            className={cn(
-              "mt-0.5 shrink-0 text-[11px]",
-              item.status === "error" ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
+          <span className="sr-only">
             {item.status === "running"
               ? "Running"
               : item.status === "done"

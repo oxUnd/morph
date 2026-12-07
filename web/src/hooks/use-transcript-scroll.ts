@@ -5,24 +5,33 @@ export function useTranscriptScroll() {
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
   const [following, setFollowing] = useState(true);
+  const [atLatest, setAtLatest] = useState(true);
+
+  const measure = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return 0;
+    const remaining = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+    setAtLatest(remaining <= 4);
+    return remaining;
+  }, []);
 
   const pause = useCallback(() => {
     followingRef.current = false;
     setFollowing(false);
-  }, []);
+    measure();
+  }, [measure]);
 
   const onScroll = useCallback(() => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight >= 80) pause();
-  }, [pause]);
+    if (measure() >= 80) pause();
+  }, [measure, pause]);
 
   const jumpToLatest = useCallback(() => {
     followingRef.current = true;
     setFollowing(true);
     const viewport = viewportRef.current;
     if (viewport) viewport.scrollTop = viewport.scrollHeight;
-  }, []);
+    measure();
+  }, [measure]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -30,10 +39,11 @@ export function useTranscriptScroll() {
     if (!viewport || !content) return;
     let frame: number | null = null;
     const follow = () => {
-      if (!followingRef.current || frame !== null) return;
+      if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
         if (followingRef.current) viewport.scrollTop = viewport.scrollHeight;
+        measure();
       });
     };
     // Follow visible layout changes, rather than every incoming token. Hidden
@@ -58,7 +68,15 @@ export function useTranscriptScroll() {
       viewport.removeEventListener("keydown", onKeyDown);
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [pause]);
+  }, [measure, pause]);
 
-  return { viewportRef, contentRef, following, onScroll, pause, jumpToLatest };
+  return {
+    viewportRef,
+    contentRef,
+    following,
+    showLatest: !following && !atLatest,
+    onScroll,
+    pause,
+    jumpToLatest,
+  };
 }

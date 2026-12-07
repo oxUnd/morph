@@ -32,6 +32,72 @@ function fixture() {
   return { registry, signals };
 }
 describe("session stream ownership", () => {
+  it("keeps full quoted responses with each draft and retains them after failed sends", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("quoted");
+    const quote = {
+      id: "answer",
+      text: "First paragraph\n\n![Result](morph-file://output/result.png)\n\nLast paragraph",
+    };
+    stream.setDraft("Make this smaller");
+    stream.quoteReply(quote);
+    expect(stream.getSnapshot().draft).toBe("Make this smaller");
+    expect(registry.get("other").getSnapshot().quote).toBeNull();
+    vi.mocked(api.sendTurn).mockRejectedValueOnce(new Error("Offline"));
+    await expect(stream.sendPrompt("Make this smaller")).rejects.toThrow("Offline");
+    expect(stream.getSnapshot().quote).toBe(quote);
+    expect(stream.getSnapshot().draft).toBe("Make this smaller");
+    vi.mocked(api.sendTurn).mockResolvedValueOnce({ turn_id: "accepted", status: "queued" });
+    await stream.sendPrompt("Make this smaller");
+    expect(api.sendTurn).toHaveBeenLastCalledWith(
+      "quoted",
+      "Quoted Morph response:\n> First paragraph\n> \n> ![Result](morph-file://output/result.png)\n> \n> Last paragraph\n\nMake this smaller",
+    );
+    expect(stream.getSnapshot().quote).toBeNull();
+    registry.dispose();
+  });
+
+  it("preserves replacement quotes and new draft edits during an accepted request", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("quoted");
+    stream.quoteReply({ id: "first", text: "First answer" });
+    stream.setDraft("Submitted draft");
+    let accept!: (value: { turn_id: string; status: string }) => void;
+    vi.mocked(api.sendTurn).mockReturnValueOnce(
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+    );
+    const sending = stream.sendPrompt("Submitted draft");
+    const next = { id: "second", text: "Second answer" };
+    stream.quoteReply(next);
+    stream.setDraft("Next draft");
+    accept({ turn_id: "accepted", status: "queued" });
+    await sending;
+    expect(stream.getSnapshot().quote).toBe(next);
+    expect(stream.getSnapshot().draft).toBe("Next draft");
+    stream.removeQuote();
+    expect(stream.getSnapshot().quote).toBeNull();
+    expect(stream.getSnapshot().draft).toBe("Next draft");
+    registry.dispose();
+  });
+
+  it("sends a quote without added text through the current turn feedback queue", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("quoted");
+    stream.receive(event("turn_start", { turn_id: "running" }));
+    stream.quoteReply({ id: "answer", text: "A full answer\nwith two lines" });
+    vi.mocked(api.postAction).mockResolvedValueOnce({ accepted: true });
+    await stream.sendPrompt("");
+    expect(api.postAction).toHaveBeenLastCalledWith("quoted", "prompt", {
+      turn_id: "running",
+      text: "Quoted Morph response:\n> A full answer\n> with two lines",
+      expedite: false,
+    });
+    expect(stream.getSnapshot().quote).toBeNull();
+    registry.dispose();
+  });
+
   it("keeps reusable files with each draft and sends them through the running turn queue", async () => {
     const { registry } = fixture();
     const first = registry.get("first");

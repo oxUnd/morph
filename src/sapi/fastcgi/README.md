@@ -274,15 +274,25 @@ cmake --install build --prefix /usr/local
 
 ### Web conversation workflow
 
-The conversation and composer are centered in the space next to navigation.
-Execution details appear inline while the turn runs and collapse when it ends,
-unless the user has manually inspected them. Thinking and reasoning stay in
+The conversation and composer are centered in the space next to navigation;
+user messages have a subtle background. The header pencil renames the conversation
+through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
+Each turn has one execution-details group, including generated-file links.
+Results referenced in the answer do not also get separate artifact cards;
+unreferenced outputs remain available as cards. Tool icons convey status, with
+accessible text labels. Execution details expand while the turn runs and collapse when it ends,
+unless the user has manually inspected them. Thought and reasoning stay in
 compact, collapsed rows without a moving text preview. Expanding a row pauses
 conversation following and opens a bounded, independently scrollable reader.
 Live reader text updates every 250 ms; completion flushes the full text at once.
 New text preserves the reading position; **Jump to latest** moves only the reader.
 Copy always includes the full current text. Scrolling up also pauses conversation
-following; **Latest messages** resumes it. The conversation follows visible
+following; **Latest messages** resumes it. The overlay hides at the bottom or
+when content fits (also after resize/collapse), without adding scrollable space.
+It can hide while an explicit reading pause remains active. Active work displays
+**Working** with a gently pulsing dot and text shimmer, disabled by reduced-motion
+or forced-color settings; waiting and completed states have no working animation.
+The conversation follows visible
 layout changes, coalesced to animation frames, instead of every hidden token.
 Draft edits and stream updates retain mounted Markdown media and links, preserving
 previews, playback and focus. Input resizing occurs before paint. Manually opened
@@ -292,7 +302,21 @@ initial verification and access rejection still block entry. Backend authorizati
 remains authoritative for every request.
 Tool output is decoded for reading; full arguments and results remain in details.
 
-Generated output is a collapsed file card; expanding **Preview** loads its media.
+Each response has a footer for copying its original Markdown, quoting the entire
+response, sharing, and helpful/unhelpful feedback. Quotes are removable and
+expandable above the composer, preserve the draft/files, and enter the existing
+turn/feedback request as text. They remain session-local across navigation and
+failed sends; reload clears them. Feedback is exclusive and cancellable, stored
+only in this browser by signed-in user, session and response, without a server write.
+Sharing copies one response or exports standalone HTML, excluding other messages
+and execution details. Image inclusion is opt-in: at most 16 PNG/JPEG/GIF/WebP
+images, 8 MiB each and 16 MiB total, fetched with existing authenticated file APIs
+and embedded as data URLs. Local file links and external image loads are removed;
+scripts are disabled. Export/copy failures are shown. No public link is created.
+
+Generated output is a compact file card with a title and metadata; expanding
+**Preview** loads its full media. Nearby cards may load image thumbnails up to
+2 MiB (PNG/JPEG/GIF/WebP). Larger images and videos stay unloaded until preview.
 Generated image/video/file viewers expose a question-mark control for the exact
 recorded generation prompt and **Use in message** to attach that file to the
 current composer. Attachments retain the text draft, support removal and stay

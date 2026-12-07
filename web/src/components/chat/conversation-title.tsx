@@ -1,0 +1,104 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Loader2, Pencil, X } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api, errorMessage } from "@/lib/api";
+import { queryKeys } from "@/lib/query-keys";
+
+export function ConversationTitle({ sessionId, title }: { sessionId: string; title: string }) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await api.renameSession(sessionId, name.trim());
+      await client.invalidateQueries({ queryKey: queryKeys.sessions });
+      setEditing(false);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="min-w-0 flex-1">
+      {editing ? (
+        <form
+          className="flex max-w-md items-center gap-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <Input
+            aria-label="Conversation title"
+            value={name}
+            disabled={saving}
+            maxLength={120}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !saving) {
+                setEditing(false);
+                setError("");
+              }
+            }}
+            ref={(input) => input?.focus()}
+            className="h-8 min-w-0 text-sm"
+          />
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Save conversation title"
+            disabled={saving || !name.trim()}
+          >
+            {saving ? <Loader2 className="animate-spin" /> : <Check />}
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Cancel title editing"
+            disabled={saving}
+            onClick={() => {
+              setEditing(false);
+              setError("");
+            }}
+          >
+            <X />
+          </Button>
+        </form>
+      ) : (
+        <div className="group/title flex min-w-0 items-center gap-1">
+          <h1 className="truncate text-sm font-medium" title={title}>
+            {title || "Conversation"}
+          </h1>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="size-7 shrink-0 text-muted-foreground sm:opacity-50 sm:group-hover/title:opacity-100 focus-visible:opacity-100"
+            aria-label="Rename conversation"
+            title="Rename conversation"
+            onClick={() => {
+              setName(title);
+              setError("");
+              setEditing(true);
+            }}
+          >
+            <Pencil className="size-3" />
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

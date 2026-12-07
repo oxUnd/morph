@@ -2,6 +2,7 @@ import { ArrowDown, Check, ChevronRight, Copy } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { WorkingIndicator } from "./working-indicator";
 
 function ReasoningText({
   text,
@@ -96,7 +97,7 @@ export function ReasoningBlock({
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const label = source === "thought" ? "Thinking" : "Reasoning";
+  const label = source === "thought" ? "Working" : "Reasoning";
   return (
     <div className="min-w-0 py-1">
       <button
@@ -111,8 +112,8 @@ export function ReasoningBlock({
         }}
       >
         <ChevronRight className={cn("size-3.5 shrink-0", open && "rotate-90")} />
-        <span>{label}</span>
-        {streaming && <span className="text-[11px]">In progress</span>}
+        {streaming && source === "thought" ? <WorkingIndicator /> : <span>{label}</span>}
+        {streaming && source === "reasoning" && <span className="text-[11px]">In progress</span>}
       </button>
       <div id={id} hidden={!open}>
         {open && <ReasoningText text={text} streaming={streaming} label={label} />}

@@ -4,6 +4,7 @@ import { fileKey, type ManagedFile } from "./files";
 import type { ActionRequest } from "./interactions";
 import type { VideoClip } from "./media-selection";
 import { AttachmentUploadError, type DraftFile, messageWithFiles } from "./message-files";
+import { messageWithQuote, type QuotedReply } from "./quoted-reply";
 import { parseSSEData, type SSEFrame, SSEParser } from "./sse";
 import {
   createInitialStreamState,
@@ -16,6 +17,7 @@ export interface SessionView {
   state: StreamState;
   draft: string;
   files: DraftFile[];
+  quote: QuotedReply | null;
   focusVersion: number;
   sending: boolean;
   uploading: number;
@@ -34,6 +36,7 @@ export class SessionStream {
     state: createInitialStreamState(),
     draft: "",
     files: [],
+    quote: null,
     focusVersion: 0,
     sending: false,
     uploading: 0,
@@ -81,6 +84,9 @@ export class SessionStream {
     this.update({ state: streamReducer(this.view.state, action) });
   }
   setDraft = (draft: string) => this.update({ draft });
+  quoteReply = (quote: QuotedReply) =>
+    this.update({ quote, focusVersion: this.view.focusVersion + 1 });
+  removeQuote = () => this.update({ quote: null });
   attach = (file: ManagedFile) => {
     if (file.type !== "file") return;
     const existing = this.view.files.some((item) => fileKey(item.file) === fileKey(file));
@@ -263,7 +269,8 @@ export class SessionStream {
 
   sendPrompt = async (text: string) => {
     const selected = this.view.files;
-    const prompt = messageWithFiles(text, selected);
+    const quote = this.view.quote;
+    const prompt = messageWithFiles(messageWithQuote(text, quote), selected);
     if (!prompt || this.view.sending || this.view.stopping || this.view.uploading) return;
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
@@ -304,6 +311,7 @@ export class SessionStream {
         }
       }
       this.refresh(this.id);
+      if (this.view.quote === quote) this.update({ quote: null });
       // Clear only the submitted draft; preserve any edits made during the request.
       if (this.view.draft.trim() === text.trim()) {
         const submitted = new Set(selected.map((item) => item.id));

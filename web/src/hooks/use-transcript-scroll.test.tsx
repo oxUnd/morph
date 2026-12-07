@@ -12,9 +12,11 @@ function Conversation({ text = "Thinking" }: { text?: string }) {
       <button type="button" onClick={scroll.pause}>
         Inspect reasoning
       </button>
-      <button type="button" onClick={scroll.jumpToLatest}>
-        Latest messages
-      </button>
+      {scroll.showLatest && (
+        <button type="button" onClick={scroll.jumpToLatest}>
+          Latest messages
+        </button>
+      )}
       <output>{scroll.following ? "Following" : "Paused"}</output>
     </>
   );
@@ -143,10 +145,37 @@ describe("conversation scrolling", () => {
     fireEvent.click(screen.getByRole("button", { name: "Inspect reasoning" }));
     fireEvent.scroll(viewport);
     expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Latest messages" })).toBeNull();
     height = 1400;
     resize();
     expect(writes).toEqual([]);
     expect(top).toBe(600);
+    expect(screen.getByRole("button", { name: "Latest messages" })).toBeTruthy();
+  });
+
+  it("hides the latest button after manually scrolling to the bottom, allowing fractional pixels", () => {
+    render(<Conversation />);
+    const viewport = measure();
+    top = 120;
+    fireEvent.scroll(viewport);
+    expect(screen.getByRole("button", { name: "Latest messages" })).toBeTruthy();
+    top = 599.5;
+    fireEvent.scroll(viewport);
+    expect(screen.queryByRole("button", { name: "Latest messages" })).toBeNull();
+    expect(screen.getByText("Paused")).toBeTruthy();
+  });
+
+  it("hides the button when collapsed content or a larger viewport removes the overflow", () => {
+    render(<Conversation />);
+    const viewport = measure();
+    top = 100;
+    fireEvent.scroll(viewport);
+    expect(screen.getByRole("button", { name: "Latest messages" })).toBeTruthy();
+    height = 300;
+    top = 0;
+    resize();
+    expect(screen.queryByRole("button", { name: "Latest messages" })).toBeNull();
+    expect(writes).toEqual([]);
   });
 
   it.each(["wheel", "keyboard", "touch"])(

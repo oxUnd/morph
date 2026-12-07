@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
 import { FileContext } from "@/lib/file-context";
 import type { ManagedFile } from "@/lib/files";
 import { FileMedia } from "./file-link";
@@ -16,7 +17,68 @@ const file: ManagedFile = {
   generation: { prompt: "A watercolor orange cat beside a red cup", tool: "img_gen" },
 };
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
 describe("generated file card", () => {
+  it.each([
+    { mime: "image/png", size: 10, loadsThumbnail: true },
+    { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false },
+    { mime: "video/mp4", size: 10, loadsThumbnail: false },
+  ])(
+    "loads a nearby thumbnail only for small supported images: $mime / $size",
+    async ({ mime, size, loadsThumbnail }) => {
+      let enter = () => {};
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+            enter = () => callback([{ isIntersecting: true }]);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static createObjectURL() {
+            return "blob:thumbnail";
+          }
+          static revokeObjectURL() {}
+        },
+      );
+      const content = vi
+        .spyOn(api, "fileContent")
+        .mockResolvedValue(new Blob(["image"], { type: mime }));
+      const client = new QueryClient();
+      const selected = { ...file, mime, size_bytes: size };
+      client.setQueryData(["file", "s", "output:cat.png", "meta"], selected);
+      const view = render(
+        <QueryClientProvider client={client}>
+          <FileMedia sessionId="s" reference={selected} alt="A cat" generated />
+        </QueryClientProvider>,
+      );
+      expect(content).not.toHaveBeenCalled();
+      act(() => enter());
+      if (loadsThumbnail) {
+        await waitFor(() =>
+          expect(view.container.querySelector("img")?.getAttribute("src")).toBe("blob:thumbnail"),
+        );
+        expect(content).toHaveBeenCalledOnce();
+      } else {
+        expect(content).not.toHaveBeenCalled();
+        expect(view.container.querySelector("img,video")).toBeNull();
+      }
+      expect(
+        screen.getByRole("button", { name: /cat.png.*Preview/ }).getAttribute("aria-expanded"),
+      ).toBe("false");
+      client.clear();
+    },
+  );
+
   it("starts collapsed, exposes the exact prompt and reuses the file without opening it", async () => {
     const client = new QueryClient();
     client.setQueryData(["file", "s", "output:cat.png", "meta"], file);

@@ -6,7 +6,7 @@ import { type FileReference, fileKey, PREVIEW_MAX_BYTES } from "@/lib/files";
 export function useManagedFile(
   sessionId: string,
   reference: FileReference,
-  options: { preview?: boolean; collapseGenerated?: boolean } = {},
+  options: { preview?: boolean; collapseGenerated?: boolean; thumbnail?: boolean } = {},
 ) {
   const metadata = useQuery({
     queryKey: ["file", sessionId, fileKey(reference), "meta"],
@@ -24,8 +24,10 @@ export function useManagedFile(
     ],
     queryFn: () => api.fileContent(sessionId, reference, true),
     enabled:
-      options.preview !== false &&
-      !(options.collapseGenerated && metadata.data?.generation) &&
+      ((options.preview !== false && !(options.collapseGenerated && metadata.data?.generation)) ||
+        (options.thumbnail &&
+          /^image\/(png|jpeg|gif|webp)$/.test(metadata.data?.mime ?? "") &&
+          (metadata.data?.size_bytes ?? Infinity) <= 2 * 1024 * 1024)) &&
       !!metadata.data &&
       metadata.data.type === "file" &&
       metadata.data.size_bytes <= PREVIEW_MAX_BYTES,

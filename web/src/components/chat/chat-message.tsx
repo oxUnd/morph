@@ -1,28 +1,39 @@
-import { Check, Copy } from "lucide-react";
-import { useState } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { Markdown } from "@/components/markdown";
-import { Button } from "@/components/ui/button";
 import { messageFiles } from "@/lib/message-files";
+import { type QuotedReply, quotedMessage } from "@/lib/quoted-reply";
 import type { StreamItem } from "@/lib/stream-reducer";
+import { cn } from "@/lib/utils";
+import { ResponseActions } from "./response-actions";
 
 export function ChatMessage({
   author,
   content,
   delivery,
   feedback,
+  sessionId,
+  responseId,
+  onQuote,
 }: {
   author: string;
   content: string;
   feedback?: boolean;
   delivery?: Extract<StreamItem, { kind: "user" }>["delivery"];
+  sessionId?: string;
+  responseId?: string;
+  onQuote?: (quote: QuotedReply) => void;
 }) {
-  const [copied, setCopied] = useState(false);
   if (!content) return null;
   const user = author === "user";
   const message = user ? messageFiles(content) : null;
+  const input = message ? quotedMessage(message.text) : null;
   return (
-    <article className="group/message min-w-0">
+    <article
+      className={cn(
+        "group/message min-w-0",
+        user && "rounded-xl border border-primary/10 bg-primary/5 px-4 py-3 dark:bg-primary/10",
+      )}
+    >
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">
         <span className="font-medium">{user ? "You" : "Morph"}</span>
         {user && delivery && (delivery !== "delivered" || feedback) && (
@@ -36,31 +47,22 @@ export function ChatMessage({
                   : "Turn ended · delivery unconfirmed"}
           </span>
         )}
-        {!user && (
-          <Button
-            aria-label="Copy message"
-            size="icon-sm"
-            variant="ghost"
-            className="size-6 text-muted-foreground opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(content);
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1400);
-              } catch {
-                setCopied(false);
-              }
-            }}
-          >
-            {copied ? <Check /> : <Copy />}
-          </Button>
-        )}
       </div>
       {user ? (
         <div>
-          <p className="whitespace-pre-wrap break-words text-base font-medium leading-7">
-            {message?.text}
-          </p>
+          {input?.quote && (
+            <details className="mb-2 text-xs text-muted-foreground">
+              <summary className="cursor-pointer">Quoted Morph response</summary>
+              <blockquote className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
+                {input.quote}
+              </blockquote>
+            </details>
+          )}
+          {input?.text && (
+            <p className="whitespace-pre-wrap break-words text-base font-medium leading-7">
+              {input.text}
+            </p>
+          )}
           {!!message?.files.length && (
             <ul aria-label="Message attachments" className="mt-3 flex flex-wrap gap-3 text-xs">
               {message.files.map(({ name, reference }) => (
@@ -72,7 +74,17 @@ export function ChatMessage({
           )}
         </div>
       ) : (
-        <Markdown content={content} />
+        <>
+          <Markdown content={content} />
+          {sessionId && responseId && onQuote && (
+            <ResponseActions
+              sessionId={sessionId}
+              responseId={responseId}
+              content={content}
+              onQuote={onQuote}
+            />
+          )}
+        </>
       )}
     </article>
   );

@@ -1421,6 +1421,8 @@ through the public protocol, including legacy chats internally named New chat.
 Other explicit session names retain their chosen titles. Multiple sessions
 keep separate histories and can run concurrently within the user's turn quota.
 An explicit name in POST /api/sessions must be unique; duplicates return 409.
+The pencil beside the conversation title edits its name through the existing
+session update API. Failed saves keep the proposed name for retry.
 
 The Web composer stays editable during execution. Send feedback adds text to
 that session's existing runtime input queue, targeting its current turn ID
@@ -1435,14 +1437,24 @@ browser tab. Background sessions continue running; the sidebar marks Running,
 Waiting for you and New response. Idle background streams close automatically.
 Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
-The conversation and composer share a centered content width. Execution details
-appear inline, expand while active, and collapse on completion unless manually
-inspected. Thinking and reasoning default to a compact status row without a
+The conversation and composer share a centered content width. User messages have
+a subtle background. Each turn has one execution-details group, including links
+to its generated files; results referenced in the answer are not also
+shown as separate artifact cards. Other outputs remain available as cards.
+Details expand while active and collapse on completion unless manually inspected.
+Tool status is represented by its icon, with an accessible text label.
+Thought and reasoning default to a compact status row without a
 moving text preview. Expand a row to read its full text in a bounded scroll area;
 live text updates in batches and completion shows the final text immediately.
 Reading does not auto-scroll; Jump to latest moves only that reader. Opening
 details or scrolling up pauses conversation following; Latest messages resumes
-it. Only visible layout changes trigger conversation following. Copy includes
+it. The button hides at the bottom or when content fits, including after resizing
+or collapsing details; its overlay does not add scrollable space. Returning to
+the bottom hides the button without cancelling a deliberate reading pause.
+Active work is labeled Working, with a gently pulsing dot and a text shimmer.
+The animations stop for reduced-motion or forced-color settings. Waiting and
+completed states do not show the working animation.
+Only visible layout changes trigger conversation following. Copy includes
 the full current text, including deltas not yet displayed. Tool stdout and
 stderr are readable output; arguments/full JSON remain available in details.
 Manually opened tool output stays open when that tool finishes. Typing and
@@ -1457,9 +1469,25 @@ never You messages. Reports are collapsed by default; expanding one renders its
 Markdown body, with the original transport envelope available in details.
 Live events and restored history use the same source classification.
 
-Generated output appears as a collapsed file card. Preview expands it on demand;
-image/video content is not downloaded while collapsed. The question-mark control
-at the upper right shows the recorded generation prompt on hover or focus.
+The footer of each Morph response offers Copy response, Quote entire response,
+Share response and helpful/unhelpful feedback. Copy preserves the original
+Markdown. Quote adds a removable, expandable copy of the full response above the
+composer, preserving its text and attachments. Sending includes the quote as
+text through the existing turn/feedback API; failed sends retain it. Quotes stay
+with each draft across navigation in the current tab and clear on reload.
+Feedback is exclusive and cancellable, saved only in this browser for the signed-in
+user, session and response; it is not sent to the model or synchronized to a server.
+Share copies this response or downloads a standalone HTML file, excluding other
+messages and execution details. Images are opt-in: PNG/JPEG/GIF/WebP, up to 16,
+8 MiB each and 16 MiB total. Authenticated file reads embed selected image bytes;
+exports remove local file links and do not load external images or run scripts.
+No public sharing link is created. Copy/export failures are shown for retry.
+
+Generated output appears as a compact file card with a title and file metadata.
+Full previews stay collapsed until Preview is selected. Visible cards can load
+thumbnails for PNG/JPEG/GIF/WebP images up to 2 MiB; larger files and videos load
+only on preview. The question-mark control shows the recorded generation prompt
+on hover or focus.
 Use in message adds the file to the current session's composer without replacing
 its text. Remove an attachment with its close control. Up to 16 files can be
 included, including messages containing only attachments. Attachments remain
