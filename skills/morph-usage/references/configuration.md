@@ -788,6 +788,13 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
+Desktop panel widths are adjustable: drag the conversation list's right edge or
+the Files panel's left edge. Each width is remembered in this browser, independently
+of `config.toml`. Double-click a divider or focus it and press Enter to restore its
+default. Arrow keys adjust by 16 pixels (Shift: 64); Home/End reach the current
+limits, and Escape cancels a drag. Limits adapt to the available space while
+reserving room for chat. Narrow layouts keep the navigation drawer and full-width
+Files view without resize handles. Resizing preserves drafts and media playback.
 User messages have a subtle background. The transcript renders individual rows
 in server delivery order, with no turn grouping or turn-based sorting. Restored
 history follows `sequence_no`. Calls, live tool output and results remain separate

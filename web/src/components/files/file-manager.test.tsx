@@ -143,3 +143,41 @@ it.each([
   expect(screen.getByRole("alert").textContent).toContain("compatible app");
   expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
 });
+
+it("resizes the open file manager without remounting or reloading a playing video", async () => {
+  const file = {
+    root: "workspace" as const,
+    path: "clip.mp4",
+    name: "clip.mp4",
+    type: "file" as const,
+    mime: "video/mp4",
+    size_bytes: 1024,
+    modified_at: 1,
+    stream_url: "/api/sessions/s/files/content?root=workspace&path=clip.mp4",
+  };
+  const meta = vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const content = vi.spyOn(api, "fileContent");
+  const view = render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <SessionStreamsProvider>
+        <FileManagerProvider sessionId="s">
+          <Markdown content="[clip](morph-file://workspace/clip.mp4)" />
+        </FileManagerProvider>
+      </SessionStreamsProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "clip" }));
+  await waitFor(() => expect(view.container.querySelector("video")).not.toBeNull());
+  const video = view.container.querySelector("video") as HTMLVideoElement;
+  video.currentTime = 8;
+  const handle = screen.getByRole("separator", { name: "Resize file manager" });
+  const before = Number(handle.getAttribute("aria-valuenow"));
+  fireEvent.keyDown(handle, { key: "ArrowLeft" });
+  expect(Number(handle.getAttribute("aria-valuenow"))).toBe(before + 16);
+  expect(view.container.querySelector("video")).toBe(video);
+  expect(video.currentTime).toBe(8);
+  expect(meta).toHaveBeenCalledTimes(1);
+  expect(content).not.toHaveBeenCalled();
+});

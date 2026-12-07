@@ -1,25 +1,48 @@
 import { Outlet } from "@tanstack/react-router";
 import { Menu, X } from "lucide-react";
-import { useState } from "react";
+import { type CSSProperties, useRef, useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
 import { Button } from "@/components/ui/button";
+import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { usePanelWidth } from "@/hooks/use-panel-width";
 import { cn } from "@/lib/utils";
 import { SessionSidebar } from "../sessions/session-sidebar";
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const panel = usePanelWidth("sessions", container);
 
   return (
     <SessionStreamsProvider>
-      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      <div
+        ref={container}
+        className="flex h-dvh overflow-hidden bg-background text-foreground"
+        style={{ "--session-panel-width": `${panel.width}px` } as CSSProperties}
+      >
         <div
           className={cn(
-            "fixed inset-y-0 left-0 z-40 shrink-0 transition-transform duration-200 ease-out md:static md:translate-x-0",
+            "fixed inset-y-0 left-0 z-40 w-[220px] max-w-[85vw] shrink-0 md:w-[var(--session-panel-width)] md:max-w-none transition-transform duration-200 ease-out md:static md:translate-x-0",
             open ? "translate-x-0" : "-translate-x-full",
           )}
         >
-          <SessionSidebar onNavigate={() => setOpen(false)} />
+          <div className="relative h-full">
+            <SessionSidebar onNavigate={() => setOpen(false)} />
+            <PanelResizeHandle
+              label="Resize conversations"
+              controls="session-sidebar"
+              edge="right"
+              width={panel.width}
+              min={panel.min}
+              max={panel.max}
+              onChange={panel.change}
+              onCommit={panel.commit}
+              onCancel={panel.cancel}
+              onReset={panel.reset}
+              className="hidden md:flex"
+            />
+          </div>
         </div>
         {open && (
           <button

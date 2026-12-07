@@ -1,0 +1,80 @@
+import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
+
+export type PanelName = "sessions" | "files";
+
+const sizes = {
+  sessions: { defaultWidth: 220, min: 200, max: 480 },
+  files: { defaultWidth: 620, min: 280, max: 1000 },
+} as const;
+
+export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivElement | null>) {
+  const config = sizes[name];
+  const storageKey = `morph.panel-width.${name}`;
+  const [preferred, setPreferred] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      const value = saved === null ? Number.NaN : Number(saved);
+      if (Number.isFinite(value) && value > 0)
+        return Math.max(config.min, Math.min(config.max, value));
+    } catch {
+      // Panel resizing remains available when browser storage is blocked.
+    }
+    return config.defaultWidth;
+  });
+  const [draft, setDraft] = useState<number | null>(null);
+  const [maximum, setMaximum] = useState<number>(config.max);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const available = container.current?.getBoundingClientRect().width || window.innerWidth;
+      const reserve = name === "files" ? 320 : available >= 1024 ? 640 : 360;
+      setMaximum(Math.max(config.min, Math.min(config.max, Math.floor(available - reserve))));
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (container.current) observer?.observe(container.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [container, config, name]);
+
+  const clamp = useCallback(
+    (value: number) => Math.round(Math.max(config.min, Math.min(maximum, value))),
+    [config.min, maximum],
+  );
+  const change = useCallback((value: number) => setDraft(clamp(value)), [clamp]);
+  const cancel = useCallback(() => setDraft(null), []);
+  const commit = useCallback(
+    (value: number) => {
+      const width = clamp(value);
+      setPreferred(width);
+      setDraft(null);
+      try {
+        localStorage.setItem(storageKey, String(width));
+      } catch {
+        /* Best-effort preference. */
+      }
+    },
+    [clamp, storageKey],
+  );
+  const reset = useCallback(() => {
+    setPreferred(config.defaultWidth);
+    setDraft(null);
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      /* Best-effort preference. */
+    }
+  }, [config.defaultWidth, storageKey]);
+
+  return {
+    width: clamp(draft ?? preferred),
+    min: config.min,
+    max: maximum,
+    change,
+    commit,
+    cancel,
+    reset,
+  };
+}

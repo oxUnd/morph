@@ -301,6 +301,11 @@ cmake --install build --prefix /usr/local
 The conversation and composer are centered in the space next to navigation;
 user messages have a subtle background. The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
+On desktop, drag the conversation list's right edge or the Files panel's left edge
+to resize it. Each width is remembered in this browser. Double-click or Enter
+resets a divider; arrows adjust by 16 px (Shift: 64), Home/End reach its limits,
+and Escape cancels dragging. Width limits preserve room for chat; narrow screens
+keep their drawer/full-width file layout. Resizing retains drafts and playback.
 The transcript is a flat timeline in server delivery order; restored history uses
 `sequence_no`. Turn IDs do not group or reorder rows. Tool calls, streamed output
 and results each keep their own positions, including when concurrent work finishes

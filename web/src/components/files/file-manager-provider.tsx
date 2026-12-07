@@ -1,6 +1,8 @@
 import { FolderOpen } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { FileContext, useFileManager } from "@/lib/file-context";
 import type { FileReference, ManagedFile } from "@/lib/files";
@@ -15,6 +17,8 @@ export function FileManagerProvider({
   children: ReactNode;
 }) {
   const streams = useSessionStreams();
+  const container = useRef<HTMLDivElement>(null);
+  const panel = usePanelWidth("files", container);
   const [visible, setVisible] = useState(false);
   const [selected, setSelected] = useState<FileReference | null>(null);
   const context = useMemo(
@@ -37,15 +41,34 @@ export function FileManagerProvider({
   );
   return (
     <FileContext value={context}>
-      <div className="flex h-full min-h-0 min-w-0">
+      <div
+        ref={container}
+        className="flex h-full min-h-0 min-w-0"
+        style={{ "--file-panel-width": `${panel.width}px` } as CSSProperties}
+      >
         <div className={cn("min-h-0 min-w-0 flex-1", visible && "hidden lg:block")}>{children}</div>
         {visible && (
-          <FilePanel
-            sessionId={sessionId}
-            selected={selected}
-            onSelect={setSelected}
-            onClose={context.close}
-          />
+          <div className="relative h-full min-h-0 w-full shrink-0 lg:w-[var(--file-panel-width)]">
+            <PanelResizeHandle
+              label="Resize file manager"
+              controls="file-manager-panel"
+              edge="left"
+              width={panel.width}
+              min={panel.min}
+              max={panel.max}
+              onChange={panel.change}
+              onCommit={panel.commit}
+              onCancel={panel.cancel}
+              onReset={panel.reset}
+              className="hidden lg:flex"
+            />
+            <FilePanel
+              sessionId={sessionId}
+              selected={selected}
+              onSelect={setSelected}
+              onClose={context.close}
+            />
+          </div>
         )}
       </div>
     </FileContext>

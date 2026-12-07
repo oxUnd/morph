@@ -72,7 +72,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
   light/dark themes, storage boundaries, SSE recovery, Web Working indicators, thought/reasoning
   readers and scroll following, input/output flicker, in-turn Web feedback,
-  concurrent sessions, persistent Web session titles, agent reports, file browsing/previews,
+  concurrent sessions, persistent Web session titles, resizable conversation/file panels,
+  agent reports, file browsing/previews,
   native image/audio/video streaming, seeking and browser codec limitations,
   user-message backgrounds, flat server-ordered transcripts, separate tool calls/results,
   chronological execution/feedback boundaries, event replay deduplication,

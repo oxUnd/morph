@@ -160,7 +160,10 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
     .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
 
   return (
-    <aside className="flex h-full w-[220px] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <aside
+      id="session-sidebar"
+      className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
+    >
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <BrandLink onNavigate={onNavigate} />
       </div>

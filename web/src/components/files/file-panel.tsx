@@ -46,8 +46,9 @@ export function FilePanel({
   const name = selected?.path.split("/").at(-1) || "File preview";
   return (
     <aside
+      id="file-manager-panel"
       aria-label="File manager"
-      className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-border bg-card lg:w-[min(620px,45vw)]"
+      className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-border bg-card"
     >
       <header className="flex min-h-[60px] items-center gap-2 border-b border-border px-4">
         {selected && (

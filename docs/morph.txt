@@ -1497,6 +1497,13 @@ browser tab. Background sessions continue running; the sidebar marks Running,
 Waiting for you and New response. Idle background streams close automatically.
 Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
+On desktop, drag the conversation list's right edge or the file manager's left
+edge to resize it. Widths are remembered in this browser. Double-click a divider
+or press Enter on it to reset; arrow keys adjust by 16 pixels (Shift: 64), and
+Home/End select the available minimum/maximum. Escape cancels a drag. Panels adapt
+to smaller windows while preserving room for chat. On narrow screens navigation
+remains a drawer and Files uses the available width; drag handles are hidden.
+Resizing retains the current draft, file selection and media playback.
 The conversation and composer share a centered content width. User messages have
 a subtle background. The transcript is a flat server-ordered timeline. Live rows
 keep delivery order; restored history follows sequence_no. Turn IDs never group
