@@ -50,6 +50,10 @@ typedef struct request_s {
 	const char *path;
 	const char *query;
 	const char *auth_hdr;
+	const char *cookie_hdr;
+	int secure;
+	/* Borrowed until the response is written. */
+	const char *response_cookie;
 	const char *trust_user;
 	const char *last_event_id;
 	const char *content_type;

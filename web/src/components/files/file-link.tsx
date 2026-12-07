@@ -44,12 +44,13 @@ export function FileMedia({
   const [nearby, setNearby] = useState(false);
   const card = useRef<HTMLSpanElement>(null);
   const nested = useContext(FileLinkScope);
-  const { metadata, content, objectUrl } = useManagedFile(sessionId, reference, {
+  const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference, {
     preview: !generated || expanded,
     collapseGenerated: !expanded,
     thumbnail: nearby,
   });
   const file = metadata.data;
+  const mediaUrl = streamUrl || objectUrl;
   const collapsible = generated || !!file?.generation;
   useEffect(() => {
     if (!collapsible || !card.current || typeof IntersectionObserver === "undefined") return;
@@ -71,18 +72,22 @@ export function FileMedia({
       ? alt
       : file?.name || alt || "Generated file";
   const media =
-    file?.mime.startsWith("image/") && objectUrl ? (
+    file?.mime.startsWith("image/") && mediaUrl ? (
       <FileLink reference={file}>
-        <img alt={alt} src={objectUrl} className="my-3 max-h-[460px] max-w-full object-contain" />
+        <img alt={alt} src={mediaUrl} className="my-3 max-h-[460px] max-w-full object-contain" />
       </FileLink>
-    ) : file?.mime.startsWith("video/") && objectUrl ? (
+    ) : file?.mime.startsWith("video/") && mediaUrl ? (
       // biome-ignore lint/a11y/useMediaCaption: generated media does not ship captions
       <video
-        src={objectUrl}
+        src={mediaUrl}
         controls
+        playsInline
         preload="metadata"
         className="my-3 max-h-[460px] max-w-full"
       />
+    ) : file?.mime.startsWith("audio/") && mediaUrl ? (
+      // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions
+      <audio src={mediaUrl} controls preload="metadata" className="my-3 max-w-full" />
     ) : (
       <span className="my-2 inline-flex items-center gap-2 text-sm">
         <FileText className="size-4 shrink-0 text-muted-foreground" />

@@ -103,3 +103,43 @@ it("previews generated HTML in a sandbox and provides its source", async () => {
   expect(screen.queryByTitle("HTML file preview")).toBeNull();
   expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
 });
+
+it.each([
+  { mime: "video/mp4", name: "clip.mp4", tag: "video" },
+  { mime: "audio/flac", name: "recording.flac", tag: "audio" },
+  { mime: "image/png", name: "large.png", tag: "img" },
+])("streams large $mime previews without downloading a Blob", async ({ mime, name, tag }) => {
+  const file = {
+    root: "workspace" as const,
+    path: `uploads/${name}`,
+    name,
+    type: "file" as const,
+    mime,
+    size_bytes: 64 * 1024 * 1024,
+    modified_at: 1,
+    version: "current version",
+    stream_url: `/api/sessions/s/files/content?root=workspace&path=uploads%2F${name}`,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const content = vi.spyOn(api, "fileContent");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(view.container.querySelector(tag)).not.toBeNull());
+  const media = view.container.querySelector(tag);
+  expect(media?.getAttribute("src")).toBe(`${file.stream_url}&version=current%20version`);
+  expect(content).not.toHaveBeenCalled();
+  if (tag !== "img") {
+    expect(media?.hasAttribute("controls")).toBe(true);
+    expect(media?.getAttribute("preload")).toBe("metadata");
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  expect(click).toHaveBeenCalledOnce();
+  expect(content).not.toHaveBeenCalled();
+  fireEvent.error(media as Element);
+  expect(screen.getByRole("alert").textContent).toContain("compatible app");
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+});

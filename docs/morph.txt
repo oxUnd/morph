@@ -1640,10 +1640,19 @@ The manager previews images, audio/video, HTML, Markdown and text/JSON; other
 formats remain downloadable. HTML runs in a sandbox without application-origin
 access. Static local images, scripts, styles and CSS url() dependencies use the
 same file protocol. Module imports and dynamic fetches in generated applications
-are not rewritten. Preview limit is 8 MiB per file; HTML dependencies are bounded
-to 64 resources / 32 MiB. Larger files can still be downloaded. Directory pages
-contain up to 500 entries (default 200); directories over 10000 entries return an explicit limit error. Symlink traversal and special
-files are refused; file content is never read from runtime databases.
+are not rewritten. Images, video and audio use authenticated native browser
+reads without the 8 MiB preview cap; video/audio load metadata and byte ranges
+on demand, including seeking. Codec support follows the browser; unsupported
+formats offer download. Text/HTML/Markdown previews remain limited to 8 MiB;
+HTML dependencies are bounded to 64 resources / 32 MiB. Downloads stream directly
+to the browser. Bearer-authenticated metadata establishes an HttpOnly,
+SameSite=Strict cookie scoped to that session's file-content endpoint (Secure
+over HTTPS). Each content read still validates login and ownership; cookies
+cannot authenticate other APIs, and URLs contain no login tokens. Serve Web and
+API through the same origin and forward Cookie, Range, If-Range and HTTPS through
+custom FastCGI gateways. Directory pages contain up to 500 entries (default 200);
+directories over 10000 entries return an explicit limit error. Symlink traversal
+and special files are refused; file content is never read from runtime databases.
 
 POST /api/sessions/:id/turns accepts a nonempty prompt and returns 202 with the
 runtime turn ID. An overlapping turn returns 409. Steering and cancellation

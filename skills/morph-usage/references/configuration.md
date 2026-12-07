@@ -903,7 +903,15 @@ file manager protocol, including restored history. Relative links start at the
 session workdir; previewed Markdown/HTML dependencies start at the file directory.
 Absolute paths must resolve inside one of the user's mounts. HTML is sandboxed;
 static local assets use authenticated file fetches without exposing tokens to
-HTML. Dynamic fetch/module imports are not rewritten. Previews are limited to
-8 MiB per file, HTML dependencies to 64 resources / 32 MiB. Other/larger files can
-be downloaded. Directory pages default to 200 (maximum 500), with a 10000-entry
+HTML. Dynamic fetch/module imports are not rewritten. Images, video and audio
+use native authenticated browser reads without an 8 MiB cap. Video/audio load
+metadata and byte ranges on demand and support seeking; available codecs depend
+on the browser. Unsupported formats offer download. Text/HTML/Markdown previews
+retain the 8 MiB limit, HTML dependencies the 64-resource / 32 MiB limit.
+Downloads stream directly to the browser. Bearer-authenticated metadata sets an
+HttpOnly, SameSite=Strict cookie restricted to that session's content endpoint
+(Secure over HTTPS). Each read validates login and session ownership; other APIs
+do not accept the cookie. Login tokens never enter file URLs. Web and API should
+share an origin; custom FastCGI gateways must forward Cookie, Range, If-Range and
+HTTPS. Directory pages default to 200 (maximum 500), with a 10000-entry
 scan cap. Symlink traversal and special files are refused. Core is unchanged.

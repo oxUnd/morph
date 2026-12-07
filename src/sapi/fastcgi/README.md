@@ -480,19 +480,37 @@ entries sort directories first then by name. Pages default to 200, maximum 500;
 directories exceeding 10000 entries return 413. Symlink
 entries and special files are excluded. Descriptor-relative opens reject symlink
 traversal and avoid FIFO/device blocking. Unknown/unowned files return 404;
-malformed references return 400. Automatic previews pass `preview=1`; the server rejects files over 8 MiB before
-streaming. Downloads omit that flag and use private/no-store, nosniff,
-attachment disposition with UTF-8 filenames, and a sandbox CSP.
+malformed references return 400. Buffered source previews pass `preview=1`; the
+server rejects files over 8 MiB before streaming. Native media and downloads
+omit that flag. Content GET supports single byte ranges (`206`, `Content-Range`,
+`Accept-Ranges`); unsatisfiable ranges return `416`. Unknown units and multiple
+ranges are ignored. Without a matching validator, If-Range requests receive the
+complete file. HEAD returns full-file headers without a body. Responses retain
+private/no-store, nosniff, attachment disposition with UTF-8 filenames and a
+sandbox CSP.
 
 Canonical frontend references use `morph-file://workspace/<encoded-path>` or
 `morph-file://output/<encoded-path>`. The browser also resolves existing relative,
 absolute and local `file:` Markdown references without changing core history.
-Bearer tokens travel only in request headers. HTML previews use a sandboxed
+Bearer-authenticated metadata responses also include a `stream_url` without a
+login token and establish an HttpOnly, SameSite=Strict `morph_file` cookie scoped
+to `/api/sessions/:id/files/content` (Secure when CGI `HTTPS=on|1`). Only content
+GET/HEAD accepts this cookie; every read validates current login/account state
+and session ownership, and invalid explicit Authorization cannot fall back to
+cookies. Logout or account disablement revokes subsequent media reads. Other
+API routes retain header authentication. Serve Web/API on the same origin and
+forward `HTTP_COOKIE`, `HTTP_RANGE`, `HTTP_IF_RANGE` and `HTTPS` in FastCGI gateways
+(see `web/deploy/nginx.conf`). Clients without a stream URL retain buffered
+previews. HTML previews use a sandboxed
 iframe without same-origin access; local static src/href/CSS url() resources
 are fetched through the protocol and converted to scoped blob URLs. Relative
-links in HTML/Markdown open the same manager. Preview caps: 8 MiB per file,
-64 HTML dependencies / 32 MiB total; recursion is bounded. Dynamic JavaScript
-fetch/module imports are not rewritten. Unsupported/larger files offer download.
+links in HTML/Markdown open the same manager. Images/audio/video use native
+browser reads without an 8 MiB preview cap; audio/video preload metadata and
+request ranges on demand, including seeking. Actual codec support follows the
+browser; unsupported files offer download. Text/HTML/Markdown previews retain
+the 8 MiB cap, with 64 HTML dependencies / 32 MiB total and bounded recursion.
+Dynamic JavaScript fetch/module imports are not rewritten. Downloads use the
+native content URL to avoid buffering the whole file in JavaScript.
 
 ## User administration and invitation-only registration
 

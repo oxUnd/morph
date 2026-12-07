@@ -103,6 +103,20 @@ it("fetches file content with header authentication and escaped paths", async ()
   }
 });
 
+it("builds native file URLs without exposing the login token", () => {
+  setAuth("private-fixture-token", "fixture");
+  try {
+    const url = api.fileStreamUrl(
+      "/api/sessions/s/files/content?root=output&path=a%26b.mp4",
+      "version #2",
+    );
+    expect(url).toContain("path=a%26b.mp4&version=version%20%232");
+    expect(url).not.toContain("private-fixture-token");
+  } finally {
+    clearAuth();
+  }
+});
+
 it("uploads raw file bytes with authenticated headers and an escaped filename", async () => {
   setAuth("upload-token", "fixture");
   const file = new File(["\u0000binary"], "报告 #1.txt");

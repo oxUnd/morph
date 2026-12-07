@@ -93,6 +93,87 @@ def wait_for_install(endpoint, process, stderr):
     raise AssertionError('FastCGI server did not start')
 
 
+def verify_file_streaming(endpoint, files, workspace, login, other_auth):
+    auth = login('apitest', 'test-password-123')
+    token = auth['HTTP_AUTHORIZATION'][7:]
+    data = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    (workspace / 'range #fixture.mp4').write_bytes(data)
+    query = urllib.parse.urlencode({'root': 'workspace', 'path': 'range #fixture.mp4'})
+    status, headers, raw = call(endpoint, 'GET', files + '/meta', query=query,
+                               extra={**auth, 'HTTPS': 'on'})
+    assert status == 200, (status, raw)
+    metadata = json.loads(raw)
+    cookie = headers['set-cookie']
+    assert f'Path={files}/content' in cookie, cookie
+    assert all(flag in cookie for flag in ['HttpOnly', 'SameSite=Strict', 'Secure']), cookie
+    cookie_auth = {'HTTP_COOKIE': cookie.split(';', 1)[0]}
+    assert token not in metadata['stream_url'], metadata
+    assert metadata['mime'] == 'video/mp4', metadata
+    assert urllib.parse.parse_qs(urllib.parse.urlsplit(metadata['stream_url']).query) == \
+        urllib.parse.parse_qs(query), metadata
+    for header, expected, content_range in [
+            ('bytes=2-6', data[2:7], 'bytes 2-6/36'),
+            ('bytes=30-', data[30:], 'bytes 30-35/36'),
+            ('bytes=-4', data[-4:], 'bytes 32-35/36'),
+            ('bytes=34-999', data[34:], 'bytes 34-35/36'),
+            ('bytes=-999', data, 'bytes 0-35/36')]:
+        status, headers, raw = call(endpoint, 'GET', files + '/content', query=query,
+            extra={**cookie_auth, 'HTTP_RANGE': header, 'HTTP_IF_RANGE': ''}, binary=True)
+        assert status == 206 and raw == expected, (header, status, raw)
+        assert headers['accept-ranges'] == 'bytes', headers
+        assert headers['x-accel-buffering'] == 'no', headers
+        assert headers['content-range'] == content_range, headers
+        assert int(headers['content-length']) == len(expected), headers
+    for header in ['bytes=36-', 'bytes=4-2', 'bytes=-0', 'bytes=oops',
+                   'bytes=184467440737095516160-']:
+        status, headers, raw = call(endpoint, 'GET', files + '/content', query=query,
+            extra={**cookie_auth, 'HTTP_RANGE': header}, binary=True)
+        assert status == 416 and raw == b'', (header, status, raw)
+        assert headers['content-range'] == 'bytes */36', headers
+    for extra in [{'HTTP_RANGE': 'items=0-1'}, {'HTTP_RANGE': 'bytes=0-1,4-5'},
+                  {'HTTP_RANGE': 'bytes=2-6', 'HTTP_IF_RANGE': '"old-version"'}]:
+        status, _, raw = call(endpoint, 'GET', files + '/content', query=query,
+                              extra={**cookie_auth, **extra}, binary=True)
+        assert status == 200 and raw == data, (status, raw)
+    status, headers, raw = call(endpoint, 'HEAD', files + '/content', query=query,
+                               extra={**cookie_auth, 'HTTP_RANGE': 'bytes=2-6'}, binary=True)
+    assert status == 200 and raw == b'' and int(headers['content-length']) == len(data)
+    status, _, raw = call(endpoint, 'GET', files + '/content', query=query,
+                         extra={**cookie_auth, 'HTTP_AUTHORIZATION': 'Bearer invalid'})
+    assert status == 401, (status, raw)
+    for route in ['/api/me', '/api/sessions', files + '/meta']:
+        status, _, raw = call(endpoint, 'GET', route, query=query, extra=cookie_auth)
+        assert status == 401, (route, status, raw)
+    status, _, raw = call(endpoint, 'GET', files + '/content', query=query, extra=other_auth)
+    assert status == 404, (status, raw)
+    status, _, raw = call(endpoint, 'GET', files + '/content', query=query,
+        extra={'HTTP_COOKIE': 'morph_file=' + other_auth['HTTP_AUTHORIZATION'][7:]})
+    assert status == 404, (status, raw)
+    status, _, raw = call(endpoint, 'GET', files + '/content',
+        query='root=output&path=result.txt',
+        extra={**cookie_auth, 'HTTP_RANGE': 'bytes=0-2'}, binary=True)
+    assert status == 206 and raw == b'gen', (status, raw)
+    with (workspace / 'range-large.mp4').open('wb') as large:
+        large.truncate(9 * 1024 * 1024)
+    status, headers, raw = call(endpoint, 'GET', files + '/content',
+        query='root=workspace&path=range-large.mp4',
+        extra={**cookie_auth, 'HTTP_RANGE': 'bytes=9000000-9000031'}, binary=True)
+    assert status == 206 and raw == bytes(32), (status, len(raw))
+    assert headers['content-range'] == 'bytes 9000000-9000031/9437184', headers
+    (workspace / 'range-empty.mp4').touch()
+    status, _, raw = call(endpoint, 'GET', files + '/content',
+        query='root=workspace&path=range-empty.mp4',
+        extra={**cookie_auth, 'HTTP_RANGE': 'bytes=0-'})
+    assert status == 416 and raw == '', (status, raw)
+    status, _, raw = call(endpoint, 'POST', '/api/logout', extra=auth)
+    assert status == 204, (status, raw)
+    status, _, raw = call(endpoint, 'GET', files + '/content', query=query, extra=cookie_auth)
+    assert status == 401, (status, raw)
+    for name in ['range #fixture.mp4', 'range-large.mp4', 'range-empty.mp4']:
+        (workspace / name).unlink()
+    print('PASS: authenticated native media, byte ranges, HEAD, confinement and revocation')
+
+
 def verify_video_clip(endpoint, files, user, workspace, database):
     ffmpeg = shutil.which('ffmpeg')
     ffprobe = shutil.which('ffprobe')
@@ -548,6 +629,7 @@ retry_count = 0
 
                 admin_auth = login('apitest', 'test-password-123')
                 other_auth = login('other-user', 'other-password')
+                verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 # Response feedback is durable Web data, scoped to the authenticated owner.
                 messages_path = f'/api/sessions/{session}/messages'
                 status, _, raw = call(endpoint, 'GET', messages_path, extra=admin_auth)

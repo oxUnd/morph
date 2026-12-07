@@ -282,6 +282,10 @@ export const api = {
     });
   },
 
+  fileStreamUrl(path: string, version?: string): string {
+    return buildUrl(`${path}${version ? `&version=${encodeURIComponent(version)}` : ""}`);
+  },
+
   async fileContent(sessionId: string, reference: FileReference, preview = false): Promise<Blob> {
     const headers = new Headers();
     const token = getToken();

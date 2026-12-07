@@ -180,6 +180,9 @@ static void populate_request(struct fcgi_server *server, request_t *r, FCGX_Requ
 		r->path = FCGX_GetParam("REQUEST_URI", req->envp);
 	r->query = FCGX_GetParam("QUERY_STRING", req->envp);
 	r->auth_hdr = FCGX_GetParam("HTTP_AUTHORIZATION", req->envp);
+	r->cookie_hdr = FCGX_GetParam("HTTP_COOKIE", req->envp);
+	const char *https = FCGX_GetParam("HTTPS", req->envp);
+	r->secure = https && (!strcmp(https, "on") || !strcmp(https, "1"));
 	r->trust_user =
 		server->trust_param[0] ? FCGX_GetParam(server->trust_param, req->envp) : NULL;
 	r->last_event_id = FCGX_GetParam("HTTP_LAST_EVENT_ID", req->envp);

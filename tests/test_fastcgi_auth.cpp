@@ -84,3 +84,56 @@ TEST_F(FastcgiAuthTest, TrustedHeadersResolveEnabledAccountsAndTheirActualRoles)
 	ASSERT_EQ(auth_check(&request), 1);
 	EXPECT_STREQ(request.role, "admin");
 }
+
+TEST_F(FastcgiAuthTest, FileCookiesAreReadOnlyAndDoNotOverrideExplicitCredentials)
+{
+	char token[64];
+	ASSERT_EQ(login_token_create(store, member, "member", "user", 24, token), NB_OK);
+	std::string cookie = std::string("unrelated=value; morph_file=") + token;
+	request_t request{};
+	request.store = store;
+	request.method = "GET";
+	request.cookie_hdr = cookie.c_str();
+	EXPECT_EQ(auth_check(&request), 0);
+	ASSERT_EQ(auth_check_file_content(&request), 1);
+	EXPECT_STREQ(request.user_id, member);
+	request.method = "HEAD";
+	EXPECT_EQ(auth_check_file_content(&request), 1);
+	request.method = "POST";
+	EXPECT_EQ(auth_check_file_content(&request), 0);
+	request.method = "GET";
+	request.auth_hdr = "Bearer invalid";
+	EXPECT_EQ(auth_check_file_content(&request), 0);
+	request.auth_hdr = nullptr;
+	cookie = std::string("morph_file=; morph_file=") + token;
+	request.cookie_hdr = cookie.c_str();
+	EXPECT_EQ(auth_check_file_content(&request), 0);
+	cookie = std::string("morph_file=") + token;
+	request.cookie_hdr = cookie.c_str();
+	ASSERT_EQ(login_token_revoke(store, token), NB_OK);
+	EXPECT_EQ(auth_check_file_content(&request), 0);
+}
+
+TEST_F(FastcgiAuthTest, FileCookiesRespectAccountDisablementAndHaveScopedSecureAttributes)
+{
+	char token[64];
+	ASSERT_EQ(login_token_create(store, member, "member", "user", 24, token), NB_OK);
+	std::string bearer = std::string("Bearer ") + token;
+	request_t request{};
+	request.store = store;
+	request.auth_hdr = bearer.c_str();
+	request.secure = 1;
+	ASSERT_EQ(auth_check(&request), 1);
+	char cookie[512];
+	ASSERT_EQ(auth_file_cookie_copy(&request, "ses_fixture", cookie, sizeof(cookie)), NB_OK);
+	EXPECT_EQ(std::string(cookie), std::string("morph_file=") + token +
+		"; Path=/api/sessions/ses_fixture/files/content; HttpOnly; SameSite=Strict; Secure");
+	EXPECT_EQ(auth_file_cookie_copy(&request, "ses_fixture", cookie, 8), NB_ERR_RANGE);
+	std::string credential = std::string("morph_file=") + token;
+	request.auth_hdr = nullptr;
+	request.cookie_hdr = credential.c_str();
+	request.method = "GET";
+	ASSERT_EQ(auth_check_file_content(&request), 1);
+	ASSERT_EQ(store_admin_user_update(store, admin, member, nullptr, 1), NB_OK);
+	EXPECT_EQ(auth_check_file_content(&request), 0);
+}

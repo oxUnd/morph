@@ -68,6 +68,7 @@ static const route_t ROUTES[] = {
 	{"POST", "/api/sessions/:id/files", handle_upload_file, 1, 0},
 	{"GET", "/api/sessions/:id/files/meta", handle_file_meta, 1, 0},
 	{"GET", "/api/sessions/:id/files/content", handle_file_content, 1, 0},
+	{"HEAD", "/api/sessions/:id/files/content", handle_file_content, 1, 0},
 
 	/* artifacts */
 	{"GET", "/api/sessions/:id/artifacts", handle_list_artifacts, 1, 0},
@@ -153,7 +154,9 @@ int router_dispatch(request_t *r)
 			reply_json(r, 403, "{\"error\":\"setup_required\"}");
 			return 0;
 		}
-		if (rt->needs_auth && !auth_check(r)) {
+		int authorized = !rt->needs_auth ||
+			(rt->fn == handle_file_content ? auth_check_file_content(r) : auth_check(r));
+		if (!authorized) {
 			reply_401(r);
 			return 0;
 		}

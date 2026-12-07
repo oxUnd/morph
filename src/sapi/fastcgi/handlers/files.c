@@ -7,6 +7,7 @@
 #include "persistence/orm/fcgi_quota.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
 #include "sapi/fastcgi/security.h"
+#include "sapi/fastcgi/auth.h"
 #include "sapi/fastcgi/services/video_clip.h"
 #include "errors.h"
 #include <nb/cleanup.h>
@@ -112,6 +113,8 @@ static const char *file_mime(const char *path)
 		{".mp4", "video/mp4"}, {".webm", "video/webm"}, {".mov", "video/quicktime"},
 		{".m4v", "video/mp4"}, {".ogv", "video/ogg"},
 		{".mp3", "audio/mpeg"}, {".wav", "audio/wav"}, {".ogg", "audio/ogg"},
+		{".m4a", "audio/mp4"}, {".aac", "audio/aac"}, {".flac", "audio/flac"},
+		{".opus", "audio/ogg"}, {".weba", "audio/webm"},
 		{".pdf", "application/pdf"}, {".woff2", "font/woff2"},
 	};
 	for (size_t index = 0; extension && index < sizeof(types) / sizeof(types[0]); index++) {
@@ -733,7 +736,32 @@ void handle_file_meta(request_t *request)
 		}
 	}
 
+	char cookie[512] = {0};
+	if (json && S_ISREG(file.info.st_mode)) {
+		const char *session = path_param_borrow(request, "id");
+		rc = auth_file_cookie_copy(request, session, cookie, sizeof(cookie));
+		if (rc != NB_OK) {
+			file_error(request, rc);
+			return;
+		}
+
+		if (cookie[0]) {
+			nb_buf encoded NB_CLEANUP(nb_buf_destroy) = {0};
+			nb_buf url NB_CLEANUP(nb_buf_destroy) = {0};
+			rc = nb_url_encode(nb_str_from_cstr(file.path), false, &encoded, NULL);
+			if (rc != NB_OK || !nb_buf_printf(&url,
+				"/api/sessions/%s/files/content?root=%s&path=%s", session,
+				file.root, nb_buf_cstr(&encoded)) ||
+			    !cJSON_AddStringToObject(json, "stream_url", nb_buf_cstr(&url))) {
+				file_error(request, rc != NB_OK ? rc : NB_ERR_NOMEM);
+				return;
+			}
+		}
+	}
+
+	request->response_cookie = cookie[0] ? cookie : NULL;
 	file_reply_json(request, json);
+	request->response_cookie = NULL;
 }
 
 static int entry_compare(const void *left, const void *right)
@@ -841,6 +869,69 @@ void handle_list_files(request_t *request)
 	file_reply_json(request, json);
 }
 
+struct file_byte_range {
+	off_t first;
+	off_t length;
+	int partial;
+};
+
+static int file_range_number(const char *text, char **end, unsigned long long *number)
+{
+	if (*text < '0' || *text > '9')
+		return NB_ERR_RANGE;
+
+	errno = 0;
+	*number = strtoull(text, end, 10);
+	return errno ? NB_ERR_RANGE : NB_OK;
+}
+
+static int file_range_parse(const char *header, off_t size, struct file_byte_range *range)
+{
+	range->first = 0;
+	range->length = size;
+	range->partial = 0;
+	if (!header || strncmp(header, "bytes=", 6) || strchr(header, ','))
+		return NB_OK;
+
+	const char *text = header + 6;
+	char *end = NULL;
+	unsigned long long first = 0, last = 0;
+	if (size <= 0)
+		return NB_ERR_RANGE;
+
+	if (*text == '-') {
+		if (file_range_number(text + 1, &end, &last) != NB_OK || *end || last == 0)
+			return NB_ERR_RANGE;
+
+		if (last > (unsigned long long)size)
+			last = (unsigned long long)size;
+
+		range->first = size - (off_t)last;
+		range->length = (off_t)last;
+	} else {
+		if (file_range_number(text, &end, &first) != NB_OK || *end != '-' ||
+		    first >= (unsigned long long)size)
+			return NB_ERR_RANGE;
+
+		text = end + 1;
+		last = (unsigned long long)size - 1;
+		if (*text && (file_range_number(text, &end, &last) != NB_OK || *end))
+			return NB_ERR_RANGE;
+
+		if (last < first)
+			return NB_ERR_RANGE;
+
+		if (last >= (unsigned long long)size)
+			last = (unsigned long long)size - 1;
+
+		range->first = (off_t)first;
+		range->length = (off_t)(last - first + 1);
+	}
+
+	range->partial = 1;
+	return NB_OK;
+}
+
 static void file_stream(request_t *request, struct managed_file *file)
 {
 	if (!S_ISREG(file->info.st_mode)) {
@@ -856,17 +947,52 @@ static void file_stream(request_t *request, struct managed_file *file)
 		return;
 	}
 
-	fcgi_record_status(request, 200);
+	const char *header = FCGX_GetParam("HTTP_RANGE", request->fcgx->envp);
+	const char *if_range = FCGX_GetParam("HTTP_IF_RANGE", request->fcgx->envp);
+	/* Without a known validator, If-Range requires the complete representation. */
+	if (!strcmp(request->method, "HEAD") || (if_range && *if_range))
+		header = NULL;
+
+	struct file_byte_range range = {0};
+	if (file_range_parse(header, file->info.st_size, &range) != NB_OK) {
+		fcgi_record_status(request, 416);
+		FCGX_FPrintF(request->fcgx->out,
+			"Status: 416 Range Not Satisfiable\r\nContent-Range: bytes */%lld\r\n"
+			"Accept-Ranges: bytes\r\nContent-Length: 0\r\n"
+			"Cache-Control: private, no-store\r\n\r\n", (long long)file->info.st_size);
+		return;
+	}
+
+	if (lseek(file->fd, range.first, SEEK_SET) < 0) {
+		file_error(request, nb_status_from_errno(errno, NULL));
+		return;
+	}
+
+	nb_buf content_range NB_CLEANUP(nb_buf_destroy) = {0};
+	if (range.partial && !nb_buf_printf(&content_range,
+		"Content-Range: bytes %lld-%lld/%lld\r\n", (long long)range.first,
+		(long long)(range.first + range.length - 1), (long long)file->info.st_size)) {
+		file_error(request, NB_ERR_NOMEM);
+		return;
+	}
+
+	fcgi_record_status(request, range.partial ? 206 : 200);
 	FCGX_FPrintF(request->fcgx->out,
-		     "Status: 200 OK\r\nContent-Type: %s\r\nContent-Length: %lld\r\n"
+		     "Status: %s\r\nContent-Type: %s\r\nContent-Length: %lld\r\n"
+		     "Accept-Ranges: bytes\r\n%s"
+		     "X-Accel-Buffering: no\r\n"
 		     "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
 		     "Content-Security-Policy: sandbox\r\n"
 		     "X-Request-Id: %s\r\n"
 		     "Content-Disposition: attachment; filename=\"file\"; filename*=UTF-8''%s\r\n\r\n",
-		     file_mime(file->path), (long long)file->info.st_size, request->request_id,
+		     range.partial ? "206 Partial Content" : "200 OK", file_mime(file->path),
+		     (long long)range.length, nb_buf_cstr(&content_range), request->request_id,
 		     nb_buf_cstr(&encoded));
+	if (!strcmp(request->method, "HEAD"))
+		return;
+
 	char buffer[BUFSIZ];
-	off_t remaining = file->info.st_size;
+	off_t remaining = range.length;
 	while (remaining > 0) {
 		size_t chunk = remaining < (off_t)sizeof(buffer) ? (size_t)remaining : sizeof(buffer);
 		ssize_t received = read(file->fd, buffer, chunk);

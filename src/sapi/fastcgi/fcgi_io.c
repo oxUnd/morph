@@ -147,12 +147,15 @@ void reply_json(request_t *r, int status, const char *body)
 	fcgi_record_status(r, status);
 	FCGX_FPrintF(r->fcgx->out,
 		     "Status: %s\r\n"
+		     "%s%s%s"
 		     "Content-Type: application/json; charset=utf-8\r\n"
 		     "Content-Length: %lu\r\n"
 		     "Cache-Control: no-store\r\n"
 		     "X-Request-Id: %s\r\n"
 		     "\r\n",
-		     status_text(status), (unsigned long)blen, rid);
+		     status_text(status), r->response_cookie ? "Set-Cookie: " : "",
+		     r->response_cookie ? r->response_cookie : "",
+		     r->response_cookie ? "\r\n" : "", (unsigned long)blen, rid);
 	if (blen)
 		FCGX_PutStr(body, (int)blen, r->fcgx->out);
 }

@@ -98,12 +98,15 @@ export function FilePreview({
   reference: FileReference;
   onLocation: (file: ManagedFile) => void;
 }) {
-  const { metadata, content, objectUrl } = useManagedFile(sessionId, reference);
+  const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference);
   const [text, setText] = useState("");
   const [source, setSource] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [failedMediaUrl, setFailedMediaUrl] = useState("");
   const file = metadata.data;
+  const mediaUrl = streamUrl || objectUrl;
+  const mediaError = !!mediaUrl && failedMediaUrl === mediaUrl;
   useEffect(() => {
     if (file) onLocation(file);
   }, [file, onLocation]);
@@ -129,6 +132,13 @@ export function FilePreview({
     setDownloading(true);
     setDownloadError("");
     try {
+      if (file?.stream_url) {
+        const anchor = document.createElement("a");
+        anchor.href = api.fileStreamUrl(file.stream_url, file.version);
+        anchor.download = file.name;
+        anchor.click();
+        return;
+      }
       const blob = content.data ?? (await api.fileContent(sessionId, reference));
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -205,15 +215,19 @@ export function FilePreview({
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto">
-        {content.isError ? (
+        {mediaError ? (
+          <p role="alert" className="p-5 text-sm text-destructive">
+            This browser could not preview the file. Download it to open with a compatible app.
+          </p>
+        ) : content.isError && !streamUrl ? (
           <p role="alert" className="p-5 text-sm text-destructive">
             Could not load file: {errorMessage(content.error)}
           </p>
-        ) : file.size_bytes > PREVIEW_MAX_BYTES ? (
+        ) : !streamUrl && file.size_bytes > PREVIEW_MAX_BYTES ? (
           <p className="p-5 text-sm text-muted-foreground">
             This file is larger than the 8 MB preview limit. Download it to open locally.
           </p>
-        ) : content.isPending ? (
+        ) : content.isPending && !streamUrl ? (
           <Skeleton className="m-5 h-40" />
         ) : html && !source ? (
           <HtmlPreview sessionId={sessionId} reference={file} html={text} />
@@ -225,14 +239,32 @@ export function FilePreview({
           <div className="p-4">
             <CodeBlock label={file.name} value={text} />
           </div>
-        ) : file.mime.startsWith("image/") && objectUrl ? (
-          <img className="mx-auto h-auto max-w-full p-4" src={objectUrl} alt={file.name} />
-        ) : file.mime.startsWith("video/") && objectUrl ? (
+        ) : file.mime.startsWith("image/") && mediaUrl ? (
+          <img
+            className="mx-auto h-auto max-w-full p-4"
+            src={mediaUrl}
+            alt={file.name}
+            onError={() => setFailedMediaUrl(mediaUrl)}
+          />
+        ) : file.mime.startsWith("video/") && mediaUrl ? (
           // biome-ignore lint/a11y/useMediaCaption: generated video does not ship captions
-          <video src={objectUrl} controls className="w-full" />
-        ) : file.mime.startsWith("audio/") && objectUrl ? (
+          <video
+            src={mediaUrl}
+            controls
+            playsInline
+            preload="metadata"
+            className="w-full"
+            onError={() => setFailedMediaUrl(mediaUrl)}
+          />
+        ) : file.mime.startsWith("audio/") && mediaUrl ? (
           // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions
-          <audio src={objectUrl} controls className="m-4" />
+          <audio
+            src={mediaUrl}
+            controls
+            preload="metadata"
+            className="m-4 max-w-full"
+            onError={() => setFailedMediaUrl(mediaUrl)}
+          />
         ) : (
           <p className="p-5 text-sm text-muted-foreground">
             Download this file to open it locally.

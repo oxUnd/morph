@@ -14,6 +14,13 @@ export function useManagedFile(
     staleTime: 3000,
     retry: false,
   });
+  const file = metadata.data;
+  const nativeMedia = /^(image|video|audio)\//.test(file?.mime ?? "");
+  const preview = options.preview !== false && !(options.collapseGenerated && file?.generation);
+  const streamUrl =
+    preview && nativeMedia && file?.stream_url
+      ? api.fileStreamUrl(file.stream_url, file.version)
+      : "";
   const content = useQuery({
     queryKey: [
       "file",
@@ -24,7 +31,8 @@ export function useManagedFile(
     ],
     queryFn: () => api.fileContent(sessionId, reference, true),
     enabled:
-      ((options.preview !== false && !(options.collapseGenerated && metadata.data?.generation)) ||
+      !streamUrl &&
+      (preview ||
         (options.thumbnail &&
           /^image\/(png|jpeg|gif|webp)$/.test(metadata.data?.mime ?? "") &&
           (metadata.data?.size_bytes ?? Infinity) <= 2 * 1024 * 1024)) &&
@@ -44,5 +52,5 @@ export function useManagedFile(
     setObjectUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [content.data]);
-  return { metadata, content, objectUrl };
+  return { metadata, content, objectUrl, streamUrl };
 }

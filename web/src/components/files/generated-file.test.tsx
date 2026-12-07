@@ -23,6 +23,33 @@ afterEach(() => {
 });
 
 describe("generated file card", () => {
+  it("streams a large generated video only after expanding its preview", async () => {
+    const selected: ManagedFile = {
+      ...file,
+      path: "clip.mp4",
+      name: "clip.mp4",
+      mime: "video/mp4",
+      size_bytes: 64 * 1024 * 1024,
+      stream_url: "/api/sessions/s/files/content?root=output&path=clip.mp4",
+    };
+    vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+    const content = vi.spyOn(api, "fileContent");
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FileMedia sessionId="s" reference={selected} alt="Generated video" generated />
+      </QueryClientProvider>,
+    );
+    const preview = await screen.findByRole("button", { name: "clip.mp4 Preview" });
+    expect(view.container.querySelector("video")).toBeNull();
+    fireEvent.click(preview);
+    await waitFor(() =>
+      expect(view.container.querySelector("video")?.getAttribute("src")).toBe(selected.stream_url),
+    );
+    expect(content).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "clip.mp4 Hide" }));
+    expect(view.container.querySelector("video")).toBeNull();
+  });
+
   it.each([
     { mime: "image/png", size: 10, loadsThumbnail: true },
     { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false },

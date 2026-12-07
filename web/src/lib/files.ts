@@ -12,6 +12,7 @@ export interface ManagedFile extends FileReference {
   size_bytes: number;
   modified_at: number;
   version?: string;
+  stream_url?: string;
   generation?: { prompt?: string; tool?: string; artifact_id?: string; session_id?: string };
 }
 export interface FileListing extends ManagedFile {
