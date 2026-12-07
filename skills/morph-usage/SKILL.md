@@ -66,7 +66,8 @@ Do not assume an older installed binary supports unreleased source changes.
   see [MCP connection status](references/configuration.md#mcp-connection-status).
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
-- FastCGI deployment, storage boundaries, SSE recovery, Web Working indicators, thought/reasoning
+- FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
+  light/dark themes, storage boundaries, SSE recovery, Web Working indicators, thought/reasoning
   readers and scroll following, input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, agent reports, file browsing/previews,
   user-message backgrounds, grouped execution details, response copy/quote/share,

@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 
-export function IndexPage() {
+export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const sessions = useQuery({
@@ -62,7 +62,7 @@ export function IndexPage() {
     );
   }
 
-  if (items[0]) {
+  if (restoreLatest && items[0]) {
     return <Navigate params={{ sessionId: items[0].id }} replace to="/sessions/$sessionId" />;
   }
 
@@ -70,7 +70,7 @@ export function IndexPage() {
     <div className="flex h-full items-center justify-center overflow-y-auto p-6">
       <div className="flex max-w-lg flex-col items-center text-center">
         <div className="relative">
-          <BrandMark className="size-16 rounded-2xl [&_svg]:size-9" />
+          <BrandMark className="size-9" />
         </div>
         <h1 className="mt-6 text-balance text-2xl font-semibold tracking-[-0.03em]">
           Your agent workspace is ready

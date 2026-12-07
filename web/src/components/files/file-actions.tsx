@@ -28,7 +28,7 @@ export function FileActions({
           <span
             id={id}
             role="tooltip"
-            className="absolute right-0 top-full z-50 hidden max-h-72 w-[min(360px,75vw)] overflow-auto rounded-md border border-border bg-background p-3 text-left text-xs leading-6 text-foreground group-hover/prompt:block group-focus-within/prompt:block"
+            className="absolute right-0 top-full z-50 hidden max-h-72 w-[min(360px,75vw)] overflow-auto rounded-md border border-border bg-popover p-3 text-left text-xs leading-6 text-foreground group-hover/prompt:block group-focus-within/prompt:block"
           >
             <span className="mb-1 block font-medium">Generation prompt</span>
             <span className="block whitespace-pre-wrap break-words [overflow-wrap:anywhere]">

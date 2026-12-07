@@ -147,6 +147,25 @@ Usernames accept 3–63 ASCII letters, digits, underscores, hyphens or dots.
 Passwords must contain at least eight UTF-8 bytes. The account form checks these
 requirements before submission and displays server explanations for rejected
 requests.
+The public homepage at `/` uses the supplied pencil illustration; **Sign in**
+and **Open workspace** open `/signin`. Protected deep links still request
+authentication at their original destination. The compact account form supports
+sign-in, first installation and invitation-based registration, with the existing
+`misc/morph-logo.png` brand asset. An information icon accompanies the sign-in
+reminder. The browser keeps
+the raw token in `localStorage`; the Web database keeps its hash and validation
+metadata as described below.
+
+The Morph icon and wordmark link to `/` when signed out and `/workspace` when
+signed in, including the mobile header and sidebar. Brand navigation closes an
+open mobile sidebar. `/workspace` stays on the workspace homepage even with
+existing sessions; the signed-in `/` entry retains recent-session restoration.
+
+Homepage and workspace light styles share the semantic tokens in
+`web/src/styles.css`: off-white pages, white input/popover surfaces, mist-gray
+sidebar/code surfaces, deep teal primary/hover/focus states, and distinct error
+and warning colors with text or icon cues. Existing dark-theme tokens and the
+sidebar theme switch are retained.
 
 Authentication uses, in order, a configured trusted proxy header, Bearer token,
 or HTTP Basic authentication. A trusted proxy must strip incoming identity

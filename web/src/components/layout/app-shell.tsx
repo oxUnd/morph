@@ -1,7 +1,7 @@
 import { Outlet } from "@tanstack/react-router";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
-import { Brand } from "@/components/brand";
+import { BrandLink } from "@/components/brand";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -39,8 +39,7 @@ export function AppShell() {
             >
               <Menu />
             </Button>
-            <Brand compact />
-            <span className="text-sm font-semibold tracking-tight">Morph</span>
+            <BrandLink compact onNavigate={() => setOpen(false)} />
 
             {open && (
               <Button

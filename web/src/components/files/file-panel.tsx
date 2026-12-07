@@ -47,7 +47,7 @@ export function FilePanel({
   return (
     <aside
       aria-label="File manager"
-      className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-border bg-background lg:w-[min(620px,45vw)]"
+      className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-border bg-card lg:w-[min(620px,45vw)]"
     >
       <header className="flex min-h-[60px] items-center gap-2 border-b border-border px-4">
         {selected && (
@@ -145,7 +145,9 @@ export function FilePanel({
             )}
             {query.isError && (
               <div role="alert" className="p-3 text-sm">
-                <p>Could not load files: {errorMessage(query.error)}</p>
+                <p className="text-destructive">
+                  Could not load files: {errorMessage(query.error)}
+                </p>
                 <Button
                   size="sm"
                   variant="outline"

@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
-import { Brand } from "@/components/brand";
+import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -56,7 +56,7 @@ function SessionRow({
         params={{ sessionId: id }}
         onClick={onNavigate}
         className={cn(
-          "flex min-h-[52px] items-start gap-2.5 rounded-lg px-2.5 py-2 pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
+          "flex min-h-[52px] items-start gap-2.5 rounded-lg px-2.5 py-2 pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground "
             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
@@ -162,12 +162,12 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <aside className="flex h-full w-[220px] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
-        <Brand />
+        <BrandLink onNavigate={onNavigate} />
       </div>
 
       <div className="px-3 pb-1 pt-2">
         <Button
-          className="w-full justify-start border-sidebar-border bg-background/60 shadow-none hover:bg-background"
+          className="w-full justify-start border-input bg-input-background shadow-none hover:bg-accent"
           disabled={create.isPending}
           variant="outline"
           onClick={() => create.mutate()}

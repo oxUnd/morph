@@ -629,6 +629,23 @@ private config snapshot selecting SQLite; it does not edit the original config.
 For Web account setup, usernames contain 3–63 ASCII letters, digits, `_`, `-`
 or `.`; passwords need 8–255 UTF-8 bytes. The form checks the rules and
 shows server explanations instead of only generic error codes.
+Signed-out visitors see the public homepage at `/`. **Sign in** and **Open
+workspace** open the existing account form at `/signin`. Protected conversation
+links request sign-in without replacing their destination. The account form
+uses the bundled Morph logo and retains installation and invitation signup.
+Clicking the Morph icon or wordmark returns signed-out visitors to `/` and
+signed-in users to `/workspace`. This workspace homepage does not redirect to
+an existing conversation; the signed-in `/` entry still restores the latest one.
+Brand navigation also closes an open mobile conversation sidebar.
+Its information hint explains that the browser remembers sign-in: the raw token
+is kept in `localStorage`, while its hash, identity and expiry stay in the Web
+database and are validated by the server.
+
+The light theme shares semantic colors across the homepage and workspace:
+off-white pages, white inputs/popovers, mist-gray sidebar/code blocks, and deep
+teal primary actions, selected conversations and keyboard focus. Errors and
+warnings include text or icons as well as color. The sidebar theme control
+continues to support the existing dark theme.
 
 The first installation creates an `admin`; ordinary registration always creates
 `user` and requires an invitation. `/admin` manages account roles/status and

@@ -101,7 +101,7 @@ export function FileMedia({
   if (collapsible) {
     if (nested) return <span>{file?.name || alt || "Generated file"}</span>;
     return (
-      <span ref={card} className="my-3 block min-w-0 rounded-xl border border-border bg-background">
+      <span ref={card} className="my-3 block min-w-0 rounded-xl border border-border bg-card">
         <span className="flex items-center gap-3 px-4 pt-3">
           <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
             {file?.mime.startsWith("image/") && objectUrl ? (

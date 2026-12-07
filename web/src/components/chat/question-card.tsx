@@ -112,10 +112,10 @@ export function AskUserCard({
                   key={choice}
                   aria-pressed={active}
                   className={cn(
-                    "group flex min-h-11 w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm outline-none transition-[border-color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring/60",
+                    "group flex min-h-11 w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm outline-none transition-[border-color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "border-primary/60 bg-primary/[0.07]"
-                      : "border-border/70 bg-background/60 hover:border-primary/35 hover:bg-primary/[0.03]",
+                      ? "border-primary bg-accent"
+                      : "border-input bg-input-background hover:border-primary hover:bg-accent",
                     atLimit && "cursor-not-allowed opacity-55",
                   )}
                   disabled={busy || expired || atLimit}
@@ -131,7 +131,7 @@ export function AskUserCard({
                       multiselect ? "rounded-[4px]" : "rounded-full",
                       active
                         ? "border-primary bg-primary text-primary-foreground"
-                        : "border-muted-foreground/35 bg-background",
+                        : "border-input bg-input-background",
                     )}
                   >
                     {active && <Check className="size-3" strokeWidth={3} />}
@@ -183,7 +183,7 @@ export function AskUserCard({
           </div>
         )}
         {expired && (
-          <div className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+          <div className="mt-3 rounded-lg border border-warning/25 bg-warning/5 px-2.5 py-1.5 text-[11px] text-warning">
             This prompt timed out. The agent is continuing on its own.
           </div>
         )}

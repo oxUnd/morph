@@ -82,7 +82,7 @@ export function TokenUsagePanel() {
             Date range
           </span>
           <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+            className="h-9 rounded-md border border-input bg-input-background px-2 text-sm text-foreground"
             value={preset}
             onChange={(event) => {
               setPreset(event.target.value);
@@ -154,7 +154,7 @@ export function TokenUsagePanel() {
             {!data.complete && (
               <p
                 role="alert"
-                className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-200"
+                className="mb-4 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm text-warning"
               >
                 Usage is unavailable for {data.unavailable_users}{" "}
                 {data.unavailable_users === 1 ? "account" : "accounts"}. Totals include readable
@@ -195,7 +195,7 @@ export function TokenUsagePanel() {
                 applyRange({ from: date, to: date });
               }}
             />
-            <div className="overflow-x-auto rounded-lg border border-border">
+            <div className="relative overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-sm">
                 <caption className="sr-only">Recorded token consumption by user</caption>
                 <thead className="bg-muted/40 text-xs text-muted-foreground">

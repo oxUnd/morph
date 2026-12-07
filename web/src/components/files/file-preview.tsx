@@ -152,7 +152,7 @@ export function FilePreview({
   if (metadata.isError)
     return (
       <div className="p-5 text-sm" role="alert">
-        <p>Could not open file: {errorMessage(metadata.error)}</p>
+        <p className="text-destructive">Could not open file: {errorMessage(metadata.error)}</p>
         <p className="mt-2 text-muted-foreground">
           It may have been moved, removed, or be outside your workspace.
         </p>

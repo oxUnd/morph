@@ -195,7 +195,7 @@ function AttachmentEditor({
     <dialog
       ref={dialog}
       aria-labelledby="attachment-title"
-      className="m-auto max-h-[90dvh] w-[min(92vw,800px)] overflow-y-auto rounded-lg border border-border bg-background p-5 text-foreground shadow-xl backdrop:bg-black/60"
+      className="m-auto max-h-[90dvh] w-[min(92vw,800px)] overflow-y-auto rounded-lg border border-border bg-popover p-5 text-foreground shadow-xl backdrop:bg-black/60"
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();

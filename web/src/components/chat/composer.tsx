@@ -110,7 +110,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="flex items-end gap-2 rounded-md border border-input bg-background p-2 focus-within:border-primary">
+      <div className="flex items-end gap-2 rounded-md border border-input bg-input-background p-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
         <Textarea
           ref={textareaRef}
           aria-label={running ? "Feedback for current turn" : "Message"}

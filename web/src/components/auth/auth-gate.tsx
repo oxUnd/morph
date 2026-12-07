@@ -26,7 +26,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (user.isError && (!user.data || accessRejected))
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6">
-        <p role="alert" className="text-sm">
+        <p role="alert" className="text-sm text-destructive">
           Could not verify your account.
         </p>
         <div className="flex gap-2">

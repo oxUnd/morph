@@ -69,6 +69,10 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-input-background: var(--input-background);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -100,34 +104,38 @@
 
 :root {
   color-scheme: light;
-  --background: #fff;
-  --foreground: #28323d;
+  --background: #fafaf7;
+  --foreground: #18211f;
   --card: #fff;
-  --card-foreground: #28323d;
+  --card-foreground: var(--foreground);
   --popover: #fff;
-  --popover-foreground: #28323d;
-  --primary: #325d85;
+  --popover-foreground: var(--foreground);
+  --input-background: #fff;
+  --primary: #006d66;
+  --primary-hover: #005952;
   --primary-foreground: #fff;
-  --secondary: #edf1f5;
-  --secondary-foreground: #28323d;
-  --muted: #f4f6f8;
-  --muted-foreground: #616e7a;
-  --accent: #e6edf4;
-  --accent-foreground: #325d85;
-  --destructive: #ad342e;
+  --secondary: #f2f4f1;
+  --secondary-foreground: var(--foreground);
+  --muted: #f2f4f1;
+  --muted-foreground: #55635f;
+  --accent: #e6f3ef;
+  --accent-foreground: var(--primary);
+  --destructive: #b93830;
   --destructive-foreground: #fff;
-  --border: #dde3e8;
-  --input: #b7c2cd;
-  --ring: #325d85;
+  --warning: #855500;
+  --success: var(--primary);
+  --border: #dce2de;
+  --input: #7f9089;
+  --ring: var(--primary);
   --radius: 0.375rem;
-  --sidebar: #f4f6f8;
-  --sidebar-foreground: #28323d;
-  --sidebar-primary: #325d85;
-  --sidebar-primary-foreground: #fff;
-  --sidebar-accent: #e6edf4;
-  --sidebar-accent-foreground: #325d85;
-  --sidebar-border: #dde3e8;
-  --sidebar-ring: #325d85;
+  --sidebar: var(--muted);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--primary);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
@@ -139,6 +147,10 @@
   --popover: #1d232b;
   --popover-foreground: #e1e7ed;
   --primary: #96bfdf;
+  --primary-hover: color-mix(in srgb, #96bfdf 90%, #171b20);
+  --input-background: #171b20;
+  --warning: #fcd34d;
+  --success: #6ee7b7;
   --primary-foreground: #152738;
   --secondary: #28313c;
   --secondary-foreground: #e1e7ed;
@@ -193,8 +205,18 @@
     caret-color: var(--primary);
   }
 
+  :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  :where(input, textarea, select) {
+    accent-color: var(--primary);
+  }
+
   ::selection {
-    background: color-mix(in oklch, var(--primary) 28%, transparent);
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
 }
 
@@ -229,6 +251,27 @@
   font-size: 15px;
   line-height: 1.72;
   color: var(--foreground);
+}
+
+.home-illustration {
+  position: relative;
+  aspect-ratio: 1216 / 492;
+  overflow: hidden;
+}
+
+.home-illustration img {
+  position: absolute;
+  top: -100%;
+  left: -13.157895%;
+  width: 126.315789%;
+  max-width: none;
+  filter: contrast(1.06) brightness(1.03);
+  mix-blend-mode: multiply;
+}
+
+.dark .home-illustration img {
+  filter: contrast(1.06) brightness(1.03) invert(1) hue-rotate(180deg);
+  mix-blend-mode: screen;
 }
 
 .prose-morph > :first-child {
@@ -344,7 +387,7 @@
   overflow-x: auto;
   border: 1px solid color-mix(in oklch, var(--border) 85%, transparent);
   border-radius: 0.6rem;
-  background: color-mix(in oklch, var(--muted) 78%, var(--background));
+  background: var(--muted);
   padding: 0.75rem 0.85rem;
 }
 

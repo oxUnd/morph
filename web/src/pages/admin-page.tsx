@@ -11,7 +11,7 @@ import { api, errorMessage } from "@/lib/api";
 import type { Invitation, ManagedUser } from "@/types/admin";
 
 const selectStyle =
-  "h-9 rounded-md border border-border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  "h-9 rounded-md border border-input bg-input-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 const cellStyle = "px-4 py-3 text-left align-middle";
 const date = (value: number | null) => (value ? new Date(value * 1000).toLocaleString() : "Never");
 

@@ -30,7 +30,7 @@ export function ResponseShare({
       ref={dialog}
       aria-labelledby="share-response-title"
       onClose={onClose}
-      className="m-auto w-[min(440px,calc(100%-32px))] rounded-xl border border-border bg-background p-5 text-foreground shadow-xl backdrop:bg-black/25"
+      className="m-auto w-[min(440px,calc(100%-32px))] rounded-xl border border-border bg-popover p-5 text-foreground shadow-xl backdrop:bg-black/25"
     >
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 id="share-response-title" className="text-base font-medium">

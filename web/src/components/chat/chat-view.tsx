@@ -324,7 +324,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             role="status"
             className={cn(
               "flex shrink-0 items-center gap-1.5 text-xs",
-              waiting ? "text-amber-700 dark:text-amber-300" : "text-primary",
+              waiting ? "text-warning" : "text-primary",
             )}
           >
             {phase === "Working" ? (
@@ -338,15 +338,16 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           </span>
         )}
         <span
+          role="status"
+          aria-label={`Event connection: ${connection}`}
           className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground"
           title="Event connection"
         >
-          <span
-            className={cn(
-              "size-1.5 rounded-full",
-              connected ? "bg-emerald-700 dark:bg-emerald-400" : "bg-amber-600 dark:bg-amber-400",
-            )}
-          />
+          {connected ? (
+            <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+          ) : (
+            <TriangleAlert className="size-3 text-warning" aria-hidden="true" />
+          )}
           <span className="hidden sm:inline">{connection}</span>
         </span>
         <FilesButton />

@@ -47,15 +47,15 @@ export function ApprovalCard({
   const argsText = toolData ? formatMaybeJson(toolData.args) : "";
 
   return (
-    <div className="relative overflow-hidden rounded-lg border border-amber-500/30 bg-card">
+    <div className="relative overflow-hidden rounded-lg border border-warning/30 bg-card">
       <div className="p-4 sm:p-5">
         <div className="flex items-start gap-3">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-700 dark:text-amber-300">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/12 text-warning">
             <ShieldAlert className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold  text-amber-700 dark:text-amber-300">
+              <span className="text-[11px] font-semibold  text-warning">
                 {isOperation ? "Operation approval" : "Tool approval"}
               </span>
               <Badge variant="warning">
@@ -80,7 +80,7 @@ export function ApprovalCard({
               <Field label="Access" value={operationData.access ?? ""} />
             </dl>
             {operationData.reason && (
-              <div className="rounded-lg border border-amber-500/20 bg-amber-500/[0.04] px-3 py-2 text-xs leading-5 text-muted-foreground">
+              <div className="rounded-lg border border-warning/20 bg-warning/[0.04] px-3 py-2 text-xs leading-5 text-muted-foreground">
                 <span className="font-medium text-foreground">Why: </span>
                 {operationData.reason}
               </div>

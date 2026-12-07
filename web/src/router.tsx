@@ -1,11 +1,23 @@
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Navigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { AppShell } from "@/components/layout/app-shell";
+import { useAuth } from "@/lib/auth";
 import { AdminPage } from "@/pages/admin-page";
+import { HomePage } from "@/pages/home-page";
 import { IndexPage } from "@/pages/index-page";
 import { SessionPage } from "@/pages/session-page";
 
 function RootComponent() {
+  const auth = useAuth();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (!auth.token && pathname === "/") return <HomePage />;
+
   return (
     <AuthGate>
       <AppShell />
@@ -23,6 +35,12 @@ const indexRoute = createRoute({
   component: IndexPage,
 });
 
+const workspaceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workspace",
+  component: () => <IndexPage restoreLatest={false} />,
+});
+
 const sessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions/$sessionId",
@@ -35,7 +53,19 @@ const adminRoute = createRoute({
   component: AdminPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, sessionRoute, adminRoute]);
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/signin",
+  component: () => <Navigate to="/" replace />,
+});
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  workspaceRoute,
+  sessionRoute,
+  adminRoute,
+  signInRoute,
+]);
 
 export const router = createRouter({
   routeTree,

@@ -1392,6 +1392,20 @@ under MORPH_FCGI_OUTPUT_DIR/<user-id>/ (parent default ~/.morph/output/fastcgi).
 Web account setup accepts usernames of 3-63 ASCII letters, digits, _, - or .
 and passwords of 8-255 UTF-8 bytes. The form checks these rules before
 submission and shows the server's explanation when a request is rejected.
+Signed-out visitors open the public homepage at /. Sign in and Open workspace
+open the existing account form at /signin. Protected conversation links keep
+their destination while requesting sign-in. The account form uses the bundled
+Morph logo and supports first installation and invitation-only registration.
+The Morph icon and wordmark are a home link: signed-out visitors return to /;
+signed-in users return to /workspace. The workspace homepage stays open even
+when conversations exist. Using / still restores the most recent conversation.
+The browser remembers sign-in by keeping its token in localStorage; the Web
+database stores the token hash, account identity and expiry for validation.
+
+The Web light theme uses an off-white page, white inputs and popovers, mist-gray
+sidebar and code blocks, and deep teal primary actions, selection and focus.
+Errors and warnings also include text or icons. The existing dark theme remains
+available from the sidebar theme control.
 
 The first installation creates an admin account. Later registrations require an
 invitation code and always create the user role. Administrators open /admin via

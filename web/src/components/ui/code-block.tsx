@@ -20,7 +20,7 @@ export function CodeBlock({
   return (
     <div
       className={cn(
-        "my-2 min-w-0 overflow-hidden rounded border border-border bg-background",
+        "my-2 min-w-0 overflow-hidden rounded border border-border bg-muted",
         className,
       )}
     >
