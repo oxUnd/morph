@@ -830,6 +830,14 @@ frame captures do not require these executables.
 bodies and returns file-manager metadata (201). Authenticated uploads are saved
 under the user's `workspace/uploads/upload_<random-id>/<filename>`; no destination
 path is accepted. Files may be empty or binary and are limited to 64 MiB each.
+New uploads atomically reserve the user's cumulative storage before receiving
+bytes, sharing the limit with artifacts and concurrent uploads. Exhaustion
+returns 429 `storage_quota_exceeded`. Video clipping reserves temporary source
+and output space, then keeps only the final clip's charge. Failed transfers
+release reservations after cleanup; completed uploads stay charged across
+restart and session deletion because workspace files remain. Older uploads are
+not retroactively charged. Abrupt termination or failed cleanup can retain a
+conservative reservation. No additional configuration keys are required.
 Names allow 240 UTF-8 bytes without paths/control characters. Symlinks and
 cross-user sessions are rejected; incomplete files are cleaned up and duplicate
 names get separate directories. The bundled nginx config sets

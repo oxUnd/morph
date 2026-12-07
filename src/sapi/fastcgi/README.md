@@ -401,9 +401,16 @@ filenames are limited to 240 UTF-8 bytes and cannot contain path separators or
 control characters. JSON endpoints retain their 4 MiB limit. The nginx example
 allows 64 MiB request bodies; custom proxies must allow that size too. No
 destination path is accepted, symlinks are refused, duplicate names do not
-overwrite files, and incomplete uploads are removed. Uploading does not start a
-model turn. Completed uploads join the session draft; send waits for uploads to
-finish. Failures keep completed attachments and the selection for retry; a
+overwrite files, and incomplete uploads are removed. Uploads atomically reserve
+the user's remaining storage before receiving bytes, shared with artifact usage
+and concurrent uploads. Exhaustion returns 429 `storage_quota_exceeded`. Video
+clipping reserves space for both its temporary source and bounded output, then
+keeps only the final clip's byte charge. Failed uploads release their reservation
+after file cleanup; successful uploads retain their charge across restarts.
+Existing uploads from before this accounting change are not retroactively charged.
+Abrupt termination or failed cleanup may conservatively retain reserved bytes.
+Uploading does not start a model turn. Completed uploads join the session draft;
+send waits for uploads to finish. Failures keep completed attachments and the selection for retry; a
 partial multi-frame retry uploads only remaining frames. Removing an attachment
 or skipping a selection does not delete already uploaded workspace files. Those
 files survive reload/restart and remain accessible through **Files**, while

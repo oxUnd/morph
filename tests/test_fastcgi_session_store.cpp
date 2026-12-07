@@ -28,6 +28,7 @@ extern "C" {
 #include <vector>
 #include <csignal>
 #include <cstring>
+#include <limits>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -257,6 +258,96 @@ TEST_F(FastcgiSessionStoreTest, ConcurrentArtifactsRespectImageAndStorageQuotas)
 				"WHERE user_id='user' AND day=date('now')"),
 			  7);
 	}
+}
+
+TEST_F(FastcgiSessionStoreTest, UploadStorageReservationsRespectQuotaAndReleaseUnusedBytes)
+{
+	ASSERT_EQ(orm_fixture_execute(&store->db,
+		"UPDATE fcgi_quota_profiles SET storage_bytes=16 WHERE name='admin'"), NB_OK);
+	int64_t reserved = -1;
+	EXPECT_EQ(store_quota_reserve_storage(store, "missing", 1, 1, &reserved),
+		NB_ERR_NOT_FOUND);
+	EXPECT_EQ(reserved, -1);
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", 17, 17, &reserved), NB_ERR_NO_SPACE);
+	EXPECT_EQ(reserved, -1);
+	ASSERT_EQ(store_quota_reserve_storage(store, "user", 4, 64, &reserved), NB_OK);
+	EXPECT_EQ(reserved, 16);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 16);
+	EXPECT_EQ(register_artifact(), NB_ERR_NO_SPACE);
+	ASSERT_EQ(store_quota_release_storage(store, "user", 12), NB_OK);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 4);
+	ASSERT_EQ(register_artifact(), NB_OK);
+	ASSERT_EQ(store_quota_reserve_storage(store, "user", 2, 2, &reserved), NB_OK);
+	EXPECT_EQ(reserved, 2);
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", 1, 1, &reserved), NB_ERR_NO_SPACE);
+	EXPECT_EQ(reserved, 2);
+	ASSERT_EQ(store_quota_reserve_storage(store, "user", 0, 0, &reserved), NB_OK);
+	EXPECT_EQ(reserved, 0);
+	EXPECT_EQ(store_quota_release_storage(store, "user", 17), NB_ERR_RANGE);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 16);
+}
+
+TEST_F(FastcgiSessionStoreTest, ConcurrentUploadsAndArtifactsShareStorageLimit)
+{
+	ASSERT_EQ(orm_fixture_execute(&store->db,
+		"UPDATE fcgi_quota_profiles SET storage_bytes=75 WHERE name='admin'"), NB_OK);
+	std::atomic<int> accepted{0}, rejected{0}, failures{0};
+	concurrently(8, [&](int worker) {
+		int64_t reserved = 0;
+		int rc = worker % 2 ? register_artifact()
+			: store_quota_reserve_storage(store, "user", 10, 10, &reserved);
+		if (rc == NB_OK)
+			accepted++;
+		else if (rc == NB_ERR_NO_SPACE)
+			rejected++;
+		else
+			failures++;
+	});
+	EXPECT_EQ(accepted.load(), 7);
+	EXPECT_EQ(rejected.load(), 1);
+	EXPECT_EQ(failures.load(), 0);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 70);
+}
+
+TEST_F(FastcgiSessionStoreTest, UploadStorageFailuresPreserveAccountingAndOutput)
+{
+	ASSERT_EQ(orm_fixture_execute(&store->db,
+		"CREATE TRIGGER reject_storage BEFORE INSERT ON fcgi_usage_storage "
+		"BEGIN SELECT RAISE(FAIL,'test storage failure'); END"), NB_OK);
+	int64_t reserved = -1;
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", 10, 10, &reserved), NB_ERR_IO);
+	EXPECT_EQ(reserved, -1);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_usage_storage"), 0);
+	ASSERT_EQ(orm_fixture_execute(&store->db, "DROP TRIGGER reject_storage"), NB_OK);
+	orm_fixture_commit_hook(&store->db, [](void *) { return 1; }, nullptr);
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", 10, 10, &reserved), NB_ERR_IO);
+	orm_fixture_commit_hook(&store->db, nullptr, nullptr);
+	EXPECT_EQ(reserved, -1);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_usage_storage"), 0);
+	ASSERT_EQ(store_quota_reserve_storage(store, "user", 10, 10, &reserved), NB_OK);
+	orm_fixture_commit_hook(&store->db, [](void *) { return 1; }, nullptr);
+	EXPECT_EQ(store_quota_release_storage(store, "user", 10), NB_ERR_IO);
+	orm_fixture_commit_hook(&store->db, nullptr, nullptr);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 10);
+	EXPECT_EQ(orm_fixture_transaction_idle(&store->db), 1);
+	ASSERT_EQ(store_quota_release_storage(store, "user", 10), NB_OK);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 0);
+}
+
+TEST_F(FastcgiSessionStoreTest, UploadStorageRejectsInvalidSizesAndIntegerOverflow)
+{
+	int64_t reserved = -1;
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", -1, 0, &reserved), NB_ERR_INVAL);
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", 2, 1, &reserved), NB_ERR_INVAL);
+	EXPECT_EQ(store_quota_release_storage(store, "user", -1), NB_ERR_INVAL);
+	EXPECT_EQ(reserved, -1);
+	int64_t maximum = std::numeric_limits<int64_t>::max();
+	ASSERT_EQ(store_quota_reserve_storage(store, "user", maximum, maximum, &reserved), NB_OK);
+	EXPECT_EQ(reserved, maximum);
+	EXPECT_EQ(store_quota_reserve_storage(store, "user", 1, 1, &reserved), NB_ERR_NO_SPACE);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), maximum);
+	ASSERT_EQ(store_quota_release_storage(store, "user", maximum), NB_OK);
+	EXPECT_EQ(query("SELECT used_bytes FROM fcgi_usage_storage WHERE user_id='user'"), 0);
 }
 
 TEST_F(FastcgiSessionStoreTest, ArtifactFailureRollsBackUsageAndReleasesConnection)

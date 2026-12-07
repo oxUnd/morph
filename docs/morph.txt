@@ -1577,6 +1577,14 @@ available. A missing executable returns 501; invalid media/ranges return 400.
 
 Uploads allow any file type, including empty/binary files, up to 64 MiB per
 uploaded file. Names allow up to 240 UTF-8 bytes without paths/control characters.
+New uploads reserve cumulative user storage before receiving bytes, sharing the
+limit with registered artifacts and concurrent uploads. Insufficient storage
+returns 429 storage_quota_exceeded. Video clipping also reserves temporary source
+and output space, then charges only the retained clip. Failed transfers release
+their reservation after cleanup. Completed uploads remain charged after restart
+or session deletion because their workspace files remain. Uploads predating this
+accounting change are not retroactively charged; abrupt termination or failed
+cleanup may retain a conservative reservation.
 Original files, crops, video clips and frames count toward the 16 attachments per message.
 Send waits for uploads to finish. Failed uploads preserve the selection for
 retry and keep completed attachments; partial frame retries send only remaining

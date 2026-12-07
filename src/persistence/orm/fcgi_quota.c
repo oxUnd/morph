@@ -8,6 +8,7 @@
 #include "persistence/orm/fcgi_quota_internal.h"
 #include "persistence/orm/records.h"
 #include "cJSON.h"
+#include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -164,6 +165,95 @@ int orm_fcgi_storage_add(struct orm_scope *scope, const char *user_id, int64_t a
 			  norm_insert(scope->connection, &orm_fcgi_usage_storage, &row, &options,
 				      orm_scope_call(scope), NULL, &error),
 			  &error);
+}
+
+static int reserve_storage_write(struct session_store *store, const char *user_id,
+				 int64_t minimum_bytes, int64_t maximum_bytes,
+				 int64_t *reserved_bytes)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_fcgi_quota_copy(&scope, user_id, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_quota_view *quota = norm_rows_at(rows, 0);
+	if (!quota)
+		return NB_ERR_NOT_FOUND;
+
+	if (quota->used_bytes < 0)
+		return NB_ERR_STATE;
+
+	int64_t available = INT64_MAX - quota->used_bytes;
+	if (quota->storage_bytes >= 0)
+		available = quota->storage_bytes - quota->used_bytes;
+
+	if (available < minimum_bytes)
+		return NB_ERR_NO_SPACE;
+
+	int64_t reserved = maximum_bytes < available ? maximum_bytes : available;
+	rc = orm_fcgi_storage_add(&scope, user_id, reserved);
+	if (!rc)
+		*reserved_bytes = reserved;
+
+	return rc;
+}
+
+int store_quota_reserve_storage(struct session_store *store, const char *user_id,
+				int64_t minimum_bytes, int64_t maximum_bytes,
+				int64_t *reserved_bytes)
+{
+	if (!store || !user_id || !*user_id || minimum_bytes < 0 ||
+	    maximum_bytes < minimum_bytes || !reserved_bytes)
+		return NB_ERR_INVAL;
+
+	int64_t reserved = 0;
+	int rc = fcgi_store_transaction_begin(store);
+	if (rc)
+		return rc;
+
+	rc = fcgi_store_transaction_end(store,
+		reserve_storage_write(store, user_id, minimum_bytes, maximum_bytes, &reserved));
+	if (!rc)
+		*reserved_bytes = reserved;
+
+	return rc;
+}
+
+static int release_storage_write(struct session_store *store, const char *user_id, int64_t bytes)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_fcgi_quota_copy(&scope, user_id, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_quota_view *quota = norm_rows_at(rows, 0);
+	if (!quota)
+		return NB_ERR_NOT_FOUND;
+
+	if (quota->used_bytes < bytes)
+		return NB_ERR_RANGE;
+
+	return orm_fcgi_storage_add(&scope, user_id, -bytes);
+}
+
+int store_quota_release_storage(struct session_store *store, const char *user_id, int64_t bytes)
+{
+	if (!store || !user_id || !*user_id || bytes < 0)
+		return NB_ERR_INVAL;
+
+	int rc = fcgi_store_transaction_begin(store);
+	if (rc)
+		return rc;
+
+	return fcgi_store_transaction_end(store, release_storage_write(store, user_id, bytes));
 }
 
 static void add_limit_obj(cJSON *parent, const char *name, int64_t used, int64_t limit)

@@ -4,12 +4,15 @@
 #include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_artifacts.h"
+#include "persistence/orm/fcgi_quota.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
 #include "sapi/fastcgi/security.h"
 #include "sapi/fastcgi/services/video_clip.h"
+#include "errors.h"
 #include <nb/cleanup.h>
 #include <nb/encoding.h>
 #include <nb/file.h>
+#include <nb/log.h>
 #include <nb/utf8.h>
 #include <nb/vec.h>
 #include <dirent.h>
@@ -28,6 +31,8 @@
 #define FILE_UPLOAD_MAX_BYTES (64 * 1024 * 1024)
 
 struct file_upload {
+	request_t *request;
+	int64_t reserved_bytes;
 	int parent;
 	int directory;
 	int descriptor;
@@ -385,25 +390,39 @@ static void file_reply_json(request_t *request, cJSON *json)
 		reply_200_json(request, body);
 }
 
+static int file_upload_remove(int directory, const char *name, int flags)
+{
+	return !unlinkat(directory, name, flags) || errno == ENOENT;
+}
+
 static void file_upload_cleanup(struct file_upload *upload)
 {
+	int removed = 1;
 	if (upload->descriptor >= 0)
 		close(upload->descriptor);
 
 	if (upload->directory >= 0) {
 		if (!upload->committed) {
-			unlinkat(upload->directory, ".partial", 0);
-			unlinkat(upload->directory, ".clip", 0);
-			unlinkat(upload->directory, upload->name, 0);
+			removed &= file_upload_remove(upload->directory, ".partial", 0);
+			removed &= file_upload_remove(upload->directory, ".clip", 0);
+			removed &= file_upload_remove(upload->directory, upload->name, 0);
 		}
 
 		close(upload->directory);
 		if (!upload->committed)
-			unlinkat(upload->parent, upload->id, AT_REMOVEDIR);
+			removed &= file_upload_remove(upload->parent, upload->id, AT_REMOVEDIR);
 	}
 
 	if (upload->parent >= 0)
 		close(upload->parent);
+
+	if (!upload->committed && upload->reserved_bytes && removed) {
+		int rc = store_quota_release_storage(upload->request->store,
+			upload->request->user_id, upload->reserved_bytes);
+		if (rc)
+			nb_log_write(upload->request->logger, NB_LOG_DEBUG,
+				"Upload storage reservation release failed: %d", rc);
+	}
 }
 
 /* Uploads never accept a destination path. Descriptor-relative creation keeps
@@ -534,7 +553,7 @@ static int file_upload_finish(request_t *request, struct file_upload *upload,
 			return nb_status_from_errno(errno, NULL);
 
 		int rc = fcgi_video_clip_write(request, clip, upload->descriptor, output.fd,
-			FILE_UPLOAD_MAX_BYTES);
+			(size_t)(upload->reserved_bytes - request->content_length));
 		if (rc)
 			return rc;
 
@@ -571,7 +590,7 @@ void handle_upload_file(request_t *request)
 	}
 
 	struct file_upload upload NB_CLEANUP(file_upload_cleanup) = {
-		.parent = -1, .directory = -1, .descriptor = -1,
+		.request = request, .parent = -1, .directory = -1, .descriptor = -1,
 	};
 	struct fcgi_video_clip clip = {.width = 100, .height = 100};
 	if (file_clip_selection(request, &clip)) {
@@ -599,6 +618,21 @@ void handle_upload_file(request_t *request)
 		return;
 	}
 
+	int64_t minimum_bytes = request->content_length + (clip.enabled ? INT64_C(1) : 0);
+	int64_t maximum_bytes = request->content_length +
+		(clip.enabled ? INT64_C(64) * 1024 * 1024 : 0);
+	rc = store_quota_reserve_storage(request->store, request->user_id,
+		minimum_bytes, maximum_bytes, &upload.reserved_bytes);
+	if (rc) {
+		if (rc == NB_ERR_NO_SPACE)
+			reply_json(request, 429, "{\"error\":\"storage_quota_exceeded\","
+				"\"message\":\"Your storage quota has been reached.\"}");
+		else
+			reply_500(request, "storage quota unavailable");
+
+		return;
+	}
+
 	rc = file_upload_open(request, &upload);
 	if (!rc)
 		rc = file_upload_receive(request, &upload);
@@ -610,10 +644,14 @@ void handle_upload_file(request_t *request)
 		if (rc == NB_ERR_NOT_FOUND)
 			reply_json(request, 501, "{\"error\":\"Video clipping requires ffmpeg and "
 				"ffprobe with the fd protocol, libx264 and AAC.\"}");
-		else if (rc == NB_ERR_TOO_BIG)
-			reply_json(request, 413, "{\"error\":\"The video clip exceeds 64 MiB. "
-				"Select a shorter range.\"}");
-		else if (rc == NB_ERR_INVAL || rc == NB_ERR_RANGE)
+		else if (rc == NB_ERR_TOO_BIG) {
+			if (upload.reserved_bytes - request->content_length < FILE_UPLOAD_MAX_BYTES)
+				reply_json(request, 429, "{\"error\":\"storage_quota_exceeded\","
+					"\"message\":\"The video clip exceeds your remaining storage.\"}");
+			else
+				reply_json(request, 413, "{\"error\":\"The video clip exceeds 64 MiB. "
+					"Select a shorter range.\"}");
+		} else if (rc == NB_ERR_INVAL || rc == NB_ERR_RANGE)
 			reply_400(request, "Video clipping failed. Check the selected range and video format.");
 		else
 			reply_runtime_error(request, rc);
@@ -625,6 +663,9 @@ void handle_upload_file(request_t *request)
 	if (!rc && fstat(upload.descriptor, &info))
 		rc = nb_status_from_errno(errno, NULL);
 
+	if (!rc && (info.st_size < 0 || info.st_size > upload.reserved_bytes))
+		rc = NB_ERR_STATE;
+
 	nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
 	if (!rc && !nb_buf_printf(&path, "uploads/%s/%s", upload.id, upload.name))
 		rc = NB_ERR_NOMEM;
@@ -635,6 +676,22 @@ void handle_upload_file(request_t *request)
 	if (rc || !body) {
 		reply_500(request, "file upload failed");
 		return;
+	}
+
+	if (upload.reserved_bytes > info.st_size) {
+		rc = store_quota_release_storage(request->store, request->user_id,
+			upload.reserved_bytes - info.st_size);
+		if (rc) {
+			/* An uncertain commit may already have released these bytes. Keep
+			 * conservative accounting rather than releasing another owner's charge. */
+			if (rc == MORPH_ERR_DB_OUTCOME_UNKNOWN)
+				upload.reserved_bytes = 0;
+
+			reply_500(request, "storage accounting failed");
+			return;
+		}
+
+		upload.reserved_bytes = info.st_size;
 	}
 
 	upload.committed = 1;

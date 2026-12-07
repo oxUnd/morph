@@ -73,7 +73,8 @@ Do not assume an older installed binary supports unreleased source changes.
   user-message backgrounds, grouped execution details, response copy/quote/share,
   server-persisted helpful/unhelpful ratings, title editing, compact generated files,
   lazy thumbnails, backend-owned artifact/message associations,
-  generation prompts, reusing files as message attachments, local file uploads,
+  generation prompts, reusing files as message attachments, local file uploads
+  and cumulative storage quotas,
   image crop selection, video time-range clipping and video frame selection,
   user roles, admin invitations, ledger-backed total/per-user token statistics,
   date filters, daily token trends and annual activity heatmaps

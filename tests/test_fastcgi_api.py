@@ -93,7 +93,7 @@ def wait_for_install(endpoint, process, stderr):
     raise AssertionError('FastCGI server did not start')
 
 
-def verify_video_clip(endpoint, files, user, workspace):
+def verify_video_clip(endpoint, files, user, workspace, database):
     ffmpeg = shutil.which('ffmpeg')
     ffprobe = shutil.which('ffprobe')
     assert ffmpeg and ffprobe, 'FastCGI video tests require ffmpeg and ffprobe'
@@ -151,6 +151,23 @@ def verify_video_clip(endpoint, files, user, workspace):
             status, _, raw = clip(body=invalid)
             assert status == 400, (status, raw)
         assert set((workspace / 'uploads').iterdir()) == before, 'failed clips must clean up'
+        status, _, raw = call(endpoint, 'GET', '/api/me/quota', user=user)
+        assert status == 200, (status, raw)
+        used = json.loads(raw)['storage']['used_bytes']
+        with sqlite3.connect(database) as web_database:
+            web_database.execute(
+                "UPDATE fcgi_quota_profiles SET storage_bytes=? WHERE name='admin'",
+                (used + len(content) + 1,))
+        try:
+            status, _, raw = clip()
+            assert status == 429 and json.loads(raw)['error'] == 'storage_quota_exceeded', raw
+            assert set((workspace / 'uploads').iterdir()) == before
+            status, _, raw = call(endpoint, 'GET', '/api/me/quota', user=user)
+            assert status == 200 and json.loads(raw)['storage']['used_bytes'] == used, raw
+        finally:
+            with sqlite3.connect(database) as web_database:
+                web_database.execute(
+                    "UPDATE fcgi_quota_profiles SET storage_bytes=-1 WHERE name='admin'")
         return metadata
 
 
@@ -334,7 +351,7 @@ retry_count = 0
                         user=user, binary=True)
                     assert status == 200 and downloaded == content, (status, len(downloaded))
                 assert len({item['path'] for item in uploaded}) == 3, uploaded
-                uploaded_clip = verify_video_clip(endpoint, files, user, workspace)
+                uploaded_clip = verify_video_clip(endpoint, files, user, workspace, database)
                 for name in ['', '.', '..', '../escape.txt', '/tmp/escape', 'folder/file',
                              'folder\\file', 'nul\x00.txt', 'line\n.txt', 'a' * 241]:
                     status, _, raw = upload(name, b'denied')
@@ -359,6 +376,56 @@ retry_count = 0
                 assert not (root / 'escape.txt').exists()
                 (workspace / 'uploads').unlink()
                 (workspace / 'saved-uploads').rename(workspace / 'uploads')
+
+                # Uploads, including clips, count against cumulative storage.
+                # Concurrent requests must reserve before accepting bytes.
+                def storage_usage():
+                    status, _, raw = call(endpoint, 'GET', '/api/me/quota', user=user)
+                    assert status == 200, (status, raw)
+                    return json.loads(raw)['storage']['used_bytes']
+
+                used = storage_usage()
+                retained = sum(item.stat().st_size for item in
+                               (workspace / 'uploads').glob('*/*') if item.is_file())
+                assert used == retained, (used, retained)
+                with sqlite3.connect(database) as web_database:
+                    web_database.execute(
+                        "UPDATE fcgi_quota_profiles SET storage_bytes=? WHERE name='admin'",
+                        (used + 16,))
+                try:
+                    before = set((workspace / 'uploads').iterdir())
+                    with ThreadPoolExecutor(max_workers=2) as workers:
+                        results = list(workers.map(
+                            lambda name: upload(name, b'x' * 11),
+                            ['quota-first.txt', 'quota-second.txt']))
+                    assert sorted(status for status, _, _ in results) == [201, 429], results
+                    assert storage_usage() == used + 11
+                    assert len(set((workspace / 'uploads').iterdir()) - before) == 1
+                    for status, _, raw in results:
+                        if status == 429:
+                            assert json.loads(raw)['error'] == 'storage_quota_exceeded', raw
+                    before = set((workspace / 'uploads').iterdir())
+                    status, _, raw = upload('quota-denied.txt', b'x' * 6)
+                    assert status == 429, (status, raw)
+                    assert set((workspace / 'uploads').iterdir()) == before
+                    status, _, raw = upload('quota-partial.txt', b'x', content_length=4)
+                    assert status == 500, (status, raw)
+                    assert storage_usage() == used + 11
+                    assert set((workspace / 'uploads').iterdir()) == before
+                    status, _, raw = upload('quota-exact.txt', b'x' * 5)
+                    assert status == 201, (status, raw)
+                    assert storage_usage() == used + 16
+                    status, _, raw = upload('quota-empty.txt')
+                    assert status == 201, (status, raw)
+                    assert storage_usage() == used + 16
+                    status, _, raw = upload('quota-full.txt', b'x')
+                    assert status == 429, (status, raw)
+                    print('PASS: upload storage accounting, concurrent quota enforcement and rollback')
+                finally:
+                    with sqlite3.connect(database) as web_database:
+                        web_database.execute(
+                            "UPDATE fcgi_quota_profiles SET storage_bytes=-1 WHERE name='admin'")
+
                 query = urllib.parse.urlencode({'root': 'workspace', 'path': 'demo', 'limit': 2})
                 status, _, raw = call(endpoint, 'GET', files, query=query, user=user)
                 listing = json.loads(raw)
@@ -586,6 +653,23 @@ retry_count = 0
                 (workspace / 'same-name.txt').write_text('admin-only')
                 (other_workspace / 'same-name.txt').write_text('other-only')
                 other_files = f"/api/sessions/{other_session['id']}/files"
+                admin_storage = storage_usage()
+                with sqlite3.connect(database) as web_database:
+                    web_database.execute(
+                        "UPDATE fcgi_quota_profiles SET storage_bytes=16 WHERE name='free'")
+                try:
+                    for size, expected in [(17, 429), (16, 201)]:
+                        status, _, raw = call(endpoint, 'POST', other_files, b'x' * size,
+                            extra=dict(other_auth, CONTENT_TYPE='application/octet-stream'),
+                            query='name=member-quota.txt')
+                        assert status == expected, (status, raw)
+                    status, _, raw = call(endpoint, 'GET', '/api/me/quota', extra=other_auth)
+                    assert status == 200 and json.loads(raw)['storage']['used_bytes'] == 16, raw
+                    assert storage_usage() == admin_storage
+                finally:
+                    with sqlite3.connect(database) as web_database:
+                        web_database.execute(
+                            "UPDATE fcgi_quota_profiles SET storage_bytes=1073741824 WHERE name='free'")
                 query = 'root=workspace&path=same-name.txt'
                 status, _, raw = call(endpoint, 'GET', files + '/content', query=query, extra=admin_auth)
                 assert status == 200 and raw == 'admin-only', (status, raw)
@@ -691,6 +775,7 @@ retry_count = 0
                 assert status == 403, (status, raw)
 
                 # Credentials, roles and invitation redemption survive restart.
+                storage_before_restart = storage_usage()
                 process.terminate()
                 process.wait(timeout=8)
                 process = subprocess.Popen([str(binary)], env=env, stdout=log, stderr=log)
@@ -706,6 +791,7 @@ retry_count = 0
                     time.sleep(.05)
                 else:
                     raise AssertionError('admin state unavailable after restart')
+                assert storage_usage() == storage_before_restart
                 restored = {item['id']: item for item in json.loads(raw)['items']}
                 assert restored[single['id']]['status'] == 'used', restored
                 assert restored[single['id']]['uses'] == 1, restored
@@ -724,6 +810,7 @@ retry_count = 0
                 assert saved == [(user, session, response_id, answer['sequence_no'], answer['turn_id'], 'up')], saved
                 status, _, raw = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=admin_auth)
                 assert status == 204, (status, raw)
+                assert storage_usage() == storage_before_restart
                 with sqlite3.connect(database) as web_database:
                     assert web_database.execute('SELECT count(*) FROM fcgi_response_feedback').fetchone()[0] == 0
                 print('PASS: persistent response ratings, cancellation, ownership, stale IDs, restart and deletion')
