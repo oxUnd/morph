@@ -94,7 +94,7 @@ describe("execution detail reading", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("keeps the session plan outside the scrolling feed and updates completion markers", () => {
+  it("floats unfinished plans and moves completed plans into the feed at completion", () => {
     const state = createInitialStreamState();
     state.plan = {
       selectedPlanId: "plan",
@@ -117,21 +117,50 @@ describe("execution detail reading", () => {
     expect(panel.closest(".overflow-y-auto")).toBeNull();
     const progress = within(panel).getByRole("button", { name: "Plan: 1 of 2 tasks completed" });
     fireEvent.click(progress);
-    setStream({
-      ...state,
-      plan: {
-        plans: state.plan.plans.map((plan) => ({
-          ...plan,
-          steps: plan.steps.map((step) => ({ ...step, status: "completed" })),
-        })),
+    const completed = streamReducer(state, {
+      type: "event",
+      eventId: 1,
+      event: {
+        id: 1,
+        type: "runtime_event",
+        data: {
+          turn_id: "turn",
+          event: {
+            name: "plan.updated",
+            data: {
+              kind: "plan_state",
+              plans: state.plan.plans.map((plan) => ({
+                ...plan,
+                steps: plan.steps.map((step) => ({ ...step, status: "completed" })),
+              })),
+            },
+          },
+        },
       },
     });
+    setStream({
+      ...completed,
+      items: [
+        ...completed.items,
+        { kind: "final", id: "later", turnId: "turn", text: "Delivered" },
+      ],
+    });
     view.rerender(<ChatView sessionId="session" title="Conversation" />);
-    expect(screen.getByRole("button", { name: "Plan: 2 of 2 tasks completed" })).toBe(progress);
-    expect(progress.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
+    const receipt = screen.getByRole("complementary", { name: "Completed plan" });
+    expect(receipt.closest(".overflow-y-auto")).not.toBeNull();
+    const toggle = within(receipt).getByRole("button", { name: "Plan: 2 of 2 tasks completed" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      receipt.compareDocumentPosition(screen.getByText("Delivered")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(within(receipt).getByRole("list", { name: "Plan tasks" })).toBeTruthy();
     setStream(createInitialStreamState());
     view.rerender(<ChatView sessionId="other-session" title="Other conversation" />);
     expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Completed plan" })).toBeNull();
   });
 
   it("loads earlier history pages without repeating live answers or changing their order", () => {

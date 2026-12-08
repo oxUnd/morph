@@ -349,7 +349,15 @@ The browser consumes root `plan.updated` runtime events and structured
 the successful result is matched to its full request by turn and tool-call ID.
 Failed/unconfirmed calls never update the checklist, and turn completion does
 not complete tasks. Snapshots replay plan events; history restores confirmed
-tool state. No extra model calls or frontend-owned execution are involved.
+tool state. A nonempty plan whose tasks are all `completed` leaves the floating
+panel and becomes a collapsed, borderless **Plan completed** row at the confirmed
+completion boundary. It uses the same Plan component and expands for checklist
+inspection. Failed/skipped/empty plans are not completed implicitly. Other
+unfinished plans remain floating, and reopened work floats again without moving
+past completion records. Native events and successful tool results share one
+completion transition; history reconstruction and snapshot reconciliation retain
+and deduplicate its feed record. No extra model calls or frontend-owned execution
+are involved.
 New text preserves the reading position; **Jump to latest** moves only the reader.
 Copy always includes the full current text. Scrolling up also pauses conversation
 following; **Latest messages** resumes it. The overlay hides at the bottom or

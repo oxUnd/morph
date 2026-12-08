@@ -8,7 +8,7 @@ import { useSessionStream } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
 import { api, errorMessage } from "@/lib/api";
 import type { ActionRequest } from "@/lib/interactions";
-import { plansFromTranscript } from "@/lib/plan-state";
+import { activePlans, plansFromTranscript } from "@/lib/plan-state";
 import { queryKeys } from "@/lib/query-keys";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
@@ -44,6 +44,19 @@ function StreamItemView({
   working?: boolean;
 }) {
   switch (item.kind) {
+    case "plan":
+      return (
+        <PlanPanel
+          state={{
+            plans: [item.plan],
+            selectedPlanId: item.plan.id,
+            explanation: item.explanation,
+          }}
+          presentation="feed"
+          defaultOpen={false}
+          onInspect={onInspect}
+        />
+      );
     case "agent_message":
       return <AgentMessage item={item} />;
     case "user":
@@ -212,7 +225,10 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
       item.kind === "user" && !!item.feedback && !!item.delivery && item.delivery !== "delivered",
   );
   const transcript = items.filter((item) => !pendingFeedback.some((feedback) => feedback === item));
-  const plan = useMemo(() => state.plan ?? plansFromTranscript(items), [state.plan, items]);
+  const plan = useMemo(
+    () => activePlans(state.plan ?? plansFromTranscript(items)),
+    [state.plan, items],
+  );
   const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();
   const running = !!state.turnId;

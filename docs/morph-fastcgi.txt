@@ -145,7 +145,12 @@ distinct. The panel can be collapsed; multiple plans have a selector and long
 lists scroll within the panel. Progress comes from core plan updates and
 successful plan tool results, including restored history and runtime snapshots.
 Requesting a change, stopping a turn or receiving a final answer never marks
-unfinished tasks complete.
+unfinished tasks complete. Once every task in a nonempty plan is completed, the
+plan leaves the floating panel and appears as a collapsed Plan completed record
+at that completion point in the feed. Expand it to inspect the checklist. Other
+unfinished plans remain floating. Reopened work floats again; earlier completion
+records keep their original position and checklist. History/recovery restores
+these records without duplicate event/tool-result entries.
 Messages and other invocations retain their relative server delivery order;
 restored history follows sequence_no. Turn IDs never collect or sort messages.
 Only adjacent chunks of the same text stream extend one row. Reasoning, Working

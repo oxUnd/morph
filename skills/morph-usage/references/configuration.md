@@ -821,7 +821,12 @@ header shows completed/total. Pending, in-progress, failed and skipped states
 remain distinct. Collapse the panel or choose among multiple plans; long lists
 scroll within its bounded reader. Core plan events and successful tool results
 drive progress, with history/snapshot recovery. An unacknowledged request or
-turn completion never completes unfinished tasks automatically.
+turn completion never completes unfinished tasks automatically. When all tasks
+in a nonempty plan are completed, it leaves the floating area and becomes a
+collapsed **Plan completed** record at its completion point in the feed. Expand
+the record to inspect its checklist. Other unfinished plans keep floating;
+reopened work floats again while past completion records stay in place.
+History/recovery restores completion records and deduplicates event/tool results.
 Only consecutive chunks of the same text stream extend the current row. Different
 reasoning/Working sources and intervening messages never join across a boundary.
 Identical text from distinct events is preserved; only replayed transport IDs or

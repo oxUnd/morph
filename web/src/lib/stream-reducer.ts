@@ -20,19 +20,22 @@ import type {
 } from "@/types/events";
 import { type AgentMailItem, agentMailItems } from "./agent-mail";
 import {
+  type CompletedPlanItem,
+  completedPlanItems,
   type PlanState,
   parsePlanState,
   planStateAfterResult,
   plansFromTranscript,
 } from "./plan-state";
 import { asRecord, toolFailed } from "./tool-output";
-import { mergeTranscript } from "./transcript";
+import { mergeTranscript, restoreCompletedPlans } from "./transcript";
 
 export type StreamPhase = "idle" | "thinking" | "working" | "waiting" | "done";
 export type ConnectionState = "connecting" | "live" | "reconnecting" | "offline";
 
 export type StreamItem = (
   | AgentMailItem
+  | CompletedPlanItem
   | {
       kind: "user";
       id: string;
@@ -439,6 +442,7 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
     else if (interaction.kind === "operation_approval") next = applyOperationApproval(next, event);
   }
   next.items = mergeTranscript(snapshot.history?.items ?? [], next.items);
+  next.items = restoreCompletedPlans(state.items, next.items);
   next.plan = next.plan ?? plansFromTranscript(next.items) ?? state.plan;
   const restoredCounts = new Map<string, number>();
   const observedCounts = new Map<string, number>();
@@ -540,12 +544,16 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
     case "tool_result": {
       const items = applyToolResult(state.items, event.data as ToolResultEventData);
       const result = items.at(-1);
+      const plan =
+        result?.kind === "tool" ? planStateAfterResult(result, items, state.plan) : state.plan;
       return {
         ...state,
         phase: state.phase === "waiting" ? "waiting" : "working",
-        items,
-        plan:
-          result?.kind === "tool" ? planStateAfterResult(result, items, state.plan) : state.plan,
+        items:
+          result?.kind === "tool"
+            ? [...items, ...completedPlanItems(state.plan, plan, result)]
+            : items,
+        plan,
       };
     }
     case "reflection": {
@@ -604,8 +612,18 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
         event?: { name?: string; data?: { text?: string; display_text?: string } };
       };
       if (data.agent_id && data.agent_id !== "/root") return state;
-      if (data.event?.name === "plan.updated")
-        return { ...state, plan: parsePlanState(data.event.data) ?? state.plan };
+      if (data.event?.name === "plan.updated") {
+        const plan = parsePlanState(data.event.data) ?? state.plan;
+        const completed = completedPlanItems(state.plan, plan, {
+          id: nextId("plan"),
+          turnId: data.turn_id,
+        });
+        return {
+          ...state,
+          plan,
+          items: completed.length ? [...closeReasoning(state.items), ...completed] : state.items,
+        };
+      }
       if (data.event?.name === "react.agent.mail") {
         return {
           ...state,

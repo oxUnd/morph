@@ -20,6 +20,45 @@ export interface PlanState {
   explanation?: string;
 }
 
+export interface CompletedPlanItem {
+  kind: "plan";
+  id: string;
+  turnId: string;
+  plan: SessionPlan;
+  explanation?: string;
+}
+
+export function planCompleted(plan: SessionPlan): boolean {
+  return plan.steps.length > 0 && plan.steps.every((step) => step.status === "completed");
+}
+
+export function activePlans(state: PlanState | null): PlanState | null {
+  if (!state) return null;
+  const plans = state.plans.filter((plan) => !planCompleted(plan));
+  return plans.length ? { ...state, plans } : null;
+}
+
+export function completedPlanItems(
+  previous: PlanState | null,
+  current: PlanState | null,
+  source: { id: string; turnId: string },
+): CompletedPlanItem[] {
+  return (current?.plans ?? [])
+    .filter((plan) => {
+      const before = previous?.plans.find(
+        (entry) => entry.id === plan.id || entry.name === plan.name,
+      );
+      return planCompleted(plan) && (!before || !planCompleted(before));
+    })
+    .map((plan) => ({
+      kind: "plan",
+      id: `completed-plan-${source.id}-${plan.id}`,
+      turnId: source.turnId,
+      plan,
+      explanation: plan.id === current?.selectedPlanId ? current.explanation : undefined,
+    }));
+}
+
 function stepStatus(value: unknown): value is PlanStepStatus {
   return (
     value === "pending" ||

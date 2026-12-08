@@ -1,11 +1,13 @@
 import type { SessionMessage } from "@/types/api";
 import { agentMailItems } from "./agent-mail";
 import { fileMessageDisplay } from "./message-files";
+import { completedPlanItems, type PlanState, planStateAfterResult } from "./plan-state";
 import type { StreamItem } from "./stream-reducer";
 import { asRecord, parseJson, toolFailed } from "./tool-output";
 
 export function historyItems(messages: SessionMessage[]): StreamItem[] {
   const items: StreamItem[] = [];
+  let plan: PlanState | null = null;
   for (const message of [...messages].sort(
     (a, b) => Number(a.sequence_no ?? a.id) - Number(b.sequence_no ?? b.id),
   )) {
@@ -57,7 +59,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
       }
     } else if (message.role === "tool") {
       const result = parseJson(message.content);
-      items.push({
+      const item: Extract<StreamItem, { kind: "tool" }> = {
         kind: "tool",
         phase: "result",
         id,
@@ -67,7 +69,11 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         args: {},
         result,
         status: toolFailed(result) ? "error" : "done",
-      });
+      };
+      items.push(item);
+      const updated = planStateAfterResult(item, items, plan);
+      items.push(...completedPlanItems(plan, updated, item));
+      plan = updated;
     } else if (message.role === "assistant" && message.content) {
       items.push({
         kind: "final",
@@ -100,6 +106,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
 
 function identity(item: StreamItem): string {
   const scope = [item.turnId, item.kind];
+  if (item.kind === "plan") return JSON.stringify([...scope, item.plan.name, item.plan.steps]);
   if (item.kind === "tool")
     return JSON.stringify([
       ...scope,
@@ -116,6 +123,50 @@ function identity(item: StreamItem): string {
   if (item.kind === "user") return JSON.stringify([...scope, !!item.feedback, item.text]);
   if ("text" in item) return JSON.stringify([...scope, item.text]);
   return JSON.stringify([...scope, item.id]);
+}
+
+// A partial recovery may omit the plan tool history and its event replay.
+// Keep confirmed completion records at the nearest surviving transcript boundary.
+export function restoreCompletedPlans(
+  previous: StreamItem[],
+  restored: StreamItem[],
+): StreamItem[] {
+  const items = [...restored];
+  const remaining = new Map<string, number>();
+  for (const item of restored) {
+    if (item.kind !== "plan") continue;
+    const key = identity(item);
+    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+  }
+  for (const [index, item] of previous.entries()) {
+    if (item.kind !== "plan") continue;
+    const key = identity(item);
+    const count = remaining.get(key) ?? 0;
+    if (count) {
+      remaining.set(key, count - 1);
+      continue;
+    }
+    const following = previous
+      .slice(index + 1)
+      .find((entry) => items.some((row) => identity(row) === identity(entry)));
+    if (following) {
+      items.splice(
+        items.findIndex((row) => identity(row) === identity(following)),
+        0,
+        item,
+      );
+      continue;
+    }
+    const preceding = previous
+      .slice(0, index)
+      .reverse()
+      .find((entry) => items.some((row) => identity(row) === identity(entry)));
+    const position = preceding
+      ? items.map(identity).lastIndexOf(identity(preceding)) + 1
+      : items.length;
+    items.splice(position, 0, item);
+  }
+  return items;
 }
 
 function overlay(stored: StreamItem, live: StreamItem): StreamItem {

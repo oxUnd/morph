@@ -88,6 +88,7 @@ Do not assume an older installed binary supports unreleased source changes.
   Request/Process/Result lifecycle updates and generated-file ownership/indentation,
   floating session plans without a full-width reserved row, live task check marks
   and completed/total progress, compact collapsed plans close to the composer,
+  completed plans returning to the feed at their completion point,
   chronological execution/feedback boundaries, event replay deduplication,
   cross-page transcript order and loading earlier messages,
   intermediate-output file links, response copy/quote/share,

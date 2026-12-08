@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { type PlanStepStatus, parsePlanState, plansFromTranscript } from "./plan-state";
-import { createInitialStreamState, type StreamItem, streamReducer } from "./stream-reducer";
-import { historyItems } from "./transcript";
+import {
+  activePlans,
+  type PlanStepStatus,
+  parsePlanState,
+  plansFromTranscript,
+} from "./plan-state";
+import {
+  createInitialStreamState,
+  type StreamItem,
+  type StreamState,
+  streamReducer,
+} from "./stream-reducer";
+import { historyItems, mergeTranscript } from "./transcript";
 
 function registry(statuses: PlanStepStatus[] = ["completed", "in_progress", "pending"]) {
   return {
@@ -45,6 +55,179 @@ const result: Extract<StreamItem, { kind: "tool" }> = {
   status: "done",
   result: { ok: true, data: { text: "Plan updated" } },
 };
+
+function update(state: StreamState, value: unknown): StreamState {
+  const id = state.lastEventId + 1;
+  return streamReducer(state, {
+    type: "event",
+    eventId: id,
+    event: {
+      id,
+      type: "runtime_event",
+      data: { turn_id: "turn", event: { name: "plan.updated", data: value } },
+    },
+  });
+}
+
+function completedHistory() {
+  const metadata = { turn_id: "turn", token_count: 0, compressed: 0, created_at: 0 };
+  return [
+    {
+      ...metadata,
+      id: 1,
+      role: "assistant" as const,
+      kind: "assistant_tool_calls",
+      content: "",
+      payload_json: JSON.stringify({
+        calls: [
+          {
+            tool_call_id: "complete",
+            name: "update_plan",
+            arguments: {
+              plan: registry(["completed", "completed", "completed"]).plans[0]?.steps.map(
+                (step) => ({ step: step.description, status: step.status }),
+              ),
+            },
+          },
+        ],
+      }),
+    },
+    {
+      ...metadata,
+      id: 2,
+      role: "tool" as const,
+      tool_name: "update_plan",
+      tool_call_id: "complete",
+      content: JSON.stringify(result.result),
+    },
+    { ...metadata, id: 3, role: "assistant" as const, content: "Delivered" },
+  ];
+}
+
+describe("completed plans in the feed", () => {
+  it("archives only fully completed nonempty plans, leaving unfinished plans floating", () => {
+    for (const statuses of [
+      [],
+      ["pending"],
+      ["in_progress"],
+      ["failed"],
+      ["skipped"],
+    ] as PlanStepStatus[][]) {
+      const state = update(createInitialStreamState(), registry(statuses));
+      expect(state.items).toEqual([]);
+      expect(activePlans(state.plan)?.plans).toHaveLength(1);
+    }
+    const value = registry(["completed", "completed", "completed"]);
+    value.plans.push(
+      ...registry().plans.map((plan) => ({ ...plan, id: "active", name: "Follow-up" })),
+    );
+    const state = update(createInitialStreamState(), value);
+    expect(state.items.map((item) => item.kind)).toEqual(["plan"]);
+    expect(activePlans(state.plan)?.plans.map((plan) => plan.id)).toEqual(["active"]);
+  });
+
+  it("keeps one completion at its delivery boundary across repeated events and tool acknowledgements", () => {
+    const initial = update(createInitialStreamState(), registry());
+    const finished = registry(["completed", "completed", "completed"]);
+    let state = update(initial, finished);
+    const receipt = state.items[0];
+    state = update(state, finished);
+    state = streamReducer(state, {
+      type: "event",
+      eventId: state.lastEventId + 1,
+      event: {
+        id: state.lastEventId + 1,
+        type: "tool_result",
+        data: {
+          turn_id: "turn",
+          tool: "plan",
+          tool_call_id: "complete",
+          result: { ok: true, data: finished },
+        },
+      },
+    });
+    state = streamReducer(state, { type: "user", id: "later", turnId: "turn", text: "Next task" });
+    expect(state.items.filter((item) => item.kind === "plan")).toEqual([receipt]);
+    expect(state.items.at(-1)?.kind).toBe("user");
+    expect(activePlans(state.plan)).toBeNull();
+  });
+
+  it("shows reopened work again and records a later completion without changing the old receipt", () => {
+    let state = update(
+      createInitialStreamState(),
+      registry(["completed", "completed", "completed"]),
+    );
+    const receipt = state.items[0];
+    state = update(state, registry());
+    expect(activePlans(state.plan)?.plans).toHaveLength(1);
+    expect(state.items[0]).toBe(receipt);
+    state = update(state, registry(["completed", "completed", "completed"]));
+    expect(state.items.filter((item) => item.kind === "plan")).toHaveLength(2);
+    expect(state.items[0]).toBe(receipt);
+    expect(state.items[1]?.id).not.toBe(receipt?.id);
+  });
+
+  it("restores completion from successful update_plan history and reconciles native event identities", () => {
+    const history = completedHistory();
+    const stored = historyItems(history);
+    expect(stored.map((item) => item.kind)).toEqual(["tool", "tool", "plan", "final"]);
+    const live = update(
+      createInitialStreamState(),
+      registry(["completed", "completed", "completed"]),
+    );
+    const merged = mergeTranscript(history, live.items);
+    expect(merged.filter((item) => item.kind === "plan")).toHaveLength(1);
+    expect(merged.map((item) => item.kind)).toEqual(["tool", "tool", "plan", "final"]);
+    const restored = streamReducer(live, {
+      type: "event",
+      eventId: 2,
+      event: {
+        id: 2,
+        type: "snapshot",
+        data: {
+          turn_id: "turn",
+          status: "completed",
+          history: { items: history },
+          events: [
+            {
+              name: "plan.updated",
+              turn_id: "turn",
+              data: registry(["completed", "completed", "completed"]),
+            },
+          ],
+        },
+      },
+    });
+    expect(restored.items.filter((item) => item.kind === "plan")).toHaveLength(1);
+    expect(activePlans(restored.plan)).toBeNull();
+  });
+
+  it("retains confirmed completion before a surviving later answer during partial recovery", () => {
+    let state = update(
+      createInitialStreamState(),
+      registry(["completed", "completed", "completed"]),
+    );
+    const id = state.lastEventId + 1;
+    state = streamReducer(state, {
+      type: "event",
+      eventId: id,
+      event: { id, type: "final", data: { turn_id: "turn", text: "Delivered" } },
+    });
+    const history = completedHistory().slice(-1);
+    state = streamReducer(state, {
+      type: "event",
+      eventId: 3,
+      event: {
+        id: 3,
+        type: "snapshot",
+        data: { turn_id: "turn", status: "completed", history: { items: history }, events: [] },
+      },
+    });
+    expect(state.items.map((item) => item.kind)).toEqual(["plan", "final"]);
+    expect(activePlans(state.plan)).toBeNull();
+    expect(streamReducer(state, { type: "reset" }).items).toEqual([]);
+  });
+});
 
 describe("session plan state", () => {
   it("reads the core registry and structured tool envelope without inventing statuses", () => {
