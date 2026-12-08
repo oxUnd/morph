@@ -325,7 +325,8 @@ add_custom_target(morph-data ALL
 		${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_DATADIR}/morph/tiktoken/
 	COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		${CMAKE_SOURCE_DIR}/docs/morph.txt
-		${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_DATADIR}/morph/morph.txt
+		${CMAKE_SOURCE_DIR}/docs/morph-fastcgi.txt
+		${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_DATADIR}/morph/
 	COMMAND ${CMAKE_COMMAND} -E copy_directory
 		${CMAKE_SOURCE_DIR}/skills
 		${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_DATADIR}/morph/skills
@@ -394,6 +395,7 @@ install(FILES
 install(FILES
 	${CMAKE_SOURCE_DIR}/misc/morph-logo.png
 	${CMAKE_SOURCE_DIR}/docs/morph.txt
+	${CMAKE_SOURCE_DIR}/docs/morph-fastcgi.txt
 	DESTINATION ${CMAKE_INSTALL_DATADIR}/morph
 )
 install(DIRECTORY ${CMAKE_SOURCE_DIR}/skills/

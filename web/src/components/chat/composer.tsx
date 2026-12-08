@@ -1,10 +1,11 @@
 import { ArrowUp, FileText, Loader2, Square, X } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { type ClipboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { errorMessage } from "@/lib/api";
 import type { VideoClip } from "@/lib/media-selection";
-import type { DraftFile } from "@/lib/message-files";
+import { AttachmentUploadError, type DraftFile } from "@/lib/message-files";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import { AttachmentPicker } from "./attachment-picker";
 
@@ -42,6 +43,7 @@ export function Composer({
   onRemoveQuote?: () => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [pasteFailure, setPasteFailure] = useState<{ message: string; files: File[] } | null>(null);
   useLayoutEffect(() => {
     if (focusVersion) textareaRef.current?.focus();
   }, [focusVersion]);
@@ -52,6 +54,34 @@ export function Composer({
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
   }, [value]);
+
+  async function uploadPastedImages(files: File[]) {
+    if (!onUpload) return;
+    try {
+      await onUpload(files);
+    } catch (failure) {
+      const remaining = failure instanceof AttachmentUploadError ? failure.remaining : files;
+      setPasteFailure((current) => ({
+        message: errorMessage(failure),
+        files: [...(current?.files ?? []), ...remaining],
+      }));
+    }
+  }
+
+  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (disabled || !onUpload) return;
+    const clipboard = event.clipboardData;
+    let images = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
+    if (!images.length) {
+      images = Array.from(clipboard.items)
+        .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null);
+    }
+    if (!images.length) return;
+    if (!clipboard.getData("text/plain")) event.preventDefault();
+    void uploadPastedImages(images);
+  }
 
   async function submit() {
     if ((!value.trim() && !files.length && !quote) || sending || stopping || disabled || uploading)
@@ -120,6 +150,7 @@ export function Composer({
           rows={1}
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={paste}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -163,6 +194,36 @@ export function Composer({
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           Uploading attachments…
         </p>
+      )}
+      {pasteFailure && (
+        <div
+          role="alert"
+          className="mt-2 flex flex-wrap items-center gap-2 text-xs text-destructive"
+        >
+          <span className="min-w-0 flex-1 break-words">
+            Pasted images could not be attached: {pasteFailure.message}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled || uploading}
+            onClick={() => {
+              const files = pasteFailure.files;
+              setPasteFailure(null);
+              void uploadPastedImages(files);
+            }}
+          >
+            Retry upload
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Discard failed pasted images"
+            onClick={() => setPasteFailure(null)}
+          >
+            <X />
+          </Button>
+        </div>
       )}
       <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
         {running

@@ -19,6 +19,12 @@ import type {
   TurnStartEventData,
 } from "@/types/events";
 import { type AgentMailItem, agentMailItems } from "./agent-mail";
+import {
+  type PlanState,
+  parsePlanState,
+  planStateAfterResult,
+  plansFromTranscript,
+} from "./plan-state";
 import { asRecord, toolFailed } from "./tool-output";
 import { mergeTranscript } from "./transcript";
 
@@ -107,6 +113,7 @@ export type PendingInteraction =
     };
 
 export interface StreamState {
+  plan: PlanState | null;
   connection: ConnectionState;
   phase: StreamPhase;
   turnId: string | null;
@@ -135,6 +142,7 @@ function nextId(prefix: string): string {
 
 export function createInitialStreamState(): StreamState {
   return {
+    plan: null,
     connection: "connecting",
     phase: "idle",
     turnId: null,
@@ -366,6 +374,7 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
     "react.reflection": "reflection",
     "react.user.steer": "runtime_event",
     "react.agent.mail": "runtime_event",
+    "plan.updated": "runtime_event",
   };
   for (const event of snapshot.events ?? []) {
     if (event.agent_id && event.agent_id !== "/root") continue;
@@ -430,6 +439,7 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
     else if (interaction.kind === "operation_approval") next = applyOperationApproval(next, event);
   }
   next.items = mergeTranscript(snapshot.history?.items ?? [], next.items);
+  next.plan = next.plan ?? plansFromTranscript(next.items) ?? state.plan;
   const restoredCounts = new Map<string, number>();
   const observedCounts = new Map<string, number>();
   const userKey = (turnId: string | null, text: string) => JSON.stringify([turnId, text]);
@@ -527,12 +537,17 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
         phase: "working",
         items: applyToolStream(state.items, event.data as ToolStreamEventData),
       };
-    case "tool_result":
+    case "tool_result": {
+      const items = applyToolResult(state.items, event.data as ToolResultEventData);
+      const result = items.at(-1);
       return {
         ...state,
         phase: state.phase === "waiting" ? "waiting" : "working",
-        items: applyToolResult(state.items, event.data as ToolResultEventData),
+        items,
+        plan:
+          result?.kind === "tool" ? planStateAfterResult(result, items, state.plan) : state.plan,
       };
+    }
     case "reflection": {
       const data = event.data as TextEventData;
       return {
@@ -589,6 +604,8 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
         event?: { name?: string; data?: { text?: string; display_text?: string } };
       };
       if (data.agent_id && data.agent_id !== "/root") return state;
+      if (data.event?.name === "plan.updated")
+        return { ...state, plan: parsePlanState(data.event.data) ?? state.plan };
       if (data.event?.name === "react.agent.mail") {
         return {
           ...state,

@@ -8,6 +8,7 @@ import { useSessionStream } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
 import { api, errorMessage } from "@/lib/api";
 import type { ActionRequest } from "@/lib/interactions";
+import { plansFromTranscript } from "@/lib/plan-state";
 import { queryKeys } from "@/lib/query-keys";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
@@ -20,6 +21,7 @@ import { ChatMessage } from "./chat-message";
 import { Composer } from "./composer";
 import { ConversationTitle } from "./conversation-title";
 import { EmptyState } from "./empty-state";
+import { PlanPanel } from "./plan-panel";
 import { AskUserCard } from "./question-card";
 import { ReasoningBlock } from "./reasoning-block";
 import { ToolArtifacts } from "./tool-artifacts";
@@ -210,6 +212,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
       item.kind === "user" && !!item.feedback && !!item.delivery && item.delivery !== "delivered",
   );
   const transcript = items.filter((item) => !pendingFeedback.some((feedback) => feedback === item));
+  const plan = useMemo(() => state.plan ?? plansFromTranscript(items), [state.plan, items]);
   const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();
   const running = !!state.turnId;
@@ -349,19 +352,29 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             )}
           </div>
         </div>
-        {showLatest && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-            <Button
-              variant="outline"
-              size="sm"
-              className="pointer-events-auto bg-background"
-              onClick={jumpToLatest}
-            >
-              <ArrowDown />
-              Latest messages
-            </Button>
+        {plan?.plans.length || showLatest ? (
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-0 z-20 mx-auto flex w-full max-w-[1040px] flex-col items-end gap-2 px-5 sm:px-10",
+              plan?.plans.length ? "bottom-0" : "bottom-3",
+            )}
+          >
+            {showLatest && (
+              <div className="flex w-full justify-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="pointer-events-auto bg-background"
+                  onClick={jumpToLatest}
+                >
+                  <ArrowDown />
+                  Latest messages
+                </Button>
+              </div>
+            )}
+            {plan?.plans.length ? <PlanPanel key={sessionId} state={plan} /> : null}
           </div>
-        )}
+        ) : null}
       </div>
       <div className="mx-auto w-full max-w-[1040px] shrink-0 px-5 pb-5 pt-2 sm:px-10">
         {pendingFeedback.length > 0 && (

@@ -643,7 +643,9 @@ This behavior requires no configuration.
 
 ## FastCGI Web adapter
 
-Read `*morph-fastcgi*` and the source `src/sapi/fastcgi/README.md` for the full API.
+Read `*morph-fastcgi*` in `morph-fastcgi.txt`, beside `morph.txt`; resolve the
+manual relative to the activated skill as described in [the skill](../SKILL.md).
+The source `src/sapi/fastcgi/README.md` documents the full API and deployment.
 Build with `-DBUILD_FASTCGI=ON`. Set `MORPH_FCGI_CONFIG` to the model/tool config;
 credentials belong in `api_key_env` environment variables.
 
@@ -808,6 +810,18 @@ and missing call IDs are never guessed. Expanded cards show Request arguments,
 Process output and Result, followed by Full result details. Messages and other
 invocations keep their relative delivery order, without turn grouping or sorting.
 Restored history follows `sequence_no`.
+Tool headers have no enclosing border or horizontal inset and align with Working
+and Reasoning rows.
+The session Plan panel floats immediately above the composer at the lower-right
+of the feed. Its collapsed state is a compact progress strip. **Latest messages**
+appears above the panel when needed, without reserving a gap below it. Feed
+height stays unchanged, and content outside the panel remains interactive.
+The plan stays visible while work runs. Completed tasks show check marks and the
+header shows completed/total. Pending, in-progress, failed and skipped states
+remain distinct. Collapse the panel or choose among multiple plans; long lists
+scroll within its bounded reader. Core plan events and successful tool results
+drive progress, with history/snapshot recovery. An unacknowledged request or
+turn completion never completes unfinished tasks automatically.
 Only consecutive chunks of the same text stream extend the current row. Different
 reasoning/Working sources and intervening messages never join across a boundary.
 Identical text from distinct events is preserved; only replayed transport IDs or
@@ -856,6 +870,16 @@ text, up to 16 per message. Navigation and failed sends preserve them; successfu
 sends preserve edits and newly added files made during the request. Running turns
 receive attachments through the existing feedback queue with `expedite: false`.
 Draft attachments are held in browser memory and clear on page reload.
+
+Paste clipboard images or screenshots into the input with **Cmd+V** (macOS) or
+**Ctrl+V**. They upload directly into the existing attachment list, without a crop
+dialog or automatic message submission. Plain text still pastes normally,
+including text alongside an image. Image URLs and HTML without image bytes are
+not uploaded. Failed pasted images keep their bytes for **Retry upload**, which
+retries only unfinished files; **Discard failed pasted images** clears the retry.
+The existing 16-file and 64 MiB-per-file limits and running-turn feedback path
+apply. Unuploaded clipboard selections clear on navigation or reload; completed
+uploads follow ordinary draft/file retention.
 
 The input paperclip selects multiple local files, images or videos. **Attach
 original** uploads unchanged bytes; **Attach selected region** uploads an image

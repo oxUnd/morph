@@ -138,7 +138,7 @@ is included. Use Windows Terminal ≥ 1.22 for native image previews:
 | Memory and automation | [Memory](docs/memory.md), [scheduled tasks](docs/scheduled-tasks.md), [hooks](docs/hooks.md) |
 | Checkpoints and collaboration | [Checkpoints](docs/checkpointing.md), [subagents](docs/multi-agent.md) |
 | Extensions and dynamic tools | [Extensions](docs/extension-development.md), [QuickJS tools](docs/quickjs-tools.md) |
-| Web interface | [FastCGI deployment and API](src/sapi/fastcgi/README.md) |
+| Web interface | [FastCGI/Web manual](docs/morph-fastcgi.txt), [deployment and API](src/sapi/fastcgi/README.md) |
 | Development | [Agent guide](AGENTS.md), [runtime architecture](docs/runtime-architecture.md) |
 
 See the [documentation index](docs/README.md) for all guides.

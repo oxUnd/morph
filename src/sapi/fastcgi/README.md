@@ -1,6 +1,8 @@
 # morph-fastcgi
 
 A FastCGI HTTP/SSE adapter over the public Morph runtime client protocol.
+For browser workflows and the shipped user manual, see
+[morph-fastcgi.txt](../../../docs/morph-fastcgi.txt).
 It speaks FastCGI, not HTTP: put nginx, Apache or another FastCGI gateway in
 front of it. The supplied Web application consumes this API.
 
@@ -311,8 +313,9 @@ record. The presentation model groups by turn, tool-call ID and tool name;
 request, process and result events update that card even across intervening
 messages or parallel invocations. Separate calls of the same tool never merge;
 records without a call ID remain independent. Expanded cards show Request
-arguments, Process output and Result, with Full result below. Stable call keys
-preserve expanded state when history recovers a missing request or a result
+arguments, Process output and Result, with Full result below. Tool headers are
+borderless and align with Working/Reasoning without horizontal inset. Stable
+call keys preserve expanded state when history recovers a missing request or a result
 arrives. Other messages and invocations keep their relative server delivery
 order; restored history uses `sequence_no`. Turn IDs never collect or sort
 messages. Only adjacent
@@ -331,6 +334,22 @@ expands independently. Thought and reasoning stay in
 compact, collapsed rows without a moving text preview. Expanding a row pauses
 conversation following and opens a bounded, independently scrollable reader.
 Live reader text updates every 250 ms; completion flushes the full text at once.
+The current session's Plan panel overlays the lower-right transcript area above
+the composer, with a floating surface, collapse control and a bounded task reader.
+It does not reserve a full-width footer row or reduce transcript height. The
+overlay wrapper passes pointer events through outside the panel; the panel alone
+accepts interaction. The panel sits immediately above the composer; collapsing
+it leaves a compact, content-width progress strip at that same lower-right anchor.
+Latest messages stacks above the plan when shown, avoiding a permanent spacer
+between the panel and composer.
+It shows completed/total and individual completed check marks; pending, running,
+failed and skipped tasks retain their actual states. Multiple plans are selectable.
+The browser consumes root `plan.updated` runtime events and structured
+`plan_state` results from `plan`. For `update_plan` history acknowledgements,
+the successful result is matched to its full request by turn and tool-call ID.
+Failed/unconfirmed calls never update the checklist, and turn completion does
+not complete tasks. Snapshots replay plan events; history restores confirmed
+tool state. No extra model calls or frontend-owned execution are involved.
 New text preserves the reading position; **Jump to latest** moves only the reader.
 Copy always includes the full current text. Scrolling up also pauses conversation
 following; **Latest messages** resumes it. The overlay hides at the bottom or
@@ -380,6 +399,16 @@ current composer. Attachments retain the text draft, support removal and stay
 session-local across navigation. The limit is 16; attachment-only messages are
 supported. Failure preserves the draft and selected files. Success clears only
 submitted files and preserves concurrent edits. Reload clears unsent drafts/files.
+
+Pasting an image or screenshot into the composer (Cmd+V on macOS, Ctrl+V
+elsewhere) uploads the clipboard's image files through the same session upload
+API and adds them directly to the draft, without opening the crop editor or
+submitting a turn. Plain text retains native pasting, even beside image bytes;
+HTML/image URLs alone do not trigger image uploads. Failed images remain in the
+composer's retry until retried or discarded; partial batches retry only remaining
+files. Attachment/storage limits, upload progress and send blocking are shared
+with other uploads. Unuploaded clipboard selections clear on navigation/reload;
+completed uploads retain the existing session draft and Files behavior.
 
 The composer's paperclip accepts multiple local files, images and videos. Each
 selection opens a preview: **Attach original** keeps its bytes; images also offer

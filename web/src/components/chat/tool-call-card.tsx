@@ -44,14 +44,14 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
         if (value) onInspect();
         setExpanded(value);
       }}
-      className="my-2 min-w-0 overflow-hidden rounded-lg border border-border"
+      className="min-w-0 py-1"
       data-tool-call-id={run.toolCallId || undefined}
     >
       <Collapsible.Trigger asChild>
         <button
           type="button"
           aria-label={`${run.tool} ${label}${summary ? `: ${summary}` : ""}`}
-          className="flex w-full items-start gap-2 p-3 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex w-full items-start gap-2 rounded py-1 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Icon
             className={cn(
@@ -80,7 +80,7 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
           />
         </button>
       </Collapsible.Trigger>
-      <Collapsible.Content className="min-w-0 border-t border-border px-3 pb-2">
+      <Collapsible.Content className="min-w-0 pt-1">
         {request && (
           <section aria-label="Request">
             <details className="my-2 text-xs text-muted-foreground">
@@ -113,7 +113,7 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
         )}
       </Collapsible.Content>
       {!!run.artifacts.length && (
-        <div className="border-t border-border px-3 py-2">
+        <div className="py-1">
           <ToolArtifacts items={run.artifacts} tool={run.tool} />
         </div>
       )}

@@ -7,16 +7,23 @@ metadata:
 
 # Morph Usage
 
-Ground answers in the manual shipped with the skill's version. Using the
-activated skill `dir`, resolve `../../morph.txt` for a build/install tree or
-`../../docs/morph.txt` for a source checkout. These paths are relative to that
-skill directory, not the process working directory. For example,
-`<prefix>/share/morph/skills/morph-usage` reads `<prefix>/share/morph/morph.txt`,
-while `<checkout>/skills/morph-usage` reads `<checkout>/docs/morph.txt`.
-Fall back to `docs/morph.txt` in the working directory only when the skill-relative
-manual is unavailable. Read the relevant tagged sections, not the entire
-manual. If none is readable, state that limitation rather than inventing
-commands or settings.
+Ground answers in the manuals shipped with the skill's version. Use
+`morph-fastcgi.txt` for FastCGI and Web questions and `morph.txt` for shared
+configuration, models, tools and CLI questions. Resolve each manual relative
+to the activated skill `dir`:
+
+| Manual | Build/install tree | Source checkout |
+| --- | --- | --- |
+| `morph.txt` | `../../morph.txt` | `../../docs/morph.txt` |
+| `morph-fastcgi.txt` | `../../morph-fastcgi.txt` | `../../docs/morph-fastcgi.txt` |
+
+These paths are relative to the skill directory, not the process working
+directory. For example, `<prefix>/share/morph/skills/morph-usage` reads both
+manuals from `<prefix>/share/morph/`, while `<checkout>/skills/morph-usage` reads
+them from `<checkout>/docs/`. Fall back to the matching file under `docs/` in
+the working directory only when the skill-relative manual is unavailable.
+Read the relevant tagged sections, not the entire manual. If no matching manual
+is readable, state that limitation rather than inventing commands or settings.
 
 For setup, model configuration, thinking, recap settings, process waits, or host automation, read
 [references/configuration.md](references/configuration.md). It explains the
@@ -76,19 +83,22 @@ Do not assume an older installed binary supports unreleased source changes.
   agent reports, file browsing, full-height source readers, creation/modification timestamps,
   media previews that fit the panel while preserving aspect ratio,
   native image/audio/video streaming, seeking and browser codec limitations,
-  user-message backgrounds, server-ordered messages, one card per tool invocation,
+  user-message backgrounds, server-ordered messages, borderless tool invocation rows
+  aligned with Working/Reasoning, one card per tool invocation,
   Request/Process/Result lifecycle updates and generated-file ownership/indentation,
+  floating session plans without a full-width reserved row, live task check marks
+  and completed/total progress, compact collapsed plans close to the composer,
   chronological execution/feedback boundaries, event replay deduplication,
   cross-page transcript order and loading earlier messages,
   intermediate-output file links, response copy/quote/share,
   server-persisted helpful/unhelpful ratings, title editing, compact generated files,
   lazy thumbnails, backend-owned artifact/message associations,
-  generation prompts, reusing files as message attachments, local file uploads
+  generation prompts, reusing files as message attachments, clipboard image pasting, local file uploads
   and cumulative storage quotas,
   image crop selection, video time-range clipping and video frame selection,
   user roles, admin invitations, ledger-backed total/per-user token statistics,
   date filters, daily token trends and annual activity heatmaps
-  and Web actions: `*morph-fastcgi*`
+  and Web actions: `*morph-fastcgi*` in `morph-fastcgi.txt`
   and [FastCGI configuration](references/configuration.md#fastcgi-web-adapter).
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.

@@ -94,6 +94,46 @@ describe("execution detail reading", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("keeps the session plan outside the scrolling feed and updates completion markers", () => {
+    const state = createInitialStreamState();
+    state.plan = {
+      selectedPlanId: "plan",
+      plans: [
+        {
+          id: "plan",
+          name: "Task plan",
+          goal: "",
+          steps: [
+            { id: 1, description: "Inspect workspace", status: "completed" },
+            { id: 2, description: "Apply changes", status: "in_progress" },
+          ],
+        },
+      ],
+    };
+    state.items = [{ kind: "final", id: "reply", turnId: "turn", text: "Work is underway" }];
+    setStream(state);
+    const view = render(<ChatView sessionId="session" title="Conversation" />);
+    const panel = screen.getByRole("complementary", { name: "Session plan" });
+    expect(panel.closest(".overflow-y-auto")).toBeNull();
+    const progress = within(panel).getByRole("button", { name: "Plan: 1 of 2 tasks completed" });
+    fireEvent.click(progress);
+    setStream({
+      ...state,
+      plan: {
+        plans: state.plan.plans.map((plan) => ({
+          ...plan,
+          steps: plan.steps.map((step) => ({ ...step, status: "completed" })),
+        })),
+      },
+    });
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.getByRole("button", { name: "Plan: 2 of 2 tasks completed" })).toBe(progress);
+    expect(progress.getAttribute("aria-expanded")).toBe("false");
+    setStream(createInitialStreamState());
+    view.rerender(<ChatView sessionId="other-session" title="Other conversation" />);
+    expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
+  });
+
   it("loads earlier history pages without repeating live answers or changing their order", () => {
     const state = createInitialStreamState();
     state.items = [
