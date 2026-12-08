@@ -1505,12 +1505,14 @@ to smaller windows while preserving room for chat. On narrow screens navigation
 remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
 The conversation and composer share a centered content width. User messages have
-a subtle background. The transcript keeps server delivery order; restored
-history follows sequence_no. Turn IDs never collect or sort rows. Consecutive
-call, streamed output and result records for the same tool-call ID share one
-tool block. Intervening messages or other calls remain boundaries; later results
-stay at their delivery position with the original arguments and a call identifier.
-Expanded tool blocks put Arguments before Output and Full result below it.
+a subtle background. The transcript places each tool invocation at its first
+received record; later request, process and result events update that same card,
+even when feedback, reasoning or other calls arrive between them. Identity uses
+turn, tool-call ID and tool name; separate invocations of the same tool never
+merge. Missing call IDs are not guessed. Expanded cards show Request arguments,
+Process output and Result in that order, with Full result available below.
+Messages and other invocations retain their relative server delivery order;
+restored history follows sequence_no. Turn IDs never collect or sort messages.
 Only adjacent chunks of the same text stream extend one row. Reasoning, Working
 text, user input, agent mail and different turns remain separate boundaries.
 Distinct server events with identical text remain distinct; replayed event IDs
@@ -1521,7 +1523,8 @@ page and reconciles stored records without moving existing live rows.
 Generated files appear as compact, indented links inside their owning tool block,
 visible even when its details are collapsed, and remain available through Files.
 Ownership uses backend attachment/call identities, never the nearest tool name.
-Late files stay at their delivery position with an owner label. Intermediate
+Late files join the same invocation card when their recorded owner is available;
+unmatched files retain their delivery position and an owner label. Intermediate
 images and videos do not create standalone
 media cards; final replies display media where the model explicitly references it.
 Tool status is represented by its icon, with an accessible text label.

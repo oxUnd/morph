@@ -153,7 +153,7 @@ describe("execution detail reading", () => {
     ).toBeTruthy();
   });
 
-  it("renders every row in server order without execution groups", () => {
+  it("updates one invocation across feedback without regrouping other messages", () => {
     const state = complete(thinking());
     state.items = [
       {
@@ -192,9 +192,8 @@ describe("execution detail reading", () => {
     render(<ChatView sessionId="session" title="Conversation" />);
     expect(screen.queryByRole("region", { name: "Execution process" })).toBeNull();
     const ordered = [
-      screen.getByRole("button", { name: /exec.*Call/ }),
+      screen.getByRole("button", { name: /exec.*Done/ }),
       screen.getByText("Correction between call and result"),
-      screen.getByRole("button", { name: /exec.*Result/ }),
       screen.getByText("B finished"),
       screen.getByText("A continued"),
     ];
@@ -204,7 +203,8 @@ describe("execution detail reading", () => {
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole("button", { name: /exec.*Result/ }));
+    expect(document.querySelectorAll('[data-tool-call-id="first"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /exec.*Done/ }));
     expect(screen.getByText("Late result")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Execution details/ })).toBeNull();
   });
@@ -232,16 +232,24 @@ describe("execution detail reading", () => {
     );
     setStream(state);
     const view = render(content());
-    const trigger = screen.getByRole("button", { name: /exec.*Call/ });
+    const trigger = screen.getByRole("button", { name: /exec.*Requested/ });
     fireEvent.click(trigger);
     for (const event of [
       {
         id: 2,
+        type: "runtime_event",
+        data: {
+          turn_id: "turn",
+          event: { name: "react.user.steer", data: { text: "Keep the compiler settings" } },
+        },
+      },
+      {
+        id: 3,
         type: "tool_stream",
         data: { turn_id: "turn", tool: "exec", tool_call_id: "compile", text: "Building" },
       },
       {
-        id: 3,
+        id: 4,
         type: "tool_result",
         data: {
           turn_id: "turn",
@@ -251,7 +259,7 @@ describe("execution detail reading", () => {
         },
       },
       {
-        id: 4,
+        id: 5,
         type: "artifact_ready",
         data: {
           id: "program",
@@ -268,13 +276,17 @@ describe("execution detail reading", () => {
       state = streamReducer(state, { type: "event", eventId: event.id, event });
     setStream(state);
     view.rerender(content());
-    const result = screen.getByRole("button", { name: /exec.*Result/ });
+    const result = screen.getByRole("button", { name: /exec.*Done/ });
     expect(result).toBe(trigger);
     expect(result.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.queryByRole("button", { name: /exec.*Call/ })).toBeNull();
+    expect(document.querySelectorAll('[data-tool-call-id="compile"]')).toHaveLength(1);
+    expect(
+      result.compareDocumentPosition(screen.getByText("Keep the compiler settings")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const card = result.closest("[data-tool-call-id]") as HTMLElement;
-    const argumentsHeading = within(card).getByText("Arguments", { selector: "summary" });
-    const outputHeading = within(card).getByText("Output", { selector: "span" });
+    const argumentsHeading = within(card).getByText("Request", { selector: "summary" });
+    const outputHeading = within(card).getByText("Result", { selector: "span" });
     expect(
       argumentsHeading.compareDocumentPosition(outputHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -290,7 +302,7 @@ describe("execution detail reading", () => {
     expect(open).toHaveBeenCalledWith({ path: "", artifact: "program" });
   });
 
-  it("shows a late artifact with its recorded owner without putting it under another result", () => {
+  it("adds a late artifact to its original invocation instead of the intervening tool", () => {
     const state = createInitialStreamState();
     state.items = [
       {
@@ -335,11 +347,14 @@ describe("execution detail reading", () => {
     ];
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
-    const files = screen.getByRole("list", { name: "Generated files" });
-    expect(files.closest("[data-tool-call-id]")).toBeNull();
-    expect(files.textContent).toContain("img_gen");
-    const other = screen.getByRole("button", { name: /img_qa.*Result/ });
-    expect(other.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const files = screen.getByRole("list", { name: "img_gen generated files" });
+    expect(files.closest("[data-tool-call-id]")?.getAttribute("data-tool-call-id")).toBe(
+      "image-call",
+    );
+    const other = screen.getByRole("button", { name: /img_qa.*Done/ });
+    expect(
+      within(other.closest("[data-tool-call-id]") as HTMLElement).queryByRole("list"),
+    ).toBeNull();
   });
 
   it("preserves distinct identical answers and quotes their stable row identity", () => {
@@ -430,7 +445,7 @@ describe("execution detail reading", () => {
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
     const question = screen.getByText("Which version?");
-    const result = screen.getByRole("button", { name: /exec.*Result/ });
+    const result = screen.getByRole("button", { name: /exec.*Done/ });
     expect(
       question.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

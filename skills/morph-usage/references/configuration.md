@@ -800,13 +800,14 @@ default. Arrow keys adjust by 16 pixels (Shift: 64); Home/End reach the current
 limits, and Escape cancels a drag. Limits adapt to the available space while
 reserving room for chat. Narrow layouts keep the navigation drawer and full-width
 Files view without resize handles. Resizing preserves drafts and media playback.
-User messages have a subtle background. The transcript keeps records
-in server delivery order, with no turn grouping or turn-based sorting. Restored
-history follows `sequence_no`. Consecutive calls, live output and results with
-the same tool-call ID share one tool block. Intervening input or other calls stay
-as boundaries. Late results keep their delivery position and display the original
-arguments and a call identifier. Expanded blocks show Arguments before Output,
-with Full result available below it.
+User messages have a subtle background. Each tool invocation uses one card at
+its first received record. Request, process and result events update that card
+even across intervening messages or parallel calls. Identity includes turn,
+tool-call ID and tool name; repeated calls of the same tool remain independent,
+and missing call IDs are never guessed. Expanded cards show Request arguments,
+Process output and Result, followed by Full result details. Messages and other
+invocations keep their relative delivery order, without turn grouping or sorting.
+Restored history follows `sequence_no`.
 Only consecutive chunks of the same text stream extend the current row. Different
 reasoning/Working sources and intervening messages never join across a boundary.
 Identical text from distinct events is preserved; only replayed transport IDs or
@@ -817,7 +818,8 @@ messages** follows the previous sequence cursor and retains loaded pages, withou
 moving live rows. Generated files are compact, indented links within their owning
 tool block and stay visible when its details are collapsed. Backend attachment
 and call identities determine ownership; the browser never guesses from proximity.
-Late files keep their delivery position with an owner label. Files are also
+Late files join their identified invocation card; unmatched files retain their
+delivery position with an owner label. Files are also
 available in Files. Intermediate images/videos never insert
 standalone media cards. Final replies show media where the model explicitly
 references it. Each tool block or reasoning row expands independently for reading.

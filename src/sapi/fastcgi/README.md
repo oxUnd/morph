@@ -306,12 +306,16 @@ to resize it. Each width is remembered in this browser. Double-click or Enter
 resets a divider; arrows adjust by 16 px (Shift: 64), Home/End reach its limits,
 and Escape cancels dragging. Width limits preserve room for chat; narrow screens
 keep their drawer/full-width file layout. Resizing retains drafts and playback.
-The transcript keeps server delivery order; restored history uses `sequence_no`.
-Turn IDs do not collect or reorder rows. Consecutive call, output and result
-records with the same tool-call ID share one visual tool block. Intervening
-messages or other calls remain boundaries. Late results stay at their delivery
-position with their original arguments and call identifier. Expanded blocks put
-Arguments before Output, with Full result below it. Only adjacent
+Each tool invocation uses one `ToolCallCard`, anchored to its first received
+record. The presentation model groups by turn, tool-call ID and tool name;
+request, process and result events update that card even across intervening
+messages or parallel invocations. Separate calls of the same tool never merge;
+records without a call ID remain independent. Expanded cards show Request
+arguments, Process output and Result, with Full result below. Stable call keys
+preserve expanded state when history recovers a missing request or a result
+arrives. Other messages and invocations keep their relative server delivery
+order; restored history uses `sequence_no`. Turn IDs never collect or sort
+messages. Only adjacent
 chunks of the same text stream extend a row. Different sources and intervening
 messages remain boundaries. Distinct events with identical content remain distinct;
 replayed event IDs/runtime sequences are deduplicated. Final completion replaces
@@ -320,8 +324,9 @@ remain at their arrival positions. **Load earlier messages** fetches previous
 100-record history pages without moving existing live rows. Generated files are
 compact, indented links inside the owning tool block and remain visible when its
 details are collapsed. Ownership comes from backend attachments/call identities,
-never neighboring tool names; late files stay at their delivery point with an
-owner label. They remain available in Files. Each tool block or reasoning row
+never neighboring tool names. Late files join the identified invocation card;
+unmatched files stay at their delivery point with an owner label. They remain
+available in Files. Each tool card or reasoning row
 expands independently. Thought and reasoning stay in
 compact, collapsed rows without a moving text preview. Expanding a row pauses
 conversation following and opens a bounded, independently scrollable reader.

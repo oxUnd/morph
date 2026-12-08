@@ -34,7 +34,7 @@ function StreamItemView({
   onQuote,
   working,
 }: {
-  item: StreamItem;
+  item: Exclude<StreamItem, { kind: "tool" }>;
   onInspect: () => void;
   sessionId?: string;
   responseId?: string;
@@ -62,8 +62,6 @@ function StreamItemView({
           onInspect={onInspect}
         />
       );
-    case "tool":
-      return <ToolCallCard item={item} onInspect={onInspect} />;
     case "final":
       return (
         <ChatMessage
@@ -128,18 +126,7 @@ const Transcript = memo(function Transcript({
 }) {
   return toolRows(items).map((item) => {
     if (item.kind === "tool_run") {
-      const last = item.events.at(-1);
-      return last ? (
-        <ToolCallCard
-          key={item.id}
-          item={last}
-          events={item.events}
-          args={item.args}
-          artifacts={item.artifacts}
-          continuation={item.continuation}
-          onInspect={onInspect}
-        />
-      ) : null;
+      return <ToolCallCard key={item.id} run={item} onInspect={onInspect} />;
     }
     const interaction =
       item.kind === "interaction" ? pending.find((entry) => entry.id === item.id) : undefined;
@@ -219,10 +206,10 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     [messagesQuery.data?.pages, state.items],
   );
   const pendingFeedback = items.filter(
-    (item) =>
-      item.kind === "user" && item.feedback && item.delivery && item.delivery !== "delivered",
+    (item): item is Extract<StreamItem, { kind: "user" }> =>
+      item.kind === "user" && !!item.feedback && !!item.delivery && item.delivery !== "delivered",
   );
-  const transcript = items.filter((item) => !pendingFeedback.includes(item));
+  const transcript = items.filter((item) => !pendingFeedback.some((feedback) => feedback === item));
   const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();
   const running = !!state.turnId;

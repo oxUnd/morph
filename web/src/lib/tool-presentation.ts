@@ -5,74 +5,75 @@ export type ArtifactItem = Extract<StreamItem, { kind: "artifact" }>;
 export interface ToolRun {
   kind: "tool_run";
   id: string;
+  turnId: string;
+  tool: string;
+  toolCallId: string;
   events: ToolItem[];
   artifacts: ArtifactItem[];
-  args: unknown;
-  continuation: boolean;
 }
-export type TranscriptRow = StreamItem | ToolRun;
+export type TranscriptRow = Exclude<StreamItem, { kind: "tool" }> | ToolRun;
 
 export function toolPhase(item: ToolItem) {
   return item.phase ?? (item.result !== undefined ? "result" : "call");
 }
 
-function callKey(item: { turnId: string | null; toolCallId?: string }) {
-  return item.toolCallId ? JSON.stringify([item.turnId, item.toolCallId]) : undefined;
+function callKey(turnId: string, toolCallId: string) {
+  return JSON.stringify([turnId, toolCallId]);
 }
 
-// Only neighboring records can share a visual block. Flattening the blocks
-// always recovers the original server-ordered records without moving a result.
+// A call owns one stable row at its first event. Later lifecycle events update
+// that row; unrelated messages and other calls keep their relative positions.
 export function toolRows(items: StreamItem[]): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
-  const calls = new Map<string, ToolItem>();
+  const calls = new Map<string, ToolRun[]>();
+  const results = new Map<string, ToolRun>();
   for (const item of items) {
-    const previous = rows.at(-1);
     if (item.kind === "tool") {
-      const key = callKey(item);
-      const phase = toolPhase(item);
-      if (key && phase === "call") calls.set(key, item);
-      const candidate = key ? calls.get(key) : undefined;
-      const call = candidate?.tool === item.tool ? candidate : undefined;
-      const last = previous?.kind === "tool_run" ? previous.events.at(-1) : undefined;
-      if (
-        key &&
-        previous?.kind === "tool_run" &&
-        last &&
-        callKey(last) === key &&
-        last.tool === item.tool &&
-        !previous.artifacts.length &&
-        toolPhase(last) !== "result" &&
-        phase !== "call"
-      ) {
-        previous.events.push(item);
-      } else {
-        rows.push({
+      const key = callKey(item.turnId, item.toolCallId);
+      const candidates = item.toolCallId ? (calls.get(key) ?? []) : [];
+      let run = candidates.find((candidate) => candidate.tool === item.tool);
+      if (!run) {
+        run = {
           kind: "tool_run",
-          id: item.id,
-          events: [item],
+          id: item.toolCallId
+            ? `tool-run-${JSON.stringify([item.turnId, item.toolCallId, item.tool])}`
+            : item.id,
+          turnId: item.turnId,
+          tool: item.tool,
+          toolCallId: item.toolCallId,
+          events: [],
           artifacts: [],
-          args: call?.args ?? item.args,
-          continuation: phase !== "call",
-        });
+        };
+        rows.push(run);
+        if (item.toolCallId) calls.set(key, [...candidates, run]);
       }
-    } else if (item.kind === "artifact" && previous?.kind === "tool_run") {
-      const last = previous.events.at(-1);
-      const owner = item.toolCallId || item.artifact.generation?.tool_call_id;
-      const tool = item.tool || item.artifact.generation?.tool;
-      const agent = item.artifact.generation?.agent_id;
-      if (
-        last &&
-        toolPhase(last) === "result" &&
-        (item.resultId === last.id || (owner && owner === last.toolCallId)) &&
-        item.turnId === last.turnId &&
-        (!tool || tool === last.tool) &&
-        (!agent || agent === "/root")
-      )
-        previous.artifacts.push(item);
-      else rows.push(item);
+
+      run.events.push(item);
+      if (toolPhase(item) === "result") results.set(item.id, run);
     } else {
       rows.push(item);
     }
   }
-  return rows;
+
+  return rows.filter((item) => {
+    if (item.kind !== "artifact") return true;
+    const owner = item.toolCallId || item.artifact.generation?.tool_call_id;
+    const tool = item.tool || item.artifact.generation?.tool;
+    const agent = item.artifact.generation?.agent_id;
+    if (agent && agent !== "/root") return true;
+    const recorded = item.resultId ? results.get(item.resultId) : undefined;
+    const candidates = owner
+      ? (calls.get(callKey(item.turnId, owner)) ?? []).filter((run) => !tool || run.tool === tool)
+      : [];
+    const run = recorded ?? (candidates.length === 1 ? candidates[0] : undefined);
+    if (
+      !run ||
+      run.turnId !== item.turnId ||
+      (tool && tool !== run.tool) ||
+      (owner && owner !== run.toolCallId)
+    )
+      return true;
+    run.artifacts.push(item);
+    return false;
+  });
 }

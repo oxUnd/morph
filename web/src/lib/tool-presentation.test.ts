@@ -39,41 +39,65 @@ const artifact: ArtifactItem = {
   },
 };
 
-function checkOrder(items: StreamItem[]) {
-  const rows = toolRows(items);
-  expect(
-    rows.flatMap((row) => (row.kind === "tool_run" ? [...row.events, ...row.artifacts] : [row])),
-  ).toEqual(items);
-  return rows;
-}
-
 describe("tool presentation ownership", () => {
   it("keeps adjacent call, output, result and files in one block with the original arguments", () => {
     const items = [call, stream, result, artifact, { ...artifact, id: "file-next" }];
     const original = structuredClone(items);
-    const rows = checkOrder(items);
+    const rows = toolRows(items);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       kind: "tool_run",
-      id: "call",
       events: [call, stream, result],
       artifacts: [artifact, { ...artifact, id: "file-next" }],
-      args: call.args,
     });
     expect(items).toEqual(original);
   });
 
-  it("preserves parallel completion order and identifies each continuation by its original call", () => {
+  it("keeps parallel invocations of the same tool in separate cards at their request positions", () => {
     const other = { ...call, id: "other-call", toolCallId: "test", args: { command: "test" } };
     const otherResult = { ...result, id: "other-result", toolCallId: "test" };
-    const rows = checkOrder([call, other, result, otherResult]);
-    expect(rows).toHaveLength(4);
-    expect(rows[2]).toMatchObject({ kind: "tool_run", continuation: true, args: call.args });
-    expect(rows[3]).toMatchObject({ kind: "tool_run", continuation: true, args: other.args });
+    const rows = toolRows([call, other, result, otherResult]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ kind: "tool_run", events: [call, result] });
+    expect(rows[1]).toMatchObject({ kind: "tool_run", events: [other, otherResult] });
+  });
+
+  it("keeps a stable identity when partial replay later recovers its request", () => {
+    expect(toolRows([stream])[0]?.id).toBe(toolRows([call, stream, result])[0]?.id);
+  });
+
+  it("does not merge different tool names sharing a malformed call id or guess an ambiguous artifact owner", () => {
+    const other = { ...call, id: "other", tool: "img_gen" };
+    const ambiguous = { ...artifact, tool: undefined };
+    const rows = toolRows([call, other, ambiguous, result]);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({
+      kind: "tool_run",
+      tool: "exec",
+      events: [call, result],
+      artifacts: [],
+    });
+    expect(rows[1]).toMatchObject({
+      kind: "tool_run",
+      tool: "img_gen",
+      events: [other],
+      artifacts: [],
+    });
+    expect(rows[2]).toBe(ambiguous);
+  });
+
+  it("uses explicit ownership even when an artifact is replayed before its tool records", () => {
+    const rows = toolRows([artifact, call, result]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: "tool_run",
+      events: [call, result],
+      artifacts: [artifact],
+    });
   });
 
   it.each(["user", "reasoning", "final"] as const)(
-    "never moves a result across an intervening %s",
+    "updates the existing card across an intervening %s while keeping the message in place",
     (kind) => {
       const boundary: StreamItem =
         kind === "reasoning"
@@ -86,31 +110,31 @@ describe("tool presentation ownership", () => {
               text: "Reading",
             }
           : { kind, id: "boundary", turnId: "turn", text: "Intervening message" };
-      const rows = checkOrder([call, boundary, result, artifact]);
-      expect(rows).toHaveLength(3);
+      const rows = toolRows([call, boundary, result, artifact]);
+      expect(rows).toHaveLength(2);
       expect(rows[1]).toBe(boundary);
-      expect(rows[2]).toMatchObject({
+      expect(rows[0]).toMatchObject({
         kind: "tool_run",
-        continuation: true,
-        events: [result],
+        events: [call, result],
         artifacts: [artifact],
       });
     },
   );
 
-  it("does not attach a late artifact to a different tool or guess ownership from proximity", () => {
+  it("attaches a late artifact to its original call and never guesses ownership from proximity", () => {
     const other = { ...result, id: "other", toolCallId: "other", tool: "img_qa" };
-    const late = checkOrder([result, other, artifact]);
-    expect(late.at(-1)).toBe(artifact);
+    const late = toolRows([result, other, artifact]);
+    expect(late).toHaveLength(2);
+    expect(late[0]).toMatchObject({ kind: "tool_run", artifacts: [artifact] });
     expect(late[1]).toMatchObject({ kind: "tool_run", artifacts: [] });
     const unknown = { ...artifact, toolCallId: undefined };
-    expect(checkOrder([result, unknown]).at(-1)).toBe(unknown);
+    expect(toolRows([result, unknown]).at(-1)).toBe(unknown);
   });
 
   it("keeps different turns, unknown call ids and child-agent artifacts separate", () => {
-    expect(checkOrder([call, { ...result, turnId: "another" }])).toHaveLength(2);
+    expect(toolRows([call, { ...result, turnId: "another" }])).toHaveLength(2);
     expect(
-      checkOrder([
+      toolRows([
         { ...call, toolCallId: "" },
         { ...result, toolCallId: "" },
       ]),
@@ -119,8 +143,8 @@ describe("tool presentation ownership", () => {
       ...artifact,
       artifact: { ...artifact.artifact, generation: { agent_id: "/root/child" } },
     };
-    expect(checkOrder([result, child]).at(-1)).toBe(child);
-    expect(toolRows([result])[0]).toMatchObject({ kind: "tool_run", continuation: true });
+    expect(toolRows([result, child]).at(-1)).toBe(child);
+    expect(toolRows([result])[0]).toMatchObject({ kind: "tool_run", events: [result] });
   });
 
   it("retains explicit history attachment ownership through live reconciliation even without call ids", () => {
@@ -142,7 +166,7 @@ describe("tool presentation ownership", () => {
     const history = historyItems(stored);
     expect(history[1]).toMatchObject({ resultId: "history-4", tool: "exec" });
     const live = { ...artifact, id: "live-file", toolCallId: undefined, tool: undefined };
-    const rows = checkOrder(mergeTranscript(stored, [live]));
+    const rows = toolRows(mergeTranscript(stored, [live]));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       kind: "tool_run",
