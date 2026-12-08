@@ -1171,6 +1171,24 @@ int cli_chat_command_input(struct cli_application *ctx, const char *text)
 	return rc;
 }
 
+int cli_chat_command_start(struct cli_application *ctx, const char *input)
+{
+	if (!cli_chat_active(ctx) || !ctx->input_job || !input ||
+	    !cli_event_queue_is_owner(ctx))
+		return NB_ERR_INVAL;
+
+	if (ctx->input_job->active)
+		return NB_ERR_BUSY;
+
+	int rc = cli_command_job_start(ctx->input_job, ctx, input);
+	if (!rc) {
+		ctx->chat->command_running = 1;
+		ctx->application_command = 0;
+	}
+
+	return rc;
+}
+
 void cli_chat_command_end(struct cli_application *ctx)
 {
 	if (!cli_chat_active(ctx))
@@ -1564,10 +1582,8 @@ static int cli_chat_page_submit(struct cli_chat_page *page, const char *text)
 		} else if (ctx->input_job->active && !strcmp(input, "/recap"))
 			(void)cli_recap_start(ctx, 0);
 		else if (!ctx->input_job->active && !on_owner) {
-			rc = cli_command_job_start(ctx->input_job, ctx, input);
-			if (!rc)
-				page->command_running = 1;
-			else
+			rc = cli_chat_command_start(ctx, input);
+			if (rc)
 				CMD_ERROR(ctx, "could not start command: %s", nb_status_str(rc));
 		} else
 			(void)ctx->input_execute(ctx, input);

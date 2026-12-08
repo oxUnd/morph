@@ -71,6 +71,11 @@ Do not assume an older installed binary supports unreleased source changes.
   [Dynamic tool permissions](references/configuration.md#dynamic-tool-permissions).
   They follow the shared permission policy and process sandbox on all frontends.
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
+  Ext installation displays declared permissions; accepting installation trusts
+  the package. Externally installed packages are already trusted. Session
+  Ask/Auto/Full/Read Only presets do not gate Ext execution or native host services.
+  Executable extensions keep their own manifest sandbox; native declarations
+  describe trusted host code, without providing OS isolation.
   `/mcp list` shows server states and errors; `/mcp info <server>` shows metadata.
   The footer MCP status opens a floating connection panel above the chat;
   see [MCP connection status](references/configuration.md#mcp-connection-status).
@@ -141,6 +146,8 @@ Do not assume an older installed binary supports unreleased source changes.
   Keychain. Keep signing identity stable across updates. Setup also permits a
   hidden key saved in the local config. Never echo real keys.
 - Separate `/recap` (a user-facing catch-up) from `/compress` (context reduction).
+  Focused idle sessions skip automatic recap polling; pending manual recaps still
+  receive updates.
   Neither thinking previews nor recaps require inventing a separate model setting.
 - Explain the actual HTTP status and provider detail when available. A 400
   protocol/config error is not evidence of a network outage or a reason to keep retrying.
@@ -228,6 +235,9 @@ Approvals, questions, confirmations and selectors temporarily replace the input
 region while retaining the draft and status bar. Completion restores focus.
 Completed/failed/cancelled receipts stay in history; ongoing background activity
 remains live after the main turn finishes.
+Model-mode and permission selections apply on the command worker while the
+composer remains editable. Their status snapshots do not reserve turn management
+or make a new message fail as busy.
 
 ## Editing the Active Config
 

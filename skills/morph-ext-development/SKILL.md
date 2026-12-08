@@ -96,9 +96,10 @@ version, never implicitly to the newest bundled release.
    JSON parsing and escaping in a real JSON library. For native extensions,
    return malloc-compatible JSON text and keep nbase-owned allocations inside
    their documented ownership boundaries.
-3. Declare required subprocess sandbox capabilities and paths. Reusing nbase
-   grants no extra authority. Native execution requires host access; selecting
-   a different linker option does not change that requirement.
+3. Declare required capabilities and paths for installation review. Executable
+   extensions enforce their manifest with a subprocess sandbox. Installed native
+   code is trusted with host access; declarations do not isolate its system calls.
+   Neither type inherits session Ask/Auto/Full/Read Only restrictions or grants.
 4. Build the actual artifact. For host imports, check the target's dynamic
    exports and unresolved extension symbols. Exercise the entrypoint with
    success and relevant invalid-input/resource-failure cases. A Python or

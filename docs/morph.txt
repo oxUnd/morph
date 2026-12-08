@@ -695,6 +695,10 @@ Approvals, questions, confirmations and selectors temporarily replace the input
 region, preserving the draft and status bar. Closing the panel restores input
 focus. Completed, failed and cancelled receipts remain in conversation history;
 remaining background work keeps its own live status visible.
+Applying a model-mode or permission choice saves it on the command worker.
+The composer stays editable during the save; completion or failure is reported
+in the original command output. Model and permission status reads use snapshots
+and do not reserve the session's turn-management slot.
 
 Feed marks: ● assistant output or completed action, ◯ pending/unknown action,
 ◉ running action, ✖ failure/timeout, ⚠ warning, – cancelled/skipped action,
@@ -856,6 +860,8 @@ client; [model.approval] can override its model connection. A run without an
 available reviewer cannot approve operations that still require review.
 Footer permission refreshes do not make a newly submitted message fail as busy.
 Changing permissions retains the active-work restrictions.
+Installed Ext packages are trusted independently of these presets; see
+*morph-exts*. Read Only does not restrict an installed extension's operations.
 
 Morph parses the shell command and checks its programs, working directory and
 requested access. Workspace commands inside existing authority run directly.
@@ -1189,6 +1195,22 @@ List registered tools (built-in, extensions, MCP and dynamic):
 	/ext info <name>
 
 Extensions declare their entrypoint and permissions in manifest.toml.
+Before installing, Morph displays the declared capabilities, filesystem paths,
+environment variable names, Mach services, resource limits and any build command.
+Confirming installation trusts the package. Packages without a build command
+also require installation confirmation. Use --yes to accept installation
+without a prompt; the permission summary is still displayed.
+
+Packages installed outside Morph are considered already reviewed and trusted.
+Ask, Auto, Full and Read Only do not gate installed Ext calls or their native
+host services. No per-call approval adapter is required. Switching the session
+policy does not change the extension's installed authority.
+
+Executable extensions retain the sandbox described by their own manifest;
+session policy and session grants do not narrow or widen it. Native extensions
+run as trusted code in Morph's process. Their TOML declarations inform the user;
+they are not an operating-system sandbox around native code. Cancellation,
+deadlines, model usage/budgets and explicit hook denials still apply.
 
 ==============================================================================
 MEMORY, CONTEXT, CREDITS				*morph-memory*
@@ -1272,6 +1294,10 @@ required, with at least 2 additional turns between recaps. New input or session
 navigation invalidates older results. Returning focus cancels an automatic
 request, while manual requests remain available. Unsupported terminals can
 always use /recap explicitly.
+
+Focused idle sessions skip automatic recap metadata polling; it must not
+cold-load a session or interfere with renaming it or starting a new turn.
+Pending manual recaps still receive progress updates.
 
 Disable automatic recaps without disabling /recap:
 

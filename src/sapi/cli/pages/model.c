@@ -5,6 +5,7 @@
 #include "sapi/cli/application_internal.h"
 #include "sapi/cli/presentation/output.h"
 #include "sapi/cli/components/selector.h"
+#include "sapi/cli/pages/chat.h"
 #include "sapi/cli/models/composer.h"
 #include "sapi/cli/services/sessions.h"
 #include "sapi/cli/services/event_queue.h"
@@ -73,7 +74,10 @@ int cli_model_get_mode(struct cli_application *ctx, int *ultra)
 
 static void cli_model_apply(struct cli_application *ctx, size_t selection)
 {
-	(void)cli_model_set_mode(ctx, selection != 0);
+	int rc = cli_chat_command_start(ctx, selection ? "/model ultra" : "/model normal");
+	if (rc)
+		CMD_ERROR(ctx, "model mode change failed: %s",
+			nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 }
 
 int cli_model_show(struct cli_application *ctx)

@@ -5,6 +5,12 @@ executable extensions. The policy is capability based: filesystem paths,
 network access, PTYs, process inspection, IPC, environment variables, and
 resource ceilings are independent permissions.
 
+Installed extensions are trusted independently of session Ask/Auto/Full/Read Only
+presets. The executable extension sandbox follows its manifest without
+intersecting session authority or cached grants. Native extensions run as trusted
+code in the host process; their declarations are installation disclosures, not
+an OS sandbox. See [extension installation](extension-development.md#manifest-and-discovery).
+
 ## Explicit host execution
 
 `exec` derives its effective policy from the shared permission context. The
@@ -115,8 +121,9 @@ The numeric `permissions` field remains accepted for compatibility:
 
 New manifests should use names. Unknown names are rejected during manifest
 loading instead of being silently ignored. A named `filesystem` capability
-without `allowed_paths` is rejected. Only the legacy numeric bit retains the
-old unrestricted-write behavior when no paths are present.
+without `allowed_paths` is rejected. The numeric field remains accepted for
+compatibility; executable writable roots are prepared from the declared paths
+and any explicit temporary-directory capability.
 
 On macOS, an extension may add exact Mach service names:
 
@@ -169,9 +176,9 @@ inside these roots are evaluated against the effective access boundary. Read Onl
 independent of user grant limits. Exec merges all matching scoped, persistent,
 profile, and built-in grants dynamically for each operation; bounded compatibility APIs report
 `NB_ERR_NO_SPACE` instead of silently dropping paths. Profile write/delete roots are
-recognized by native tools as well. Native write and delete session grants are
+recognized by built-in file tools as well. File write and delete session grants are
 separate. `request_permissions` grants read, write, and delete access to directories
-and their descendants, shared by native tools and all command executables. Its
+and their descendants, shared by built-in tools and `exec` commands. Its
 optional `command` provides context only. Grants expire at the end of the turn
 (default) or session (`scope=session`); choosing Always persists the directory
 grant for the current project. Write does not include deletion: installers and

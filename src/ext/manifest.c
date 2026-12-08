@@ -10,6 +10,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const struct {
+	const char *name;
+	unsigned int permission;
+} manifest_capabilities[] = {
+	{ "network", EXT_PERM_NETWORK },
+	{ "filesystem", EXT_PERM_FILESYS },
+	{ "exec", EXT_PERM_EXEC },
+	{ "environment", EXT_PERM_ENV },
+	{ "pty", EXT_PERM_PTY },
+	{ "process_info", EXT_PERM_PROCESS_INFO },
+	{ "ipc", EXT_PERM_IPC },
+	{ "temporary_directory", EXT_PERM_TEMP },
+};
+
 static int manifest_string_valid(const nb_toml_value *value)
 {
 	if (nb_toml_type_of(value) != NB_TOML_STRING || false)
@@ -82,20 +96,6 @@ static enum ext_purpose parse_purpose(const char *s)
 static int parse_sandbox_capabilities(struct nb_log *logger, const nb_toml_value *arr,
 				      unsigned int *permissions, int *named_filesystem)
 {
-	static const struct {
-		const char *name;
-		unsigned int permission;
-	} capabilities[] = {
-		{ "network", EXT_PERM_NETWORK },
-		{ "filesystem", EXT_PERM_FILESYS },
-		{ "exec", EXT_PERM_EXEC },
-		{ "environment", EXT_PERM_ENV },
-		{ "pty", EXT_PERM_PTY },
-		{ "process_info", EXT_PERM_PROCESS_INFO },
-		{ "ipc", EXT_PERM_IPC },
-		{ "temporary_directory", EXT_PERM_TEMP },
-	};
-
 	if (nb_toml_type_of(arr) == NB_TOML_NONE)
 		return 0;
 	if (nb_toml_type_of(arr) != NB_TOML_ARRAY || !permissions)
@@ -109,12 +109,12 @@ static int parse_sandbox_capabilities(struct nb_log *logger, const nb_toml_value
 		int string_rc = manifest_string_valid(item);
 		if (string_rc != NB_OK)
 			return string_rc;
-		for (size_t j = 0; j < sizeof(capabilities) /
-					      sizeof(capabilities[0]); j++) {
-			if (strcmp(nb_toml_string(item).ptr, capabilities[j].name) == 0) {
-				*permissions |= capabilities[j].permission;
+		for (size_t j = 0; j < sizeof(manifest_capabilities) /
+					      sizeof(manifest_capabilities[0]); j++) {
+			if (strcmp(nb_toml_string(item).ptr, manifest_capabilities[j].name) == 0) {
+				*permissions |= manifest_capabilities[j].permission;
 				if (named_filesystem &&
-				    capabilities[j].permission == EXT_PERM_FILESYS)
+				    manifest_capabilities[j].permission == EXT_PERM_FILESYS)
 					*named_filesystem = 1;
 				found = 1;
 				break;
@@ -127,6 +127,92 @@ static int parse_sandbox_capabilities(struct nb_log *logger, const nb_toml_value
 		}
 	}
 	return 0;
+}
+
+static int manifest_summary_list(nb_buf *out, const char *label,
+				char *const *values, int count)
+{
+	if (count < 0 || (count && !values))
+		return NB_ERR_INVAL;
+
+	nb_buf_printf(out, "%s:", label);
+	if (!count)
+		nb_buf_append_cstr(out, " none");
+
+	for (int i = 0; i < count; i++) {
+		if (!values[i])
+			return NB_ERR_INVAL;
+
+		nb_buf_printf(out, "\n  %s", values[i]);
+	}
+
+	nb_buf_append_char(out, '\n');
+	return nb_buf_ok(out) ? NB_OK : NB_ERR_NOMEM;
+}
+
+int manifest_install_summary(const struct ext_manifest *manifest, nb_buf *out)
+{
+	if (!manifest || !out)
+		return NB_ERR_INVAL;
+
+	nb_buf_printf(out, "Extension: %s%s%s\nExecution: %s\nDeclared capabilities:",
+		manifest->name, manifest->version[0] ? " " : "", manifest->version,
+		!strcmp(manifest->type, "so") ? "native (trusted in-process code)" : "executable");
+	unsigned int remaining = manifest->permissions;
+	if (!remaining)
+		nb_buf_append_cstr(out, " none");
+
+	for (size_t i = 0; i < sizeof(manifest_capabilities) /
+				     sizeof(manifest_capabilities[0]); i++) {
+		if (remaining & manifest_capabilities[i].permission) {
+			nb_buf_printf(out, " %s", manifest_capabilities[i].name);
+			remaining &= ~manifest_capabilities[i].permission;
+		}
+	}
+
+	if (remaining)
+		nb_buf_printf(out, " unknown(0x%x)", remaining);
+
+	nb_buf_append_char(out, '\n');
+	int rc = manifest_summary_list(out,
+		(manifest->permissions & EXT_PERM_FILESYS)
+			? "Allowed paths (read/write/delete)" : "Allowed paths (read)",
+		manifest->allowed_paths, manifest->allowed_paths_count);
+	if (rc == NB_OK && (manifest->permissions & EXT_PERM_ENV) &&
+	    !manifest->allowed_env_count) {
+		nb_buf_append_cstr(out, "Allowed environment: all inherited variables\n");
+		rc = nb_buf_ok(out) ? NB_OK : NB_ERR_NOMEM;
+	} else if (rc == NB_OK) {
+		rc = manifest_summary_list(out, "Allowed environment", manifest->allowed_env,
+			manifest->allowed_env_count);
+	}
+
+	if (rc == NB_OK)
+		rc = manifest_summary_list(out, "Allowed Mach services", manifest->allowed_mach_services,
+			manifest->allowed_mach_services_count);
+
+	if (rc != NB_OK)
+		return rc;
+
+	if (manifest->max_memory_mb > 0)
+		nb_buf_printf(out, "Memory limit: %d MiB\n", manifest->max_memory_mb);
+
+	if (manifest->max_cpu_seconds > 0)
+		nb_buf_printf(out, "CPU limit: %d seconds\n", manifest->max_cpu_seconds);
+
+	if (manifest->max_open_files > 0)
+		nb_buf_printf(out, "Open file limit: %d\n", manifest->max_open_files);
+
+	if (manifest->build_command[0])
+		nb_buf_printf(out, "Build command: %s\n", manifest->build_command);
+
+	if (!strcmp(manifest->type, "so"))
+		nb_buf_append_cstr(out, "Native code has Morph's host access; declarations are not "
+			"an OS sandbox.\n");
+
+	nb_buf_append_cstr(out, "Installing trusts this extension independently of session "
+		"permission modes.\n");
+	return nb_buf_ok(out) ? NB_OK : NB_ERR_NOMEM;
 }
 
 static char *schema_default_input(void)

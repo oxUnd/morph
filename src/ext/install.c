@@ -335,18 +335,29 @@ static int prompt_confirm(const struct ext_install_options *opts,
 {
 	FILE *in = opts && opts->in ? opts->in : stdin;
 	FILE *out = opts && opts->out ? opts->out : stdout;
+	nb_buf summary NB_CLEANUP(nb_buf_destroy) = {0};
 	char answer[16];
+	int rc = manifest_install_summary(m, &summary);
+
+	if (rc != NB_OK)
+		return rc;
+
+	if (opts && opts->output) {
+		rc = opts->output(summary.ptr, summary.len, opts->user_data);
+		if (rc < 0)
+			return rc;
+	} else if (fwrite(summary.ptr, 1, summary.len, out) != summary.len || fflush(out)) {
+		return NB_ERR_IO;
+	}
 
 	if (opts && opts->yes)
 		return 1;
 
 	if (opts && opts->confirm)
-		return opts->confirm(m->name, m->build_command, opts->user_data);
+		return opts->confirm(m, opts->user_data);
 
-	fprintf(out, "Extension '%s' requires build:\n", m->name);
-	fprintf(out, "  %s\n", m->build_command);
-	fprintf(out, "Run build command? [y/N] ");
-	fflush(out);
+	if (fprintf(out, "Install and trust this extension? [y/N] ") < 0 || fflush(out))
+		return NB_ERR_IO;
 	if (!fgets(answer, sizeof(answer), in))
 		return 0;
 	return answer[0] == 'y' || answer[0] == 'Y';
@@ -444,12 +455,12 @@ static int ext_install_package(struct nb_log *logger, const struct ext_source *s
 		return rc;
 	}
 
+	int confirmed = prompt_confirm(opts, &m);
+
+	if (confirmed <= 0)
+		return confirmed < 0 ? confirmed : NB_ERR_CANCELLED;
+
 	if (m.build_command[0]) {
-		int confirmed = prompt_confirm(opts, &m);
-
-		if (confirmed <= 0)
-			return confirmed < 0 ? confirmed : NB_ERR_CANCELLED;
-
 		rc = run_build_command(package_dir, m.build_command, opts);
 		if (rc < 0)
 			return rc;

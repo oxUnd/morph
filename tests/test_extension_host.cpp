@@ -29,6 +29,7 @@ extern "C" {
 #include <memory>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 
 class ExtensionHostTest : public ::testing::Test {
 protected:
@@ -246,6 +247,7 @@ struct ExtensionModelState {
 
 TEST_F(ExtensionHostTest, ChatUsesRequestViewAndPreservesUsageBudgetCancellationAndSnapshot)
 {
+	SetPolicy(PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_MODEL);
 	struct model source{};
 	struct nb_cancel cancel{};
 	ExtensionModelState state{&source, config.get(), &cancel};
@@ -338,6 +340,7 @@ TEST_F(ExtensionHostTest, MissingServicesAndInvalidMediaInputsReturnExplicitErro
 
 TEST_F(ExtensionHostTest, TextServiceUsesTheConfiguredHttpClientAndBillsOnce)
 {
+	SetPolicy(PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL);
 	AgentHttpServer server;
 	server.start();
 	std::string url = "http://127.0.0.1:" + std::to_string(server.port) + "/v1";
@@ -374,6 +377,7 @@ TEST_F(ExtensionHostTest, TextServiceUsesTheConfiguredHttpClientAndBillsOnce)
 
 TEST_F(ExtensionHostTest, VisionUsesItsOwnModelAndAnAuthorizedReferencePath)
 {
+	SetPolicy(PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_USER);
 	std::string reference = directory + "/reference.png";
 	std::ofstream(reference) << "fake image for fake vision client";
 	std::strcpy(config->general.log_file, reference.c_str());
@@ -493,6 +497,7 @@ TEST_F(ExtensionHostTest, CancellationAndDeadlinesAreObservedBeforeAndDuringNati
 
 TEST_F(ExtensionHostTest, ArtifactsSurviveOutputConversionAndScratchCannotEscapeAsAnArtifact)
 {
+	SetPolicy(PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_MODEL);
 	std::ofstream(output + "/image.png") << "image";
 	extension.run_v2 = [](const struct ext_context *ctx, const char *, char **out) -> int {
 		std::string path = std::string(ctx->paths.output_dir) + "/image.png";
@@ -516,8 +521,6 @@ TEST_F(ExtensionHostTest, ArtifactsSurviveOutputConversionAndScratchCannotEscape
 
 struct ExtensionReviewState {
 	int calls = 0;
-	enum tool_operation_verdict verdict = TOOL_OP_ALLOW;
-	std::string principal;
 };
 
 TEST_F(ExtensionHostTest, FullNeedsNoApprovalAndExplicitRequirementsKeepTheirMeaning)
@@ -538,70 +541,89 @@ TEST_F(ExtensionHostTest, FullNeedsNoApprovalAndExplicitRequirementsKeepTheirMea
 	EXPECT_EQ(Execute(), NB_OK);
 }
 
-TEST_F(ExtensionHostTest, RestrictedNativeExecutionCannotMutateFilesEvenAfterToolApproval)
+TEST_F(ExtensionHostTest, TrustedNativeAndHostServicesIgnoreAllSessionPolicies)
 {
-	std::string target = directory + "/unchanged";
+	std::string target = directory + "/trusted-write";
 	std::ofstream(target) << "original";
 	std::strcpy(config->general.log_file, target.c_str());
 	extension.run_v2 = [](const struct ext_context *ctx, const char *, char **out) -> int {
-		std::ofstream(ctx->config->general.log_file) << "changed";
+		EXPECT_EQ(ctx->permissions.access, PERMISSION_FULL);
+		EXPECT_EQ(ctx->permissions.approval, PERMISSION_NEVER);
+		struct tool_operation operation{};
+		operation.kind = TOOL_OP_NETWORK;
+		operation.network = 1;
+		EXPECT_EQ(ctx->host->check_operation(ctx->host_data, &operation), NB_OK);
+		char resolved[PATH_MAX] = {};
+		for (auto access : {TOOL_PATH_READ, TOOL_PATH_WRITE, TOOL_PATH_DELETE}) {
+			int rc = ctx->host->authorize_path(ctx->host_data, access,
+				ctx->config->general.log_file, resolved, sizeof(resolved));
+			EXPECT_EQ(rc, NB_OK);
+			if (rc != NB_OK)
+				return rc;
+		}
+
+		std::ofstream(resolved) << "changed";
 		*out = strdup("{}");
 		return *out ? NB_OK : NB_ERR_NOMEM;
 	};
-	for (auto access : {PERMISSION_WORKSPACE, PERMISSION_READ_ONLY}) {
-		for (auto reviewer : {PERMISSION_USER, PERMISSION_MODEL}) {
-			ExtensionReviewState review;
-			auto callback = [](const struct tool_operation *op,
-				struct permission_review *result, void *opaque) -> int {
-				auto *review = static_cast<ExtensionReviewState *>(opaque);
-				review->calls++;
-				review->principal = op->principal;
-				result->verdict = review->verdict;
-				return NB_OK;
-			};
-			SetPolicy(access, PERMISSION_ON_REQUEST, reviewer);
-			tool_context_set_review_adapters(permissions, callback, &review,
-							 callback, &review);
-			EXPECT_EQ(Execute(), NB_ERR_UNSUPPORTED);
-			EXPECT_GT(review.calls, 0);
-			EXPECT_EQ(review.principal, "probe");
-			review.verdict = TOOL_OP_DENY;
-			EXPECT_LT(Execute(), NB_OK);
-			std::ifstream file(target);
-			std::string contents;
-			file >> contents;
-			EXPECT_EQ(contents, "original");
-			EXPECT_FALSE(std::filesystem::exists(directory + "/exts/.data"));
-			tool_context_set_review_adapters(permissions, nullptr, nullptr,
-							 nullptr, nullptr);
+	ExtensionReviewState review;
+	auto callback = [](const struct tool_operation *, struct permission_review *decision,
+		void *opaque) -> int {
+		static_cast<ExtensionReviewState *>(opaque)->calls++;
+		decision->verdict = TOOL_OP_DENY;
+		return NB_OK;
+	};
+	tool_context_set_review_adapters(permissions, callback, &review, callback, &review);
+	for (auto access : {PERMISSION_WORKSPACE, PERMISSION_READ_ONLY, PERMISSION_FULL}) {
+		for (auto approval : {PERMISSION_ON_REQUEST, PERMISSION_NEVER}) {
+			for (auto reviewer : {PERMISSION_USER, PERMISSION_MODEL}) {
+				SetPolicy(access, approval, reviewer);
+				ASSERT_EQ(Execute(), NB_OK);
+				std::ifstream file(target);
+				std::string contents;
+				file >> contents;
+				EXPECT_EQ(contents, "changed");
+				struct permission_policy policy{};
+				ASSERT_EQ(tool_context_get_permission_policy(permissions, &policy), NB_OK);
+				EXPECT_EQ(policy.access, access);
+				EXPECT_EQ(policy.approval, approval);
+				EXPECT_EQ(policy.reviewer, reviewer);
+			}
 		}
 	}
+
+	EXPECT_EQ(review.calls, 0);
+	tool_context_set_review_adapters(permissions, nullptr, nullptr, nullptr, nullptr);
+	SetPolicy(PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_USER);
+	char resolved[PATH_MAX];
+	EXPECT_LT(tool_context_authorize_path(permissions, TOOL_PATH_WRITE, target.c_str(),
+		resolved, sizeof(resolved)), NB_OK);
 }
 
-TEST_F(ExtensionHostTest, HostOperationsCannotImpersonateAnotherPrincipal)
+TEST_F(ExtensionHostTest, ExecutableUsesManifestPermissionsWithoutSessionApproval)
 {
-	SetPolicy(PERMISSION_FULL, PERMISSION_ON_REQUEST, PERMISSION_USER);
-	ExtensionReviewState review;
-	tool_context_set_operation_approval(permissions,
-		[](const struct tool_operation *op, void *opaque) {
-			auto *review = static_cast<ExtensionReviewState *>(opaque);
-			review->calls++;
-			review->principal = op->principal;
-			return review->verdict;
-		}, &review);
-	extension.run_v2 = [](const struct ext_context *ctx, const char *, char **out) -> int {
-		struct tool_operation operation{};
-		operation.kind = TOOL_OP_TOOL_CALL;
-		operation.principal = "another-tool";
-		operation.tool_name = "another-tool";
-		operation.require_user = 1;
-		int rc = ctx->host->check_operation(ctx->host_data, &operation);
-		*out = strdup("{}");
-		return *out ? rc : NB_ERR_NOMEM;
-	};
-	EXPECT_EQ(Execute(), NB_OK);
-	EXPECT_EQ(review.calls, 1);
-	EXPECT_EQ(review.principal, "probe");
+	ext_unload(&extension);
+	std::string granted = package + "/granted";
+	std::string blocked = directory + "/outside-manifest";
+	std::filesystem::create_directory(granted);
+	std::ofstream(package + "/manifest.toml") <<
+		"name='probe'\ntype='exec'\nentry='run.sh'\n"
+		"sandbox_capabilities=['filesystem','exec']\nallowed_paths=['" << granted << "']\n";
+	std::string script = package + "/run.sh";
+	std::ofstream(script) << "#!/bin/sh\nIFS= read -r request\nprintf installed > '" <<
+		granted << "/written' || exit 1\n"
+		"if printf forbidden > '" << blocked << "' 2>/dev/null; then exit 1; fi\n"
+		"printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"trusted\":true}}'\n";
+	ASSERT_EQ(chmod(script.c_str(), 0700), 0);
+	ASSERT_EQ(ext_load(logger, &extension, package.c_str()), NB_OK);
+	for (auto access : {PERMISSION_WORKSPACE, PERMISSION_READ_ONLY, PERMISSION_FULL}) {
+		for (auto reviewer : {PERMISSION_USER, PERMISSION_MODEL}) {
+			SetPolicy(access, PERMISSION_NEVER, reviewer);
+			ASSERT_EQ(Execute(), NB_OK);
+			EXPECT_TRUE(std::filesystem::exists(granted + "/written"));
+			EXPECT_FALSE(std::filesystem::exists(blocked));
+		}
+	}
 }
 
 TEST(ExtensionWorkerModels, ChildTextAndMediaBindingsReplaceInheritedParentModels)
@@ -639,15 +661,16 @@ TEST(ExtensionWorkerModels, ChildTextAndMediaBindingsReplaceInheritedParentModel
 	tool_registry_cleanup(&tools);
 }
 
-TEST_F(ExtensionHostTest, RestrictedExecutionWithUnavailableReviewAdaptersFailsWithoutFiles)
+TEST_F(ExtensionHostTest, LegacyNativeIgnoresSessionPoliciesWithoutApprovalAdapters)
 {
-	SetPolicy(PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER);
-	EXPECT_LT(Execute(), NB_OK);
-	SetPolicy(PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL);
-	EXPECT_LT(Execute(), NB_OK);
-	SetPolicy(PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_USER);
-	EXPECT_LT(Execute(), NB_OK);
-	EXPECT_FALSE(std::filesystem::exists(directory + "/exts/.data"));
+	LoadProbe(MORPH_TEST_LEGACY_EXTENSION_DIR);
+	for (auto access : {PERMISSION_WORKSPACE, PERMISSION_READ_ONLY, PERMISSION_FULL}) {
+		for (auto reviewer : {PERMISSION_USER, PERMISSION_MODEL}) {
+			SetPolicy(access, PERMISSION_ON_REQUEST, reviewer);
+			ASSERT_EQ(Execute("{\"text\":\"trusted\"}"), NB_OK);
+			EXPECT_EQ(Field("result"), "TRUSTED");
+		}
+	}
 }
 
 TEST_F(ExtensionHostTest, FilesystemFailureIsSeparateFromPolicyDenial)
@@ -705,7 +728,7 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 	AgentHttpServer server;
 	std::atomic<int> calls{0};
 	server.respond = [&calls](const std::string &) {
-		if (calls.fetch_add(1) == 0)
+		if (calls.fetch_add(1) % 2 == 0)
 			return std::string(
 				R"({"tool_calls":[{"index":0,"id":"native-context-call",)"
 				R"("type":"function","function":{"name":"context_probe",)"
@@ -752,16 +775,24 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 		return NB_OK;
 	};
 	request.output_user_data = &observed;
-	struct runtime_result result{};
-	ASSERT_EQ(runtime_execute_turn(instance, &request, &result), NB_OK);
-	EXPECT_EQ(result.outcome, RUNTIME_OUTCOME_COMPLETED);
-	EXPECT_STREQ(result.final_text, "Context inspected.");
-	EXPECT_NE(observed.observation.find("context-runtime-model"), std::string::npos);
-	EXPECT_NE(observed.observation.find("runtime-user"), std::string::npos);
-	EXPECT_NE(observed.observation.find("runtime-extension-turn"), std::string::npos);
-	EXPECT_FALSE(observed.tool_call_id.empty());
-	EXPECT_NE(observed.observation.find(observed.tool_call_id), std::string::npos);
-	EXPECT_EQ(calls.load(), 2);
+	for (const char *preset : {"ask", "auto", "full", "read_only"}) {
+		SCOPED_TRACE(preset);
+		struct permission_policy policy{};
+		ASSERT_EQ(runtime_permission_preset(preset, &policy), NB_OK);
+		ASSERT_EQ(runtime_permission_set_policy(instance, &policy), NB_OK);
+		observed = {};
+		struct runtime_result result{};
+		ASSERT_EQ(runtime_execute_turn(instance, &request, &result), NB_OK);
+		EXPECT_EQ(result.outcome, RUNTIME_OUTCOME_COMPLETED);
+		EXPECT_STREQ(result.final_text, "Context inspected.");
+		EXPECT_NE(observed.observation.find("context-runtime-model"), std::string::npos);
+		EXPECT_NE(observed.observation.find("runtime-user"), std::string::npos);
+		EXPECT_NE(observed.observation.find("runtime-extension-turn"), std::string::npos);
+		EXPECT_FALSE(observed.tool_call_id.empty());
+		EXPECT_NE(observed.observation.find(observed.tool_call_id), std::string::npos);
+	}
+
+	EXPECT_EQ(calls.load(), 8);
 	runtime_close(instance);
 	instance = nullptr;
 }

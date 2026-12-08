@@ -320,6 +320,9 @@ Cancelling history preparation leaves stored history unchanged.
   focus reports, 30 minutes both unfocused and idle, and at least 3 completed turns.
   Between recaps at least 2 more completed turns are needed. New input/session
   navigation invalidates older requests; returning focus cancels automatic work.
+  Focused idle sessions skip automatic progress polling, so it does not cold-load
+  a session actor or interfere with rename/start requests. Pending manual recaps
+  continue to receive progress updates.
 - To disable only automatic recaps:
 
   ```toml
@@ -352,8 +355,24 @@ to select a preset. Existing authority runs directly; operations needing review
 cannot proceed with approval `never` or an unavailable approval adapter. Auto
 uses an isolated text client; optional `[model.approval]` overrides its connection.
 Legacy host/network/HITL flags do not grant authority under the shared policy.
-Footer permission refreshes do not make a new message fail as busy. Policy
+Footer model and permission snapshots do not make a new message fail as busy.
+Applying a model-mode or permission selection saves it on the command worker;
+the composer stays editable and the original command receives the result. Policy
 changes retain the restrictions on changing settings during active work.
+
+Installed Ext packages have separate installation trust. `/ext install` shows
+declared capabilities, paths, environment variable names, Mach services,
+resource limits and build commands before asking to install and trust a package,
+including packages with no build step. `--yes` accepts installation without a
+prompt but still displays the summary. Packages installed externally are
+considered already reviewed and trusted.
+
+Ask, Auto, Full and Read Only do not restrict installed Ext calls or native host
+services, and unavailable session approval adapters do not block them. Executable
+extensions use their own manifest sandbox without intersecting session authority
+or grants. Native plugins execute as trusted code with host access; TOML
+declarations do not isolate their system calls. Cancellation, deadlines,
+model usage/budgets and explicit hook denials remain effective. See `*morph-exts*`.
 
 Hooks have separate definition and project-workspace trust. `/hooks` opens review;
 `/hooks check` reports effective states. Review alone never executes a command.

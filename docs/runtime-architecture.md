@@ -16,8 +16,10 @@ Native tool extensions enter through the runtime-owned extension adapter.
 `ext_run_v2` borrows an `ext_context` with a configuration snapshot, per-call
 identity/paths and synchronous host services. Tool workers bind the current
 agent's model clients, usage/budget sinks, cancellation and deadline before
-execution. Extension services use request-local model views and the shared
-permission context. The private runtime/database owner never crosses this ABI.
+execution. Extension services use request-local model views and a separate
+per-call permission context with installed native trust (`full/never/user`).
+Session permission modes and grants do not affect installed extensions.
+The private runtime/database owner never crosses this ABI.
 Legacy native and executable extension entrypoints retain their contracts.
 
 ```text
@@ -394,15 +396,22 @@ Runtime state and callback lifetimes are described in [State ownership](state-ow
 
 ## Permission ownership
 
-Runtime owns one `tool_context` backed by `morph-permission`. The independent
+Runtime owns one session `tool_context` backed by `morph-permission`. The independent
 library owns access/approval/reviewer evaluation, grants and review routing;
 it depends on nbase, the database and command analysis, with no model, config or
 frontend dependency.
 Copied child registries borrow this same authority. The tool-call gate handles
 opaque tools; path-aware tools and exec describe concrete operations instead.
-`TOOL_FLAG_INTERNAL_APPROVAL` selects that concrete check, never an exemption.
+`TOOL_FLAG_INTERNAL_APPROVAL` selects the tool-owned authorization boundary.
+Installed Ext packages use installation trust independently of session modes:
+native services own a per-call trusted context and executable extensions retain
+their manifest sandbox. These contexts never grant authority to session tools.
 Hooks run under the same effective sandbox; rewritten arguments are checked
 and mandatory-human decisions bypass cached approvals.
+Model and permission reads use lane/default snapshots without reserving lane
+management, including reads during a turn. CLI model/permission selectors submit
+their chosen commands to the existing command worker, preserving the original
+command group and draft while persistence completes.
 
 `runtime_permission_get_policy()` and `runtime_permission_set_policy()` are the
 application API. Preset helpers live beside these APIs. A setter validates the

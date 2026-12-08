@@ -6,6 +6,7 @@
 #include "sapi/cli/presentation/style.h"
 #include "ext/ext.h"
 #include "ext/install.h"
+#include "ext/manifest.h"
 #include "config/config.h"
 #include "sapi/cli/application_internal.h"
 #include "sapi/cli/presentation/output.h"
@@ -43,7 +44,7 @@ static int cli_ext_install_output(const char *bytes, size_t length, void *user_d
 	return rc ? rc : cli_application_flush_output(install->ctx);
 }
 
-static int cli_ext_install_confirm(const char *name, const char *command, void *user_data)
+static int cli_ext_install_confirm(const struct ext_manifest *manifest, void *user_data)
 {
 	struct cli_ext_install *install = user_data;
 	struct cli_application *ctx = install->ctx;
@@ -54,30 +55,34 @@ static int cli_ext_install_confirm(const char *name, const char *command, void *
 
 	if (ctx->presentation_mode == CLI_PRESENT_EVENTS_JSON) {
 		cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		nb_buf summary NB_CLEANUP(nb_buf_cleanup) = {0};
 		int confirmed = 0;
+		const char *action = manifest->build_command[0]
+			? "build_extension" : "install_extension";
+		rc = manifest_install_summary(manifest, &summary);
+		if (rc != NB_OK)
+			return rc;
 
-		if (!request || !cJSON_AddStringToObject(request, "action", "build_extension") ||
-		    !cJSON_AddStringToObject(request, "name", name) ||
-		    !cJSON_AddStringToObject(request, "command", command))
+		if (!request || !cJSON_AddStringToObject(request, "action", action) ||
+		    !cJSON_AddStringToObject(request, "name", manifest->name) ||
+		    !cJSON_AddStringToObject(request, "command", manifest->build_command) ||
+		    !cJSON_AddStringToObject(request, "summary", nb_buf_cstr(&summary)))
 			return NB_ERR_NOMEM;
 
 		rc = cli_interaction_confirm(ctx, "command_confirmation", request, &confirmed);
 		return rc ? rc : confirmed;
 	}
 
+	const char *choices[] = {"Cancel", "Install"};
 	nb_buf question NB_CLEANUP(nb_buf_cleanup) = {0};
-	const char *choices[] = {"Cancel", "Run build"};
 	struct cli_ext_answers answers NB_CLEANUP(cli_ext_answers_cleanup) = {0};
 	int confirmed = 0;
-
-	if (!nb_buf_printf(&question, "Extension '%s' requires build: %s. Run build command?",
-			   name, command))
+	if (!nb_buf_printf(&question, "Install and trust this extension? (%s)", manifest->name))
 		return NB_ERR_NOMEM;
-
 	rc = cli_question_callback(nb_buf_cstr(&question), choices, 2, "single", 1, 1, NULL,
 				   &answers.items, &answers.count, ctx);
 	if (!rc && answers.count == 1)
-		confirmed = strcmp(answers.items[0], "Run build") == 0;
+		confirmed = strcmp(answers.items[0], "Install") == 0;
 
 	return rc ? rc : confirmed;
 }

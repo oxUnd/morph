@@ -5,20 +5,18 @@
 #include "sapi/cli/application_internal.h"
 #include "sapi/cli/presentation/output.h"
 #include "sapi/cli/components/selector.h"
+#include "sapi/cli/pages/chat.h"
 #include "sapi/cli/services/permissions.h"
+#include <nb/cleanup.h>
 
 static const char *const cli_permissions_presets[] = {"ask", "auto", "full", "read_only"};
 
 static void cli_permissions_apply(struct cli_application *ctx, size_t index)
 {
-	struct permission_policy policy;
-	int rc = runtime_permission_preset(cli_permissions_presets[index], &policy);
-	if (!rc)
-		rc = cli_permissions_policy_update(ctx, &policy);
-
-	if (!rc)
-		CMD_OK(ctx, "permissions: %s", runtime_permission_preset_name(&policy));
-	else
+	nb_buf command NB_CLEANUP(nb_buf_destroy) = {0};
+	int rc = nb_buf_printf(&command, "/permissions mode %s", cli_permissions_presets[index])
+		? cli_chat_command_start(ctx, nb_buf_cstr(&command)) : NB_ERR_NOMEM;
+	if (rc)
 		CMD_ERROR(ctx, "permission change failed: %s",
 			  nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 }

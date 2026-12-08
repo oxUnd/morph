@@ -10,6 +10,7 @@ import threading
 
 from test_cli_pty import Model, Terminal
 from test_cli_transcript_pty import AlternateScreen
+from test_cli_slash_pty import wait_for
 import pyte
 
 
@@ -130,8 +131,10 @@ def main():
         try:
             terminal = Terminal(driver, directory, server.server_port, memory_enabled=True,
                                 memory_save_tasks=True, extra_env={'NO_COLOR': ''})
-            terminal.pump(1)
+            terminal.wait_for_composer()
             terminal.send('/memory set language Chinese\r')
+            wait_for(terminal, lambda: 'Preference saved' in terminal.raw and
+                     'response.language: Chinese [personal' in terminal.raw)
             assert 'Preference saved' in terminal.raw, terminal.raw[-4000:]
             assert 'response.language: Chinese [personal' in terminal.raw
             terminal.snapshot('preference command committed')

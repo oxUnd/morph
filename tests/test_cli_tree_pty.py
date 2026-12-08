@@ -1,9 +1,11 @@
-"""Skill trees must keep CJK and long descriptions inside the terminal width."""
+"""Flat skill catalogs preserve full names and bound CJK descriptions."""
 from pathlib import Path
 import sys
 import tempfile
 
-from test_cli_pty import Terminal, pexpect
+from test_cli_pty import Terminal
+from test_cli_slash_pty import wait_for
+from wcwidth import wcswidth
 import pyte
 
 
@@ -21,25 +23,35 @@ def main():
                     'with many additional words ' * 12 + '\n---\nInstructions.\n')
             terminal = Terminal(driver, directory, 1, hooks_enabled=False)
             try:
-                terminal.pump(.5)
+                terminal.wait_for_composer()
                 terminal.child.setwinsize(32, width)
                 terminal.screen = pyte.Screen(width, 32)
                 terminal.stream = pyte.Stream(terminal.screen)
                 terminal.pump(.4)
                 terminal.send('/skill list\r')
-                terminal.pump(.3)
+                wait_for(terminal, lambda: sum(
+                    row.lstrip().startswith('◯ skill-')
+                    for row in terminal.screen.display) == 8)
+                terminal.pump(.15)
                 rows = terminal.screen.display
                 display = '\n'.join(rows)
-                assert 'Skills ' in display, display
-                branches = [row for row in rows if row.startswith(('  ├ ', '  └ '))]
-                skill_rows = [row for row in branches if 'skill-' in row]
-                assert len(skill_rows) == 8, display
-                assert sum(row.startswith('  └ ') for row in branches) == 1, display
-                for index, row in enumerate(skill_rows):
-                    assert f'skill-{index}' in row and '中文描述' in row, display
-                    assert '…' in row, row
+                entries = [index for index, row in enumerate(rows)
+                           if row.lstrip().startswith('◯ skill-')]
+                assert len(entries) == 8, display
+                assert not any(row.lstrip().startswith(('├ ', '└ ')) for row in rows), display
+                for index, start in enumerate(entries):
+                    end = entries[index + 1] if index + 1 < len(entries) else len(rows)
+                    entry = ''.join(row.strip() for row in rows[start:end])
+                    name = f'skill-{index}-with-an-extremely-long-component-name'
+                    assert name in entry and '中文描述' in entry, display
+                    assert '…' in entry, entry
+                assert all(wcswidth(row) <= width for row in rows), display
                 assert sum(row.startswith('› ') for row in rows) == 1, display
-                print(f'PASS: {width}-column skill tree stays on eight bounded rows')
+                if not any('Skills ' in row for row in rows):
+                    terminal.send('\x1b[5~')
+                    wait_for(terminal, lambda: any('Skills ' in row
+                                                 for row in terminal.screen.display))
+                print(f'PASS: {width}-column skill catalog preserves eight complete names')
             finally:
                 terminal.child.close(force=True)
 

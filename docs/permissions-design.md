@@ -44,7 +44,7 @@ decisions never create session or persistent authority.
 | P03 | Unified filesystem authority | Canonical read/write/delete checks, directory batches, grant expiry/revocation and persistence rollback are preserved; read-only and full affect direct tools consistently. |
 | P04 | Patch checks precede every mutation | Prepare all file operations before authorizing; denial or an invalid later target leaves all files unchanged. |
 | P05 | Exec uses effective access | Cwd never implicitly widens write authority; read-only disallows project writes; network and host execution need explicit authority; sandbox initialization errors fail closed. |
-| P06 | All model tool origins participate | Built-ins, media, MCP, executable extensions and dynamic tools pass operation or call review; unknown effects require review; unsupported native enforcement is explicitly refused in restricted access. |
+| P06 | Every tool origin has an explicit authorization boundary | Built-ins, media, MCP and dynamic tools use session operation or call review. Installed Ext packages use installation trust: executable manifests define their own sandbox and native code/host services are trusted independently of session modes. |
 | P07 | Descendants cannot gain authority | Subagents and scheduled/background turns inherit policy; changing policy cannot leave a wider running execution behind. |
 | P08 | Hooks cannot bypass permission checks | Rewritten arguments are checked; deny wins; hook allow cannot override a mandatory human decision. |
 | P09 | Isolated automatic reviewer | Independent model instance, visible user objective and exact action; structured allow/deny/defer with reason; no access to main-agent tools or hidden reasoning. |
@@ -63,7 +63,12 @@ another filesystem or database abstraction. A tool context references one
 permission context; ReAct and copied child registries carry that same authority.
 The ordinary tool-call gate handles opaque tools; tools that can describe paths
 or process requirements perform concrete operation checks instead of a second
-generic prompt. No internal-approval flag exempts an operation from the policy.
+generic prompt. Installed Ext packages have a separate installation-trust
+boundary: accepting installation approves the package after its declared
+permissions are displayed; external installation implies prior user review.
+Their internal-approval flag routes execution to that boundary rather than
+session review. Explicit hook denials and mandatory-human requirements remain
+effective.
 
 Exec derives its sandbox from effective access plus the grants for its owner.
 Explicit host and network requests are typed operation fields. Full uses host
@@ -79,10 +84,13 @@ A standalone sandbox entry captures missing state before filtering its environme
 Model-supplied stdin enters the review gate again, including sandboxed sessions
 that may retain earlier filesystem grants after those grants expire.
 Remote MCP authority is enforced at the call boundary, not claimed to be an
-OS sandbox around a remote service. Executable extensions and dynamic tools
-receive bounded process policy; restricted native extensions must not claim
-enforcement that cannot be provided. Dynamic tools use this same policy during
-both source validation and execution, without a separate local/server capability
+OS sandbox around a remote service. Executable extensions use their installed
+manifest sandbox without intersecting session policy or grants. Native code and
+host services use installed trust in every session mode; declarations are not
+OS isolation of in-process system calls. Native services create a separate
+per-call `full/never/user` context using the shared permission implementation,
+without session reviewers, grants or policy changes. Dynamic tools use session
+policy during both source validation and execution, without a separate local/server capability
 or allowlist policy. Their JS host APIs and child commands rely on the resulting
 process sandbox for system access.
 
@@ -136,6 +144,8 @@ locations are control-plane reads; workspace/output, named profile roots and
 matching grants define business reads. Read-only retains isolated scratch space
 but does not inherit profile or built-in write/delete roots. Remote resources
 and prompts declared read-only retain their read-only call semantics; remote
-opaque tool effects require review at the call boundary. Executable extensions
-intersect their manifest with runtime limits; native extension calls are refused
-when restricted execution cannot enforce those limits.
+opaque tool effects require review at the call boundary. Installed executable
+extensions use their own manifest limits, and installed native extensions use
+trusted host execution independently of session modes. Low-level callers can
+still request explicit subprocess limits: native calls reject such a request
+with `NB_ERR_UNSUPPORTED` because in-process enforcement cannot be provided.

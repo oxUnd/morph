@@ -243,6 +243,13 @@ void cli_recap_tick(struct cli_application *ctx, int64_t now)
 		return;
 	}
 
+	config = runtime_config_borrow(ctx->runtime);
+	/* Client polling must not cold-load a focused idle actor and reserve its
+	 * management slot. The synchronous compatibility runtime is already resident. */
+	if (ctx->sessions && !state->pending && (!state->unfocused_since || !config ||
+	    !config->general.auto_recap))
+		return;
+
 	int rc = ctx->sessions ? cli_recap_progress_request(ctx, "recap.progress", 0, &progress) :
 		runtime_recap_progress(ctx->runtime, &progress);
 
@@ -264,7 +271,6 @@ void cli_recap_tick(struct cli_application *ctx, int64_t now)
 	}
 
 	state->progress = progress;
-	config = runtime_config_borrow(ctx->runtime);
 	if (config && config->general.auto_recap && cli_recap_due(state, now))
 		(void)cli_recap_start(ctx, 1);
 }

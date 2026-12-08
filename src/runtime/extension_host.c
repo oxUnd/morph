@@ -8,7 +8,6 @@
 #include "models/llm.h"
 #include "models/video_gen.h"
 #include "permission/context.h"
-#include "sandbox/permission.h"
 #include <nb/cleanup.h>
 #include <nb/file.h>
 #include <nb/hash.h>
@@ -25,6 +24,7 @@ struct runtime_extension_call {
 	struct tool_result *result;
 	struct ext_context context;
 	struct config *config;
+	struct tool_context *permissions;
 	nb_buf extension_dir;
 	nb_buf data_dir;
 	nb_buf temp_dir;
@@ -38,6 +38,7 @@ static void runtime_extension_call_cleanup(struct runtime_extension_call *call)
 	nb_buf_destroy(&call->temp_dir);
 	nb_buf_destroy(&call->data_dir);
 	nb_buf_destroy(&call->extension_dir);
+	tool_context_destroy(call->permissions);
 	free(call->config);
 }
 
@@ -94,7 +95,7 @@ static int runtime_extension_check_operation(void *host_data,
 	struct tool_operation bound = *operation;
 	bound.tool_name = call->extension->manifest.name;
 	bound.principal = call->extension->manifest.name;
-	return tool_context_check_operation(call->runtime->permission_context, &bound);
+	return tool_context_check_operation(call->permissions, &bound);
 }
 
 static int runtime_extension_authorize_path(void *host_data, enum tool_path_op operation,
@@ -116,7 +117,7 @@ static int runtime_extension_authorize_path(void *host_data, enum tool_path_op o
 	if (rc != NB_OK)
 		return rc;
 
-	return tool_context_authorize_path(call->runtime->permission_context, operation,
+	return tool_context_authorize_path(call->permissions, operation,
 					    path, resolved, capacity);
 }
 
@@ -492,7 +493,6 @@ static const char *runtime_extension_get_config_string(void *host_data, const ch
 }
 
 static int runtime_extension_context_prepare(struct runtime_extension_call *call,
-					     const struct permission_policy *policy,
 					     const struct ext_host_api *host)
 {
 	const struct tool_runtime_context *runtime = call->runtime;
@@ -500,16 +500,32 @@ static int runtime_extension_context_prepare(struct runtime_extension_call *call
 	nb_buf parent NB_CLEANUP(nb_buf_destroy) = {0};
 	unsigned char digest[NB_SHA256_DIGEST_SIZE];
 	char key[NB_SHA256_DIGEST_SIZE * 2 + 1];
+	const struct permission_policy policy = {
+		PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER,
+	};
+	const char *workdir = runtime->workdir ? runtime->workdir
+		: tool_context_workdir_borrow(runtime->permission_context);
+	const char *output_dir = tool_context_output_dir_borrow(runtime->permission_context);
 
 	if (!runtime->config)
 		return MORPH_ERR_NOT_CONFIGURED;
+
+	/* Installed extensions are trusted independently of the session policy.
+	 * Keep host services on a separate context so neither side shares grants. */
+	call->permissions = tool_context_create(runtime->http.logger, workdir, output_dir);
+	if (!call->permissions)
+		return NB_ERR_NOMEM;
+
+	int rc = tool_context_set_permission_policy(call->permissions, &policy);
+	if (rc != NB_OK)
+		return rc;
 
 	call->config = malloc(sizeof(*call->config));
 	if (!call->config)
 		return NB_ERR_NOMEM;
 
 	*call->config = *runtime->config;
-	int rc = nb_path_canonical(&call->extension_dir, call->extension->path, NULL);
+	rc = nb_path_canonical(&call->extension_dir, call->extension->path, NULL);
 	if (rc == NB_OK)
 		rc = nb_path_dirname(&parent, nb_buf_cstr(&call->extension_dir));
 
@@ -546,9 +562,8 @@ static int runtime_extension_context_prepare(struct runtime_extension_call *call
 	context->settings = call->extension->manifest.settings;
 	context->logger = runtime->http.logger;
 	context->paths = (struct ext_paths){
-		.workdir = runtime->workdir ? runtime->workdir
-			: tool_context_workdir_borrow(runtime->permission_context),
-		.output_dir = tool_context_output_dir_borrow(runtime->permission_context),
+		.workdir = tool_context_workdir_borrow(call->permissions),
+		.output_dir = tool_context_output_dir_borrow(call->permissions),
 		.extension_dir = nb_buf_cstr(&call->extension_dir),
 		.data_dir = nb_buf_cstr(&call->data_dir),
 		.temp_dir = nb_buf_cstr(&call->temp_dir),
@@ -562,14 +577,13 @@ static int runtime_extension_context_prepare(struct runtime_extension_call *call
 		.tool_call_id = runtime_extension_string(runtime->tool_call_id),
 		.deadline_ms = runtime->deadline_ms,
 	};
-	context->permissions = *policy;
+	context->permissions = policy;
 	context->host = host;
 	context->host_data = call;
 	return NB_OK;
 }
 
 static int runtime_extension_native(struct runtime_extension_call *call,
-				   const struct permission_policy *policy,
 				   const char *args_json, char **output)
 {
 	const struct ext_host_api host = {
@@ -588,7 +602,7 @@ static int runtime_extension_native(struct runtime_extension_call *call,
 		.add_artifact = runtime_extension_add_artifact,
 		.get_config_string = runtime_extension_get_config_string,
 	};
-	int rc = runtime_extension_context_prepare(call, policy, &host);
+	int rc = runtime_extension_context_prepare(call, &host);
 
 	if (rc != NB_OK)
 		return rc;
@@ -615,52 +629,21 @@ int runtime_extension_exec(const char *args_json, struct tool_result *result, vo
 {
 	struct ext *extension = user_data;
 	char *output NB_CLEANUP(nb_charp_cleanup) = NULL;
-	struct sandbox_config limits NB_CLEANUP(sandbox_config_cleanup) = {0};
-	struct permission_policy policy = {0};
 
-	if (!extension || !args_json || !result)
+	if (!extension || !args_json || !result || !result->runtime)
 		return NB_ERR_INVAL;
 
-	struct tool_context *permissions = result->runtime
-		? result->runtime->permission_context : NULL;
-	if (!permissions)
-		return NB_ERR_NOT_PERMITTED;
-
-	int rc = tool_context_get_permission_policy(permissions, &policy);
-	struct tool_operation operation = {
-		.kind = TOOL_OP_TOOL_CALL,
-		.tool_name = extension->manifest.name,
-		.principal = extension->manifest.name,
-		.action = args_json,
-		.details_json = args_json,
-		.scope = extension->path,
-		.network = !!(extension->manifest.permissions & EXT_PERM_NETWORK),
-	};
-	if (rc == NB_OK)
-		rc = tool_context_check_operation(permissions, &operation);
-
-	if (rc == NB_OK)
-		rc = tool_context_add_builtin_path(permissions, TOOL_PATH_READ, extension->path);
-
-	if (rc == NB_OK)
-		rc = sandbox_permission_prepare(permissions, extension->manifest.name,
-						 NULL, &limits);
-
-	if (rc != NB_OK)
-		return rc;
-
-	limits.network_access = operation.network;
-	int host_access = permission_effective_access(&policy).host;
-	if (extension->run_v2 && host_access) {
+	int rc;
+	if (extension->run_v2) {
 		struct runtime_extension_call call NB_CLEANUP(runtime_extension_call_cleanup) = {
 			.extension = extension,
 			.runtime = result->runtime,
 			.result = result,
 		};
-		rc = runtime_extension_native(&call, &policy, args_json, &output);
+		rc = runtime_extension_native(&call, args_json, &output);
 	} else {
 		rc = ext_run_bounded(extension, args_json, &output,
-			runtime_extension_legacy_cancelled, result, host_access ? NULL : &limits);
+			runtime_extension_legacy_cancelled, result, NULL);
 	}
 
 	struct tool_artifact_list artifacts = result->artifacts;

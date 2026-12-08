@@ -5,18 +5,24 @@ extern "C" {
 #include "sapi/cli/components/selector.h"
 #include "sapi/cli/models/composer.h"
 #include "sapi/cli/pages/chat.h"
+#include "sapi/cli/pages/model.h"
+#include "sapi/cli/pages/permissions.h"
 #include "sapi/cli/presentation/output.h"
 #include "sapi/cli/services/command_job.h"
 #include "sapi/cli/services/event_queue.h"
 #include <nb/utf8.h>
+#include <nb/time.h>
 #include <nothing/tui/canvas.h>
 #include <nothing/tui/capabilities.h>
 #include <nothing/tui/controls/list_view.h>
+#include <nothing/tui/controls/text_field.h>
 #include <nothing/tui/terminal/text.h>
 #include <nothing/tui/window.h>
 }
 
 #include <cstdio>
+#include <atomic>
+#include <memory>
 
 class CliSelectorTest : public RuntimeFacadeTest
 {
@@ -242,6 +248,78 @@ TEST_F(CliSelectorTest, ClipsUnicodeAndRemovesControlSequences)
 	EXPECT_EQ(nb_utf8_validate(nb_str_from_cstr(narrow.c_str()), nullptr), NB_UTF8_OK);
 	EXPECT_NE(narrow.find("> 1. 中"), std::string::npos);
 	EXPECT_EQ(narrow.find("中文🙂abc"), std::string::npos);
+}
+
+TEST_F(CliSelectorTest, SettingsSelectionsRunOnTheCommandWorkerAndKeepTheDraftEditable)
+{
+	nt_application_deinit(&ctx.base);
+	auto options = cli_chat_options();
+	options.input = input;
+	options.output = output;
+	ASSERT_EQ(nt_application_init(&ctx.base, &options), 0);
+	ASSERT_EQ(cli_chat_present(&ctx), 0);
+	ASSERT_EQ(nt_application_step(&ctx.base, 0), 0);
+
+	struct Work {
+		std::atomic<bool> started{false};
+		std::atomic<bool> release{false};
+		nb_thread_id owner;
+		bool on_owner = true;
+		std::string command;
+	} work;
+	work.owner = nb_thread_current_id();
+	ctx.event_user_data = &work;
+	ctx.input_execute = [](cli_application *app, const char *input) -> int {
+		auto &state = *static_cast<Work *>(app->event_user_data);
+		state.on_owner = nb_thread_id_equal(state.owner, nb_thread_current_id()) != 0;
+		state.command = input;
+		state.started.store(true);
+		while (!state.release.load())
+			nb_time_sleep_ms(1);
+
+		return NB_OK;
+	};
+	auto release = [&work](cli_command_job *owner) {
+		work.release.store(true);
+		if (owner->active)
+			cli_command_job_finish(owner);
+	};
+	std::unique_ptr<cli_command_job, decltype(release)> guard(&job, release);
+	for (bool permissions : {false, true}) {
+		work.started.store(false);
+		work.release.store(false);
+		ASSERT_EQ(cli_chat_command_input(&ctx, permissions ? "/permissions" : "/model"), 0);
+		ASSERT_EQ(permissions ? cli_permissions_show(&ctx) : cli_model_show(&ctx), 0);
+		ctx.application_command = 1;
+		ASSERT_EQ(nt_list_view_select(List(), 1), 0);
+		ASSERT_GE(nt_view_emit(List(), NT_VIEW_EVENT_ACTIVATE, 1, nullptr), 0);
+		ASSERT_FALSE(cli_chat_panel_active(&ctx));
+		ASSERT_TRUE(job.active);
+		EXPECT_FALSE(ctx.application_command);
+		int64_t deadline = nb_time_monotonic_ms() + 3000;
+		while (!work.started.load() && nb_time_monotonic_ms() < deadline)
+			nb_time_sleep_ms(1);
+
+		ASSERT_TRUE(work.started.load());
+		EXPECT_FALSE(work.on_owner);
+		EXPECT_EQ(work.command, permissions ? "/permissions mode auto" : "/model ultra");
+		ASSERT_EQ(nt_text_field_set_text(List(), "protected selector draft"), 0);
+		for (int width : {120, 80, 60}) {
+			EXPECT_NE(Plain(Frame(width)).find("protected selector draft"), std::string::npos);
+			EXPECT_FALSE(work.release.load());
+			EXPECT_FALSE(cli_command_job_done(&job));
+		}
+
+		work.release.store(true);
+		deadline = nb_time_monotonic_ms() + 3000;
+		while (job.active && nb_time_monotonic_ms() < deadline) {
+			ASSERT_EQ(nt_application_step(&ctx.base, 0), 0);
+			nb_time_sleep_ms(1);
+		}
+
+		ASSERT_FALSE(job.active);
+		EXPECT_FALSE(ctx.turn_active);
+	}
 }
 
 TEST_F(CliSelectorTest, PlainModeAndCancellationLeaveSelectionUnapplied)

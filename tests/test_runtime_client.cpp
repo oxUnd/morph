@@ -575,6 +575,27 @@ TEST_F(RuntimeClientTest, BlockedPermissionSnapshotDoesNotRejectANewTurn)
 	}
 }
 
+TEST_F(RuntimeClientTest, ModelSnapshotRemainsAvailableDuringAnActiveTurn)
+{
+	Start("", 0, false, true);
+	int64_t session_id = Create("Live model snapshot");
+	auto params = runtime_client_test_json();
+	cJSON_AddNumberToObject(params.get(), "session_id", static_cast<double>(session_id));
+	cJSON_AddBoolToObject(params.get(), "ultra", true);
+	auto updated = Call("model.update", params.get());
+	ASSERT_NE(updated, nullptr);
+	ASSERT_EQ(updated->error_code, NB_OK);
+	ASSERT_FALSE(StartTurn(session_id, "CLIENT_HOLD model snapshot").empty());
+	ASSERT_TRUE(server.Await("CLIENT_HOLD model snapshot"));
+	auto settings = Request("model.get", session_id);
+	ASSERT_NE(settings, nullptr);
+	EXPECT_EQ(settings->error_code, NB_OK);
+	EXPECT_EQ(runtime_client_test_text(settings->data, "model"), "test-model");
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(settings->data, "ultra")));
+	server.Release();
+	ASSERT_NE(Completed(session_id), nullptr);
+}
+
 TEST_F(RuntimeClientTest, RunsSessionsConcurrentlyAndKeepsHistorySeparate)
 {
 	Start();

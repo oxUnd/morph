@@ -27,6 +27,8 @@ int cli_chat_mcp_info(struct cli_application *, const struct runtime_mcp_status 
 int cli_chat_mcp_items(struct cli_application *, const char *kind, const char *server,
 	const struct cli_mcp_tree_item *, size_t count);
 int cli_chat_command_input(struct cli_application *, const char *text);
+/* Starts the current command group's worker from the UI owner. */
+int cli_chat_command_start(struct cli_application *, const char *input);
 void cli_chat_command_end(struct cli_application *);
 int cli_chat_agent_messages(struct cli_application *, const char *text, int waited);
 int cli_chat_message(struct cli_application *, int kind, const char *text);

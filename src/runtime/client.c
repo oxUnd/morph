@@ -353,7 +353,8 @@ static int request_safe_during_turn(const char *method)
 {
 	return !strcmp(method, "process.list") || !strcmp(method, "process.read") ||
 		!strcmp(method, "process.stop") || !strcmp(method, "process.write") ||
-		!strcmp(method, "permission.get") || !strcmp(method, "agent.list") ||
+		!strcmp(method, "permission.get") || !strcmp(method, "model.get") ||
+		!strcmp(method, "agent.list") ||
 		!strcmp(method, "agent.read") || !strcmp(method, "agent.followup") ||
 		!strcmp(method, "agent.interrupt") || !strcmp(method, "agent.activity") ||
 		!strcmp(method, "agent.budget") ||
@@ -616,7 +617,7 @@ static void dispatch_request(struct runtime_client_request_node *request)
 			 !request_safe_with_background(request->method));
 		int managing = lane->managing || lane->actor_opening || lane->controls > 0;
 		settings_snapshot = !strcmp(request->method, "permission.get") ||
-			(!lane->actor && !strcmp(request->method, "model.get"));
+			!strcmp(request->method, "model.get");
 		if (!settings_snapshot && !managing &&
 		    (!active || request_safe_during_turn(request->method))) {
 			lane->managing = 1;

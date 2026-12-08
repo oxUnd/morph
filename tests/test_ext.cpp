@@ -153,6 +153,24 @@ TEST(ExtManifestTest, NamedFilesystemRequiresAllowedPaths)
 	EXPECT_EQ(manifest_parse(NULL, data, &m), NB_ERR_INVAL);
 }
 
+TEST(ExtManifestTest, InstallationReviewExplainsNativeTrustAndLegacyCapabilities)
+{
+	struct ext_manifest manifest NB_CLEANUP(ext_manifest_cleanup) = {};
+	nb_buf summary NB_CLEANUP(nb_buf_destroy) = {};
+	ASSERT_EQ(manifest_parse(nullptr,
+		"name='native-review'\ntype='so'\nentry='probe.so'\npermissions=511\n"
+		"allowed_paths=['~/Pictures']\n", &manifest), NB_OK);
+	ASSERT_EQ(manifest_install_summary(&manifest, &summary), NB_OK);
+	std::string review(nb_buf_cstr(&summary));
+	EXPECT_NE(review.find("native (trusted in-process code)"), std::string::npos);
+	EXPECT_NE(review.find("network filesystem exec environment pty process_info ipc "
+		"temporary_directory"), std::string::npos);
+	EXPECT_NE(review.find("unknown(0x100)"), std::string::npos);
+	EXPECT_NE(review.find("~/Pictures"), std::string::npos);
+	EXPECT_NE(review.find("all inherited variables"), std::string::npos);
+	EXPECT_NE(review.find("not an OS sandbox"), std::string::npos);
+}
+
 TEST(ExtManifestTest, ExampleExtManifestsFollowInstallSchema)
 {
 	const std::vector<std::string> dirs = {
@@ -346,6 +364,7 @@ TEST(ExtInstallTest, InstallsTaggedMonorepoPackageWithBuild)
 	std::string pkg_dir = src_dir + "/packages/demo";
 	std::string install_dir = root_dir + "/installed";
 	std::string base_url = "file://" + base_dir;
+	std::string build_marker = root_dir + "/build-ran";
 
 	mkdir_p(pkg_dir);
 	mkdir_p(owner_dir);
@@ -356,8 +375,18 @@ TEST(ExtInstallTest, InstallsTaggedMonorepoPackageWithBuild)
 		   "fronts = [\"cli\"]\n"
 		   "[build]\n"
 		   "command = \"printf build-stdout; printf build-stderr >&2; "
-		   "mkdir -p bin && cp run.sh bin/demo && chmod +x bin/demo\"\n");
+		   "mkdir -p bin && cp run.sh bin/demo && chmod +x bin/demo && "
+		   "printf built > '" + build_marker + "'\"\n");
 	write_text(pkg_dir + "/run.sh", "#!/bin/sh\necho demo\n");
+	std::string prebuilt_dir = src_dir + "/packages/prebuilt";
+	mkdir_p(prebuilt_dir);
+	write_text(prebuilt_dir + "/manifest.toml",
+		"name='prebuilt-install'\nentry='run.sh'\nsandbox_capabilities=['network']\n"
+		"allowed_paths=['~/Pictures']\nallowed_env=['EXT_TEST_TOKEN']\n"
+		"allowed_mach_services=['com.example.service']\nmax_memory_mb=128\n"
+		"max_cpu_seconds=10\nmax_open_files=32\n");
+	write_text(prebuilt_dir + "/run.sh", "#!/bin/sh\necho prebuilt\n");
+	ASSERT_EQ(chmod((prebuilt_dir + "/run.sh").c_str(), 0700), 0);
 
 	ASSERT_EQ(test_cmd("git init " + src_dir + " >/dev/null"), 0);
 	ASSERT_EQ(test_cmd("git -C " + src_dir +
@@ -386,10 +415,23 @@ TEST(ExtInstallTest, InstallsTaggedMonorepoPackageWithBuild)
 		state->output.append(bytes, length);
 		return state->output_error;
 	};
-	opts.confirm = [](const char *name, const char *command, void *opaque) {
+	opts.confirm = [](const struct ext_manifest *manifest, void *opaque) {
 		auto *state = static_cast<InstallCallbacks *>(opaque);
-		EXPECT_STREQ(name, "demo-install");
-		EXPECT_NE(strstr(command, "cp run.sh"), nullptr);
+		EXPECT_NE(state->output.find("Declared capabilities:"), std::string::npos);
+		if (!strcmp(manifest->name, "demo-install")) {
+			EXPECT_NE(strstr(manifest->build_command, "cp run.sh"), nullptr);
+		} else {
+			EXPECT_STREQ(manifest->name, "prebuilt-install");
+			EXPECT_EQ(manifest->build_command[0], '\0');
+			EXPECT_NE(state->output.find("network"), std::string::npos);
+			EXPECT_NE(state->output.find("~/Pictures"), std::string::npos);
+			EXPECT_NE(state->output.find("EXT_TEST_TOKEN"), std::string::npos);
+			EXPECT_NE(state->output.find("com.example.service"), std::string::npos);
+			EXPECT_NE(state->output.find("Memory limit: 128 MiB"), std::string::npos);
+			EXPECT_NE(state->output.find("CPU limit: 10 seconds"), std::string::npos);
+			EXPECT_NE(state->output.find("Open file limit: 32"), std::string::npos);
+		}
+
 		state->confirmations++;
 		return state->confirmed;
 	};
@@ -412,6 +454,8 @@ TEST(ExtInstallTest, InstallsTaggedMonorepoPackageWithBuild)
 	EXPECT_EQ(strlen(res.resolved_ref), 40u);
 	EXPECT_TRUE(nb_file_exists((install_dir + "/demo-install/bin/demo").c_str()));
 	EXPECT_FALSE(nb_file_exists((install_dir + "/demo-install/.git").c_str()));
+	ASSERT_TRUE(nb_file_exists(build_marker.c_str()));
+	ASSERT_EQ(unlink(build_marker.c_str()), 0);
 
 	callbacks.output.clear();
 	callbacks.confirmed = 0;
@@ -420,7 +464,8 @@ TEST(ExtInstallTest, InstallsTaggedMonorepoPackageWithBuild)
 	EXPECT_EQ(ext_install_source(NULL, "github:owner/repo@v0.1.0//packages/demo", &opts, &res),
 		  NB_ERR_CANCELLED);
 	EXPECT_EQ(callbacks.confirmations, 2);
-	EXPECT_EQ(callbacks.output.find("build-stdout"), std::string::npos);
+	EXPECT_EQ(callbacks.output.find("build-stdoutbuild-stderr"), std::string::npos);
+	EXPECT_FALSE(nb_file_exists(build_marker.c_str()));
 	EXPECT_FALSE(nb_file_exists(declined_dir.c_str()));
 
 	callbacks.output_error = NB_ERR_IO;
@@ -429,6 +474,27 @@ TEST(ExtInstallTest, InstallsTaggedMonorepoPackageWithBuild)
 		  NB_ERR_IO);
 	EXPECT_EQ(callbacks.confirmations, 2);
 	EXPECT_FALSE(nb_file_exists(declined_dir.c_str()));
+
+	callbacks.output_error = 0;
+	opts.yes = 0;
+	EXPECT_EQ(ext_install_source(NULL, "github:owner/repo@v0.1.0//packages/prebuilt",
+		&opts, &res), NB_ERR_CANCELLED);
+	EXPECT_EQ(callbacks.confirmations, 3);
+	EXPECT_FALSE(nb_file_exists(declined_dir.c_str()));
+	callbacks.confirmed = 1;
+	ASSERT_EQ(ext_install_source(NULL, "github:owner/repo@v0.1.0//packages/prebuilt",
+		&opts, &res), NB_OK);
+	EXPECT_EQ(callbacks.confirmations, 4);
+	EXPECT_TRUE(nb_file_exists((declined_dir + "/prebuilt-install/run.sh").c_str()));
+	callbacks.output.clear();
+	opts.yes = 1;
+	std::string unattended_dir = root_dir + "/unattended";
+	opts.install_dir = unattended_dir.c_str();
+	ASSERT_EQ(ext_install_source(NULL, "github:owner/repo@v0.1.0//packages/prebuilt",
+		&opts, &res), NB_OK);
+	EXPECT_EQ(callbacks.confirmations, 4);
+	EXPECT_NE(callbacks.output.find("Declared capabilities: network"), std::string::npos);
+	EXPECT_TRUE(nb_file_exists((unattended_dir + "/prebuilt-install/run.sh").c_str()));
 
 	ASSERT_EQ(test_cmd("rm -rf " + root_dir), 0);
 }

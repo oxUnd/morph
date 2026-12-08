@@ -24,9 +24,16 @@ def repository(root):
     source.mkdir()
     (source / 'manifest.toml').write_text(
         'name = "pty-install"\nversion = "0.1.0"\nentry = "run.sh"\n'
+        'sandbox_capabilities = ["network"]\nallowed_env = ["EXT_TEST_TOKEN"]\n'
         '[build]\ncommand = ' + json.dumps(
             shlex.quote(sys.executable) + ' build.py') + '\n')
     (source / 'run.sh').write_text('#!/bin/sh\nexit 0\n')
+    prebuilt = source / 'prebuilt'
+    prebuilt.mkdir()
+    (prebuilt / 'manifest.toml').write_text(
+        'name = "pty-install"\nentry = "run.sh"\ntype = "so"\n'
+        'sandbox_capabilities = ["network"]\nallowed_env = ["EXT_TEST_TOKEN"]\n')
+    (prebuilt / 'run.sh').write_text('prebuilt fixture, never loaded\n')
     (source / 'build.py').write_text(r'''import os, sys, time
 from pathlib import Path
 root = Path(os.environ['EXT_TEST_CONTROL'])
@@ -94,6 +101,8 @@ def exercise(driver, root, gitconfig, width, action):
     terminal.child.setwinsize(32, width)
     terminal.screen = AlternateScreen(width, 32)
     terminal.stream = pyte.Stream(terminal.screen)
+    building = not action.startswith('prebuilt-')
+    outcome = action.removeprefix('prebuilt-')
     try:
         terminal.wait_for_composer()
         answer_marker = 'RESTORED_EXT_ANSWER_END'
@@ -108,17 +117,24 @@ def exercise(driver, root, gitconfig, width, action):
         terminal.send('/resume 8765fedc\r')
         wait_for(terminal, lambda: answer_marker in '\n'.join(terminal.screen.display))
         terminal.published_frames.clear()
-        if action == 'failure':
+        if outcome == 'failure':
             (directory / 'fail').touch()
         command = '/ext install github:owner/repo'
-        if action in ('success', 'failure'):
+        if not building:
+            command += '//prebuilt'
+        if outcome in ('success', 'failure'):
             command += ' --yes'
         terminal.send(command + '\r')
-        if action in ('cancel', 'confirm'):
-            wait_for(terminal, lambda: 'Run build' in '\n'.join(terminal.screen.display))
+        if outcome in ('cancel', 'confirm'):
+            wait_for(terminal, lambda: 'Install and trust this extension?' in
+                     '\n'.join(terminal.screen.display))
+            assert 'Declared capabilities: network' in terminal.raw
+            assert 'EXT_TEST_TOKEN' in terminal.raw
+            if not building:
+                assert 'Native code has Morph' in terminal.raw
             assert 'BUILD_STDOUT' not in terminal.raw
-            terminal.send('\x1b[B\r' if action == 'confirm' else '\r')
-        if action != 'cancel':
+            terminal.send('\x1b[B\r' if outcome == 'confirm' else '\r')
+        if outcome != 'cancel' and building:
             wait_for(terminal, lambda: 'BUILD_WAITING' in '\n'.join(terminal.screen.display))
             frame = '\n'.join(terminal.screen.display)
             for text in ('BUILD_STDOUT', 'BUILD_STDERR', 'SPLIT_UTF8_中文'):
@@ -126,25 +142,28 @@ def exercise(driver, root, gitconfig, width, action):
             composer(terminal)
             assert not (installed / 'pty-install').exists()
             check_frames(terminal, command, answer_marker)
-            # Input queued while the synchronous command owns the terminal must
-            # still become one intact draft when installation returns.
+            # Verify editing while the build is still held, before releasing it.
             terminal.send('draft中文')
+            wait_for(terminal, lambda: 'draft中文' in '\n'.join(terminal.screen.display))
+            composer(terminal, 'draft中文')
+            assert not (directory / 'release').exists()
             (directory / 'release').touch()
-        expected = 'ext install failed:' if action in ('cancel', 'failure') else 'installed ext'
+        expected = 'ext install failed:' if outcome in ('cancel', 'failure') else 'installed ext'
         wait_for(terminal, lambda: expected in '\n'.join(terminal.screen.display))
         terminal.pump(.15)
         check_frames(terminal, command, answer_marker)
-        composer(terminal, '' if action == 'cancel' else 'draft中文')
+        composer(terminal, 'draft中文' if building and outcome != 'cancel' else '')
         screen = '\n'.join(terminal.screen.display)
-        if action in ('success', 'confirm'):
+        if outcome in ('success', 'confirm'):
             assert (installed / 'pty-install' / 'run.sh').exists()
-            rows = terminal.screen.display
-            last = next(i for i, row in enumerate(rows) if 'BUILD_LAST_WITHOUT_NEWLINE' in row)
-            receipt = next(i for i, row in enumerate(rows) if 'installed ext' in row)
-            assert receipt == last + 1, screen
+            if building:
+                rows = terminal.screen.display
+                last = next(i for i, row in enumerate(rows) if 'BUILD_LAST_WITHOUT_NEWLINE' in row)
+                receipt = next(i for i, row in enumerate(rows) if 'installed ext' in row)
+                assert receipt == last + 1, screen
         else:
             assert not (installed / 'pty-install').exists()
-            if action == 'failure':
+            if outcome == 'failure':
                 assert 'BUILD_FAILURE_DETAIL' in screen, screen
         terminal.send('\x15/model status\r')
         wait_for(terminal, lambda: 'current model: pty-test' in
@@ -173,10 +192,14 @@ def structured_install(binary, root, gitconfig, action):
     config.write_text((original / 'config.toml').read_text().replace(str(original), str(directory)))
     (directory / 'release').touch()
     command = '/ext install github:owner/repo'
-    if action == 'yes':
+    building = not action.startswith('prebuilt-')
+    outcome = action.removeprefix('prebuilt-')
+    if not building:
+        command += '//prebuilt'
+    if outcome == 'yes':
         command += ' --yes'
     response = json.dumps({'type': 'interaction.response', 'request_id': 'interaction-1',
-                           'data': {'decision': action}}) + '\n'
+                           'data': {'decision': outcome}}) + '\n'
     result = subprocess.run(
         [str(binary), '-c', str(config), '-w', str(directory), '--events', 'json', '-p', command],
         input=response, text=True, capture_output=True, timeout=15,
@@ -184,19 +207,29 @@ def structured_install(binary, root, gitconfig, action):
             'GIT_CONFIG_GLOBAL': str(gitconfig), 'GIT_CONFIG_NOSYSTEM': '1',
             'GIT_TERMINAL_PROMPT': '0', 'EXT_TEST_CONTROL': str(directory)}))
     events = [json.loads(line) for line in result.stdout.splitlines()]
-    expected = 'command.failed' if action == 'cancel' else 'command.completed'
+    expected = 'command.failed' if outcome == 'cancel' else 'command.completed'
     event = next(event for event in events if event['name'] == expected)
     output = event['data']['output']
     assert '\x1b' not in output and 'HIDDEN_TITLE' not in output, output
-    if action == 'cancel':
+    assert 'Declared capabilities: network' in output, output
+    assert 'EXT_TEST_TOKEN' in output, output
+    if outcome == 'cancel':
         assert 'BUILD_STDOUT' not in output, output
         assert not (directory / 'installed' / 'pty-install').exists()
     else:
-        assert 'BUILD_STDOUT' in output and 'BUILD_STDERR' in output, output
+        if building:
+            assert 'BUILD_STDOUT' in output and 'BUILD_STDERR' in output, output
         assert 'installed ext' in output, output
-    if action != 'yes':
+    if outcome != 'yes':
         request = next(event for event in events if event['name'] == 'interaction.request')
         assert request['data']['kind'] == 'command_confirmation', request
+        review = request['data']['request']
+        assert review['action'] == ('build_extension' if building else 'install_extension'), review
+        assert 'Declared capabilities: network' in review['summary'], review
+        assert 'EXT_TEST_TOKEN' in review['summary'], review
+        if not building:
+            assert review['command'] == '', review
+            assert 'trusted in-process code' in review['summary'], review
     assert 'BUILD_STDERR' not in result.stderr, result.stderr
     print(f'PASS: /ext JSON {action}, captured subprocess output and structured confirmation')
 
@@ -207,10 +240,12 @@ def main():
         root = Path(temporary)
         gitconfig = repository(root)
         for width in (120, 80, 60):
-            for action in ('success', 'cancel', 'confirm', 'failure'):
+            for action in ('success', 'cancel', 'confirm', 'failure',
+                           'prebuilt-confirm', 'prebuilt-cancel'):
                 exercise(driver, root, gitconfig, width, action)
         if len(sys.argv) > 2:
-            for action in ('yes', 'confirm', 'cancel'):
+            for action in ('yes', 'confirm', 'cancel', 'prebuilt-yes',
+                           'prebuilt-confirm', 'prebuilt-cancel'):
                 structured_install(Path(sys.argv[2]).resolve(), root, gitconfig, action)
 
 

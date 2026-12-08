@@ -15,11 +15,11 @@ changing host repository files.
 
 | Type | Execution contract | Dependencies and permissions |
 | --- | --- | --- |
-| `exec` | A fresh subprocess reads one JSON-RPC request on stdin and writes one response on stdout. | Build/link its own dependencies. Manifest capabilities are intersected with runtime authority and enforced by the subprocess sandbox. |
-| `so` | Morph loads the library and calls `ext_run_v2` (or legacy `ext_run`) in its process. | Link dependencies into the module, or import compatible host exports. Native tools require effective host-execution access; the runtime rejects them when subprocess sandbox limits would be required. |
+| `exec` | A fresh subprocess reads one JSON-RPC request on stdin and writes one response on stdout. | Build/link its own dependencies. The subprocess sandbox enforces the installed manifest independently of session permission modes and grants. |
+| `so` | Morph loads the library and calls `ext_run_v2` (or legacy `ext_run`) in its process. | Link dependencies into the module, or import compatible host exports. Installed native code is trusted with host access in every session permission mode. |
 
 Choose `exec` for process isolation or a language/runtime outside the native
-ABI. Choose `so` for an in-process C ABI when the target permits host execution.
+ABI. Choose `so` for a trusted in-process C ABI.
 The file suffix does not select the contract: a macOS bundle named `probe.so`
 is a native extension when the manifest specifies `type = "so"`.
 
@@ -217,7 +217,7 @@ the new signature.
 | `paths.data_dir` | Persistent extension/user-specific directory under the package parent's `.data/`. Its key hashes canonical package path and user identity; sessions of that user share it. |
 | `paths.temp_dir` | Private scratch directory removed when the call ends, including errors/cancellation. |
 | `call` | Current user, display session, agent/depth, turn, tool call and absolute monotonic deadline in milliseconds. Zero deadline means none. Unavailable IDs are empty strings. |
-| `permissions` | Access/approval/reviewer snapshot; operations still use the live shared policy. |
+| `permissions` | Installed native trust (`full/never/user`), independent of the session's policy. |
 | `host`, `host_data` | Synchronous service callbacks bound to this invocation. Pass `host_data` as the first argument. |
 
 Package settings can be declared without changing tool arguments:
@@ -239,18 +239,21 @@ The host table provides:
 - `log` / `emit_stream`: runtime logs and existing `tool.stream.delta` events,
   attributed to the current extension, turn and tool call. Use `status` for
   progress and `text` for content.
-- `check_operation` / `authorize_path`: live shared permission and grant
-  handling. The host binds tool/principal identity to the extension. Full does
-  not add an approval requirement; explicit forbidden/mandatory-human flags
-  retain their meaning. Native code still requires host execution access and
-  is rejected when subprocess enforcement is needed.
+- `check_operation` / `authorize_path`: shared permission mechanisms operating
+  on a separate, per-call trusted context (`full/never/user`). The host binds
+  tool/principal identity to the extension. Session modes, reviewers and cached
+  grants do not affect these services, and the extension does not add authority
+  to the session. Explicit forbidden/mandatory-review flags retain their meaning;
+  they are rejected when they require review, because this trusted context has
+  no approval adapter and does not borrow the session's reviewers.
 - `chat` / `vision`: configured text and vision requests using option types
   from `models/llm.h`. Output goes to the supplied synchronous callback, or to
   the extension's tool stream when no callback is supplied.
 - `image` / `video`: configured generation using `ext_image_request` /
   `ext_video_request` and results from `models/image_gen.h` /
   `models/video_gen.h`. Reference paths and the effective output directory
-  are authorized; attach generated files explicitly when appropriate.
+  are resolved through the extension's trusted context; attach generated files
+  explicitly when appropriate.
 - Model services use request-local views with the invoking agent's
   cancellation/deadline and usage/budget sinks, without mutating shared model
   clients. HTTP success is normalized to `NB_OK`; missing configuration returns
@@ -516,16 +519,30 @@ the file executable. Declare only the capabilities needed by the subprocess:
 `network`, `filesystem`, `exec`, `environment`, `pty`, `process_info`, `ipc`,
 and `temporary_directory`. Named `filesystem` requires `allowed_paths`.
 `allowed_paths` also supplies readable roots; the filesystem capability adds
-write/delete authority within those roots, subject to runtime policy.
+write/delete authority within those roots.
 Use `allowed_env` for specific inherited variables and
 `allowed_mach_services` for required macOS services. Resource fields include
 `max_memory_mb`, `max_cpu_seconds`, and `max_open_files`. See `docs/sandbox.md`
-for platform behavior. A capability declaration grants no authority beyond
-the effective runtime policy, and does not turn native calls into sandboxed
-processes.
+for platform behavior. Executable sandbox authority comes from the installed
+manifest, without intersecting session policy or session grants. Native code is
+trusted in-process code: its declarations are displayed for installation review
+and do not provide OS isolation of direct system calls.
 
-If a package supplies `[build] command`, the source installer runs it in the
-package directory using the existing confirmation/`--yes` workflow. Make that
+The source installer displays capabilities, paths, environment variable names,
+Mach services, resource limits and any build command, then asks to install and
+trust the package. This happens even without a build step. `--yes` explicitly
+accepts installation without a prompt, while retaining the permission summary.
+Installing trusts the package independently of Ask, Auto, Full and Read Only;
+calls and native host services need no session approval adapter. A package
+installed outside Morph is considered already reviewed and trusted. Existing
+target directories are still rejected; `/ext install` does not replace them.
+Structured CLI confirmation retains kind `command_confirmation` and the existing
+`build_extension` action for packages with a build command. Packages without a
+build command use action `install_extension`; both include the permission
+`summary` alongside `name` and `command`.
+
+If a package supplies `[build] command`, the installer runs it in the
+package directory after installation confirmation. Make that
 command produce the manifest's relative `entry`; a host-importing build needs
 explicit paths to its matching host and headers. Do not assume it is inside a
 Morph source checkout on the user's machine.
@@ -560,9 +577,11 @@ Separate these checks and report which actually ran:
    tests, or a runner explicitly linked/exporting the required implementation.
 3. Check manifest parsing and discovery using an isolated install directory
    where practical. Then exercise the actual tool in Morph with the intended
-   permission policy. Native rejection under restricted access differs from
-   an extension's own operating-system filesystem error. Do not switch the
-   user's global permission policy merely to make a native extension run.
+   permission policy. Verify trusted execution under Ask, Auto, Full and Read
+   Only without session approval callbacks. A declared executable sandbox
+   restriction differs from an extension's own OS filesystem error. Native
+   code is already trusted; do not switch the user's global permission policy
+   merely to make an extension run.
 
 The repository has a ready-to-run native ABI regression example:
 

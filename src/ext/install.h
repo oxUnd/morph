@@ -2,6 +2,7 @@
 #define EXT_INSTALL_H
 
 struct nb_log;
+struct ext_manifest;
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -27,11 +28,14 @@ struct ext_install_options {
 	int yes;
 	FILE *in;
 	FILE *out;
-	/* Optional frontend adapters. Output receives arbitrary byte chunks from
-	 * both child streams; a negative result aborts installation. Confirmation
-	 * returns positive to accept, zero to decline, or a negative status. */
+	/* Optional frontend adapters. Output receives the installation review and
+	 * arbitrary byte chunks from both child streams; a negative result aborts
+	 * installation. Confirmation
+	 * receives the borrowed manifest after its permission summary is displayed,
+	 * and returns positive to install/trust, zero to decline, or a negative status.
+	 * --yes skips confirmation, but still displays the permission summary. */
 	int (*output)(const char *bytes, size_t length, void *user_data);
-	int (*confirm)(const char *name, const char *command, void *user_data);
+	int (*confirm)(const struct ext_manifest *manifest, void *user_data);
 	void *user_data;
 };
 

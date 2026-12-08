@@ -118,8 +118,10 @@ def run_case(binary, server, protocol):
             wait_visible(terminal, 'image:')
             wait_packets(terminal, protocol, start=start)
             direct = packets(terminal.raw[start:], protocol)
-            dimensions = {'kitty': 'c=40,r=10,', 'iterm': 'width=40;height=10;',
-                          'sixel': 'q"1;1;400;200'}
+            # Command results reserve two columns on the left. The preview
+            # occupies half of the remaining 78 columns and rounds its rows up.
+            dimensions = {'kitty': 'c=39,r=10,', 'iterm': 'width=39;height=10;',
+                          'sixel': 'q"1;1;390;200'}
             assert any(dimensions[protocol] in packet for packet in direct), direct
             terminal.send('/clear\r')
             terminal.send('render native fixture\r')
