@@ -32,6 +32,12 @@ void handle_list_messages(request_t *r);
 void handle_response_feedback(request_t *r);
 void handle_delete_session(request_t *r);
 
+/* Background process inspection. */
+void handle_list_jobs(request_t *r);
+void handle_read_job(request_t *r);
+void handle_list_agents(request_t *r);
+void handle_agent_events(request_t *r);
+
 /* turns */
 void handle_post_turn(request_t *r);
 

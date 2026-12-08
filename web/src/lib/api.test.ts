@@ -4,6 +4,23 @@ import { clearAuth, getToken, setAuth } from "./auth";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("reads job lists and retained process output through authenticated session-scoped endpoints", async () => {
+  setAuth("jobs-token", "fixture");
+  const fetch = vi.fn().mockImplementation(async () => new Response("[]"));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await api.listJobs("session with spaces");
+    await api.readJob("session with spaces", "proc_a&b");
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/api/sessions/session%20with%20spaces/jobs",
+      "/api/sessions/session%20with%20spaces/jobs/proc_a%26b",
+    ]);
+    expect(fetch.mock.calls[1]?.[1].headers.get("Authorization")).toBe("Bearer jobs-token");
+  } finally {
+    clearAuth();
+  }
+});
+
 describe("session creation", () => {
   it("renames a session through the existing authenticated update endpoint", async () => {
     setAuth("rename-token", "fixture");

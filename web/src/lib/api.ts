@@ -8,6 +8,7 @@ import type {
   TokenUsageFilter,
   TokenUsagePage,
 } from "@/types/admin";
+import type { AgentEventSnapshot, SessionAgent } from "@/types/agents";
 import type {
   ActionResponse,
   CreateSessionResponse,
@@ -19,6 +20,7 @@ import type {
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
 import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
+import type { ProcessJob } from "./jobs";
 import { captureName, type VideoClip } from "./media-selection";
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
@@ -189,6 +191,26 @@ export const api = {
 
   listSessions(): Promise<SessionListResponse> {
     return request<SessionListResponse>("/api/sessions?limit=100");
+  },
+
+  listJobs(sessionId: string): Promise<ProcessJob[]> {
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}/jobs`);
+  },
+
+  listAgents(sessionId: string): Promise<{ agents: SessionAgent[] }> {
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}/agents`);
+  },
+
+  agentEvents(sessionId: string, agentId: string): Promise<AgentEventSnapshot> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/agents/events?${new URLSearchParams({ agent_id: agentId })}`,
+    );
+  },
+
+  readJob(sessionId: string, processId: string): Promise<ProcessJob> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(processId)}`,
+    );
   },
 
   createSession(name?: string): Promise<CreateSessionResponse> {

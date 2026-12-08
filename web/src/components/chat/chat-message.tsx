@@ -9,6 +9,7 @@ import { ResponseActions } from "./response-actions";
 
 export function ChatMessage({
   author,
+  label,
   content,
   delivery,
   feedback,
@@ -19,6 +20,7 @@ export function ChatMessage({
   onQuote,
 }: {
   author: string;
+  label?: string;
   content: string;
   feedback?: boolean;
   delivery?: Extract<StreamItem, { kind: "user" }>["delivery"];
@@ -40,7 +42,7 @@ export function ChatMessage({
       )}
     >
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">
-        <span className="font-medium">{user ? "You" : "Morph"}</span>
+        <span className="font-medium">{label || (user ? "You" : "Morph")}</span>
         {user && delivery && (delivery !== "delivered" || feedback) && (
           <span className="text-[11px] text-muted-foreground">
             {delivery === "delivered"

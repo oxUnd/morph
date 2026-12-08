@@ -39,6 +39,21 @@ Setting `multi_agent_mode = "proactive"` also enables automatic delegation for
 models with other reasoning settings. Frontends opt into the capability with
 `runtime_options.enable_multi_agent`; CLI and FastCGI do so.
 
+## Web inspection
+
+The Web header's **Agents** entry lists this conversation's sub-agents with
+canonical paths, assignments, execution status and current activity. Select a
+row for its independent read-only feed, including delegated input, reasoning,
+tool request/process/result and answers. **Back to main conversation** restores
+the main feed, draft, expanded details and scroll position; visited child feeds
+retain their own scroll and details while switching. Viewing an agent does not
+start model calls or select a global runtime agent. Follow-up and interruption
+controls remain available through collaboration tools and CLI, not this view.
+The Web adapter reads public `agent.list`/`agent.subscribe` requests and merges
+retained child events with live events using the child's sequence frontier.
+Child execution remains separate from the main feed; delivered mailbox reports
+still appear in the main conversation. See [the Web manual](morph-fastcgi.txt).
+
 ## CLI mode selection
 
 `/model` or `/m` opens an inline Normal/Ultra list in the composer area. Arrow

@@ -200,6 +200,10 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | GET | `/api/sessions` | Owned metadata, `limit` (1–200), `offset`, `has_more` |
 | GET / PATCH / DELETE | `/api/sessions/:id` | Runtime metadata/lifecycle; mutation while active returns 409 |
 | GET | `/api/sessions/:id/messages` | Runtime history; `limit` (1–500), `before` sequence cursor |
+| GET | `/api/sessions/:id/jobs` | Current conversation's live and retained process metadata |
+| GET | `/api/sessions/:id/jobs/:job` | One process with retained stdout/stderr and exit state |
+| GET | `/api/sessions/:id/agents` | Current conversation's sub-agent roster and activity |
+| GET | `/api/sessions/:id/agents/events?agent_id=<encoded-path>` | Child event snapshot and atomic sequence frontier |
 | POST | `/api/sessions/:id/turns` | Nonempty string `{prompt}` → 202 `{accepted,turn_id,status,...}` |
 | POST | `/api/sessions/:id/actions` | Targeted execution controls and interaction replies |
 | GET | `/api/sessions/:id/events` | SSE with optional `Last-Event-ID` |
@@ -358,6 +362,46 @@ past completion records. Native events and successful tool results share one
 completion transition; history reconstruction and snapshot reconciliation retain
 and deduplicate its feed record. No extra model calls or frontend-owned execution
 are involved.
+The header's **Jobs** entry opens the current conversation's process list.
+Running jobs also show a compact floating strip in the same small dock as Plan.
+Opening Jobs temporarily compacts Plan, and opening Plan closes the Jobs reader.
+Expand it to select a job and inspect its command, description, working directory,
+duration, actual status, exit code/signal and retained stdout/stderr. The reader
+uses full retained output rather than chat output folding; omissions are labeled.
+Services/monitors keep their process state after turn completion. Visible lists
+and selected running output refresh every two seconds, and process lifecycle
+SSE events/turn boundaries invalidate inspection immediately. Selection remains
+bound to the process ID. **Back to jobs** returns to the list. Refresh retries
+read failures. A collapsed strip hides
+once no processes run; the header keeps access to completed results. An already
+open output reader remains open when its job completes. Old-runtime records use
+the runtime's Unavailable state when live inspection is no longer possible.
+The GET jobs endpoints pass through `fcgi_bridge_session_request` to
+`process.list`/`process.read`, preserving user/conversation ownership. Inspection
+is read-only, does not consume output cursors or mark model collection complete,
+and creates no model turn. The Web adapter adds no core or CLI lifecycle logic.
+
+The header's **Agents** entry opens a compact roster with canonical paths,
+assignments, current activity and actual execution status. Counts include queued
+and running agents. Selecting one opens its independent read-only feed with
+Assignment, reasoning, tool Request/Process/Result and answers, reusing the main
+transcript components. Returning preserves the main draft, scroll and expanded
+details; visited children keep their own scroll/details while switching. The
+roster polls every two seconds while visible or work is active and refreshes on
+agent lifecycle events. Feed failures retain visible output and offer refresh.
+Opening Agents closes Jobs and temporarily compacts Plan.
+
+Both GET agent endpoints use `fcgi_bridge_session_request` with `agent.list` or
+`agent.subscribe`, bound to the authenticated user's owned runtime session.
+No global `agent.select` is performed. The child snapshot includes an atomic
+per-agent sequence frontier; each child reducer buffers live events during the
+read, replays the snapshot and applies only events after its frontier. Parent
+recovery snapshots trigger selected-child recovery. The adapter preserves the
+inner event's `data.agent_id`; live and restored child execution never becomes
+main-feed tool/output content. Delivered mailbox reports still belong to the
+main feed. Inspection starts no model calls and provides no follow-up or
+interruption controls. Existing `[agents]` settings remain authoritative.
+
 New text preserves the reading position; **Jump to latest** moves only the reader.
 Copy always includes the full current text. Scrolling up also pauses conversation
 following; **Latest messages** resumes it. The overlay hides at the bottom or

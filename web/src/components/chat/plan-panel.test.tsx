@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { PlanState } from "@/lib/plan-state";
 import { PlanPanel } from "./plan-panel";
 
@@ -86,4 +86,15 @@ it("does not display an empty plan region", () => {
   expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
   view.rerender(<PlanPanel state={{ plans: [] }} />);
   expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
+});
+
+it("temporarily compacts the plan for another open dock without losing its expansion preference", () => {
+  const inspect = vi.fn();
+  const view = render(<PlanPanel state={plan} onInspect={inspect} />);
+  view.rerender(<PlanPanel state={plan} collapsed onInspect={inspect} />);
+  expect(screen.queryByRole("list", { name: "Plan tasks" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Plan: 1 of 3 tasks completed" }));
+  expect(inspect).toHaveBeenCalledOnce();
+  view.rerender(<PlanPanel state={plan} onInspect={inspect} />);
+  expect(screen.getByRole("list", { name: "Plan tasks" })).toBeTruthy();
 });

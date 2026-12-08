@@ -58,6 +58,8 @@ set(FCGI_SOURCES
     handlers/admin.c
     handlers/users.c
     handlers/sessions.c
+    handlers/jobs.c
+    handlers/agents.c
     handlers/feedback.c
     handlers/turns.c
     adapters/turn_events.c

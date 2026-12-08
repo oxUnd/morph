@@ -66,11 +66,15 @@ int fcgi_turn_events_message(struct fcgi_turn_job *view, const struct runtime_me
 		return NB_ERR_NOMEM;
 
 	const char *turn = message->turn_id ? message->turn_id : "";
+	const char *agent = string(data, "agent_id");
+	if (!*agent)
+		agent = string(message->data, "agent_id");
+
 	cJSON_DeleteItemFromObjectCaseSensitive(payload, "turn_id");
 	cJSON_AddStringToObject(payload, "turn_id", turn);
-	cJSON_AddStringToObject(payload, "agent_id", string(message->data, "agent_id"));
+	cJSON_DeleteItemFromObjectCaseSensitive(payload, "agent_id");
+	cJSON_AddStringToObject(payload, "agent_id", agent);
 	cJSON_AddNumberToObject(payload, "sequence", (double)message->sequence);
-	const char *agent = string(message->data, "agent_id");
 	int media_rc = fcgi_media_track_event(view, name, *agent ? agent : "/root", data);
 	if (media_rc)
 		return media_rc;

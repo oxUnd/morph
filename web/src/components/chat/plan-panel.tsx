@@ -14,15 +14,18 @@ const statusLabels: Record<PlanStepStatus, string> = {
 export function PlanPanel({
   state,
   defaultOpen = true,
+  collapsed = false,
   presentation = "floating",
   onInspect,
 }: {
   state: PlanState | null;
   defaultOpen?: boolean;
+  collapsed?: boolean;
   presentation?: "floating" | "feed";
   onInspect?: () => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [expanded, setExpanded] = useState(defaultOpen);
+  const open = expanded && !collapsed;
   const [selection, setSelection] = useState<string | null>(null);
   const id = useId();
   const plans = state?.plans ?? [];
@@ -57,7 +60,7 @@ export function PlanPanel({
         )}
         onClick={() => {
           if (!open) onInspect?.();
-          setOpen(!open);
+          setExpanded(!open);
         }}
       >
         {inFeed ? (

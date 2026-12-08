@@ -151,6 +151,46 @@ at that completion point in the feed. Expand it to inspect the checklist. Other
 unfinished plans remain floating. Reopened work floats again; earlier completion
 records keep their original position and checklist. History/recovery restores
 these records without duplicate event/tool-result entries.
+The header's Jobs action opens the current conversation's background processes.
+Running jobs also show a compact floating Jobs strip above the composer; expand
+it to inspect the list. Select a job to read its description, command, working
+directory, duration, state, exit code/signal and retained stdout/stderr. Services
+and monitors remain visible after a turn ends while their processes still run.
+The list and selected running output refresh every two seconds while visible;
+process lifecycle events and turn boundaries refresh them immediately. Refresh
+retries failed reads. Selection stays on the process ID as its state changes.
+Closing the panel leaves the running strip; once no jobs run, the closed strip
+hides and completed results remain reachable through Jobs. An already open
+reader stays open when its job finishes. Previous-runtime jobs use the core's
+Unavailable state when they cannot be inspected live; omitted output is labeled.
+Jobs and Plan share the small floating area without reserving a full-width row.
+Opening Jobs temporarily compacts Plan; opening Plan closes the Jobs reader.
+GET /api/sessions/:id/jobs lists owned jobs; GET /api/sessions/:id/jobs/:job reads
+one retained result. Back to jobs returns from output to the list. Both endpoints
+use authenticated, conversation-bound runtime queries.
+Inspection does not consume model output cursors, create model turns or change
+process state. The browser never marks a process successful from tool/turn end.
+
+The header's Agents action opens this conversation's sub-agent roster with
+canonical paths, assignments, current activity and execution status. Running
+counts include queued agents. The roster refreshes every two seconds while
+visible or work is active; lifecycle events refresh it immediately. Select an
+agent to open its independent, read-only feed: Assignment, reasoning, tool
+Request/Process/Result and the agent's answer appear in execution order using
+the same transcript components as the main conversation. Back to main
+conversation restores the main feed, draft, expanded details and scroll position.
+Visited child feeds retain their own details and scroll position while switching.
+Refresh retries a failed feed read without discarding already visible output.
+Inspection never starts a model turn, selects a global runtime agent or changes
+agent state. Follow-up and interruption controls are not provided in this view.
+GET /api/sessions/:id/agents reads the authenticated session's roster; GET
+/api/sessions/:id/agents/events?agent_id=<URL-encoded-canonical-path> reads the
+child's retained events and sequence frontier. Live events after that frontier
+extend the child feed without replay duplicates. Child execution stays out of
+the main transcript, including snapshot recovery; attributed mailbox reports
+still appear there when delivered. Opening the roster closes Jobs and temporarily
+compacts Plan. These views add no configuration keys.
+
 Messages and other invocations retain their relative server delivery order;
 restored history follows sequence_no. Turn IDs never collect or sort messages.
 Only adjacent chunks of the same text stream extend one row. Reasoning, Working

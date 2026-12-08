@@ -827,6 +827,44 @@ collapsed **Plan completed** record at its completion point in the feed. Expand
 the record to inspect its checklist. Other unfinished plans keep floating;
 reopened work floats again while past completion records stay in place.
 History/recovery restores completion records and deduplicates event/tool results.
+The Web header's **Jobs** action opens this conversation's background processes.
+A compact **Jobs** strip also floats while processes run, alongside Plan. Expand
+it and select a process to inspect its description, command, working directory,
+duration, status, exit code/signal and retained stdout/stderr. Services and
+monitors stay running independently of turn completion. Visible lists and
+selected running output refresh every two seconds; process lifecycle events and
+turn boundaries refresh inspection immediately. **Refresh background jobs**
+retries failures. **Back to jobs** returns from output to the list. Selection
+stays on the process ID as its state changes.
+Closing the panel keeps a compact strip while jobs run; after they finish, the
+closed strip hides and the header's Jobs entry retains access to completed
+results. An open output reader stays open at completion. Old-runtime jobs use
+core's Unavailable status and omitted output is labeled. The panel shares Plan's
+small overlay area and does not reserve a full-width feed row. Opening Jobs
+temporarily compacts Plan; opening Plan closes the Jobs reader. Reads use
+`GET /api/sessions/:id/jobs` and `/jobs/:job` through authenticated session-bound
+runtime queries; they do not consume output cursors, start model turns or change
+process state. Tool/turn completion never implies process success.
+
+The Web header's **Agents** action opens the current conversation's sub-agent
+roster with canonical paths, assignments, status and current activity. Its count
+includes queued/running agents. The list refreshes every two seconds while open
+or work is active, and immediately on agent lifecycle events. Select an agent
+to read its independent feed using the same reasoning and tool lifecycle
+components as the main conversation. Delegated input is labeled **Assignment**;
+child answers retain the agent's identity. **Back to main conversation** restores
+the main feed, draft, expanded details and scroll position. Visited child feeds
+retain their own scroll and details while switching. **Refresh agent feed**
+retries failures while retaining existing output. This view is read-only; it
+does not provide follow-up/interruption controls or start model calls.
+`GET /api/sessions/:id/agents` and `/agents/events?agent_id=<encoded-path>` use
+authenticated, session-bound `agent.list`/`agent.subscribe` requests. Retained
+events and their sequence frontier reconcile with later live events without
+duplicates. Child execution is isolated from the main feed during streaming and
+recovery; delivered mailbox reports remain attributed main-feed entries.
+Opening Agents closes Jobs and temporarily compacts Plan. There are no new
+settings; the existing `[agents]` configuration controls delegation.
+
 Only consecutive chunks of the same text stream extend the current row. Different
 reasoning/Working sources and intervening messages never join across a boundary.
 Identical text from distinct events is preserved; only replayed transport IDs or

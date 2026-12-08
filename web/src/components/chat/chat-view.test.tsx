@@ -7,6 +7,19 @@ import { createInitialStreamState, type StreamState, streamReducer } from "@/lib
 import { ChatView } from "./chat-view";
 
 vi.mock("@/hooks/use-session-stream", () => ({ useSessionStream: vi.fn() }));
+vi.mock("@/hooks/use-session-jobs", () => ({
+  useSessionJobs: () => ({ jobs: [], count: 0, open: false, setOpen: vi.fn() }),
+}));
+vi.mock("@/hooks/use-session-agents", () => ({
+  useSessionAgents: () => ({
+    agents: [],
+    visited: [],
+    selected: undefined,
+    count: 0,
+    open: false,
+    setOpen: vi.fn(),
+  }),
+}));
 vi.mock("@tanstack/react-query", () => ({
   useInfiniteQuery: vi.fn(),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),

@@ -116,6 +116,8 @@ export type PendingInteraction =
     };
 
 export interface StreamState {
+  agentsVersion: number;
+  jobsVersion: number;
   plan: PlanState | null;
   connection: ConnectionState;
   phase: StreamPhase;
@@ -145,6 +147,8 @@ function nextId(prefix: string): string {
 
 export function createInitialStreamState(): StreamState {
   return {
+    agentsVersion: 0,
+    jobsVersion: 0,
     plan: null,
     connection: "connecting",
     phase: "idle",
@@ -378,9 +382,12 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
     "react.user.steer": "runtime_event",
     "react.agent.mail": "runtime_event",
     "plan.updated": "runtime_event",
+    "process.started": "runtime_event",
+    "process.completed": "runtime_event",
   };
   for (const event of snapshot.events ?? []) {
-    if (event.agent_id && event.agent_id !== "/root") continue;
+    const agent = event.agent_id || asRecord(event.data).agent_id;
+    if (agent && agent !== "/root") continue;
     const type = types[event.name];
     if (!type) continue;
     const data = {
@@ -444,6 +451,8 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
   next.items = mergeTranscript(snapshot.history?.items ?? [], next.items);
   next.items = restoreCompletedPlans(state.items, next.items);
   next.plan = next.plan ?? plansFromTranscript(next.items) ?? state.plan;
+  next.jobsVersion = state.jobsVersion + 1;
+  next.agentsVersion = state.agentsVersion + 1;
   const restoredCounts = new Map<string, number>();
   const observedCounts = new Map<string, number>();
   const userKey = (turnId: string | null, text: string) => JSON.stringify([turnId, text]);
@@ -611,7 +620,11 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
         agent_id?: string;
         event?: { name?: string; data?: { text?: string; display_text?: string } };
       };
+      if (["agent.started", "agent.updated", "agent.completed"].includes(data.event?.name ?? ""))
+        return { ...state, agentsVersion: state.agentsVersion + 1 };
       if (data.agent_id && data.agent_id !== "/root") return state;
+      if (data.event?.name === "process.started" || data.event?.name === "process.completed")
+        return { ...state, jobsVersion: state.jobsVersion + 1 };
       if (data.event?.name === "plan.updated") {
         const plan = parsePlanState(data.event.data) ?? state.plan;
         const completed = completedPlanItems(state.plan, plan, {

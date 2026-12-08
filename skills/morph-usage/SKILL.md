@@ -89,6 +89,8 @@ Do not assume an older installed binary supports unreleased source changes.
   floating session plans without a full-width reserved row, live task check marks
   and completed/total progress, compact collapsed plans close to the composer,
   completed plans returning to the feed at their completion point,
+  the Web Jobs list, floating running-job counts and retained process output,
+  the Web Agents roster and independent read-only child execution feeds,
   chronological execution/feedback boundaries, event replay deduplication,
   cross-page transcript order and loading earlier messages,
   intermediate-output file links, response copy/quote/share,

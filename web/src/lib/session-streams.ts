@@ -1,3 +1,4 @@
+import { AgentStream, readAgentEvent } from "./agent-stream";
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
 import { fileKey, type ManagedFile } from "./files";
@@ -32,6 +33,15 @@ export interface SessionActivity {
 }
 
 export class SessionStream {
+  private agents = new Map<string, AgentStream>();
+  getAgent = (id: string) => {
+    let stream = this.agents.get(id);
+    if (!stream) {
+      stream = new AgentStream(this.id, id);
+      this.agents.set(id, stream);
+    }
+    return stream;
+  };
   private view: SessionView = {
     state: createInitialStreamState(),
     draft: "",
@@ -152,6 +162,8 @@ export class SessionStream {
     this.disposed = true;
     this.disconnect();
     this.listeners.clear();
+    for (const stream of this.agents.values()) stream.destroy();
+    this.agents.clear();
   };
 
   disconnect = () => {
@@ -236,11 +248,17 @@ export class SessionStream {
       event?: { name?: string };
     } | null;
     if (frame.event === "snapshot") {
+      for (const stream of this.agents.values()) stream.recover();
       this.snapshotSequence = record?.sequence ?? 0;
       if (!["running", "waiting", "queued", "cancelling"].includes(record?.status ?? ""))
         this.update({ stopping: false });
       this.refresh(this.id);
     } else if (record?.sequence && record.sequence <= this.snapshotSequence) return;
+    if (frame.event === "runtime_event") {
+      const event = readAgentEvent(record?.event);
+      const agent = event?.data.agent_id;
+      if (event && typeof agent === "string") this.agents.get(agent)?.receive(event);
+    }
     if (frame.event === "turn_end" && record?.turn_id) {
       this.ended.add(record.turn_id);
       if (this.ended.size > 4096) this.ended.delete(this.ended.values().next().value as string);
