@@ -48,7 +48,7 @@ export function FileManagerProvider({
       >
         <div className={cn("min-h-0 min-w-0 flex-1", visible && "hidden lg:block")}>{children}</div>
         {visible && (
-          <div className="relative h-full min-h-0 w-full shrink-0 lg:w-[var(--file-panel-width)]">
+          <div className="relative h-full min-h-0 w-full min-w-0 shrink-0 lg:w-[var(--file-panel-width)]">
             <PanelResizeHandle
               label="Resize file manager"
               controls="file-manager-panel"

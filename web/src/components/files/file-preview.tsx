@@ -11,6 +11,7 @@ import { type FileReference, fileKey, type ManagedFile, PREVIEW_MAX_BYTES } from
 import { prepareHtmlPreview } from "@/lib/html-preview";
 import { formatBytes } from "@/lib/utils";
 import { FileActions } from "./file-actions";
+import { MediaPreview } from "./media-preview";
 
 function HtmlPreview({
   sessionId,
@@ -84,7 +85,7 @@ function HtmlPreview({
       title="HTML file preview"
       sandbox="allow-scripts"
       srcDoc={page}
-      className="h-full min-h-[420px] w-full border-0 bg-white"
+      className="absolute inset-0 block h-full min-h-0 w-full min-w-0 border-0 bg-white"
     />
   );
 }
@@ -99,7 +100,8 @@ export function FilePreview({
   onLocation: (file: ManagedFile) => void;
 }) {
   const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference);
-  const [text, setText] = useState("");
+  const [text, setText] = useState<string | null>(null);
+  const [textError, setTextError] = useState("");
   const [source, setSource] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState(false);
@@ -119,11 +121,17 @@ export function FilePreview({
       /\.(?:toml|ya?ml|xml|csv|log|c|h|cpp|py|tsx?|jsx?|sh|org)$/i.test(file.name));
   useEffect(() => {
     let active = true;
-    setText("");
+    setText(null);
+    setTextError("");
     if (isText && content.data)
-      content.data.text().then((value) => {
-        if (active) setText(value);
-      });
+      content.data
+        .text()
+        .then((value) => {
+          if (active) setText(value);
+        })
+        .catch((error) => {
+          if (active) setTextError(errorMessage(error));
+        });
     return () => {
       active = false;
     };
@@ -154,14 +162,18 @@ export function FilePreview({
   }
   if (metadata.isPending)
     return (
-      <div className="space-y-3 p-5" role="status" aria-label="Loading file">
+      <div
+        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-auto p-5"
+        role="status"
+        aria-label="Loading file"
+      >
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-40" />
       </div>
     );
   if (metadata.isError)
     return (
-      <div className="p-5 text-sm" role="alert">
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto break-words p-5 text-sm" role="alert">
         <p className="text-destructive">Could not open file: {errorMessage(metadata.error)}</p>
         <p className="mt-2 text-muted-foreground">
           It may have been moved, removed, or be outside your workspace.
@@ -178,8 +190,8 @@ export function FilePreview({
     );
   if (!file) return null;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <span className="mr-auto text-xs text-muted-foreground">
           {formatBytes(file.size_bytes)}
         </span>
@@ -210,63 +222,49 @@ export function FilePreview({
         </Button>
       </div>
       {downloadError && (
-        <p role="alert" className="px-4 py-2 text-xs text-destructive">
+        <p role="alert" className="shrink-0 break-words px-4 py-2 text-xs text-destructive">
           Download failed: {downloadError}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         {mediaError ? (
-          <p role="alert" className="p-5 text-sm text-destructive">
+          <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
             This browser could not preview the file. Download it to open with a compatible app.
           </p>
-        ) : content.isError && !streamUrl ? (
-          <p role="alert" className="p-5 text-sm text-destructive">
-            Could not load file: {errorMessage(content.error)}
+        ) : (content.isError && !streamUrl) || textError ? (
+          <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
+            Could not load file: {textError || errorMessage(content.error)}
           </p>
         ) : !streamUrl && file.size_bytes > PREVIEW_MAX_BYTES ? (
-          <p className="p-5 text-sm text-muted-foreground">
+          <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
             This file is larger than the 8 MB preview limit. Download it to open locally.
           </p>
-        ) : content.isPending && !streamUrl ? (
-          <Skeleton className="m-5 h-40" />
+        ) : (!streamUrl && content.isPending) || (isText && text === null) ? (
+          <Skeleton className="m-5 h-40" role="status" aria-label="Loading preview" />
         ) : html && !source ? (
-          <HtmlPreview sessionId={sessionId} reference={file} html={text} />
+          <HtmlPreview sessionId={sessionId} reference={file} html={text ?? ""} />
         ) : markdown && !source ? (
-          <FileBaseContext value={file}>
-            <Markdown content={text} className="p-5" />
-          </FileBaseContext>
+          <section
+            className="h-full min-h-0 min-w-0 overflow-auto"
+            aria-label={`${file.name} contents`}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the document viewport needs keyboard scrolling
+            tabIndex={0}
+          >
+            <FileBaseContext value={file}>
+              <Markdown content={text ?? ""} className="p-5" document />
+            </FileBaseContext>
+          </section>
         ) : isText ? (
-          <div className="p-4">
-            <CodeBlock label={file.name} value={text} />
-          </div>
-        ) : file.mime.startsWith("image/") && mediaUrl ? (
-          <img
-            className="mx-auto h-auto max-w-full p-4"
-            src={mediaUrl}
-            alt={file.name}
-            onError={() => setFailedMediaUrl(mediaUrl)}
-          />
-        ) : file.mime.startsWith("video/") && mediaUrl ? (
-          // biome-ignore lint/a11y/useMediaCaption: generated video does not ship captions
-          <video
-            src={mediaUrl}
-            controls
-            playsInline
-            preload="metadata"
-            className="w-full"
-            onError={() => setFailedMediaUrl(mediaUrl)}
-          />
-        ) : file.mime.startsWith("audio/") && mediaUrl ? (
-          // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions
-          <audio
-            src={mediaUrl}
-            controls
-            preload="metadata"
-            className="m-4 max-w-full"
+          <CodeBlock label={file.name} value={text ?? ""} variant="document" fill />
+        ) : /^(image|video|audio)\//.test(file.mime) && mediaUrl ? (
+          <MediaPreview
+            name={file.name}
+            mime={file.mime}
+            url={mediaUrl}
             onError={() => setFailedMediaUrl(mediaUrl)}
           />
         ) : (
-          <p className="p-5 text-sm text-muted-foreground">
+          <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
             Download this file to open it locally.
           </p>
         )}

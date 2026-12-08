@@ -1,0 +1,92 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { FilePreview } from "./file-preview";
+
+afterEach(() => vi.restoreAllMocks());
+
+const source = Array.from({ length: 80 }, (_, line) => `source line ${line + 1}`).join("\n");
+
+function preview(
+  name: string,
+  mime: string,
+  text: string,
+  blob = new Blob([text], { type: mime }),
+) {
+  const file = {
+    root: "workspace" as const,
+    path: `project/${name}`,
+    name,
+    type: "file" as const,
+    mime,
+    size_bytes: text.length,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  vi.spyOn(api, "fileContent").mockResolvedValue(blob);
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+}
+
+it.each([
+  { name: "main.c", mime: "application/octet-stream", switchSource: false },
+  { name: "data.json", mime: "application/json", switchSource: false },
+  { name: "page.html", mime: "text/html", switchSource: true },
+  { name: "readme.md", mime: "text/markdown", switchSource: true },
+])(
+  "reads the entire $name without folding it as chat output",
+  async ({ name, mime, switchSource }) => {
+    const view = preview(name, mime, source);
+    if (switchSource) fireEvent.click(await screen.findByRole("button", { name: "Source" }));
+    await waitFor(() => expect(view.container.querySelector("code")?.textContent).toBe(source));
+    expect(screen.getByRole("region", { name: `${name} contents` })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show full output|Show less/ })).toBeNull();
+    expect(screen.getByRole("button", { name: `Copy ${name.toLowerCase()}` })).toBeTruthy();
+  },
+);
+
+it("reads complete fenced code in a Markdown document and its source view", async () => {
+  const text = `# Document\n\n\`\`\`c\n${source}\n\`\`\`\n\nEnd of document`;
+  const view = preview("readme.md", "text/markdown", text);
+  await screen.findByText("End of document");
+  expect(view.container.querySelector("code")?.textContent).toBe(source);
+  expect(screen.queryByRole("button", { name: /Show full output|Show less/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
+  await waitFor(() => expect(view.container.querySelector("code")?.textContent).toBe(text));
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  await screen.findByText("End of document");
+  expect(view.container.querySelector("code")?.textContent).toBe(source);
+});
+
+it("waits for the actual file text before mounting an HTML frame", async () => {
+  const text = "<h1>Ready document</h1>";
+  const blob = new Blob([text], { type: "text/html" });
+  let completeRead = (_value: string) => {};
+  const pending = new Promise<string>((resolve) => {
+    completeRead = resolve;
+  });
+  const read = vi.spyOn(blob, "text").mockReturnValue(pending);
+  const view = preview("page.html", "text/html", text, blob);
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  expect(screen.getByRole("status", { name: "Loading preview" })).toBeTruthy();
+  expect(view.container.querySelector("iframe")).toBeNull();
+  act(() => completeRead(text));
+  await waitFor(() =>
+    expect(screen.getByTitle("HTML file preview").getAttribute("srcdoc")).toContain(text),
+  );
+});
+
+it("reports a failed text read without leaving an empty or endlessly loading document", async () => {
+  const blob = new Blob(["source"], { type: "text/plain" });
+  vi.spyOn(blob, "text").mockRejectedValue(new Error("Read failed"));
+  preview("source.txt", "text/plain", "source", blob);
+  expect((await screen.findByRole("alert")).textContent).toContain("Read failed");
+  expect(screen.queryByRole("status", { name: "Loading preview" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+});

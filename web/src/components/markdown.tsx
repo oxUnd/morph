@@ -1,4 +1,4 @@
-import { Children, isValidElement, memo, type ReactElement } from "react";
+import { Children, isValidElement, memo, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -8,18 +8,31 @@ import { useFileBase, useFileManager } from "@/lib/file-context";
 import { fileReference } from "@/lib/files";
 import { cn } from "@/lib/utils";
 
+function MarkdownCode({
+  children,
+  variant,
+}: {
+  children?: ReactNode;
+  variant: "output" | "document";
+}) {
+  const child = Children.toArray(children)[0];
+  if (isValidElement(child)) {
+    const code = child as ReactElement<{ children?: string; className?: string }>;
+    const label = code.props.className?.replace("language-", "") || "Code";
+    return (
+      <CodeBlock
+        label={label}
+        value={String(code.props.children ?? "").replace(/\n$/, "")}
+        variant={variant}
+      />
+    );
+  }
+
+  return <pre>{children}</pre>;
+}
+
 const components: Components = {
-  pre: ({ children }) => {
-    const child = Children.toArray(children)[0];
-    if (isValidElement(child)) {
-      const code = child as ReactElement<{ children?: string; className?: string }>;
-      const label = code.props.className?.replace("language-", "") || "Code";
-      return (
-        <CodeBlock label={label} value={String(code.props.children ?? "").replace(/\n$/, "")} />
-      );
-    }
-    return <pre>{children}</pre>;
-  },
+  pre: ({ children }) => <MarkdownCode variant="output">{children}</MarkdownCode>,
   table: ({ node: _node, ...props }) => (
     <div className="my-3 overflow-x-auto rounded-lg border border-border/70">
       <table {...props} />
@@ -49,19 +62,26 @@ const components: Components = {
   },
 };
 
+const documentComponents: Components = {
+  ...components,
+  pre: ({ children }) => <MarkdownCode variant="document">{children}</MarkdownCode>,
+};
+
 export const Markdown = memo(function Markdown({
   content,
   className,
+  document = false,
 }: {
   content: string;
   className?: string;
+  document?: boolean;
 }) {
   const manager = useFileManager();
   const base = useFileBase();
   return (
     <div className={cn("prose-morph min-w-0", className)}>
       <ReactMarkdown
-        components={components}
+        components={document ? documentComponents : components}
         urlTransform={(url) =>
           manager && fileReference(url, base) ? url : defaultUrlTransform(url)
         }

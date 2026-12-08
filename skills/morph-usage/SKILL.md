@@ -73,7 +73,8 @@ Do not assume an older installed binary supports unreleased source changes.
   light/dark themes, storage boundaries, SSE recovery, Web Working indicators, thought/reasoning
   readers and scroll following, input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, resizable conversation/file panels,
-  agent reports, file browsing/previews and creation/modification timestamps,
+  agent reports, file browsing, full-height source readers, creation/modification timestamps,
+  media previews that fit the panel while preserving aspect ratio,
   native image/audio/video streaming, seeking and browser codec limitations,
   user-message backgrounds, flat server-ordered transcripts, separate tool calls/results,
   chronological execution/feedback boundaries, event replay deduplication,

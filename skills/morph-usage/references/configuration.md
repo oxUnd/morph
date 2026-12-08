@@ -925,6 +925,13 @@ HTML. Dynamic fetch/module imports are not rewritten. Images, video and audio
 use native authenticated browser reads without an 8 MiB cap. Video/audio load
 metadata and byte ranges on demand and support seeking; available codecs depend
 on the browser. Unsupported formats offer download. Text/HTML/Markdown previews
+fill the available panel height. Source readers show complete files without chat
+output folding or a fixed height cap, with their own vertical/horizontal scrolling.
+Rendered Markdown keeps fenced code complete and scrolls as one document. HTML
+fills its frame and scrolls inside it. Image/video players fit both viewport
+dimensions, remain centered, and keep their original aspect ratio; audio controls
+stay within the panel. Media content never forces the panel width, and resizing
+retains playback. File headers and actions stay visible. Text/HTML/Markdown reads
 retain the 8 MiB limit, HTML dependencies the 64-resource / 32 MiB limit.
 Downloads stream directly to the browser. Bearer-authenticated metadata sets an
 HttpOnly, SameSite=Strict cookie restricted to that session's content endpoint

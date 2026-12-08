@@ -1654,7 +1654,15 @@ file protocol, including restored history. Relative message paths resolve from t
 session working directory; links inside a Markdown/HTML preview resolve from
 that file's directory. Absolute paths are accepted only inside these mounts.
 The manager previews images, audio/video, HTML, Markdown and text/JSON; other
-formats remain downloadable. HTML runs in a sandbox without application-origin
+formats remain downloadable. Preview content never determines the panel width.
+Images and videos fit both the available width and height, keep their aspect
+ratio and stay centered with space around them when needed. Audio controls stay
+within the panel. Resizing preserves playback. Code, text and HTML/Markdown source
+readers use the available panel height, show the full file without Show less/full
+output controls, and scroll within the reader; long lines scroll horizontally.
+Rendered Markdown shows complete code fences and scrolls as one document. HTML
+uses the available viewport height and scrolls inside its frame. File headers and
+actions remain visible while reading. HTML runs in a sandbox without application-origin
 access. Static local images, scripts, styles and CSS url() dependencies use the
 same file protocol. Module imports and dynamic fetches in generated applications
 are not rewritten. Images, video and audio use authenticated native browser

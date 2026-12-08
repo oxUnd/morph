@@ -476,6 +476,14 @@ a human message. Mailbox batches can contain multiple reports.
 
 ## File manager protocol
 
+Preview contents stay inside the resizable panel. Image/video players are centered
+and fit its available width and height without stretching; audio controls stay
+bounded. Code/text and HTML/Markdown source readers use the full available height
+and show the complete file, with no chat-output folding or fixed height cap.
+Long lines scroll horizontally. Rendered Markdown shows complete fenced code and
+scrolls as a document; HTML fills and scrolls inside its sandboxed frame. Headers
+and actions stay visible, and resizing preserves media playback.
+
 The Web Files panel and all local message links/images/artifacts share the
 session-scoped `/files` protocol. Every operation authenticates the caller and
 checks Web session ownership through ORM. `root=workspace|output` selects a

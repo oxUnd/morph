@@ -50,9 +50,9 @@ export function FilePanel({
     <aside
       id="file-manager-panel"
       aria-label="File manager"
-      className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-border bg-card"
+      className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
     >
-      <header className="flex min-h-[60px] items-center gap-2 border-b border-border px-4">
+      <header className="flex min-h-[60px] min-w-0 shrink-0 items-center gap-2 border-b border-border px-4">
         {selected && (
           <Button
             size="icon-sm"
