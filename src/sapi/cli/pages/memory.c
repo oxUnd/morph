@@ -33,7 +33,9 @@ struct cli_memory_page {
 	struct nt_view *document;
 	struct nt_view *search;
 	cJSON *report;
-	struct nt_component_state *query, *detail, *searching;
+	struct cli_memory_query *pending;
+	int reload;
+	struct nt_component_state *query, *detail, *searching, *load_status;
 	char row[BUFSIZ];
 };
 
@@ -124,6 +126,13 @@ static const char *cli_memory_row(void *data, size_t index)
 
 static int cli_memory_document(struct cli_memory_page *page, nb_buf *document)
 {
+	if (!page->report && page->pending)
+		return nb_buf_append_cstr(document, "Loading memories...") ? NB_OK : NB_ERR_NOMEM;
+
+	if (!page->report)
+		return nb_buf_append_cstr(document, "No memory report available. Press R to retry.")
+			? NB_OK : NB_ERR_NOMEM;
+
 	int section = (int)nt_list_view_selected(page->list);
 	const cJSON *report = page->report;
 	cJSON *entries = cJSON_GetObjectItemCaseSensitive(report, "entries");
@@ -271,6 +280,10 @@ static int cli_memory_status(void *data, struct nt_value *value)
 {
 	struct cli_memory_page *page = data;
 	const char *query = nt_component_state_get_string(page->query);
+	const char *status = nt_component_state_get_string(page->load_status);
+	if (*status)
+		return nt_value_set_string(value, status);
+
 	return nt_value_set_string(value, nt_component_state_get_bool(page->searching)
 						  ? "Search: enter terms"
 					  : *query ? query
@@ -293,24 +306,59 @@ static int cli_memory_show_document(struct cli_memory_page *page)
 	return rc ? rc : nt_text_view_set_text(page->document, nb_buf_cstr(&text));
 }
 
+static int cli_memory_load_error(struct cli_memory_page *page, int rc)
+{
+	char status[256];
+	snprintf(status, sizeof(status), "Could not load memories: %s. Press R to retry.",
+		nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+	int status_rc = nt_component_state_set_string(page->load_status, status);
+	return status_rc ? status_rc : !page->report && nt_component_state_get_bool(page->detail)
+		? cli_memory_show_document(page) : NB_OK;
+}
+
 static int cli_memory_refresh(struct cli_memory_page *page)
 {
+	if (page->pending) {
+		page->reload = 1;
+		return NB_OK;
+	}
+
+	int rc = cli_memory_query_start(cli_application_from_controller(&page->base),
+		nt_component_state_get_string(page->query), &page->pending);
+	if (!rc) {
+		rc = nt_component_state_set_string(page->load_status, "Loading memories...");
+		return rc ? rc : !page->report && nt_component_state_get_bool(page->detail)
+			? cli_memory_show_document(page) : NB_OK;
+	}
+
+	return cli_memory_load_error(page, rc);
+}
+
+static int cli_memory_poll(struct cli_memory_page *page)
+{
+	if (!page->pending)
+		return NB_OK;
+
 	cJSON *report NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	if (!params || !cJSON_AddStringToObject(params, "query",
-		nt_component_state_get_string(page->query)))
-		return NB_ERR_NOMEM;
+	int rc = cli_memory_query_poll(page->pending, &report);
+	if (rc == NB_ERR_AGAIN)
+		return NB_OK;
 
-	int rc = cli_memory_request(cli_application_from_controller(&page->base),
-		"memory.report", params, &report);
+	cli_memory_query_cleanup(&page->pending);
+	if (page->reload) {
+		page->reload = 0;
+		return cli_memory_refresh(page);
+	}
 
-	if (rc != 0)
-		return rc;
+	if (rc)
+		return cli_memory_load_error(page, rc);
 
 	cJSON_Delete(page->report);
 	page->report = cJSON_StealOwner(&report);
+	rc = nt_component_state_set_string(page->load_status, "");
 	nt_view_invalidate(page->list, 0);
-	return nt_component_state_get_bool(page->detail) ? cli_memory_show_document(page) : 0;
+	return rc ? rc : nt_component_state_get_bool(page->detail)
+		? cli_memory_show_document(page) : NB_OK;
 }
 
 static int cli_memory_action(void *data,
@@ -376,6 +424,7 @@ static void cli_memory_build(struct nt_view_controller *controller, struct nt_bu
 		nt_builder_fail(builder,
 				nt_text_view_set_wrap_mode(page->document, NT_TEXT_WRAP_CHAR));
 		nt_builder_fail(builder, nt_view_use_state_string(root, "", &page->query));
+		nt_builder_fail(builder, nt_view_use_state_string(root, "", &page->load_status));
 		nt_builder_fail(builder, nt_view_use_state_bool(root, false, &page->detail));
 		nt_builder_fail(builder, nt_view_use_state_bool(root, false, &page->searching));
 		cli_panel_hide_when(builder, page->list, page->detail);
@@ -405,6 +454,9 @@ static int cli_memory_event(struct nt_view_controller *controller, const struct 
 {
 	struct cli_memory_page *page = (struct cli_memory_page *)controller;
 	int rc;
+
+	if (event->type == NT_EVENT_TICK || event->type == NT_EVENT_WAKE)
+		return cli_memory_poll(page);
 
 	if (event->type != NT_EVENT_KEY && event->type != NT_EVENT_TEXT)
 		return 0;
@@ -440,6 +492,7 @@ static int cli_memory_event(struct nt_view_controller *controller, const struct 
 static void cli_memory_destroy(struct nt_view_controller *controller)
 {
 	struct cli_memory_page *page = (struct cli_memory_page *)controller;
+	cli_memory_query_cleanup(&page->pending);
 	cJSON_Delete(page->report);
 }
 
@@ -457,5 +510,5 @@ int cli_memory_page_show(struct cli_application *ctx)
 
 	struct nt_view_controller *owner NB_CLEANUP(cli_application_controller_cleanup) = NULL;
 	int rc = nt_view_controller_create(&type, &owner);
-	return rc ? rc : cli_application_show_page(ctx, &owner, 0);
+	return rc ? rc : cli_application_show_page(ctx, &owner, 50);
 }

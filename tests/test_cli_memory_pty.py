@@ -227,6 +227,15 @@ def main():
             terminal.send('/quit\r')
             terminal.child.expect(__import__('pexpect').EOF, timeout=10)
             print('PASS: memory commands, streaming steering, restart, temporary scope, unset')
+        except Exception:
+            if terminal:
+                terminal.pump(.05)
+                print(f'PTY alive={terminal.child.isalive()} '
+                      f'exit={terminal.child.exitstatus} signal={terminal.child.signalstatus}',
+                      file=sys.stderr)
+                print(repr(terminal.raw[-6000:]), file=sys.stderr)
+                print('\n'.join(terminal.screen.display), file=sys.stderr)
+            raise
         finally:
             for event in releases:
                 event.set()

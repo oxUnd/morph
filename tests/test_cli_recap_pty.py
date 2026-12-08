@@ -10,6 +10,7 @@ import threading
 import time
 
 from test_cli_pty import Model, Terminal
+from test_cli_slash_pty import wait_for
 
 
 class RecapModel(Model):
@@ -20,7 +21,15 @@ class RecapModel(Model):
                        if message.get('role') == 'system')
         release = threading.Event()
         if is_recap:
-            Model.requests.put((body, release))
+            if getattr(self.server, 'immediate', False):
+                self.server.immediate_count += 1
+                release.answer = json.dumps({
+                    'summary': f'Instant recap {self.server.immediate_count}.',
+                    'next_action': None,
+                })
+                release.set()
+            else:
+                Model.requests.put((body, release))
         else:
             release.set()
         self.send_response(200)
@@ -84,7 +93,13 @@ def main():
             releases.append(release)
             assert 'tools' not in body
             terminal.send('keep this draft')
-            assert 'Generating recap' in terminal.snapshot('background recap status with draft')
+            wait_for(terminal, lambda: 'Generating recap' in '\n'.join(terminal.screen.display))
+            assert 'Generating recap' in terminal.snapshot('background recap status with draft'), \
+                terminal.screen.display
+            terminal.send('\x15/recap\r')
+            wait_for(terminal, lambda: 'already being generated' in terminal.raw)
+            terminal.send('keep this draft')
+            assert not release.is_set(), 'the original recap must remain held'
             release.answer = json.dumps({
                 'summary': '已完成修复并通过测试，但尚未安装验证。',
                 'next_action': None,
@@ -152,6 +167,19 @@ def main():
             assert [row.strip() for row in screen.splitlines()
                     if 'Worked for ' in row] == completed_receipts, screen
             assert '\x1b[2J' not in terminal.raw[start:]
+
+            terminal.child.setwinsize(24, 80)
+            terminal.screen.resize(lines=24, columns=80)
+            terminal.pump(.3)
+            server.immediate = True
+            server.immediate_count = 0
+            for index in range(1, 4):
+                terminal.send('/recap\r')
+                wait_for(terminal, lambda: f'Instant recap {index}.' in
+                         '\n'.join(terminal.screen.display) and 'Generating recap' not in
+                         '\n'.join(terminal.screen.display))
+            terminal.snapshot('immediate recap replies settle without losing results')
+
             terminal.send('/quit\r')
             terminal.child.expect(__import__('pexpect').EOF, timeout=10)
             assert '\x1b[?1004l' in terminal.raw

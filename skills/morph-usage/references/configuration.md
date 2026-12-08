@@ -323,6 +323,9 @@ Cancelling history preparation leaves stored history unchanged.
   Focused idle sessions skip automatic progress polling, so it does not cold-load
   a session actor or interfere with rename/start requests. Pending manual recaps
   continue to receive progress updates.
+  Manual `/recap` prepares its request on the command worker; the composer stays
+  editable during session loading, and late replies do not replace another
+  session's recap state.
 - To disable only automatic recaps:
 
   ```toml
@@ -419,6 +422,10 @@ Use `[memory] max_reply_chars = 3000` for the injected memory character budget.
 `max_context_chars` is a compatibility alias. The independent defaults
 `capture_input_enabled`, `save_tasks_enabled`, and `learn_from_chats_enabled`
 are all true; do not describe disabling one as disabling the whole subsystem.
+
+The interactive `/memory` panel loads and searches asynchronously. Navigation,
+search editing and Esc remain available while loading. Errors stay in the panel;
+press R to retry. Closing it preserves the draft and discards late results.
 
 Model memory updates and preferences require evidence from the latest user
 request. A newer input during preparation rejects the stale write without

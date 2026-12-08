@@ -110,6 +110,9 @@ Do not assume an older installed binary supports unreleased source changes.
   and [FastCGI configuration](references/configuration.md#fastcgi-web-adapter).
 - Scheduled work and delivered results: `*morph-tasks*`.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.
+  `/memory` loads asynchronously; Esc closes it during loading, and R retries
+  a failed load without leaving the panel.
+  Manual `/recap` preparation keeps the composer editable during session loading.
   Already incurred usage remains recorded when a turn is cancelled.
   Memory writes require the latest user's evidence; reassess authorization when
   a concurrent input makes that evidence stale.

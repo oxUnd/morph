@@ -5,7 +5,9 @@
 #include "cJSON.h"
 #include "sapi/cli/services/event_queue.h"
 #include "sapi/cli/services/sessions.h"
+#include "sapi/cli/services/command_job.h"
 #include "errors.h"
+#include <nb/cancel.h>
 #include <nb/time.h>
 
 #include <errno.h>
@@ -15,7 +17,7 @@
 #include <time.h>
 
 static int cli_recap_progress_request(struct cli_application *ctx, const char *method,
-	int automatic, struct runtime_recap_progress *out)
+	int automatic, int64_t session_id, struct runtime_recap_progress *out)
 {
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *result NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -23,7 +25,11 @@ static int cli_recap_progress_request(struct cli_application *ctx, const char *m
 	if (!params || !cJSON_AddBoolToObject(params, "automatic", automatic))
 		return NB_ERR_NOMEM;
 
-	int rc = cli_sessions_request_current(ctx, method, params, &result);
+	if (session_id > 0 && !cJSON_AddNumberToObject(params, "session_id", (double)session_id))
+		return NB_ERR_NOMEM;
+
+	int rc = session_id > 0 ? cli_sessions_request(ctx, method, params, &result)
+		: cli_sessions_request_current(ctx, method, params, &result);
 
 	if (rc != 0)
 		return rc;
@@ -169,33 +175,56 @@ static void cli_recap_failure(struct cli_application *ctx, int rc, int automatic
 		ctx->recap.renderer->failed(ctx, rc);
 }
 
-static int cli_recap_start_on_owner(struct cli_application *ctx, void *data)
+struct cli_recap_start_call {
+	int automatic;
+	int result;
+	int wait;
+	int stop_result;
+	int64_t session_id;
+	struct runtime_recap_progress progress;
+};
+
+static int cli_recap_prepare_on_owner(struct cli_application *ctx, void *data)
 {
-	return cli_recap_start(ctx, *(const int *)data);
+	struct cli_recap_start_call *call = data;
+	call->wait = !ctx->input_status.enabled;
+	call->session_id = cli_sessions_current_id(ctx);
+	if (ctx->turn_active)
+		return NB_ERR_BUSY;
+
+	if (ctx->recap.pending)
+		return NB_ERR_STATE;
+
+	if (call->session_id <= 0)
+		return NB_ERR_NO_DATA;
+
+	cJSON_Delete(ctx->recap_deferred);
+	ctx->recap_deferred = NULL;
+	ctx->recap_starting_session = call->session_id;
+	return NB_OK;
 }
 
-int cli_recap_start(struct cli_application *ctx, int automatic)
+static int cli_recap_started_on_owner(struct cli_application *ctx, void *data)
 {
-	int rc;
-	if (ctx->sessions && !cli_event_queue_is_owner(ctx))
-		return cli_event_queue_call_owner(ctx, cli_recap_start_on_owner, &automatic);
-
-	if (ctx->turn_active)
-		rc = NB_ERR_BUSY;
-	else if (ctx->sessions && cli_sessions_current_id(ctx) > 0)
-		rc = cli_recap_progress_request(ctx, "recap.request", automatic,
-			&ctx->recap.request);
-	else
-		rc = runtime_recap_request(ctx->runtime, automatic, &ctx->recap.request);
-
-	if (rc != 0) {
-		cli_recap_failure(ctx, rc, automatic);
-		return rc;
+	const struct cli_recap_start_call *call = data;
+	cJSON *deferred NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	if (call->session_id > 0 && ctx->recap_starting_session == call->session_id) {
+		ctx->recap_starting_session = 0;
+		deferred = cJSON_StealOwner(&ctx->recap_deferred);
 	}
 
+	if (call->session_id > 0 && cli_sessions_current_id(ctx) != call->session_id)
+		return NB_ERR_CANCELLED;
+
+	if (call->result != NB_OK) {
+		cli_recap_failure(ctx, call->result, call->automatic);
+		return call->result;
+	}
+
+	ctx->recap.request = call->progress;
 	ctx->recap.pending = 1;
 	ctx->recap.result_code = 0;
-	ctx->recap.automatic = automatic;
+	ctx->recap.automatic = call->automatic;
 	if (ctx->recap.progress.session_id != ctx->recap.request.session_id) {
 		ctx->recap.has_recap = 0;
 		ctx->recap.last_finished = cli_recap_now();
@@ -206,6 +235,79 @@ int cli_recap_start(struct cli_application *ctx, int automatic)
 	/* A metadata request advances the request revision, not the conversation. */
 	ctx->recap.progress = ctx->recap.request;
 	cli_recap_seen(&ctx->recap, 0);
+	if (deferred) {
+		const struct morph_event event = {
+			.type = MORPH_EVENT_BACKGROUND, .name = "session.recap",
+			.phase = "end", .data = deferred,
+		};
+		cli_recap_event(ctx, &event);
+	}
+
+	return NB_OK;
+}
+
+static int cli_recap_wait_on_owner(struct cli_application *ctx, void *data)
+{
+	const struct cli_recap_start_call *call = data;
+	if (cli_sessions_current_id(ctx) != call->session_id)
+		return NB_ERR_CANCELLED;
+
+	if (!ctx->recap.pending)
+		return ctx->recap.result_code;
+
+	if (call->stop_result) {
+		cli_recap_runtime_cancel(ctx);
+		return call->stop_result;
+	}
+
+	return NB_ERR_AGAIN;
+}
+
+static int cli_recap_wait_worker(struct cli_application *ctx, struct cli_recap_start_call *call)
+{
+	int64_t deadline = nb_time_monotonic_ms() + 60000;
+	for (;;) {
+		if (cli_command_job_is_current(ctx->input_job) &&
+		    nb_cancel_requested(&ctx->input_job->cancel))
+			call->stop_result = NB_ERR_CANCELLED;
+		else if (nb_time_monotonic_ms() >= deadline)
+			call->stop_result = NB_ERR_TIMEOUT;
+
+		int rc = cli_event_queue_call_owner(ctx, cli_recap_wait_on_owner, call);
+		if (rc != NB_ERR_AGAIN)
+			return rc;
+
+		nb_time_sleep_ms(25);
+	}
+}
+
+int cli_recap_start(struct cli_application *ctx, int automatic)
+{
+	struct cli_recap_start_call call = {.automatic = automatic};
+	if (ctx->sessions && !cli_event_queue_is_owner(ctx)) {
+		call.result = cli_event_queue_call_owner(ctx, cli_recap_prepare_on_owner, &call);
+		if (call.result == NB_OK)
+			call.result = cli_recap_progress_request(ctx, "recap.request", automatic,
+				call.session_id, &call.progress);
+
+		int rc = cli_event_queue_call_owner(ctx, cli_recap_started_on_owner, &call);
+		return rc || automatic || !call.wait ? rc : cli_recap_wait_worker(ctx, &call);
+	}
+
+	/* Manual client requests belong to the command worker. The owner may only
+	 * reach this branch while another command is already occupying that worker. */
+	if (ctx->turn_active || (ctx->sessions && !automatic))
+		call.result = NB_ERR_BUSY;
+	else if (ctx->sessions && cli_sessions_current_id(ctx) > 0)
+		call.result = cli_recap_progress_request(ctx, "recap.request", automatic, 0,
+			&call.progress);
+	else
+		call.result = runtime_recap_request(ctx->runtime, automatic, &call.progress);
+
+	int rc = cli_recap_started_on_owner(ctx, &call);
+	if (rc)
+		return rc;
+
 	/* The interactive loop stays responsive. Other fronts wait only on explicit /recap. */
 	while (!automatic && !ctx->input_status.enabled && ctx->events && ctx->recap.pending) {
 		struct pollfd wake = {cli_event_queue_wake_fd(ctx), POLLIN, 0};
@@ -250,7 +352,7 @@ void cli_recap_tick(struct cli_application *ctx, int64_t now)
 	    !config->general.auto_recap))
 		return;
 
-	int rc = ctx->sessions ? cli_recap_progress_request(ctx, "recap.progress", 0, &progress) :
+	int rc = ctx->sessions ? cli_recap_progress_request(ctx, "recap.progress", 0, 0, &progress) :
 		runtime_recap_progress(ctx->runtime, &progress);
 
 	if (rc != 0)
@@ -310,6 +412,19 @@ void cli_recap_event(struct cli_application *ctx, const struct morph_event *even
 	int rc = (int)cJSON_GetNumberValue(cJSON_GetObjectItem(data, "error_code"));
 	const char *summary = cJSON_GetStringValue(cJSON_GetObjectItem(data, "summary"));
 	const char *next = cJSON_GetStringValue(cJSON_GetObjectItem(data, "next_action"));
+
+	/* A fast backend may finish before the worker publishes its accepted
+	 * request. Retain the result until that request's identity is installed. */
+	if (ctx->recap_starting_session > 0 &&
+	    progress.session_id == ctx->recap_starting_session) {
+		cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(data, 1);
+		if (copy) {
+			cJSON_Delete(ctx->recap_deferred);
+			ctx->recap_deferred = cJSON_StealOwner(&copy);
+		}
+
+		return;
+	}
 
 	if (progress.session_id != ctx->recap.request.session_id ||
 	    progress.revision != ctx->recap.request.revision ||

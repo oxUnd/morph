@@ -46,6 +46,8 @@ struct cli_application {
 	nb_atomic_int resized;
 
 	struct cli_recap_state recap;
+	int64_t recap_starting_session;
+	struct cJSON *recap_deferred;
 	struct runtime *runtime;
 	struct cli_sessions *sessions;
 	int (*input_execute)(struct cli_application *, const char *input);

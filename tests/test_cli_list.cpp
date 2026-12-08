@@ -95,7 +95,7 @@ TEST(CliCommandRegistryTest, DefaultsToWorkerAndRoutesMixedCommandsByArguments)
 	EXPECT_EQ(cli_command_runs_on_owner(&unclassified, "/future-command"), 0);
 	for (const char *input : {"/mcp connect slow", "/mcp resources slow", "/compress",
 	     "/cp", "/ext install github:owner/repo", "/history --diagnose",
-	     "/permissions status", "/model status", "/memory show", "/sync now"}) {
+	     "/permissions status", "/model status", "/memory show", "/sync now", "/recap"}) {
 		const struct cli_command *command = cli_command_find_input_borrow(input);
 		ASSERT_NE(command, nullptr) << input;
 		EXPECT_EQ(cli_command_runs_on_owner(command, input), 0) << input;

@@ -1069,7 +1069,7 @@ static const struct cli_command cli_runtime_entries[] = {
 	 "/credits", NULL},
 	{"/compress", cli_runtime_command_compress, "Manually compress context window",
 	 "/compress", NULL},
-	{"/recap", cli_runtime_command_recap, "Summarize the current conversation", "/recap", cli_command_owner_always},
+	{"/recap", cli_runtime_command_recap, "Summarize the current conversation", "/recap", NULL},
 	{"/cp", cli_runtime_command_compress, "Alias for /compress", "/cp", NULL},
 	{"/save", cli_runtime_command_save, "Export session to a file", "/save [format]", NULL},
 	{"/config", cli_runtime_command_config, "View current configuration", "/config", NULL},

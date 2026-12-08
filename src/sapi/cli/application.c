@@ -950,6 +950,9 @@ void cli_application_shutdown(struct cli_application *ctx)
 
 	nb_signal_listener_stop(&ctx->signals, NULL);
 	cli_callbacks_cleanup(ctx);
+	ctx->recap_starting_session = 0;
+	cJSON_Delete(ctx->recap_deferred);
+	ctx->recap_deferred = NULL;
 	cli_sessions_stop(ctx);
 	cli_sessions_cleanup(ctx);
 	runtime_close(ctx->runtime);

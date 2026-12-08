@@ -1233,6 +1233,7 @@ use max_reply_chars in new configurations.
 
 Inspect or change it:
 
+	/memory
 	/memory show
 	/memory history
 	/memory explain
@@ -1241,6 +1242,11 @@ Inspect or change it:
 	/memory jobs
 	/memory retry
 	/memory clear [all|facts|past_tasks|tips]
+
+The interactive /memory panel loads and searches asynchronously. Navigation,
+search editing and Esc remain available while loading. A failed load stays in
+the panel with a retry hint; press R to retry. Closing the panel discards late
+results and preserves the composer draft.
 
 Explicit preferences are stored by scope.  Session overrides project, which
 overrides personal.  Use /memory explain to see which value is effective.
@@ -1298,6 +1304,9 @@ always use /recap explicitly.
 Focused idle sessions skip automatic recap metadata polling; it must not
 cold-load a session or interfere with renaming it or starting a new turn.
 Pending manual recaps still receive progress updates.
+Manual /recap preparation runs on the command worker, so loading a session
+keeps the composer editable. A response from an earlier session does not
+replace the selected session's recap state.
 
 Disable automatic recaps without disabling /recap:
 

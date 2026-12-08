@@ -60,6 +60,7 @@ class ComposerFrameStream:
         self.pending = ''
         self.frames = 0
         self.submissions = 0
+        self.resizing_from = None
 
     def check(self):
         screen = self.terminal.screen
@@ -87,6 +88,14 @@ class ComposerFrameStream:
         assert footers[0] >= composer + 2, diagnostic
         assert not rows[composer - 1].strip(), diagnostic
         assert not rows[composer + 1].strip(), diagnostic
+        # Metadata frames queued before SIGWINCH still use the previous layout.
+        # A composer painted through the new edge marks the resize repaint;
+        # submitted message bands must then also fill the new width.
+        if self.resizing_from is not None and (not self.color or all(
+                screen.buffer[composer][column].bg != 'default'
+                for column in range(self.resizing_from, screen.columns))):
+            self.resizing_from = None
+        columns = self.resizing_from or screen.columns
         # Every colored band must belong to the current composer or an actual
         # submitted message. Extra blank prompt/padding bands are orphan UI.
         painted = {row for prompt in prompts for row in (prompt - 1, prompt, prompt + 1)
@@ -99,7 +108,10 @@ class ComposerFrameStream:
             # The footer owns permission chips with intentional backgrounds.
             if row == footers[0]:
                 continue
-            backgrounds = [screen.buffer[row][column].bg for column in range(screen.columns)]
+            backgrounds = [screen.buffer[row][column].bg for column in range(columns)]
+            if self.resizing_from is not None:
+                assert all(screen.buffer[row][column].bg == 'default'
+                           for column in range(columns, screen.columns)), diagnostic
             if self.color and (row in painted or (row == 0 and clipped_message_padding
                                                   and any(bg != 'default' for bg in backgrounds))):
                 default_columns = [column for column, bg in enumerate(backgrounds)
@@ -208,9 +220,13 @@ def main():
                                 # A window notification restores one composer per frame.
                                 start = len(terminal.raw)
                                 frame_count = terminal.stream.frames
+                                terminal.stream.resizing_from = terminal.screen.columns
                                 terminal.screen.resize(lines=24, columns=width + 4)
                                 terminal.child.setwinsize(24, width + 4)
-                                terminal.pump(.3)
+                                deadline = time.monotonic() + 8
+                                while terminal.stream.resizing_from is not None:
+                                    assert time.monotonic() < deadline, terminal.screen.display
+                                    terminal.pump(.05)
                                 restored_composer_snapshot(
                                     terminal, f'resize restoration at {width + 4} columns')
                                 frames = re.findall(r'\x1b\[\?2026h(.*?)\x1b\[\?2026l',

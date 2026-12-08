@@ -6,10 +6,15 @@ extern "C" {
 #include "sapi/cli/models/composer.h"
 #include "sapi/cli/pages/chat.h"
 #include "sapi/cli/pages/model.h"
+#include "sapi/cli/pages/memory.h"
 #include "sapi/cli/pages/permissions.h"
 #include "sapi/cli/presentation/output.h"
 #include "sapi/cli/services/command_job.h"
 #include "sapi/cli/services/event_queue.h"
+#include "sapi/cli/services/memory.h"
+#include "runtime/client_internal.h"
+#include "runtime/runtime_internal.h"
+#include "persistence/orm/test_fixture.h"
 #include <nb/utf8.h>
 #include <nb/time.h>
 #include <nothing/tui/canvas.h>
@@ -320,6 +325,153 @@ TEST_F(CliSelectorTest, SettingsSelectionsRunOnTheCommandWorkerAndKeepTheDraftEd
 		ASSERT_FALSE(job.active);
 		EXPECT_FALSE(ctx.turn_active);
 	}
+}
+
+TEST_F(CliSelectorTest, MemoryPanelRemainsEditableAndClosesWhileItsReportIsBlocked)
+{
+	struct session selected{};
+	ASSERT_EQ(runtime_session_create_and_select(instance, "Memory panel", &selected), NB_OK);
+	struct cli_memory_query *warm = nullptr;
+	ASSERT_EQ(cli_memory_query_start(&ctx, "", &warm), NB_OK);
+	std::unique_ptr<cli_memory_query, void (*)(cli_memory_query *)> query(
+		warm, [](cli_memory_query *value) { cli_memory_query_cleanup(&value); });
+	cJSON *report = nullptr;
+	int rc = NB_ERR_AGAIN;
+	int64_t deadline = nb_time_monotonic_ms() + 5000;
+	while (rc == NB_ERR_AGAIN && nb_time_monotonic_ms() < deadline) {
+		rc = cli_memory_query_poll(query.get(), &report);
+		nb_time_sleep_ms(1);
+	}
+
+	std::unique_ptr<cJSON, decltype(&cJSON_Delete)> initial(report, cJSON_Delete);
+	ASSERT_EQ(rc, NB_OK);
+	query.reset();
+	struct runtime_client_lane *lane = nullptr;
+	ASSERT_EQ(runtime_client_lane_create(instance->clients, selected.id, &lane), NB_OK);
+	ASSERT_NE(lane->actor, nullptr);
+	struct HeldReport {
+		std::atomic<bool> started{false};
+		std::atomic<bool> released{false};
+	} held;
+	auto release = [&held](struct db *database) {
+		held.released.store(true);
+		orm_fixture_trace_hook(database, nullptr, nullptr);
+	};
+	std::unique_ptr<struct db, decltype(release)> guard(&lane->actor->context.database, release);
+	ASSERT_EQ(orm_fixture_trace_hook(guard.get(), [](void *opaque, const char *) {
+		auto &state = *static_cast<HeldReport *>(opaque);
+		state.started.store(true);
+		while (!state.released.load())
+			nb_time_sleep_ms(1);
+	}, &held), NB_OK);
+	ASSERT_EQ(nt_text_field_set_text(List(), "preserved memory draft"), NB_OK);
+	ASSERT_EQ(cli_memory_page_show(&ctx), NB_OK);
+	ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+	deadline = nb_time_monotonic_ms() + 3000;
+	while (!held.started.load() && nb_time_monotonic_ms() < deadline)
+		nb_time_sleep_ms(1);
+
+	ASSERT_TRUE(held.started.load());
+	auto *controller = nt_view_controller(nt_window_root_view(nt_application_window(&ctx.base)));
+	ASSERT_NE(controller, nullptr);
+	for (int width : {120, 80, 60}) {
+		SCOPED_TRACE(width);
+		EXPECT_NE(Plain(Frame(width)).find("Loading memories..."), std::string::npos);
+		ASSERT_EQ(nt_list_view_select(List(), 7), NB_OK);
+		ASSERT_GE(nt_view_emit(List(), NT_VIEW_EVENT_ACTIVATE, 7, nullptr), 0);
+		nt_event search{};
+		search.type = NT_EVENT_KEY;
+		search.key = '/';
+		ASSERT_GE(controller->type->handle_event(controller, &search), 0);
+		ASSERT_EQ(nt_text_field_set_text(List(), "pending 中文"), NB_OK);
+		EXPECT_NE(Plain(Frame(width)).find("pending 中文"), std::string::npos);
+		ASSERT_GE(nt_view_emit(List(), NT_VIEW_EVENT_SUBMIT, 0, "pending 中文"), 0);
+		search.key = 27;
+		ASSERT_GE(controller->type->handle_event(controller, &search), 0);
+		EXPECT_FALSE(held.released.load());
+	}
+
+	nt_event close{};
+	close.type = NT_EVENT_KEY;
+	close.key = 27;
+	ASSERT_GE(controller->type->handle_event(controller, &close), 0);
+	ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+	EXPECT_FALSE(held.released.load());
+	EXPECT_NE(Plain(Frame(80)).find("preserved memory draft"), std::string::npos);
+	guard.reset();
+	bool managing = true;
+	deadline = nb_time_monotonic_ms() + 5000;
+	while (managing && nb_time_monotonic_ms() < deadline) {
+		nb_mutex_lock(instance->clients->lock);
+		managing = lane->managing != 0;
+		nb_mutex_unlock(instance->clients->lock);
+		nb_time_sleep_ms(1);
+	}
+
+	ASSERT_FALSE(managing);
+	ASSERT_EQ(cli_memory_page_show(&ctx), NB_OK);
+	deadline = nb_time_monotonic_ms() + 5000;
+	std::string frame;
+	do {
+		ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+		frame = Plain(Frame(80));
+		nb_time_sleep_ms(1);
+	} while (frame.find("All project memories") == std::string::npos &&
+		 nb_time_monotonic_ms() < deadline);
+
+	EXPECT_NE(frame.find("All project memories"), std::string::npos) << frame;
+}
+
+TEST_F(CliSelectorTest, MemoryPanelReportsLoadFailureAndCanRetryWithoutExiting)
+{
+	struct runtime_client *opened = nullptr;
+	ASSERT_EQ(runtime_client_open(instance, nullptr, &opened), NB_OK);
+	std::unique_ptr<runtime_client, decltype(&runtime_client_close)> client(opened,
+		runtime_client_close);
+	int64_t session_id = 0;
+	ASSERT_EQ(runtime_session_current_id(instance, &session_id), NB_OK);
+	struct runtime_client_lane *lane = nullptr;
+	ASSERT_EQ(runtime_client_lane_create(instance->clients, session_id, &lane), NB_OK);
+	auto release = [](runtime_client_lane *value) {
+		nb_mutex_lock(value->service->lock);
+		value->managing = 0;
+		nb_mutex_unlock(value->service->lock);
+	};
+	std::unique_ptr<runtime_client_lane, decltype(release)> guard(lane, release);
+	nb_mutex_lock(instance->clients->lock);
+	lane->managing = 1;
+	nb_mutex_unlock(instance->clients->lock);
+	ASSERT_EQ(cli_memory_page_show(&ctx), NB_OK);
+	int64_t deadline = nb_time_monotonic_ms() + 5000;
+	std::string frame;
+	do {
+		ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+		frame = Plain(Frame(120));
+		nb_time_sleep_ms(1);
+	} while (frame.find("Could not load memories") == std::string::npos &&
+		 nb_time_monotonic_ms() < deadline);
+
+	ASSERT_NE(frame.find("Could not load memories"), std::string::npos) << frame;
+	EXPECT_NE(frame.find("Press R to retry"), std::string::npos);
+	ASSERT_EQ(nt_list_view_select(List(), 7), NB_OK);
+	ASSERT_GE(nt_view_emit(List(), NT_VIEW_EVENT_ACTIVATE, 7, nullptr), 0);
+	EXPECT_NE(Plain(Frame(120)).find("No memory report available"), std::string::npos);
+	guard.reset();
+	auto *controller = nt_view_controller(nt_window_root_view(nt_application_window(&ctx.base)));
+	nt_event retry{};
+	retry.type = NT_EVENT_KEY;
+	retry.key = 'r';
+	ASSERT_GE(controller->type->handle_event(controller, &retry), 0);
+	EXPECT_NE(Plain(Frame(120)).find("Loading memories..."), std::string::npos);
+	deadline = nb_time_monotonic_ms() + 5000;
+	do {
+		ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+		frame = Plain(Frame(120));
+		nb_time_sleep_ms(1);
+	} while (frame.find("All project memories") == std::string::npos &&
+		 nb_time_monotonic_ms() < deadline);
+
+	EXPECT_NE(frame.find("All project memories"), std::string::npos) << frame;
 }
 
 TEST_F(CliSelectorTest, PlainModeAndCancellationLeaveSelectionUnapplied)
