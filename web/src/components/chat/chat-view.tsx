@@ -1,7 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDown, Loader2, TriangleAlert } from "lucide-react";
 import { memo, useMemo } from "react";
-import { FileLink } from "@/components/files/file-link";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +11,7 @@ import type { ActionRequest } from "@/lib/interactions";
 import { queryKeys } from "@/lib/query-keys";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
+import { toolRows } from "@/lib/tool-presentation";
 import { mergeTranscript } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
 import { AgentMessage } from "./agent-message";
@@ -22,6 +22,7 @@ import { ConversationTitle } from "./conversation-title";
 import { EmptyState } from "./empty-state";
 import { AskUserCard } from "./question-card";
 import { ReasoningBlock } from "./reasoning-block";
+import { ToolArtifacts } from "./tool-artifacts";
 import { ToolCallCard } from "./tool-call-card";
 import { WorkingIndicator } from "./working-indicator";
 
@@ -82,13 +83,7 @@ function StreamItemView({
         </p>
       );
     case "artifact":
-      return (
-        <div className="py-1 text-xs text-muted-foreground">
-          <FileLink reference={{ path: "", artifact: item.artifact.id }}>
-            {item.artifact.filename}
-          </FileLink>
-        </div>
-      );
+      return <ToolArtifacts items={[item]} separate />;
     case "interaction":
       return <p className="text-xs text-muted-foreground">{item.label}</p>;
     case "error":
@@ -131,7 +126,21 @@ const Transcript = memo(function Transcript({
   sessionId: string;
   onQuote: (quote: QuotedReply) => void;
 }) {
-  return items.map((item) => {
+  return toolRows(items).map((item) => {
+    if (item.kind === "tool_run") {
+      const last = item.events.at(-1);
+      return last ? (
+        <ToolCallCard
+          key={item.id}
+          item={last}
+          events={item.events}
+          args={item.args}
+          artifacts={item.artifacts}
+          continuation={item.continuation}
+          onInspect={onInspect}
+        />
+      ) : null;
+    }
     const interaction =
       item.kind === "interaction" ? pending.find((entry) => entry.id === item.id) : undefined;
     if (interaction)

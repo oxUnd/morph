@@ -2,6 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionStream } from "@/hooks/use-session-stream";
+import { FileContext } from "@/lib/file-context";
 import { createInitialStreamState, type StreamState, streamReducer } from "@/lib/stream-reducer";
 import { ChatView } from "./chat-view";
 
@@ -206,6 +207,139 @@ describe("execution detail reading", () => {
     fireEvent.click(screen.getByRole("button", { name: /exec.*Result/ }));
     expect(screen.getByText("Late result")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Execution details/ })).toBeNull();
+  });
+
+  it("keeps one inspected tool block as its call gains output, a result and owned files", () => {
+    let state = streamReducer(createInitialStreamState(), {
+      type: "event",
+      eventId: 1,
+      event: {
+        id: 1,
+        type: "tool_call",
+        data: {
+          turn_id: "turn",
+          tool: "exec",
+          tool_call_id: "compile",
+          args: { command: "compile" },
+        },
+      },
+    });
+    const open = vi.fn();
+    const content = () => (
+      <FileContext value={{ sessionId: "session", visible: false, open, close: vi.fn() }}>
+        <ChatView sessionId="session" title="Conversation" />
+      </FileContext>
+    );
+    setStream(state);
+    const view = render(content());
+    const trigger = screen.getByRole("button", { name: /exec.*Call/ });
+    fireEvent.click(trigger);
+    for (const event of [
+      {
+        id: 2,
+        type: "tool_stream",
+        data: { turn_id: "turn", tool: "exec", tool_call_id: "compile", text: "Building" },
+      },
+      {
+        id: 3,
+        type: "tool_result",
+        data: {
+          turn_id: "turn",
+          tool: "exec",
+          tool_call_id: "compile",
+          result: { stdout: "Finished" },
+        },
+      },
+      {
+        id: 4,
+        type: "artifact_ready",
+        data: {
+          id: "program",
+          turn_id: "turn",
+          kind: "file",
+          mime: "application/octet-stream",
+          filename: "program.bin",
+          size_bytes: 10,
+          url: "/api/artifacts/program",
+          generation: { tool: "exec", tool_call_id: "compile", agent_id: "/root" },
+        },
+      },
+    ])
+      state = streamReducer(state, { type: "event", eventId: event.id, event });
+    setStream(state);
+    view.rerender(content());
+    const result = screen.getByRole("button", { name: /exec.*Result/ });
+    expect(result).toBe(trigger);
+    expect(result.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("button", { name: /exec.*Call/ })).toBeNull();
+    const card = result.closest("[data-tool-call-id]") as HTMLElement;
+    const argumentsHeading = within(card).getByText("Arguments", { selector: "summary" });
+    const outputHeading = within(card).getByText("Output", { selector: "span" });
+    expect(
+      argumentsHeading.compareDocumentPosition(outputHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const raw = within(card).getByText("Full result", { selector: "summary" });
+    expect(
+      outputHeading.compareDocumentPosition(raw) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const files = within(card).getByRole("list", { name: "exec generated files" });
+    expect(within(files).getByRole("button", { name: "program.bin" })).toBeTruthy();
+    fireEvent.click(result);
+    expect(result.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(within(files).getByRole("button", { name: "program.bin" }));
+    expect(open).toHaveBeenCalledWith({ path: "", artifact: "program" });
+  });
+
+  it("shows a late artifact with its recorded owner without putting it under another result", () => {
+    const state = createInitialStreamState();
+    state.items = [
+      {
+        kind: "tool",
+        phase: "result",
+        id: "image",
+        turnId: "turn",
+        tool: "img_gen",
+        toolCallId: "image-call",
+        args: {},
+        result: {},
+        status: "done",
+      },
+      { kind: "user", id: "feedback", turnId: "turn", text: "Intervening feedback" },
+      {
+        kind: "tool",
+        phase: "result",
+        id: "inspect",
+        turnId: "turn",
+        tool: "img_qa",
+        toolCallId: "inspect-call",
+        args: {},
+        result: {},
+        status: "done",
+      },
+      {
+        kind: "artifact",
+        id: "artifact",
+        turnId: "turn",
+        toolCallId: "image-call",
+        tool: "img_gen",
+        artifact: {
+          id: "picture",
+          turn_id: "turn",
+          kind: "image",
+          mime: "image/png",
+          filename: "picture.png",
+          size_bytes: 10,
+          url: "/api/artifacts/picture",
+        },
+      },
+    ];
+    setStream(state);
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const files = screen.getByRole("list", { name: "Generated files" });
+    expect(files.closest("[data-tool-call-id]")).toBeNull();
+    expect(files.textContent).toContain("img_gen");
+    const other = screen.getByRole("button", { name: /img_qa.*Result/ });
+    expect(other.compareDocumentPosition(files) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("preserves distinct identical answers and quotes their stable row identity", () => {

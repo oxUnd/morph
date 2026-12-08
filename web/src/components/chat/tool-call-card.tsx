@@ -2,13 +2,27 @@ import * as Collapsible from "@radix-ui/react-collapsible";
 import { Check, ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CodeBlock } from "@/components/ui/code-block";
-import type { StreamItem } from "@/lib/stream-reducer";
-import { toolOutput, toolSummary } from "@/lib/tool-output";
-import { cn, formatMaybeJson } from "@/lib/utils";
+import { asRecord, toolOutput, toolSummary } from "@/lib/tool-output";
+import { type ArtifactItem, type ToolItem, toolPhase } from "@/lib/tool-presentation";
+import { cn, formatMaybeJson, shortId } from "@/lib/utils";
+import { ToolArtifacts } from "./tool-artifacts";
 
-type ToolItem = Extract<StreamItem, { kind: "tool" }>;
-export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: () => void }) {
-  const phase = item.phase ?? (item.result !== undefined ? "result" : "call");
+export function ToolCallCard({
+  item,
+  events = [item],
+  args = item.args,
+  artifacts = [],
+  continuation = false,
+  onInspect,
+}: {
+  item: ToolItem;
+  events?: ToolItem[];
+  args?: unknown;
+  artifacts?: ArtifactItem[];
+  continuation?: boolean;
+  onInspect: () => void;
+}) {
+  const phase = toolPhase(item);
   const [open, setOpen] = useState(
     (phase === "stream" && item.status === "running") || item.status === "error",
   );
@@ -17,8 +31,15 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
     if (!inspecting)
       setOpen((phase === "stream" && item.status === "running") || item.status === "error");
   }, [phase, item.status, inspecting]);
-  const output = toolOutput(item.result) || item.stream || "";
-  const summary = toolSummary(item.args);
+  const outputs = events.flatMap((event) => {
+    const text = toolOutput(event.result) || event.stream || "";
+    return text ? [{ id: event.id, text, phase: toolPhase(event) }] : [];
+  });
+  const hasArguments =
+    events.some((event) => toolPhase(event) === "call") ||
+    typeof args === "string" ||
+    Object.keys(asRecord(args)).length > 0;
+  const summary = toolSummary(args);
   const Icon =
     phase === "call"
       ? ChevronRight
@@ -38,6 +59,7 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
         setOpen(expanded);
       }}
       className="min-w-0 py-1.5"
+      data-tool-call-id={item.toolCallId || undefined}
     >
       <Collapsible.Trigger asChild>
         <button
@@ -59,6 +81,14 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
             <span className="ml-2 text-muted-foreground">
               {phase === "call" ? "Call" : phase === "result" ? "Result" : "Live output"}
             </span>
+            {continuation && item.toolCallId && (
+              <span
+                className="ml-2 text-[11px] text-muted-foreground"
+                title={`Continuation of tool call ${item.toolCallId}`}
+              >
+                #{shortId(item.toolCallId)}
+              </span>
+            )}
             {summary && (
               <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
                 {summary}
@@ -82,19 +112,30 @@ export function ToolCallCard({ item, onInspect }: { item: ToolItem; onInspect: (
         </button>
       </Collapsible.Trigger>
       <Collapsible.Content className="ml-5 min-w-0 pt-1">
-        {output ? (
-          <CodeBlock label={item.status === "running" ? "Live output" : "Output"} value={output} />
-        ) : item.status === "running" && phase !== "call" ? (
+        {hasArguments && (
+          <details className="my-2 text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer rounded py-1">Arguments</summary>
+            <CodeBlock label="Arguments" value={formatMaybeJson(args)} />
+          </details>
+        )}
+        {outputs.map((output) => (
+          <CodeBlock
+            key={output.id}
+            label={output.phase === "stream" ? "Live output" : "Output"}
+            value={output.text}
+          />
+        ))}
+        {!outputs.length && item.status === "running" && phase !== "call" ? (
           <p className="py-2 text-xs text-muted-foreground">Waiting for tool output…</p>
         ) : null}
-        <details className="my-2 text-[11px] text-muted-foreground">
-          <summary className="cursor-pointer rounded py-1">Arguments and full result</summary>
-          <CodeBlock label="Arguments" value={formatMaybeJson(item.args)} />
-          {item.result !== undefined && (
+        {item.result !== undefined && (
+          <details className="my-2 text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer rounded py-1">Full result</summary>
             <CodeBlock label="Full result" value={formatMaybeJson(item.result)} />
-          )}
-        </details>
+          </details>
+        )}
       </Collapsible.Content>
+      {!!artifacts.length && <ToolArtifacts items={artifacts} tool={item.tool} />}
     </Collapsible.Root>
   );
 }

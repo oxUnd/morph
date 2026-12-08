@@ -68,7 +68,15 @@ export type StreamItem = (
   | { kind: "reflection"; id: string; turnId: string; text: string }
   | { kind: "error"; id: string; turnId: string | null; message: string; stopped?: boolean }
   | { kind: "interaction"; id: string; turnId: string; label: string }
-  | { kind: "artifact"; id: string; turnId: string; artifact: ArtifactData }
+  | {
+      kind: "artifact";
+      id: string;
+      turnId: string;
+      artifact: ArtifactData;
+      toolCallId?: string;
+      tool?: string;
+      resultId?: string;
+    }
 ) & { eventKey?: string };
 
 export type PendingInteraction =
@@ -626,6 +634,8 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
             id: nextId("artifact"),
             turnId: artifact.turn_id,
             artifact,
+            toolCallId: artifact.generation?.tool_call_id,
+            tool: artifact.generation?.tool,
           },
         ],
       };

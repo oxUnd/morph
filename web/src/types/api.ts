@@ -110,4 +110,11 @@ export interface ArtifactData {
   size_bytes: number;
   url: string;
   turn_id: string;
+  generation?: {
+    prompt?: string;
+    tool?: string;
+    tool_call_id?: string;
+    turn_id?: string;
+    agent_id?: string;
+  };
 }

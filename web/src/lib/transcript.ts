@@ -81,7 +81,18 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
       items.push({ kind: "reflection", id, turnId, text: message.content });
     }
     for (const artifact of message.artifacts ?? []) {
-      items.push({ kind: "artifact", id: artifact.id, turnId: artifact.turn_id, artifact });
+      items.push({
+        kind: "artifact",
+        id: artifact.id,
+        turnId: artifact.turn_id,
+        artifact,
+        resultId: message.role === "tool" ? id : undefined,
+        toolCallId:
+          (message.role === "tool" ? message.tool_call_id : undefined) ||
+          artifact.generation?.tool_call_id,
+        tool:
+          (message.role === "tool" ? message.tool_name : undefined) || artifact.generation?.tool,
+      });
     }
   }
   return items;
@@ -108,6 +119,13 @@ function identity(item: StreamItem): string {
 }
 
 function overlay(stored: StreamItem, live: StreamItem): StreamItem {
+  if (stored.kind === "artifact" && live.kind === "artifact")
+    return {
+      ...live,
+      toolCallId: stored.toolCallId ?? live.toolCallId,
+      tool: stored.tool ?? live.tool,
+      resultId: stored.resultId ?? live.resultId,
+    };
   if (
     stored.kind === "reasoning" &&
     live.kind === "reasoning" &&

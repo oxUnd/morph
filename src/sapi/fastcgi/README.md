@@ -306,18 +306,23 @@ to resize it. Each width is remembered in this browser. Double-click or Enter
 resets a divider; arrows adjust by 16 px (Shift: 64), Home/End reach its limits,
 and Escape cancels dragging. Width limits preserve room for chat; narrow screens
 keep their drawer/full-width file layout. Resizing retains drafts and playback.
-The transcript is a flat timeline in server delivery order; restored history uses
-`sequence_no`. Turn IDs do not group or reorder rows. Tool calls, streamed output
-and results each keep their own positions, including when concurrent work finishes
-out of order or user feedback arrives between a call and its result. Only adjacent
+The transcript keeps server delivery order; restored history uses `sequence_no`.
+Turn IDs do not collect or reorder rows. Consecutive call, output and result
+records with the same tool-call ID share one visual tool block. Intervening
+messages or other calls remain boundaries. Late results stay at their delivery
+position with their original arguments and call identifier. Expanded blocks put
+Arguments before Output, with Full result below it. Only adjacent
 chunks of the same text stream extend a row. Different sources and intervening
 messages remain boundaries. Distinct events with identical content remain distinct;
 replayed event IDs/runtime sequences are deduplicated. Final completion replaces
 the current answer preview without moving other rows. Live questions and approvals
 remain at their arrival positions. **Load earlier messages** fetches previous
-100-record history pages without moving existing live rows. Generated files stay
-compact links at their delivered positions and in Files. Each row expands
-independently; there is no execution-group wrapper. Thought and reasoning stay in
+100-record history pages without moving existing live rows. Generated files are
+compact, indented links inside the owning tool block and remain visible when its
+details are collapsed. Ownership comes from backend attachments/call identities,
+never neighboring tool names; late files stay at their delivery point with an
+owner label. They remain available in Files. Each tool block or reasoning row
+expands independently. Thought and reasoning stay in
 compact, collapsed rows without a moving text preview. Expanding a row pauses
 conversation following and opens a bounded, independently scrollable reader.
 Live reader text updates every 250 ms; completion flushes the full text at once.

@@ -1505,10 +1505,12 @@ to smaller windows while preserving room for chat. On narrow screens navigation
 remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
 The conversation and composer share a centered content width. User messages have
-a subtle background. The transcript is a flat server-ordered timeline. Live rows
-keep delivery order; restored history follows sequence_no. Turn IDs never group
-or sort rows. Tool calls, streamed output and results appear separately at their
-own positions, so later results cannot move ahead of intervening user input.
+a subtle background. The transcript keeps server delivery order; restored
+history follows sequence_no. Turn IDs never collect or sort rows. Consecutive
+call, streamed output and result records for the same tool-call ID share one
+tool block. Intervening messages or other calls remain boundaries; later results
+stay at their delivery position with the original arguments and a call identifier.
+Expanded tool blocks put Arguments before Output and Full result below it.
 Only adjacent chunks of the same text stream extend one row. Reasoning, Working
 text, user input, agent mail and different turns remain separate boundaries.
 Distinct server events with identical text remain distinct; replayed event IDs
@@ -1516,8 +1518,11 @@ or runtime sequences are ignored. Completing the current answer preview replaces
 that preview with the final reply at the same position.
 History loads in pages of 100 records. Load earlier messages fetches the previous
 page and reconciles stored records without moving existing live rows.
-Generated files appear as compact links at their delivered positions and remain
-available through Files. Intermediate images and videos do not create standalone
+Generated files appear as compact, indented links inside their owning tool block,
+visible even when its details are collapsed, and remain available through Files.
+Ownership uses backend attachment/call identities, never the nearest tool name.
+Late files stay at their delivery position with an owner label. Intermediate
+images and videos do not create standalone
 media cards; final replies display media where the model explicitly references it.
 Tool status is represented by its icon, with an accessible text label.
 Thought and reasoning default to a compact status row without a
