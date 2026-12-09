@@ -1,24 +1,35 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { Check, ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
+import { ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { CodeBlock } from "@/components/ui/code-block";
-import { toolOutput, toolSummary } from "@/lib/tool-output";
+import { Markdown } from "@/components/markdown";
+import { toolDisplayName } from "@/lib/tool-labels";
+import { asRecord, spawnedAgentId, toolOutput, toolSummary } from "@/lib/tool-output";
 import { type ToolRun, toolPhase } from "@/lib/tool-presentation";
 import { cn, formatMaybeJson } from "@/lib/utils";
 import { ToolArtifacts } from "./tool-artifacts";
+import { toolIcon } from "./tool-icons";
 
 export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () => void }) {
-  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
   const request = run.events.find((event) => toolPhase(event) === "call");
   const streams = run.events.filter((event) => toolPhase(event) === "stream");
   const result = run.events.filter((event) => toolPhase(event) === "result").at(-1);
   const current = result ?? run.events.at(-1);
   if (!current) return null;
-  const open =
-    expanded ?? (current.status === "error" || (!!streams.length && current.status === "running"));
   const args = request?.args ?? current.args;
-  const summary = toolSummary(args);
+  const name = toolDisplayName(run.tool, args);
+  const summary =
+    run.tool === "spawn_agent"
+      ? result?.status === "done"
+        ? spawnedAgentId(result.result)
+        : ""
+      : toolSummary(args);
   const process = streams.map((event) => event.stream || toolOutput(event.result)).join("");
+  const output = result ? toolOutput(result.result) || formatMaybeJson(result.result) : "";
+  const data = asRecord(result?.result);
+  const terminal = [data, asRecord(data.data)].some(
+    (value) => typeof value.stdout === "string" || typeof value.stderr === "string",
+  );
   const label =
     current.status === "running"
       ? streams.length
@@ -36,87 +47,75 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
         ? TriangleAlert
         : current.status === "stopped"
           ? Minus
-          : Check;
+          : toolIcon(run.tool, args);
+  const outputClass =
+    "max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 [overflow-wrap:anywhere]";
   return (
     <Collapsible.Root
       open={open}
       onOpenChange={(value) => {
         if (value) onInspect();
-        setExpanded(value);
+        setOpen(value);
       }}
-      className="min-w-0 py-1"
+      className="min-w-0"
       data-tool-call-id={run.toolCallId || undefined}
     >
       <Collapsible.Trigger asChild>
         <button
           type="button"
-          aria-label={`${run.tool} ${label}${summary ? `: ${summary}` : ""}`}
-          className="flex w-full items-start gap-2 rounded py-1 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`${name} ${label}${summary ? `: ${summary}` : ""}`}
+          title={run.tool}
+          className="flex min-h-9 w-full items-center gap-2 rounded py-1 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <Icon
+            aria-hidden="true"
             className={cn(
-              "mt-0.5 size-3.5 shrink-0",
+              "size-3.5 shrink-0",
               current.status === "running"
-                ? "animate-spin text-primary motion-reduce:animate-none"
-                : current.status === "error"
-                  ? "text-destructive"
-                  : "text-muted-foreground",
+                ? "animate-spin motion-reduce:animate-none"
+                : current.status === "error" && "text-destructive",
             )}
           />
-          <span className="min-w-0 flex-1">
-            <span className="font-medium">{run.tool}</span>
-            <span className="ml-2 text-muted-foreground">{label}</span>
-            {summary && (
-              <span
-                className="mt-1 block truncate font-mono text-[11px] text-muted-foreground"
-                title={summary}
-              >
-                {summary}
-              </span>
-            )}
-          </span>
+          <span className="shrink-0">{name}</span>
+          {summary && (
+            <span
+              className={cn(
+                "min-w-0",
+                run.tool === "spawn_agent" ? "break-words [overflow-wrap:anywhere]" : "truncate",
+              )}
+              title={summary}
+            >
+              {summary}
+            </span>
+          )}
+          <span className="sr-only">{label}</span>
           <ChevronRight
-            className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground", open && "rotate-90")}
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0", open && "rotate-90")}
           />
         </button>
       </Collapsible.Trigger>
-      <Collapsible.Content className="min-w-0 pt-1">
-        {request && (
-          <section aria-label="Request">
-            <details className="my-2 text-xs text-muted-foreground">
-              <summary className="cursor-pointer rounded py-1">Request</summary>
-              <CodeBlock label="Arguments" value={formatMaybeJson(args)} />
-            </details>
+      <Collapsible.Content className="min-w-0 pb-2 pl-5">
+        {process && !output.includes(process) && <pre className={outputClass}>{process}</pre>}
+        {result ? (
+          <section aria-label="Result" className="min-w-0 text-sm leading-6">
+            {terminal || !toolOutput(result.result) ? (
+              <pre className={outputClass}>{output || "No output returned."}</pre>
+            ) : (
+              <Markdown content={output} />
+            )}
           </section>
+        ) : (
+          !process && (
+            <p className="py-1 text-xs text-muted-foreground">
+              {current.status === "running"
+                ? "Waiting for tool output…"
+                : "Tool stopped before a result was received."}
+            </p>
+          )
         )}
-        {process && <CodeBlock label="Process" value={process} />}
-        {!result && !process && (
-          <p className="py-2 text-xs text-muted-foreground">
-            {current.status === "running"
-              ? "Waiting for tool output…"
-              : "Tool stopped before a result was received."}
-          </p>
-        )}
-        {result && (
-          <section aria-label="Result">
-            <CodeBlock
-              label="Result"
-              value={
-                toolOutput(result.result) || formatMaybeJson(result.result) || "No output returned."
-              }
-            />
-            <details className="my-2 text-xs text-muted-foreground">
-              <summary className="cursor-pointer rounded py-1">Full result</summary>
-              <CodeBlock label="Full result" value={formatMaybeJson(result.result)} />
-            </details>
-          </section>
-        )}
+        {!!run.artifacts.length && <ToolArtifacts items={run.artifacts} tool={run.tool} />}
       </Collapsible.Content>
-      {!!run.artifacts.length && (
-        <div className="py-1">
-          <ToolArtifacts items={run.artifacts} tool={run.tool} />
-        </div>
-      )}
     </Collapsible.Root>
   );
 }

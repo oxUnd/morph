@@ -86,7 +86,7 @@ export type StreamItem = (
       tool?: string;
       resultId?: string;
     }
-) & { eventKey?: string };
+) & { eventKey?: string; startedAt?: number; endedAt?: number };
 
 export type PendingInteraction =
   | {
@@ -132,7 +132,7 @@ export interface StreamState {
 export type StreamAction =
   | { type: "reset" }
   | { type: "connection"; connection: ConnectionState }
-  | { type: "event"; eventId: number; event: SessionEvent }
+  | { type: "event"; eventId: number; event: SessionEvent; receivedAt?: number | null }
   | { type: "user"; text: string; id?: string; turnId?: string | null }
   | { type: "accepted"; id: string; turnId: string; feedback: boolean; finished?: boolean }
   | { type: "remove_user"; id: string }
@@ -396,7 +396,7 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
       sequence: event.sequence,
       ...(type === "runtime_event" ? { event } : {}),
     };
-    next = applyEvent(next, { id: 0, type, data });
+    next = applyEvent(next, { id: 0, type, data }, null);
   }
   if (active && snapshot.stream_text) {
     const last = next.items.at(-1);
@@ -481,7 +481,11 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
   return next;
 }
 
-function applyEvent(state: StreamState, event: SessionEvent): StreamState {
+function applyEvent(
+  state: StreamState,
+  event: SessionEvent,
+  receivedAt: number | null = Date.now(),
+): StreamState {
   const data = asRecord(event.data);
   const eventKey =
     typeof data.sequence === "number" && data.sequence > 0
@@ -490,13 +494,32 @@ function applyEvent(state: StreamState, event: SessionEvent): StreamState {
         ? `sse:${event.id}`
         : undefined;
   if (event.type !== "snapshot" && eventKey && state.seenEvents.includes(eventKey)) return state;
-  const next = applyEventData(state, event);
+  let next = applyEventData(state, event);
+  // Replay has no receipt time: recover recorded history timestamps instead of
+  // presenting the speed of replay as the duration of the original execution.
+  if (receivedAt !== null && event.type !== "snapshot" && next.items !== state.items) {
+    const previous = new Map(state.items.map((item) => [item.id, item]));
+    next = {
+      ...next,
+      items: next.items.map((item) =>
+        item === previous.get(item.id)
+          ? item
+          : {
+              ...item,
+              startedAt: item.startedAt ?? receivedAt,
+              endedAt: Math.max(item.endedAt ?? receivedAt, receivedAt),
+            },
+      ),
+    };
+  }
   if (!eventKey || event.type === "snapshot") return next;
-  const existing = new Set(state.items.map((item) => item.id));
+  const existing = new Map(state.items.map((item) => [item.id, item.kind]));
   return {
     ...next,
     seenEvents: [...next.seenEvents, eventKey].slice(-4096),
-    items: next.items.map((item) => (existing.has(item.id) ? item : { ...item, eventKey })),
+    items: next.items.map((item) =>
+      existing.get(item.id) === item.kind ? item : { ...item, eventKey },
+    ),
   };
 }
 
@@ -578,20 +601,27 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
     case "final": {
       const data = event.data as TextEventData;
       const last = state.items.at(-1);
-      const items =
+      const preview =
         last?.kind === "reasoning" &&
         last.source === "thought" &&
         last.open &&
-        last.turnId === data.turn_id &&
-        last.text.trim() === data.text.trim()
-          ? state.items.slice(0, -1)
-          : state.items;
+        !last.callAnchor &&
+        last.turnId === data.turn_id
+          ? last
+          : undefined;
+      const items = preview ? state.items.slice(0, -1) : state.items;
       return {
         ...state,
         phase: "done",
         items: [
           ...closeReasoning(items),
-          { kind: "final", id: nextId("final"), turnId: data.turn_id, text: data.text },
+          {
+            kind: "final",
+            id: preview?.id ?? nextId("final"),
+            turnId: data.turn_id,
+            text: data.text,
+            startedAt: preview?.startedAt,
+          },
         ],
       };
     }
@@ -742,6 +772,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
       return applyEvent(
         { ...state, lastEventId: Math.max(state.lastEventId, action.eventId) },
         action.event,
+        action.receivedAt,
       );
     case "user":
       return {
@@ -756,6 +787,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
             turnId: action.turnId ?? null,
             delivery: "sending",
             feedback: !!action.turnId,
+            startedAt: Date.now(),
           },
         ],
       };

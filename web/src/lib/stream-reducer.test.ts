@@ -121,6 +121,7 @@ describe("streamReducer transcript", () => {
       type: "thought",
       data: { turn_id: "turn", text: "is ready." },
     });
+    const previewId = state.items[0]?.id;
     state = dispatchEvent(state, {
       id: 3,
       type: "final",
@@ -128,6 +129,8 @@ describe("streamReducer transcript", () => {
     });
     expect(state.items).toHaveLength(1);
     expect(state.items[0]).toMatchObject({ kind: "final", text: "The video is ready." });
+    expect(state.items[0]?.id).toBe(previewId);
+    expect(state.items[0]?.eventKey).toBe("sse:3");
     const replayed = dispatchEvent(state, {
       id: 3,
       type: "final",
@@ -136,24 +139,38 @@ describe("streamReducer transcript", () => {
     expect(replayed.items).toEqual(state.items);
   });
 
-  it("retains genuine reasoning and earlier work when the final response arrives", () => {
-    for (const [type, text] of [
-      ["reasoning", "Answer"],
-      ["thought", "Checking the video"],
-    ] as const) {
-      let state = dispatchEvent(createInitialStreamState(), {
-        id: 1,
-        type,
-        data: { turn_id: "turn", text },
-      });
-      state = dispatchEvent(state, {
-        id: 2,
-        type: "final",
-        data: { turn_id: "turn", text: "Answer" },
-      });
-      expect(state.items).toHaveLength(2);
-      expect(state.items[0]).toMatchObject({ kind: "reasoning", text, open: false });
-    }
+  it("retains genuine reasoning when the final response arrives", () => {
+    const state = dispatchEvent(createInitialStreamState(), {
+      id: 1,
+      type: "reasoning",
+      data: { turn_id: "turn", text: "Answer" },
+    });
+    const finished = dispatchEvent(state, {
+      id: 2,
+      type: "final",
+      data: { turn_id: "turn", text: "Answer" },
+    });
+    expect(finished.items).toHaveLength(2);
+    expect(finished.items[0]).toMatchObject({ kind: "reasoning", text: "Answer", open: false });
+  });
+
+  it("reconciles a normalized final reply in the same streamed answer row", () => {
+    const state = dispatchEvent(createInitialStreamState(), {
+      id: 1,
+      type: "thought",
+      data: { turn_id: "turn", text: "![Result](/temporary/image.png)" },
+    });
+    const finished = dispatchEvent(state, {
+      id: 2,
+      type: "final",
+      data: { turn_id: "turn", text: "![Result](morph-file://output/image.png)" },
+    });
+    expect(finished.items).toHaveLength(1);
+    expect(finished.items[0]).toMatchObject({
+      id: state.items[0]?.id,
+      kind: "final",
+      text: "![Result](morph-file://output/image.png)",
+    });
   });
 
   it("merges reasoning deltas and closes them when a tool starts", () => {

@@ -1,0 +1,82 @@
+import * as Collapsible from "@radix-ui/react-collapsible";
+import { ChevronRight } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { type ProcessGroup, processDuration } from "@/lib/process-presentation";
+import { isPlanTool, type TranscriptRow } from "@/lib/tool-presentation";
+import { cn } from "@/lib/utils";
+import { ToolCallCard } from "./tool-call-card";
+
+export function ExecutionProcess({
+  group,
+  working,
+  onInspect,
+  renderRecord,
+}: {
+  group: ProcessGroup;
+  working: boolean;
+  onInspect: () => void;
+  renderRecord: (row: Exclude<TranscriptRow, { kind: "tool_run" }>) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const records = group.rows.filter(
+    (row) =>
+      !["reasoning", "reflection", "plan"].includes(row.kind) &&
+      !(row.kind === "tool_run" && isPlanTool(row.tool)),
+  );
+  const planOnly =
+    !records.length &&
+    group.rows.some(
+      (row) => row.kind === "plan" || (row.kind === "tool_run" && isPlanTool(row.tool)),
+    );
+  const active = working;
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  const seconds = processDuration(group, active ? now : undefined);
+  const label = active
+    ? `Working${seconds === undefined ? "…" : ` ${seconds}s`}`
+    : seconds === undefined
+      ? "Process"
+      : `Took ${seconds}s`;
+  if (planOnly && !active) return null;
+  return (
+    <Collapsible.Root
+      open={open}
+      onOpenChange={(value) => {
+        if (value) onInspect();
+        setOpen(value);
+      }}
+      className="min-w-0"
+      data-execution-process={group.id}
+    >
+      <Collapsible.Trigger asChild>
+        <button
+          type="button"
+          aria-label={`Execution process: ${label}`}
+          className="inline-flex min-h-8 items-center gap-1 rounded py-1 text-sm leading-6 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <span className={cn("tabular-nums", active && "working-label")}>{label}</span>
+          <ChevronRight aria-hidden="true" className={cn("size-4", open && "rotate-90")} />
+        </button>
+      </Collapsible.Trigger>
+      <Collapsible.Content forceMount hidden={!open} className="min-w-0 pt-1">
+        {records.map((row) =>
+          row.kind === "tool_run" ? (
+            <ToolCallCard key={row.id} run={row} onInspect={onInspect} />
+          ) : (
+            renderRecord(row)
+          ),
+        )}
+        {!records.length && (
+          <p className="py-2 text-xs text-muted-foreground">
+            {active ? "Waiting for tool output…" : "No tool calls."}
+          </p>
+        )}
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}

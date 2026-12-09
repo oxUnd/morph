@@ -11,6 +11,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
   for (const message of [...messages].sort(
     (a, b) => Number(a.sequence_no ?? a.id) - Number(b.sequence_no ?? b.id),
   )) {
+    const firstItem = items.length;
     const turnId = message.turn_id ?? "";
     const id = `history-${message.sequence_no ?? message.id}`;
     const payload = asRecord(message.payload_json);
@@ -100,6 +101,15 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
           (message.role === "tool" ? message.tool_name : undefined) || artifact.generation?.tool,
       });
     }
+    if (Number.isFinite(message.created_at) && message.created_at > 0) {
+      const timestamp = message.created_at * 1000;
+      for (let index = firstItem; index < items.length; index++)
+        items[index] = {
+          ...(items[index] as StreamItem),
+          startedAt: timestamp,
+          endedAt: timestamp,
+        };
+    }
   }
   return items;
 }
@@ -169,7 +179,7 @@ export function restoreCompletedPlans(
   return items;
 }
 
-function overlay(stored: StreamItem, live: StreamItem): StreamItem {
+function overlayItem(stored: StreamItem, live: StreamItem): StreamItem {
   if (stored.kind === "artifact" && live.kind === "artifact")
     return {
       ...live,
@@ -193,6 +203,16 @@ function overlay(stored: StreamItem, live: StreamItem): StreamItem {
   if (stored.kind === "user" && live.kind === "user")
     return { ...live, delivery: "delivered", feedback: stored.feedback };
   return live;
+}
+
+function overlay(stored: StreamItem, live: StreamItem): StreamItem {
+  const item = overlayItem(stored, live);
+  // A replay may arrive long after execution. Persisted timestamps describe the
+  // original work, whereas live timestamps describe receipt in this browser.
+  const startedAt = stored.startedAt ?? live.startedAt;
+  const endedAt = stored.endedAt ?? live.endedAt;
+  if (startedAt === undefined && endedAt === undefined) return item;
+  return { ...item, startedAt, endedAt };
 }
 
 // Live rows retain server delivery order. History only fills missing rows at

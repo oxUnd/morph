@@ -89,18 +89,27 @@ Do not assume an older installed binary supports unreleased source changes.
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
-  light/dark themes, storage boundaries, SSE recovery, Web Working indicators, thought/reasoning
-  readers and scroll following, input/output flicker, in-turn Web feedback,
+  light/dark themes, storage boundaries, SSE recovery, Web Working indicators, collapsed execution process, elapsed time
+  and scroll following, animated elapsed-time summaries without duplicate Working rows,
+  a persistent Working summary through Plan creation/updates until turn end,
+  immediate model-content streaming outside the process without simulated typing,
+  input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, resizable conversation/file panels,
   agent reports, file browsing, full-height source readers, creation/modification timestamps,
   media previews that fit the panel while preserving aspect ratio,
   native image/audio/video streaming, seeking and browser codec limitations,
-  user-message backgrounds, server-ordered messages, borderless tool invocation rows
-  aligned with Working/Reasoning, one card per tool invocation,
-  Request/Process/Result lifecycle updates and generated-file ownership/indentation,
+  aligned prompt/reply text and borderless user-message backgrounds,
+  server-ordered messages, elapsed-time process disclosures,
+  readable English tool names and type icons, functional Exa/DeepSeek labels,
+  complete agent IDs, one row per invocation, asynchronous lifecycle updates, result-only details
+  and generated-file ownership/indentation,
   floating session plans without a full-width reserved row, live task check marks
   and completed/total progress, compact collapsed plans close to the composer,
-  completed plans returning to the feed at their completion point,
+  independently anchored Latest messages beside panels with width-based collision avoidance,
+  user-controlled expansion preserved through completion and pending interactions,
+  immediate native plan creation and progress updates without refreshing,
+  plan updates and completion kept in the Plan component instead of the feed,
+  pending questions and approvals visible below collapsed execution summaries,
   the Web Jobs list, floating running-job counts and retained process output,
   the Web Agents roster and independent read-only child execution feeds,
   chronological execution/feedback boundaries, event replay deduplication,

@@ -1,17 +1,16 @@
 import { TriangleAlert } from "lucide-react";
 import { memo } from "react";
 import type { ActionRequest } from "@/lib/interactions";
+import { processRows } from "@/lib/process-presentation";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
-import { toolRows } from "@/lib/tool-presentation";
 import { AgentMessage } from "./agent-message";
 import { ApprovalCard } from "./approval-card";
 import { ChatMessage } from "./chat-message";
-import { PlanPanel } from "./plan-panel";
+import { ExecutionProcess } from "./execution-process";
 import { AskUserCard } from "./question-card";
 import { ReasoningBlock } from "./reasoning-block";
 import { ToolArtifacts } from "./tool-artifacts";
-import { ToolCallCard } from "./tool-call-card";
 
 export function StreamItemView({
   item,
@@ -34,18 +33,7 @@ export function StreamItemView({
 }) {
   switch (item.kind) {
     case "plan":
-      return (
-        <PlanPanel
-          state={{
-            plans: [item.plan],
-            selectedPlanId: item.plan.id,
-            explanation: item.explanation,
-          }}
-          presentation="feed"
-          defaultOpen={false}
-          onInspect={onInspect}
-        />
-      );
+      return null;
     case "agent_message":
       return <AgentMessage item={item} />;
     case "user":
@@ -59,6 +47,8 @@ export function StreamItemView({
         />
       );
     case "reasoning":
+      if (item.source === "thought" && !item.callAnchor)
+        return <ChatMessage content={item.text} author="assistant" label={assistantLabel} />;
       return (
         <ReasoningBlock
           source={item.source}
@@ -134,10 +124,7 @@ export const Transcript = memo(function Transcript({
   sessionId: string;
   onQuote?: (quote: QuotedReply) => void;
 }) {
-  return toolRows(items).map((item) => {
-    if (item.kind === "tool_run") {
-      return <ToolCallCard key={item.id} run={item} onInspect={onInspect} />;
-    }
+  const renderRecord = (item: Exclude<StreamItem, { kind: "tool" }>) => {
     const interaction =
       item.kind === "interaction" ? pending.find((entry) => entry.id === item.id) : undefined;
     if (interaction)
@@ -162,7 +149,24 @@ export const Transcript = memo(function Transcript({
         working={working && item.turnId === turnId}
       />
     );
-  });
+  };
+  const rows = processRows(items, working ? turnId : null);
+  const activeProcessId = rows
+    .filter((row) => row.kind === "process" && row.turnId === turnId)
+    .at(-1)?.id;
+  return rows.map((item) =>
+    item.kind === "process" ? (
+      <ExecutionProcess
+        key={item.id}
+        group={item}
+        working={working && item.id === activeProcessId}
+        onInspect={onInspect}
+        renderRecord={renderRecord}
+      />
+    ) : (
+      renderRecord(item)
+    ),
+  );
 });
 
 export function PendingInteractionView({

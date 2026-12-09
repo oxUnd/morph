@@ -15,13 +15,11 @@ export function PlanPanel({
   state,
   defaultOpen = true,
   collapsed = false,
-  presentation = "floating",
   onInspect,
 }: {
   state: PlanState | null;
   defaultOpen?: boolean;
   collapsed?: boolean;
-  presentation?: "floating" | "feed";
   onInspect?: () => void;
 }) {
   const [expanded, setExpanded] = useState(defaultOpen);
@@ -35,18 +33,15 @@ export function PlanPanel({
     plans.find((entry) => entry.steps.some((step) => step.status === "in_progress")) ??
     plans[0];
   if (!plan) return null;
-  const inFeed = presentation === "feed";
   const completed = plan.steps.filter((step) => step.status === "completed").length;
   const current = plan.steps.find((step) => step.status === "in_progress");
   const explanation = (plan.id === state?.selectedPlanId ? state?.explanation : "") || plan.goal;
   return (
     <aside
-      aria-label={inFeed ? "Completed plan" : "Session plan"}
+      aria-label="Session plan"
       className={cn(
-        inFeed
-          ? "min-w-0 py-1"
-          : "pointer-events-auto max-w-sm overflow-hidden rounded-xl bg-card shadow-md",
-        !inFeed && (open ? "w-full" : "w-auto"),
+        "pointer-events-auto max-w-sm overflow-hidden rounded-xl bg-card shadow-md",
+        open ? "w-full" : "w-auto",
       )}
     >
       <button
@@ -56,19 +51,15 @@ export function PlanPanel({
         aria-controls={id}
         className={cn(
           "flex w-full items-center gap-2 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          inFeed ? "rounded py-1" : "rounded-xl px-3 py-2.5",
+          "rounded-xl px-3 py-2.5",
         )}
         onClick={() => {
           if (!open) onInspect?.();
           setExpanded(!open);
         }}
       >
-        {inFeed ? (
-          <Check className="size-4 shrink-0 text-primary" />
-        ) : (
-          <ListTodo className="size-4 shrink-0 text-primary" />
-        )}
-        <span className="flex-1 font-medium">{inFeed ? "Plan completed" : "Plan"}</span>
+        <ListTodo className="size-4 shrink-0 text-primary" />
+        <span className="flex-1 font-medium">Plan</span>
         <span className="tabular-nums text-muted-foreground">
           {completed}/{plan.steps.length}
         </span>
@@ -87,7 +78,7 @@ export function PlanPanel({
         className="max-h-[min(28dvh,15rem)] overflow-y-auto overscroll-contain pt-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {plans.length > 1 && (
-          <div className={cn("pb-2", !inFeed && "px-3")}>
+          <div className="px-3 pb-2">
             <select
               aria-label="Choose plan"
               value={plan.id}
@@ -103,11 +94,9 @@ export function PlanPanel({
           </div>
         )}
         {explanation && (
-          <p className={cn("break-words pb-2 text-xs text-muted-foreground", !inFeed && "px-3")}>
-            {explanation}
-          </p>
+          <p className="break-words px-3 pb-2 text-xs text-muted-foreground">{explanation}</p>
         )}
-        <ol aria-label="Plan tasks" className={cn("space-y-2 pb-3", !inFeed && "px-3")}>
+        <ol aria-label="Plan tasks" className="space-y-2 px-3 pb-3">
           {plan.steps.map((step) => {
             const Icon =
               step.status === "completed"

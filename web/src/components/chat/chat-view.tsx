@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ArrowDown, Loader2, TriangleAlert } from "lucide-react";
+import { Loader2, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { useSessionJobs } from "@/hooks/use-session-jobs";
 import { useSessionStream } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
 import { api, errorMessage } from "@/lib/api";
-import { activePlans, plansFromTranscript } from "@/lib/plan-state";
+import { plansFromTranscript } from "@/lib/plan-state";
 import { queryKeys } from "@/lib/query-keys";
 import type { StreamItem } from "@/lib/stream-reducer";
 import { mergeTranscript } from "@/lib/transcript";
@@ -22,6 +22,7 @@ import { EmptyState } from "./empty-state";
 import { JobsButton, JobsPanel } from "./jobs-panel";
 import { PlanPanel } from "./plan-panel";
 import { PendingInteractionView, StreamItemView, Transcript } from "./transcript";
+import { TranscriptOverlays } from "./transcript-overlays";
 import { WorkingIndicator } from "./working-indicator";
 
 export function ChatView({ sessionId, title }: { sessionId: string; title: string }) {
@@ -65,10 +66,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
       item.kind === "user" && !!item.feedback && !!item.delivery && item.delivery !== "delivered",
   );
   const transcript = items.filter((item) => !pendingFeedback.some((feedback) => feedback === item));
-  const plan = useMemo(
-    () => activePlans(state.plan ?? plansFromTranscript(items)),
-    [state.plan, items],
-  );
+  const plan = useMemo(() => state.plan ?? plansFromTranscript(items), [state.plan, items]);
   const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();
   const running = !!state.turnId;
@@ -208,7 +206,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               <Transcript
                 items={transcript}
                 turnId={state.turnId}
-                working={phase === "Working"}
+                working={running}
                 onInspect={pause}
                 sessionId={sessionId}
                 onQuote={quoteReply}
@@ -229,57 +227,39 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
                     onSubmit={(action) => respond(interaction.id, action)}
                   />
                 ))}
-              {(running || sending) && (
+              {(running || sending) && phase !== "Working" && (
                 <div
                   role="status"
                   className="flex items-center gap-2 text-xs text-muted-foreground"
                 >
-                  {phase === "Working" ? (
-                    <WorkingIndicator />
-                  ) : (
-                    <>
-                      {!waiting && <Loader2 className="size-3.5 animate-spin" />}
-                      {phase}
-                    </>
-                  )}
+                  {!waiting && <Loader2 className="size-3.5 animate-spin" />}
+                  {phase}
                 </div>
               )}
             </div>
           </div>
-          {plan?.plans.length || showJobs || showLatest ? (
-            <div
-              className={cn(
-                "pointer-events-none absolute inset-x-0 z-20 mx-auto flex w-full max-w-[1040px] flex-col items-end gap-2 px-5 sm:px-10",
-                plan?.plans.length || showJobs ? "bottom-0" : "bottom-3",
-              )}
-            >
-              {showLatest && (
-                <div className="flex w-full justify-center">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="pointer-events-auto bg-background"
-                    onClick={jumpToLatest}
-                  >
-                    <ArrowDown />
-                    Latest messages
-                  </Button>
-                </div>
-              )}
-              {showJobs && <JobsPanel jobs={jobs} onInspect={pause} />}
-              {plan?.plans.length ? (
-                <PlanPanel
-                  key={sessionId}
-                  state={plan}
-                  collapsed={jobs.open || agents.open}
-                  onInspect={() => {
-                    jobs.setOpen(false);
-                    agents.setOpen(false);
-                  }}
-                />
-              ) : null}
-            </div>
-          ) : null}
+          <TranscriptOverlays
+            showLatest={showLatest}
+            onLatest={jumpToLatest}
+            dock={
+              plan?.plans.length || showJobs ? (
+                <>
+                  {showJobs && <JobsPanel jobs={jobs} onInspect={pause} />}
+                  {plan?.plans.length ? (
+                    <PlanPanel
+                      key={sessionId}
+                      state={plan}
+                      collapsed={jobs.open || agents.open}
+                      onInspect={() => {
+                        jobs.setOpen(false);
+                        agents.setOpen(false);
+                      }}
+                    />
+                  ) : null}
+                </>
+              ) : undefined
+            }
+          />
         </div>
         <div className="mx-auto w-full max-w-[1040px] shrink-0 px-5 pb-5 pt-2 sm:px-10">
           {pendingFeedback.length > 0 && (

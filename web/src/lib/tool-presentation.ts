@@ -17,6 +17,10 @@ export function toolPhase(item: ToolItem) {
   return item.phase ?? (item.result !== undefined ? "result" : "call");
 }
 
+export function isPlanTool(name: string): boolean {
+  return name === "plan" || name === "update_plan";
+}
+
 function callKey(turnId: string, toolCallId: string) {
   return JSON.stringify([turnId, toolCallId]);
 }

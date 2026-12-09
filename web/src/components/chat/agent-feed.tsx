@@ -1,16 +1,18 @@
-import { ArrowDown, ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { agentRunning, type SessionAgents } from "@/hooks/use-session-agents";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
+import { plansFromTranscript } from "@/lib/plan-state";
 import { streamReducer } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
 import type { SessionAgent } from "@/types/agents";
 import { AgentsButton, agentStatus } from "./agents-panel";
+import { PlanPanel } from "./plan-panel";
 import { Transcript } from "./transcript";
-import { WorkingIndicator } from "./working-indicator";
+import { TranscriptOverlays } from "./transcript-overlays";
 
 export function AgentFeed({
   sessionId,
@@ -40,6 +42,10 @@ export function AgentFeed({
     [view.state, running],
   );
   const scroll = useTranscriptScroll();
+  const plan = useMemo(
+    () => state.plan ?? plansFromTranscript(state.items),
+    [state.plan, state.items],
+  );
   return (
     <section
       aria-label={`Agent feed ${agent.agent_id}`}
@@ -117,27 +123,15 @@ export function AgentFeed({
             {!view.loading && !view.error && !state.items.length && !agent.result && (
               <p className="text-xs text-muted-foreground">No execution events recorded yet.</p>
             )}
-            {running && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <WorkingIndicator />
-                {agent.activity}
-              </div>
-            )}
           </div>
         </div>
-        {scroll.showLatest && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-            <Button
-              size="sm"
-              variant="outline"
-              className="pointer-events-auto bg-background"
-              onClick={scroll.jumpToLatest}
-            >
-              <ArrowDown />
-              Latest messages
-            </Button>
-          </div>
-        )}
+        <TranscriptOverlays
+          showLatest={scroll.showLatest}
+          onLatest={scroll.jumpToLatest}
+          dock={
+            plan?.plans.length ? <PlanPanel state={plan} onInspect={scroll.pause} /> : undefined
+          }
+        />
       </div>
     </section>
   );

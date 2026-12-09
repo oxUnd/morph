@@ -85,6 +85,11 @@ function complete(state: StreamState): StreamState {
   };
 }
 
+function openProcesses() {
+  for (const button of screen.getAllByRole("button", { name: /^Execution process:/ }))
+    if (button.getAttribute("aria-expanded") === "false") fireEvent.click(button);
+}
+
 describe("execution detail reading", () => {
   beforeEach(() => {
     vi.mocked(useInfiniteQuery).mockReturnValue({
@@ -107,7 +112,23 @@ describe("execution detail reading", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("floats unfinished plans and moves completed plans into the feed at completion", () => {
+  it("shows working activity once in the feed, in the animated elapsed-time disclosure", () => {
+    setStream(thinking());
+    const view = render(<ChatView sessionId="session" title="Conversation" />);
+    const process = screen.getByRole("button", { name: /^Execution process: Working/ });
+    const feed = process.closest(".overflow-y-auto") as HTMLElement;
+    expect(within(feed).getAllByText(/^Working/)).toHaveLength(1);
+    expect(process.querySelector(".working-label")).not.toBeNull();
+    expect(feed.querySelector(".working-dot")).toBeNull();
+    expect(process.getAttribute("aria-expanded")).toBe("false");
+
+    setStream(complete(thinking()));
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(within(feed).queryByText(/^Working/)).toBeNull();
+    expect(within(feed).getByText("The answer")).toBeTruthy();
+  });
+
+  it("updates the same dedicated plan panel on completion without adding plan records to the feed", () => {
     const state = createInitialStreamState();
     state.plan = {
       selectedPlanId: "plan",
@@ -159,21 +180,99 @@ describe("execution detail reading", () => {
       ],
     });
     view.rerender(<ChatView sessionId="session" title="Conversation" />);
-    expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
-    const receipt = screen.getByRole("complementary", { name: "Completed plan" });
-    expect(receipt.closest(".overflow-y-auto")).not.toBeNull();
-    const toggle = within(receipt).getByRole("button", { name: "Plan: 2 of 2 tasks completed" });
+    expect(screen.getByRole("complementary", { name: "Session plan" })).toBe(panel);
+    expect(panel.closest(".overflow-y-auto")).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Completed plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Execution process:/ })).toBeNull();
+    expect(completed.items.some((item) => item.kind === "plan")).toBe(true);
+    const toggle = within(panel).getByRole("button", { name: "Plan: 2 of 2 tasks completed" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(
-      receipt.compareDocumentPosition(screen.getByText("Delivered")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     fireEvent.click(toggle);
-    expect(within(receipt).getByRole("list", { name: "Plan tasks" })).toBeTruthy();
+    expect(within(panel).getByRole("list", { name: "Plan tasks" })).toBeTruthy();
     setStream(createInitialStreamState());
     view.rerender(<ChatView sessionId="other-session" title="Other conversation" />);
     expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
     expect(screen.queryByRole("complementary", { name: "Completed plan" })).toBeNull();
+  });
+
+  it("displays native plan creation immediately and updates every step without a history refresh", () => {
+    let state = streamReducer(createInitialStreamState(), {
+      type: "event",
+      eventId: 1,
+      event: { id: 1, type: "turn_start", data: { turn_id: "turn" } },
+    });
+    setStream(state);
+    const view = render(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.queryByRole("complementary", { name: "Session plan" })).toBeNull();
+    const working = screen.getByRole("button", { name: /^Execution process: Working/ });
+    let panel: HTMLElement | undefined;
+    for (let completed = 0; completed <= 2; completed++) {
+      const steps = ["Inspect", "Verify"].map((description, index) => ({
+        id: index + 1,
+        description,
+        status: index < completed ? "completed" : index === completed ? "in_progress" : "pending",
+      }));
+      const id = completed + 2;
+      const command = completed ? "update" : "create";
+      state = streamReducer(state, {
+        type: "event",
+        eventId: id,
+        event: {
+          id,
+          type: "tool_result",
+          data: {
+            turn_id: "turn",
+            tool: "plan",
+            tool_call_id: `plan-${completed}`,
+            result: JSON.stringify({
+              ok: true,
+              data: {
+                kind: "plan_state",
+                command,
+                selected_plan_id: "native-plan",
+                plans: [{ id: "native-plan", name: "Review", goal: "", steps }],
+              },
+              ui: { component: "plan", version: "1", summary: { kind: "plan_state", count: 1 } },
+              kind: "plan_state",
+              command,
+              count: 1,
+              selected_plan_id: "native-plan",
+            }),
+          },
+        },
+      });
+      setStream(state);
+      view.rerender(<ChatView sessionId="session" title="Conversation" />);
+      const current = screen.getByRole("complementary", { name: "Session plan" });
+      if (panel) expect(current).toBe(panel);
+      panel = current;
+      const toggle = within(panel).getByRole("button", {
+        name: `Plan: ${completed} of 2 tasks completed`,
+      });
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      const tasks = within(panel).getAllByRole("listitem");
+      expect(tasks.filter((task) => task.getAttribute("aria-current") === "step")).toHaveLength(
+        completed < 2 ? 1 : 0,
+      );
+      expect(screen.getByRole("button", { name: /^Execution process: Working/ })).toBe(working);
+    }
+    state = streamReducer(state, {
+      type: "event",
+      eventId: 5,
+      event: { id: 5, type: "final", data: { turn_id: "turn", text: "Finished" } },
+    });
+    setStream(state);
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.getByRole("button", { name: /^Execution process: Working/ })).toBe(working);
+    state = streamReducer(state, {
+      type: "event",
+      eventId: 6,
+      event: { id: 6, type: "turn_end", data: { turn_id: "turn" } },
+    });
+    setStream(state);
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.queryByRole("button", { name: /^Execution process:/ })).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Session plan" })).toBe(panel);
   });
 
   it("loads earlier history pages without repeating live answers or changing their order", () => {
@@ -272,12 +371,12 @@ describe("execution detail reading", () => {
     ];
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
-    expect(screen.queryByRole("region", { name: "Execution process" })).toBeNull();
+    openProcesses();
     const ordered = [
-      screen.getByRole("button", { name: /exec.*Done/ }),
+      screen.getByRole("button", { name: /Run command.*Done/ }),
       screen.getByText("Correction between call and result"),
       screen.getByText("B finished"),
-      screen.getByText("A continued"),
+      screen.getAllByRole("button", { name: /^Execution process:/ }).at(-1) as HTMLElement,
     ];
     ordered.slice(0, -1).forEach((element, index) => {
       expect(
@@ -286,7 +385,7 @@ describe("execution detail reading", () => {
       ).toBeTruthy();
     });
     expect(document.querySelectorAll('[data-tool-call-id="first"]')).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: /exec.*Done/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Run command.*Done/ }));
     expect(screen.getByText("Late result")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Execution details/ })).toBeNull();
   });
@@ -314,7 +413,8 @@ describe("execution detail reading", () => {
     );
     setStream(state);
     const view = render(content());
-    const trigger = screen.getByRole("button", { name: /exec.*Requested/ });
+    openProcesses();
+    const trigger = screen.getByRole("button", { name: /Run command.*Requested/ });
     fireEvent.click(trigger);
     for (const event of [
       {
@@ -358,7 +458,7 @@ describe("execution detail reading", () => {
       state = streamReducer(state, { type: "event", eventId: event.id, event });
     setStream(state);
     view.rerender(content());
-    const result = screen.getByRole("button", { name: /exec.*Done/ });
+    const result = screen.getByRole("button", { name: /Run command.*Done/ });
     expect(result).toBe(trigger);
     expect(result.getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelectorAll('[data-tool-call-id="compile"]')).toHaveLength(1);
@@ -367,21 +467,16 @@ describe("execution detail reading", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const card = result.closest("[data-tool-call-id]") as HTMLElement;
-    const argumentsHeading = within(card).getByText("Request", { selector: "summary" });
-    const outputHeading = within(card).getByText("Result", { selector: "span" });
-    expect(
-      argumentsHeading.compareDocumentPosition(outputHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    const raw = within(card).getByText("Full result", { selector: "summary" });
-    expect(
-      outputHeading.compareDocumentPosition(raw) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(within(card).queryByText("Request")).toBeNull();
+    expect(within(card).queryByText("Full result")).toBeNull();
+    expect(within(card).getByRole("region", { name: "Result" })).toBeTruthy();
     const files = within(card).getByRole("list", { name: "exec generated files" });
     expect(within(files).getByRole("button", { name: "program.bin" })).toBeTruthy();
-    fireEvent.click(result);
-    expect(result.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(within(files).getByRole("button", { name: "program.bin" }));
     expect(open).toHaveBeenCalledWith({ path: "", artifact: "program" });
+    fireEvent.click(result);
+    expect(result.getAttribute("aria-expanded")).toBe("false");
+    expect(within(card).queryByRole("list")).toBeNull();
   });
 
   it("adds a late artifact to its original invocation instead of the intervening tool", () => {
@@ -429,11 +524,13 @@ describe("execution detail reading", () => {
     ];
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
+    openProcesses();
+    fireEvent.click(screen.getByRole("button", { name: /Generate image.*Done/ }));
     const files = screen.getByRole("list", { name: "img_gen generated files" });
     expect(files.closest("[data-tool-call-id]")?.getAttribute("data-tool-call-id")).toBe(
       "image-call",
     );
-    const other = screen.getByRole("button", { name: /img_qa.*Done/ });
+    const other = screen.getByRole("button", { name: /Analyze image.*Done/ });
     expect(
       within(other.closest("[data-tool-call-id]") as HTMLElement).queryByRole("list"),
     ).toBeNull();
@@ -457,18 +554,18 @@ describe("execution detail reading", () => {
     });
   });
 
-  it("keeps inspected reasoning open after completion without a process wrapper", () => {
+  it("keeps the inspected process open on completion without exposing internal reasoning", () => {
     const state = thinking();
     setStream(state);
     const view = render(<ChatView sessionId="session" title="Conversation" />);
-    fireEvent.click(screen.getByRole("button", { name: "Reasoning In progress" }));
+    const process = screen.getByRole("button", { name: /^Execution process:/ });
+    fireEvent.click(process);
     setStream(complete(state));
     view.rerender(<ChatView sessionId="session" title="Conversation" />);
-    expect(screen.getByRole("region", { name: "Reasoning text" }).textContent).toBe(
-      "Thinking text",
-    );
+    expect(process.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByText("Thinking text")).toBeNull();
+    expect(screen.getByText("No tool calls.")).toBeTruthy();
     expect(screen.getByText("The answer")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Execution process" })).toBeNull();
   });
 
   it("keeps queued feedback outside server output until it is consumed", () => {
@@ -527,9 +624,56 @@ describe("execution detail reading", () => {
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
     const question = screen.getByText("Which version?");
-    const result = screen.getByRole("button", { name: /exec.*Done/ });
+    openProcesses();
+    const result = screen.getByRole("button", { name: /Run command.*Done/ });
     expect(
       question.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("shows a recovering question outside the collapsed process without collapsing the plan", () => {
+    const state = thinking();
+    state.plan = {
+      plans: [
+        {
+          id: "plan",
+          name: "Task plan",
+          goal: "",
+          steps: [{ id: 1, description: "Confirm destination", status: "in_progress" }],
+        },
+      ],
+    };
+    setStream(state);
+    const view = render(<ChatView sessionId="session" title="Conversation" />);
+    const tasks = screen.getByRole("list", { name: "Plan tasks" });
+    const working = screen.getByRole("button", { name: /^Execution process: Working/ });
+    state.phase = "waiting";
+    state.pending = [
+      {
+        kind: "ask_user",
+        id: "recovering-question",
+        turnId: "turn",
+        receivedAt: Date.now(),
+        data: {
+          request_id: "recovering-question",
+          question: "Confirm the destination?",
+          choices: [],
+          selection_mode: "single",
+          min_choices: 1,
+          max_choices: 1,
+          recommended_indices: [],
+        },
+      },
+    ];
+    setStream({ ...state });
+    view.rerender(<ChatView sessionId="session" title="Conversation" />);
+    expect(screen.getByRole("list", { name: "Plan tasks" })).toBe(tasks);
+    expect(screen.getByRole("button", { name: /^Execution process: Working/ })).toBe(working);
+    const process = screen.getByRole("button", { name: /^Execution process:/ });
+    expect(process.getAttribute("aria-expanded")).toBe("false");
+    const prompt = screen.getByText("Confirm the destination?");
+    expect(prompt.closest("[data-execution-process]")).toBeNull();
+    expect(process.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Custom answer" })).toBeTruthy();
   });
 });

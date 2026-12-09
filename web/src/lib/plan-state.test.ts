@@ -230,6 +230,21 @@ describe("completed plans in the feed", () => {
 });
 
 describe("session plan state", () => {
+  it("reads the complete native result data before its promoted outer summary", () => {
+    const data = registry();
+    const result = {
+      ok: true,
+      data,
+      ui: { component: "plan", version: "1", summary: { kind: "plan_state", count: 1 } },
+      kind: "plan_state",
+      command: "create",
+      count: 1,
+      selected_plan_id: data.selected_plan_id,
+    };
+    expect(parsePlanState(JSON.stringify(result))).toEqual(parsePlanState(data));
+    expect(parsePlanState({ ...result, ok: false })).toBeNull();
+  });
+
   it("reads the core registry and structured tool envelope without inventing statuses", () => {
     expect(parsePlanState(registry())?.plans[0]?.steps.map((step) => step.status)).toEqual([
       "completed",

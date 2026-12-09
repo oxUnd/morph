@@ -37,8 +37,8 @@ export function ChatMessage({
   return (
     <article
       className={cn(
-        "group/message min-w-0",
-        user && "rounded-xl border border-primary/10 bg-primary/5 px-4 py-3 dark:bg-primary/10",
+        "group/message min-w-0 text-left",
+        user && "-mx-4 rounded-xl bg-primary/5 px-4 py-3 dark:bg-primary/10",
       )}
     >
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">

@@ -45,8 +45,27 @@ export function toolOutput(value: unknown): string {
 
 export function toolSummary(value: unknown): string {
   const args = asRecord(value);
-  for (const key of ["command", "cmd", "path", "file_path", "query", "url", "action"]) {
+  for (const key of [
+    "query",
+    "task_name",
+    "command",
+    "cmd",
+    "path",
+    "file_path",
+    "url",
+    "action",
+  ]) {
     if (typeof args[key] === "string") return args[key];
   }
   return typeof value === "string" ? value : "";
+}
+
+export function spawnedAgentId(value: unknown): string {
+  const result = asRecord(value);
+  const data = asRecord(result.data);
+  const text = asRecord(toolOutput(value));
+  for (const source of [data, result, text, asRecord(text.data)]) {
+    if (typeof source.agent_id === "string" && source.agent_id.trim()) return source.agent_id;
+  }
+  return "";
 }

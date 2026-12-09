@@ -33,17 +33,23 @@ function rowKey(item: StreamItem): string {
 }
 
 function keepRowIds(previous: StreamItem[], next: StreamItem[], scope: string): StreamItem[] {
-  const ids = new Map<string, string[]>();
+  const ids = new Map<string, StreamItem[]>();
   for (const item of previous) {
     const key = rowKey(item);
-    ids.set(key, [...(ids.get(key) ?? []), item.id]);
+    ids.set(key, [...(ids.get(key) ?? []), item]);
   }
   const counts = new Map<string, number>();
   return next.map((item) => {
     const key = rowKey(item);
     const occurrence = counts.get(key) ?? 0;
     counts.set(key, occurrence + 1);
-    return { ...item, id: ids.get(key)?.shift() ?? `${scope}:record:${key}:${occurrence}` };
+    const previous = ids.get(key)?.shift();
+    return {
+      ...item,
+      id: previous?.id ?? `${scope}:record:${key}:${occurrence}`,
+      startedAt: previous?.startedAt ?? item.startedAt,
+      endedAt: previous?.endedAt ?? item.endedAt,
+    };
   });
 }
 
@@ -51,6 +57,7 @@ export function reduceAgentEvent(
   state: StreamState,
   event: AgentRuntimeEvent,
   agent: string,
+  receivedAt?: number | null,
 ): StreamState {
   const seq = sequence(event);
   const turn =
@@ -62,6 +69,7 @@ export function reduceAgentEvent(
     streamReducer(current, {
       type: "event",
       eventId: seq,
+      receivedAt,
       event: {
         id: seq,
         type,
@@ -100,6 +108,7 @@ export function reduceAgentEvent(
     return streamReducer(current, {
       type: "event",
       eventId: 0,
+      receivedAt,
       event: { id: 0, type: "turn_end", data: { turn_id: turn } },
     });
   }
@@ -189,7 +198,7 @@ export class AgentStream {
       for (const value of snapshot.events) {
         const event = readAgentEvent(value);
         if (!event || event.data.agent_id !== this.agentId) continue;
-        state = reduceAgentEvent(state, event, this.agentId);
+        state = reduceAgentEvent(state, event, this.agentId, null);
         frontier = Math.max(frontier, sequence(event));
       }
       this.frontier = Math.max(frontier, snapshot.sequence);

@@ -98,3 +98,26 @@ it("temporarily compacts the plan for another open dock without losing its expan
   view.rerender(<PlanPanel state={plan} onInspect={inspect} />);
   expect(screen.getByRole("list", { name: "Plan tasks" })).toBeTruthy();
 });
+
+it("preserves the user's expanded checklist through completion and a later reopened task", () => {
+  const view = render(<PlanPanel state={plan} />);
+  const details = screen.getByRole("list", { name: "Plan tasks" });
+  view.rerender(
+    <PlanPanel
+      state={{
+        ...plan,
+        plans: plan.plans.map((entry) => ({
+          ...entry,
+          steps: entry.steps.map((step) => ({ ...step, status: "completed" })),
+        })),
+      }}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "Plan: 3 of 3 tasks completed" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("list", { name: "Plan tasks" })).toBe(details);
+  fireEvent.click(toggle);
+  view.rerender(<PlanPanel state={plan} />);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("list", { name: "Plan tasks" })).toBeNull();
+});

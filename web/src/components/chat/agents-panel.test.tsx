@@ -118,7 +118,7 @@ describe("Web agent navigation", () => {
   it("opens independent reusable feeds while preserving the parent draft, details and reading position", async () => {
     const view = fixture();
     const input = screen.getByRole("textbox") as HTMLTextAreaElement;
-    const parentReasoning = screen.getByRole("button", { name: /Reasoning/ });
+    const parentReasoning = screen.getByRole("button", { name: /^Execution process:/ });
     fireEvent.click(parentReasoning);
     const viewport = parentReasoning.closest(".overflow-y-auto") as HTMLDivElement;
     Object.defineProperties(viewport, {
@@ -148,7 +148,8 @@ describe("Web agent navigation", () => {
     expect(within(child).queryByText("You")).toBeNull();
     expect(input.isConnected).toBe(true);
     expect(input.value).toBe("Keep my draft");
-    fireEvent.click(within(child).getByRole("button", { name: /file_info Done/ }));
+    fireEvent.click(within(child).getByRole("button", { name: /^Execution process:/ }));
+    fireEvent.click(within(child).getByRole("button", { name: /Inspect file Done/ }));
     expect(within(child).getByText("Output for /root/reader")).toBeTruthy();
     act(() =>
       view.parent.receive({
@@ -203,6 +204,54 @@ describe("Web agent navigation", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "View session agents" }),
     );
+    view.dispose();
+  });
+
+  it("keeps a child's completed plan in its own panel instead of its execution feed", async () => {
+    vi.mocked(api.agentEvents).mockImplementation(async (_session, id) => ({
+      sequence: 4,
+      events: [
+        {
+          name: "react.turn.begin",
+          phase: "begin",
+          data: { text: "Assigned work", agent_event_sequence: 1 },
+        },
+        {
+          name: "plan.updated",
+          data: {
+            agent_event_sequence: 2,
+            kind: "plan_state",
+            selected_plan_id: "child-plan",
+            plans: [
+              {
+                id: "child-plan",
+                name: "Child checklist",
+                goal: "",
+                steps: [{ id: 1, description: "Inspect child workspace", status: "completed" }],
+              },
+            ],
+          },
+        },
+        { name: "react.final", data: { text: "Child work finished", agent_event_sequence: 3 } },
+        { name: "react.turn.end", phase: "end", data: { agent_event_sequence: 4 } },
+      ].map((event) =>
+        JSON.stringify({ ...event, turn_id: `${id}-turn`, data: { ...event.data, agent_id: id } }),
+      ),
+    }));
+    const view = fixture();
+    fireEvent.click(screen.getByRole("button", { name: "View session agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open agent /root/reader" }));
+    const child = await screen.findByRole("region", { name: "Agent feed /root/reader" });
+    const plan = await within(child).findByRole("complementary", { name: "Session plan" });
+    const toggle = within(plan).getByRole("button", { name: "Plan: 1 of 1 tasks completed" });
+    expect(plan.closest(".overflow-y-auto")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(child).queryByRole("complementary", { name: "Completed plan" })).toBeNull();
+    expect(within(child).queryByRole("button", { name: /^Execution process:/ })).toBeNull();
+    expect(within(plan).getByText("Inspect child workspace")).toBeTruthy();
+    expect(within(plan).getByRole("list", { name: "Plan tasks" })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(within(plan).queryByRole("list", { name: "Plan tasks" })).toBeNull();
     view.dispose();
   });
 });

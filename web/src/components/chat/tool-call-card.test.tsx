@@ -33,60 +33,106 @@ function run(...events: ToolItem[]) {
 }
 
 describe("tool invocation card", () => {
+  const agentId = "/root/research_team/workspace_review/demo_scout";
+  it.each([
+    { agent_id: agentId },
+    JSON.stringify({ agent_id: agentId }),
+    { ok: true, data: { agent_id: agentId } },
+    { ok: true, data: { text: JSON.stringify({ agent_id: agentId }) } },
+  ])("shows the full returned agent identity rather than the requested task name", (payload) => {
+    render(
+      <ToolCallCard
+        run={run(
+          {
+            ...request,
+            tool: "spawn_agent",
+            args: { task_name: "demo_scout", message: "Private task instructions" },
+          },
+          { ...result, tool: "spawn_agent", result: payload },
+        )}
+        onInspect={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole("button", { name: `Start agent Done: ${agentId}` });
+    expect(within(button).getByText(agentId).textContent).toBe(agentId);
+    expect(within(button).queryByText("demo_scout", { exact: true })).toBeNull();
+    expect(screen.queryByText("Private task instructions")).toBeNull();
+  });
+
+  it("does not fabricate a canonical agent identity before one is returned", () => {
+    const pending = { ...request, tool: "spawn_agent", args: { task_name: "demo_scout" } };
+    const view = render(<ToolCallCard run={run(pending)} onInspect={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Start agent Requested" }).textContent).not.toContain(
+      "demo_scout",
+    );
+    view.rerender(
+      <ToolCallCard
+        run={run(pending, { ...result, tool: "spawn_agent", result: "Started" })}
+        onInspect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Start agent Done" }).textContent).not.toContain(
+      "demo_scout",
+    );
+  });
+  it("uses a readable name while retaining the technical identifier for inspection", () => {
+    render(<ToolCallCard run={run(request)} onInspect={vi.fn()} />);
+    const button = screen.getByRole("button", { name: /Run command Requested/ });
+    expect(button.textContent).toContain("Run command");
+    expect(button.title).toBe("exec");
+    expect(button.closest("[data-tool-call-id]")?.getAttribute("data-tool-call-id")).toBe("call");
+  });
   it("keeps the same trigger and manually opened contents throughout the lifecycle", () => {
     const inspect = vi.fn();
     const view = render(<ToolCallCard run={run(request)} onInspect={inspect} />);
-    const trigger = screen.getByRole("button", { name: /exec Requested/ });
+    const trigger = screen.getByRole("button", { name: /Run command Requested/ });
     fireEvent.click(trigger);
     expect(screen.getByText("Waiting for tool output…")).toBeTruthy();
-    const argumentsDetails = screen.getByText("Request", { selector: "summary" });
-    fireEvent.click(argumentsDetails);
+    expect(screen.queryByText("Request")).toBeNull();
+    expect(screen.queryByText(/"command"/)).toBeNull();
     view.rerender(<ToolCallCard run={run(request, stream)} onInspect={inspect} />);
-    expect(screen.getByRole("button", { name: /exec Running/ })).toBe(trigger);
+    expect(screen.getByRole("button", { name: /Run command Running/ })).toBe(trigger);
     expect(screen.getByText("First output")).toBeTruthy();
     view.rerender(<ToolCallCard run={run(request, stream, result)} onInspect={inspect} />);
-    expect(screen.getByRole("button", { name: /exec Done/ })).toBe(trigger);
+    expect(screen.getByRole("button", { name: /Run command Done/ })).toBe(trigger);
+    expect(trigger.querySelector(".lucide-terminal")).not.toBeNull();
+    expect(trigger.querySelector(".lucide-check")).toBeNull();
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(argumentsDetails).toBe(screen.getByText("Request", { selector: "summary" }));
     expect(screen.getByText("First output")).toBeTruthy();
     expect(screen.getByText("Final output")).toBeTruthy();
-    const order = [
-      argumentsDetails,
-      screen.getByText("Process"),
-      screen.getByText("Result", { selector: "span" }),
-    ];
-    order.slice(0, -1).forEach((element, index) => {
-      expect(
-        element.compareDocumentPosition(order[index + 1] as HTMLElement) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    });
+    expect(screen.queryByText("Full result")).toBeNull();
     expect(inspect).toHaveBeenCalledOnce();
   });
 
-  it("collapses uninspected output when the invocation completes", () => {
+  it("keeps uninspected output collapsed during progress and completion", () => {
     const view = render(<ToolCallCard run={run(request, stream)} onInspect={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /exec Running/ }).getAttribute("aria-expanded")).toBe(
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: /Run command Running/ }).getAttribute("aria-expanded"),
+    ).toBe("false");
     view.rerender(<ToolCallCard run={run(request, stream, result)} onInspect={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /exec Done/ }).getAttribute("aria-expanded")).toBe(
-      "false",
-    );
+    expect(
+      screen.getByRole("button", { name: /Run command Done/ }).getAttribute("aria-expanded"),
+    ).toBe("false");
   });
 
   it("retains a manual collapse when subsequent progress and a failure arrive", () => {
     const view = render(<ToolCallCard run={run(request, stream)} onInspect={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /exec Running/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Run command Running/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Run command Running/ }));
     view.rerender(
       <ToolCallCard
         run={run(request, stream, { ...result, status: "error" })}
         onInspect={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: /exec Failed/ }).getAttribute("aria-expanded")).toBe(
-      "false",
-    );
+    expect(
+      screen.getByRole("button", { name: /Run command Failed/ }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(
+      screen
+        .getByRole("button", { name: /Run command Failed/ })
+        .querySelector(".lucide-triangle-alert"),
+    ).not.toBeNull();
   });
 
   it("joins progress chunks once and gives the terminal result precedence over late progress", () => {
@@ -96,13 +142,13 @@ describe("tool invocation card", () => {
         onInspect={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /exec Done/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Run command Done/ }));
     expect(screen.getByText(/Second output/).textContent).toBe("First output\nSecond output");
-    expect(screen.getAllByText("Process", { selector: "span" })).toHaveLength(1);
+    expect(screen.getAllByText(/Second output/)).toHaveLength(1);
     expect(screen.getByText("Final output")).toBeTruthy();
   });
 
-  it("opens failures, preserves structured results and does not invent a missing request", () => {
+  it("keeps failures collapsed and shows their structured result on demand without request details", () => {
     render(
       <ToolCallCard
         run={run({ ...result, status: "error", result: { ok: false, files: ["log.txt"] } })}
@@ -110,16 +156,18 @@ describe("tool invocation card", () => {
       />,
     );
     const card = screen
-      .getByRole("button", { name: /exec Failed/ })
+      .getByRole("button", { name: /Run command Failed/ })
       .closest("[data-tool-call-id]") as HTMLElement;
+    expect(within(card).queryByRole("region", { name: "Result" })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: /Run command Failed/ }));
     expect(within(card).queryByRole("region", { name: "Request" })).toBeNull();
     expect(within(card).getAllByText(/log.txt/)[0]?.textContent).toContain('"files"');
-    expect(within(card).getByText("Full result", { selector: "summary" })).toBeTruthy();
+    expect(within(card).queryByText("Full result")).toBeNull();
   });
 
   it("shows stopped invocations without presenting a fabricated result", () => {
     render(<ToolCallCard run={run({ ...request, status: "stopped" })} onInspect={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /exec Stopped/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Run command Stopped/ }));
     expect(screen.getByText("Tool stopped before a result was received.")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
   });

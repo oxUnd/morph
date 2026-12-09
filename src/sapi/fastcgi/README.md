@@ -305,7 +305,9 @@ cmake --install build --prefix /usr/local
 ### Web conversation workflow
 
 The conversation and composer are centered in the space next to navigation;
-user messages have a subtle background. The header pencil renames the conversation
+user prompts and assistant replies share the same left text edge. User messages
+use a borderless, lightly tinted background with padding outside that shared edge.
+The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
 On desktop, drag the conversation list's right edge or the Files panel's left edge
 to resize it. Each width is remembered in this browser. Double-click or Enter
@@ -316,52 +318,69 @@ Each tool invocation uses one `ToolCallCard`, anchored to its first received
 record. The presentation model groups by turn, tool-call ID and tool name;
 request, process and result events update that card even across intervening
 messages or parallel invocations. Separate calls of the same tool never merge;
-records without a call ID remain independent. Expanded cards show Request
-arguments, Process output and Result, with Full result below. Tool headers are
-borderless and align with Working/Reasoning without horizontal inset. Stable
-call keys preserve expanded state when history recovers a missing request or a result
-arrives. Other messages and invocations keep their relative server delivery
+records without a call ID remain independent. Execution records default to a
+collapsed Working/Took elapsed-time disclosure. Opening it shows one borderless
+row per invocation; opening a row shows its output/result and generated-file links.
+Request arguments and duplicate raw responses are hidden. Stable call keys preserve
+expanded state when history recovers a missing request or a result arrives.
+Readable English labels and type icons identify built-ins and known Exa/DeepSeek
+tools; unmapped tools retain their identifiers. Start agent rows show complete
+server-returned agent IDs without truncation. Other messages and invocations keep
+their relative server delivery
 order; restored history uses `sequence_no`. Turn IDs never collect or sort
 messages. Only adjacent
 chunks of the same text stream extend a row. Different sources and intervening
 messages remain boundaries. Distinct events with identical content remain distinct;
 replayed event IDs/runtime sequences are deduplicated. Final completion replaces
-the current answer preview without moving other rows. Live questions and approvals
+the current answer preview without moving other rows. The legacy `thought` SSE
+event carries model reply content separately from `reasoning`. Unanchored reply
+content renders immediately as Markdown outside the collapsed process, without
+a frontend delay or simulated typing. Final confirmation reuses that reply's row
+identity, including when the server normalizes media links. Tool-bound prefaces
+and model reasoning remain inside the process presentation; partial replies remain
+visible if execution stops. Live questions and approvals
 remain at their arrival positions. **Load earlier messages** fetches previous
 100-record history pages without moving existing live rows. Generated files are
-compact, indented links inside the owning tool block and remain visible when its
-details are collapsed. Ownership comes from backend attachments/call identities,
+compact, indented links inside the owning tool block, visible when the call is
+expanded. Ownership comes from backend attachments/call identities,
 never neighboring tool names. Late files join the identified invocation card;
 unmatched files stay at their delivery point with an owner label. They remain
-available in Files. Each tool card or reasoning row
-expands independently. Thought and reasoning stay in
-compact, collapsed rows without a moving text preview. Expanding a row pauses
-conversation following and opens a bounded, independently scrollable reader.
-Live reader text updates every 250 ms; completion flushes the full text at once.
+available in Files. Each tool card expands independently. Model reasoning and
+reflection do not add rows to the call list. Opening a process or tool row pauses
+conversation following; expanded output has a bounded, independently scrollable reader.
+Pending questions and approvals remain actionable outside the collapsed process,
+and disclosure changes or parallel results preserve an entered answer.
 The current session's Plan panel overlays the lower-right transcript area above
 the composer, with a floating surface, collapse control and a bounded task reader.
 It does not reserve a full-width footer row or reduce transcript height. The
 overlay wrapper passes pointer events through outside the panel; the panel alone
 accepts interaction. The panel sits immediately above the composer; collapsing
 it leaves a compact, content-width progress strip at that same lower-right anchor.
-Latest messages stacks above the plan when shown, avoiding a permanent spacer
-between the panel and composer.
+Latest messages has an independent bottom anchor beside Plan/Jobs. A ResizeObserver
+measures the feed, button and visible panels: keep the button centered where it
+fits, shift it left when needed, and place it above the panels only if their actual
+widths cannot fit side by side. Panel height changes never lift it on wide feeds.
+Main and child feeds share this layout; it adds no transcript height or pointer
+blocking outside the controls.
 It shows completed/total and individual completed check marks; pending, running,
 failed and skipped tasks retain their actual states. Multiple plans are selectable.
 The browser consumes root `plan.updated` runtime events and structured
 `plan_state` results from `plan`. For `update_plan` history acknowledgements,
 the successful result is matched to its full request by turn and tool-call ID.
+Native create/update results immediately update the panel. Live result envelopes
+may promote `kind: plan_state` and other summary fields onto their outer object;
+the browser reads the complete registry from `data` before considering that summary.
+The feed retains one active Working disclosure from turn start to turn end, even
+before execution records arrive or when they contain only Plan calls. Hiding Plan
+invocations never hides the active summary or restarts its elapsed-time counter.
 Failed/unconfirmed calls never update the checklist, and turn completion does
 not complete tasks. Snapshots replay plan events; history restores confirmed
-tool state. A nonempty plan whose tasks are all `completed` leaves the floating
-panel and becomes a collapsed, borderless **Plan completed** row at the confirmed
-completion boundary. It uses the same Plan component and expands for checklist
-inspection. Failed/skipped/empty plans are not completed implicitly. Other
-unfinished plans remain floating, and reopened work floats again without moving
-past completion records. Native events and successful tool results share one
-completion transition; history reconstruction and snapshot reconciliation retain
-and deduplicate its feed record. No extra model calls or frontend-owned execution
-are involved.
+tool state. Completed plans stay in the same floating Plan panel, retaining the
+user's expanded/collapsed preference. Questions and approvals do not collapse it.
+Plan invocation rows and completion records are hidden only in the feed; execution,
+interfaces and persisted state remain intact. Child feeds have independent Plan
+panels. Failed/skipped/empty plans are not completed implicitly. No extra model
+calls or frontend-owned execution are involved.
 The header's **Jobs** entry opens the current conversation's process list.
 Running jobs also show a compact floating strip in the same small dock as Plan.
 Opening Jobs temporarily compacts Plan, and opening Plan closes the Jobs reader.
@@ -402,13 +421,13 @@ main-feed tool/output content. Delivered mailbox reports still belong to the
 main feed. Inspection starts no model calls and provides no follow-up or
 interruption controls. Existing `[agents]` settings remain authoritative.
 
-New text preserves the reading position; **Jump to latest** moves only the reader.
-Copy always includes the full current text. Scrolling up also pauses conversation
+New text preserves a deliberate reading pause. Scrolling up also pauses conversation
 following; **Latest messages** resumes it. The overlay hides at the bottom or
 when content fits (also after resize/collapse), without adding scrollable space.
 It can hide while an explicit reading pause remains active. Active work displays
-**Working** with a gently pulsing dot and text shimmer, disabled by reduced-motion
-or forced-color settings; waiting and completed states have no working animation.
+**Working** and elapsed time with a text shimmer until turn end, including while
+awaiting feedback. Reduced-motion and forced-color settings disable animation;
+completed turns stay still. The global header retains its compact activity indicator.
 The conversation follows visible
 layout changes, coalesced to animation frames, instead of every hidden token.
 Draft edits and stream updates retain mounted Markdown media and links, preserving
@@ -417,7 +436,8 @@ tool output stays open on completion. Temporary network/server errors during
 background account verification keep an already verified conversation mounted;
 initial verification and access rejection still block entry. Backend authorization
 remains authoritative for every request.
-Tool output is decoded for reading; full arguments and results remain in details.
+Tool output is decoded for reading as text/Markdown or structured JSON; request
+arguments are not displayed in the feed.
 
 Each response has a footer for copying its original Markdown, quoting the entire
 response, sharing, and helpful/unhelpful feedback. Quotes are removable and

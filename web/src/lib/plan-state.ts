@@ -105,7 +105,10 @@ function readPlan(value: unknown): SessionPlan | null {
 export function parsePlanState(value: unknown): PlanState | null {
   const envelope = asRecord(value);
   if (toolFailed(envelope)) return null;
-  const data = envelope.kind === "plan_state" ? envelope : asRecord(envelope.data);
+  // Live results can also promote a plan_state summary onto the envelope.
+  // The nested data owns the complete registry; the summary omits its steps.
+  const nested = asRecord(envelope.data);
+  const data = nested.kind === "plan_state" ? nested : envelope;
   if (data.kind !== "plan_state" || !Array.isArray(data.plans)) return null;
   const plans = data.plans.map(readPlan);
   if (plans.some((plan) => !plan)) return null;
