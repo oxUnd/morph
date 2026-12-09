@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *artifact_json_array(const struct norm_rows *rows)
+static char *artifact_json_array(const struct norm_rows *rows, int limit, int64_t offset)
 {
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *items = root ? cJSON_AddArrayToObject(root, "items") : NULL;
@@ -19,7 +19,8 @@ static char *artifact_json_array(const struct norm_rows *rows)
 	if (!items)
 		return NULL;
 
-	for (size_t i = 0; i < norm_rows_count(rows); i++) {
+	size_t count = norm_rows_count(rows);
+	for (size_t i = 0; i < count && (!limit || i < (size_t)limit); i++) {
 		const struct orm_fcgi_artifacts_row *row = norm_rows_at(rows, i);
 		cJSON *item = cJSON_CreateObject();
 		char url[128];
@@ -51,6 +52,11 @@ static char *artifact_json_array(const struct norm_rows *rows)
 
 		cJSON_AddItemToArray(items, item);
 	}
+
+	if (limit && (!cJSON_AddNumberToObject(root, "limit", limit) ||
+		      !cJSON_AddNumberToObject(root, "offset", (double)offset) ||
+		      !cJSON_AddBoolToObject(root, "has_more", count > (size_t)limit)))
+		return NULL;
 
 	return cJSON_PrintUnformatted(root);
 }
@@ -313,14 +319,14 @@ int store_artifact_generation_copy(struct session_store *store, const char *user
 	return *out_json ? NB_OK : NB_ERR_NOMEM;
 }
 
-int store_artifact_list_json(struct session_store *store, const char *user_id,
-			     const char *session_id, char **out_json)
+static int artifact_list_json(struct session_store *store, const char *user_id,
+			      const char *session_id, int limit, int64_t offset, char **out_json)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
 	struct norm_error error = {0};
 
-	if (!store || !user_id || !session_id || !out_json)
+	if (!store || !user_id || !session_id || !out_json || *out_json)
 		return NB_ERR_INVAL;
 
 	int rc = orm_scope_begin(&store->db, &scope);
@@ -328,14 +334,17 @@ int store_artifact_list_json(struct session_store *store, const char *user_id,
 		norm_eq(norm_col(&orm_fcgi_artifacts, 1), orm_string(user_id)),
 		norm_eq(norm_col(&orm_fcgi_artifacts, 2), orm_string(session_id)),
 	};
-	const struct norm_order order = {
-		.column = norm_col(&orm_fcgi_artifacts, 9),
-		.direction = NORM_DESC,
+	const struct norm_order order[] = {
+		{.column = norm_col(&orm_fcgi_artifacts, 9), .direction = NORM_DESC},
+		{.column = norm_col(&orm_fcgi_artifacts, 0), .direction = NORM_DESC},
 	};
 	const struct norm_select_query query = {
 		.where = norm_and(predicates, 2),
-		.order = &order,
-		.order_count = 1,
+		.order = order,
+		.order_count = sizeof(order) / sizeof(order[0]),
+		.has_limit = limit > 0,
+		.limit = (uint64_t)limit + 1,
+		.offset = (uint64_t)offset,
 		.max_rows = SIZE_MAX,
 		.max_bytes = SIZE_MAX,
 	};
@@ -349,11 +358,26 @@ int store_artifact_list_json(struct session_store *store, const char *user_id,
 	if (rc != 0)
 		return rc;
 
-	char *json = artifact_json_array(rows);
+	char *json = artifact_json_array(rows, limit, offset);
 
 	if (!json)
 		return NB_ERR_NOMEM;
 
 	*out_json = json;
 	return 0;
+}
+
+int store_artifact_list_json(struct session_store *store, const char *user_id,
+			     const char *session_id, char **out_json)
+{
+	return artifact_list_json(store, user_id, session_id, 0, 0, out_json);
+}
+
+int store_artifact_page_json(struct session_store *store, const char *user_id,
+			     const char *session_id, int limit, int64_t offset, char **out_json)
+{
+	if (limit < 1 || limit > 200 || offset < 0)
+		return NB_ERR_INVAL;
+
+	return artifact_list_json(store, user_id, session_id, limit, offset, out_json);
 }

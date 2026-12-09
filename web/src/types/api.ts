@@ -118,3 +118,10 @@ export interface ArtifactData {
     agent_id?: string;
   };
 }
+
+export interface ArtifactListResponse {
+  items: ArtifactData[];
+  offset: number;
+  limit: number;
+  has_more: boolean;
+}

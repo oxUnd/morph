@@ -1170,6 +1170,35 @@ The backend attaches artifacts to their originating tool-result messages in both
 the messages API and recovery snapshots. The browser uses that association and
 artifact IDs, without guessing origins or appending the entire file inventory.
 Files without a recorded origin remain in the file manager.
+The file manager defaults to **Current session**, collecting registered outputs,
+local message links and attachments progressively from history, live results
+and current draft. Each batch reads at most 50 artifact entries and 50 messages,
+then resolves up to 50 references, with six metadata requests at most in flight.
+**Load more files** continues pending references and older history, including
+when the current batch has no files. Duplicate resolved paths appear once; unavailable files and
+directories are omitted. Script-created files require a recorded artifact or
+message link for this tab. **Workspace** and **Outputs** retain shared directory
+browsing. Draft-only attachments do not survive reload until submitted.
+All three tabs support **List** and **Thumbnail list** views, remembered in this
+browser. Image/video thumbnails load authenticated original media only near the
+viewport, without autoplay; sources are removed when they leave view and video
+resources are stopped on removal. Thumbnail metadata has no retained cache after
+unmounting. Other formats and preview failures use file icons.
+Names, sizes and creation/modification times remain visible in both layouts.
+All tabs virtualize rows with dynamic heights; Arrow keys and Home/End navigate
+loaded entries. File-page caches expire after 30 idle seconds. Artifact/tool
+results and final replies refresh the first page while retaining loaded older
+pages; file-only events do not invalidate conversation history and refresh bursts
+are coalesced over 100 ms. Manual Refresh clears the older pages. Directory listing keeps its
+10,000-entry limit and avoids stat calls outside the requested page when native
+entry types are available.
+`GET /api/sessions/:id/artifacts` accepts `limit` (1-200, default 50) and `offset`
+(nonnegative), returning `items`, `limit`, `offset` and `has_more`. Ordering uses
+creation time and ID descending. `GET /api/sessions/:id/messages?file_refs=1`
+retains ordinary ownership checks and history pagination, while omitting feedback
+and artifact enrichment already provided by the separate artifact page.
+The Linux source benchmark in `tests/manual/README.md` runs only when explicitly
+invoked; it is outside ctest, npm test and CI and does not add downloads to tests.
 Only runtime artifact events register outputs; links in final Markdown do not
 create new artifact announcements.
 All local Markdown links/images and registered artifacts use the session-scoped

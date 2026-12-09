@@ -4,6 +4,27 @@ import { clearAuth, getToken, setAuth } from "./auth";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("bounds file-index requests and forwards cancellation through authenticated endpoints", async () => {
+  setAuth("file-index-token", "fixture");
+  const fetch = vi.fn().mockImplementation(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetch);
+  const signal = new AbortController().signal;
+  try {
+    await api.listArtifacts("session with spaces", 50, signal);
+    await api.listFileMessages("session with spaces", 42, signal);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/api/sessions/session%20with%20spaces/artifacts?limit=50&offset=50",
+      "/api/sessions/session%20with%20spaces/messages?limit=50&file_refs=1&before=42",
+    ]);
+    for (const [, init] of fetch.mock.calls) {
+      expect(init.signal).toBe(signal);
+      expect(init.headers.get("Authorization")).toBe("Bearer file-index-token");
+    }
+  } finally {
+    clearAuth();
+  }
+});
+
 it("reads job lists and retained process output through authenticated session-scoped endpoints", async () => {
   setAuth("jobs-token", "fixture");
   const fetch = vi.fn().mockImplementation(async () => new Response("[]"));

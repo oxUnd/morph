@@ -76,6 +76,8 @@ void reply_runtime_error(request_t *request, int rc);
 int fcgi_read_body(request_t *r, char **out, size_t *len);
 const char *path_param_borrow(const request_t *r, const char *key);
 int64_t query_i64(const request_t *r, const char *key, int64_t def);
+/* Rejects malformed, overflowing or negative values; uses def only when absent. */
+int fcgi_query_i64(const request_t *request, const char *key, int64_t def, int64_t *out);
 void fcgi_record_status(request_t *r, int status);
 
 void reply_json(request_t *r, int status, const char *body);

@@ -1,4 +1,5 @@
 import type { ManagedFile } from "@/lib/files";
+import { cn } from "@/lib/utils";
 
 function Timestamp({ value, label }: { value: number | null | undefined; label: string }) {
   const date = typeof value === "number" && value > 0 ? new Date(value * 1000) : null;
@@ -24,11 +25,22 @@ function Timestamp({ value, label }: { value: number | null | undefined; label: 
   );
 }
 
-export function FileTimestamps({ file, id }: { file: ManagedFile; id: string }) {
+export function FileTimestamps({
+  file,
+  id,
+  className,
+}: {
+  file: ManagedFile;
+  id: string;
+  className?: string;
+}) {
   return (
     <span
       id={id}
-      className="col-span-2 col-start-1 row-start-2 grid gap-x-5 gap-y-0.5 pl-7 text-xs tabular-nums text-muted-foreground @min-[520px]:col-span-1 @min-[520px]:col-start-2 @min-[520px]:row-start-1 @min-[520px]:pl-0 @min-[820px]:grid-cols-2"
+      className={cn(
+        "col-span-2 col-start-1 row-start-2 grid gap-x-5 gap-y-0.5 pl-7 text-xs tabular-nums text-muted-foreground @min-[520px]:col-span-1 @min-[520px]:col-start-2 @min-[520px]:row-start-1 @min-[520px]:pl-0 @min-[820px]:grid-cols-2",
+        className,
+      )}
     >
       <Timestamp label="Created" value={file.created_at} />
       <Timestamp label="Modified" value={file.modified_at} />

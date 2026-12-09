@@ -195,16 +195,22 @@ void handle_list_messages(request_t *request)
 	if (limit < 1 || limit > 500)
 		limit = 100;
 
+	int64_t file_refs = 0;
+	if (fcgi_query_i64(request, "file_refs", 0, &file_refs) || file_refs > 1) {
+		reply_400(request, "invalid file reference mode");
+		return;
+	}
+
 	cJSON_AddNumberToObject(params, "limit", (double)limit);
 	cJSON_AddNumberToObject(params, "before_sequence", (double)query_i64(request, "before", 0));
 	int rc = fcgi_bridge_session_request(request->bridge, request->user_id,
 					     path_param_borrow(request, "id"), "history.list",
 					     params, &result);
-	if (!rc)
+	if (!rc && !file_refs)
 		rc = fcgi_response_feedback_enrich(request->store, request->user_id,
 						   path_param_borrow(request, "id"), result);
 
-	if (!rc)
+	if (!rc && !file_refs)
 		rc = fcgi_media_history_enrich(request->bridge, request->store, request->user_id,
 					       path_param_borrow(request, "id"), result);
 

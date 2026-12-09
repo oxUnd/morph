@@ -51,9 +51,19 @@ struct managed_file {
 };
 
 struct file_entry {
-	char name[PATH_MAX];
-	struct stat info;
+	char *name;
+	int directory;
 };
+
+static void file_entries_cleanup(nb_vec *entries)
+{
+	for (size_t index = 0; index < nb_vec_len(entries); index++) {
+		struct file_entry *entry = nb_vec_at(entries, index);
+		free(entry->name);
+	}
+
+	nb_vec_cleanup(entries);
+}
 
 static void file_cleanup(struct managed_file *file)
 {
@@ -815,12 +825,43 @@ static int entry_compare(const void *left, const void *right)
 {
 	const struct file_entry *source = left;
 	const struct file_entry *target = right;
-	int directories = (int)S_ISDIR(target->info.st_mode) - (int)S_ISDIR(source->info.st_mode);
+	int directories = target->directory - source->directory;
 	return directories ? directories : strcmp(source->name, target->name);
+}
+
+static int file_entry_kind(int descriptor, const struct dirent *entry, int *directory)
+{
+#if defined(DT_DIR) && defined(DT_REG) && defined(DT_UNKNOWN)
+	if (entry->d_type == DT_DIR || entry->d_type == DT_REG) {
+		*directory = entry->d_type == DT_DIR;
+		return NB_OK;
+	}
+
+	if (entry->d_type != DT_UNKNOWN)
+		return NB_ERR_UNSUPPORTED;
+
+#endif
+	struct stat info;
+	if (fstatat(descriptor, entry->d_name, &info, AT_SYMLINK_NOFOLLOW))
+		return nb_status_from_errno(errno, NULL);
+
+	if (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode))
+		return NB_ERR_UNSUPPORTED;
+
+	*directory = S_ISDIR(info.st_mode);
+	return NB_OK;
 }
 
 void handle_list_files(request_t *request)
 {
+	int64_t offset = 0, limit = 0;
+	if (fcgi_query_i64(request, "offset", 0, &offset) ||
+	    fcgi_query_i64(request, "limit", 200, &limit) || limit < 1 || limit > 500 ||
+	    (uint64_t)offset > SIZE_MAX - (size_t)limit) {
+		reply_400(request, "invalid file pagination");
+		return;
+	}
+
 	struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
 	int rc = file_resolve(request, &file);
 	if (rc || !S_ISDIR(file.info.st_mode)) {
@@ -828,8 +869,8 @@ void handle_list_files(request_t *request)
 		return;
 	}
 
-	/* nbase has no descriptor-owning directory iterator. fdopendir preserves
-	 * the no-follow walk; fstatat checks each entry against that descriptor. */
+	/* nbase has no descriptor-owning directory iterator. Directory entry types
+	 * avoid stat calls during sorting; page metadata is rechecked without links. */
 	DIR *directory NB_CLEANUP(directory_cleanup) = fdopendir(file.fd);
 	if (!directory) {
 		file_error(request, nb_status_from_errno(errno, NULL));
@@ -837,7 +878,7 @@ void handle_list_files(request_t *request)
 	}
 
 	file.fd = -1;
-	nb_vec entries NB_CLEANUP(nb_vec_destroy) = {0};
+	nb_vec entries NB_CLEANUP(file_entries_cleanup) = {0};
 	nb_vec_init(&entries, sizeof(struct file_entry));
 	size_t scanned = 0;
 	for (;;) {
@@ -861,31 +902,27 @@ void handle_list_files(request_t *request)
 			return;
 		}
 
-		struct file_entry item = {0};
-		if (fstatat(dirfd(directory), name, &item.info, AT_SYMLINK_NOFOLLOW) ||
-		    (!S_ISDIR(item.info.st_mode) && !S_ISREG(item.info.st_mode)))
+		int is_directory = 0;
+		if (file_entry_kind(dirfd(directory), entry, &is_directory))
 			continue;
 
 		if (nb_utf8_validate(nb_str_from_cstr(name), NULL) != NB_UTF8_OK)
 			continue;
 
-		rc = nb_str_copy_to(nb_str_from_cstr(name), item.name, sizeof(item.name));
-		if (rc || !nb_vec_push_copy(&entries, &item)) {
-			file_error(request, rc ? rc : NB_ERR_NOMEM);
+		char *copy NB_CLEANUP(nb_charp_cleanup) = strdup(name);
+		struct file_entry *item = copy ? nb_vec_push(&entries) : NULL;
+		if (!item) {
+			file_error(request, NB_ERR_NOMEM);
 			return;
 		}
+
+		item->name = nb_charp_steal(&copy);
+		item->directory = is_directory;
 	}
 
 	if (nb_vec_len(&entries) > 1)
 		qsort(nb_vec_at(&entries, 0), nb_vec_len(&entries), sizeof(struct file_entry),
 		      entry_compare);
-
-	int64_t offset = query_i64(request, "offset", 0);
-	int64_t limit = query_i64(request, "limit", 200);
-	if (offset < 0 || limit < 1 || limit > 500) {
-		reply_400(request, "invalid file pagination");
-		return;
-	}
 
 	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info,
 		file_created_at(dirfd(directory), "", &file.info));
@@ -901,10 +938,15 @@ void handle_list_files(request_t *request)
 
 	for (size_t index = (size_t)offset; index < end; index++) {
 		const struct file_entry *item = nb_vec_at(&entries, index);
+		struct stat info;
+		if (fstatat(dirfd(directory), item->name, &info, AT_SYMLINK_NOFOLLOW) ||
+		    (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode)))
+			continue;
+
 		nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
 		rc = nb_path_concat(&path, file.path, item->name);
-		cJSON *metadata = rc ? NULL : file_metadata(file.root, nb_buf_cstr(&path), &item->info,
-			file_created_at(dirfd(directory), item->name, &item->info));
+		cJSON *metadata = rc ? NULL : file_metadata(file.root, nb_buf_cstr(&path), &info,
+			file_created_at(dirfd(directory), item->name, &info));
 		if (!metadata || !cJSON_AddItemToArray(items, metadata)) {
 			cJSON_Delete(metadata);
 			file_error(request, NB_ERR_NOMEM);

@@ -44,7 +44,7 @@ static char *artifact_meta_json(const struct artifact_record *a)
 void handle_list_artifacts(request_t *r)
 {
 	const char *sid = path_param_borrow(r, "id");
-	char *json = NULL;
+	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
 
 	if (!sid) {
 		reply_400(r, "missing id");
@@ -54,12 +54,18 @@ void handle_list_artifacts(request_t *r)
 		reply_403(r);
 		return;
 	}
-	if (store_artifact_list_json(r->store, r->user_id, sid, &json) != 0) {
+	int64_t limit = 0, offset = 0;
+	if (fcgi_query_i64(r, "limit", 50, &limit) ||
+	    fcgi_query_i64(r, "offset", 0, &offset) || limit < 1 || limit > 200) {
+		reply_400(r, "invalid artifact pagination");
+		return;
+	}
+
+	if (store_artifact_page_json(r->store, r->user_id, sid, (int)limit, offset, &json)) {
 		reply_500(r, "artifact list failed");
 		return;
 	}
 	reply_200_json(r, json);
-	free(json);
 }
 
 void handle_artifact_meta(request_t *r)

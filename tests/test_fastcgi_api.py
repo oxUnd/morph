@@ -388,6 +388,18 @@ retry_count = 0
                 assert status == 200 and data['items'] == [], (status, data)
                 assert data['has_more'] is False, data
 
+                status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}/messages',
+                                      query='limit=50&file_refs=1', user=user)
+                assert status == 200 and json.loads(raw)['items'] == [], (status, raw)
+                status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}/messages',
+                                      query='file_refs=2', user=user)
+                assert status == 400, (status, raw)
+                for query in ['limit=0', 'limit=201', 'offset=-1', 'offset=bogus',
+                              'offset=999999999999999999999999999999999999']:
+                    status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}/artifacts',
+                                          query=query, user=user)
+                    assert status == 400, (status, raw)
+
                 status, headers, raw = call(
                     endpoint, 'GET', '/api/health',
                     extra={'HTTP_X_REQUEST_ID': 'test-req-1'}, user=user)

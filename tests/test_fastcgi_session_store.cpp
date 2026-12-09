@@ -223,6 +223,46 @@ TEST_F(FastcgiSessionStoreTest, ConcurrentArtifactsPreserveAllUsage)
 		  800);
 }
 
+TEST_F(FastcgiSessionStoreTest, ArtifactPagesAreBoundedStableAndSessionScoped)
+{
+	for (int index = 0; index < 5; index++)
+		ASSERT_EQ(register_artifact(), NB_OK);
+
+	ASSERT_EQ(store_artifact_register(store, "user", "other", "file", "text/plain",
+					 "other.txt", "other.txt", 1, nullptr), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&store->db, "UPDATE fcgi_artifacts SET created_at=1"), NB_OK);
+	char *all_json NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_artifact_list_json(store, "user", "session", &all_json), NB_OK);
+	cJSON *all NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(all_json);
+	ASSERT_NE(all, nullptr);
+	cJSON *expected = cJSON_GetObjectItemCaseSensitive(all, "items");
+	ASSERT_EQ(cJSON_GetArraySize(expected), 5);
+	for (int offset = 0; offset < 6; offset += 2) {
+		char *page_json NB_CLEANUP(nb_charp_cleanup) = nullptr;
+		ASSERT_EQ(store_artifact_page_json(store, "user", "session", 2, offset,
+						  &page_json), NB_OK);
+		cJSON *page NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(page_json);
+		ASSERT_NE(page, nullptr);
+		cJSON *items = cJSON_GetObjectItemCaseSensitive(page, "items");
+		EXPECT_EQ(cJSON_GetArraySize(items), offset < 4 ? 2 : 1);
+		EXPECT_EQ(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(page, "has_more")),
+			  offset < 4);
+		for (int index = 0; index < cJSON_GetArraySize(items); index++) {
+			EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+					     cJSON_GetArrayItem(items, index), "id")),
+				     cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+					     cJSON_GetArrayItem(expected, offset + index), "id")));
+		}
+	}
+
+	char *invalid NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(store_artifact_page_json(store, "user", "session", 201, 0, &invalid),
+		  NB_ERR_INVAL);
+	EXPECT_EQ(store_artifact_page_json(store, "user", "session", 2, -1, &invalid),
+		  NB_ERR_INVAL);
+	EXPECT_EQ(invalid, nullptr);
+}
+
 TEST_F(FastcgiSessionStoreTest, ConcurrentArtifactsRespectImageAndStorageQuotas)
 {
 	for (const char *limit : {"daily_images=7", "storage_bytes=75"}) {

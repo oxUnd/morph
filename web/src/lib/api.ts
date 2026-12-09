@@ -11,6 +11,7 @@ import type {
 import type { AgentEventSnapshot, SessionAgent } from "@/types/agents";
 import type {
   ActionResponse,
+  ArtifactListResponse,
   CreateSessionResponse,
   HealthResponse,
   LoginResponse,
@@ -231,12 +232,39 @@ export const api = {
     });
   },
 
-  listMessages(sessionId: string, limit = 100, before?: number): Promise<MessageListResponse> {
+  listMessages(
+    sessionId: string,
+    limit = 100,
+    before?: number,
+    signal?: AbortSignal,
+  ): Promise<MessageListResponse> {
     const query = new URLSearchParams({ limit: String(limit) });
     if (before !== undefined) query.set("before", String(before));
     return request<MessageListResponse>(
       `/api/sessions/${encodeURIComponent(sessionId)}/messages?${query}`,
+      { signal },
     );
+  },
+
+  listArtifacts(
+    sessionId: string,
+    offset = 0,
+    signal?: AbortSignal,
+  ): Promise<ArtifactListResponse> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/artifacts?limit=50&offset=${offset}`,
+      { signal },
+    );
+  },
+
+  listFileMessages(
+    sessionId: string,
+    before?: number,
+    signal?: AbortSignal,
+  ): Promise<MessageListResponse> {
+    const query = new URLSearchParams({ limit: "50", file_refs: "1" });
+    if (before !== undefined) query.set("before", String(before));
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}/messages?${query}`, { signal });
   },
 
   setResponseFeedback(
@@ -275,15 +303,26 @@ export const api = {
     });
   },
 
-  listFiles(sessionId: string, reference: FileReference, offset = 0): Promise<FileListing> {
+  listFiles(
+    sessionId: string,
+    reference: FileReference,
+    offset = 0,
+    signal?: AbortSignal,
+  ): Promise<FileListing> {
     return request<FileListing>(
       `/api/sessions/${encodeURIComponent(sessionId)}/files?${fileQuery(reference)}&offset=${offset}`,
+      { signal },
     );
   },
 
-  fileMeta(sessionId: string, reference: FileReference): Promise<ManagedFile> {
+  fileMeta(
+    sessionId: string,
+    reference: FileReference,
+    signal?: AbortSignal,
+  ): Promise<ManagedFile> {
     return request<ManagedFile>(
       `/api/sessions/${encodeURIComponent(sessionId)}/files/meta?${fileQuery(reference)}`,
+      { signal },
     );
   },
 

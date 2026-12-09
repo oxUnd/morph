@@ -1,17 +1,202 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Markdown } from "@/components/markdown";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
+import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api } from "@/lib/api";
 import { FileBaseContext, FileContext } from "@/lib/file-context";
+import type { ManagedFile } from "@/lib/files";
 import { FileManagerProvider, FilesButton } from "./file-manager-provider";
 import { FilePanel } from "./file-panel";
 import { FilePreview } from "./file-preview";
 
+beforeEach(() => {
+  localStorage.removeItem("morph.files.layout");
+  vi.spyOn(api, "listArtifacts").mockResolvedValue({
+    items: [],
+    offset: 0,
+    limit: 50,
+    has_more: false,
+  });
+  vi.spyOn(api, "listFileMessages").mockResolvedValue({ items: [], has_more: false, limit: 50 });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.hasAttribute("data-file-viewport") ? 600 : 80;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(620);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(620);
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+function CompleteGeneration() {
+  const streams = useSessionStreams();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        streams.get("s").receive({
+          id: 1,
+          event: "artifact_ready",
+          data: JSON.stringify({
+            id: "art_new",
+            filename: "new.png",
+            turn_id: "turn",
+            kind: "image",
+          }),
+        })
+      }
+    >
+      Complete generation
+    </button>
+  );
+}
+
+it("opens current-session files by default and shares the layout across all locations", async () => {
+  const file: ManagedFile = {
+    root: "output",
+    path: "image.png",
+    name: "image.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 1024,
+    modified_at: 1,
+    stream_url: "/api/sessions/s/files/content?root=output&path=image.png",
+  };
+  vi.mocked(api.listArtifacts).mockResolvedValue({
+    offset: 0,
+    limit: 50,
+    has_more: false,
+    items: [
+      {
+        id: "art_image",
+        kind: "image",
+        mime: file.mime,
+        filename: file.name,
+        size_bytes: file.size_bytes,
+        url: "/api/artifacts/art_image",
+        turn_id: "turn",
+      },
+    ],
+  });
+  vi.spyOn(api, "fileMeta").mockImplementation(async (_id, reference) => ({
+    ...file,
+    root: reference.root ?? "output",
+  }));
+  const listing = vi.spyOn(api, "listFiles").mockImplementation(async (_id, reference) => ({
+    ...file,
+    items: [{ ...file, root: reference.root ?? "workspace" }],
+    offset: 0,
+    limit: 200,
+    has_more: false,
+  }));
+  const select = vi.fn();
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePanel sessionId="s" selected={null} onSelect={select} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "image.png" });
+  expect(screen.getByRole("button", { name: "Current session" }).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+  expect(listing).not.toHaveBeenCalled();
+  expect(view.container.querySelector("img")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Thumbnail list view" }));
+  await waitFor(() =>
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(file.stream_url),
+  );
+  for (const location of ["Workspace", "Outputs", "Current session"]) {
+    fireEvent.click(screen.getByRole("button", { name: location }));
+    await screen.findByRole("button", { name: "image.png" });
+    expect(
+      screen.getByRole("button", { name: "Thumbnail list view" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    await waitFor(() => expect(view.container.querySelector("img")).not.toBeNull());
+  }
+  fireEvent.click(screen.getByRole("button", { name: "image.png" }));
+  expect(select).toHaveBeenCalledWith(file);
+  expect(localStorage.getItem("morph.files.layout")).toBe("thumbnails");
+  fireEvent.click(screen.getByRole("button", { name: "List view" }));
+  expect(view.container.querySelector("img")).toBeNull();
+});
+
+it("adds a completed artifact while the file manager stays open", async () => {
+  const file: ManagedFile = {
+    root: "output",
+    path: "new.png",
+    name: "new.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 1024,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionStreamsProvider>
+        <FileManagerProvider sessionId="s">
+          <FilesButton />
+          <CompleteGeneration />
+        </FileManagerProvider>
+      </SessionStreamsProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Files" }));
+  await screen.findByText("No files in this conversation yet.");
+  fireEvent.click(screen.getByRole("button", { name: "Complete generation" }));
+  await screen.findByRole("button", { name: "new.png" });
+  expect(api.fileMeta).toHaveBeenCalledWith(
+    "s",
+    { path: "", artifact: "art_new" },
+    expect.any(AbortSignal),
+  );
+});
+
+it("refreshes the first page without refetching every previously loaded page", async () => {
+  const client = new QueryClient();
+  const listing = vi
+    .spyOn(api, "listFiles")
+    .mockImplementation(async (_session, reference, offset = 0) => ({
+      root: "workspace",
+      path: "",
+      name: "",
+      type: "directory",
+      mime: "application/octet-stream",
+      size_bytes: 0,
+      modified_at: 1,
+      offset,
+      limit: 2,
+      has_more: offset === 0,
+      items: Array.from({ length: 2 }, (_, index) => ({
+        root: reference.root ?? "workspace",
+        path: `file-${offset + index}.txt`,
+        name: `file-${offset + index}.txt`,
+        type: "file",
+        mime: "text/plain",
+        size_bytes: 1,
+        modified_at: 1,
+      })),
+    }));
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FilePanel sessionId="s" selected={null} onSelect={vi.fn()} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Load more files" }));
+  await screen.findByRole("button", { name: "file-3.txt" });
+  await client.invalidateQueries({ queryKey: ["files", "s"] });
+  await waitFor(() => expect(listing.mock.calls.map((call) => call[2])).toEqual([0, 2, 0]));
+  expect(
+    view.container.querySelector("[data-file-viewport]")?.getAttribute("data-file-count"),
+  ).toBe("4");
 });
 
 it("routes old and canonical Markdown links into the manager without changing external links", () => {
@@ -68,9 +253,15 @@ it("browses real directory results and closes the panel", async () => {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Files" }));
+  fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
   fireEvent.click(await screen.findByRole("button", { name: "demo" }));
   await waitFor(() =>
-    expect(api.listFiles).toHaveBeenLastCalledWith("s", { root: "workspace", path: "demo" }, 0),
+    expect(api.listFiles).toHaveBeenLastCalledWith(
+      "s",
+      { root: "workspace", path: "demo" },
+      0,
+      expect.any(AbortSignal),
+    ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Close files" }));
   expect(screen.queryByRole("complementary", { name: "File manager" })).toBeNull();
@@ -100,6 +291,7 @@ it("shows distinct creation and modification times in each file row and keeps it
       <FilePanel sessionId="s" selected={null} onSelect={select} onClose={vi.fn()} />
     </QueryClientProvider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: "Outputs" }));
   const row = await screen.findByRole("button", { name: "clip.mp4" });
   expect(within(row).getByText("Created")).toBeTruthy();
   expect(within(row).getByText("Modified")).toBeTruthy();

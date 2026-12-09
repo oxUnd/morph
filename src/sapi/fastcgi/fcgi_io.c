@@ -4,6 +4,7 @@
 #include "cJSON.h"
 
 #include <stdio.h>
+#include <errno.h>
 #include <nb/cleanup.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,15 +56,18 @@ const char *path_param_borrow(const request_t *r, const char *key)
 	return NULL;
 }
 
-int64_t query_i64(const request_t *r, const char *key, int64_t def)
+int fcgi_query_i64(const request_t *r, const char *key, int64_t def, int64_t *out)
 {
-	const char *p;
-	size_t klen;
+	if (!r || !key || !out)
+		return NB_ERR_INVAL;
 
-	if (!r || !key || !r->query)
-		return def;
-	klen = strlen(key);
-	p = r->query;
+	if (!r->query) {
+		*out = def;
+		return NB_OK;
+	}
+
+	size_t klen = strlen(key);
+	const char *p = r->query;
 	while (*p) {
 		const char *end = strchr(p, '&');
 		size_t seg = end ? (size_t)(end - p) : strlen(p);
@@ -73,21 +77,34 @@ int64_t query_i64(const request_t *r, const char *key, int64_t def)
 			char *num_end = NULL;
 			long long value;
 
-			if (n >= sizeof(buf))
-				n = sizeof(buf) - 1;
+			if (!n || n >= sizeof(buf))
+				return NB_ERR_RANGE;
+
 			memcpy(buf, p + klen + 1, n);
 			buf[n] = '\0';
 			errno = 0;
 			value = strtoll(buf, &num_end, 10);
 			if (errno != 0 || num_end == buf || *num_end != '\0' || value < 0)
-				return def;
-			return (int64_t)value;
+				return NB_ERR_RANGE;
+
+			*out = (int64_t)value;
+			return NB_OK;
 		}
+
 		if (!end)
 			break;
+
 		p = end + 1;
 	}
-	return def;
+
+	*out = def;
+	return NB_OK;
+}
+
+int64_t query_i64(const request_t *r, const char *key, int64_t def)
+{
+	int64_t value = def;
+	return fcgi_query_i64(r, key, def, &value) == NB_OK ? value : def;
 }
 
 static const char *status_text(int code)

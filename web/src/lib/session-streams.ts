@@ -13,6 +13,7 @@ import {
   type StreamState,
   streamReducer,
 } from "./stream-reducer";
+import { asRecord } from "./tool-output";
 
 export interface SessionView {
   state: StreamState;
@@ -71,6 +72,7 @@ export class SessionStream {
     readonly id: string,
     private changed: (stream: SessionStream) => void,
     private refresh: (id: string) => void,
+    private refreshFiles: (id: string) => void = () => {},
   ) {}
 
   getSnapshot = () => this.view;
@@ -108,9 +110,12 @@ export class SessionStream {
       files: existing ? this.view.files : [...this.view.files, { id: crypto.randomUUID(), file }],
       focusVersion: this.view.focusVersion + 1,
     });
+    this.refreshFiles(this.id);
   };
-  removeFile = (id: string) =>
+  removeFile = (id: string) => {
     this.update({ files: this.view.files.filter((item) => item.id !== id) });
+    this.refreshFiles(this.id);
+  };
   clearError = () => this.update({ error: null });
 
   upload = async (files: File[], clip?: VideoClip) => {
@@ -134,6 +139,7 @@ export class SessionStream {
           files: [...this.view.files, { id: crypto.randomUUID(), file: uploaded }],
           focusVersion: this.view.focusVersion + 1,
         });
+        this.refreshFiles(this.id);
       }
     } catch (error) {
       this.update({ error: errorMessage(error) });
@@ -272,6 +278,15 @@ export class SessionStream {
       eventId: frame.id,
       event: { id: frame.id, type: frame.event, data },
     });
+    const result = asRecord(asRecord(data).result);
+    const hasFiles = [result, asRecord(result.data)].some(
+      (source) => Array.isArray(source.artifacts) && source.artifacts.length > 0,
+    );
+    if (
+      ["artifact_ready", "final"].includes(frame.event) ||
+      (frame.event === "tool_result" && hasFiles)
+    )
+      this.refreshFiles(this.id);
     if (frame.event === "ready") {
       this.attempt = 0;
       this.lastEventId = Math.max(this.lastEventId, record?.resume_from ?? 0);
@@ -378,11 +393,14 @@ export class SessionStreams {
   private streams = new Map<string, SessionStream>();
   private listeners = new Set<() => void>();
   private overview: Record<string, SessionActivity> = {};
-  constructor(private refresh: (id: string) => void) {}
+  constructor(
+    private refresh: (id: string) => void,
+    private refreshFiles: (id: string) => void = () => {},
+  ) {}
   get = (id: string) => {
     let stream = this.streams.get(id);
     if (!stream) {
-      stream = new SessionStream(id, this.changed, this.refresh);
+      stream = new SessionStream(id, this.changed, this.refresh, this.refreshFiles);
       this.streams.set(id, stream);
     }
     return stream;

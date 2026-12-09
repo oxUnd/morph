@@ -400,7 +400,37 @@ Only runtime artifact events register outputs. Referencing an existing file in
 an answer does not register another generated result.
 
 Files opens a file manager beside the conversation (full width on small screens).
+Current session is the default tab. It progressively lists registered outputs,
+local file links and attachments from the conversation and current draft. Each
+batch reads at most one 50-entry artifact page and one 50-message history page,
+then resolves up to 50 references with at most six metadata requests in flight.
+Load more files continues pending references and older history; an empty batch
+does not imply the entire conversation has no files. References use the authenticated
+file protocol and duplicate paths appear once. Missing/inaccessible files and
+directories are omitted. Files written by scripts need a recorded artifact or
+local message link to appear here; Workspace and Outputs remain available for
+other files. Draft attachments are browser-memory state until submitted.
 Workspace and Outputs browse the authenticated user's two file mounts.
+Every tab offers List and Thumbnail list views; the choice is remembered in this
+browser. Thumbnail rows retain names, sizes and timestamps. Images and videos
+load native previews only near the visible list, with no autoplay; other types
+and failed previews keep file icons. Media previews use authenticated original
+files, not generated thumbnail copies. All tabs render only the visible rows and
+a small overscan window; long names and panel resizing are measured dynamically.
+Arrow keys and Home/End navigate loaded rows across virtual boundaries. Media
+sources are removed when thumbnails leave view, videos are stopped on removal,
+and thumbnail metadata is discarded after its last viewer unmounts. File-page
+caches expire after 30 seconds without viewers. New artifact/tool results and
+final replies refresh the first page while keeping already loaded pages, avoiding
+full-history reloads. File-only changes do not reload the conversation history;
+bursts are coalesced over 100 ms. The Refresh button clears older pages and reloads the head.
+Workspace/Outputs still scan names to sort directories first, but stat only the
+requested page when the filesystem supplies entry types; unknown types use a stat
+fallback. The existing 10,000-entry per-directory safety limit remains.
+
+The optional Linux source benchmark is manual only: see tests/manual/README.md.
+It is not registered with ctest, npm test or CI, and regular tests never download
+or scan the Linux tree.
 The list shows each entry's Created and Modified times in the browser's local
 time zone, including the date and year. Times sit between the name and size in
 wider panels and below the name in narrow panels. Created uses the filesystem's

@@ -32,6 +32,20 @@ function fixture() {
   return { registry, signals };
 }
 describe("session stream ownership", () => {
+  it("refreshes files without reloading conversation history for file-only changes", () => {
+    const refresh = vi.fn();
+    const files = vi.fn();
+    const registry = new SessionStreams(refresh, files);
+    const stream = registry.get("files");
+    stream.receive(
+      event("artifact_ready", { id: "art_new", filename: "new.png", turn_id: "turn" }),
+    );
+    expect(files).toHaveBeenCalledWith("files");
+    expect(refresh).not.toHaveBeenCalled();
+    stream.receive(event("snapshot", { sequence: 0, status: "idle", messages: [] }));
+    expect(refresh).toHaveBeenCalledWith("files");
+    registry.dispose();
+  });
   it("keeps full quoted responses with each draft and retains them after failed sends", async () => {
     const { registry } = fixture();
     const stream = registry.get("quoted");
