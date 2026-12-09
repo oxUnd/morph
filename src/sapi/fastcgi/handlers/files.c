@@ -350,6 +350,8 @@ int fcgi_files_model_input_copy(request_t *request, const cJSON *attachments, co
 		}
 
 		if (!cJSON_AddStringToObject(entry, "path", file.native_path) ||
+		    !cJSON_AddStringToObject(entry, "root", file.root) ||
+		    !cJSON_AddStringToObject(entry, "relative_path", file.path) ||
 		    !cJSON_AddStringToObject(entry, "mime", file_mime(file.path)))
 			return NB_ERR_NOMEM;
 	}

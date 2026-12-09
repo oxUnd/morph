@@ -1,6 +1,7 @@
 import { AgentStream, readAgentEvent } from "./agent-stream";
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
+import { fileMentions } from "./file-mentions";
 import { fileKey, type ManagedFile } from "./files";
 import type { ActionRequest } from "./interactions";
 import type { VideoClip } from "./media-selection";
@@ -305,6 +306,18 @@ export class SessionStream {
     const quote = this.view.quote;
     const prompt = messageWithFiles(messageWithQuote(text, quote), selected);
     if (!prompt || this.view.sending || this.view.stopping || this.view.uploading) return;
+    const attachments = [
+      ...new Map(
+        [
+          ...selected.map(({ file }) => ({ root: file.root, path: file.path })),
+          ...fileMentions(text).map(({ reference }) => reference),
+        ].map((file) => [fileKey(file), file]),
+      ).values(),
+    ];
+    if (attachments.length > 16) {
+      this.update({ error: "You can attach or mention up to 16 files in a message." });
+      return;
+    }
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
     this.update({ sending: true, error: null });
@@ -315,9 +328,7 @@ export class SessionStream {
           turn_id: turnId,
           text: prompt,
           expedite: false,
-          ...(selected.length
-            ? { attachments: selected.map(({ file }) => ({ root: file.root, path: file.path })) }
-            : {}),
+          ...(attachments.length ? { attachments } : {}),
         });
         this.dispatch({
           type: "accepted",
@@ -327,12 +338,8 @@ export class SessionStream {
           finished: this.ended.has(turnId),
         });
       } else {
-        const accepted = selected.length
-          ? await api.sendTurn(
-              this.id,
-              prompt,
-              selected.map(({ file }) => ({ root: file.root, path: file.path })),
-            )
+        const accepted = attachments.length
+          ? await api.sendTurn(this.id, prompt, attachments)
           : await api.sendTurn(this.id, prompt);
         this.dispatch({ type: "accepted", id, turnId: accepted.turn_id, feedback: false });
         if (!this.ended.has(accepted.turn_id) && !this.view.state.turnId) {

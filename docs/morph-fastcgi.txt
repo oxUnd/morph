@@ -324,6 +324,19 @@ with each in-memory draft across navigation; failed sends preserve them.
 Successful sends clear only submitted attachments, preserving concurrent edits.
 The same workflow supports queued feedback during execution.
 
+Type @ in the composer to find files by name or path. Attached files appear
+first, followed by current-session uploads and outputs. Load earlier files
+pages through older conversation files; only loaded files are filtered.
+The list shows at most 20 matches; type more to narrow it. Arrow keys select,
+Enter or Tab inserts a file tag, and Escape dismisses the list. Enter selects
+while the list is open; Shift+Enter otherwise inserts a newline. Email addresses
+do not trigger suggestions, and composing text with an IME never submits it.
+File tags retain their exact root/path across draft navigation and sent history.
+In the feed, tags open the existing file preview. Files attached to this message
+also appear below it; earlier files mentioned inline are not repeated there.
+Attachments and mentions share the 16 distinct-file limit and normal permissions.
+Model-only file context maps each root/relative_path to its resolved native path.
+
 Paste a copied image or screenshot into the input with Cmd+V (macOS) or Ctrl+V.
 Clipboard image files upload directly as attachments without opening the crop
 picker or sending a message. Text in the clipboard still pastes normally; image

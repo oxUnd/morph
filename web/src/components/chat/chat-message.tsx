@@ -1,11 +1,28 @@
 import { FileLink } from "@/components/files/file-link";
 import { Markdown } from "@/components/markdown";
+import { fileMentions } from "@/lib/file-mentions";
 import { messageFiles } from "@/lib/message-files";
 import { type QuotedReply, quotedMessage } from "@/lib/quoted-reply";
 import type { StreamItem } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
 import type { ResponseRating } from "@/types/api";
 import { ResponseActions } from "./response-actions";
+
+function UserMessageText({ text }: { text: string }) {
+  const parts = [];
+  let offset = 0;
+  for (const mention of fileMentions(text)) {
+    parts.push(text.slice(offset, mention.start));
+    parts.push(
+      <FileLink key={mention.start} reference={mention.reference} mention>
+        @{mention.name}
+      </FileLink>,
+    );
+    offset = mention.end;
+  }
+  parts.push(text.slice(offset));
+  return <>{parts}</>;
+}
 
 export function ChatMessage({
   author,
@@ -67,7 +84,7 @@ export function ChatMessage({
           )}
           {input?.text && (
             <p className="whitespace-pre-wrap break-words text-base font-medium leading-7">
-              {input.text}
+              <UserMessageText text={input.text} />
             </p>
           )}
           {!!message?.files.length && (

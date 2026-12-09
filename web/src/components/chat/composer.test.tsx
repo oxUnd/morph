@@ -81,7 +81,7 @@ describe("clipboard images", () => {
     expect(props.onUpload).toHaveBeenCalledExactlyOnceWith([image]);
     expect(props.onChange).not.toHaveBeenCalled();
     expect(props.onSend).not.toHaveBeenCalled();
-    expect(input).toHaveProperty("value", "Keep this draft");
+    expect(input.textContent).toBe("Keep this draft");
   });
 
   it("reads image items when the browser's file list is empty and ignores non-image items", () => {
@@ -114,12 +114,13 @@ describe("clipboard images", () => {
     render(<Draft upload={upload} />);
     const input = screen.getByRole("textbox");
     await user.click(input);
+    await user.keyboard("{End}");
     await user.paste("中文 https://example.com");
-    expect(input).toHaveProperty("value", "Draft: 中文 https://example.com");
+    expect(input.textContent).toBe("Draft: 中文 https://example.com");
     expect(upload).not.toHaveBeenCalled();
     const image = new File(["pixels"], "image.png", { type: "image/png" });
     await user.paste(clipboard([image], " + image") as unknown as DataTransfer);
-    expect(input).toHaveProperty("value", "Draft: 中文 https://example.com + image");
+    expect(input.textContent).toBe("Draft: 中文 https://example.com + image");
     expect(upload).toHaveBeenCalledExactlyOnceWith([image]);
   });
 
@@ -226,7 +227,7 @@ describe("running composer", () => {
     );
     fireEvent.click(screen.getByText("Quoting Morph's response"));
     expect(screen.getByRole("blockquote").textContent).toBe(quote.text);
-    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Follow-up");
+    expect(screen.getByRole("textbox").textContent).toBe("Follow-up");
     fireEvent.click(screen.getByRole("button", { name: "Remove quoted response" }));
     expect(remove).toHaveBeenCalledOnce();
     expect(change).not.toHaveBeenCalled();
@@ -248,8 +249,9 @@ describe("running composer", () => {
       />,
     );
     const input = screen.getByRole("textbox", { name: "Feedback for current turn" });
-    expect((input as HTMLTextAreaElement).disabled).toBe(false);
-    fireEvent.change(input, { target: { value: "More context" } });
+    expect(input.getAttribute("aria-disabled")).toBe("false");
+    input.textContent = "More context";
+    fireEvent.input(input);
     expect(change).toHaveBeenCalledWith("More context");
     fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
     expect(send).toHaveBeenCalledWith("Correction");

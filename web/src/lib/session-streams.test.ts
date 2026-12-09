@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
+import { fileMention } from "./file-mentions";
 import { SessionStreams } from "./session-streams";
 
 vi.mock("./auth", () => ({ authHeaders: () => ({}), clearAuth: vi.fn() }));
@@ -11,6 +12,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   vi.useRealTimers();
+});
+
+it("sends exact historical mention references once and preserves the draft when sending fails", async () => {
+  const { registry } = fixture();
+  const stream = registry.get("mentions");
+  const file = { root: "output" as const, path: "earlier/same.pdf" };
+  const text = `Compare ${fileMention("same.pdf", file)} and ${fileMention("same.pdf", file)}`;
+  stream.setDraft(text);
+  vi.mocked(api.sendTurn).mockRejectedValueOnce(new Error("Offline"));
+  await expect(stream.sendPrompt(text)).rejects.toThrow("Offline");
+  expect(api.sendTurn).toHaveBeenCalledWith("mentions", text, [file]);
+  expect(stream.getSnapshot().draft).toBe(text);
+  expect(stream.getSnapshot().files).toHaveLength(0);
+  vi.mocked(api.sendTurn).mockResolvedValueOnce({ turn_id: "mentioned", status: "running" });
+  await stream.sendPrompt(text);
+  expect(stream.getSnapshot().draft).toBe("");
+  registry.dispose();
+});
+
+it("applies the shared file limit to inline mentions before dispatching a turn", async () => {
+  const { registry } = fixture();
+  const stream = registry.get("mentions");
+  const text = Array.from({ length: 17 }, (_, index) =>
+    fileMention("file.pdf", { root: "output", path: `${index}.pdf` }),
+  ).join(" ");
+  stream.setDraft(text);
+  await stream.sendPrompt(text);
+  expect(api.sendTurn).not.toHaveBeenCalled();
+  expect(stream.getSnapshot().draft).toBe(text);
+  expect(stream.getSnapshot().error).toContain("16 files");
+  expect(stream.getSnapshot().state.items).toHaveLength(0);
+  registry.dispose();
 });
 function event(type: string, data: unknown, id = 0) {
   return { id, event: type, data: JSON.stringify(data) };

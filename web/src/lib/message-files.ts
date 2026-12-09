@@ -1,4 +1,6 @@
-import { type FileReference, fileReference, fileUri, type ManagedFile } from "./files";
+import { fileMentions } from "./file-mentions";
+import { type FileReference, fileKey, fileReference, fileUri, type ManagedFile } from "./files";
+import { quotedMessage } from "./quoted-reply";
 
 export interface DraftFile {
   id: string;
@@ -30,7 +32,12 @@ export function fileMessageDisplay(text: string): string {
       files.every(
         (file) => file && typeof file.path === "string" && typeof file.mime === "string",
       ) &&
-      messageFiles(display).files.length === files.length
+      new Set([
+        ...messageFiles(display).files.map(({ reference }) => fileKey(reference)),
+        ...fileMentions(quotedMessage(messageFiles(display).text).text).map(({ reference }) =>
+          fileKey(reference),
+        ),
+      ]).size === files.length
     )
       return display;
   } catch {

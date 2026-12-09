@@ -1,13 +1,13 @@
 import { ArrowUp, FileText, Loader2, Square, X } from "lucide-react";
-import { type ClipboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, useState } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import type { VideoClip } from "@/lib/media-selection";
 import { AttachmentUploadError, type DraftFile } from "@/lib/message-files";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import { AttachmentPicker } from "./attachment-picker";
+import { FileMentionInput } from "./file-mention-input";
 
 export function Composer({
   value,
@@ -25,6 +25,7 @@ export function Composer({
   onUpload,
   quote,
   onRemoveQuote,
+  sessionId,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -41,19 +42,9 @@ export function Composer({
   onUpload?: (files: File[], clip?: VideoClip) => Promise<void>;
   quote?: QuotedReply | null;
   onRemoveQuote?: () => void;
+  sessionId?: string;
 }) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pasteFailure, setPasteFailure] = useState<{ message: string; files: File[] } | null>(null);
-  useLayoutEffect(() => {
-    if (focusVersion) textareaRef.current?.focus();
-  }, [focusVersion]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: resize on draft changes
-  useLayoutEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
-  }, [value]);
 
   async function uploadPastedImages(files: File[]) {
     if (!onUpload) return;
@@ -68,7 +59,7 @@ export function Composer({
     }
   }
 
-  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+  function paste(event: ClipboardEvent<HTMLDivElement>) {
     if (disabled || !onUpload) return;
     const clipboard = event.clipboardData;
     let images = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
@@ -141,22 +132,16 @@ export function Composer({
         </ul>
       )}
       <div className="flex items-end gap-2 rounded-md border border-input bg-input-background p-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
-        <Textarea
-          ref={textareaRef}
-          aria-label={running ? "Feedback for current turn" : "Message"}
-          className="min-h-[38px] flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm leading-6 shadow-none focus-visible:ring-0"
+        <FileMentionInput
+          sessionId={sessionId}
+          files={files}
+          running={running}
+          focusVersion={focusVersion}
           disabled={disabled}
-          placeholder={running ? "Add a correction or more context…" : "Message Morph…"}
-          rows={1}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={onChange}
           onPaste={paste}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
+          onSubmit={() => void submit()}
         />
         <div className="mb-1 flex shrink-0 gap-1.5">
           {onUpload && <AttachmentPicker disabled={disabled || uploading} onUpload={onUpload} />}

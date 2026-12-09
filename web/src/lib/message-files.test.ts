@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { fileMention } from "./file-mentions";
 import { fileMessageDisplay, messageFiles, messageWithFiles } from "./message-files";
+import { messageWithQuote } from "./quoted-reply";
 
 const selected = [
   {
@@ -17,6 +19,24 @@ const selected = [
 ];
 
 describe("message file references", () => {
+  it("restores mention-only queued feedback and deduplicates overlap with the attachment list", () => {
+    const file = selected[0]?.file;
+    if (!file) throw new Error("Missing file fixture");
+    const text = fileMention("image.png", file);
+    const context =
+      '\n\nAttached local files for file and media tools:\n[{"path":"/private/image.png","mime":"image/png"}]';
+    expect(fileMessageDisplay(text + context)).toBe(text);
+    const attached = messageWithFiles(text, selected);
+    expect(fileMessageDisplay(attached + context)).toBe(attached);
+    const quoted = messageWithFiles(
+      messageWithQuote(text, {
+        id: "quoted",
+        text: fileMention("other.pdf", { root: "output", path: "other.pdf" }),
+      }),
+      selected,
+    );
+    expect(fileMessageDisplay(quoted + context)).toBe(quoted);
+  });
   it("round trips file names and canonical links without exposing native paths", () => {
     const text = messageWithFiles("Edit this image", selected);
     expect(text).toContain("morph-file://output/");

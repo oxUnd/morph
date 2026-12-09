@@ -628,6 +628,12 @@ retry_count = 0
                     turn = json.loads(raw)['turn_id']
                     body, release = harness.Model.requests.get(timeout=8)
                     assert str(output / 'result.txt') in json.dumps(body), body
+                    model_text = next(item['content'] for item in body['messages']
+                                      if item['role'] == 'user' and display in item.get('content', ''))
+                    model_files = json.loads(model_text.split(
+                        '\n\nAttached local files for file and media tools:\n')[-1])
+                    assert model_files[0]['root'] == 'output', model_files
+                    assert model_files[0]['relative_path'] == 'result.txt', model_files
                     upload_feedback = uploaded[1]
                     status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/actions',
                         {'type': 'prompt', 'payload': {'turn_id': turn, 'text': 'Read uploaded bytes',

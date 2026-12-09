@@ -155,7 +155,7 @@ describe("Web agent navigation", () => {
 
   it("opens independent reusable feeds while preserving the parent draft, details and reading position", async () => {
     const view = await fixture();
-    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+    const input = screen.getByRole("textbox");
     const parentReasoning = screen.getByRole("button", { name: /^Execution process:/ });
     fireEvent.click(parentReasoning);
     const viewport = parentReasoning.closest(".overflow-y-auto") as HTMLDivElement;
@@ -185,7 +185,7 @@ describe("Web agent navigation", () => {
     expect(within(child).queryByText("Parent reasoning")).toBeNull();
     expect(within(child).queryByText("You")).toBeNull();
     expect(input.isConnected).toBe(true);
-    expect(input.value).toBe("Keep my draft");
+    expect(input.textContent).toBe("Keep my draft");
     fireEvent.click(within(child).getByRole("button", { name: /^Execution process:/ }));
     fireEvent.click(within(child).getByRole("button", { name: /Inspect file Done/ }));
     expect(within(child).getByText("Output for /root/reader")).toBeTruthy();
@@ -203,7 +203,7 @@ describe("Web agent navigation", () => {
       screen.getByRole("button", { name: "View session agents" }),
     );
     expect(screen.getByRole("textbox")).toBe(input);
-    expect(input.value).toBe("Keep my draft");
+    expect(input.textContent).toBe("Keep my draft");
     expect(viewport.scrollTop).toBe(123);
     expect(parentReasoning.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Parent background result")).toBeTruthy();
@@ -247,7 +247,7 @@ describe("Web agent navigation", () => {
     expect(await screen.findByRole("region", { name: "Agent feed /root/reader" })).toBe(reader);
     act(() => window.history.back());
     expect(await screen.findByRole("textbox")).toBe(input);
-    expect((input as HTMLTextAreaElement).value).toBe("Keep my draft");
+    expect(input.textContent).toBe("Keep my draft");
     expect(window.location.search).toBe("");
 
     act(() => window.history.forward());

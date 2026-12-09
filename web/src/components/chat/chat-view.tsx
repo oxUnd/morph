@@ -286,6 +286,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           )}
           <Composer
             key={sessionId}
+            sessionId={sessionId}
             value={draft}
             files={files}
             quote={quote}
