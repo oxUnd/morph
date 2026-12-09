@@ -39,14 +39,14 @@ Resolve the script path against this skill's directory, then run:
 
 ```sh
 python3 scripts/scaffold.py versions
-python3 scripts/scaffold.py init /path/to/my-ext --name my_ext --sdk-version 1.1.0
+python3 scripts/scaffold.py init /path/to/my-ext --name my_ext --sdk-version 1.2.0
 make -C /path/to/my-ext test all
 ```
 
 To generate SDK files in an existing extension without changing its source:
 
 ```sh
-python3 scripts/scaffold.py sdk /path/to/ext --sdk-version 1.1.0
+python3 scripts/scaffold.py sdk /path/to/ext --sdk-version 1.2.0
 python3 scripts/scaffold.py check /path/to/ext
 ```
 
@@ -114,13 +114,25 @@ version, never implicitly to the newest bundled release.
 ## Existing interface boundaries
 
 Native `ext_run_v2` borrows a typed call context, a read-only effective config
-snapshot and optional manifest `[config]` settings. Its host table provides
+snapshot and typed effective settings (manifest `[config]` defaults merged with
+`[ext.plugins.<name>.config]` user overrides). Disabling
+`[ext.plugins.<name>].enabled` skips loading the package. Restart after changes. Its host table provides
 cancellation, logging/streams, permission checks, text/vision/image/video model
 calls, user questions and artifact attachment. Model services inherit the
 invoking agent's usage/budget sinks and cancellation. Use these callbacks
 instead of importing private runtime symbols.
 
-Legacy `ext_run` and executable JSON-RPC remain unchanged, without context or a
-reverse host-service dispatcher. Neither interface exposes session history,
+Read native plugin settings from `context->settings` with the public
+`nb/toml.h` typed getters, not `get_config_string` or tool arguments. The
+development guide's "Read settings in a native v2 tool" section includes a
+complete reader with fallback values and type checks. Returned TOML/string
+views are borrowed for the call only. The "Executable settings context"
+section shows the equivalent JSON request and Python reader.
+
+Bundled native tool examples use `ext_run_v2`; third-party legacy `ext_run` remains
+supported without context. Executable JSON-RPC opts in with `exec_context = true`
+to receive `context.settings` separately from `params`; without opt-in the wire
+format is unchanged. It has no reverse host-service dispatcher. Guardrails keep
+their separate `guardrail_check` ABI. Neither interface exposes session history,
 database access or automatic checkpoint tracking. nbase supplies utilities,
 not additional Morph services; explain remaining interface gaps explicitly.

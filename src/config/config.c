@@ -1,4 +1,5 @@
 #include "config.h"
+#include "settings.h"
 #include "persistence/orm/database.h"
 #include <nb/cleanup.h>
 #include <nb/log.h>
@@ -1052,6 +1053,19 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 		CFG_STR(ext, "dir", cfg->ext.dir);
 		CFG_INT(ext, "default_max_memory_mb", cfg->ext.default_max_memory_mb);
 		CFG_INT(ext, "default_max_cpu_seconds", cfg->ext.default_max_cpu_seconds);
+		const nb_toml_value *plugins = nb_toml_table_get_cstr(ext, "plugins");
+		if (plugins) {
+			nb_buf serialized NB_CLEANUP(nb_buf_destroy) = {0};
+			nb_buf_append_cstr(&serialized, "plugins=");
+			int rc = config_settings_append(&serialized, plugins, NULL);
+			if (rc != NB_OK)
+				return rc;
+
+			if (serialized.len >= sizeof(cfg->ext.plugins_toml))
+				return MORPH_ERR_CONFIG;
+
+			memcpy(cfg->ext.plugins_toml, nb_buf_cstr(&serialized), serialized.len + 1);
+		}
 	}
 
 	const nb_toml_value *dynamic = table_path(tbl, "dynamic_tools");

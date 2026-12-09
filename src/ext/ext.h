@@ -23,6 +23,7 @@ struct ext_manifest {
 	char description[256];
 	char author[64];
 	char type[16];
+	int exec_context;
 	enum ext_purpose purpose;
 	char entry[128];
 	char **fronts;
@@ -63,6 +64,10 @@ struct ext {
 /* ex must have no owned fields or loaded entrypoint. Success creates an owner;
  * failure leaves ex unchanged. Descriptor views borrow ex's own storage. */
 int ext_load(struct nb_log *logger, struct ext *ex, const char *dir_path);
+/* plugins is the optional ext.plugins table. Disabled packages publish metadata
+ * with enabled == 0 without loading code. Other ownership matches ext_load. */
+int ext_load_configured(struct nb_log *logger, struct ext *ex, const char *dir_path,
+			const struct nb_toml_value *plugins);
 int ext_unload(struct ext *ex);
 /* Borrows ex/args/callback until return; *result_json must be NULL or NB_ERR_EXISTS
  * leaves it unchanged. Caller frees any returned JSON, including diagnostics on

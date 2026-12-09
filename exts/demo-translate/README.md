@@ -5,6 +5,8 @@ An `exec` ext that translates text between languages (hardcoded demo responses).
 ## Type
 
 `exec` — runs as a subprocess communicating over stdin/stdout via JSON-RPC 2.0.
+The shell launcher requires Python 3 for JSON parsing and escaping. The manifest
+enables `exec_context` so settings arrive separately from tool arguments.
 
 ## Install
 
@@ -40,8 +42,18 @@ Output:
 
 ## Permission
 
-`sandbox_capabilities = ["exec"]` is required because the shell script needs
-to fork child processes (`sed`, `echo`).
+`sandbox_capabilities = ["exec"]` permits the shell launcher to run Python 3.
+
+## Default language
+
+```toml
+[ext.plugins.translate.config]
+target_lang = "zh"
+```
+
+Restart Morph after changes. An explicit tool `target_lang` or `target_language`
+argument takes precedence. The demo reads the default from `context.settings`;
+it does not mistake settings for tool arguments.
 
 ## Supported languages
 

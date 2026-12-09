@@ -307,7 +307,7 @@ Important sections:
 	[memory]	Persistent memory settings.
 	[sync]		Optional backup of the ~/.morph directory.
 	[render]	Terminal image protocol and video player arguments.
-	[ext]		Extension directory and sandbox resource defaults.
+	[ext]		Extension directory, resource defaults and per-plugin settings.
 	[dynamic_tools]	JavaScript tool execution settings.
 	[prompt]	Extra system prompt file or prompt directory.
 	[skill]		Custom skill directory.
@@ -1251,6 +1251,36 @@ or the directory configured by:
 
 	[ext]
 	dir = "~/.morph/exts"
+
+Configure a package by its manifest name, independently of its directory name:
+
+	[ext.plugins.translate]
+	enabled = true
+
+	[ext.plugins.translate.config]
+	target_lang = "zh"
+
+	[ext.plugins.upper]
+	enabled = false
+
+enabled defaults to true. A false value skips code loading and tool/guardrail
+registration. Settings for packages that are not installed may remain in config;
+they do not install or load another package. Restart Morph after changes.
+
+The manifest's [config] table supplies defaults. The corresponding user config
+table overrides them: tables merge recursively, arrays and scalar values replace
+the defaults, and omitted keys retain defaults. Strings, integers, floats,
+booleans, arrays and nested tables retain their TOML types. Morph checks the
+configuration structure; each plugin validates its own business fields. The
+serialized ext.plugins section must be less than 65536 bytes.
+
+Native tool extensions read effective settings through ext_run_v2's
+context->settings. Executable tool extensions opt in with exec_context = true in
+their manifest and read the JSON-RPC request's context.settings object. params
+still contains only tool arguments. Without opt-in, executable requests keep
+their original shape. Legacy native and guardrail entrypoints have no settings
+channel. api_key_env inside a plugin's config is interpreted by that plugin;
+Morph does not substitute environment variables in arbitrary settings.
 
 Install from GitHub:
 

@@ -215,10 +215,14 @@ struct config_render {
 	char mpv_args[256];
 };
 
+#define CONFIG_EXT_PLUGINS_TOML_MAX 65536
+
 struct config_ext {
 	char dir[PATH_MAX];
 	int default_max_memory_mb;
 	int default_max_cpu_seconds;
+	/* Serialized typed settings preserve the value semantics of config copies. */
+	char plugins_toml[CONFIG_EXT_PLUGINS_TOML_MAX];
 };
 
 struct config_prompt {

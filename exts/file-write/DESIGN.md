@@ -29,9 +29,10 @@ The source lives under `exts/file-write`, but Android and iOS do not load it
 through the general ext loader. They compile `file_write.c` directly into the
 embedded core and register it with a live `struct tool_context`.
 
-The standalone `.so` entrypoint is intentionally disabled for real writes. Its
-`ext_run` returns an error because safe operation requires an embedded
-`tool_context`.
+The native `ext_run_v2` entrypoint uses the host's path authorization and
+cancellation callbacks. Embedded registration continues to use its existing
+`tool_context`; native calls receive the runtime's installed-extension trust.
+The module still consumes Morph tool-result helpers when linked.
 
 ## Public Tool Interface
 

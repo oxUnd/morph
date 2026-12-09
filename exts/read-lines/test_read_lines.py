@@ -1,5 +1,4 @@
 """Black-box contract checks through the independently linked extension ABI."""
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -12,14 +11,9 @@ import unittest
 class ReadLinesExtensionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.probe = sys.argv[1] if '--probe' in sys.argv else None
-        if cls.probe:
-            return
-        cls.library = ctypes.CDLL(sys.argv[1])
-        cls.library.ext_run.argtypes = (ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p))
-        cls.library.ext_run.restype = ctypes.c_int
-        cls.libc = ctypes.CDLL(None)
-        cls.libc.free.argtypes = (ctypes.c_void_p,)
+        cls.probe = sys.argv[1]
+        cls.module = ([sys.argv[sys.argv.index('--library') + 1]]
+                      if '--library' in sys.argv else [])
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='morph-read-lines-')
@@ -42,20 +36,10 @@ class ReadLinesExtensionTest(unittest.TestCase):
         arguments = dict(path=str(path), start_line=1, line_count=10)
         arguments.update(options)
         payload = json.dumps(arguments, ensure_ascii=False)
-        if self.probe:
-            process = subprocess.run([self.probe, payload], capture_output=True,
-                                     text=True, check=True)
-            status, result = process.stdout.split('\n', 1)
-            return int(status), json.loads(result)
-        output = ctypes.c_void_p()
-        status = self.library.ext_run(payload.encode(),
-                                      ctypes.byref(output))
-        self.assertTrue(output.value)
-        try:
-            result = json.loads(ctypes.string_at(output.value).decode())
-        finally:
-            self.libc.free(output)
-        return status, result
+        process = subprocess.run([self.probe, payload, *self.module], capture_output=True,
+                                 text=True, check=True)
+        status, result = process.stdout.split('\n', 1)
+        return int(status), json.loads(result)
 
     def test_complete_lines_and_unterminated_final_line(self):
         source = self.allowed / 'lines.txt'

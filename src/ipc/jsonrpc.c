@@ -29,6 +29,15 @@ char *jsonrpc_request_create(const struct jsonrpc_request *req)
 								   : NB_ERR_NOMEM) < 0)
 			return NULL;
 	}
+
+	if (req->context_json) {
+		cJSON *context NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateRaw(req->context_json);
+		if (!context || !cJSON_AddItemToObject(root, "context", context))
+			return NULL;
+
+		context = NULL;
+	}
+
 	return cJSON_PrintUnformatted(root);
 }
 

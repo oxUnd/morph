@@ -336,17 +336,78 @@ static void test_patch(int *failures)
 	cleanup_registry(&reg, tctx);
 }
 
+static int native_check_cancelled(void *host_data)
+{
+	return host_data ? NB_OK : NB_ERR_CANCELLED;
+}
+
+static int native_authorize_path(void *host_data, enum tool_path_op operation,
+				 const char *path, char *resolved, size_t capacity)
+{
+	return tool_context_authorize_path(host_data, operation, path, resolved, capacity);
+}
+
+static void test_native_context(int *failures)
+{
+	struct tool_context *permissions = tool_context_create(NULL, "/tmp", "/tmp");
+	if (!permissions) {
+		expect_true(failures, 0, "create native test context");
+		return;
+	}
+
+	const struct permission_policy policy = {
+		PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER
+	};
+	expect_true(failures, tool_context_set_permission_policy(permissions, &policy) == NB_OK,
+		"set full native test policy without approval adapter");
+	const struct ext_host_api host = {
+		.abi_version = EXT_CONTEXT_ABI_VERSION,
+		.struct_size = sizeof(host),
+		.check_cancelled = native_check_cancelled,
+		.authorize_path = native_authorize_path,
+	};
+	struct ext_context context = {
+		.abi_version = EXT_CONTEXT_ABI_VERSION,
+		.struct_size = sizeof(context),
+		.host = &host,
+		.host_data = permissions,
+	};
+	char *output NB_CLEANUP(nb_charp_cleanup) = NULL;
+	expect_true(failures, ext_run_v2(NULL, "{}", &output) == NB_ERR_INVAL,
+		"native entrypoint rejects missing context");
+	expect_true(failures, ext_run_v2(&context,
+		"{\"op\":\"mkdir\",\"path\":\"/tmp/morph_fw_out/native\"}", &output) == NB_OK,
+		"native entrypoint executes with host path authorization");
+	cJSON *data NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(output);
+	expect_true(failures, cJSON_IsTrue(cJSON_GetObjectItem(data, "ok")),
+		"native entrypoint returns successful operation JSON");
+	expect_true(failures, ext_run_v2(&context, "{}", &output) == NB_ERR_EXISTS,
+		"native entrypoint preserves an occupied result");
+	free(output);
+	output = NULL;
+	const struct permission_policy restricted = {
+		PERMISSION_READ_ONLY, PERMISSION_NEVER, PERMISSION_USER
+	};
+	expect_true(failures, tool_context_set_permission_policy(permissions, &restricted) == NB_OK,
+		"set restricted path policy without approval adapter");
+	expect_true(failures, ext_run_v2(&context,
+		"{\"op\":\"mkdir\",\"path\":\"/tmp/morph_fw_out/denied\"}", &output) == NB_OK,
+		"native entrypoint returns operation diagnostics when host denies a path");
+	cJSON *denied NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(output);
+	expect_true(failures, cJSON_GetNumberValue(cJSON_GetObjectItem(denied, "code")) ==
+		NB_ERR_PERMISSION && !nb_file_exists("/tmp/morph_fw_out/denied"),
+		"denied native operation leaves filesystem unchanged");
+	free(output);
+	output = NULL;
+	context.host_data = NULL;
+	expect_true(failures, ext_run_v2(&context, "{}", &output) == NB_ERR_CANCELLED,
+		"native entrypoint observes host cancellation");
+	tool_context_destroy(permissions);
+}
+
 int main(void)
 {
 	int failures = 0;
-	char *legacy_result NB_CLEANUP(nb_charp_cleanup) = NULL;
-	extern int ext_run(const char *args_json, char **result_json);
-	expect_true(&failures, ext_run("{}", &legacy_result) == NB_ERR_UNSUPPORTED,
-		    "standalone extension returns native unsupported status");
-	cJSON *legacy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(legacy_result);
-	expect_true(&failures, legacy &&
-		cJSON_GetNumberValue(cJSON_GetObjectItem(legacy, "code")) == -95,
-		"standalone extension preserves the historical wire error code");
 
 	(void)system("rm -rf /tmp/morph_fw_work /tmp/morph_fw_out "
 		     "/tmp/morph_fw_denied.txt");
@@ -354,6 +415,7 @@ int main(void)
 	test_mkdir_copy_rename_delete(&failures);
 	test_base64_and_authorization(&failures);
 	test_patch(&failures);
+	test_native_context(&failures);
 	(void)system("rm -rf /tmp/morph_fw_work /tmp/morph_fw_out "
 		     "/tmp/morph_fw_denied.txt");
 	if (failures) {

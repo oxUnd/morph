@@ -417,6 +417,36 @@ Applying a model-mode or permission selection saves it on the command worker;
 the composer stays editable and the original command receives the result. Policy
 changes retain the restrictions on changing settings during active work.
 
+### Extension settings
+
+Use each package's manifest `name`, rather than its directory name:
+
+```toml
+[ext.plugins.translate]
+enabled = true
+
+[ext.plugins.translate.config]
+target_lang = "zh"
+
+[ext.plugins.upper]
+enabled = false
+```
+
+`enabled` defaults to true. Disabling skips package code loading and tool or
+guardrail registration. Uninstalled package settings are retained without
+installing anything. Restart Morph after changes.
+
+Manifest `[config]` values are defaults; user tables merge recursively, while
+arrays and scalars replace defaults. Types are preserved. Morph validates the
+structure and the serialized section's 65535-byte maximum; the plugin validates
+its business fields. Native tool plugins read `context->settings` through
+`ext_run_v2`. Executable tool plugins declare `exec_context = true` in their
+manifest to receive `context.settings` alongside JSON-RPC `params`. Legacy native
+and guardrail entrypoints do not receive settings. Plugin `api_key_env` fields
+are plugin conventions, without automatic environment substitution by Morph.
+See `*morph-exts*` for installation and the bundled `morph-ext-development` skill
+for the protocol.
+
 Installed Ext packages have separate installation trust. `/ext install` shows
 declared capabilities, paths, environment variable names, Mach services,
 resource limits and build commands before asking to install and trust a package,

@@ -449,7 +449,7 @@ static char *make_result(const char *path, const struct read_args *args, long lo
 	return rc ? NULL : strdup(nb_buf_cstr(&out));
 }
 
-int ext_run(const char *args_json, char **result_json)
+int ext_run_v2(const struct ext_context *context, const char *args_json, char **result_json)
 {
 	struct read_args args NB_CLEANUP(read_args_cleanup) = {0};
 	nb_buf path NB_CLEANUP(nb_buf_destroy) = {0};
@@ -458,9 +458,20 @@ int ext_run(const char *args_json, char **result_json)
 	long long end_line = 0, next_line = 0;
 	int eof = 0, truncated = 0;
 
-	if (!args_json || !result_json)
+	if (!context || context->abi_version != EXT_CONTEXT_ABI_VERSION ||
+	    context->struct_size < sizeof(*context) || !args_json || !result_json ||
+	    (context->host && context->host->abi_version != EXT_CONTEXT_ABI_VERSION))
 		return NB_ERR_INVAL;
-	*result_json = NULL;
+
+	if (*result_json)
+		return NB_ERR_EXISTS;
+
+	if (EXT_HOST_HAS_CALLBACK(context->host, check_cancelled)) {
+		int status = context->host->check_cancelled(context->host_data);
+		if (status != NB_OK)
+			return status;
+	}
+
 	int rc = parse_args(args_json, &args);
 	if (rc != NB_OK) {
 		*result_json = make_error("invalid arguments");

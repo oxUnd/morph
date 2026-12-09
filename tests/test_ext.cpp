@@ -113,6 +113,17 @@ TEST(ExtManifestTest, MissingFrontsMeansAllFronts)
 	ext_manifest_cleanup(&m);
 }
 
+TEST(ExtManifestTest, ExecContextIsAnExplicitBooleanForExecutablePackages)
+{
+	struct ext_manifest manifest NB_CLEANUP(ext_manifest_cleanup) = {};
+	EXPECT_EQ(manifest_parse(nullptr, "type='exec'\nexec_context='yes'\n", &manifest),
+		NB_ERR_INVAL);
+	EXPECT_EQ(manifest_parse(nullptr, "type='so'\nexec_context=true\n", &manifest),
+		NB_ERR_INVAL);
+	ASSERT_EQ(manifest_parse(nullptr, "type='exec'\nexec_context=true\n", &manifest), NB_OK);
+	EXPECT_TRUE(manifest.exec_context);
+}
+
 TEST(ExtManifestTest, ParsesNamedSandboxCapabilities)
 {
 	const char *data =

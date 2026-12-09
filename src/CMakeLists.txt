@@ -4,6 +4,7 @@ add_library(morph-config STATIC
 	config/config.c
 	config/edit.c
 	config/schema.c
+	config/settings.c
 )
 target_include_directories(morph-config PUBLIC
 	${CMAKE_CURRENT_SOURCE_DIR}/config

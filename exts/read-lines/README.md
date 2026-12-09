@@ -3,6 +3,7 @@
 A `.so` extension that reads a bounded range of complete lines from a large
 text file. It is intended for skills that need to place a small slice of a
 large local text file into context without reading the full file.
+It exports `ext_run_v2` and requires a valid borrowed Morph extension context.
 
 ## Build
 
@@ -17,7 +18,9 @@ code. Native extensions can also reuse a compatible Morph executable's exported
 nbase functions without linking another copy; see the
 [extension development guide](../../docs/extension-development.md) for the
 macOS build command, export checks, and test-host requirements. The standalone
-build below remains suitable for the Python test runner.
+build below remains suitable for the Python test runner, which drives the v2
+ABI through a small native host. The normal run loads the actual shared module;
+the sanitizer run uses the same source linked into the native host.
 
 Configure with `-DFETCHCONTENT_SOURCE_DIR_NBASE=/path/to/nothing`
 to reuse a local checkout of that release. A

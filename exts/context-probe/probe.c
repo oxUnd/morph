@@ -3,6 +3,7 @@
 #include "cJSON.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
+#include <nb/toml.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,6 +40,11 @@ int ext_run_v2(const struct ext_context *context, const char *args_json, char **
 	    !cJSON_AddStringToObject(output, "tool_call_id", context->call.tool_call_id) ||
 	    !cJSON_AddStringToObject(output, "model", context->host->get_config_string(
 					context->host_data, "model.text.model")))
+		return NB_ERR_NOMEM;
+
+	const nb_toml_value *label = nb_toml_table_get_cstr(context->settings, "label");
+	if (nb_toml_type_of(label) == NB_TOML_STRING &&
+	    !cJSON_AddStringToObject(output, "label", nb_toml_string(label).ptr))
 		return NB_ERR_NOMEM;
 
 	context->host->log(context->host_data, NB_LOG_INFO, "Reading extension call context");

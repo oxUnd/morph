@@ -11,6 +11,7 @@
 #include <nb/toml.h>
 #include "errors.h"
 #include "manifest.h"
+#include "config/settings.h"
 #include "ipc/jsonrpc.h"
 #include <errno.h>
 #include <string.h>
@@ -22,7 +23,36 @@
 #include <fcntl.h>
 #include <dlfcn.h>
 
-int ext_load(struct nb_log *logger, struct ext *ex, const char *dir_path)
+static int ext_settings_override(struct ext_manifest *manifest, const nb_toml_value *overrides)
+{
+	nb_buf serialized NB_CLEANUP(nb_buf_destroy) = {0};
+	nb_toml *merged NB_CLEANUP(nb_toml_cleanup) = NULL;
+
+	if (!overrides)
+		return NB_OK;
+
+	if (nb_toml_type_of(overrides) != NB_TOML_TABLE)
+		return NB_ERR_INVAL;
+
+	nb_buf_append_cstr(&serialized, "config=");
+	int rc = config_settings_append(&serialized, manifest->settings, overrides);
+	if (rc != NB_OK)
+		return rc;
+
+	nb_err error = {0};
+	merged = nb_toml_parse(nb_buf_str(&serialized), &error);
+	if (!merged)
+		return error.code;
+
+	nb_toml_cleanup(&manifest->settings_owner);
+	manifest->settings_owner = merged;
+	manifest->settings = nb_toml_table_get_cstr(nb_toml_root(merged), "config");
+	merged = NULL;
+	return NB_OK;
+}
+
+int ext_load_configured(struct nb_log *logger, struct ext *ex, const char *dir_path,
+			const nb_toml_value *plugins)
 {
 	nb_buf manifest_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 	int manifest_path_status = NB_OK;
@@ -74,6 +104,26 @@ int ext_load(struct nb_log *logger, struct ext *ex, const char *dir_path)
 	rc = manifest_parse_file(logger, manifest_path, &loaded.manifest);
 	if (rc != 0)
 		return rc;
+
+	const nb_toml_value *plugin = nb_toml_table_get_cstr(plugins, loaded.manifest.name);
+	const nb_toml_value *enabled = nb_toml_table_get_cstr(plugin, "enabled");
+	if (enabled && nb_toml_type_of(enabled) != NB_TOML_BOOLEAN)
+		return NB_ERR_INVAL;
+
+	bool disabled = enabled && !nb_toml_boolean(enabled);
+	if (!disabled) {
+		rc = ext_settings_override(&loaded.manifest,
+			nb_toml_table_get_cstr(plugin, "config"));
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	if (disabled) {
+		*ex = loaded;
+		memset(&loaded, 0, sizeof(loaded));
+		return NB_OK;
+	}
+
 	if (strcmp(loaded.manifest.type, "exec") == 0)
 		rc = ext_load_exec(&loaded, dir_path);
 	else if (strcmp(loaded.manifest.type, "so") == 0)
@@ -101,6 +151,11 @@ int ext_load(struct nb_log *logger, struct ext *ex, const char *dir_path)
 	ex->tool_desc.output_schema = ex->manifest.output_schema;
 	ex->tool_desc.input_format = "";
 	return 0;
+}
+
+int ext_load(struct nb_log *logger, struct ext *ex, const char *dir_path)
+{
+	return ext_load_configured(logger, ex, dir_path, NULL);
 }
 
 int ext_unload(struct ext *ex)
@@ -322,6 +377,20 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 	}
 
 	if (strcmp(ex->manifest.type, "exec") == 0 && ex->exec_path[0]) {
+		nb_buf context_json NB_CLEANUP(nb_buf_destroy) = {0};
+		if (ex->manifest.exec_context) {
+			nb_buf_append_cstr(&context_json, "{\"settings\":");
+			int settings_rc = ex->manifest.settings
+				? config_settings_json_append(&context_json, ex->manifest.settings)
+				: (nb_buf_append_cstr(&context_json, "{}"), nb_buf_status(&context_json));
+			if (settings_rc != NB_OK)
+				return settings_rc;
+
+			nb_buf_append_char(&context_json, '}');
+			if (!nb_buf_ok(&context_json))
+				return nb_buf_status(&context_json);
+		}
+
 		nb_log_write(ex ? ex->logger : NULL, NB_LOG_INFO, "executing ext: %s",
 			     ex->exec_path);
 
@@ -350,6 +419,7 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 		req.id = 1;
 		req.method = "run";
 		req.params_json = args_json;
+		req.context_json = ex->manifest.exec_context ? nb_buf_cstr(&context_json) : NULL;
 
 		char *request_str NB_CLEANUP(cJSON_FreeTextOwner) = jsonrpc_request_create(&req);
 		if (!request_str) {

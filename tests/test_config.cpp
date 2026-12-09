@@ -2,9 +2,12 @@
 #include <stdlib.h>
 #include <nb/cleanup.h>
 #include "config/config.h"
+#include "config/settings.h"
+#include <nb/toml.h>
 #include <nb/file.h>
 #include "errors.h"
 #include <cstdio>
+#include <clocale>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -20,6 +23,99 @@ protected:
 		std::remove(config_path);
 	}
 };
+
+TEST_F(ConfigTest, ExtensionPluginSettingsPreserveTypesAndIndependentConfigCopies)
+{
+	const char *text = "[ext.plugins.'example.name']\nenabled=false\n"
+		"[ext.plugins.'example.name'.config]\nlabel='中文'\n"
+		"large=9223372036854775807\nratio=1.0\nactive=true\n"
+		"date=2026-12-09T12:13:14.123456789+08:00\n"
+		"array=[{name='first'}, {name='second'}]\n"
+		"[ext.plugins.'example.name'.config.nested]\n'quoted.key'='value'\n";
+	ASSERT_EQ(nb_file_write_all(config_path, text, strlen(text), nullptr), NB_OK);
+	auto loaded = std::make_unique<struct config>();
+	ASSERT_EQ(config_load(nullptr, loaded.get(), config_path), NB_OK);
+	auto copied = std::make_unique<struct config>(*loaded);
+	loaded.reset();
+	std::remove(config_path);
+	nb_toml *source NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_str_from_cstr(text), nullptr);
+	nb_toml *saved NB_CLEANUP(nb_toml_cleanup) =
+		nb_toml_parse(nb_str_from_cstr(copied->ext.plugins_toml), nullptr);
+	ASSERT_NE(source, nullptr);
+	ASSERT_NE(saved, nullptr);
+	const auto *expected = nb_toml_table_get_cstr(
+		nb_toml_table_get_cstr(nb_toml_root(source), "ext"), "plugins");
+	EXPECT_TRUE(nb_toml_value_equal(expected,
+		nb_toml_table_get_cstr(nb_toml_root(saved), "plugins")));
+}
+
+TEST_F(ConfigTest, ExtensionPluginValidationChecksStructureAndLeavesBusinessKeysToPlugins)
+{
+	struct config_validation_error error{};
+	int warnings = 0;
+	EXPECT_EQ(config_validate_text_with_warnings(
+		"[ext.plugins.translate.config]\nenabled='business-value'\n"
+		"anything={nested=[1, true, 'value']}\n", &error,
+		[](const struct config_validation_error *, void *opaque) {
+			++*static_cast<int *>(opaque);
+		}, &warnings), NB_OK);
+	EXPECT_EQ(warnings, 0);
+	for (const char *text : {
+		"[ext]\nplugins=[]\n", "[ext.plugins]\ntranslate=1\n",
+		"[ext.plugins.translate]\nenabled='yes'\n",
+		"[ext.plugins.translate]\nconfig=[]\n", "[ext.plugins.'']\nenabled=true\n"}) {
+		SCOPED_TRACE(text);
+		EXPECT_EQ(config_validate_text(text, &error), MORPH_ERR_CONFIG);
+		EXPECT_NE(std::string(error.path).find("ext.plugins"), std::string::npos);
+	}
+
+	std::string oversized = "[ext.plugins.translate.config]\nvalue='" +
+		std::string(CONFIG_EXT_PLUGINS_TOML_MAX, 'x') + "'\n";
+	EXPECT_EQ(config_validate_text(oversized.c_str(), &error), MORPH_ERR_CONFIG);
+	EXPECT_EQ(error.code, CONFIG_VALIDATION_LIMIT);
+}
+
+TEST(ConfigSettingsTest, JsonPreservesIntegerTokensEscapesStringsAndConvertsDates)
+{
+	nb_toml *document NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_str_from_cstr(
+		"large=9223372036854775807\nsmall=-9223372036854775808\n"
+		"text=\"line\\n\\\"quote\\\"\\u007f\"\n"
+		"date=2026-12-09\narray=[true,{ratio=1.25}]\n"), nullptr);
+	ASSERT_NE(document, nullptr);
+	nb_buf serialized NB_CLEANUP(nb_buf_destroy) = {};
+	ASSERT_EQ(config_settings_json_append(&serialized, nb_toml_root(document)), NB_OK);
+	std::string json = nb_buf_cstr(&serialized);
+	EXPECT_NE(json.find("9223372036854775807"), std::string::npos);
+	EXPECT_NE(json.find("-9223372036854775808"), std::string::npos);
+	EXPECT_NE(json.find("\"date\":\"2026-12-09\""), std::string::npos);
+	EXPECT_NE(json.find("line\\u000a\\\"quote\\\"\\u007f"), std::string::npos);
+}
+
+TEST(ConfigSettingsTest, FloatsRoundTripWithTheUsersNumericLocale)
+{
+	nb_toml *source NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(
+		nb_str_from_cstr("ratio=1.25\n"), nullptr);
+	ASSERT_NE(source, nullptr);
+	struct LocaleRestore {
+		std::string name;
+		~LocaleRestore() { std::setlocale(LC_NUMERIC, name.c_str()); }
+	} restore{std::setlocale(LC_NUMERIC, nullptr)};
+	for (const char *name : {"fr_FR.UTF-8", "de_DE.UTF-8", "C"}) {
+		if (std::setlocale(LC_NUMERIC, name))
+			break;
+	}
+
+	nb_buf serialized NB_CLEANUP(nb_buf_destroy) = {};
+	const auto *value = nb_toml_table_get_cstr(nb_toml_root(source), "ratio");
+	ASSERT_EQ(config_settings_json_append(&serialized, value), NB_OK);
+	EXPECT_EQ(std::string(nb_buf_cstr(&serialized)).find(','), std::string::npos);
+	nb_buf toml NB_CLEANUP(nb_buf_destroy) = {};
+	ASSERT_TRUE(nb_buf_append_cstr(&toml, "ratio="));
+	ASSERT_EQ(config_settings_append(&toml, value, nullptr), NB_OK);
+	nb_toml *round_trip NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_buf_str(&toml), nullptr);
+	ASSERT_NE(round_trip, nullptr);
+	EXPECT_DOUBLE_EQ(nb_toml_float(nb_toml_table_get_cstr(nb_toml_root(round_trip), "ratio")), 1.25);
+}
 
 TEST_F(ConfigTest, DefaultValues) {
 	struct config cfg;

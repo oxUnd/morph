@@ -186,6 +186,134 @@ TEST_F(ExtensionHostTest, LegacyNativeStillLoadsAndRunsWithoutConfig)
 	EXPECT_EQ(Field("result"), "HELLO");
 }
 
+TEST_F(ExtensionHostTest, BuiltinUpperUsesOnlyTheV2Entrypoint)
+{
+	LoadProbe(MORPH_TEST_UPPER_EXTENSION_DIR);
+	ASSERT_NE(extension.run_v2, nullptr);
+	EXPECT_EQ(extension.run, nullptr);
+	ASSERT_EQ(Execute("{\"text\":\"hello\"}"), NB_OK);
+	EXPECT_EQ(Field("result"), "HELLO");
+	ASSERT_EQ(Execute("{\"text\":\"hello \\\"世界\\\"\\n\"}"), NB_OK);
+	EXPECT_EQ(Field("result"), "HELLO \"世界\"\n");
+}
+
+TEST_F(ExtensionHostTest, ConfiguredSettingsMergeTablesReplaceArraysAndOwnTheirStorage)
+{
+	LoadProbe(MORPH_TEST_CONTEXT_EXTENSION_DIR);
+	ext_unload(&extension);
+	std::ofstream(package + "/manifest.toml") <<
+		"name='probe'\ntype='so'\nentry='probe.so'\n[config]\n"
+		"label='default'\nretain=true\nreplace={old=true}\narray=[1,2]\n"
+		"[config.nested]\nkeep=3\nchange=4\n";
+	nb_toml *configured NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_str_from_cstr(
+		"[plugins.probe.config]\nlabel='override'\nreplace=false\narray=[9]\n"
+		"large=9223372036854775807\n[plugins.probe.config.nested]\nchange=8\n"), nullptr);
+	ASSERT_NE(configured, nullptr);
+	ASSERT_EQ(ext_load_configured(logger, &extension, package.c_str(),
+		nb_toml_table_get_cstr(nb_toml_root(configured), "plugins")), NB_OK);
+	nb_toml_cleanup(&configured);
+	extension.run_v2 = [](const struct ext_context *context, const char *, char **out) -> int {
+		const auto *settings = context->settings;
+		EXPECT_STREQ(nb_toml_string(nb_toml_table_get_cstr(settings, "label")).ptr,
+			"override");
+		EXPECT_TRUE(nb_toml_boolean(nb_toml_table_get_cstr(settings, "retain")));
+		EXPECT_EQ(nb_toml_type_of(nb_toml_table_get_cstr(settings, "replace")), NB_TOML_BOOLEAN);
+		EXPECT_EQ(nb_toml_integer(nb_toml_table_get_cstr(settings, "large")), INT64_MAX);
+		const auto *array = nb_toml_table_get_cstr(settings, "array");
+		EXPECT_EQ(nb_toml_array_size(array), 1u);
+		EXPECT_EQ(nb_toml_integer(nb_toml_array_get(array, 0)), 9);
+		const auto *nested = nb_toml_table_get_cstr(settings, "nested");
+		EXPECT_EQ(nb_toml_integer(nb_toml_table_get_cstr(nested, "keep")), 3);
+		EXPECT_EQ(nb_toml_integer(nb_toml_table_get_cstr(nested, "change")), 8);
+		*out = strdup("{}");
+		return *out ? NB_OK : NB_ERR_NOMEM;
+	};
+	EXPECT_EQ(Execute(), NB_OK);
+}
+
+TEST_F(ExtensionHostTest, DisabledPackageIsMatchedByManifestNameAndNeverLoadsItsCode)
+{
+	ext_unload(&extension);
+	std::ofstream(package + "/manifest.toml") <<
+		"name='disabled_name'\ntype='so'\nentry='does-not-exist.so'\n";
+	nb_toml *configured NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_str_from_cstr(
+		"[plugins.disabled_name]\nenabled=false\n"), nullptr);
+	ASSERT_NE(configured, nullptr);
+	ASSERT_EQ(ext_load_configured(logger, &extension, package.c_str(),
+		nb_toml_table_get_cstr(nb_toml_root(configured), "plugins")), NB_OK);
+	EXPECT_FALSE(extension.enabled);
+	EXPECT_EQ(extension.dl_handle, nullptr);
+	EXPECT_EQ(extension.run_v2, nullptr);
+	ext_unload(&extension);
+	EXPECT_EQ(ext_load(logger, &extension, package.c_str()), NB_ERR_NOT_FOUND);
+}
+
+TEST_F(ExtensionHostTest, ExecutableSettingsAreOptInAndKeepArgumentsSeparate)
+{
+	for (bool opt_in : {false, true}) {
+		ext_unload(&extension);
+		std::ofstream(package + "/manifest.toml") <<
+			"name='probe'\ntype='exec'\nentry='run.sh'\nsandbox_capabilities=['exec']\n"
+			"exec_context=" << (opt_in ? "true" : "false") <<
+			"\n[config]\nlabel='default'\nretain=true\n";
+		std::string script = package + "/run.sh";
+		std::ofstream(script) << "#!/bin/sh\nIFS= read -r request\n"
+			"printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":%s}' \"$request\"\n";
+		ASSERT_EQ(chmod(script.c_str(), 0700), 0);
+		nb_toml *configured NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_str_from_cstr(
+			"[plugins.probe.config]\nlabel='override'\nvalues=[1,true,'text']\n"), nullptr);
+		ASSERT_EQ(ext_load_configured(logger, &extension, package.c_str(),
+			nb_toml_table_get_cstr(nb_toml_root(configured), "plugins")), NB_OK);
+		ASSERT_EQ(Execute("{\"label\":\"argument\"}"), NB_OK);
+		const auto *params = cJSON_GetObjectItemCaseSensitive(result.data, "params");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "label")),
+			"argument");
+		const auto *context = cJSON_GetObjectItemCaseSensitive(result.data, "context");
+		if (opt_in) {
+			ASSERT_TRUE(cJSON_IsObject(context));
+			const auto *settings = cJSON_GetObjectItemCaseSensitive(context, "settings");
+			EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+				settings, "label")), "override");
+			EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(settings, "retain")));
+			EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(settings, "values")), 3);
+		} else {
+			EXPECT_EQ(context, nullptr);
+		}
+	}
+}
+
+TEST_F(ExtensionHostTest, BuiltinTranslatorReadsConfigDefaultsAndExplicitArgumentsWin)
+{
+	ext_unload(&extension);
+	std::filesystem::copy(std::string(MORPH_TEST_SOURCE_DIR) + "/exts/demo-translate", package,
+		std::filesystem::copy_options::recursive |
+		std::filesystem::copy_options::overwrite_existing);
+	nb_toml *configured NB_CLEANUP(nb_toml_cleanup) = nb_toml_parse(nb_str_from_cstr(
+		"[plugins.translate.config]\ntarget_lang='en'\ntext='not an argument'\n"), nullptr);
+	ASSERT_NE(configured, nullptr);
+	ASSERT_EQ(ext_load_configured(logger, &extension, package.c_str(),
+		nb_toml_table_get_cstr(nb_toml_root(configured), "plugins")), NB_OK);
+	ASSERT_EQ(Execute("{\"text\":\"hello \\\"world\\\"\"}"), NB_OK);
+	EXPECT_EQ(Field("translated"), "[Translated] hello \"world\"");
+	ASSERT_EQ(Execute("{\"text\":\"hello world\",\"target_lang\":\"zh\"}"), NB_OK);
+	EXPECT_EQ(Field("translated"), "你好，世界");
+}
+
+TEST_F(ExtensionHostTest, ExecutableRejectsNonfiniteSettingsBeforeStartingAChild)
+{
+	ext_unload(&extension);
+	std::ofstream(package + "/manifest.toml") <<
+		"name='probe'\ntype='exec'\nentry='run.sh'\nexec_context=true\n"
+		"sandbox_capabilities=['filesystem','exec']\nallowed_paths=['" << package << "']\n"
+		"[config]\nvalue=inf\n";
+	std::string script = package + "/run.sh";
+	std::ofstream(script) << "#!/bin/sh\nprintf started > '" << package << "/started'\n";
+	ASSERT_EQ(chmod(script.c_str(), 0700), 0);
+	ASSERT_EQ(ext_load(logger, &extension, package.c_str()), NB_OK);
+	EXPECT_EQ(Execute(), NB_ERR_UNSUPPORTED);
+	EXPECT_FALSE(std::filesystem::exists(package + "/started"));
+}
+
 TEST_F(ExtensionHostTest, SettingsAreTypedAndContextBorrowsOnlyForTheCall)
 {
 	extension.run_v2 = [](const struct ext_context *ctx, const char *, char **out) -> int {
@@ -745,7 +873,8 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 		std::filesystem::copy_options::overwrite_existing);
 	WriteConfig("[memory]\nenabled=false\n[permissions]\naccess='full'\n"
 		"approval='never'\nreviewer='user'\n[ext]\ndir='" + extensions +
-		"'\n[model.text]\nprovider='openai'\nmodel='context-runtime-model'\n"
+		"'\n[ext.plugins.context_probe.config]\nlabel='runtime-settings'\n"
+		"[model.text]\nprovider='openai'\nmodel='context-runtime-model'\n"
 		"api_key='test-key'\napi_base='http://127.0.0.1:" +
 		std::to_string(server.port) + "/v1'\n");
 	struct runtime_options options{};
@@ -786,6 +915,7 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 		EXPECT_EQ(result.outcome, RUNTIME_OUTCOME_COMPLETED);
 		EXPECT_STREQ(result.final_text, "Context inspected.");
 		EXPECT_NE(observed.observation.find("context-runtime-model"), std::string::npos);
+		EXPECT_NE(observed.observation.find("runtime-settings"), std::string::npos);
 		EXPECT_NE(observed.observation.find("runtime-user"), std::string::npos);
 		EXPECT_NE(observed.observation.find("runtime-extension-turn"), std::string::npos);
 		EXPECT_FALSE(observed.tool_call_id.empty());

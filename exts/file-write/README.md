@@ -3,6 +3,9 @@
 Mobile-focused file mutation tool for environments where shell execution is
 not available. Android and iOS compile this source directly into the embedded
 core and register it as the `file_write` tool.
+The native `ext_run_v2` entrypoint also executes these operations with the
+host's `authorize_path` and `check_cancelled` callbacks. It returns malloc-owned
+JSON and validates the context and required callbacks before doing any work.
 
 ## Build And Test
 
@@ -62,3 +65,5 @@ Relative write paths resolve under `output_dir`. The host `tool_context` checks 
 path against the active policy and grants. Recursive delete, chmod,
 chown, ACL, xattr, symlink mutation, and metadata preservation are intentionally
 out of scope.
+For native v2 calls, the runtime supplies the installed extension's trusted
+authorization context; session permission modes do not change that authority.

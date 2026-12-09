@@ -297,6 +297,15 @@ static int manifest_parse_table(struct nb_log *logger, const nb_toml_value *tbl,
 	if (!out->type[0])
 		strncpy(out->type, "exec", sizeof(out->type) - 1);
 
+	const nb_toml_value *exec_context = nb_toml_table_get_cstr(tbl, "exec_context");
+	if (exec_context) {
+		if (nb_toml_type_of(exec_context) != NB_TOML_BOOLEAN ||
+		    strcmp(out->type, "exec") != 0)
+			return NB_ERR_INVAL;
+
+		out->exec_context = nb_toml_boolean(exec_context);
+	}
+
 	{
 		const nb_toml_value *pd = nb_toml_table_get_cstr(tbl, "purpose");
 		if (nb_toml_type_of(pd) == NB_TOML_STRING) {

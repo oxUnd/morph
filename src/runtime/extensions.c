@@ -5,6 +5,7 @@
 #include <nb/err.h>
 #include "cJSON.h"
 #include <nb/cleanup.h>
+#include <nb/toml.h>
 
 #ifdef MORPH_NO_SHELL
 
@@ -98,12 +99,22 @@ int runtime_extensions_load(struct runtime_context *ctx, const char *front_name)
 
 	char directory[PATH_MAX] = {0};
 	nb_dir_listing names NB_CLEANUP(nb_dir_listing_destroy) = {0};
+	nb_toml *configured NB_CLEANUP(nb_toml_cleanup) = NULL;
 	char *expanded;
 	int count = 0;
 	int rc;
 
 	if (!ctx)
 		return NB_ERR_INVAL;
+
+	if (ctx->config.ext.plugins_toml[0]) {
+		nb_err error = {0};
+		configured = nb_toml_parse(nb_str_from_cstr(ctx->config.ext.plugins_toml), &error);
+		if (!configured)
+			return error.code;
+	}
+
+	const nb_toml_value *plugins = nb_toml_table_get_cstr(nb_toml_root(configured), "plugins");
 	expanded = (nb_path_expand(&extension_dir_buffer,
 				   ctx->config.ext.dir[0] ? ctx->config.ext.dir : "~/.morph/exts",
 				   NULL) == NB_OK
@@ -141,7 +152,7 @@ int runtime_extensions_load(struct runtime_context *ctx, const char *front_name)
 			     : manifest_path_status) != 0)
 			continue;
 		memset(&loaded, 0, sizeof(loaded));
-		if (ext_load(ctx ? ctx->logger : NULL, &loaded, path) != 0 || !loaded.enabled) {
+		if (ext_load_configured(ctx->logger, &loaded, path, plugins) != 0 || !loaded.enabled) {
 			ext_unload(&loaded);
 			continue;
 		}

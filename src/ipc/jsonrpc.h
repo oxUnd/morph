@@ -11,6 +11,8 @@ struct jsonrpc_request {
 	int id;
 	const char *method;
 	const char *params_json;
+	/* Optional host-owned context object, independent of tool arguments. */
+	const char *context_json;
 };
 
 struct jsonrpc_response {

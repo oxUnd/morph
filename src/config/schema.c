@@ -1,4 +1,5 @@
 #include "config.h"
+#include "settings.h"
 #include <nb/buf.h>
 #include <nb/cleanup.h>
 #include "errors.h"
@@ -228,6 +229,7 @@ static const struct schema_entry schema[] = {
 	ENUM("render.prefer_image_protocol", 15, "auto|kitty|sixel|iterm"),
 	STRING("render.mpv_args", 255),
 	TABLE("ext"),
+	TABLE("ext.plugins"),
 	STRING("ext.dir", PATH_MAX - 1),
 	INT("ext.default_max_memory_mb", 1, INT_MAX),
 	INT("ext.default_max_cpu_seconds", 1, INT_MAX),
@@ -433,6 +435,72 @@ static int append_path(nb_buf *path, const char *key)
 	return (nb_buf_append_cstr(path, key) ? 0 : NB_ERR_NOMEM);
 }
 
+static int validate_ext_plugins(const nb_toml_value *plugins,
+				struct config_validation_error *error,
+				config_validation_warning_fn warning_fn, void *warning_user_data)
+{
+	nb_buf serialized NB_CLEANUP(nb_buf_destroy) = {0};
+
+	nb_buf_append_cstr(&serialized, "plugins=");
+	int rc = config_settings_append(&serialized, plugins, NULL);
+	if (rc != NB_OK)
+		return rc;
+
+	if (serialized.len >= CONFIG_EXT_PLUGINS_TOML_MAX)
+		return set_error(error, CONFIG_VALIDATION_LIMIT, plugins, "ext.plugins",
+			"serialized ext.plugins must be less than %d bytes",
+			CONFIG_EXT_PLUGINS_TOML_MAX);
+
+	for (size_t i = 0; i < nb_toml_table_size(plugins); i++) {
+		nb_str name = nb_toml_table_key_at(plugins, i);
+		const nb_toml_value *plugin = nb_toml_table_value_at(plugins, i);
+		nb_buf path NB_CLEANUP(nb_buf_destroy) = {0};
+
+		nb_buf_printf(&path, "ext.plugins.%s", name.ptr);
+		if (!nb_buf_ok(&path))
+			return nb_buf_status(&path);
+
+		if (!name.len || name.len >= 64)
+			return set_error(error, CONFIG_VALIDATION_VALUE, plugin, nb_buf_cstr(&path),
+				"extension names must contain 1 to 63 bytes");
+
+		if (nb_toml_type_of(plugin) != NB_TOML_TABLE)
+			return set_error(error, CONFIG_VALIDATION_TYPE, plugin, nb_buf_cstr(&path),
+				"extension entries must be tables");
+
+		for (size_t j = 0; j < nb_toml_table_size(plugin); j++) {
+			nb_str key = nb_toml_table_key_at(plugin, j);
+			const nb_toml_value *value = nb_toml_table_value_at(plugin, j);
+			nb_buf field NB_CLEANUP(nb_buf_destroy) = {0};
+			nb_buf_printf(&field, "%s.%s", nb_buf_cstr(&path), key.ptr);
+			if (!nb_buf_ok(&field))
+				return nb_buf_status(&field);
+
+			nb_toml_type expected = NB_TOML_NONE;
+			if (nb_str_eq(key, NB_STR_LIT("enabled")))
+				expected = NB_TOML_BOOLEAN;
+			else if (nb_str_eq(key, NB_STR_LIT("config")))
+				expected = NB_TOML_TABLE;
+
+			if (expected != NB_TOML_NONE) {
+				if (nb_toml_type_of(value) != expected)
+					return set_error(error, CONFIG_VALIDATION_TYPE, value,
+						nb_buf_cstr(&field), "%s must be %s",
+						nb_buf_cstr(&field), expected == NB_TOML_TABLE
+							? "a table" : "a boolean");
+			} else if (warning_fn) {
+				struct config_validation_error warning = {0};
+				set_error(&warning, CONFIG_VALIDATION_UNKNOWN_KEY, value,
+					nb_buf_cstr(&field), "unknown configuration key: %s",
+					nb_buf_cstr(&field));
+				warning_fn(&warning, warning_user_data);
+			}
+		}
+	}
+
+	return NB_OK;
+}
+
 static int validate_table(const nb_toml_value *table, nb_buf *path,
 			  struct config_validation_error *error,
 			  config_validation_warning_fn warning_fn, void *warning_user_data)
@@ -462,7 +530,11 @@ static int validate_table(const nb_toml_value *table, nb_buf *path,
 		if (rc != 0)
 			return rc;
 		if (nb_toml_type_of(value) == NB_TOML_TABLE) {
-			if ((entry->flags & SCHEMA_DYNAMIC_STRINGS) != 0) {
+			if (!strcmp(entry->path, "ext.plugins")) {
+				rc = validate_ext_plugins(value, error, warning_fn, warning_user_data);
+				if (rc != NB_OK)
+					return rc;
+			} else if ((entry->flags & SCHEMA_DYNAMIC_STRINGS) != 0) {
 				if (nb_toml_table_size(value) > (size_t)entry->max_items)
 					return set_error(error, CONFIG_VALIDATION_LIMIT, value,
 							 nb_buf_cstr(path),

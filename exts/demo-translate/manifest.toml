@@ -3,6 +3,7 @@ version = "1.0.0"
 description = "Translate text between languages"
 author = "morph"
 type = "exec"
+exec_context = true
 entry = "translate.sh"
 fronts = ["cli"]
 categories = ["text"]

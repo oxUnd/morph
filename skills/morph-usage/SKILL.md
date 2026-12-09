@@ -75,6 +75,9 @@ Do not assume an older installed binary supports unreleased source changes.
   [Dynamic tool permissions](references/configuration.md#dynamic-tool-permissions).
   They follow the shared permission policy and process sandbox on all frontends.
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
+  Configure extensions by manifest name under `[ext.plugins.<name>]` (`enabled`)
+  and `[ext.plugins.<name>.config]` (typed overrides of manifest defaults).
+  Changes require restarting Morph; disabling skips loading package code.
   Ext installation displays declared permissions; accepting installation trusts
   the package. Externally installed packages are already trusted. Session
   Ask/Auto/Full/Read Only presets do not gate Ext execution or native host services.

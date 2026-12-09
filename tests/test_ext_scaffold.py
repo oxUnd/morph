@@ -39,8 +39,18 @@ class ExtScaffoldTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
         return result
 
-    def init(self):
-        self.run_script("init", self.plugin, "--name", "my_tool", "--sdk-version", "1.1.0")
+    def init(self, version="1.1.0"):
+        self.run_script("init", self.plugin, "--name", "my_tool", "--sdk-version", version)
+
+    def test_current_release_builds_and_keeps_the_context_abi(self):
+        self.init("1.2.0")
+        self.run_script("check", self.plugin)
+        result = subprocess.run(
+            ["make", "-C", str(self.plugin), "test", "all", f"CC={CC}", "CFLAGS=-O2 -Werror"],
+            text=True, capture_output=True, timeout=45)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        metadata = json.loads((self.plugin / "sdk/manifest.json").read_text())
+        self.assertEqual(metadata["abi_version"], 1)
 
     def test_detached_skill_generates_and_builds_without_morph_or_downloads(self):
         self.init()
@@ -91,7 +101,7 @@ class ExtScaffoldTest(unittest.TestCase):
     def test_modified_release_is_rejected_before_generating_files(self):
         header = self.skill / "assets/sdk/1.1.0/include/morph/ext.h"
         header.write_text(header.read_text() + "\n/* changed without a version bump */\n")
-        result = self.run_script("init", self.plugin, success=False)
+        result = self.run_script("init", self.plugin, "--sdk-version", "1.1.0", success=False)
         self.assertIn("checksum mismatch", result.stderr)
         self.assertFalse(self.plugin.exists())
 
@@ -135,7 +145,7 @@ class ExtScaffoldTest(unittest.TestCase):
         metadata = json.loads(lock.read_text())
         metadata["files"]["../outside"] = "0" * 64
         lock.write_text(json.dumps(metadata))
-        self.run_script("init", self.plugin, success=False)
+        self.run_script("init", self.plugin, "--sdk-version", "1.1.0", success=False)
         self.assertFalse(self.plugin.exists())
 
     def test_packaged_release_matches_public_host_headers(self):

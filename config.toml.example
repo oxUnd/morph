@@ -473,6 +473,17 @@ dir = "~/.morph/exts"
 default_max_memory_mb   = 128
 default_max_cpu_seconds = 30
 
+# Per-package overrides use manifest.name (quote names containing dots).
+# Tables merge recursively with manifest [config] defaults; arrays replace.
+# Restart Morph after changes. Plugins interpret their own config fields.
+# [ext.plugins.translate]
+# enabled = true
+# [ext.plugins.translate.config]
+# target_lang = "zh"
+# api_key_env = "TRANSLATE_API_KEY"
+# [ext.plugins.upper]
+# enabled = false
+
 [dynamic_tools]
 # Agent-created JavaScript tools powered by the built-in QuickJS runner.
 enabled = true

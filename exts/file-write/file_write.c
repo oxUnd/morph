@@ -27,6 +27,7 @@
 
 struct file_write_context {
 	struct tool_context *tctx;
+	const struct ext_context *extension;
 };
 
 static int json_result(struct tool_result *result, cJSON *obj)
@@ -145,14 +146,19 @@ static int stat_file_or_empty_dir(const char *path, int *is_dir)
 	return 0;
 }
 
-static int authorize_path(struct tool_context *tctx, enum tool_path_op op,
+static int authorize_path(struct file_write_context *ctx, enum tool_path_op op,
 			  const char *path, char *resolved,
 			  size_t resolved_size)
 {
 	if (!path || !*path)
 		return NB_ERR_INVAL;
-	if (tctx)
-		return tool_context_authorize_path(tctx, op, path, resolved,
+
+	if (ctx && ctx->extension)
+		return ctx->extension->host->authorize_path(ctx->extension->host_data,
+			op, path, resolved, resolved_size);
+
+	if (ctx && ctx->tctx)
+		return tool_context_authorize_path(ctx->tctx, op, path, resolved,
 						   resolved_size);
 	if (!resolved || resolved_size == 0)
 		return NB_ERR_INVAL;
@@ -335,7 +341,7 @@ static int op_write_like(struct file_write_context *ctx, cJSON *root, struct too
 	path = json_string(root, "path");
 	content = json_string(root, "content");
 	encoding = json_string(root, "encoding");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, path,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, path,
 			    resolved, sizeof(resolved));
 	if (rc < 0)
 		return json_error_result(result, rc, "write path denied");
@@ -388,7 +394,7 @@ static int op_mkdir(struct file_write_context *ctx, cJSON *root,
 	cJSON *out;
 
 	path = json_string(root, "path");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, path,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, path,
 			    resolved, sizeof(resolved));
 	if (rc < 0)
 		return json_error_result(result, rc, "write path denied");
@@ -425,7 +431,7 @@ static int op_patch(struct file_write_context *ctx, cJSON *root,
 	path = json_string(root, "path");
 	content = json_string(root, "content");
 	encoding = json_string(root, "encoding");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, path, resolved,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, path, resolved,
 			    sizeof(resolved));
 	if (rc < 0)
 		return json_error_result(result, rc, "write path denied");
@@ -480,11 +486,11 @@ static int op_copy(struct file_write_context *ctx, cJSON *root,
 	overwrite = json_bool(root, "overwrite", 0);
 	if (!dst_path)
 		return json_error_result(result, NB_ERR_INVAL, "missing dst_path");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_READ, path,
+	rc = authorize_path(ctx, TOOL_PATH_READ, path,
 			    resolved, sizeof(resolved));
 	if (rc < 0)
 		return json_error_result(result, rc, "read path denied");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, dst_path,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, dst_path,
 			    resolved_dst, sizeof(resolved_dst));
 	if (rc < 0)
 		return json_error_result(result, rc, "write path denied");
@@ -540,11 +546,11 @@ static int op_rename(struct file_write_context *ctx, cJSON *root,
 	overwrite = json_bool(root, "overwrite", 0);
 	if (!dst_path)
 		return json_error_result(result, NB_ERR_INVAL, "missing dst_path");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, path,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, path,
 			    resolved, sizeof(resolved));
 	if (rc < 0)
 		return json_error_result(result, rc, "source path denied");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, dst_path,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, dst_path,
 			    resolved_dst, sizeof(resolved_dst));
 	if (rc < 0)
 		return json_error_result(result, rc, "destination path denied");
@@ -588,7 +594,7 @@ static int op_delete(struct file_write_context *ctx, cJSON *root,
 	cJSON *out;
 
 	path = json_string(root, "path");
-	rc = authorize_path(ctx ? ctx->tctx : NULL, TOOL_PATH_WRITE, path,
+	rc = authorize_path(ctx, TOOL_PATH_WRITE, path,
 			    resolved, sizeof(resolved));
 	if (rc < 0)
 		return json_error_result(result, rc, "write path denied");
@@ -709,14 +715,39 @@ int file_write_tool_init(struct tool_registry *reg, struct tool_context *tctx)
 	return tool_register_take(reg, &spec);
 }
 
-int ext_run(const char *args_json, char **result_json)
+int ext_run_v2(const struct ext_context *context, const char *args_json, char **result_json)
 {
-	(void)args_json;
-	if (!result_json)
+	if (!context || context->abi_version != EXT_CONTEXT_ABI_VERSION ||
+	    context->struct_size < sizeof(*context) || !args_json || !result_json ||
+	    !context->host || context->host->abi_version != EXT_CONTEXT_ABI_VERSION ||
+	    !EXT_HOST_HAS_CALLBACK(context->host, authorize_path) ||
+	    !EXT_HOST_HAS_CALLBACK(context->host, check_cancelled))
 		return NB_ERR_INVAL;
-	/* Preserve the standalone extension wire code across the native migration. */
-	*result_json = strdup("{\"ok\":false,\"code\":-95,"
-			      "\"error\":\"file_write requires embedded "
-			      "tool_context registration\"}");
-	return *result_json ? NB_ERR_UNSUPPORTED : NB_ERR_NOMEM;
+
+	if (*result_json)
+		return NB_ERR_EXISTS;
+
+	int rc = context->host->check_cancelled(context->host_data);
+	if (rc != NB_OK)
+		return rc;
+
+	struct file_write_context call = {.extension = context};
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {0};
+	rc = file_write_exec(args_json, &result, &call);
+	const cJSON *data = result.data;
+	if (!data)
+		data = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(
+			result.envelope, "error"), "details");
+
+	if (data) {
+		char *serialized NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(data);
+		if (!serialized)
+			return NB_ERR_NOMEM;
+
+		*result_json = strdup(serialized);
+		if (!*result_json)
+			return NB_ERR_NOMEM;
+	}
+
+	return rc;
 }

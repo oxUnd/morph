@@ -28,17 +28,16 @@ Existing packages to inspect:
 - `exts/read-lines/`: native nbase usage, an independently linked CMake build,
   and black-box ABI tests. Its JSON parser is extension-local legacy code;
   use a JSON library when creating a new tool with structured arguments.
-- `exts/demo-upper/`: small native ABI example. It only uses nbase error
-  constants, which need headers but no nbase function implementation.
+- `exts/demo-upper/`: small native v2 example with JSON parsing and escaping.
 - `exts/context-probe/`: context-aware native example with configuration,
   paths, invocation identity, logging and progress.
 - `exts/demo-translate/`: executable JSON-RPC transport example, with fixed
   demonstration responses rather than real model calls.
 - `exts/locate/`: executable extension with a CMake nbase dependency and
   platform frameworks.
-- `exts/file-write/`: an embedded tool with `tool_context` registration.
-  Its legacy `ext_run` returns unsupported; it is not a standalone native
-  extension template.
+- `exts/file-write/`: an embedded tool with `tool_context` registration and a
+  native v2 entrypoint that uses host path authorization and cancellation.
+  It still depends on Morph's tool-result implementation when linked.
 
 Guardrail extensions use a separate entrypoint and lifecycle. For those,
 inspect `docs/guardrails.md` and `exts/demo-guardrail-pii/` as well.
@@ -49,13 +48,13 @@ The `morph-ext-development` skill ships a complete versioned SDK snapshot and an
 offline scaffolder. From the activated skill directory:
 
 ```sh
-python3 scripts/scaffold.py init /path/to/my-ext --name my_ext --sdk-version 1.1.0
+python3 scripts/scaffold.py init /path/to/my-ext --name my_ext --sdk-version 1.2.0
 make -C /path/to/my-ext test all
 python3 scripts/scaffold.py check /path/to/my-ext
 ```
 
 For an existing plugin use `scripts/scaffold.py sdk /path/to/ext --sdk-version
-1.1.0`; add `--replace` only when deliberately replacing its SDK. Only the skill
+1.2.0`; add `--replace` only when deliberately replacing its SDK. Only the skill
 package is required, not a Morph installation/source/build tree. The starter
 builds offline with a compiler and make. SDK files live in `assets/sdk/<version>/`
 inside the skill; the generated `sdk/manifest.json` pins the exact release, ABI,
@@ -82,6 +81,8 @@ Compile with `-I/path/to/exported-sdk/include` and the separately supplied nbase
 public headers/libraries. No `src/` include path or Morph private library is
 needed. SDK 1.1 retains context ABI 1 and appends `get_config_string` to the host
 table; use `EXT_HOST_HAS_CALLBACK(host, get_config_string)` before accessing it.
+SDK 1.2 retains ABI 1, documents effective per-plugin settings and includes the
+current public artifact kinds. The bundled 1.1.0 snapshot remains immutable.
 New callbacks are appended, and existing public layouts/enum values are stable.
 
 `host->get_config_string(host_data, path)` returns a borrowed string from the
@@ -209,7 +210,7 @@ the new signature.
 | Field | Meaning |
 | --- | --- |
 | `config` | Legacy opaque pointer. Independently built extensions read configuration through `host->get_config_string`, without including `config/config.h`. |
-| `manifest`, `settings` | Package metadata and optional typed `[config]` manifest table. Read settings with the public `nb/toml.h` accessors. |
+| `manifest`, `settings` | Package metadata and typed effective settings: manifest `[config]` defaults merged with user overrides. Read settings with public `nb/toml.h` accessors. |
 | `logger` | Borrowed runtime logger; `host->log` also adds extension and call identity. |
 | `paths.workdir` | Current agent's working directory, including child-agent bindings. |
 | `paths.output_dir` | Effective output directory, including runtime overrides. Save final artifacts here. |
@@ -228,8 +229,113 @@ label = "my extension"
 retries = 3
 ```
 
-These settings are read at discovery and require reloading after changes.
-The host configuration accessor describes Morph's effective configuration.
+Users override these defaults in Morph's `config.toml`:
+
+```toml
+[ext.plugins.my_extension]
+enabled = true
+
+[ext.plugins.my_extension.config]
+label = "user label"
+```
+
+The key is the exact manifest `name`, not the package directory. Quote it when
+it contains dots. Tables merge recursively; arrays and other values replace
+defaults. Omitted keys retain defaults. An empty table does not clear defaults.
+Settings preserve TOML types and are owned by the loaded package; input config
+documents can be released after discovery. Restart Morph after changes. The
+serialized `ext.plugins` section (including its `plugins=` prefix) is limited
+to 65535 bytes. Morph checks structure; plugins validate their business fields.
+Environment references such as `api_key_env` are interpreted by the plugin.
+
+`enabled` defaults to true. False skips code loading and registration, including
+guardrail packages. Settings for uninstalled names are allowed and do not load
+additional packages. This settings channel serves tool extensions; guardrails
+retain their separate checking ABI. The host configuration accessor continues
+to describe Morph's effective model configuration.
+
+### Read settings in a native v2 tool
+
+Read plugin settings from `context->settings`, not the opaque `context->config`
+or the tool's JSON arguments. Include the matching public `nb/toml.h` and use
+typed getters. For the `label` and `retries` example above, call this helper
+from `ext_run_v2` after validating the context ABI and size:
+
+```c
+#include <morph/ext.h>
+#include <nb/toml.h>
+
+static int read_plugin_settings(const struct ext_context *context,
+				nb_str *label, int64_t *retries)
+{
+	const nb_toml_value *settings = context->settings;
+	const nb_toml_value *label_value = nb_toml_table_get_cstr(settings, "label");
+	const nb_toml_value *retry_value = nb_toml_table_get_cstr(settings, "retries");
+	nb_str effective_label = NB_STR_LIT("my extension");
+	int64_t effective_retries = 3;
+
+	if (label_value && !nb_toml_get_string(label_value, &effective_label))
+		return NB_ERR_INVAL;
+
+	if (retry_value && !nb_toml_get_integer(retry_value, &effective_retries))
+		return NB_ERR_INVAL;
+
+	if (effective_retries < 0)
+		return NB_ERR_INVAL;
+
+	*label = effective_label;
+	*retries = effective_retries;
+	return NB_OK;
+}
+```
+
+`settings` may be NULL when neither source provides a config table. A missing
+key returns NULL; the helper keeps its fallback. A present value with the wrong
+type is rejected. Traverse nested tables with another
+`nb_toml_table_get_cstr`, and arrays with `nb_toml_array_size` /
+`nb_toml_array_get`. Business field names and nesting are plugin-defined.
+
+All returned values and strings are borrowed. `nb_str` is a length-delimited
+view; do not free it or retain it after `ext_run_v2` returns. Copy a value into
+plugin-owned storage if it must outlive the call.
+
+### Executable settings context
+
+Executable tool manifests opt in to settings delivery:
+
+```toml
+type = "exec"
+exec_context = true
+```
+
+Morph sends a single JSON-RPC request, with settings separate from arguments:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"run","params":{"text":"hello"},"context":{"settings":{"label":"user label","retries":3}}}
+```
+
+For example, after parsing the request with Python's `json` module:
+
+```python
+settings = request.get("context", {}).get("settings", {})
+label = settings.get("label", "my extension")
+retries = settings.get("retries", 3)
+if not isinstance(label, str) or type(retries) is not int or retries < 0:
+    raise ValueError("invalid plugin settings")
+
+arguments = request["params"]
+```
+
+Use the plugin's normal JSON-RPC error response for invalid business settings.
+
+Without opt-in, the request has no `context` member. Responses and argument
+schemas are unchanged. Only that package's effective settings are transmitted;
+native pointers and host-service callbacks are unavailable. No settings becomes
+an empty object. Integers retain their decimal tokens, datetimes become ISO
+strings, and nonfinite floats return `NB_ERR_UNSUPPORTED` before a child starts.
+Use a JSON parser and read tool arguments from `params`, to avoid confusing them
+with similarly named settings. The bundled executable examples enable this
+channel; `demo-translate` uses `config.target_lang` as a default argument.
 
 The host table provides:
 
@@ -285,17 +391,19 @@ extensions can carry their own JSON library. The output directory contains
 `manifest.toml` and `probe.so`.
 The example links its own cJSON and calls Morph through the host table.
 
-For a minimal legacy no-argument example, create `exts/nbase-probe/probe.h`:
+For a minimal v2 no-argument example, create `exts/nbase-probe/probe.h`:
 
 ```c
 #ifndef NBASE_PROBE_H
 #define NBASE_PROBE_H
 
+#include <morph/ext.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int ext_run(const char *args_json, char **result_json);
+int ext_run_v2(const struct ext_context *context, const char *args_json, char **result_json);
 
 #ifdef __cplusplus
 }
@@ -314,11 +422,12 @@ And `exts/nbase-probe/probe.c`:
 #include <stdlib.h>
 #include <string.h>
 
-int ext_run(const char *args_json, char **result_json)
+int ext_run_v2(const struct ext_context *context, const char *args_json, char **result_json)
 {
 	nb_buf output NB_CLEANUP(nb_buf_destroy) = {0};
 
-	if (!args_json || !result_json)
+	if (!context || context->abi_version != EXT_CONTEXT_ABI_VERSION ||
+	    context->struct_size < sizeof(*context) || !args_json || !result_json)
 		return NB_ERR_INVAL;
 
 	if (*result_json)
@@ -359,7 +468,7 @@ validates imports against it without copying nbase into the module:
 mkdir -p build/exts/nbase-probe
 cc -std=c11 -D_POSIX_C_SOURCE=200809L -bundle -fPIC \
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror \
-  -Ibuild/_deps/nbase-src/include \
+  -Iinclude -Ibuild/_deps/nbase-src/include \
   -Wl,-bundle_loader,build/bin/morph \
   exts/nbase-probe/probe.c -o build/exts/nbase-probe/probe.so
 ```
@@ -439,6 +548,7 @@ set(MORPH_SOURCE_DIR "" CACHE PATH "Matching Morph source checkout")
 include("${MORPH_SOURCE_DIR}/cmake/FetchNbase.cmake")
 
 add_library(probe MODULE probe.c)
+target_include_directories(probe PRIVATE "${MORPH_SOURCE_DIR}/include")
 target_link_libraries(probe PRIVATE nbase::nbase)
 target_compile_definitions(probe PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(probe PRIVATE
@@ -598,10 +708,11 @@ when touching CLI layout, ownership, interfaces, or presentation.
 
 ## Host-service boundary
 
-Native `ext_run_v2` receives the context/services above. Legacy native calls
-remain JSON input/output only. Executable extensions retain the original
-single-request/response JSON-RPC protocol without native pointers, configuration
-or a reverse host-service dispatcher; their argument schemas are unchanged.
+All bundled native tool extensions use `ext_run_v2`. Third-party legacy native
+calls remain JSON input/output only. Executable extensions retain the original
+single-request/response JSON-RPC protocol and can opt in to `context.settings`;
+their argument schemas are unchanged. They have no native pointers or reverse
+host-service dispatcher. Guardrails keep their separate `guardrail_check` ABI.
 
 Neither interface exposes a raw runtime/database owner or automatic session
 history. History, memory/storage services and checkpoint integration are
