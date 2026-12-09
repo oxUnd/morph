@@ -44,4 +44,6 @@ if(NOT TARGET nbase::nbase)
 	endforeach()
 
 	add_subdirectory("${nbase_SOURCE_DIR}" "${nbase_BINARY_DIR}" EXCLUDE_FROM_ALL)
+	# Native extension test modules also link this static library on ELF platforms.
+	set_target_properties(nbase PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
