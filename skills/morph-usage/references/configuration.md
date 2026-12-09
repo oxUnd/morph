@@ -1032,6 +1032,12 @@ the main feed, draft, expanded details and scroll position. Visited child feeds
 retain their own scroll and details while switching. **Refresh agent feed**
 retries failures while retaining existing output. This view is read-only; it
 does not provide follow-up/interruption controls or start model calls.
+Selecting a child pushes `/sessions/<session-id>?agent=<encoded-canonical-path>`
+into browser history. Back and Forward restore the main or child feed; opening
+or reloading a child URL restores its feed after the roster loads. **Back to main
+conversation** traverses history back to the existing main entry, even after
+switching children or reloading, without adding an entry. A directly opened child
+URL with no recorded main entry is replaced with the main session URL instead.
 `GET /api/sessions/:id/agents` and `/agents/events?agent_id=<encoded-path>` use
 authenticated, session-bound `agent.list`/`agent.subscribe` requests. Retained
 events and their sequence frontier reconcile with later live events without

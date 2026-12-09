@@ -44,6 +44,9 @@ const workspaceRoute = createRoute({
 const sessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions/$sessionId",
+  validateSearch: (search: Record<string, unknown>): { agent?: string } => ({
+    agent: typeof search.agent === "string" && search.agent ? search.agent : undefined,
+  }),
   component: SessionPage,
 });
 
@@ -76,5 +79,11 @@ export const router = createRouter({
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
+  }
+}
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    agentReturn?: { sessionId: string; index: number };
   }
 }

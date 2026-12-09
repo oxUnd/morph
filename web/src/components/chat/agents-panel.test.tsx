@@ -1,11 +1,24 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createBrowserHistory,
+  createMemoryHistory,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 import { SessionStreams } from "@/lib/session-streams";
+import { router } from "@/router";
 import type { SessionAgent } from "@/types/agents";
-import { ChatView } from "./chat-view";
+
+vi.mock("@/components/auth/auth-gate", () => ({
+  AuthGate: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/components/layout/app-shell", () => ({ AppShell: () => <Outlet /> }));
 
 const agents: SessionAgent[] = ["reader", "reviewer"].map((name) => ({
   agent_id: `/root/${name}`,
@@ -19,7 +32,7 @@ const agents: SessionAgent[] = ["reader", "reviewer"].map((name) => ({
   error_code: 0,
 }));
 
-function fixture() {
+async function fixture(history = createMemoryHistory({ initialEntries: ["/sessions/session"] })) {
   const registry = new SessionStreams(vi.fn());
   const parent = registry.get("session");
   parent.setDraft("Keep my draft");
@@ -30,18 +43,27 @@ function fixture() {
     data: JSON.stringify({ turn_id: "parent-turn", text: "Parent reasoning" }),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const testRouter = createRouter({
+    routeTree: router.routeTree,
+    history,
+    scrollRestoration: true,
+  });
   const view = render(
     <QueryClientProvider client={client}>
       <SessionStreamContext value={registry}>
-        <ChatView sessionId="session" title="Parent conversation" />
+        <RouterProvider router={testRouter} />
       </SessionStreamContext>
     </QueryClientProvider>,
   );
+  await screen.findByRole("textbox", { hidden: true });
   return {
     ...view,
     parent,
+    history,
+    router: testRouter,
     dispose: () => {
       view.unmount();
+      history.destroy();
       registry.dispose();
       client.clear();
     },
@@ -59,6 +81,7 @@ describe("Web agent navigation", () => {
     );
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -70,6 +93,21 @@ describe("Web agent navigation", () => {
           ),
       ),
     );
+    vi.spyOn(api, "listSessions").mockResolvedValue({
+      items: [
+        {
+          id: "session",
+          name: "session",
+          title: "Parent conversation",
+          model: "fixture",
+          created_at: 1,
+          updated_at: 2,
+        },
+      ],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
     vi.spyOn(api, "listMessages").mockResolvedValue({ items: [], limit: 100, has_more: false });
     vi.spyOn(api, "listJobs").mockResolvedValue([]);
     vi.spyOn(api, "listAgents").mockResolvedValue({ agents });
@@ -116,7 +154,7 @@ describe("Web agent navigation", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("opens independent reusable feeds while preserving the parent draft, details and reading position", async () => {
-    const view = fixture();
+    const view = await fixture();
     const input = screen.getByRole("textbox") as HTMLTextAreaElement;
     const parentReasoning = screen.getByRole("button", { name: /^Execution process:/ });
     fireEvent.click(parentReasoning);
@@ -160,6 +198,7 @@ describe("Web agent navigation", () => {
     );
     expect(within(child).queryByText("Parent background result")).toBeNull();
     fireEvent.click(within(child).getByRole("button", { name: "Back to main conversation" }));
+    await screen.findByRole("textbox");
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "View session agents" }),
     );
@@ -180,9 +219,110 @@ describe("Web agent navigation", () => {
     view.dispose();
   });
 
+  it("pushes child views into browser history and restores them with Back and Forward", async () => {
+    window.history.replaceState(null, "", "/sessions/session");
+    const initialLength = window.history.length;
+    const view = await fixture(createBrowserHistory());
+    const input = screen.getByRole("textbox");
+    fireEvent.click(screen.getByRole("button", { name: "View session agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open agent /root/reader" }));
+    const reader = await screen.findByRole("region", { name: "Agent feed /root/reader" });
+    expect(new URLSearchParams(window.location.search).get("agent")).toBe("/root/reader");
+    expect(window.history.length).toBe(initialLength + 1);
+
+    fireEvent.click(within(reader).getByRole("button", { name: "View session agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open agent /root/reader" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Session agents" })).toBeNull(),
+    );
+    expect(window.history.length).toBe(initialLength + 1);
+
+    fireEvent.click(within(reader).getByRole("button", { name: "View session agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open agent /root/reviewer" }));
+    await screen.findByRole("region", { name: "Agent feed /root/reviewer" });
+    expect(new URLSearchParams(window.location.search).get("agent")).toBe("/root/reviewer");
+    expect(window.history.length).toBe(initialLength + 2);
+
+    act(() => window.history.back());
+    expect(await screen.findByRole("region", { name: "Agent feed /root/reader" })).toBe(reader);
+    act(() => window.history.back());
+    expect(await screen.findByRole("textbox")).toBe(input);
+    expect((input as HTMLTextAreaElement).value).toBe("Keep my draft");
+    expect(window.location.search).toBe("");
+
+    act(() => window.history.forward());
+    expect(await screen.findByRole("region", { name: "Agent feed /root/reader" })).toBe(reader);
+    act(() => window.history.forward());
+    await screen.findByRole("region", { name: "Agent feed /root/reviewer" });
+    view.dispose();
+    const restored = await fixture(createBrowserHistory());
+    const reviewer = await screen.findByRole("region", { name: "Agent feed /root/reviewer" });
+    fireEvent.click(within(reviewer).getByRole("button", { name: "Back to main conversation" }));
+    await screen.findByRole("textbox");
+    expect(window.location.search).toBe("");
+    expect(window.history.length).toBe(initialLength + 2);
+    act(() => window.history.forward());
+    await screen.findByRole("region", { name: "Agent feed /root/reader" });
+    restored.dispose();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("returns to the existing main entry on repeated child visits without accumulating history", async () => {
+    const view = await fixture(
+      createMemoryHistory({ initialEntries: ["/workspace", "/sessions/session"] }),
+    );
+    const input = screen.getByRole("textbox");
+    for (const id of ["/root/reader", "/root/reviewer", "/root/reader", "/root/reviewer"]) {
+      fireEvent.click(screen.getByRole("button", { name: "View session agents" }));
+      fireEvent.click(await screen.findByRole("button", { name: `Open agent ${id}` }));
+      const child = await screen.findByRole("region", { name: `Agent feed ${id}` });
+      fireEvent.click(within(child).getByRole("button", { name: "Back to main conversation" }));
+      expect(await screen.findByRole("textbox")).toBe(input);
+      expect(view.history.location.href).toBe("/sessions/session");
+      expect(view.history.length).toBe(3);
+    }
+    act(() => view.history.back());
+    await waitFor(() => expect(view.router.state.location.pathname).toBe("/workspace"));
+    view.dispose();
+  });
+
+  it.each([false, true])(
+    "replaces a direct child URL when no main entry was recorded (previous page: %s)",
+    async (hasPrevious) => {
+      const path = `/sessions/session?agent=${encodeURIComponent("/root/reader")}`;
+      const entries = hasPrevious ? ["/workspace", path] : [path];
+      const initialLength = entries.length;
+      const view = await fixture(createMemoryHistory({ initialEntries: entries }));
+      const child = await screen.findByRole("region", { name: "Agent feed /root/reader" });
+      fireEvent.click(within(child).getByRole("button", { name: "Back to main conversation" }));
+      await screen.findByRole("textbox");
+      expect(view.history.location.href).toBe("/sessions/session");
+      expect(view.history.length).toBe(initialLength);
+      if (hasPrevious) {
+        act(() => view.history.back());
+        await waitFor(() => expect(view.router.state.location.pathname).toBe("/workspace"));
+      }
+      view.dispose();
+    },
+  );
+
+  it("restores a nested child from its URL after remounting without adding history entries", async () => {
+    const id = "/root/reader/reviewer";
+    vi.mocked(api.listAgents).mockResolvedValue({ agents: [{ ...agents[1], agent_id: id }] });
+    const path = `/sessions/session?agent=${encodeURIComponent(id)}`;
+    for (let mount = 0; mount < 2; mount++) {
+      const view = await fixture(createMemoryHistory({ initialEntries: [path] }));
+      const child = await screen.findByRole("region", { name: `Agent feed ${id}` });
+      await within(child).findByText(`Result for ${id}`);
+      expect(view.router.state.location.search).toEqual({ agent: id });
+      expect(view.history.length).toBe(1);
+      view.dispose();
+    }
+  });
+
   it("shows empty/error roster states and retries without invoking an agent", async () => {
     const list = vi.mocked(api.listAgents).mockRejectedValue(new Error("Offline"));
-    const view = fixture();
+    const view = await fixture();
     fireEvent.click(screen.getByRole("button", { name: "View session agents" }));
     await screen.findByText("Could not load agents: Offline");
     expect(screen.queryByText("0 running")).toBeNull();
@@ -238,7 +378,7 @@ describe("Web agent navigation", () => {
         JSON.stringify({ ...event, turn_id: `${id}-turn`, data: { ...event.data, agent_id: id } }),
       ),
     }));
-    const view = fixture();
+    const view = await fixture();
     fireEvent.click(screen.getByRole("button", { name: "View session agents" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open agent /root/reader" }));
     const child = await screen.findByRole("region", { name: "Agent feed /root/reader" });

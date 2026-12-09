@@ -231,6 +231,13 @@ process with tool results, and the agent's answer appear in execution order usin
 the same transcript components as the main conversation. Back to main
 conversation restores the main feed, draft, expanded details and scroll position.
 Visited child feeds retain their own details and scroll position while switching.
+Selecting a child pushes a session URL with an agent query parameter containing
+its canonical path. Browser Back and Forward restore the main or child feed;
+opening or reloading that URL restores the selected child after the roster loads.
+Back to main conversation returns to the existing main-conversation history
+entry, including after switching between children or reloading. It does not push
+another entry. If the child URL was opened directly without a recorded main
+entry, returning replaces the current URL with the main session URL instead.
 Refresh retries a failed feed read without discarding already visible output.
 Inspection never starts a model turn, selects a global runtime agent or changes
 agent state. Follow-up and interruption controls are not provided in this view.
