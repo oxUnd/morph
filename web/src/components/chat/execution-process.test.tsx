@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ProcessGroup, processRows } from "@/lib/process-presentation";
 import type { StreamItem } from "@/lib/stream-reducer";
@@ -29,6 +29,46 @@ const group = (...items: StreamItem[]) => processRows(items)[0] as ProcessGroup;
 afterEach(() => vi.useRealTimers());
 
 describe("execution process disclosure", () => {
+  it("previews actual tool progress only while collapsed and resumes with the latest data", () => {
+    const props = { onInspect: vi.fn(), renderRecord: () => null, working: true };
+    const view = render(<ExecutionProcess {...props} group={group(call)} />);
+    const process = screen.getByRole("button", { name: /^Execution process: Working/ });
+    const initial = screen.getByRole("region", { name: "Tool activity preview" });
+    expect(within(initial).getByText("build").className).toContain("text-foreground");
+    expect(initial.textContent).not.toContain("private-request");
+    const stream: StreamItem = {
+      ...call,
+      id: "stream",
+      phase: "stream",
+      stream: "First line\nLatest output\n",
+    };
+    view.rerender(<ExecutionProcess {...props} group={group(call, stream)} />);
+    const preview = screen.getByRole("region", { name: "Tool activity preview" });
+    expect(within(preview).queryByText("First line")).toBeNull();
+    expect(within(preview).getByText("Latest output").className).toContain("text-foreground");
+    expect(within(preview).getByText("build").className).toContain("text-muted-foreground");
+    fireEvent.click(process);
+    expect(screen.queryByRole("region", { name: "Tool activity preview" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Run command Running/ })).toBeTruthy();
+    view.rerender(<ExecutionProcess {...props} group={group(call, stream, result)} />);
+    expect(screen.queryByRole("region", { name: "Tool activity preview" })).toBeNull();
+    fireEvent.click(process);
+    expect(
+      within(screen.getByRole("region", { name: "Tool activity preview" })).getByText(
+        "Build complete",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Expand tool activity" }));
+    expect(screen.queryByRole("region", { name: "Tool activity preview" })).toBeNull();
+    expect(process.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(process);
+    view.rerender(
+      <ExecutionProcess {...props} working={false} group={group(call, stream, result)} />,
+    );
+    expect(screen.queryByRole("region", { name: "Tool activity preview" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Execution process: Took 5s" })).toBe(process);
+  });
+
   it("defaults both layers closed, updates one async call, and preserves inspection through outer collapse", () => {
     const inspect = vi.fn();
     const props = { onInspect: inspect, renderRecord: () => null, working: false };

@@ -867,8 +867,18 @@ feeds do not repeat a separate Working row beneath the disclosure.
 One active Working disclosure stays visible from turn start through turn end,
 including before execution records arrive, during Plan-only work and while
 awaiting feedback. Plan creation/updates do not hide it or reset its timer.
+While active and collapsed, a preview shows the latest tool invocation, its
+primary command, path or query and the latest real output line. Output uses the main text color,
+the operation becomes muted once output arrives, and the tool name uses the
+accent color. Only a new invocation rolls the whole old block upward and the new
+block in from below. Output and results, including new lines, update the same
+call in place. Older parallel calls do not take over the preview. Waiting is
+static, with no looping or horizontal motion. Long text truncates with its full
+text on hover. Reduced motion replaces blocks immediately. Expanding removes
+the preview; collapsing shows the current block without replaying transitions.
+The preview disappears at turn end and never simulates output.
 Expand it to see one row per tool invocation, then expand a row to see its
-output/result and generated-file links. Request arguments,
+output/result and generated-file links. Full request arguments,
 duplicate raw-response details, model reasoning, tool-bound prefaces and reflection
 text are not displayed. Reply content renders outside the process immediately as
 model content chunks arrive. There is no artificial typing animation, frontend

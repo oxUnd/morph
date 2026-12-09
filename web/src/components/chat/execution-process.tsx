@@ -1,9 +1,11 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type ProcessGroup, processDuration } from "@/lib/process-presentation";
+import { currentToolActivity } from "@/lib/tool-activity";
 import { isPlanTool, type TranscriptRow } from "@/lib/tool-presentation";
 import { cn } from "@/lib/utils";
+import { ToolActivityPreview } from "./tool-activity-preview";
 import { ToolCallCard } from "./tool-call-card";
 
 export function ExecutionProcess({
@@ -30,6 +32,10 @@ export function ExecutionProcess({
       (row) => row.kind === "plan" || (row.kind === "tool_run" && isPlanTool(row.tool)),
     );
   const active = working;
+  const activity = useMemo(
+    () => (active && !open ? currentToolActivity(group.rows) : undefined),
+    [active, open, group.rows],
+  );
   useEffect(() => {
     if (!active) return;
     setNow(Date.now());
@@ -63,6 +69,15 @@ export function ExecutionProcess({
           <ChevronRight aria-hidden="true" className={cn("size-4", open && "rotate-90")} />
         </button>
       </Collapsible.Trigger>
+      {activity && (
+        <ToolActivityPreview
+          activity={activity}
+          onExpand={() => {
+            onInspect();
+            setOpen(true);
+          }}
+        />
+      )}
       <Collapsible.Content forceMount hidden={!open} className="min-w-0 pt-1">
         {records.map((row) =>
           row.kind === "tool_run" ? (

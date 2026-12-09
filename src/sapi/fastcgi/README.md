@@ -321,7 +321,19 @@ messages or parallel invocations. Separate calls of the same tool never merge;
 records without a call ID remain independent. Execution records default to a
 collapsed Working/Took elapsed-time disclosure. Opening it shows one borderless
 row per invocation; opening a row shows its output/result and generated-file links.
-Request arguments and duplicate raw responses are hidden. Stable call keys preserve
+While active and collapsed, the latest tool invocation
+has a compact preview of its command/path/query
+and latest received output line. Output is foreground, its operation is muted
+after output arrives, and the readable tool name is accent-colored. Before
+output arrives the operation is foreground. Only a new invocation rolls the
+whole old block upward and the new block in from below. Streamed output and
+results update in place, including new lines. Selection follows first-event call
+order, so older parallel results cannot take over the preview. Waiting stays
+static, without a repeating ticker or horizontal motion. Long text truncates
+with full text on hover. Reduced motion replaces blocks immediately. Expanding
+unmounts the preview; collapsing shows current data without replaying motion.
+The preview is absent after turn end. Full request arguments and duplicate raw
+responses are hidden. Stable call keys preserve
 expanded state when history recovers a missing request or a result arrives.
 Readable English labels and type icons identify built-ins and known Exa/DeepSeek
 tools; unmapped tools retain their identifiers. Start agent rows show complete

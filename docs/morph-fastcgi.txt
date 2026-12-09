@@ -139,11 +139,24 @@ it. One active Working disclosure remains from turn start until the turn ends,
 including before the first execution record, while only Plan calls are present,
 and while awaiting feedback. Plan creation/updates never hide or restart it.
 The same presentation applies to child-agent feeds.
+While active and collapsed, a compact preview shows the latest tool invocation,
+its primary operation such as a command, path or search query, and its latest
+received output line.
+The output uses the main text color; the operation becomes muted and the tool
+name uses the accent color. Before output arrives, the operation is emphasized.
+Only a new tool invocation rolls the entire old block upward and the new block
+in from below. Output and results from the same call update in place, including
+new output lines. Older parallel calls never replace the latest invocation.
+Without a new invocation the block stays still; there is no repeating ticker or
+horizontal animation. Long text is truncated with its full text on hover.
+Reduced motion replaces blocks immediately. Expanding removes the preview;
+collapsing shows the current block without replaying transitions. It disappears
+when the turn ends. No output is simulated.
 The duration is elapsed wall time, not the sum of parallel tool durations.
 History restores recorded timestamps; when timing is unavailable, the label is
 Process instead of a fabricated duration. Expand the process to see one row per
 call, then expand a call to read its output/result and generated-file links.
-Streaming and failed calls also stay collapsed until inspected. Request arguments
+Streaming and failed calls also stay collapsed until inspected. Full request arguments
 and duplicate raw-response details are not displayed. Model reasoning, tool-bound
 prefaces and reflection text do not add rows to the call list. Reply content
 streams directly below the execution disclosure as each received model content
