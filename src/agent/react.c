@@ -182,6 +182,8 @@ static const char *react_auth_backend_for_tool(const char *tool)
 		return "image";
 	if (strcmp(tool, "vid_gen") == 0)
 		return "video";
+	if (strcmp(tool, "audio_gen") == 0)
+		return "audio";
 	return NULL;
 }
 

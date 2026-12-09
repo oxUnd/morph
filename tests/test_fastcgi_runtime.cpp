@@ -13,6 +13,7 @@ extern "C" {
 #include <nb/err.h>
 }
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -197,6 +198,50 @@ TEST_F(FastcgiRuntimeTest, GeneratedPromptsFollowTheirAgentAndPersistWithArtifac
 	char *foreign NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	EXPECT_EQ(store_artifact_generation_copy(store, "bob", "alice/child.png", &foreign),
 		  NB_ERR_NOT_FOUND);
+}
+
+TEST_F(FastcgiRuntimeTest, AudioArtifactsKeepMimePromptAndTenantIsolation)
+{
+	std::filesystem::create_directories(root + "/output/alice");
+	struct fcgi_turn_job job{};
+	job.bridge = bridge;
+	job.store = store;
+	std::strcpy(job.user_id, "alice");
+	std::strcpy(job.session_id, "ses_audio");
+	std::strcpy(job.turn_id, "turn_audio");
+	cJSON *generation NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"tool":"audio_gen","tool_call_id":"audio_call","args":{"prompt":"Say hello."}})");
+	ASSERT_EQ(fcgi_media_track_event(&job, "tool.result", "/root", generation), NB_OK);
+	cJSON *generations NB_CLEANUP(cJSON_DeleteOwner) = job.generations;
+	const char *extensions[] = {"wav", "mp3", "ogg", "pcm"};
+	const char *mimes[] = {"audio/wav", "audio/mpeg", "audio/ogg", "audio/pcm"};
+	for (size_t index = 0; index < sizeof(extensions) / sizeof(extensions[0]); index++) {
+		std::string relative = "alice/generated." + std::string(extensions[index]);
+		std::string path = root + "/output/" + relative;
+		std::ofstream(path) << "audio fixture";
+		cJSON *event NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		cJSON_AddStringToObject(event, "path", path.c_str());
+		cJSON_AddStringToObject(event, "kind", "audio");
+		cJSON_AddStringToObject(event, "source", "audio_gen");
+		ASSERT_EQ(fcgi_media_track_event(&job, "artifact.ready", "/root", event), NB_OK);
+		ASSERT_EQ(job.artifacts_count, static_cast<int>(index + 1));
+		EXPECT_STREQ(job.artifacts[index].kind, "audio");
+		EXPECT_STREQ(job.artifacts[index].mime, mimes[index]);
+		struct artifact_record record{};
+		ASSERT_EQ(store_artifact_get(store, job.artifacts[index].id, "alice", &record),
+			  NB_OK);
+		EXPECT_STREQ(record.mime, mimes[index]);
+		EXPECT_EQ(store_artifact_get(store, job.artifacts[index].id, "bob", &record),
+			  NB_ERR_NOT_FOUND);
+		char *json NB_CLEANUP(nb_charp_cleanup) = nullptr;
+		ASSERT_EQ(store_artifact_generation_copy(store, "alice", relative.c_str(), &json),
+			  NB_OK);
+		cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+		ASSERT_NE(saved, nullptr);
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "tool")), "audio_gen");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "prompt")),
+			     "Say hello.");
+	}
 }
 
 TEST_F(FastcgiRuntimeTest, HistoryOwnsArtifactPlacementAndRecoversLegacyIdentity)

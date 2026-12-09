@@ -768,6 +768,16 @@ static int cli_runtime_command_config(struct cli_application *ctx, int argc, cha
 		{.label = "context_limit", .kind = CLI_OUTPUT_FIELD_INT,
 		 .integer = config->models.video.context_limit},
 	};
+	struct cli_output_field audio[] = {
+		{.label = "provider", .text = config->models.audio.provider},
+		{.label = "adapter",
+		 .text = config->models.audio.adapter[0] ? config->models.audio.adapter : "(auto)"},
+		{.label = "model", .text = config->models.audio.model},
+		{.label = "api_base", .text = config->models.audio.api_base},
+		{.label = "timeout_seconds",
+		 .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.audio.timeout_seconds},
+	};
 	struct cli_output_field credits[] = {
 		{.label = "daily_limit", .kind = CLI_OUTPUT_FIELD_INT,
 		 .integer = config->credits.daily_limit},
@@ -866,19 +876,29 @@ static int cli_runtime_command_config(struct cli_application *ctx, int argc, cha
 		 .integer = config->mcp.server_count},
 	};
 	struct cli_output_section before_tools[] = {
-		{.title = "general", .fields = general,
+		{.title = "general",
+		 .fields = general,
 		 .field_count = sizeof(general) / sizeof(general[0])},
-		{.title = "model.text", .fields = text,
+		{.title = "model.text",
+		 .fields = text,
 		 .field_count = sizeof(text) / sizeof(text[0])},
-		{.title = "model.vision", .fields = vision,
+		{.title = "model.vision",
+		 .fields = vision,
 		 .field_count = sizeof(vision) / sizeof(vision[0])},
-		{.title = "model.image", .fields = image,
+		{.title = "model.image",
+		 .fields = image,
 		 .field_count = sizeof(image) / sizeof(image[0])},
-		{.title = "model.video", .fields = video,
+		{.title = "model.video",
+		 .fields = video,
 		 .field_count = sizeof(video) / sizeof(video[0])},
-		{.title = "credits", .fields = credits,
+		{.title = "model.audio",
+		 .fields = audio,
+		 .field_count = sizeof(audio) / sizeof(audio[0])},
+		{.title = "credits",
+		 .fields = credits,
 		 .field_count = sizeof(credits) / sizeof(credits[0])},
-		{.title = "react", .fields = react,
+		{.title = "react",
+		 .fields = react,
 		 .field_count = sizeof(react) / sizeof(react[0])},
 	};
 	struct cli_output_section after_tools[] = {

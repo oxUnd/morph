@@ -52,6 +52,8 @@ struct model_usage {
 	int64_t image_tokens;
 	int64_t image_units;
 	int64_t video_seconds;
+	/* Provider-reported generation duration; retained in usage metadata. */
+	int64_t audio_duration_ms;
 };
 
 typedef void (*model_usage_callback)(const struct model_usage *usage, void *user_data);

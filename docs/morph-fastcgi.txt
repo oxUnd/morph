@@ -352,6 +352,11 @@ session working directory; links inside a Markdown/HTML preview resolve from
 that file's directory. Absolute paths are accepted only inside these mounts.
 The manager previews images, audio/video, HTML, Markdown and text/JSON; other
 formats remain downloadable. Preview content never determines the panel width.
+FastCGI shares the runtime's optional [model.audio] configuration and audio_gen
+tool; see morph.txt |morph-model-audio| for the Seed Audio 1.5 connection.
+Generated WAV, MP3 and Ogg audio use audio MIME types and the authenticated file
+streaming path. They can be previewed in the browser and downloaded; raw PCM
+remains downloadable and requires a compatible external player.
 Images and videos fit both the available width and height, keep their aspect
 ratio and stay centered with space around them when needed. Audio controls stay
 within the panel. Resizing preserves playback. Code, text and HTML/Markdown source

@@ -157,12 +157,13 @@ existing installation. There is no separate `--setup` flag. Setup follows Role â
 Overview â†’ Save, using inline, append-mode choices instead of a full-screen UI.
 Completed answers remain in scrollback. Small terminals use compact choices.
 
-- Choose a role first. Video creator requires all four model sections: text,
+- Choose a role first. Video creator requires four model sections: text,
   vision, image, and video. Photographer requires text and vision; Photo editor
   and Designer require text, vision, and image. Other roles require text.
-  Required models are prefilled and cannot be disabled; credentials can be completed later.
+  Audio generation is optional for every role. Required models are prefilled
+  and cannot be disabled; credentials can be completed later.
 - Accept defaults directly when keys are ready, or select a specific model to
-  edit it. Every editing page identifies Text, Vision, Image or Video, the provider
+  edit it. Every editing page identifies Text, Vision, Image, Video or Audio, the provider
   and current model. Connect accounts and save collects only missing accounts;
   matching missing provider credentials are shared across default models.
   Save for later skips connecting. Secret input is not echoed into the transcript.
@@ -222,6 +223,7 @@ focus rings and scroll focused inputs into view during keyboard navigation.
 | `[model.vision]` | Image understanding/OCR through `img_qa` | Chat adapters; the selected model must support vision |
 | `[model.image]` | Image generation and editing | `openai-images`, `volcengine-images` |
 | `[model.video]` | Video generation | `volcengine-videos` |
+| `[model.audio]` | Optional speech/audio generation through `audio_gen` | `volcengine-audio` (Ark Seed Audio 1.5) |
 
 `provider` identifies the service; `model` identifies its model or deployment;
 `api_base` is the service's base URL; `adapter` selects request/response behavior.
@@ -251,6 +253,55 @@ response restores normal activity. Authentication/configuration failures stop;
 uses the separate finite continuation budget; uncommitted tool calls are discarded.
 `retry_count = 0` disables all automatic retries and stream recovery. Auxiliary
 calls such as session titles, recaps and reviewers do not reconnect indefinitely.
+
+## Seed Audio Generation
+
+Audio has independent configuration and credentials. It is disabled until its
+model is configured; it never inherits another role's model. Setup's optional
+Audio tab uses `doubao-seed-audio-1-5-261128` with a 600-second request timeout.
+
+```toml
+[model.audio]
+provider = "volcengine"
+adapter = "volcengine-audio" # May be omitted for this provider.
+model = "doubao-seed-audio-1-5-261128"
+api_base = "https://ark.cn-beijing.volces.com/api/v3"
+api_key_env = "VOLCENGINE_API_KEY"
+timeout_seconds = 600
+extra_body_json = '{"watermark":true,"audio_config":{"speech_rate":0}}'
+```
+
+Export the named variable before starting Morph. The adapter uses the
+[official Ark audio generation API](https://docs.volcengine.com/docs/ark/generate-audio-api?lang=zh),
+`POST /contents/generations`, synchronously. The older Seed Audio 1.0 OpenSpeech
+endpoint uses a different protocol and is not supported by this adapter.
+
+Ask Morph to generate speech with exact dialogue, voices, effects, music and
+timing; pure music is unsupported. `audio_gen` requires a prompt of 1-10000
+Unicode characters. It accepts up to six ordered `reference_audios` (local
+MP3/WAV, HTTP(S), `speaker://` or registered `file://file-v-` voice IDs), one
+`reference_image` (local/HTTP(S)), or one `reference_video` (HTTP(S)/`tos://`).
+Audio and video references may be combined; images cannot accompany either.
+Local audio reads are authorized and limited to 15 MiB each, images to 10 MiB.
+Reference audio must be 2-30 seconds each, at most 180 seconds total; MP4/MOV
+video must be 4-360 seconds. The service validates duration and dimensions.
+
+`output_format` supports `wav`, `mp3`, `pcm`, `ogg_opus`; `sample_rate` supports
+8000/16000/24000/32000/44100/48000 Hz. Opus requires 48000 Hz. Call arguments
+override these settings in `extra_body_json`; other provider settings such as
+`audio_config` and `watermark` remain. `model`, `content`, `include` and
+`dubbing_config` cannot be overridden. Track separation, video dubbing and
+subtitle output are not exposed. Generation and downloads support cancellation;
+generation is not automatically retried or polled.
+
+The tool returns the saved path, format, duration and an audio artifact.
+Outputs and generation recipes are recorded using `[model.audio]` provenance.
+Files go to `general.output_dir`. The provider's duration is retained as
+`audio_duration_ms` in `model_audio` usage metadata; local credits currently do
+not price audio duration. See `*morph-model-audio*` for the complete contract.
+FastCGI uses the same model and tool configuration, saving audio in each user's
+output mount. Generated WAV/MP3/Ogg use authenticated browser playback and file
+downloads; browser codec support still applies. Raw PCM is downloadable.
 
 ## DeepSeek Thinking
 

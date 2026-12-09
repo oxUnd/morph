@@ -30,10 +30,12 @@
 #include "agent/tools/skill_activate.h"
 #include "agent/tools/multi_agents.h"
 #include "agent/tools/vid_gen.h"
+#include "agent/tools/audio_gen.h"
 #include "agent/memory.h"
 #include "mcp/mcp.h"
 #include "models/image_gen.h"
 #include "models/video_gen.h"
+#include "models/audio_gen.h"
 #include "runtime/usage.h"
 #include "runtime/runtime_internal.h"
 #include "runtime/resources.h"
@@ -92,9 +94,9 @@ static int runtime_secret_env_name(const char *name)
 
 static void runtime_history_load_secrets(struct react_context *react, const struct config *config)
 {
-	const struct config_model_entry *models[] = {&config->models.text, &config->models.vision,
-						     &config->models.image, &config->models.video,
-						     &config->models.approval};
+	const struct config_model_entry *models[] = {
+		&config->models.text,  &config->models.vision, &config->models.image,
+		&config->models.video, &config->models.audio,  &config->models.approval};
 
 	for (size_t i = 0; i < sizeof(models) / sizeof(models[0]); i++)
 		runtime_history_add_secret(react, runtime_api_key(models[i]));
@@ -168,6 +170,17 @@ static struct model *runtime_create_model(struct nb_log *logger,
 				 cfg->api_base[0] ? cfg->api_base : NULL, api_key ? api_key : "");
 	runtime_configure_model(model, cfg);
 	return model;
+}
+
+static void runtime_configure_audio_model(struct model *model,
+					  const struct config_model_entry *config)
+{
+	if (!model)
+		return;
+
+	/* A media client must not inherit the chat constructor's protocol/base. */
+	memcpy(model->adapter, config->adapter, sizeof(model->adapter));
+	memcpy(model->api_base, config->api_base, sizeof(model->api_base));
 }
 
 static int runtime_apply_system_prompt(struct react_context *react, const struct config *config)
@@ -305,6 +318,18 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 			     config->models.video.provider);
 		return NB_ERR_INVAL;
 	}
+
+	if (config->models.audio.model[0] &&
+	    !audio_gen_adapter_supported(config->models.audio.provider,
+					 config->models.audio.adapter)) {
+		nb_log_write(profile->logger, NB_LOG_ERROR,
+			     "unsupported audio adapter '%s' for provider '%s'",
+			     config->models.audio.adapter[0] ? config->models.audio.adapter
+							     : "(auto)",
+			     config->models.audio.provider);
+		return NB_ERR_INVAL;
+	}
+
 	memset(models, 0, sizeof(*models));
 	tool_registry_init(profile ? profile->logger : NULL, profile->tools);
 	models->tokenizer =
@@ -388,12 +413,19 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 	models->vision = runtime_create_model(profile->logger, &config->models.vision, 0);
 	models->image = runtime_create_model(profile->logger, &config->models.image, 1);
 	models->video = runtime_create_model(profile->logger, &config->models.video, 1);
+	models->audio = runtime_create_model(profile->logger, &config->models.audio, 0);
+	runtime_configure_audio_model(models->audio, &config->models.audio);
+	if (config->models.audio.model[0] && !models->audio)
+		return NB_ERR_NOMEM;
+
 	models->react->tool_models = (struct tool_runtime_models){
 		.vision = models->vision,
 		.image = models->image,
 		.video = models->video,
+		.audio = models->audio,
 	};
-	struct model *all[] = {models->text, models->vision, models->image, models->video};
+	struct model *all[] = {models->text, models->vision, models->image, models->video,
+			       models->audio};
 
 	for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		if (all[i]) {
@@ -543,6 +575,12 @@ int runtime_bootstrap_tools(struct runtime_bootstrap_profile *profile)
 	img_resize_init(profile->tools, tctx);
 	img_convert_init(profile->tools, tctx);
 	vid_gen_init(profile->tools, models->video, tctx);
+	if (models->audio) {
+		rc = audio_gen_init(profile->tools, models->audio, tctx);
+		if (rc != 0)
+			return rc;
+	}
+
 	file_read_init(profile->tools, tctx);
 	file_list_init(profile->tools, tctx);
 	file_info_init(profile->tools, tctx);
@@ -668,6 +706,7 @@ struct runtime_child_state {
 	struct model *vision;
 	struct model *image;
 	struct model *video;
+	struct model *audio;
 	int discovered;
 };
 
@@ -682,6 +721,7 @@ static void runtime_child_state_destroy(void *opaque)
 	model_destroy(state->vision);
 	model_destroy(state->image);
 	model_destroy(state->video);
+	model_destroy(state->audio);
 	free(state);
 }
 
@@ -753,15 +793,19 @@ static int runtime_child_tools(struct runtime_child_state *state, struct tool_re
 	model_destroy(state->vision);
 	model_destroy(state->image);
 	model_destroy(state->video);
+	model_destroy(state->audio);
 	state->vision =
 		runtime_create_model(model->http.logger, &runtime->config->models.vision, 1);
 	state->image = runtime_create_model(model->http.logger, &runtime->config->models.image, 1);
 	state->video = runtime_create_model(model->http.logger, &runtime->config->models.video, 1);
+	state->audio = runtime_create_model(model->http.logger, &runtime->config->models.audio, 0);
+	runtime_configure_audio_model(state->audio, &runtime->config->models.audio);
 	if ((runtime->config->models.vision.model[0] && !state->vision) ||
 	    (runtime->config->models.image.model[0] && !state->image) ||
-	    (runtime->config->models.video.model[0] && !state->video))
+	    (runtime->config->models.video.model[0] && !state->video) ||
+	    (runtime->config->models.audio.model[0] && !state->audio))
 		return NB_ERR_NOMEM;
-	struct model *clients[] = {state->vision, state->image, state->video};
+	struct model *clients[] = {state->vision, state->image, state->video, state->audio};
 	for (size_t i = 0; i < sizeof(clients) / sizeof(clients[0]); i++) {
 		if (clients[i]) {
 			clients[i]->usage_sink = model->usage_sink;
@@ -777,6 +821,8 @@ static int runtime_child_tools(struct runtime_child_state *state, struct tool_re
 		rc = runtime_child_model_tool(tools, "img_compose", img_compose_init, state->image);
 	if (rc == 0)
 		rc = runtime_child_model_tool(tools, "vid_gen", vid_gen_init, state->video);
+	if (rc == 0)
+		rc = runtime_child_model_tool(tools, "audio_gen", audio_gen_init, state->audio);
 	if (rc == 0 && tool_borrow(tools, "tasks"))
 		rc = scheduled_tasks_tool_rebind(tools, runtime->db, runtime->memory_session_id);
 	if (rc == 0 && tool_borrow(tools, "tool_create")) {
@@ -857,6 +903,7 @@ int runtime_bootstrap_child(struct tool_registry *tools, struct plan_registry *p
 		.vision = state->vision,
 		.image = state->image,
 		.video = state->video,
+		.audio = state->audio,
 	};
 	react->tool_timeout_seconds = runtime->config->react.tool_timeout_seconds;
 	react->tool_max_retries = runtime->config->react.tool_max_retries;
@@ -899,6 +946,10 @@ void runtime_bootstrap_cleanup_models(struct runtime_models *models)
 		model_destroy(models->image);
 	if (models->video)
 		model_destroy(models->video);
+
+	if (models->audio)
+		model_destroy(models->audio);
+
 	if (models->tokenizer)
 		tokenizer_destroy(models->tokenizer);
 	memset(models, 0, sizeof(*models));
@@ -968,6 +1019,11 @@ void runtime_bootstrap_cleanup(struct runtime_shutdown_resources *r)
 	if (r->video && *r->video) {
 		model_destroy(*r->video);
 		*r->video = NULL;
+	}
+
+	if (r->audio && *r->audio) {
+		model_destroy(*r->audio);
+		*r->audio = NULL;
 	}
 
 	if (r->skills && *r->skills) {

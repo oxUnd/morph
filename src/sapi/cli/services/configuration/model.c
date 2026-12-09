@@ -88,9 +88,9 @@ static int cli_model_recommended_output(const struct config_model_entry *entry)
 void cli_setup_model_defaults(int kind, int selected, struct config_model_entry *entry)
 {
 	memset(entry, 0, sizeof(*entry));
-	int custom = selected == (kind == CLI_SETUP_TEXT || kind == CLI_SETUP_VISION ? 4
-				  : kind == CLI_SETUP_VIDEO			     ? 2
-										     : 3);
+	int custom = selected == (kind == CLI_SETUP_TEXT || kind == CLI_SETUP_VISION	 ? 4
+				  : (kind == CLI_SETUP_VIDEO || kind == CLI_SETUP_AUDIO) ? 2
+											 : 3);
 	int index = kind == CLI_SETUP_TEXT || kind == CLI_SETUP_VISION
 			    ? selected - 1
 			    : (kind == CLI_SETUP_IMAGE && selected == 1 ? 0 : 2);
@@ -101,11 +101,13 @@ void cli_setup_model_defaults(int kind, int selected, struct config_model_entry 
 		       ? (!custom && index == 1 ? "deepseek" : "openai-chat-compatible")
 	       : kind == CLI_SETUP_IMAGE
 		       ? (!custom && index == 2 ? "volcengine-images" : "openai-images")
-		       : "volcengine-videos");
+	       : kind == CLI_SETUP_AUDIO ? "volcengine-audio"
+					 : "volcengine-videos");
 	const char *model = custom		       ? ""
 			    : kind == CLI_SETUP_TEXT   ? preset->text
 			    : kind == CLI_SETUP_VISION ? preset->vision
 			    : kind == CLI_SETUP_IMAGE  ? preset->image
+			    : kind == CLI_SETUP_AUDIO  ? "doubao-seed-audio-1-5-261128"
 						       : "doubao-seedance-2-0-mini-260615";
 	strcpy(entry->model, model);
 	strcpy(entry->api_base, custom			   ? ""
@@ -126,6 +128,8 @@ void cli_setup_model_defaults(int kind, int selected, struct config_model_entry 
 		cli_setup_reset_token_limits(entry);
 		entry->timeout_seconds = kind == CLI_SETUP_TEXT ? 600 : 300;
 		entry->retry_count = 3;
+	} else if (kind == CLI_SETUP_AUDIO) {
+		entry->timeout_seconds = 600;
 	} else if (kind == CLI_SETUP_IMAGE) {
 		entry->timeout_seconds = 300;
 	} else {
@@ -274,17 +278,18 @@ int cli_setup_provider_choice(int kind, const struct config_model_entry *entry)
 
 const char *cli_setup_model_label(int kind)
 {
-	const char *names[] = {"Text model", "Vision model", "Image model", "Video model"};
+	const char *names[] = {"Text model", "Vision model", "Image model", "Video model",
+			       "Audio model"};
 	return kind >= 0 && kind < CLI_SETUP_MODEL_COUNT ? names[kind] : "Model";
 }
 
 void cli_setup_prepare_model(struct cli_setup_state *state, int kind)
 {
 	int primary = cli_setup_provider_choice(CLI_SETUP_TEXT, &state->entries[CLI_SETUP_TEXT]);
-	int provider = kind == CLI_SETUP_VIDEO	 ? 1
-		       : kind == CLI_SETUP_IMAGE ? (primary == 3 ? 2 : 1)
-		       : primary <= 3		 ? primary
-						 : 1;
+	int provider = (kind == CLI_SETUP_VIDEO || kind == CLI_SETUP_AUDIO) ? 1
+		       : kind == CLI_SETUP_IMAGE			    ? (primary == 3 ? 2 : 1)
+		       : primary <= 3					    ? primary
+									    : 1;
 	struct config_model_entry *entry = &state->entries[kind];
 	cli_setup_model_defaults(kind, provider, entry);
 	const struct config_model_entry *text = &state->entries[CLI_SETUP_TEXT];

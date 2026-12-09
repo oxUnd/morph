@@ -8,7 +8,7 @@ enum tool_media_operation tool_media_operation_for_name(const char *name)
 		return TOOL_MEDIA_NONE;
 
 	if (!strcmp(name, "img_gen") || !strcmp(name, "img_inpaint") ||
-	    !strcmp(name, "img_compose") || !strcmp(name, "vid_gen"))
+	    !strcmp(name, "img_compose") || !strcmp(name, "vid_gen") || !strcmp(name, "audio_gen"))
 		return TOOL_MEDIA_GENERATION;
 
 	if (!strcmp(name, "img_resize") || !strcmp(name, "img_convert"))
@@ -24,6 +24,8 @@ const char *tool_artifact_kind_name(enum tool_artifact_kind kind)
 		return "image";
 	case TOOL_ARTIFACT_VIDEO:
 		return "video";
+	case TOOL_ARTIFACT_AUDIO:
+		return "audio";
 	case TOOL_ARTIFACT_FILE:
 	default:
 		return "file";
@@ -36,6 +38,8 @@ enum tool_artifact_kind tool_artifact_kind_from_string(const char *kind)
 		return TOOL_ARTIFACT_IMAGE;
 	if (kind && strcmp(kind, "video") == 0)
 		return TOOL_ARTIFACT_VIDEO;
+	if (kind && strcmp(kind, "audio") == 0)
+		return TOOL_ARTIFACT_AUDIO;
 	return TOOL_ARTIFACT_FILE;
 }
 

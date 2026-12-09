@@ -118,6 +118,9 @@ static char *build_recipe(struct db *db, const char *tool_name,
 		cJSON_GetObjectItemCaseSensitive(arguments, "reference_videos"),
 		"video");
 	add_reference_value(db, references,
+			    cJSON_GetObjectItemCaseSensitive(arguments, "reference_video"),
+			    "video");
+	add_reference_value(db, references,
 		cJSON_GetObjectItemCaseSensitive(arguments, "reference_audios"),
 		"audio");
 	if (!strcmp(tool_name, "img_inpaint") ||
@@ -144,6 +147,9 @@ static int insert_output(const struct runtime_output_context *context,
 	} else if (artifact->kind == TOOL_ARTIFACT_VIDEO) {
 		record.kind = "video";
 		model = context->config ? &context->config->models.video : NULL;
+	} else if (artifact->kind == TOOL_ARTIFACT_AUDIO) {
+		record.kind = "audio";
+		model = context->config ? &context->config->models.audio : NULL;
 	} else {
 		return 0;
 	}
@@ -177,8 +183,7 @@ static void emit_output_created(const struct runtime_output_context *context,
 		return;
 	cJSON_AddNumberToObject(data, "output_id", (double)id);
 	cJSON_AddNumberToObject(data, "session_id", (double)context->session_id);
-	cJSON_AddStringToObject(data, "kind",
-		artifact->kind == TOOL_ARTIFACT_VIDEO ? "video" : "image");
+	cJSON_AddStringToObject(data, "kind", tool_artifact_kind_name(artifact->kind));
 	cJSON_AddStringToObject(data, "path", artifact->path);
 	cJSON_AddNumberToObject(data, "width", artifact->width);
 	cJSON_AddNumberToObject(data, "height", artifact->height);

@@ -88,6 +88,7 @@ struct runtime_models runtime_context_models_borrow(struct runtime_context *ctx)
 	models.vision = ctx->vision_llm;
 	models.image = ctx->img_llm;
 	models.video = ctx->vid_llm;
+	models.audio = ctx->audio_llm;
 	return models;
 }
 
@@ -102,11 +103,13 @@ void runtime_context_update_models(struct runtime_context *ctx, const struct run
 	ctx->vision_llm = models->vision;
 	ctx->img_llm = models->image;
 	ctx->vid_llm = models->video;
+	ctx->audio_llm = models->audio;
 	if (ctx->react) {
 		ctx->react->tool_models = (struct tool_runtime_models){
 			.vision = models->vision,
 			.image = models->image,
 			.video = models->video,
+			.audio = models->audio,
 		};
 	}
 }
@@ -277,6 +280,7 @@ struct runtime_shutdown_resources runtime_context_shutdown_resources(struct runt
 	cleanup.vision = &ctx->vision_llm;
 	cleanup.image = &ctx->img_llm;
 	cleanup.video = &ctx->vid_llm;
+	cleanup.audio = &ctx->audio_llm;
 	cleanup.free_skill_registry = free_skill_registry;
 	return cleanup;
 }

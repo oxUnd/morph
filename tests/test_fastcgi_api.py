@@ -109,6 +109,17 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
     cookie_auth = {'HTTP_COOKIE': cookie.split(';', 1)[0]}
     assert token not in metadata['stream_url'], metadata
     assert metadata['mime'] == 'video/mp4', metadata
+    for extension, mime in [('wav', 'audio/wav'), ('mp3', 'audio/mpeg'),
+                            ('ogg', 'audio/ogg'), ('pcm', 'audio/pcm')]:
+        name = f'audio-fixture.{extension}'
+        (workspace / name).write_bytes(data)
+        audio_query = urllib.parse.urlencode({'root': 'workspace', 'path': name})
+        status, _, raw = call(endpoint, 'GET', files + '/meta', query=audio_query, extra=auth)
+        assert status == 200 and json.loads(raw)['mime'] == mime, (status, raw)
+        status, audio_headers, audio_bytes = call(endpoint, 'GET', files + '/content',
+            query=audio_query, extra={**auth, 'HTTP_RANGE': 'bytes=2-6'}, binary=True)
+        assert status == 206 and audio_bytes == data[2:7], (status, audio_bytes)
+        assert audio_headers['content-type'] == mime, audio_headers
     assert urllib.parse.parse_qs(urllib.parse.urlsplit(metadata['stream_url']).query) == \
         urllib.parse.parse_qs(query), metadata
     for header, expected, content_range in [

@@ -101,6 +101,45 @@ TEST_F(RuntimeOutputTest, RecordsRecipeMetadataReferencesAndEmitsEvent)
 	cJSON_Delete(root);
 }
 
+TEST_F(RuntimeOutputTest, AudioKeepsItsOwnProvenanceAndArtifactKind)
+{
+	struct config config{};
+	config_set_defaults(nullptr, &config);
+	std::strcpy(config.models.audio.provider, "volcengine");
+	std::strcpy(config.models.audio.model, "ep-audio-fixture");
+	struct tool_artifact_list artifacts{};
+	artifacts.count = 1;
+	artifacts.items[0].kind = TOOL_ARTIFACT_AUDIO;
+	std::strcpy(artifacts.items[0].path, "/tmp/generated.wav");
+	std::strcpy(artifacts.items[0].mime, "audio/wav");
+	artifacts.items[0].duration_seconds = 5;
+	struct react_output_event event{};
+	event.type = REACT_STEP_OBSERVATION;
+	event.status = REACT_OUTPUT_COMPLETED;
+	event.tool_name = "audio_gen";
+	event.tool_args =
+		R"({"prompt":"Say hello.","reference_video":"https://example.com/ref.mp4"})";
+	event.artifacts = &artifacts;
+	int events = 0;
+	struct runtime_output_context context{
+		&db, &config, 0, "generate speech", "audio-turn", count_created, &events};
+	ASSERT_EQ(runtime_output_record_event(&context, &event), 0);
+	EXPECT_EQ(events, 1);
+	char *json NB_CLEANUP(nb_charp_cleanup) =
+		runtime_output_json_by_path_copy(&db, "/tmp/generated.wav");
+	ASSERT_NE(json, nullptr);
+	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+	ASSERT_NE(root, nullptr);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(root, "kind")), "audio");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(root, "model")), "ep-audio-fixture");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(root, "provider")), "volcengine");
+	cJSON *references = cJSON_GetObjectItem(cJSON_GetObjectItem(root, "recipe"), "references");
+	ASSERT_EQ(cJSON_GetArraySize(references), 1);
+	EXPECT_STREQ(cJSON_GetStringValue(
+			     cJSON_GetObjectItem(cJSON_GetArrayItem(references, 0), "kind")),
+		     "video");
+}
+
 TEST_F(RuntimeOutputTest, DuplicateArtifactPathIsIdempotent)
 {
 	struct tool_artifact_list artifacts{};

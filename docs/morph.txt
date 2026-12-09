@@ -15,7 +15,7 @@ CONTENTS						*morph-contents*
 
 	*morph-quickstart*	First run
 	*morph-config*		Configuration file
-	*morph-models*		Text, vision, image, and video models
+	*morph-models*		Text, vision, image, video, and audio models
 	*morph-cli*		Interactive CLI commands
 	*morph-tools*		Built-in tools and permissions
 	*morph-checkpoints*	Checkpoints and rewind
@@ -213,7 +213,8 @@ and Designer require text, vision and image. Other capabilities are optional.
 Setup prepares the required model defaults and opens one overview. With keys
 already configured/exported, accept the role and save. Optional capabilities
 stay off until enabled; settings open only when selected. Every model edit shows
-Text, Vision, Image or Video together with its provider and current model.
+Text, Vision, Image, Video or Audio together with its provider and current model.
+Audio generation is optional for every role.
 Connect accounts and save asks only for missing credentials; models sharing the
 same missing provider credential reuse one entry. Save for later skips connecting.
 API URLs, context windows, and output limits remain under Advanced settings.
@@ -292,6 +293,7 @@ Important sections:
 	[model.approval]	Optional separate model for automatic permission review.
 	[model.image]	Image generation/editing model.
 	[model.video]	Video generation model.
+	[model.audio]	Optional audio generation model.
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.
 	[permissions]	Access boundary, approval policy and reviewer.
@@ -352,6 +354,7 @@ Morph uses separate configuration roles for each model workload:
 	[model.vision]	Optional image understanding, OCR, and img_qa.
 	[model.image]	img_gen, img_inpaint, img_compose.
 	[model.video]	vid_gen.
+	[model.audio]	Optional audio_gen; independent credentials and timeout.
 
 OpenAI-compatible text example:
 
@@ -513,8 +516,68 @@ generate_audio. Models that support audio generation default to
 generate_audio = true; callers can explicitly disable it when no reference
 audio is supplied.
 
-If image or video generation fails with "not configured", check the matching
-[model.image] or [model.video] section and its API key environment variable.
+Audio generation					*morph-model-audio*
+
+Configure Seed Audio 1.5 separately:
+
+	[model.audio]
+	provider = "volcengine"
+	# Optional; inferred from provider when omitted.
+	adapter = "volcengine-audio"
+	model = "doubao-seed-audio-1-5-261128"
+	api_base = "https://ark.cn-beijing.volces.com/api/v3"
+	api_key_env = "VOLCENGINE_API_KEY"
+	timeout_seconds = 600
+	# Optional provider settings; call arguments override format/sample rate.
+	extra_body_json = '{"watermark":true,"audio_config":{"speech_rate":0}}'
+
+Export VOLCENGINE_API_KEY before starting Morph. Audio is optional in setup;
+no model is configured by default, and audio_gen is registered only when
+model.audio.model is nonempty. It never falls back to text, image or video.
+Custom gateways can use provider = "custom" with adapter = "volcengine-audio".
+CLI and FastCGI use the same audio model and tool configuration. FastCGI serves
+generated audio through each user's authenticated output-file endpoints.
+
+The adapter uses the synchronous Ark POST /contents/generations endpoint.
+It targets Seed Audio 1.5, not the legacy Seed Audio 1.0 OpenSpeech protocol.
+The default request timeout is 600 seconds. Generation requests are not
+automatically retried or polled; cancellation reaches generation and download.
+
+audio_gen requires prompt (1-10000 Unicode characters). Include exact spoken
+dialogue and describe voices, background music, effects and timing; pure music
+generation is unsupported. Supported optional inputs:
+
+	reference_audios	Up to 6 ordered MP3/WAV paths, HTTP(S) URLs,
+				speaker:// IDs or file://file-v- voice IDs.
+	reference_image	One image path or HTTP(S) URL; cannot accompany
+				audio or video references.
+	reference_video	One HTTP(S) URL or authorized tos:// URI;
+				local videos are not accepted by this API.
+	output_format	wav (provider default), mp3, pcm or ogg_opus.
+	sample_rate	8000, 16000, 24000, 32000, 44100 or 48000 Hz;
+				ogg_opus requires 48000 Hz.
+
+Local audio references are limited to 15 MiB each and images to 10 MiB;
+Morph authorizes local reads before encoding them. The provider validates
+media duration and dimensions: reference audio is 2-30 seconds each and at
+most 180 seconds total; MP4/MOV video is 4-360 seconds. Generation produces
+at most six minutes. Duration is controlled in the prompt.
+
+The saved audio path, format and duration_ms are returned, with an audio
+artifact and generation recipe under general.output_dir (default
+~/.morph/output). Provider usage.duration_ms is recorded as audio_duration_ms
+in model_audio usage metadata; audio duration does not currently charge local
+credits. Extra JSON may set output_format, audio_config and watermark, but
+cannot replace model or content. include and dubbing_config are rejected:
+audio_gen currently handles text/reference generation, not track separation,
+video dubbing or subtitle output.
+
+Official API reference:
+	https://docs.volcengine.com/docs/ark/generate-audio-api?lang=zh
+
+If media generation fails with "not configured", check the matching
+[model.image], [model.video] or [model.audio] section and its API key environment
+variable.
 
 ==============================================================================
 CLI COMMANDS						*morph-cli*
@@ -739,6 +802,7 @@ Creative and processing tools include:
 	img_resize	Resize images.
 	img_convert	Convert image formats.
 	vid_gen		Generate video.
+	audio_gen	Generate speech with music/effects using model.audio.
 
 Workspace, task, and configuration tools include:
 
@@ -1385,6 +1449,11 @@ TROUBLESHOOTING					*morph-troubleshooting*
 "no multimodal LLM configured"
 
 	img_qa uses [model.vision]. Configure a vision-capable model there.
+
+"[model.audio] is not configured" / audio_gen is absent
+
+	Configure [model.audio] with provider, model, api_base and api_key_env.
+	See |morph-model-audio|. Changing model.text does not enable audio generation.
 
 "video adapter does not support reference videos/audios"
 

@@ -337,6 +337,8 @@ void config_set_defaults(struct nb_log *logger, struct config *cfg)
 		sizeof(cfg->models.video.api_key_env) - 1);
 	cfg->models.video.poll_interval_seconds = 5;
 	cfg->models.video.poll_timeout_seconds = 600;
+	/* Audio generation is opt-in and has no fallback to another model role. */
+	cfg->models.audio.timeout_seconds = 600;
 
 	cfg->credits.daily_limit = -1;
 	strncpy(cfg->credits.currency, "USD",
@@ -790,6 +792,7 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 	load_model_entry(model_tbl, "vision", &cfg->models.vision);
 	load_model_entry(model_tbl, "image", &cfg->models.image);
 	load_model_entry(model_tbl, "video", &cfg->models.video);
+	load_model_entry(model_tbl, "audio", &cfg->models.audio);
 	load_model_entry(model_tbl, "approval", &cfg->models.approval);
 	load_credits_config(tbl, &cfg->credits);
 

@@ -37,7 +37,7 @@ protected:
 		std::filesystem::remove_all(dir);
 	}
 	int run_custom(const std::string &answers) {
-		return run_custom_raw("\n" + answers + "\n");
+		return run_custom_raw("\n" + answers + "\n\n");
 	}
 	int run_custom_raw(const std::string &answers, bool update = false) {
 		auto role = answers.find('\n');
@@ -84,6 +84,7 @@ TEST_F(CliSetupTest, SkipOptionalModels) {
 	EXPECT_STREQ(cfg.models.vision.model, "");
 	EXPECT_STREQ(cfg.models.image.model, "");
 	EXPECT_STREQ(cfg.models.video.model, "");
+	EXPECT_STREQ(cfg.models.audio.model, "");
 	EXPECT_TRUE(cfg.exec.allow_host_execution);
 	EXPECT_TRUE(cfg.react.hitl_auto_approve_readonly);
 	EXPECT_TRUE(cfg.react.hitl_auto_approve_media);
@@ -97,7 +98,7 @@ TEST_F(CliSetupTest, SkipOptionalModels) {
 	ASSERT_NE(saved, nullptr);
 	nb_toml *parsed = nb_toml_parse(nb_str_from_cstr(saved), nullptr);
 	ASSERT_TRUE(parsed);
-	for (const char *kind : {"image", "video"}) {
+	for (const char *kind : {"image", "video", "audio"}) {
 		const nb_toml_value *entry = nb_toml_table_get_cstr(
 			nb_toml_table_get_cstr(nb_toml_root(parsed), "model"), kind);
 		EXPECT_EQ(nb_toml_type_of(nb_toml_table_get_cstr(entry, "api_key")), NB_TOML_NONE);
@@ -187,7 +188,7 @@ TEST_F(CliSetupTest, SetupWritesOnlyTheSelectedCredentialSource) {
 	nb_buf saved_contents_buffer NB_CLEANUP(nb_buf_destroy) = {};
 	char *saved_contents_copy NB_CLEANUP(nb_charp_cleanup) = NULL;
 
-	ASSERT_GE(run_custom_raw("7\n" + std::string(21, '\n')), 0);
+	ASSERT_GE(run_custom_raw("7\n" + std::string(22, '\n')), 0);
 	char *saved = (nb_file_read_all(path.c_str(), &saved_contents_buffer, 0, NULL) == NB_OK &&
 				       (saved_contents_copy = (char *)malloc(
 						nb_buf_len(&saved_contents_buffer) + 1)) != NULL
@@ -219,7 +220,7 @@ TEST_F(CliSetupTest, ReconfigureRemovesEnvironmentFieldWhenKeepingDirectKey) {
 		"api_base='http://localhost:1234/v1'\napi_key='fixture-secret'\n"
 		"api_key_env='OLD_KEY' # retain this comment\n";
 	ASSERT_EQ(nb_file_write_all(path.c_str(), old.c_str(), old.size(), NULL), 0);
-	ASSERT_GE(run_custom_raw(std::string(11, '\n'), true), 0);
+	ASSERT_GE(run_custom_raw(std::string(12, '\n'), true), 0);
 	char *saved = (nb_file_read_all(path.c_str(), &saved_contents_buffer, 0, NULL) == NB_OK &&
 				       (saved_contents_copy = (char *)malloc(
 						nb_buf_len(&saved_contents_buffer) + 1)) != NULL
@@ -375,6 +376,7 @@ TEST_F(CliSetupTest, VisionUsesChatAdapterIndependentlyOfImageGeneration) {
 	EXPECT_STREQ(cfg.models.vision.api_key_env, "OPENAI_API_KEY");
 	EXPECT_STREQ(cfg.models.image.model, "");
 	EXPECT_STREQ(cfg.models.video.model, "");
+	EXPECT_STREQ(cfg.models.audio.model, "");
 }
 
 TEST_F(CliSetupTest, VisionAcceptsArkEndpoint) {
@@ -465,7 +467,7 @@ TEST_F(CliSetupTest, ThinkingPromptValidatesAndCanBeCancelled) {
 }
 
 TEST_F(CliSetupTest, VideoRoleRequiresAndConfiguresAllFourModels) {
-	ASSERT_GE(run_custom_raw("7\n" + std::string(21, '\n')), 0);
+	ASSERT_GE(run_custom_raw("7\n" + std::string(22, '\n')), 0);
 	struct config cfg;
 	ASSERT_EQ(config_load(nullptr, &cfg, path.c_str()), 0);
 	EXPECT_STRNE(cfg.models.text.model, "");
@@ -476,7 +478,7 @@ TEST_F(CliSetupTest, VideoRoleRequiresAndConfiguresAllFourModels) {
 	EXPECT_NE(transcript.find("Vision model (required)"), std::string::npos);
 	EXPECT_NE(transcript.find("Image model (required)"), std::string::npos);
 	EXPECT_NE(transcript.find("Video model (required)"), std::string::npos);
-	EXPECT_EQ(transcript.find("1) Skip"), std::string::npos);
+	EXPECT_GT(transcript.find("1) Skip"), transcript.find("Audio model (optional)"));
 	EXPECT_NE(transcript.find("Run morph again"), std::string::npos);
 	char *prompt = nullptr;
 	ASSERT_EQ(morph_prompt_load(nullptr, cfg.prompt.system_prompt_file, nullptr, &prompt), 0);
@@ -505,7 +507,7 @@ TEST_F(CliSetupTest, ReconfigureKeepsValuesCredentialsAndCustomPromptAndCreatesB
 		"[[mcp.servers]]\nname='custom'\ntransport='stdio'\ncommand='custom-command'\n"
 		"[context]\nkeep_recent_rounds=3\n";
 	ASSERT_EQ(nb_file_write_all(path.c_str(), old.c_str(), old.size(), NULL), 0);
-	ASSERT_GE(run_custom_raw(std::string(11, '\n'), true), 0);
+	ASSERT_GE(run_custom_raw(std::string(12, '\n'), true), 0);
 	struct config cfg;
 	ASSERT_EQ(config_load(nullptr, &cfg, path.c_str()), 0);
 	EXPECT_STREQ(cfg.models.text.model, "private-model");
@@ -576,7 +578,7 @@ TEST_F(CliSetupTest, RolePromptReplacementPreservesOriginalPromptFiles) {
 	ASSERT_EQ(nb_file_write_all(custom.c_str(), "Customized instructions", 23, NULL), 0);
 	std::string old = "[prompt]\nmode='replace'\nsystem_prompt_file='" + custom + "'\n";
 	ASSERT_EQ(nb_file_write_all(path.c_str(), old.c_str(), old.size(), NULL), 0);
-	ASSERT_GE(run_custom_raw("5\n2\n" + std::string(10, '\n'), true), 0);
+	ASSERT_GE(run_custom_raw("5\n2\n" + std::string(11, '\n'), true), 0);
 	struct config cfg;
 	ASSERT_EQ(config_load(nullptr, &cfg, path.c_str()), 0);
 	EXPECT_STRNE(cfg.prompt.system_prompt_file, custom.c_str());
@@ -615,17 +617,37 @@ TEST_F(CliSetupTest, EveryRoleRendersAndUsesExplicitModelRequirements) {
 		EXPECT_TRUE(cli_setup_role_requires(i, CLI_SETUP_TEXT));
 		free(text);
 	}
-	for (int i = 0; i < CLI_SETUP_MODEL_COUNT; i++)
+	for (int i = 0; i < CLI_SETUP_AUDIO; i++)
 		EXPECT_TRUE(cli_setup_role_requires(CLI_SETUP_VIDEO_CREATOR, i));
+
+	EXPECT_FALSE(cli_setup_role_requires(CLI_SETUP_VIDEO_CREATOR, CLI_SETUP_AUDIO));
 }
 
-TEST_F(CliSetupTest, ReconfigureUsesSavedVideoRoleAndNeverAddsSkipSteps) {
+TEST(CliSetupDefaults, AudioIsOptionalAndUsesIndependentArkProtocol)
+{
+	struct config_model_entry entry{};
+	cli_setup_model_defaults(CLI_SETUP_AUDIO, 1, &entry);
+	EXPECT_STREQ(entry.provider, "volcengine");
+	EXPECT_STREQ(entry.adapter, "volcengine-audio");
+	EXPECT_STREQ(entry.model, "doubao-seed-audio-1-5-261128");
+	EXPECT_STREQ(entry.api_key_env, "VOLCENGINE_API_KEY");
+	EXPECT_EQ(entry.timeout_seconds, 600);
+	EXPECT_EQ(entry.poll_timeout_seconds, 0);
+	EXPECT_EQ(entry.context_limit, 0);
+	cli_setup_model_defaults(CLI_SETUP_AUDIO, 2, &entry);
+	EXPECT_STREQ(entry.provider, "custom");
+	EXPECT_STREQ(entry.adapter, "volcengine-audio");
+	EXPECT_STREQ(entry.model, "");
+}
+
+TEST_F(CliSetupTest, ReconfigureUsesSavedVideoRoleAndKeepsAudioOptional)
+{
 	nb_buf saved_contents_buffer NB_CLEANUP(nb_buf_destroy) = {};
 	char *saved_contents_copy NB_CLEANUP(nb_charp_cleanup) = NULL;
 
-	ASSERT_GE(run_custom_raw("7\n" + std::string(21, '\n')), 0);
-	ASSERT_GE(run_custom_raw(std::string(23, '\n'), true), 0);
-	EXPECT_EQ(transcript.find("1) Skip"), std::string::npos);
+	ASSERT_GE(run_custom_raw("7\n" + std::string(22, '\n')), 0);
+	ASSERT_GE(run_custom_raw(std::string(24, '\n'), true), 0);
+	EXPECT_GT(transcript.find("1) Skip"), transcript.find("Audio model (optional)"));
 	EXPECT_NE(transcript.find("Video model (required)"), std::string::npos);
 	char *saved = (nb_file_read_all(path.c_str(), &saved_contents_buffer, 0, NULL) == NB_OK &&
 				       (saved_contents_copy = (char *)malloc(
@@ -647,7 +669,7 @@ TEST_F(CliSetupTest, ReconfigureRejectsSymlinksAndPublishesPrivateFiles) {
 	ASSERT_EQ(unlink(path.c_str()), 0);
 	ASSERT_EQ(nb_file_write_all(path.c_str(), "[memory]\nenabled=false\n", 23, NULL), 0);
 	ASSERT_EQ(chmod(path.c_str(), 0644), 0);
-	ASSERT_GE(run_custom_raw(std::string(11, '\n'), true), 0);
+	ASSERT_GE(run_custom_raw(std::string(12, '\n'), true), 0);
 	struct stat st{};
 	ASSERT_EQ(stat(path.c_str(), &st), 0);
 	EXPECT_EQ(st.st_mode & 0777, 0600);
@@ -878,11 +900,11 @@ TEST_F(CliSetupTest, RoleSnapshotsHaveReadableNamesAndReuseUnchangedContent) {
 	ASSERT_EQ(config_load(nullptr, &cfg, path.c_str()), 0);
 	std::string first = cfg.prompt.system_prompt_file;
 	EXPECT_EQ(first, path + ".prompts/general.md");
-	ASSERT_GE(run_custom_raw("1\n2\n" + std::string(10, '\n'), true), 0);
+	ASSERT_GE(run_custom_raw("1\n2\n" + std::string(11, '\n'), true), 0);
 	ASSERT_EQ(config_load(nullptr, &cfg, path.c_str()), 0);
 	EXPECT_EQ(std::string(cfg.prompt.system_prompt_file), first);
 	ASSERT_EQ(nb_file_write_all(first.c_str(), "Custom instructions", 19, NULL), 0);
-	ASSERT_GE(run_custom_raw("1\n2\n" + std::string(10, '\n'), true), 0);
+	ASSERT_GE(run_custom_raw("1\n2\n" + std::string(11, '\n'), true), 0);
 	ASSERT_EQ(config_load(nullptr, &cfg, path.c_str()), 0);
 	std::filesystem::path next = cfg.prompt.system_prompt_file;
 	EXPECT_NE(next.string(), first);

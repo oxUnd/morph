@@ -25,8 +25,9 @@ void runtime_usage_restore(struct model_usage_sink *sink, void *previous)
 
 int runtime_model_usage_is_billable(const struct model_usage *usage)
 {
-	return usage && (usage->input_tokens > 0 || usage->output_tokens > 0 ||
-			 usage->image_units > 0 || usage->video_seconds > 0);
+	return usage &&
+	       (usage->input_tokens > 0 || usage->output_tokens > 0 || usage->image_units > 0 ||
+		usage->video_seconds > 0 || usage->audio_duration_ms > 0);
 }
 
 char *runtime_model_usage_metadata_copy(const struct model_usage *usage)
@@ -67,6 +68,8 @@ char *runtime_model_usage_metadata_copy(const struct model_usage *usage)
 		cJSON_AddNumberToObject(obj, "reasoning_tokens", (double)usage->reasoning_tokens);
 	if (usage->audio_tokens > 0)
 		cJSON_AddNumberToObject(obj, "audio_tokens", (double)usage->audio_tokens);
+	if (usage->audio_duration_ms > 0)
+		cJSON_AddNumberToObject(obj, "audio_duration_ms", (double)usage->audio_duration_ms);
 	if (usage->image_tokens > 0)
 		cJSON_AddNumberToObject(obj, "image_tokens", (double)usage->image_tokens);
 	json = cJSON_PrintUnformatted(obj);

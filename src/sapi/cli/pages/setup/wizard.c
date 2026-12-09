@@ -125,14 +125,17 @@ static int cli_wizard_configure_model(FILE *in, FILE *out, int kind,
 					     "Other (vision chat compatible)"
 		: kind == CLI_SETUP_IMAGE
 			? "Provider: 1) OpenAI  2) Volcengine  3) Other (OpenAI Images compatible)"
+		: kind == CLI_SETUP_AUDIO
+			? "Provider: 1) Volcengine  2) Other (Volcengine Audio compatible)"
 			: "Provider: 1) Volcengine  2) Other (Volcengine Video compatible)";
 	int previous = cli_setup_provider_choice(kind, entry);
 	char fallback[16];
 	snprintf(fallback, sizeof(fallback), "%d", previous);
-	int selected = cli_wizard_choice(in, out, menu, fallback,
-					 kind == CLI_SETUP_TEXT || kind == CLI_SETUP_VISION ? 4
-					 : kind == CLI_SETUP_VIDEO			    ? 2
-											    : 3);
+	int selected =
+		cli_wizard_choice(in, out, menu, fallback,
+				  kind == CLI_SETUP_TEXT || kind == CLI_SETUP_VISION	 ? 4
+				  : (kind == CLI_SETUP_VIDEO || kind == CLI_SETUP_AUDIO) ? 2
+											 : 3);
 	if (selected < 0)
 		return selected;
 
@@ -432,8 +435,8 @@ static int cli_wizard_load_existing(const char *path, struct cli_setup_state *st
 	if (rc == 0) {
 		const struct config_model_entry *models[] = {
 			&config->models.text, &config->models.vision, &config->models.image,
-			&config->models.video};
-		const char *names[] = {"text", "vision", "image", "video"};
+			&config->models.video, &config->models.audio};
+		const char *names[] = {"text", "vision", "image", "video", "audio"};
 		nb_toml *parsed NB_CLEANUP(nb_toml_cleanup) =
 			nb_toml_parse(nb_str_from_parts(*original, len), &parse_error);
 		const nb_toml_value *model = nb_toml_table_get_cstr(nb_toml_root(parsed), "model");
@@ -631,7 +634,7 @@ static int cli_wizard_save_setup(struct cli_setup_state *state, const char *path
 	nb_buf published_contents_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 	char *published_contents_copy NB_CLEANUP(nb_charp_cleanup) = NULL;
 
-	const char *names[] = {"text", "vision", "image", "video"};
+	const char *names[] = {"text", "vision", "image", "video", "audio"};
 	for (int i = 0; i < CLI_SETUP_MODEL_COUNT; i++)
 		if (cli_setup_role_requires(state->role, i) &&
 		    !cli_setup_model_complete(i, &state->entries[i]))
@@ -817,7 +820,8 @@ static int cli_wizard_setup_run(struct cli_application *ctx, const char *path, F
 						i == CLI_SETUP_TEXT	? "text"
 						: i == CLI_SETUP_VISION ? "vision"
 						: i == CLI_SETUP_IMAGE	? "image"
-									: "video",
+						: i == CLI_SETUP_VIDEO	? "video"
+									: "audio",
 						entry->api_key_env);
 				rc = 1;
 			}

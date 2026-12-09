@@ -38,7 +38,7 @@
 
 ## Architecture
 - **ReAct** `src/agent/react.c`: Thought → Action → Observation → Guardrail → Final, via OpenAI Function Calling (not text parsing).
-- **Models**: configure text chat, vision understanding, image generation and video generation independently under `[model.text]`, `[model.vision]`, `[model.image]` and `[model.video]`.
+- **Models**: configure text chat, vision understanding, image generation, video generation and optional audio generation independently under `[model.text]`, `[model.vision]`, `[model.image]`, `[model.video]` and `[model.audio]`.
 - **Runtime service** `src/runtime/`: process-level owner. Frontends use opaque runtime/client handles and submit explicit session requests through `runtime_client_request_copy()`. Responses, events and interaction requests arrive on the client channel; each frontend owns navigation and presentation. `runtime_execute_turn()` remains the synchronous compatibility engine. Frontends never reimplement init/exec/persistence/shutdown. See `docs/runtime-architecture.md` and `docs/runtime-request-response.md`.
 - **TUI**: The CLI uses the companion `nothing-tui` framework through its public
   `<nothing/tui/...>` headers. The application in `src/sapi/cli/` embeds
@@ -51,7 +51,7 @@
 - **Permissions** `src/permission/`: shared access/approval/reviewer policy, grants and review routing. Runtime owns the context, human/model adapters and application presets; frontends use `runtime_permission_get_policy()` / `_set_policy()`. Concrete tools describe operations; opaque tools use the registry gate. Descendants share authority. See `docs/permissions-design.md` and `docs/permissions-acceptance.md`.
 - **Tools** `src/agent/tools/`:
   - inspection: credits, memory, file_read/list/info, img_info; interaction and session state: memory_preference, memory_update, plan, update_plan, activate_skill, ask_user
-  - media: img_gen, img_qa, img_inpaint, img_compose, img_annotate, img_resize, img_convert, vid_gen
+  - media: img_gen, img_qa, img_inpaint, img_compose, img_annotate, img_resize, img_convert, vid_gen, audio_gen
   - workspace: apply_patch, checkpoint, config_validate, tasks, request_permissions
   - shell: `exec`, `background` — `exec` AST-parses a command into its program set and enters the shared permission layer. Bounded workspace commands run directly; missing authority is reviewed (allow/session/always/deny). It returns a session for long-running work that `background` manages. `background` supports `list`, `poll`, `wait`, `write`, `interrupt`, `kill`; waits default to 30 seconds, and `wait` collects through intermediate output until exit. Async jobs emit `process.started` / `process.completed`, remain visible in the CLI task area, and are inspected through `/jobs`. Finite jobs are collected before finalizing unless `notify_only` was explicitly requested; persistent servers use `service`. Replaces the former `bash_exec`.
   - dynamic tools: tool_create/promote/delete/history/diff/rollback

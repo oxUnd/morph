@@ -119,6 +119,7 @@ static const struct schema_entry schema[] = {
 	MODEL_FIELDS("vision"),
 	MODEL_FIELDS("image"),
 	MODEL_FIELDS("video"),
+	MODEL_FIELDS("audio"),
 	MODEL_FIELDS("approval"),
 	TABLE("permissions"),
 	ENUM("permissions.access", 31, "read_only|workspace|full"),
@@ -701,7 +702,11 @@ static int validate_model_extra_body(const nb_toml_value *model, const char *nam
 			"%s must contain a JSON object", path);
 	}
 	cJSON_ArrayForEach(item, extra) {
-		if (item->string && llm_option_key_is_reserved(item->string)) {
+		if (item->string &&
+		    (llm_option_key_is_reserved(item->string) ||
+		     (!strcmp(name, "audio") &&
+		      (!strcmp(item->string, "content") || !strcmp(item->string, "include") ||
+		       !strcmp(item->string, "dubbing_config"))))) {
 			char key[CONFIG_MAX_KEY_LEN];
 
 			strncpy(key, item->string, sizeof(key) - 1);
@@ -755,9 +760,8 @@ static int validate_relations(const nb_toml_value *root, struct config_validatio
 	const nb_toml_value *inline_output = table_get(exec, "max_inline_output");
 	const nb_toml_value *session_output = table_get(exec, "max_session_output");
 	const nb_toml_value *model = table_get(root, "model");
-	static const char *const model_names[] = {
-		"text", "vision", "image", "video", "approval"
-	};
+	static const char *const model_names[] = {"text",  "vision", "image",
+						  "video", "audio",  "approval"};
 	double summarize_ratio = 0.8;
 	double target_ratio = 0.5;
 	int64_t inline_limit = 32768;

@@ -57,6 +57,7 @@ struct runtime_context {
 	struct model *vision_llm;
 	struct model *img_llm;
 	struct model *vid_llm;
+	struct model *audio_llm;
 	struct mcp_registry mcp;
 	struct tool_context *tctx;
 	struct agent_control *agents;

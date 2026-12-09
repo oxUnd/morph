@@ -25,7 +25,8 @@ the working directory only when the skill-relative manual is unavailable.
 Read the relevant tagged sections, not the entire manual. If no matching manual
 is readable, state that limitation rather than inventing commands or settings.
 
-For setup, model configuration, thinking, recap settings, process waits, or host automation, read
+For setup, model configuration (including model.audio / Seed Audio generation),
+thinking, recap settings, process waits, or host automation, read
 [references/configuration.md](references/configuration.md). It explains the
 current configuration distinctions and gives a complete DeepSeek example.
 When working in the source checkout, resolve discrepancies against
@@ -37,6 +38,9 @@ Do not assume an older installed binary supports unreleased source changes.
 - First run, onboarding, and the macOS Finder/Dock launcher (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
+- Audio generation with `audio_gen` and `[model.audio]`: `*morph-model-audio*`.
+  Use the Ark Seed Audio 1.5 adapter; see the configuration reference for supported
+  inputs and the separate legacy OpenSpeech protocol.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
   Turn messages, history and token totals commit atomically. History repair
   rejects stale proposals if history changes concurrently.
@@ -135,7 +139,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Prefer the first-run wizard for a missing config. It uses append mode, keeps
   completed answers in scrollback, and puts technical fields in Advanced settings.
   Use `morph setup` to reconfigure an existing file. The final save backs it up and merges the changes.
-- Distinguish text, vision understanding, image generation, and video generation.
+- Distinguish text, vision understanding, image generation, video generation,
+  and optional audio generation.
   Configuring one does not automatically configure the others.
 - Treat `adapter` as the wire-protocol selector, not another model/provider name.
   Keep provider-specific fields scoped to the selected adapter.

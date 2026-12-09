@@ -413,7 +413,7 @@ int config_text_merge_copy(const char *old, const char *patch, char **out)
 static int config_edit_model_name(const char *key)
 {
 	return strcmp(key, "text") == 0 || strcmp(key, "vision") == 0 ||
-	       strcmp(key, "image") == 0 || strcmp(key, "video") == 0;
+	       strcmp(key, "image") == 0 || strcmp(key, "video") == 0 || strcmp(key, "audio") == 0;
 }
 
 static int config_edit_unused_credential(const nb_toml_value *table, const char *key)

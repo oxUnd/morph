@@ -27,6 +27,7 @@ struct tool_runtime_models {
 	const struct model *vision;
 	const struct model *image;
 	const struct model *video;
+	const struct model *audio;
 };
 
 /* Borrowed callbacks and state remain alive through the complete tool call.

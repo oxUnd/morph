@@ -63,6 +63,7 @@ struct config_models {
 	struct config_model_entry vision;
 	struct config_model_entry image;
 	struct config_model_entry video;
+	struct config_model_entry audio;
 };
 
 #define CREDIT_PRICE_MAX 32

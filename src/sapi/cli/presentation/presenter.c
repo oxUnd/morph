@@ -1375,6 +1375,8 @@ static void cli_presenter_auth(struct cli_application *ctx, const struct morph_e
 			env_name = config->models.image.api_key_env;
 		else if (strcmp(backend, "video") == 0)
 			env_name = config->models.video.api_key_env;
+		else if (strcmp(backend, "audio") == 0)
+			env_name = config->models.audio.api_key_env;
 		else
 			env_name = config->models.text.api_key_env;
 	}

@@ -154,6 +154,18 @@ poll_timeout_seconds  = 1800
 # Legacy models remain configurable, but reference video/audio requires 2.0+:
 # model = "doubao-seedance-1-5-pro-251215"
 
+# Optional audio generation model (Seed Audio 1.5, Ark synchronous API).
+# Uncomment the complete section to enable audio_gen; no other role is used
+# as a fallback. The legacy Seed Audio 1.0 OpenSpeech API is not this adapter.
+# [model.audio]
+# provider = "volcengine"
+# adapter = "volcengine-audio"  # Optional when provider is volcengine.
+# model = "doubao-seed-audio-1-5-261128"
+# api_base = "https://ark.cn-beijing.volces.com/api/v3"
+# api_key_env = "VOLCENGINE_API_KEY"
+# timeout_seconds = 600
+# extra_body_json = '{"watermark":true,"audio_config":{"speech_rate":0}}'
+
 [credits]
 # Daily credit warning threshold. -1 disables warnings.
 daily_limit = -1
@@ -339,7 +351,7 @@ guardrail_max_llm_checks = 8
 # action_text = "Revise your answer to pass the custom check."
 # Disable specific tools by name. Supported tool names:
 # credits, memory, img_gen, img_qa, img_inpaint, img_compose, img_info,
-# img_resize, img_convert, img_annotate, vid_gen, file_read, file_list,
+# img_resize, img_convert, img_annotate, vid_gen, audio_gen, file_read, file_list,
 # file_info, config_validate, apply_patch, exec, process
 # This example disables apply_patch. Remove it from this array to enable the
 # Codex-style source editing tool on fronts that support it, such as the CLI.

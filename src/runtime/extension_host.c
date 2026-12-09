@@ -425,8 +425,8 @@ static int runtime_extension_add_artifact(void *host_data, enum tool_artifact_ki
 	struct runtime_extension_call *call = host_data;
 	char resolved[PATH_MAX];
 
-	if (kind < TOOL_ARTIFACT_FILE || kind > TOOL_ARTIFACT_VIDEO ||
-	    width < 0 || height < 0 || duration_seconds < 0)
+	if (kind < TOOL_ARTIFACT_FILE || kind > TOOL_ARTIFACT_AUDIO || width < 0 || height < 0 ||
+	    duration_seconds < 0)
 		return NB_ERR_INVAL;
 
 	int rc = runtime_extension_authorize_path(call, TOOL_PATH_READ, path,

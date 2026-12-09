@@ -259,6 +259,19 @@ def tests(driver, directory, production, cancelled_status):
         assert 'model = "vision-fixture"' in model_section(config, 'vision')
         assert 'model = "gpt-4o"' in model_section(config, 'text')
 
+        for width in (120, 80, 60):
+            t = start(f'audio-{width}', ready=True, size=(32, width))
+            t.click('Audio')
+            t.wait('Audio model')
+            t.click('Enable this model')
+            t.wait('doubao-seed-audio-1-5-261128')
+            config = t.save()
+            audio = model_section(config, 'audio')
+            assert 'adapter = "volcengine-audio"' in audio
+            assert 'model = "doubao-seed-audio-1-5-261128"' in audio
+            assert 'timeout_seconds = 600' in audio
+            assert 'poll_timeout_seconds' not in audio
+
         secret = 'fixture-session-secret-123'
         t = start('secret-mouse', ready=False, size=(32, 120))
         t.click('Use environment variable')

@@ -25,6 +25,7 @@ struct runtime_models {
 	struct model *vision;
 	struct model *image;
 	struct model *video;
+	struct model *audio;
 };
 
 struct runtime_bootstrap_profile {
@@ -80,6 +81,7 @@ struct runtime_shutdown_resources {
 	struct model **vision;
 	struct model **image;
 	struct model **video;
+	struct model **audio;
 	int free_skill_registry;
 };
 

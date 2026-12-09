@@ -37,6 +37,20 @@ static const char *artifact_mime(const char *kind, const char *path)
 	if (!strcmp(kind, "video"))
 		return dot && !strcmp(dot, ".webm") ? "video/webm" : "video/mp4";
 
+	if (!strcmp(kind, "audio")) {
+		if (dot && !strcmp(dot, ".mp3"))
+			return "audio/mpeg";
+
+		if (dot && (!strcmp(dot, ".ogg") || !strcmp(dot, ".opus")))
+			return "audio/ogg";
+
+		if (dot && !strcmp(dot, ".pcm"))
+			return "audio/pcm";
+
+		if (dot && !strcmp(dot, ".wav"))
+			return "audio/wav";
+	}
+
 	return "application/octet-stream";
 }
 

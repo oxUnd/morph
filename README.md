@@ -79,7 +79,9 @@ Run the setup wizard, then start Morph:
 
 The default configuration is `~/.morph/config.toml`. Use `-c <path>` to select
 another file. Reference credentials through `api_key_env` and set those variables
-before launch. Text, vision, image and video models are configured independently.
+before launch. Text, vision, image, video and optional audio models are configured
+independently. Set `[model.audio]` to enable Seed Audio 1.5 generation through
+`audio_gen`; see the commented audio example in `config.toml.example`.
 
 See [setup](docs/setup.md), [model defaults](docs/setup-model-defaults.md), and the
 [configuration reference](skills/morph-usage/references/configuration.md).

@@ -1166,7 +1166,7 @@ struct nt_view *cli_setup_form_add_borrow(struct nt_builder *builder, struct nt_
 	form->role_note = nt_label_add(
 		builder, view, cli_setup_role_get(state->role).description,
 		&(struct nt_view_options){.style = cli_setup_form_style(form, NT_THEME_MUTED, 0)});
-	static const char *const models[] = {"Text", "Vision", "Images", "Video"};
+	static const char *const models[] = {"Text", "Vision", "Images", "Video", "Audio"};
 	form->tabs = nt_tab_bar_add(builder, view, models, CLI_SETUP_MODEL_COUNT, 0, 0,
 				    &(struct nt_view_options){.height = 1, .margin = {.top = 1}});
 	cli_setup_form_add_focus(form, CLI_SETUP_FIELD_TABS, CLI_SETUP_FIELD_TAB, -1, form->tabs);

@@ -63,6 +63,7 @@ set(TEST_SOURCES
 	test_http.cpp
 	test_image.cpp
 	test_video.cpp
+	test_audio.cpp
 	test_skill.cpp
 	test_sync.cpp
 	test_bash_parse.cpp

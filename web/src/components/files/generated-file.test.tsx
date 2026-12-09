@@ -23,6 +23,42 @@ afterEach(() => {
 });
 
 describe("generated file card", () => {
+  it.each([
+    { extension: "wav", mime: "audio/wav" },
+    { extension: "mp3", mime: "audio/mpeg" },
+    { extension: "ogg", mime: "audio/ogg" },
+  ])(
+    "streams generated $extension audio after expanding its preview",
+    async ({ extension, mime }) => {
+      const selected: ManagedFile = {
+        ...file,
+        path: `speech.${extension}`,
+        name: `speech.${extension}`,
+        mime,
+        stream_url: `/api/sessions/s/files/content?root=output&path=speech.${extension}`,
+        generation: { prompt: 'A narrator says "Hello."', tool: "audio_gen" },
+      };
+      vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+      const content = vi.spyOn(api, "fileContent");
+      const view = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <FileMedia sessionId="s" reference={selected} alt="Generated audio" generated />
+        </QueryClientProvider>,
+      );
+      expect(view.container.querySelector("audio")).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: `${selected.name} Preview` }));
+      await waitFor(() =>
+        expect(view.container.querySelector("audio")?.getAttribute("src")).toBe(
+          selected.stream_url,
+        ),
+      );
+      expect(view.container.querySelector("audio")?.controls).toBe(true);
+      expect(content).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: `${selected.name} Hide` }));
+      expect(view.container.querySelector("audio")).toBeNull();
+    },
+  );
+
   it("streams a large generated video only after expanding its preview", async () => {
     const selected: ManagedFile = {
       ...file,

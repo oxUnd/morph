@@ -51,9 +51,14 @@ output budget.
 - Video generation keeps `doubao-seedance-2-0-mini-260615` as the economical default.
   It supports the reference-image/video/audio workflow; its capabilities and
   alternatives are in the same official model list.
+- The optional Audio tab selects `doubao-seed-audio-1-5-261128` with the
+  `volcengine-audio` adapter, verified against the
+  [Ark audio API](https://docs.volcengine.com/docs/ark/generate-audio-api?lang=zh)
+  on 2026-12-09. Audio remains disabled until explicitly configured.
 
 Morph writes its timeout recommendations explicitly: 600 seconds for text,
-300 seconds for vision and image generation, and video polling every 5 seconds
+300 seconds for vision and image generation, 600 seconds total for synchronous
+audio generation, and video polling every 5 seconds
 for up to 1800 seconds. Chat retains three retries for transient HTTP failures.
 These are application defaults, not provider capacity claims. Streaming chat
 timeouts measure idle/no-data time rather than total generation duration.
