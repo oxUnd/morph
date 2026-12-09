@@ -69,6 +69,9 @@ Do not assume an older installed binary supports unreleased source changes.
   Asynchronous notifications do not suspend process output/exit collection.
 - Suspected stalled downloads or job progress monitoring: `*morph-monitor*` and
   [Independent monitors](references/configuration.md#independent-monitors).
+  Monitor both stalls and sustained low throughput before long waits, renew ended
+  watches while needed, and confirm old writers have exited before changing
+  approach. Verify the resulting artifact or installation before claiming success.
 - AppleScript/System Events errors or explicit host execution: `*morph-tools*`
   and [Host execution](references/configuration.md#explicit-host-execution).
 - Dynamic JavaScript tools: `*morph-dynamic*` and

@@ -79,6 +79,28 @@ protected:
 		return id ? id : "";
 	}
 
+	bool await_watch(const std::string &id, const char *text, bool ended = false)
+	{
+		auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		while (std::chrono::steady_clock::now() < deadline) {
+			cJSON *status NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+			if (exec_tool_job_read(&registry, 42, id.c_str(), &status) != 0)
+				return false;
+
+			const char *output = cJSON_GetStringValue(cJSON_GetObjectItem(status, "stdout"));
+			const char *state = cJSON_GetStringValue(cJSON_GetObjectItem(status, "status"));
+			if (output && strstr(output, text) && state &&
+			    (!ended || strcmp(state, "running"))) {
+				exec_jobs_update(id.c_str(), jobs.jobs);
+				return true;
+			}
+
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+
+		return false;
+	}
+
 	tool_registry registry{};
 	tool_result result{};
 	tool_runtime_context context{};
@@ -261,33 +283,53 @@ TEST_F(MonitorTest, InvalidArgumentsDoNotStartWatchers)
 	EXPECT_EQ(cJSON_GetArraySize(listed), 0);
 }
 
-TEST_F(MonitorTest, OutputFloodIsBoundedAndReportsOmissions)
+TEST_F(MonitorTest, OutputFloodKeepsLatestObservationAndEndedWithAccurateOmissions)
 {
 	std::string target = start();
-	ASSERT_EQ(watch("i=0; while [ $i -lt 100 ]; do printf 'line\n'; i=$((i+1)); done"), 0);
+	ASSERT_EQ(watch("i=0; while [ $i -lt 100 ]; do printf 'line\n'; i=$((i+1)); done; "
+		"printf 'DOWNLOAD_STALLED\n'; exit 7"), 0);
 	std::string monitor = result_id();
-	bool exited = false;
-	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-	while (std::chrono::steady_clock::now() < deadline) {
-		cJSON *status NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-		ASSERT_EQ(exec_tool_job_read(&registry, 42, monitor.c_str(), &status), 0);
-		const char *state = cJSON_GetStringValue(cJSON_GetObjectItem(status, "status"));
-		if (state && strcmp(state, "running")) {
-			exited = true;
-			break;
-		}
-
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-	}
-
-	ASSERT_TRUE(exited);
+	ASSERT_TRUE(await_watch(monitor, "DOWNLOAD_STALLED", true));
 	ASSERT_EQ(wait(target), 0);
 
 	cJSON *events = cJSON_GetObjectItem(result.data, "monitor_events");
-	ASSERT_GT(cJSON_GetArraySize(events), 0);
-	EXPECT_LE(cJSON_GetArraySize(events), 16);
-	EXPECT_GT(cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(events, 0),
-		"omitted_events")), 0);
+	ASSERT_EQ(cJSON_GetArraySize(events), 16);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(events, 0),
+		"omitted_events")), 86);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(events, 14),
+		"text")), "DOWNLOAD_STALLED");
+	cJSON *ended = cJSON_GetArrayItem(events, 15);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(ended, "kind")), "ended");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(ended, "exit_code")), 7);
+	ASSERT_EQ(wait(target, 0), 0);
+	EXPECT_FALSE(cJSON_HasObjectItem(result.data, "monitor_events"));
+}
+
+TEST_F(MonitorTest, OmissionCountSurvivesLaterEvictionsAndResetsAfterCollection)
+{
+	ASSERT_EQ(watch("i=0; while [ $i -lt 20 ]; do printf 'first\n'; i=$((i+1)); done; "
+		"printf 'first-ready\n'; read first; "
+		"i=0; while [ $i -lt 20 ]; do printf 'second\n'; i=$((i+1)); done; "
+		"printf 'second-ready\n'; read second; printf 'last\n'"), 0);
+	std::string monitor = result_id();
+	ASSERT_TRUE(await_watch(monitor, "first-ready"));
+	ASSERT_EQ(exec_jobs_write(jobs.jobs, 42, monitor.c_str(), "release\n", 8), 0);
+	ASSERT_TRUE(await_watch(monitor, "second-ready"));
+	cJSON *events NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(exec_jobs_monitor_collect(jobs.jobs, 42, &events), 0);
+	ASSERT_EQ(cJSON_GetArraySize(events), 16);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(events, 0),
+		"omitted_events")), 26);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(events, 15),
+		"text")), "second-ready");
+	ASSERT_EQ(exec_jobs_write(jobs.jobs, 42, monitor.c_str(), "release\n", 8), 0);
+	ASSERT_TRUE(await_watch(monitor, "last", true));
+	cJSON *final NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(exec_jobs_monitor_collect(jobs.jobs, 42, &final), 0);
+	ASSERT_EQ(cJSON_GetArraySize(final), 2);
+	EXPECT_FALSE(cJSON_HasObjectItem(cJSON_GetArrayItem(final, 0), "omitted_events"));
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(final, 1),
+		"kind")), "ended");
 }
 
 TEST_F(MonitorTest, ActiveWatcherLimitRejectsAnExtraWatcher)

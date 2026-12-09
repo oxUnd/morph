@@ -21,6 +21,7 @@ struct exec_job {
 	nb_buf monitor_line;
 	int monitor_truncated;
 	int monitor_ended;
+	size_t monitor_omitted;
 	cJSON *monitor_events;
 };
 
@@ -388,13 +389,8 @@ void exec_jobs_observed(struct exec_jobs *jobs, const char *id)
 #define MONITOR_BATCH_MAX 16
 
 static int monitor_record(struct exec_job *job, const char *kind, const char *text,
-			 const struct process_snapshot *snapshot, cJSON *records, size_t *dropped)
+			 const struct process_snapshot *snapshot, cJSON *records)
 {
-	if (cJSON_GetArraySize(records) >= MONITOR_BATCH_MAX) {
-		(*dropped)++;
-		return 0;
-	}
-
 	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	if (!record || !cJSON_AddStringToObject(record, "record_type", "monitor") ||
 	    !cJSON_AddStringToObject(record, "kind", kind) ||
@@ -405,18 +401,25 @@ static int monitor_record(struct exec_job *job, const char *kind, const char *te
 		return NB_ERR_NOMEM;
 
 	record = NULL;
+	/* Keep recent evidence and the terminal record instead of stale progress. */
+	if (cJSON_GetArraySize(records) > MONITOR_BATCH_MAX) {
+		cJSON_DeleteItemFromArray(records, 0);
+		if (job->monitor_omitted < SIZE_MAX)
+			job->monitor_omitted++;
+	}
+
 	return 0;
 }
 
 static int monitor_lines(struct exec_job *job, const struct process_snapshot *snapshot,
-			 cJSON *records, size_t *dropped)
+			 cJSON *records)
 {
 	const char *text = snapshot->stdout_text ? snapshot->stdout_text : "";
 	size_t length = strlen(text);
 	for (size_t offset = 0; offset < length;) {
 		if (text[offset] == '\n') {
 			int rc = monitor_record(job, "output", nb_buf_cstr(&job->monitor_line),
-						snapshot, records, dropped);
+						snapshot, records);
 			if (rc)
 				return rc;
 
@@ -446,7 +449,7 @@ static int monitor_lines(struct exec_job *job, const struct process_snapshot *sn
 	if (snapshot->state >= PROCESS_EXITED) {
 		if (!nb_buf_empty(&job->monitor_line)) {
 			int rc = monitor_record(job, "output", nb_buf_cstr(&job->monitor_line),
-						snapshot, records, dropped);
+						snapshot, records);
 			if (rc)
 				return rc;
 
@@ -454,8 +457,9 @@ static int monitor_lines(struct exec_job *job, const struct process_snapshot *sn
 		}
 
 		int rc = monitor_record(job, "ended",
-			"The monitor ended. Renew the watch if needed. Inspect its stderr for diagnostics.",
-			snapshot, records, dropped);
+			"The monitor ended. Inspect its status and stderr. If the relevant work is "
+			"still running, renew monitoring before waiting again. Stop obsolete watches.",
+			snapshot, records);
 		if (rc)
 			return rc;
 
@@ -485,28 +489,19 @@ void exec_jobs_update(const char *id, void *opaque)
 	int rc = job->monitor_events ? process_session_poll(jobs->manager, id,
 		&job->monitor_cursor, 0, NULL, NULL, &snapshot) : NB_ERR_NOMEM;
 	int was_empty = cJSON_GetArraySize(job->monitor_events) == 0;
-	size_t dropped = 0;
 	if (!rc && snapshot.stdout_omitted_bytes) {
 		nb_buf_clear(&job->monitor_line);
 		rc = monitor_record(job, "output_gap",
 			"Monitor output was omitted; inspect its retained output files.",
-			&snapshot, job->monitor_events, &dropped);
+			&snapshot, job->monitor_events);
 	}
 
 	if (!rc)
-		rc = monitor_lines(job, &snapshot, job->monitor_events, &dropped);
+		rc = monitor_lines(job, &snapshot, job->monitor_events);
 
 	if (!rc) {
 		job->monitor_cursor = snapshot.next_cursor;
 		cJSON *first = cJSON_GetArrayItem(job->monitor_events, 0);
-		if (dropped && first) {
-			cJSON *omitted = cJSON_GetObjectItemCaseSensitive(first, "omitted_events");
-			if (omitted)
-				cJSON_SetNumberValue(omitted, cJSON_GetNumberValue(omitted) + (double)dropped);
-			else
-				cJSON_AddNumberToObject(first, "omitted_events", (double)dropped);
-		}
-
 		if (was_empty && first)
 			notice = cJSON_Duplicate(job->data, 1);
 	}
@@ -555,6 +550,14 @@ int exec_jobs_monitor_collect(struct exec_jobs *jobs, int64_t owner, cJSON **out
 
 		while (cJSON_GetArraySize(records) < MONITOR_BATCH_MAX &&
 		       cJSON_GetArraySize(job->monitor_events)) {
+			cJSON *first = cJSON_GetArrayItem(job->monitor_events, 0);
+			if (job->monitor_omitted &&
+			    !cJSON_AddNumberToObject(first, "omitted_events",
+				(double)job->monitor_omitted)) {
+				rc = NB_ERR_NOMEM;
+				break;
+			}
+
 			cJSON *record NB_CLEANUP(cJSON_DeleteOwner) =
 				cJSON_DetachItemFromArray(job->monitor_events, 0);
 			if (!cJSON_AddItemToArray(records, record)) {
@@ -563,6 +566,7 @@ int exec_jobs_monitor_collect(struct exec_jobs *jobs, int64_t owner, cJSON **out
 			}
 
 			record = NULL;
+			job->monitor_omitted = 0;
 		}
 
 		if (rc)

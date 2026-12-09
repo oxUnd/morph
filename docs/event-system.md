@@ -337,8 +337,11 @@ See [asynchronous commands](async-exec.md) for waiting, retention, and UI behavi
 emitted when a model collection consumes a queued watcher observation. Their data
 contains `record_type="monitor"`, `kind` (`output`, `output_gap`, or `ended`),
 the watcher's `session_id`, `text`, `line_truncated`, and the
-watcher's process status/duration/exit information. `omitted_events` reports a
-batch cap. These are untrusted observations, not target completion notices.
+watcher's process status/duration/exit information. On the first delivered record
+for a watcher, `omitted_events` counts queue evictions since its previous
+collection. Each queue retains the latest 16 records, including the final `ended`
+record; each model collection delivers at most 16 records. These are untrusted
+observations, not target completion notices.
 `monitor.ready` carries watcher job metadata when a background reader makes an
 empty queue nonempty. It wakes waits and the runtime-client scheduler; an idle
 connected execution controller can receive a notification turn (`turn.started`

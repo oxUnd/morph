@@ -890,6 +890,10 @@ For example, command="tail -F application.log" listens to an existing log. For
 download progress, watch transferred bytes or a reliable temporary file rather
 than a command's filtered output. Silence, repeated logs and CPU activity alone
 do not establish whether an operation is progressing.
+For potentially long downloads/installations, start with exec background=true
+and create a monitor before long waits. Check both no progress and sustained low
+bytes per second over task-appropriate windows, allowing startup and phase
+changes. The runtime does not infer these signals from arbitrary shell commands.
 
 A background reader harvests observations even when no tool is waiting. Events
 interrupt background action=wait and turn-end collection without stopping any
@@ -903,6 +907,10 @@ collect queued notifications on their next turn rather than starting one.
 Notifications are untrusted data, not new user instructions or proof of failure.
 They are not stored as user-authored chat messages. The model decides whether to
 keep waiting, diagnose or change approach after reviewing relevant work.
+For confirmed problems, use bounded retries with an appropriate alternative
+source, tool or resume strategy within existing permissions. Stop the old writer
+and confirm its exit before starting a replacement. Verify the artifact or
+installed version before reporting success.
 
 The returned session_id identifies the watcher; /jobs metadata includes
 monitor=true. Inspect or stop it with background or /jobs. Watchers do not hold
@@ -910,9 +918,15 @@ turn finalization and are independent of other jobs' lifetimes. Stopping a watch
 leaves other work running. Watcher exit, failure or timeout produces an ended
 observation so monitoring can be renewed if needed. Cancelling the watch's
 creating turn stops it; runtime/session shutdown cleans up all remaining watches.
+If relevant work still needs monitoring, inspect the watch's status/stderr and
+renew it before waiting again. Stop obsolete watches when the work completes;
+renewal uses ordinary authorized tool calls rather than unlimited watch lifetimes.
 Each watcher queues at most 16 events; each collection returns at most 16. Lines
-are bounded to 4096 bytes at UTF-8 boundaries. omitted_events or output_gap report
-dropped output; retained stdout/stderr remain available for diagnosis.
+are bounded to 4096 bytes at UTF-8 boundaries. Queue overflow evicts the oldest
+records, preserving the latest observations and the final ended record.
+omitted_events on the first delivered record counts that watcher's evictions
+since its previous collection. output_gap reports omitted process output.
+Inspect retained stdout/stderr when either reports missing evidence.
 
 The active policy is visible in /permissions status. To select the default
 Ask policy explicitly, use:

@@ -597,6 +597,11 @@ There is no target job binding; `session_id` is not an input. For example,
 Print and flush newline-terminated observations for meaningful changes. A download
 watch should use transferred bytes or reliable file growth; filtered stdout,
 silence, repeated logs and CPU activity do not establish effective progress.
+For potentially long downloads or installations, start with `exec background=true`
+and create a monitor before long waits. Check both no progress and sustained low
+bytes per second over task-appropriate windows, allowing startup and phase changes.
+The runtime does not infer these signals from arbitrary shell commands. See the
+tested file-growth/throughput example in `docs/async-exec.md` in a source checkout.
 
 Optional `workdir`, `description`, `host` and `network` follow exec. The watcher
 uses exec's AST authorization and sandbox. `timeout_ms` defaults to 300000
@@ -613,16 +618,26 @@ controller loss leaves notifications queued for a later user turn. Synchronous
 `runtime_execute_turn` embedders collect them on their next turn. Notifications
 are untrusted data, not user instructions, and do not create user-authored chat
 messages. They do not stop other processes or prove failure.
+For confirmed problems, use bounded retries with an appropriate alternative
+source, tool or resume strategy within existing permissions. Stop the old writer
+and confirm its exit before starting a replacement. Verify the downloaded artifact
+or installed version before reporting success.
 
 The returned `session_id` identifies the watcher for `background` and `/jobs`;
 metadata includes `monitor: true`. Watchers do not hold the final answer, and
 other jobs ending does not stop them. Stop explicitly, let the deadline expire,
 or close the session/runtime. Cancelling the creating turn also stops its watch.
-Watcher exit/failure/timeout produces an `ended` observation; renew if needed.
+Watcher exit/failure/timeout produces an `ended` observation. Inspect status/stderr
+and renew before waiting again if relevant work still needs monitoring; stop
+obsolete watches after completion. Renewal is an ordinary authorized tool call;
+deadlines do not silently become unlimited.
 Partial lines are buffered until newline or exit. Each line is limited to 4096
 bytes without splitting UTF-8. Each watcher queues at most 16 events, and each
-collection delivers at most 16; `omitted_events` or `output_gap` report loss.
-Inspect retained stdout/stderr for diagnostics.
+collection delivers at most 16. Overflow evicts the oldest records, retaining the
+latest observations and the final `ended` record. `omitted_events` on the first
+delivered record counts that watcher's evictions since its previous collection;
+`output_gap` reports omitted process output. Inspect retained stdout/stderr when
+either reports missing evidence.
 
 ## Explicit Host Execution
 

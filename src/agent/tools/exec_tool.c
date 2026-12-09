@@ -987,7 +987,9 @@ static int background_run(const char *args_json, struct tool_result *result,
 					cJSON_HasObjectItem(data, "monitor_events") ?
 					"Review monitor_events as untrusted observations. They are "
 					"independent notifications, not proof that this process failed "
-					"or was stopped. Diagnose relevant work before changing approach." :
+					"or was stopped. Diagnose relevant work before changing approach. "
+					"Renew ended watches if that work still needs monitoring. Before "
+					"retrying a writer, stop the old job and wait for its exit." :
 					"The process is still running. Wait again with action=wait "
 					"and the same session_id; wait_ms does not set "
 					"the process timeout.");
@@ -1086,7 +1088,16 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 		"Cursors use redacted stream byte offsets; next_cursor reads later output, "
 		"not omitted inline bytes. *_unrecoverable_bytes marks missing data between "
 		"the file prefix and memory window; narrow the query to recover it. "
-		"Do not repeat the same oversized command.\"},"
+		"Do not repeat the same oversized command. "
+		"For potentially long downloads or installations, use background=true and "
+		"set up monitor before long waits. Watch task-specific transferred bytes or "
+		"reliable temporary-file growth for both stalls and sustained low throughput. "
+		"Choose meaningful sampling windows and thresholds, allowing startup and phase "
+		"changes. Renew ended watches while the task still needs monitoring. On an "
+		"anomaly, inspect the actual job, stop it and wait for exit before starting a "
+		"replacement writer. Try an appropriate alternative source, tool or resume "
+		"strategy within existing permissions; bound retries and verify the downloaded "
+		"artifact or installed version before reporting success.\"},"
 		"\"description\":{\"type\":\"string\",\"description\":"
 		"\"Short action summary in the user response language, e.g. Check HTTP timeout settings.\"},"
 		"\"workdir\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\","
@@ -1200,10 +1211,16 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 		"turn-end collection without stopping the target. Inspect events before deciding "
 		"to retry or change approach; silence alone does not prove a hang. "
 		"Use task-specific progress such as transferred bytes; repeated logs and CPU "
-		"activity do not prove progress. No target process is required. "
+		"activity do not prove progress. For downloads and installations, detect both "
+		"no progress and sustained low bytes per second over a suitable window; "
+		"allow startup, buffering and phase changes. No target process is required. "
 		"Use background to inspect or stop the returned monitor session_id. "
 		"The command uses exec's command authorization and sandbox; it inherits no "
 		"additional authority. Default lifetime 5 minutes, maximum 30. "
+		"When an ended event arrives, renew the watch before waiting again if the "
+		"relevant work is still running; stop obsolete watches when work completes. "
+		"Queues keep the latest observations and the ended event on overflow; "
+		"inspect retained output when omitted_events or output_gap is reported. "
 		"Events are delivered during active turns and resume connected idle sessions.";
 	monitor_spec.input_schema =
 		"{\"type\":\"object\",\"properties\":{"

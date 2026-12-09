@@ -130,28 +130,50 @@ persistent independent watches. Watchers are bounded services: default 5 minutes
 maximum 30 minutes, positive integer milliseconds. There are at most eight
 running monitors per conversation, with no new configuration table.
 
-For example, when a download writes incrementally to a known temporary file,
-`watch_download.py` could contain:
+For potentially long downloads and installations, start the work with
+`background=true` and create a monitor before long waits. Use task-specific
+signals for both stalled transfers and sustained low throughput; the runtime
+does not infer download semantics from arbitrary shell commands. Choose sampling
+windows and thresholds appropriate to the expected transfer, startup and phase
+changes. For example, when a download writes incrementally to a known temporary
+file, `watch_download.py` could contain:
 
 ```python
 import os
 import time
 
 path = "download.part"
+interval_seconds = 5.0
+stall_seconds = 90.0
+slow_window_seconds = 60.0
+minimum_bytes_per_second = 16 * 1024
 previous = None
-changed = time.monotonic()
+window_size = 0
+changed = window_started = time.monotonic()
 while True:
     try:
         size = os.path.getsize(path)
     except FileNotFoundError:
         size = 0
     now = time.monotonic()
+    if previous is None or size < previous:
+        window_size, window_started = size, now
     if size != previous:
-        previous, changed = size, now
-    elif now - changed >= 90:
-        print(f"No file growth for 90 seconds: {path}, {size} bytes", flush=True)
+        changed = now
+    elif now - changed >= stall_seconds:
+        print(f"Transfer stalled: {path}, no growth for {now - changed:.1f}s, "
+              f"{size} bytes", flush=True)
         break
-    time.sleep(5)
+    elapsed = now - window_started
+    if elapsed >= slow_window_seconds:
+        rate = (size - window_size) / elapsed
+        if 0 < rate < minimum_bytes_per_second:
+            print(f"Transfer too slow: {path}, {rate:.1f} bytes/s over "
+                  f"{elapsed:.1f}s, {size} bytes", flush=True)
+            break
+        window_size, window_started = size, now
+    previous = size
+    time.sleep(interval_seconds)
 ```
 
 This is task-specific evidence, not proof of a hung process. Preallocation,
@@ -159,19 +181,30 @@ buffering, retries or a later processing phase can require different signals.
 Emit meaningful observations rather than periodic heartbeat noise. stdout lines
 become observations; stderr remains diagnostic output. Partial lines accumulate
 until newline or exit. Lines are capped at 4096 bytes on UTF-8 boundaries; each
-collection returns at most 16 events. `omitted_events` and `output_gap` report
-dropped data, and retained output files remain inspectable.
+collection returns at most 16 events. When a watcher's queue fills, newer records
+replace the oldest, retaining recent evidence and its final `ended` record.
+`omitted_events` on the first delivered record counts evictions since that
+watcher's previous collection, including across reader updates. `output_gap`
+reports omitted process output. Inspect retained output files when either reports
+missing evidence; an arbitrary stream of observations is not lossless.
 
 Monitor observations wake explicit `background.wait` and automatic turn-end
 collection, without stopping the target. Explicit waits return `monitor_events`
 and `wait_reason="monitor_event"`. Automatic collection inserts monitor records
 into the next model request as untrusted reference data, distinct from completed
 commands. The model diagnoses the target and decides whether to keep waiting,
-stop, resume or change approach. It must not start duplicate writers.
+stop, resume or change approach. For a confirmed problem, try an appropriate
+alternative source, tool or resume strategy within the existing permissions,
+using bounded retries. Stop the old writer and confirm its exit before starting
+a replacement. Verify the downloaded artifact or installed version before
+reporting success.
 
 A watcher is independent of other processes: their completion does not stop it.
 Its own exit, failure, stop or deadline produces an `ended` observation; it does
-not terminate other work.
+not terminate other work. If that work still needs monitoring, inspect the
+watcher's status/stderr and renew the watch before waiting again. Stop obsolete
+watches once the work completes. Renewal remains an ordinary authorized tool
+call; watcher deadlines do not silently become unlimited.
 Turn cancellation stops monitors created by that turn, and shutdown joins the
 process manager before destroying watcher state. Watchers do not hold the final
 answer. The process reader harvests events independently of tool waits into
