@@ -289,7 +289,10 @@ video must be 4-360 seconds. The service validates duration and dimensions.
 `output_format` supports `wav`, `mp3`, `pcm`, `ogg_opus`; `sample_rate` supports
 8000/16000/24000/32000/44100/48000 Hz. Opus requires 48000 Hz. Call arguments
 override these settings in `extra_body_json`; other provider settings such as
-`audio_config` and `watermark` remain. `model`, `content`, `include` and
+`audio_config` and `watermark` remain. A successful response may omit its format;
+Morph then uses the effective call/configuration format, or WAV by default.
+Request, response-format and download errors report their stage.
+`model`, `content`, `include` and
 `dubbing_config` cannot be overridden. Track separation, video dubbing and
 subtitle output are not exposed. Generation and downloads support cancellation;
 generation is not automatically retried or polled.

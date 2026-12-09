@@ -93,7 +93,8 @@ static int audio_add_reference(cJSON *content, const char *type, const char *rol
 	return 0;
 }
 
-static int audio_build_body(struct model *model, const struct audio_request *request, char **out)
+static int audio_build_body(struct model *model, const struct audio_request *request,
+			    char *format_out, size_t format_capacity, char **out)
 {
 	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) =
 		model->extra_body_json[0] ? cJSON_ParseWithOpts(model->extra_body_json, NULL, 1)
@@ -183,6 +184,12 @@ static int audio_build_body(struct model *model, const struct audio_request *req
 	if (audio_gen_validate(&effective) != 0)
 		return MORPH_ERR_CONFIG;
 
+	int rc = nb_str_copy_to(
+		nb_str_from_cstr(effective.output_format ? effective.output_format : "wav"),
+		format_out, format_capacity);
+	if (rc != 0)
+		return rc;
+
 	*out = cJSON_PrintUnformatted(body);
 	if (!*out)
 		return NB_ERR_NOMEM;
@@ -266,6 +273,12 @@ static void audio_report_usage(struct model *model, const cJSON *response,
 	model_report_usage(model, &usage);
 }
 
+static int audio_protocol_error(struct audio_result *result, const char *message)
+{
+	snprintf(result->error_msg, sizeof(result->error_msg), "audio_gen: %s", message);
+	return NB_ERR_PROTOCOL;
+}
+
 int audio_volcengine_create(struct model *model, const struct audio_request *request,
 			    const char *output_dir, struct audio_result *result)
 {
@@ -276,17 +289,24 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	}
 
 	char *body NB_CLEANUP(cJSON_FreeTextOwner) = NULL;
-	int rc = audio_build_body(model, request, &body);
+	char requested_format[sizeof(result->output_format)] = {0};
+	int rc =
+		audio_build_body(model, request, requested_format, sizeof(requested_format), &body);
 	if (rc != 0)
 		return rc;
 
 	nb_buf response NB_CLEANUP(nb_buf_cleanup) = {0};
 	int status = 0;
 	rc = audio_post(model, body, &response, &status);
-	if (rc != 0)
+	if (rc != 0) {
+		snprintf(result->error_msg, sizeof(result->error_msg),
+			 "audio_gen: generation request failed: %s",
+			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 		return rc;
+	}
 
-	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(nb_buf_cstr(&response));
+	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_ParseWithOpts(nb_buf_cstr(&response), NULL, 1);
 	const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 	if (status != 200 || error) {
 		const char *code =
@@ -299,16 +319,29 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 		return MORPH_ERR_API;
 	}
 
+	if (!cJSON_IsObject(root))
+		return audio_protocol_error(result, "generation response is not a JSON object");
+
 	const cJSON *content = cJSON_GetObjectItemCaseSensitive(root, "content");
 	const cJSON *audios = cJSON_GetObjectItemCaseSensitive(content, "audios");
+	if (!cJSON_IsArray(audios) || cJSON_GetArraySize(audios) != 1)
+		return audio_protocol_error(
+			result, "generation response must contain one audio in content.audios");
+
 	const char *url = cJSON_GetStringValue(
 		cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(audios, 0), "url"));
-	const char *format =
-		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "output_format"));
+	if (!url || !audio_remote_reference(url))
+		return audio_protocol_error(result,
+					    "generation response is missing an HTTP(S) audio URL");
+
+	/* Ark omits output_format when it was not explicitly supplied. Its absence
+	 * retains the effective request format, including the WAV provider default. */
+	const cJSON *format_item = cJSON_GetObjectItemCaseSensitive(root, "output_format");
+	const char *format = format_item ? cJSON_GetStringValue(format_item) : requested_format;
 	struct audio_request format_check = {.prompt = "format", .output_format = format};
-	if (!url || !audio_remote_reference(url) || !format || cJSON_GetArraySize(audios) != 1 ||
-	    audio_gen_validate(&format_check) != 0)
-		return NB_ERR_PROTOCOL;
+	if (!format || audio_gen_validate(&format_check) != 0)
+		return audio_protocol_error(
+			result, "generation response contains an unsupported output_format");
 
 	rc = nb_str_copy_to(nb_str_from_cstr(url), result->url, sizeof(result->url));
 	if (rc == 0)
@@ -321,6 +354,12 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	/* The provider has completed billable work even if saving its output fails. */
 	audio_report_usage(model, root, result);
 	const char *extension = !strcmp(format, "ogg_opus") ? "ogg" : format;
-	return media_output_download(&model->http, url, output_dir, "audio", extension,
-				     result->path, sizeof(result->path));
+	rc = media_output_download(&model->http, url, output_dir, "audio", extension, result->path,
+				   sizeof(result->path));
+	if (rc != 0)
+		snprintf(result->error_msg, sizeof(result->error_msg),
+			 "audio_gen: audio download failed: %s",
+			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+
+	return rc;
 }

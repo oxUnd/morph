@@ -557,6 +557,11 @@ generation is unsupported. Supported optional inputs:
 	sample_rate	8000, 16000, 24000, 32000, 44100 or 48000 Hz;
 				ogg_opus requires 48000 Hz.
 
+When a successful response omits output_format, Morph keeps the format selected
+by the call or configuration, or WAV when neither sets it. Missing optional
+format metadata does not make a successful generation fail. Request, malformed
+response and download failures identify their stage in the tool error.
+
 Local audio references are limited to 15 MiB each and images to 10 MiB;
 Morph authorizes local reads before encoding them. The provider validates
 media duration and dimensions: reference audio is 2-30 seconds each and at

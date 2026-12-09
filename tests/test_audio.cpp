@@ -42,6 +42,7 @@ class AudioServer
 	bool block = false;
 	bool block_download = false;
 	bool malformed = false;
+	bool omit_format = false;
 	int download_status = 200;
 
 	void start()
@@ -142,18 +143,20 @@ class AudioServer
 			int status = download_status;
 			if (post) {
 				status = error.empty() ? 200 : 400;
-				body = malformed	? "{invalid"
-				       : !error.empty() ? error
-							: "{\"id\":\"cg-test\",\"model\":\"actual-"
-							  "audio\",\"content\":"
-							  "{\"audios\":[{\"url\":\"" +
-								  base +
-								  "/result\"}]},"
-								  "\"output_format\":\"" +
-								  format +
-								  "\",\"usage\":{"
-								  "\"duration_ms\":4200,\"final_"
-								  "duration_ms\":4100}}";
+				if (malformed)
+					body = "{invalid";
+				else if (!error.empty())
+					body = error;
+				else {
+					body = "{\"id\":\"cg-test\",\"model\":\"actual-audio\","
+					       "\"content\":{\"audios\":[{\"url\":\"" +
+					       base + "/result\"}]},";
+					if (!omit_format)
+						body += "\"output_format\":\"" + format + "\",";
+
+					body += "\"usage\":{\"duration_ms\":4200,\"final_duration_"
+						"ms\":4100}}";
+				}
 			}
 
 			std::string response = "HTTP/1.1 " + std::to_string(status) +
@@ -275,6 +278,55 @@ TEST_F(AudioTest, SendsOfficialProtocolAndSavesAudioWithoutLeakingCredentials)
 	EXPECT_EQ(cJSON_GetObjectItem(audio, "speech_rate")->valueint, 10);
 }
 
+TEST_F(AudioTest, OptionalResponseFormatUsesTheEffectiveRequestFormat)
+{
+	const struct {
+		const char *config;
+		const char *format;
+		const char *expected;
+		const char *extension;
+	} cases[] = {
+		{"", nullptr, "wav", ".wav"},
+		{R"({"output_format":"mp3"})", nullptr, "mp3", ".mp3"},
+		{R"({"output_format":"mp3"})", "wav", "wav", ".wav"},
+		{R"({"output_format":"wav"})", "ogg_opus", "ogg_opus", ".ogg"},
+	};
+	for (const auto &scenario : cases) {
+		SCOPED_TRACE(scenario.expected);
+		AudioServer server;
+		server.omit_format = true;
+		server.start();
+		connect(server);
+		std::strcpy(model.extra_body_json, scenario.config);
+		struct audio_request request{};
+		request.prompt = "Say hello.";
+		request.output_format = scenario.format;
+		struct audio_result result{};
+		ASSERT_EQ(audio_gen_create(&model, &request, directory.c_str(), &result), 0)
+			<< result.error_msg;
+		EXPECT_STREQ(result.output_format, scenario.expected);
+		EXPECT_EQ(std::filesystem::path(result.path).extension(), scenario.extension);
+		EXPECT_EQ(result.duration_ms, 4100);
+		EXPECT_EQ(server.snapshot().size(), 2U);
+		EXPECT_EQ(std::filesystem::file_size(result.path), server.payload.size());
+	}
+}
+
+TEST_F(AudioTest, InvalidResponseFormatHasAnExplicitProtocolDiagnostic)
+{
+	AudioServer server;
+	server.format = "aac";
+	server.start();
+	connect(server);
+	struct audio_request request{};
+	request.prompt = "Say hello.";
+	struct audio_result result{};
+	EXPECT_EQ(audio_gen_create(&model, &request, directory.c_str(), &result), NB_ERR_PROTOCOL);
+	EXPECT_NE(std::strstr(result.error_msg, "unsupported output_format"), nullptr);
+	EXPECT_EQ(server.snapshot().size(), 1U);
+	EXPECT_TRUE(std::filesystem::is_empty(directory));
+}
+
 TEST_F(AudioTest, EncodesLocalReferencesWithCorrectRoles)
 {
 	for (bool image : {false, true}) {
@@ -360,6 +412,8 @@ TEST_F(AudioTest, PreservesProviderErrorsAndRejectsMalformedResponses)
 		if (!malformed) {
 			EXPECT_NE(std::strstr(result.error_msg, "BadAudio"), nullptr);
 			EXPECT_NE(std::strstr(result.error_msg, "Invalid voice"), nullptr);
+		} else {
+			EXPECT_NE(std::strstr(result.error_msg, "not a JSON object"), nullptr);
 		}
 
 		EXPECT_STREQ(result.path, "");
@@ -418,6 +472,7 @@ TEST_F(AudioTest, DownloadFailureReportsErrorWithoutPublishingAnArtifact)
 	request.prompt = "Say hello.";
 	struct audio_result result{};
 	EXPECT_EQ(audio_gen_create(&model, &request, directory.c_str(), &result), MORPH_ERR_API);
+	EXPECT_NE(std::strstr(result.error_msg, "audio download failed"), nullptr);
 	EXPECT_STREQ(result.path, "");
 	EXPECT_EQ(result.duration_ms, 4100);
 	EXPECT_TRUE(std::filesystem::is_empty(directory));
