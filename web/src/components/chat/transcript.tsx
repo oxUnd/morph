@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { memo } from "react";
-import type { ActionRequest } from "@/lib/interactions";
+import { type ActionRequest, interactionLabel } from "@/lib/interactions";
 import { processRows } from "@/lib/process-presentation";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
@@ -79,7 +79,7 @@ export function StreamItemView({
     case "artifact":
       return <ToolArtifacts items={[item]} separate />;
     case "interaction":
-      return <p className="text-xs text-muted-foreground">{item.label}</p>;
+      return <p className="text-xs text-muted-foreground">{interactionLabel(item.label)}</p>;
     case "error":
       if (item.stopped)
         return (

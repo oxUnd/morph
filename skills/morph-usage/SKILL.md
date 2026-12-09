@@ -117,6 +117,7 @@ Do not assume an older installed binary supports unreleased source changes.
   immediate native plan creation and progress updates without refreshing,
   plan updates and completion kept in the Plan component instead of the feed,
   pending questions and approvals visible below collapsed execution summaries,
+  readable approval status labels across live requests, recovery and resolution,
   the Web Jobs list, floating running-job counts and retained process output,
   the Web Agents roster, independent read-only child execution feeds,
   child URLs, browser Back/Forward navigation and returning without extra history entries,

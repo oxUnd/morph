@@ -179,6 +179,8 @@ Pending questions and approvals appear as independent cards below the elapsed-ti
 summary, outside the collapsed process. They remain actionable while the process
 is closed, and expanding/collapsing details or receiving parallel results preserves
 an entered answer. Approvals retain the operation details needed for a decision.
+Approval markers use readable labels such as Tool approval requested. in live,
+restored and resolved feed entries; protocol kinds are not shown as status text.
 The session's Plan panel floats immediately above the composer at the lower-right
 of the feed. Collapsing it leaves a compact progress strip at the same position.
 Latest messages has its own bottom anchor, beside the Plan/Jobs panels. Expanding

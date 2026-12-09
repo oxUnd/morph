@@ -19,6 +19,7 @@ import type {
   TurnStartEventData,
 } from "@/types/events";
 import { type AgentMailItem, agentMailItems } from "./agent-mail";
+import { interactionLabel } from "./interactions";
 import {
   type CompletedPlanItem,
   completedPlanItems,
@@ -296,12 +297,13 @@ function applyAskUser(state: StreamState, data: AskUserEventData): StreamState {
 function applyApproval(state: StreamState, data: ApprovalEventData): StreamState {
   const id = data.data.request_id ?? `${data.turn_id}:approval:${data.data.tool}`;
   if (state.pending.some((item) => item.id === id)) return state;
+  const message = interactionLabel(data.message || "Tool approval requested.");
   return {
     ...state,
     phase: "waiting",
     items: [
       ...closeReasoning(state.items),
-      { kind: "interaction", id, turnId: data.turn_id, label: data.message },
+      { kind: "interaction", id, turnId: data.turn_id, label: message },
     ],
     pending: [
       ...state.pending,
@@ -311,7 +313,7 @@ function applyApproval(state: StreamState, data: ApprovalEventData): StreamState
         turnId: data.turn_id,
         receivedAt: Date.now(),
         variant: "tool",
-        message: data.message,
+        message,
         data: data.data,
       },
     ],
@@ -323,12 +325,13 @@ function applyOperationApproval(state: StreamState, data: OperationApprovalEvent
     data.data.request_id ??
     `${data.turn_id}:operation:${data.data.tool}:${data.data.action}:${data.data.target}`;
   if (state.pending.some((item) => item.id === id)) return state;
+  const message = interactionLabel(data.message || "Operation approval requested.");
   return {
     ...state,
     phase: "waiting",
     items: [
       ...closeReasoning(state.items),
-      { kind: "interaction", id, turnId: data.turn_id, label: data.message },
+      { kind: "interaction", id, turnId: data.turn_id, label: message },
     ],
     pending: [
       ...state.pending,
@@ -338,7 +341,7 @@ function applyOperationApproval(state: StreamState, data: OperationApprovalEvent
         turnId: data.turn_id,
         receivedAt: Date.now(),
         variant: "operation",
-        message: data.message,
+        message,
         data: data.data,
       },
     ],

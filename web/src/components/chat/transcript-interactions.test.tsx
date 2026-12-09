@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { PendingInteraction, StreamItem } from "@/lib/stream-reducer";
+import {
+  createInitialStreamState,
+  type PendingInteraction,
+  type StreamItem,
+  streamReducer,
+} from "@/lib/stream-reducer";
 import { Transcript } from "./transcript";
 
 const request: StreamItem = {
@@ -59,6 +64,65 @@ function feed(
 }
 
 describe("interactive cards outside collapsed execution", () => {
+  it.each([
+    ["tool_approval", "approval_required", "Tool approval requested."],
+    ["operation_approval", "operation_approval_required", "Operation approval requested."],
+  ] as const)(
+    "presents %s in readable language through live events, snapshot recovery and resolution",
+    (kind, type, label) => {
+      const request = {
+        request_id: "approval",
+        tool: "audio_gen",
+        tool_name: "audio_gen",
+        args: {},
+        action: "generate",
+        target: "audio.wav",
+        scope: "session",
+      };
+      for (const source of ["live", "snapshot"] as const) {
+        const pending = streamReducer(createInitialStreamState(), {
+          type: "event",
+          eventId: 1,
+          event: {
+            id: 1,
+            type: source === "live" ? type : "snapshot",
+            data:
+              source === "live"
+                ? { turn_id: "turn", message: kind, data: request }
+                : {
+                    turn_id: "turn",
+                    status: "running",
+                    pending_interactions: [{ interaction_id: "approval", kind, request }],
+                  },
+          },
+        });
+        expect(pending.pending[0]).toMatchObject({ message: label });
+        const view = render(feed(pending.items, pending.pending));
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(screen.queryByText(kind)).toBeNull();
+        expect(screen.getByRole("button", { name: "Approve once" })).toBeTruthy();
+        const resolved = streamReducer(pending, {
+          type: "event",
+          eventId: 2,
+          event: { id: 2, type: "interaction.resolved", data: { request_id: "approval" } },
+        });
+        view.rerender(feed(resolved.items, resolved.pending));
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(screen.queryByText(kind)).toBeNull();
+        expect(screen.queryByRole("button", { name: "Approve once" })).toBeNull();
+        view.unmount();
+      }
+    },
+  );
+
+  it("keeps older technical markers readable and preserves meaningful approval messages", () => {
+    const view = render(feed([{ ...marker, label: "tool_approval" }], []));
+    expect(screen.getByText("Tool approval requested.")).toBeTruthy();
+    expect(screen.queryByText("tool_approval")).toBeNull();
+    view.rerender(feed([{ ...marker, label: "Allow access to the selected audio file?" }], []));
+    expect(screen.getByText("Allow access to the selected audio file?")).toBeTruthy();
+  });
+
   it("keeps a question and draft outside the working summary across disclosure and asynchronous result changes", async () => {
     const respond = vi.fn().mockResolvedValue(undefined);
     const view = render(feed([request, marker], [question], respond));

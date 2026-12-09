@@ -7,6 +7,21 @@ export interface ActionRequest {
   payload: Record<string, unknown>;
 }
 
+export function interactionLabel(message: string): string {
+  switch (message.trim()) {
+    case "tool_approval":
+    case "approval_required":
+      return "Tool approval requested.";
+    case "operation_approval":
+    case "operation_approval_required":
+      return "Operation approval requested.";
+    case "interaction_required":
+      return "Input requested.";
+    default:
+      return message;
+  }
+}
+
 function unique(values: string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];

@@ -4,7 +4,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { errorMessage } from "@/lib/api";
-import { type ActionRequest, type ApprovalDecision, buildApprovalAction } from "@/lib/interactions";
+import {
+  type ActionRequest,
+  type ApprovalDecision,
+  buildApprovalAction,
+  interactionLabel,
+} from "@/lib/interactions";
 import type { PendingInteraction } from "@/lib/stream-reducer";
 import { formatMaybeJson } from "@/lib/utils";
 
@@ -66,7 +71,8 @@ export function ApprovalCard({
               Allow <span className="font-mono text-[13px]">{interaction.data.tool}</span>?
             </h3>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {interaction.message || "The agent is waiting for your decision before continuing."}
+              {interactionLabel(interaction.message) ||
+                "The agent is waiting for your decision before continuing."}
             </p>
           </div>
         </div>

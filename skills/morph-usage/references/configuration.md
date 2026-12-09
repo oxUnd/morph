@@ -921,6 +921,9 @@ Human input, answers and errors retain their arrival boundaries. Pending questio
 and approvals remain visible as independent cards below the elapsed-time summary,
 even while process details are collapsed. Answer drafts survive disclosure changes
 and parallel tool results; approval cards retain the requested operation details.
+Approval markers use readable labels such as **Tool approval requested.** for
+live requests, snapshot recovery and resolved feed entries. Existing explanatory
+messages are preserved; protocol kinds are not displayed as status text.
 Opening the process or a call, or scrolling up, pauses conversation following;
 **Latest messages** resumes it. This overlay hides at the bottom or when content
 fits, including after resizing or collapsing details, and adds no scrollable
