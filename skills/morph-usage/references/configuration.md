@@ -1116,10 +1116,12 @@ outside. Images without generation metadata omit the question-mark control.
 adds a file to the current session's composer and focuses it without replacing
 the draft. Image attachments show compact thumbnails above the composer,
 including HEIC/HEIF; other files retain their file icon. The thumbnail and filename
-open the existing preview. Compact chips ellipsize long names; hover shows the
-full name. Unavailable thumbnails keep the image icon and name.
-With more than three attachments, a compact row shows the first three and a
-**+N** button. Click the count to open a scrollable grid of all attachments;
+open the existing preview. A single attachment retains a compact filename chip;
+multiple attachments use a single row of compact previews with full names on
+hover. Unavailable thumbnails keep the image icon. The row displays as many
+previews as its actual width allows, updating when the window or panels resize.
+If attachments overflow, it reserves room for a **+N** button showing the hidden
+count. Click the count to open a scrollable grid of all attachments;
 files retain their preview and individual removal controls. Click the count
 again, the close control, outside the grid, or press **Escape** to dismiss it.
 Opening the grid does not move the input.

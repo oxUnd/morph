@@ -343,10 +343,12 @@ window with its close control, Escape or a click outside it.
 Use in message adds the file to the current session's composer without replacing
 its text. Image attachments above the composer show compact thumbnails, including
 HEIC/HEIF previews; other files keep their file icon. Click the thumbnail or name
-to preview the file. Long names are ellipsized within compact attachment chips;
-hover shows the full name. Unavailable thumbnails retain an image icon and the filename.
-Above three attachments, the composer shows three compact previews and a +N
-button for the remaining count. Click the number to view all attachments in a
+to preview the file. A single attachment retains its compact filename chip;
+multiple attachments use a single row of compact previews, with full names on
+hover. Unavailable thumbnails retain an image icon. The row fits as many previews
+as its actual width allows and recalculates when the window or panels resize.
+Only overflow adds a +N button for the remaining count, reserving room for that
+button. Click the number to view all attachments in a
 scrollable thumbnail grid. Click a file to open its preview, or use its close
 control to remove it. Close the grid by clicking the count again, its close
 control, outside it, or pressing Escape. The input stays in place.

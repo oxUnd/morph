@@ -503,14 +503,17 @@ disable Copy/Retry; images without generation metadata omit the prompt control.
 **Use in message** attaches the file to the current composer.
 Composer image attachments reuse the lazy file-thumbnail component, including
 HEIC/HEIF conversion, at a compact size. Thumbnail and filename open the existing
-file preview; the separate remove control retains its behavior. Chips cap their
-width, ellipsize long filenames and reveal the full name on hover. Offscreen or
-unavailable thumbnails retain the file icon and name. Other file types keep icons.
-Above three attachments, the composer shows three compact previews plus a +N
-count. That count opens a viewport-bounded, scrollable thumbnail grid with the
+file preview; the separate remove control retains its behavior. A single file
+keeps its width-capped filename chip; multiple files use compact previews in one
+row, revealing full names on hover. Offscreen or unavailable thumbnails retain
+the file icon. Other file types keep icons. ResizeObserver measures the available
+row width and preview/count sizes, fitting as many previews as possible while
+reserving room for a +N count only when attachments overflow. Window and panel
+resizing update the visible count. That count opens a viewport-bounded,
+scrollable thumbnail grid with the
 existing preview and single-file remove controls. The count toggles it closed;
 Escape, its close control and outside clicks also dismiss it. The input does
-not move. Removing files updates the count and restores compact chips at three.
+not move. Removing files updates the count; the grid closes once all files fit.
 Attachments retain the text draft, support removal and stay
 session-local across navigation. The limit is 16; attachment-only messages are
 supported. Failure preserves the draft and selected files. Success clears only

@@ -1,14 +1,14 @@
 import * as Popover from "@radix-ui/react-popover";
 import { FileText, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { isHeif } from "@/lib/files";
 import type { DraftFile } from "@/lib/message-files";
 import { cn } from "@/lib/utils";
 
-const PREVIEW_COUNT = 3;
+const COUNT_CLASS = "h-10 min-w-10 shrink-0 px-2 tabular-nums";
 
 function Attachment({
   attachment: { id, file },
@@ -33,7 +33,7 @@ function Attachment({
           ? "relative flex-col p-2"
           : "gap-1.5 rounded-md border border-border bg-background px-1.5 py-1 text-xs",
         variant === "chip" && "max-w-[min(12rem,100%)]",
-        variant === "thumbnail" && "shrink-0 gap-0.5 p-0.5",
+        variant === "thumbnail" && "w-16 shrink-0 gap-0.5 p-0.5",
       )}
     >
       <FileLink
@@ -94,23 +94,66 @@ export function ComposerAttachments({
   onRemove?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const overflow = files.length > PREVIEW_COUNT;
+  const container = useRef<HTMLDivElement>(null);
+  const thumbnailSize = useRef<HTMLSpanElement>(null);
+  const countSize = useRef<HTMLSpanElement>(null);
+  const [capacity, setCapacity] = useState(0);
+  const visibleCount = files.length === 1 ? 1 : Math.min(capacity, files.length);
+  const hiddenCount = files.length - visibleCount;
+  const overflow = hiddenCount > 0;
+  useLayoutEffect(() => {
+    const row = container.current;
+    const thumbnail = thumbnailSize.current;
+    const count = countSize.current;
+    if (!row || !thumbnail || !count) return;
+    const measure = () => {
+      const available = row.getBoundingClientRect().width;
+      const itemWidth = thumbnail.getBoundingClientRect().width;
+      if (!available || !itemWidth) return;
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const allWidth = files.length * itemWidth + Math.max(0, files.length - 1) * gap;
+      const countWidth = hiddenCount ? count.getBoundingClientRect().width : 0;
+      const next =
+        allWidth <= available
+          ? files.length
+          : Math.max(0, Math.floor((available - countWidth) / (itemWidth + gap)));
+      setCapacity(next);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    for (const element of [row, thumbnail, count]) observer?.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [files.length, hiddenCount]);
   useEffect(() => {
     if (!overflow) setOpen(false);
   }, [overflow]);
   if (!files.length) return null;
   return (
-    <div className="mb-2 flex min-w-0 items-center gap-2">
+    <div ref={container} className="relative mb-2 flex w-full min-w-0 items-center gap-2">
+      <div aria-hidden="true" inert className="invisible absolute flex items-center gap-2">
+        <span ref={thumbnailSize} className="w-16 shrink-0" />
+        <span
+          ref={countSize}
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), COUNT_CLASS)}
+        >
+          +{hiddenCount || 1}
+        </span>
+      </div>
       <ul
         aria-label="Attached files"
-        className={cn("flex min-w-0 gap-2", overflow ? "overflow-x-auto" : "flex-wrap")}
+        hidden={!visibleCount}
+        className={cn("flex min-w-0 gap-2", !visibleCount && "hidden")}
       >
-        {(overflow ? files.slice(0, PREVIEW_COUNT) : files).map((attachment) => (
+        {files.slice(0, visibleCount).map((attachment) => (
           <Attachment
             key={attachment.id}
             attachment={attachment}
             sessionId={sessionId}
-            variant={overflow ? "thumbnail" : "chip"}
+            variant={files.length === 1 ? "chip" : "thumbnail"}
             onRemove={onRemove}
           />
         ))}
@@ -122,10 +165,10 @@ export function ComposerAttachments({
               type="button"
               variant="outline"
               size="sm"
-              className="h-10 shrink-0 px-2 tabular-nums"
+              className={COUNT_CLASS}
               aria-label={`View all ${files.length} attachments`}
             >
-              +{files.length - PREVIEW_COUNT}
+              +{hiddenCount}
             </Button>
           </Popover.Trigger>
           <Popover.Portal>
