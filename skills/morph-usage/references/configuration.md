@@ -1171,6 +1171,16 @@ The existing 16-file and 64 MiB-per-file limits and running-turn feedback path
 apply. Unuploaded clipboard selections clear on navigation or reload; completed
 uploads follow ordinary draft/file retention.
 
+Drop one or more local files anywhere in the main conversation to upload their
+original bytes as input attachments. The conversation highlights while hovering;
+dropping preserves the draft without opening the crop picker or sending a turn.
+Progress, the 16-file/64 MiB-per-file limits, storage quotas and queued feedback
+use the existing attachment path. **Retry upload** retries only unfinished files;
+the discard control clears their retry. Folders are unsupported. Text and URL
+drags retain normal behavior. Read-only agent feeds and offline idle conversations
+do not accept uploads. Completed/in-flight uploads stay with their original
+session on navigation; unuploaded retry selections clear on navigation/reload.
+
 The input paperclip selects multiple local files, images or videos. **Attach
 original** uploads unchanged bytes; **Attach selected region** uploads an image
 crop chosen by dragging or percentage bounds. Video playback/seek controls and

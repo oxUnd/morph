@@ -402,6 +402,17 @@ pasted images clears that retry. The same attachment limits and running-turn
 feedback behavior apply. Unuploaded clipboard selections clear on navigation or
 reload; completed uploads remain with the draft and in Files.
 
+Drop one or more local files onto the main conversation to upload their original
+bytes directly as pending input attachments. A highlighted drop area appears
+while hovering; dropping preserves the text draft and does not open the crop
+picker or send a message. Upload progress, the 16-file/64 MiB-per-file limits,
+storage quotas and running-turn feedback behavior match other attachments.
+Retry upload retries only unfinished dropped files; the discard control clears
+their retry. Folders are unsupported; text and URL drags retain normal behavior.
+Uploads are unavailable in read-only agent feeds or offline idle conversations.
+Switching sessions keeps completed/in-flight uploads with the original session;
+unuploaded retry selections clear on navigation or reload.
+
 The input's paperclip selects multiple local files, images or videos. Attach
 original uploads the original bytes. For images, drag to select a region or
 enter percentage bounds, then Attach selected region. For videos, play/seek or

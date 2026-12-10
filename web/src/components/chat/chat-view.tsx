@@ -1,9 +1,10 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Loader2, TriangleAlert } from "lucide-react";
+import { Loader2, TriangleAlert, Upload, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { useSessionAgents } from "@/hooks/use-session-agents";
 import { useSessionJobs } from "@/hooks/use-session-jobs";
 import { useSessionStream } from "@/hooks/use-session-stream";
@@ -71,7 +72,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     useTranscriptScroll();
   const running = !!state.turnId;
   const agents = useSessionAgents(sessionId, running, state.agentsVersion);
-  const agentNavigation = useRef<HTMLDivElement>(null);
+  const agentNavigation = useRef<HTMLElement>(null);
   const selectedAgentId = agents.selected?.agent_id;
   const previousAgentView = useRef<{ selected?: string; open: boolean }>({ open: false });
   useLayoutEffect(() => {
@@ -116,8 +117,15 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
       : state.connection === "reconnecting"
         ? "Reconnecting…"
         : "Offline";
+  const dropDisabled = !!selectedAgentId || (state.connection !== "live" && !running);
+  const fileDrop = useFileDrop({ sessionId, disabled: dropDisabled, onUpload: uploadFiles });
   return (
-    <div ref={agentNavigation} className="relative h-full min-h-0">
+    <section
+      ref={agentNavigation}
+      aria-label="Conversation"
+      className="relative h-full min-h-0"
+      {...fileDrop.handlers}
+    >
       <div
         aria-hidden={!!agents.selected}
         inert={!!agents.selected}
@@ -272,7 +280,43 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               ))}
             </section>
           )}
-          {actionError && (
+          {fileDrop.failure && (
+            <div
+              role="alert"
+              className="mb-3 flex flex-wrap items-center gap-2 rounded border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            >
+              <TriangleAlert className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 break-words">
+                Dropped files could not be attached: {fileDrop.failure.message}
+              </span>
+              {fileDrop.failure.files.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Retry dropped uploads"
+                  disabled={dropDisabled || uploading > 0}
+                  onClick={() => {
+                    if (actionError === fileDrop.failure?.message) clearActionError();
+                    fileDrop.retry();
+                  }}
+                >
+                  Retry upload
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Discard failed dropped files"
+                onClick={() => {
+                  if (actionError === fileDrop.failure?.message) clearActionError();
+                  fileDrop.discard();
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+          )}
+          {actionError && actionError !== fileDrop.failure?.message && (
             <div
               role="alert"
               className="mb-3 flex items-center gap-2 rounded border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive"
@@ -318,6 +362,17 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         />
       ))}
       {agents.open && <AgentsPanel agents={agents} />}
-    </div>
+      {fileDrop.dragging && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute inset-3 z-50 flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-primary bg-background/95 px-6 text-center"
+        >
+          <Upload className="size-7 text-primary" aria-hidden="true" />
+          <p className="text-lg font-medium">Drop files to attach</p>
+          <p className="text-sm text-muted-foreground">Files will be added to your message.</p>
+        </div>
+      )}
+    </section>
   );
 }

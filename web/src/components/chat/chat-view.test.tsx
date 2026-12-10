@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSessionStream } from "@/hooks/use-session-stream";
 import { FileContext } from "@/lib/file-context";
+import { AttachmentUploadError } from "@/lib/message-files";
 import { createInitialStreamState, type StreamState, streamReducer } from "@/lib/stream-reducer";
 import { ChatView } from "./chat-view";
 
@@ -30,7 +31,7 @@ vi.mock("@/components/markdown", () => ({
 }));
 
 function setStream(state: StreamState) {
-  vi.mocked(useSessionStream).mockReturnValue({
+  const stream: ReturnType<typeof useSessionStream> = {
     state,
     draft: "",
     files: [],
@@ -51,7 +52,9 @@ function setStream(state: StreamState) {
     stop: vi.fn().mockResolvedValue(undefined),
     respond: vi.fn().mockResolvedValue(undefined),
     clearActionError: vi.fn(),
-  });
+  };
+  vi.mocked(useSessionStream).mockReturnValue(stream);
+  return stream;
 }
 
 function thinking(): StreamState {
@@ -111,6 +114,61 @@ describe("execution detail reading", () => {
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("accepts original files dropped on the conversation without changing or sending the draft", () => {
+    const stream = setStream(thinking());
+    stream.draft = "Keep this draft";
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const area = screen.getByRole("region", { name: "Conversation" });
+    const file = new File(["pixels"], "photo.png", { type: "image/png" });
+    const dataTransfer = { types: ["Files"], files: [file], items: [] };
+    fireEvent.dragEnter(area, { dataTransfer });
+    expect(screen.getByText("Drop files to attach")).toBeTruthy();
+    fireEvent.drop(screen.getByRole("button", { name: /^Execution process:/ }), { dataTransfer });
+    expect(stream.uploadFiles).toHaveBeenCalledExactlyOnceWith([file]);
+    expect(stream.sendPrompt).not.toHaveBeenCalled();
+    expect(stream.setDraft).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox").textContent).toBe("Keep this draft");
+    expect(screen.queryByText("Drop files to attach")).toBeNull();
+  });
+
+  it("does not upload dropped files in an offline idle conversation", () => {
+    const stream = setStream(createInitialStreamState());
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const area = screen.getByRole("region", { name: "Conversation" });
+    const dataTransfer = { types: ["Files"], files: [new File(["x"], "a.txt")], items: [] };
+    fireEvent.dragEnter(area, { dataTransfer });
+    expect(screen.queryByText("Drop files to attach")).toBeNull();
+    expect(fireEvent.drop(area, { dataTransfer })).toBe(false);
+    expect(stream.uploadFiles).not.toHaveBeenCalled();
+  });
+
+  it("offers retry and discard for dropped uploads without duplicating the session error", async () => {
+    const stream = setStream(thinking());
+    const first = new File(["first"], "first.txt");
+    const second = new File(["second"], "second.txt");
+    const upload = vi
+      .fn()
+      .mockRejectedValueOnce(new AttachmentUploadError("Network interrupted", [second]))
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Network interrupted"));
+    stream.uploadFiles = upload;
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const area = screen.getByRole("region", { name: "Conversation" });
+    fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [first, second] } });
+    await screen.findByRole("button", { name: "Retry dropped uploads" });
+    stream.actionError = "Network interrupted";
+    fireEvent.dragEnter(area, { dataTransfer: { types: ["Files"] } });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry dropped uploads" }));
+    expect(upload).toHaveBeenLastCalledWith([second]);
+    expect(stream.clearActionError).toHaveBeenCalledOnce();
+    stream.actionError = null;
+    fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [second] } });
+    await screen.findByRole("button", { name: "Discard failed dropped files" });
+    fireEvent.click(screen.getByRole("button", { name: "Discard failed dropped files" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 
   it("shows working activity once in the feed, in the animated elapsed-time disclosure", () => {
     setStream(thinking());

@@ -564,6 +564,16 @@ files. Attachment/storage limits, upload progress and send blocking are shared
 with other uploads. Unuploaded clipboard selections clear on navigation/reload;
 completed uploads retain the existing session draft and Files behavior.
 
+Dropping one or more local files onto the main conversation uploads their original
+bytes directly into the draft. A drop highlight covers the conversation while
+hovering; dropping preserves text and does not open an editor or submit a turn.
+This reuses attachment progress, the 16-file/64 MiB-per-file limits, storage quotas
+and queued feedback. Failed drops retain only unfinished files for **Retry upload**
+or discard. Folders are unsupported; text and URL drags retain normal behavior.
+Read-only agent feeds and offline idle conversations do not accept dropped files.
+Completed/in-flight uploads remain with the original session after navigation;
+unuploaded retry selections clear on navigation/reload.
+
 The composer's paperclip accepts multiple local files, images and videos. Each
 selection opens a preview: **Attach original** keeps its bytes; images also offer
 drag selection or numeric percentage bounds and **Attach selected region**.

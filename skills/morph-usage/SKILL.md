@@ -130,7 +130,7 @@ Do not assume an older installed binary supports unreleased source changes.
   public response snapshot links, copied attachments and share revocation,
   @ file mentions and inline feed references,
   HEIC/HEIF previews and embedded audio/video covers in thumbnail lists,
-  clipboard image pasting, local file uploads
+  clipboard image pasting, conversation drag-and-drop attachments, local file uploads
   and cumulative storage quotas,
   image crop selection, video time-range clipping and video frame selection,
   user roles, admin invitations, ledger-backed total/per-user token statistics,
