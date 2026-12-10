@@ -35,6 +35,43 @@ function preview(
   );
 }
 
+it("highlights source files by extension and leaves text logs uncolored", async () => {
+  const view = preview("main.c", "application/octet-stream", "return 42;");
+  await waitFor(() =>
+    expect(view.container.querySelector(".syntax-keyword")?.textContent).toBe("return"),
+  );
+  expect(view.container.querySelector("code")?.textContent).toBe("return 42;");
+  view.unmount();
+  const log = preview("output.log", "text/plain", "return 42;");
+  await waitFor(() => expect(log.container.querySelector("code")?.textContent).toBe("return 42;"));
+  expect(log.container.querySelector(".syntax-keyword")).toBeNull();
+});
+
+it("keeps SVG images in the native media preview", async () => {
+  const file = {
+    root: "workspace" as const,
+    path: "drawing.svg",
+    name: "drawing.svg",
+    type: "file" as const,
+    mime: "image/svg+xml",
+    size_bytes: 128,
+    modified_at: 1,
+    stream_url: "/api/sessions/s/files/content?root=workspace&path=drawing.svg",
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const content = vi.spyOn(api, "fileContent");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("img", { name: file.name })).getAttribute("src")).toBe(
+    file.stream_url,
+  );
+  expect(screen.queryByRole("status", { name: "Loading preview" })).toBeNull();
+  expect(content).not.toHaveBeenCalled();
+});
+
 it.each([
   { name: "main.c", mime: "application/octet-stream", switchSource: false },
   { name: "data.json", mime: "application/json", switchSource: false },

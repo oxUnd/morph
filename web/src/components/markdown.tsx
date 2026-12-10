@@ -18,10 +18,11 @@ function MarkdownCode({
   const child = Children.toArray(children)[0];
   if (isValidElement(child)) {
     const code = child as ReactElement<{ children?: string; className?: string }>;
-    const label = code.props.className?.replace("language-", "") || "Code";
+    const language = code.props.className?.match(/(?:^|\s)language-([^\s]+)/)?.[1];
     return (
       <CodeBlock
-        label={label}
+        label={language || "Code"}
+        language={language}
         value={String(code.props.children ?? "").replace(/\n$/, "")}
         variant={variant}
       />

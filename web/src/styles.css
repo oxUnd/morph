@@ -401,6 +401,40 @@
   color: color-mix(in oklch, var(--foreground) 88%, var(--muted-foreground));
 }
 
+.syntax-code {
+  --syntax-keyword: #9c3556;
+  --syntax-string: #116239;
+  --syntax-class: #855500;
+  --syntax-property: #1e5b93;
+  --syntax-entity: #6f42a1;
+  --syntax-inserted: #116239;
+  --syntax-deleted: #b93830;
+}
+
+.dark .syntax-code {
+  --syntax-keyword: #ffafcf;
+  --syntax-string: #9ed4a9;
+  --syntax-class: #f0cf8f;
+  --syntax-property: #a3c8ef;
+  --syntax-entity: #cfb6f4;
+  --syntax-inserted: #9ed4a9;
+  --syntax-deleted: #ff9d96;
+}
+
+.syntax-code .syntax-identifier { color: var(--foreground); }
+.syntax-code .syntax-keyword { color: var(--syntax-keyword); }
+.syntax-code .syntax-string,
+.syntax-code .syntax-jsxliterals { color: var(--syntax-string); }
+.syntax-code .syntax-class { color: var(--syntax-class); }
+.syntax-code .syntax-property { color: var(--syntax-property); }
+.syntax-code .syntax-entity { color: var(--syntax-entity); }
+.syntax-code .syntax-sign,
+.syntax-code .syntax-comment { color: var(--muted-foreground); }
+.syntax-code .syntax-diff-add span { color: var(--syntax-inserted); }
+.syntax-code .syntax-diff-remove span { color: var(--syntax-deleted); }
+.syntax-code .syntax-diff-hunk span,
+.syntax-code .syntax-diff-meta span { color: var(--syntax-property); }
+
 .prose-morph table {
   width: 100%;
   border-collapse: collapse;

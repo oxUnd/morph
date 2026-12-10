@@ -129,6 +129,15 @@ The conversation and composer share a centered content width. User prompts and
 assistant replies share the same left text edge. User messages have a subtle
 background without a border, extending beyond the text to retain padding;
 their body text uses regular weight.
+Fenced code and source-file previews use Sugar High syntax colors in both themes.
+The fence language or filename/MIME type selects the grammar; unknown languages
+and ordinary logs stay plain text. Supported grammars cover C/C++, CSS, Diff, Go,
+HTML/XML, JavaScript/JSX, JSON/JSONC, Lua, Markdown, Python, Rust, Shell, SQL, TOML,
+TypeScript/TSX and YAML. Job commands use Shell and approval arguments use JSON.
+Highlighting loads on demand and coalesces streaming updates while text remains
+immediately visible. Visible blocks above 64,000 UTF-16 code units or 10,000 tokens
+fall back to plain text. Copy always retains the complete original content,
+including when a long chat block is collapsed. Source-file readers stay unfolded.
 The transcript places each tool invocation at its first
 received record; later request, process and result events update that same row,
 even when feedback, reasoning or other calls arrive between them. Identity uses
@@ -332,7 +341,16 @@ for another attempt. Copy and Retry are disabled if the prompt is unavailable;
 images without generation metadata omit the question-mark control. Close the
 window with its close control, Escape or a click outside it.
 Use in message adds the file to the current session's composer without replacing
-its text. Remove an attachment with its close control. Up to 16 files can be
+its text. Image attachments above the composer show compact thumbnails, including
+HEIC/HEIF previews; other files keep their file icon. Click the thumbnail or name
+to preview the file. Long names are ellipsized within compact attachment chips;
+hover shows the full name. Unavailable thumbnails retain an image icon and the filename.
+Above three attachments, the composer shows three compact previews and a +N
+button for the remaining count. Click the number to view all attachments in a
+scrollable thumbnail grid. Click a file to open its preview, or use its close
+control to remove it. Close the grid by clicking the count again, its close
+control, outside it, or pressing Escape. The input stays in place.
+Remove an attachment with its close control. Up to 16 files can be
 included, including messages containing only attachments. Attachments remain
 with each in-memory draft across navigation; failed sends preserve them.
 Successful sends clear only submitted attachments, preserving concurrent edits.

@@ -308,6 +308,17 @@ The conversation and composer are centered in the space next to navigation;
 user prompts and assistant replies share the same left text edge. User messages
 use regular-weight body text and a borderless, lightly tinted background with
 padding outside that shared edge.
+Code fences and source readers share Sugar High highlighting, with light/dark
+token colors and explicit language selection from fences or filenames/MIME types.
+The lazy chunk includes C/C++, CSS, Diff, Go, HTML/XML, JavaScript/JSX, JSON/JSONC,
+Lua, Markdown, Python, Rust, Shell, SQL, TOML, TypeScript/TSX and YAML presets.
+Job commands select Shell; approval arguments select JSON. Unknown languages and
+plain logs stay uncolored. Text renders immediately; highlighting is debounced by
+80 ms and retains existing prefix colors during appended stream output. Stale
+loads are discarded. Blocks over 64,000 UTF-16 code units or 10,000 tokens stay
+plain text, and rendering failures retain the original text. React renders token
+strings as text nodes. Copy, chat folding and full-height source readers retain
+their existing behavior.
 The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
 On desktop, drag the conversation list's right edge or the Files panel's left edge
@@ -490,6 +501,16 @@ preserving the composer draft, quote and attachments. It requires an idle turn,
 rejects concurrent sends and leaves errors visible for retry. Missing prompts
 disable Copy/Retry; images without generation metadata omit the prompt control.
 **Use in message** attaches the file to the current composer.
+Composer image attachments reuse the lazy file-thumbnail component, including
+HEIC/HEIF conversion, at a compact size. Thumbnail and filename open the existing
+file preview; the separate remove control retains its behavior. Chips cap their
+width, ellipsize long filenames and reveal the full name on hover. Offscreen or
+unavailable thumbnails retain the file icon and name. Other file types keep icons.
+Above three attachments, the composer shows three compact previews plus a +N
+count. That count opens a viewport-bounded, scrollable thumbnail grid with the
+existing preview and single-file remove controls. The count toggles it closed;
+Escape, its close control and outside clicks also dismiss it. The input does
+not move. Removing files updates the count and restores compact chips at three.
 Attachments retain the text draft, support removal and stay
 session-local across navigation. The limit is 16; attachment-only messages are
 supported. Failure preserves the draft and selected files. Success clears only

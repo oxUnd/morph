@@ -4,8 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFileImage } from "@/hooks/use-file-image";
 import { api } from "@/lib/api";
 import { fileKey, isHeif, type ManagedFile } from "@/lib/files";
+import { cn } from "@/lib/utils";
 
-export function FileThumbnail({ sessionId, file }: { sessionId: string; file: ManagedFile }) {
+export function FileThumbnail({
+  sessionId,
+  file,
+  className,
+}: {
+  sessionId: string;
+  file: ManagedFile;
+  className?: string;
+}) {
   const container = useRef<HTMLSpanElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
   const [failedUrl, setFailedUrl] = useState("");
@@ -65,7 +74,10 @@ export function FileThumbnail({ sessionId, file }: { sessionId: string; file: Ma
   return (
     <span
       ref={container}
-      className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground"
+      className={cn(
+        "relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground",
+        className,
+      )}
       aria-hidden="true"
     >
       <Icon className="size-6" />

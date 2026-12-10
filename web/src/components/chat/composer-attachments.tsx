@@ -1,0 +1,169 @@
+import * as Popover from "@radix-ui/react-popover";
+import { FileText, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { FileLink } from "@/components/files/file-link";
+import { FileThumbnail } from "@/components/files/file-thumbnail";
+import { Button } from "@/components/ui/button";
+import { isHeif } from "@/lib/files";
+import type { DraftFile } from "@/lib/message-files";
+import { cn } from "@/lib/utils";
+
+const PREVIEW_COUNT = 3;
+
+function Attachment({
+  attachment: { id, file },
+  sessionId,
+  variant,
+  onRemove,
+  onPreview,
+}: {
+  attachment: DraftFile;
+  sessionId?: string;
+  variant: "chip" | "thumbnail" | "gallery";
+  onRemove?: (id: string) => void;
+  onPreview?: () => void;
+}) {
+  const gallery = variant === "gallery";
+  return (
+    <li
+      title={file.name}
+      className={cn(
+        "flex min-w-0 items-center",
+        gallery
+          ? "relative flex-col p-2"
+          : "gap-1.5 rounded-md border border-border bg-background px-1.5 py-1 text-xs",
+        variant === "chip" && "max-w-[min(12rem,100%)]",
+        variant === "thumbnail" && "shrink-0 gap-0.5 p-0.5",
+      )}
+    >
+      <FileLink
+        reference={file}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden",
+          gallery && "max-w-full flex-col gap-1 no-underline",
+        )}
+        onOpen={onPreview}
+      >
+        {sessionId && (file.mime.startsWith("image/") || isHeif(file)) ? (
+          <FileThumbnail
+            sessionId={sessionId}
+            file={file}
+            className={cn("rounded-sm", gallery ? "size-16" : "size-8")}
+          />
+        ) : (
+          <span
+            className={cn(
+              "flex shrink-0 items-center justify-center text-muted-foreground",
+              gallery ? "size-16 bg-muted" : variant === "thumbnail" && "size-8",
+            )}
+          >
+            <FileText className="size-3.5" />
+          </span>
+        )}
+        <span
+          className={cn(
+            "min-w-0 truncate",
+            variant === "thumbnail" && "sr-only",
+            gallery && "max-w-full text-[11px]",
+          )}
+        >
+          {file.name}
+        </span>
+      </FileLink>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className={cn("size-6 shrink-0", gallery && "absolute right-0 top-0 bg-background/95")}
+        aria-label={`Remove ${file.name}`}
+        onClick={() => onRemove?.(id)}
+      >
+        <X className="size-3" />
+      </Button>
+    </li>
+  );
+}
+
+export function ComposerAttachments({
+  files,
+  sessionId,
+  onRemove,
+}: {
+  files: DraftFile[];
+  sessionId?: string;
+  onRemove?: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const overflow = files.length > PREVIEW_COUNT;
+  useEffect(() => {
+    if (!overflow) setOpen(false);
+  }, [overflow]);
+  if (!files.length) return null;
+  return (
+    <div className="mb-2 flex min-w-0 items-center gap-2">
+      <ul
+        aria-label="Attached files"
+        className={cn("flex min-w-0 gap-2", overflow ? "overflow-x-auto" : "flex-wrap")}
+      >
+        {(overflow ? files.slice(0, PREVIEW_COUNT) : files).map((attachment) => (
+          <Attachment
+            key={attachment.id}
+            attachment={attachment}
+            sessionId={sessionId}
+            variant={overflow ? "thumbnail" : "chip"}
+            onRemove={onRemove}
+          />
+        ))}
+      </ul>
+      {overflow && (
+        <Popover.Root open={open} onOpenChange={setOpen}>
+          <Popover.Trigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-10 shrink-0 px-2 tabular-nums"
+              aria-label={`View all ${files.length} attachments`}
+            >
+              +{files.length - PREVIEW_COUNT}
+            </Button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              aria-label="All attachments"
+              side="top"
+              align="end"
+              sideOffset={8}
+              collisionPadding={12}
+              className="z-50 flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-[min(25rem,calc(100vw-1.5rem))] max-w-[var(--radix-popover-content-available-width)] flex-col overflow-hidden rounded-xl border border-border bg-popover text-foreground"
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
+                <span>{files.length} attachments</span>
+                <Popover.Close asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="Close attachments">
+                    <X />
+                  </Button>
+                </Popover.Close>
+              </div>
+              <ul
+                aria-label="All attached files"
+                className="grid min-h-0 grid-cols-3 gap-2 overflow-auto overscroll-contain p-3"
+              >
+                {files.map((attachment) => (
+                  <Attachment
+                    key={attachment.id}
+                    attachment={attachment}
+                    sessionId={sessionId}
+                    variant="gallery"
+                    onRemove={onRemove}
+                    onPreview={() => setOpen(false)}
+                  />
+                ))}
+              </ul>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </div>
+  );
+}

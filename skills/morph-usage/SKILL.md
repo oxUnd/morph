@@ -102,7 +102,7 @@ Do not assume an older installed binary supports unreleased source changes.
   concurrent sessions, persistent Web session titles, resizable conversation/file panels,
   agent reports, current-session files and shared file browsing,
   paged list/thumbnail-list views, virtual rows and thumbnail resource release,
-  full-height source readers, creation/modification timestamps,
+  full-height source readers, Sugar High code highlighting, creation/modification timestamps,
   media previews that fit the panel while preserving aspect ratio,
   native image/audio/video streaming, seeking and browser codec limitations,
   aligned prompt/reply text and borderless user-message backgrounds,

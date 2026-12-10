@@ -2,16 +2,19 @@ import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { HighlightedCode } from "./highlighted-code";
 
 export function CodeBlock({
   value,
   label = "Output",
+  language,
   className,
   variant = "output",
   fill = false,
 }: {
   value: string;
   label?: string;
+  language?: string;
   className?: string;
   variant?: "output" | "document";
   fill?: boolean;
@@ -60,7 +63,7 @@ export function CodeBlock({
         )}
       >
         <pre className="!m-0 !overflow-visible !border-0 !bg-transparent p-3 font-mono text-xs leading-6 text-foreground">
-          <code>{preview}</code>
+          <HighlightedCode value={preview} language={language} />
         </pre>
       </section>
       {long && (

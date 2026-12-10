@@ -171,7 +171,12 @@ export function JobsPanel({ jobs, onInspect }: { jobs: SessionJobs; onInspect: (
                 {selected.description || selected.command}
               </h2>
               <p className="break-all text-muted-foreground">{selected.session_id}</p>
-              <CodeBlock label="Command" value={selected.command} variant="document" />
+              <CodeBlock
+                label="Command"
+                language="shell"
+                value={selected.command}
+                variant="document"
+              />
               {selected.workdir && (
                 <p className="break-words text-muted-foreground">
                   Working directory: {selected.workdir}

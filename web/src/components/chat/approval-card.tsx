@@ -107,7 +107,7 @@ export function ApprovalCard({
           argsText &&
           argsText !== "{}" && (
             <div className="mt-4">
-              <CodeBlock label="Arguments" value={argsText} />
+              <CodeBlock label="Arguments" language="json" value={argsText} />
             </div>
           )
         )}

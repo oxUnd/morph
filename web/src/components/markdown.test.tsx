@@ -8,6 +8,17 @@ import { FileContext } from "@/lib/file-context";
 import type { ManagedFile } from "@/lib/files";
 import { Markdown } from "./markdown";
 
+it("highlights fenced code and keeps unsupported fences as plain text", async () => {
+  const view = render(<Markdown content={"```c\nreturn 1;\n```\n\n```unknown\nreturn 2;\n```"} />);
+  await waitFor(() =>
+    expect(view.container.querySelector(".syntax-keyword")?.textContent).toBe("return"),
+  );
+  const blocks = view.container.querySelectorAll("code");
+  expect(blocks[0]?.textContent).toBe("return 1;");
+  expect(blocks[1]?.textContent).toBe("return 2;");
+  expect(blocks[1]?.querySelector("span")).toBeNull();
+});
+
 function Preview({
   client,
   manager,

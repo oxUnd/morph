@@ -12,10 +12,14 @@ export function FileLink({
   reference,
   children,
   mention = false,
+  className,
+  onOpen,
 }: {
   reference: FileReference;
   children: ReactNode;
   mention?: boolean;
+  className?: string;
+  onOpen?: () => void;
 }) {
   const manager = useFileManager();
   const nested = useContext(FileLinkScope);
@@ -23,13 +27,17 @@ export function FileLink({
   return (
     <button
       type="button"
-      className={
+      className={cn(
         mention
           ? "inline-flex max-w-full items-baseline rounded border border-primary/20 bg-primary/5 px-1 text-left text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring"
-          : "inline break-all text-left text-primary underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-      }
+          : "inline break-all text-left text-primary underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        className,
+      )}
       title={mention ? `${reference.root}/${reference.path}` : undefined}
-      onClick={() => manager?.open(reference)}
+      onClick={() => {
+        manager?.open(reference);
+        onOpen?.();
+      }}
     >
       <FileLinkScope value={true}>
         {mention ? <span className="max-w-[18rem] truncate">{children}</span> : children}

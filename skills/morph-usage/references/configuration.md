@@ -978,6 +978,15 @@ Files view without resize handles. Resizing preserves drafts and media playback.
 User prompts and assistant replies share the same left text edge. User messages
 have a subtle borderless background that extends beyond the text to retain padding,
 with regular-weight body text.
+Web code fences and source readers use lazy-loaded Sugar High highlighting with
+light/dark colors. Fence labels and source filename/MIME types select C/C++, CSS,
+Diff, Go, HTML/XML, JavaScript/JSX, JSON/JSONC, Lua, Markdown, Python, Rust, Shell,
+SQL, TOML, TypeScript/TSX or YAML. Unknown languages and plain logs remain uncolored.
+Job commands use Shell; approval argument blocks use JSON. Streaming text appears
+immediately while highlighting updates are coalesced. Highlighting falls back to
+plain text above 64,000 UTF-16 code units or 10,000 tokens per visible block.
+Collapsed chat output still copies the complete original text, and source-file
+readers remain unfolded with scrolling.
 Each tool invocation uses one row at
 its first received record. Request, process and result events update that row
 even across intervening messages or parallel calls. Identity includes turn,
@@ -1105,7 +1114,16 @@ is recorded. Close the window with its close control, **Escape**, or a click
 outside. Images without generation metadata omit the question-mark control.
 **Use in message**
 adds a file to the current session's composer and focuses it without replacing
-the draft. Attachments can be removed, deduplicated and submitted with or without
+the draft. Image attachments show compact thumbnails above the composer,
+including HEIC/HEIF; other files retain their file icon. The thumbnail and filename
+open the existing preview. Compact chips ellipsize long names; hover shows the
+full name. Unavailable thumbnails keep the image icon and name.
+With more than three attachments, a compact row shows the first three and a
+**+N** button. Click the count to open a scrollable grid of all attachments;
+files retain their preview and individual removal controls. Click the count
+again, the close control, outside the grid, or press **Escape** to dismiss it.
+Opening the grid does not move the input.
+Attachments can be removed, deduplicated and submitted with or without
 text, up to 16 per message. Navigation and failed sends preserve them; successful
 sends preserve edits and newly added files made during the request. Running turns
 receive attachments through the existing feedback queue with `expedite: false`.

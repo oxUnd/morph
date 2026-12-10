@@ -6,6 +6,7 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { api, errorMessage } from "@/lib/api";
+import { fileCodeLanguage } from "@/lib/code-language";
 import { FileBaseContext, useFileManager } from "@/lib/file-context";
 import {
   type FileReference,
@@ -120,9 +121,12 @@ export function FilePreview({
   }, [file, onLocation]);
   const html = file?.mime.startsWith("text/html");
   const markdown = file?.mime.startsWith("text/markdown");
+  const language = file && fileCodeLanguage(file.name, file.mime);
   const isText =
     file &&
-    (file.mime.startsWith("text/") ||
+    !/^(image|video|audio)\//.test(file.mime) &&
+    (language ||
+      file.mime.startsWith("text/") ||
       file.mime === "application/json" ||
       /\.(?:toml|ya?ml|xml|csv|log|c|h|cpp|py|tsx?|jsx?|sh|org)$/i.test(file.name));
   useEffect(() => {
@@ -264,7 +268,13 @@ export function FilePreview({
             </FileBaseContext>
           </section>
         ) : isText ? (
-          <CodeBlock label={file.name} value={text ?? ""} variant="document" fill />
+          <CodeBlock
+            label={file.name}
+            language={language}
+            value={text ?? ""}
+            variant="document"
+            fill
+          />
         ) : (/^(image|video|audio)\//.test(file.mime) || isHeif(file)) && mediaUrl ? (
           <MediaPreview
             name={file.name}

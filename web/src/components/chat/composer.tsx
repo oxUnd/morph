@@ -1,12 +1,12 @@
-import { ArrowUp, FileText, Loader2, Square, X } from "lucide-react";
+import { ArrowUp, Loader2, Square, X } from "lucide-react";
 import { type ClipboardEvent, useState } from "react";
-import { FileLink } from "@/components/files/file-link";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import type { VideoClip } from "@/lib/media-selection";
 import { AttachmentUploadError, type DraftFile } from "@/lib/message-files";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import { AttachmentPicker } from "./attachment-picker";
+import { ComposerAttachments } from "./composer-attachments";
 import { FileMentionInput } from "./file-mention-input";
 
 export function Composer({
@@ -108,29 +108,7 @@ export function Composer({
           </Button>
         </div>
       )}
-      {files.length > 0 && (
-        <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-2">
-          {files.map(({ id, file }) => (
-            <li
-              key={id}
-              className="flex min-w-0 max-w-full items-center gap-2 rounded border border-border bg-background px-2 py-1 text-xs"
-            >
-              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-              <FileLink reference={file}>{file.name}</FileLink>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="size-6 shrink-0"
-                aria-label={`Remove ${file.name}`}
-                onClick={() => onRemoveFile?.(id)}
-              >
-                <X className="size-3" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ComposerAttachments files={files} sessionId={sessionId} onRemove={onRemoveFile} />
       <div className="flex items-end gap-2 rounded-md border border-input bg-input-background p-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
         <FileMentionInput
           sessionId={sessionId}
