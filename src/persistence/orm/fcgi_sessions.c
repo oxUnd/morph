@@ -2,6 +2,7 @@
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/fcgi_store.h"
 #include "persistence/orm/fcgi_quota_internal.h"
+#include "persistence/orm/fcgi_shares.h"
 #include "persistence/orm/records.h"
 #include "sapi/fastcgi/session_store_internal.h"
 #include "cJSON.h"
@@ -175,6 +176,9 @@ static int forget_write(struct session_store *store, const char *session_id, con
 		const struct orm_fcgi_artifacts_row *row = norm_rows_at(artifacts, i);
 		rc = orm_fcgi_storage_add(&scope, user_id, -row->size_bytes);
 	}
+
+	if (!rc)
+		rc = orm_fcgi_shares_forget(&scope, user_id, session_id);
 
 	static const struct {
 		const struct norm_model *model;

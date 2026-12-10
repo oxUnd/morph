@@ -97,6 +97,19 @@ TEST_F(FastcgiRuntimeTest, RejectsInvalidPrincipalsAndStoppedRequests)
 		  NB_ERR_CLOSED);
 }
 
+TEST_F(FastcgiRuntimeTest, SharingBoundsMemoryHeavyRequestsAndReleasesAdmission)
+{
+	EXPECT_EQ(fcgi_bridge_share_acquire(bridge), NB_OK);
+	EXPECT_EQ(fcgi_bridge_share_acquire(bridge), NB_OK);
+	EXPECT_EQ(fcgi_bridge_share_acquire(bridge), NB_ERR_RESOURCE);
+	fcgi_bridge_share_release(bridge);
+	EXPECT_EQ(fcgi_bridge_share_acquire(bridge), NB_OK);
+	fcgi_bridge_share_release(bridge);
+	fcgi_bridge_share_release(bridge);
+	fcgi_bridge_stop(bridge);
+	EXPECT_EQ(fcgi_bridge_share_acquire(bridge), NB_ERR_CLOSED);
+}
+
 TEST_F(FastcgiRuntimeTest, RejectsCoreDatabaseAndEscapingSessionWorkspaces)
 {
 	struct db core NB_CLEANUP(db_close) = {};

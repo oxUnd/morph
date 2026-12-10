@@ -4,6 +4,27 @@ import { clearAuth, getToken, setAuth } from "./auth";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("uses a separate capability header for public sharing without cookies or account credentials", async () => {
+  setAuth("private-account-token", "fixture");
+  const fetch = vi.fn().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const id = `shr_${"a".repeat(64)}`;
+    await api.publicShare(id);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("/api/public/share");
+    expect(url).not.toContain(id);
+    expect(init.headers.get("Authorization")).toBe(`Share ${id}`);
+    expect(init.credentials).toBe("omit");
+    expect(init.cache).toBe("no-store");
+    fetch.mockResolvedValue(new Response("{}", { status: 401 }));
+    await expect(api.publicShare(id)).rejects.toMatchObject({ status: 401 });
+    expect(getToken()).toBe("private-account-token");
+  } finally {
+    clearAuth();
+  }
+});
+
 it("bounds file-index requests and forwards cancellation through authenticated endpoints", async () => {
   setAuth("file-index-token", "fixture");
   const fetch = vi.fn().mockImplementation(async () => new Response("{}"));

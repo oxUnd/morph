@@ -30,6 +30,8 @@ void handle_get_session(request_t *r);
 void handle_update_session(request_t *r);
 void handle_list_messages(request_t *r);
 void handle_response_feedback(request_t *r);
+void handle_response_share(request_t *request);
+void handle_public_share(request_t *request);
 void handle_delete_session(request_t *r);
 
 /* Background process inspection. */

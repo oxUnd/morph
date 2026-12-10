@@ -3,6 +3,7 @@ import {
   createRoute,
   createRouter,
   Navigate,
+  Outlet,
   useRouterState,
 } from "@tanstack/react-router";
 import { AuthGate } from "@/components/auth/auth-gate";
@@ -12,10 +13,12 @@ import { AdminPage } from "@/pages/admin-page";
 import { HomePage } from "@/pages/home-page";
 import { IndexPage } from "@/pages/index-page";
 import { SessionPage } from "@/pages/session-page";
+import { SharePage } from "@/pages/share-page";
 
 function RootComponent() {
   const auth = useAuth();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname === "/share" || pathname === "/share/") return <Outlet />;
   if (!auth.token && pathname === "/") return <HomePage />;
 
   return (
@@ -56,6 +59,12 @@ const adminRoute = createRoute({
   component: AdminPage,
 });
 
+const shareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/share",
+  component: SharePage,
+});
+
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/signin",
@@ -68,6 +77,7 @@ const routeTree = rootRoute.addChildren([
   sessionRoute,
   adminRoute,
   signInRoute,
+  shareRoute,
 ]);
 
 export const router = createRouter({

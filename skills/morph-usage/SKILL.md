@@ -127,6 +127,7 @@ Do not assume an older installed binary supports unreleased source changes.
   server-persisted helpful/unhelpful ratings, title editing, compact image/generated-file cards,
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompt copying and retry messages, reusing files as message attachments,
+  public response snapshot links, copied attachments and share revocation,
   @ file mentions and inline feed references,
   HEIC/HEIF previews and embedded audio/video covers in thumbnail lists,
   clipboard image pasting, local file uploads

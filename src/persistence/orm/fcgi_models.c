@@ -750,6 +750,28 @@ const struct norm_model orm_fcgi_invitation_use = {
 	.indexes = invitation_use_indexes, .index_count = 1,
 };
 
+static const struct norm_field share_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_share_row, id, 68, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct orm_fcgi_share_row, user_id, 63, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_share_row, session_id, 63, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_share_row, response_id, 95, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_share_row, document_json, 24U * 1024U * 1024U, 0),
+	NORM_FIELD(struct orm_fcgi_share_row, size_bytes, NORM_TYPE_I64, 0),
+	NORM_FIELD(struct orm_fcgi_share_row, created_at, NORM_TYPE_I64, 0),
+};
+static const size_t share_response_fields[] = {1, 2, 3};
+static const struct norm_index share_indexes[] = {
+	{.name = NB_STR_LIT("idx_share_response"), .fields = share_response_fields,
+	 .field_count = 3, .unique = true},
+};
+const struct norm_model orm_fcgi_share = {
+	.table = NB_STR_LIT("fcgi_shares"),
+	.size = sizeof(struct orm_fcgi_share_row),
+	.alignment = _Alignof(struct orm_fcgi_share_row),
+	.fields = share_fields, .field_count = NB_ARRAY_SIZE(share_fields),
+	.indexes = share_indexes, .index_count = NB_ARRAY_SIZE(share_indexes),
+};
+
 static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 {
 	struct norm_error error = {0};
@@ -792,6 +814,7 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_usage_daily,	  &orm_fcgi_usage_storage, &orm_fcgi_user_quota,
 		&orm_fcgi_users, &orm_fcgi_invitation, &orm_fcgi_invitation_use,
 		&orm_fcgi_response_feedback,
+		&orm_fcgi_share,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};

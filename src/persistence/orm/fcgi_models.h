@@ -85,6 +85,17 @@ struct orm_fcgi_response_feedback_row {
 };
 extern const struct norm_model orm_fcgi_response_feedback;
 
+struct orm_fcgi_share_row {
+	nb_str id;
+	nb_str user_id;
+	nb_str session_id;
+	nb_str response_id;
+	nb_str document_json;
+	int64_t size_bytes;
+	int64_t created_at;
+};
+extern const struct norm_model orm_fcgi_share;
+
 struct orm_fcgi_usage_daily_row {
 	nb_str user_id;
 	nb_str day;

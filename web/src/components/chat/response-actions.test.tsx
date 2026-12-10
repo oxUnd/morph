@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.spyOn(api, "setResponseFeedback").mockImplementation(async (_session, _response, rating) => ({
     rating,
   }));
+  vi.spyOn(api, "responseShare").mockResolvedValue(null);
   localStorage.clear();
   setAuth("private-token", "alice");
   vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -163,18 +164,14 @@ describe("response footer", () => {
       screen.getByRole("button", { name: "Helpful response" }).getAttribute("aria-pressed"),
     ).toBe("false");
   });
-  it("opens scoped sharing with images opt-in and can close it", async () => {
+  it("opens scoped link sharing without exporting HTML and can close it", async () => {
     render(actions());
     fireEvent.click(screen.getByRole("button", { name: "Share response" }));
     const dialog = screen.getByRole("dialog", { name: "Share this response" });
     expect(dialog.textContent).toContain("Only this response is included");
-    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
-    await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-        "First paragraph\n\nLast paragraph",
-      ),
-    );
+    expect(dialog.textContent).toContain("without signing in");
+    expect(screen.queryByRole("button", { name: "Export HTML" })).toBeNull();
+    await waitFor(() => expect(api.responseShare).toHaveBeenCalledWith("session", "7.digest"));
     fireEvent.click(screen.getByRole("button", { name: "Close sharing" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

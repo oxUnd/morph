@@ -292,6 +292,83 @@ def verify_video_clip(endpoint, files, user, workspace, database):
         return metadata
 
 
+
+def verify_response_sharing(endpoint, session, response_id, workspace, owner_auth, other_auth):
+    route = f'/api/sessions/{session}/responses/{response_id}/share'
+    status, _, raw = call(endpoint, 'POST', route, {})
+    assert status == 401, (status, raw)
+    for method in ('GET', 'POST', 'DELETE'):
+        status, _, raw = call(endpoint, method, route, {} if method == 'POST' else None, extra=other_auth)
+        assert status == 404, (method, status, raw)
+    status, _, raw = call(endpoint, 'GET', route, extra=owner_auth)
+    assert status == 200 and json.loads(raw) is None, (status, raw)
+    for auth in ({}, owner_auth, {'HTTP_AUTHORIZATION': 'Share shr_invalid'}):
+        status, _, raw = call(endpoint, 'GET', '/api/public/share', extra=auth)
+        assert status == 404, (status, raw)
+    (workspace.parent / 'share-secret.txt').write_text('private fixture sentinel')
+    os.link(workspace.parent / 'share-secret.txt', workspace / 'share-hardlink')
+    for reference in ({'root': 'workspace', 'path': '../core.db'},
+                      {'root': 'workspace', 'path': 'demo'},
+                      {'root': 'workspace', 'path': 'escape'},
+                      {'root': 'workspace', 'path': 'escape-dir/secret.txt'},
+                      {'root': 'workspace', 'path': 'share-hardlink'},
+                      {'root': 'workspace', 'path': 'pipe'}):
+        status, _, raw = call(endpoint, 'POST', route, {'files': [reference]}, extra=owner_auth)
+        assert status in (400, 403, 404), (reference, status, raw)
+    status, _, raw = call(endpoint, 'POST', route, {'files': [{}] * 17}, extra=owner_auth)
+    assert status == 400, (status, raw)
+    with (workspace / 'share-large.bin').open('wb') as large:
+        large.truncate(8 * 1024 * 1024 + 1)
+    status, _, raw = call(endpoint, 'POST', route,
+        {'files': [{'root': 'workspace', 'path': 'share-large.bin'}]}, extra=owner_auth)
+    assert status == 413, (status, raw)
+    stale = response_id[:-1] + ('0' if response_id[-1] != '0' else '1')
+    status, _, raw = call(endpoint, 'POST', route.replace(response_id, stale), {}, extra=owner_auth)
+    assert status == 409, (status, raw)
+    image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP9sAAAAASUVORK5CYII=')
+    (workspace / 'shared.png').write_bytes(image)
+    payload = {'content': 'Do not trust client content',
+               'files': [{'root': 'workspace', 'path': 'shared.png'}]}
+    status, _, raw = call(endpoint, 'POST', route, payload, extra=owner_auth)
+    assert status == 200, (status, raw)
+    share = json.loads(raw)
+    assert share['id'].startswith('shr_') and len(share['id']) == 68, share
+    credential = {'HTTP_AUTHORIZATION': 'Share ' + share['id']}
+    status, headers, raw = call(endpoint, 'GET', '/api/public/share', extra=credential)
+    assert status == 200, (status, raw)
+    assert headers['cache-control'] == 'no-store', headers
+    assert headers['referrer-policy'] == 'no-referrer', headers
+    assert headers['x-content-type-options'] == 'nosniff', headers
+    assert 'noindex' in headers['x-robots-tag'], headers
+    snapshot = json.loads(raw)
+    assert snapshot['content'] == 'Attachments are available.', snapshot
+    assert set(snapshot) == {'content', 'files', 'created_at'}, snapshot.keys()
+    assert base64.b64decode(snapshot['files'][0]['data']) == image
+    assert 'stream_url' not in raw and 'generation' not in raw
+    (workspace / 'shared.png').write_bytes(b'changed after sharing')
+    status, _, raw = call(endpoint, 'GET', '/api/public/share', extra=credential)
+    assert status == 200 and json.loads(raw) == snapshot, (status, raw)
+    status, _, raw = call(endpoint, 'POST', route, {}, extra=owner_auth)
+    assert status == 200 and json.loads(raw)['id'] == share['id'], (status, raw)
+    status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}', extra=credential)
+    assert status == 401, (status, raw)
+    status, _, raw = call(endpoint, 'POST', '/api/public/share', {}, extra=credential)
+    assert status == 404, (status, raw)
+    status, _, raw = call(endpoint, 'DELETE', route, extra=owner_auth)
+    assert status == 204, (status, raw)
+    status, _, raw = call(endpoint, 'GET', '/api/public/share', extra=credential)
+    assert status == 404, (status, raw)
+    status, _, raw = call(endpoint, 'POST', route, {}, extra=owner_auth)
+    assert status == 200, (status, raw)
+    replacement = json.loads(raw)['id']
+    assert replacement != share['id']
+    (workspace / 'shared.png').unlink()
+    (workspace / 'share-large.bin').unlink()
+    (workspace / 'share-hardlink').unlink()
+    (workspace.parent / 'share-secret.txt').unlink()
+    return replacement
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     model = LoopbackHTTPServer(('127.0.0.1', 0), harness.Model)
@@ -698,6 +775,9 @@ retry_count = 0
                               if item.get('content') == 'Attachments are available.')
                 response_id = answer['feedback_id']
                 assert answer['feedback_rating'] is None, answer
+                share_storage_before = storage_usage()
+                shared_id = verify_response_sharing(endpoint, session, response_id, workspace, admin_auth, other_auth)
+                share_storage_bytes = storage_usage() - share_storage_before
                 feedback_path = f'/api/sessions/{session}/responses/{response_id}/feedback'
                 status, _, raw = call(endpoint, 'PUT', feedback_path, {'rating': 'up'})
                 assert status == 401, (status, raw)
@@ -949,9 +1029,14 @@ retry_count = 0
                         'SELECT user_id,session_id,response_id,message_sequence,turn_id,rating '
                         'FROM fcgi_response_feedback').fetchall()
                 assert saved == [(user, session, response_id, answer['sequence_no'], answer['turn_id'], 'up')], saved
+                public_auth = {'HTTP_AUTHORIZATION': 'Share ' + shared_id}
+                status, _, raw = call(endpoint, 'GET', '/api/public/share', extra=public_auth)
+                assert status == 200, (status, raw)
                 status, _, raw = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=admin_auth)
                 assert status == 204, (status, raw)
-                assert storage_usage() == storage_before_restart
+                assert storage_usage() == storage_before_restart - share_storage_bytes
+                status, _, raw = call(endpoint, 'GET', '/api/public/share', extra=public_auth)
+                assert status == 404, (status, raw)
                 with sqlite3.connect(database) as web_database:
                     assert web_database.execute('SELECT count(*) FROM fcgi_response_feedback').fetchone()[0] == 0
                 print('PASS: persistent response ratings, cancellation, ownership, stale IDs, restart and deletion')

@@ -170,7 +170,13 @@ export function ResponseActions({
         </p>
       )}
       {sharing && (
-        <ResponseShare sessionId={sessionId} content={content} onClose={() => setSharing(false)} />
+        <ResponseShare
+          key={key}
+          sessionId={sessionId}
+          responseId={feedbackId}
+          content={content}
+          onClose={() => setSharing(false)}
+        />
       )}
     </div>
   );

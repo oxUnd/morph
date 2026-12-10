@@ -482,11 +482,46 @@ state for retry. Live answers enable ratings after history persistence. Earlier
 browser-only ratings are not imported because their IDs cannot reliably identify
 persisted responses. This uses the Web ORM and public history API, without changing
 core data or sending ratings to the model.
-Sharing copies one response or exports standalone HTML, excluding other messages
-and execution details. Image inclusion is opt-in: at most 16 PNG/JPEG/GIF/WebP
-images, 8 MiB each and 16 MiB total, fetched with existing authenticated file APIs
-and embedded as data URLs. Local file links and external image loads are removed;
-scripts are disabled. Export/copy failures are shown. No public link is created.
+Sharing publishes a fixed, read-only snapshot of one persisted response and its
+selected referenced files. It excludes other messages and execution details.
+The owner explicitly clicks Create link; no public link is created just by
+opening the dialog. Copy/Open/Revoke replace HTML export. Reopening the dialog
+restores the existing link. Files are included initially, with a text-only
+option before creation. Copy/create/revoke errors remain visible.
+
+`GET/POST/DELETE /api/sessions/:id/responses/:response/share` require the active
+owner's normal authentication. The response ID binds sequence, turn and content;
+POST ignores client-provided response text and reads the persisted answer through
+runtime. Each account/session/response has one immutable share. POST accepts
+`{files?: FileReference[]}` and uses descriptor-confined, no-symlink regular-file
+reads within that owner's mounts. File bytes are copied as base64 into the Web
+store snapshot: at most 16 files, 8 MiB each and 16 MiB total, plus 1 MiB answer
+text. The whole serialized document is capped at 24 MiB and charged to storage
+quota. The public view never resolves live workspace paths or external images.
+Hard links and special files are refused. Snapshot creation and public reads
+share a two-request per-process admission limit to bound memory; excess requests
+return 429 with Retry-After: 1. Owner link lookups read metadata only, and public
+responses stream the stored JSON without parsing/serializing the base64 again.
+
+Links use `/share#shr_<64 lowercase hex characters>`. A 256-bit CSPRNG capability
+lives in the fragment so HTTP URLs and access logs do not contain it. The client
+calls `GET /api/public/share` with `Authorization: Share <capability>`, credentials
+omitted and no login token. The public route validates the capability and returns
+only response content, copied file descriptors/bytes and creation time. It grants
+no session, account, execution or editing access. Invalid/revoked capabilities
+return 404; inactive owners and deleted sessions are unavailable. Revocation and
+session deletion delete the snapshot and refund quota transactionally. New links
+after revocation get new secrets; saved recipient copies cannot be recalled.
+
+The anonymous `/share` page bypasses the sign-in gate and private application
+shell. It sanitizes Markdown, permits only copied raster images for inline
+preview, blocks external images/raw HTML and downloads other files as opaque
+bytes. File/fragment navigation does not overwrite the capability fragment.
+Public responses use no-store, no-referrer, nosniff and noindex/nofollow/noarchive;
+the page also sets no-referrer and noindex metadata. Use HTTPS and a hostname
+recipients can reach. Localhost links are local, and link-preview crawlers cannot
+read fragment capabilities. Custom gateways must forward Authorization. The
+store retains shares until the owner revokes them or deletes the session.
 
 Managed images in replies, including workspace images, use the same compact file
 card as generated output, with a title and metadata; expanding

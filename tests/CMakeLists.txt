@@ -111,6 +111,7 @@ set(TEST_SOURCES
 	test_fastcgi_admin.cpp
 	test_fastcgi_usage.cpp
 	test_fastcgi_feedback.cpp
+	test_fastcgi_shares.cpp
 	test_fastcgi_session_store.cpp
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/security.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/agent_bridge.c
@@ -124,6 +125,7 @@ set(TEST_SOURCES
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_admin.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_usage.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_feedback.c
+	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_shares.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_invitations.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c

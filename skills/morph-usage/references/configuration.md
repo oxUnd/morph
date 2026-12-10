@@ -1092,11 +1092,27 @@ and show an error. `PUT /api/sessions/:id/responses/:response/feedback` accepts
 `feedback_rating`; stale or foreign response IDs are rejected. Core is unchanged
 and ratings are not sent to the model. Earlier browser-only ratings are not imported
 because they lack a stable persisted response ID.
-Sharing copies one response or downloads standalone HTML, excluding other messages
-and execution details. Optional images use authenticated file reads and embedded
-bytes: at most 16 PNG/JPEG/GIF/WebP images, 8 MiB each and 16 MiB total. Exports remove
-local file links, external image loads and executable HTML; no public link is
-created. Clipboard/export errors are displayed for retry.
+Sharing creates a public, read-only snapshot link for one saved response,
+excluding other messages and execution details. Referenced files are included
+initially and can be excluded before **Create link**. The server reads the saved
+answer, verifies file access and copies at most 16 regular files, 8 MiB each and
+16 MiB total. Symlinks, hard links and special files are refused.
+The snapshot counts toward storage quota; later conversation and
+file edits do not change it. Raw HTML, external image loads and executable image
+previews are blocked. Files remain downloadable without exposing private APIs.
+**Copy link**, **Open link** and **Revoke link** replace HTML export. Reopening
+sharing restores the existing link; revocation releases its storage and stops
+future reads. A new share after revocation gets a different secret. Session
+deletion removes its shares; disabled accounts' shares are unavailable. Already
+saved recipient copies cannot be recalled. Failures retain the link for retry.
+Anyone with the complete **/share#shr_<secret>** URL can read without signing in.
+The 256-bit random secret travels in a separate Share authorization header,
+not in HTTP URLs or account credentials. Public requests omit cookies, use
+no-store/no-referrer/noindex, and have no write or execution route. Preserve the
+fragment when forwarding links. Creation/public reads allow two concurrent
+memory-heavy requests per process; temporary 429 failures support retry.
+Use HTTPS and a recipient-accessible hostname;
+localhost URLs cannot be shared across computers.
 
 Managed images and generated files referenced in final replies use compact file
 cards with titles and metadata. Workspace images use the same card as generated

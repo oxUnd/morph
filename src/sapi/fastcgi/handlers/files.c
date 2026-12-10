@@ -316,6 +316,114 @@ static int file_resolve(request_t *request, struct managed_file *file)
 	return file_resolve_reference(request, file, NULL);
 }
 
+static int file_snapshot_changed(const struct stat *before, const struct stat *after)
+{
+	if (before->st_size != after->st_size || before->st_mtime != after->st_mtime ||
+	    before->st_ctime != after->st_ctime)
+		return 1;
+
+#ifdef __APPLE__
+	return before->st_mtimespec.tv_nsec != after->st_mtimespec.tv_nsec ||
+		before->st_ctimespec.tv_nsec != after->st_ctimespec.tv_nsec;
+#else
+	return before->st_mtim.tv_nsec != after->st_mtim.tv_nsec ||
+		before->st_ctim.tv_nsec != after->st_ctim.tv_nsec;
+#endif
+}
+
+int fcgi_files_share_copy(request_t *request, const cJSON *references, cJSON **out)
+{
+	if (!out || *out || (references && !cJSON_IsArray(references)) ||
+	    cJSON_GetArraySize(references) > 16)
+		return NB_ERR_INVAL;
+
+	cJSON *files NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	if (!files)
+		return NB_ERR_NOMEM;
+
+	size_t total = 0;
+	const cJSON *reference;
+	cJSON_ArrayForEach(reference, references) {
+		struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
+		int rc = cJSON_IsObject(reference)
+			? file_resolve_reference(request, &file, reference) : NB_ERR_INVAL;
+		if (rc)
+			return rc == NB_ERR_NOMEM || rc == NB_ERR_INVAL || rc == NB_ERR_RANGE
+				? rc : NB_ERR_NOT_FOUND;
+
+		if (!S_ISREG(file.info.st_mode) || file.info.st_nlink != 1)
+			return NB_ERR_NOT_PERMITTED;
+
+		if (file.info.st_size < 0 || file.info.st_size > 8 * 1024 * 1024 ||
+		    (size_t)file.info.st_size > 16U * 1024U * 1024U - total)
+			return NB_ERR_TOO_BIG;
+
+		nb_buf bytes NB_CLEANUP(nb_buf_cleanup) = {0};
+		char buffer[BUFSIZ];
+		while (nb_buf_len(&bytes) < (size_t)file.info.st_size) {
+			if (request->shutdown && nb_atomic_int_load(request->shutdown))
+				return NB_ERR_CANCELLED;
+
+			size_t remaining = (size_t)file.info.st_size - nb_buf_len(&bytes);
+			size_t count = remaining < sizeof(buffer) ? remaining : sizeof(buffer);
+			ssize_t received = read(file.fd, buffer, count);
+			if (received < 0 && errno == EINTR)
+				continue;
+
+			if (received <= 0)
+				return received ? nb_status_from_errno(errno, NULL) : NB_ERR_AGAIN;
+
+			if (!nb_buf_append(&bytes, buffer, (size_t)received))
+				return NB_ERR_NOMEM;
+		}
+
+		struct stat after;
+		if (fstat(file.fd, &after))
+			return nb_status_from_errno(errno, NULL);
+
+		if (after.st_nlink != 1)
+			return NB_ERR_NOT_PERMITTED;
+
+		if (file_snapshot_changed(&file.info, &after))
+			return NB_ERR_AGAIN;
+
+		nb_buf encoded NB_CLEANUP(nb_buf_cleanup) = {0};
+		rc = nb_base64_encode(nb_buf_cstr(&bytes), nb_buf_len(&bytes), NB_B64_STD,
+				      true, &encoded, NULL);
+		if (rc)
+			return rc;
+
+		const char *name = strrchr(file.path, '/');
+		name = name ? name + 1 : file.path;
+		cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		cJSON *source = item ? cJSON_AddObjectToObject(item, "reference") : NULL;
+		const char *path = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(reference, "path"));
+		const char *root = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(reference, "root"));
+		const char *artifact = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(reference, "artifact"));
+		if (!source || !cJSON_AddStringToObject(source, "path", path ? path : "") ||
+		    (root && !cJSON_AddStringToObject(source, "root", root)) ||
+		    (artifact && !cJSON_AddStringToObject(source, "artifact", artifact)) ||
+		    !cJSON_AddStringToObject(item, "name", name) ||
+		    !cJSON_AddStringToObject(item, "mime", file_mime(file.path)) ||
+		    !cJSON_AddNumberToObject(item, "size_bytes", (double)nb_buf_len(&bytes)) ||
+		    !cJSON_AddStringToObject(item, "data", nb_buf_cstr(&encoded)))
+			return NB_ERR_NOMEM;
+
+		if (!cJSON_AddItemToArray(files, item))
+			return NB_ERR_NOMEM;
+
+		item = NULL;
+		total += nb_buf_len(&bytes);
+	}
+
+	*out = files;
+	files = NULL;
+	return NB_OK;
+}
+
 int fcgi_files_model_input_copy(request_t *request, const cJSON *attachments, const char *display,
 				char **out)
 {

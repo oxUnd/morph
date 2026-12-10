@@ -66,12 +66,37 @@ struct fcgi_bridge {
 	nb_queue channels;
 	size_t users;
 	size_t sessions;
+	unsigned share_operations;
 	int stopping;
 	char config[PATH_MAX];
 	char state[PATH_MAX];
 	char output[PATH_MAX];
 	struct nb_log *logger;
 };
+
+int fcgi_bridge_share_acquire(struct fcgi_bridge *bridge)
+{
+	if (!bridge)
+		return NB_ERR_INVAL;
+
+	nb_mutex_lock(bridge->lock);
+	int rc = bridge->stopping ? NB_ERR_CLOSED
+		: bridge->share_operations >= 2 ? NB_ERR_RESOURCE : NB_OK;
+	if (!rc)
+		bridge->share_operations++;
+
+	nb_mutex_unlock(bridge->lock);
+	return rc;
+}
+
+void fcgi_bridge_share_release(struct fcgi_bridge *bridge)
+{
+	nb_mutex_lock(bridge->lock);
+	if (bridge->share_operations)
+		bridge->share_operations--;
+
+	nb_mutex_unlock(bridge->lock);
+}
 
 static void tenant_cleanup(struct fcgi_tenant **owner)
 {

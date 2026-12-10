@@ -1,5 +1,9 @@
 import { Children, isValidElement, memo, type ReactElement, type ReactNode } from "react";
-import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
+import ReactMarkdown, {
+  type Components,
+  defaultUrlTransform,
+  type UrlTransform,
+} from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { FileLink, FileMedia } from "@/components/files/file-link";
@@ -72,19 +76,24 @@ export const Markdown = memo(function Markdown({
   content,
   className,
   document = false,
+  components: overrides,
+  urlTransform,
 }: {
   content: string;
   className?: string;
   document?: boolean;
+  components?: Components;
+  urlTransform?: UrlTransform;
 }) {
   const manager = useFileManager();
   const base = useFileBase();
   return (
     <div className={cn("prose-morph min-w-0", className)}>
       <ReactMarkdown
-        components={document ? documentComponents : components}
-        urlTransform={(url) =>
-          manager && fileReference(url, base) ? url : defaultUrlTransform(url)
+        components={{ ...(document ? documentComponents : components), ...overrides }}
+        urlTransform={
+          urlTransform ??
+          ((url) => (manager && fileReference(url, base) ? url : defaultUrlTransform(url)))
         }
         rehypePlugins={[
           [

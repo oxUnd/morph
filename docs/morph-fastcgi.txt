@@ -320,11 +320,33 @@ restores it across reloads and devices. Saving failures preserve the previous
 rating and show an error; deleting a session deletes its feedback. Ratings become
 available when the response is persisted, and are not sent to the model. Earlier
 browser-only ratings are not imported because they lack a stable response ID.
-Share copies this response or downloads a standalone HTML file, excluding other
-messages and execution details. Images are opt-in: PNG/JPEG/GIF/WebP, up to 16,
-8 MiB each and 16 MiB total. Authenticated file reads embed selected image bytes;
-exports remove local file links and do not load external images or run scripts.
-No public sharing link is created. Copy/export failures are shown for retry.
+Share creates a public, read-only link for this persisted response, excluding
+other messages and execution details. Review the scope, optionally exclude the
+referenced files, then select Create link. File inclusion is enabled initially;
+up to 16 regular files can be copied, at most 8 MiB each and 16 MiB total.
+Symlinks, hard links and special files are refused.
+The server validates the response identity and file ownership, and stores a
+fixed snapshot of the original response and selected file bytes. Later replies
+and file changes are not published. Shares use account storage quota.
+Copy link copies the URL; Open link previews it. Reopening Share restores the
+existing link. Revoke link stops future reads and releases its storage; creating
+another link afterwards uses a new secret. Deleting the session also removes
+its shares, and disabled accounts' shares cannot be opened. Copies already
+saved by recipients cannot be recalled.
+Anyone holding the complete link can view without an account. The /share page
+has no conversation navigation, composer, editing or execution actions. Images
+use snapshot bytes; files can be downloaded. Raw HTML, executable image previews
+and external image loads are blocked. Missing files remain unavailable rather
+than falling back to private endpoints. Copy, creation and revocation failures
+remain visible for retry. Sharing becomes available after the answer is saved.
+Links use /share#shr_<secret>, with a cryptographically random 256-bit secret in
+the fragment. The fragment is not sent in HTTP URLs; the public snapshot API
+receives it through a separate Share authorization header, never a login token.
+Public reads omit account credentials, disable caching and search indexing, and
+set no-referrer. Snapshot creation/public reads share a two-request per-process
+limit to bound memory; busy responses return 429 and can be retried.
+Keep the full fragment when copying links. Deploy behind HTTPS
+at an address recipients can reach; a localhost link is local to its recipient.
 
 Managed images and generated files referenced in a final reply appear as compact
 file cards with a title and file metadata. Workspace images use the same card as

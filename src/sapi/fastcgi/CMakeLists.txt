@@ -41,6 +41,7 @@ set(FCGI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_admin.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_usage.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_feedback.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_shares.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_invitations.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c
@@ -61,6 +62,7 @@ set(FCGI_SOURCES
     handlers/jobs.c
     handlers/agents.c
     handlers/feedback.c
+    handlers/shares.c
     handlers/turns.c
     adapters/turn_events.c
     presentation/media_refs.c

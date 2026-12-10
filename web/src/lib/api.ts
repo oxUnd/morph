@@ -23,6 +23,7 @@ import { clearAuth, getToken } from "./auth";
 import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
 import type { ProcessJob } from "./jobs";
 import { captureName, type VideoClip } from "./media-selection";
+import type { SharedResponse, ShareLink } from "./shares";
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 
@@ -275,6 +276,46 @@ export const api = {
     return request(
       `/api/sessions/${encodeURIComponent(sessionId)}/responses/${encodeURIComponent(responseId)}/feedback`,
       { method: "PUT", body: jsonBody({ rating }) },
+    );
+  },
+
+  responseShare(sessionId: string, responseId: string): Promise<ShareLink | null> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/responses/${encodeURIComponent(responseId)}/share`,
+    );
+  },
+
+  createResponseShare(
+    sessionId: string,
+    responseId: string,
+    files: FileReference[],
+  ): Promise<ShareLink> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/responses/${encodeURIComponent(responseId)}/share`,
+      {
+        method: "POST",
+        body: jsonBody({ files }),
+      },
+    );
+  },
+
+  revokeResponseShare(sessionId: string, responseId: string): Promise<void> {
+    return request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/responses/${encodeURIComponent(responseId)}/share`,
+      { method: "DELETE" },
+    );
+  },
+
+  publicShare(id: string, signal?: AbortSignal): Promise<SharedResponse> {
+    return request(
+      "/api/public/share",
+      {
+        headers: { Authorization: `Share ${id}` },
+        signal,
+        credentials: "omit",
+        cache: "no-store",
+      },
+      { auth: false },
     );
   },
 
