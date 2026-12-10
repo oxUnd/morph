@@ -44,7 +44,7 @@ try {
           if (thumbnails) await page.getByRole("button", { name: "Thumbnail list view", exact: true }).click();
           await page.waitForFunction(() => document.querySelectorAll("[data-file-row]").length > 0);
           if (location === "Current session" && thumbnails) {
-            await page.waitForFunction(() => [...document.querySelectorAll("video")].some((video) => video.readyState >= 2));
+            await page.waitForFunction(() => [...document.querySelectorAll('img[src^="blob:"]')].some((image) => image.complete && image.naturalWidth > 0));
           }
           const initialRows = await page.locator("[data-file-row]").count();
           assert(initialRows < 60, `Initial row count is unbounded: ${initialRows}`);

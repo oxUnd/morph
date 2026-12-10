@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { ManagedFile } from "@/lib/files";
+import { mediaImages } from "@/lib/media-image";
 import { FileThumbnail } from "./file-thumbnail";
 
 afterEach(() => {
@@ -11,11 +12,13 @@ afterEach(() => {
 });
 
 it.each([
-  { mime: "image/png", name: "image.png", tag: "img" },
-  { mime: "video/mp4", name: "clip.mp4", tag: "video" },
+  { mime: "image/png", name: "image.png", rendered: false },
+  { mime: "video/mp4", name: "clip.mp4", rendered: true },
+  { mime: "audio/mpeg", name: "song.mp3", rendered: true },
+  { mime: "image/heic", name: "photo.HEIC", rendered: true },
 ])(
   "lazily streams $mime thumbnails and falls back after media errors",
-  async ({ mime, name, tag }) => {
+  async ({ mime, name, rendered }) => {
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
     let enter: IntersectionObserverCallback | undefined;
@@ -43,6 +46,11 @@ it.each([
     };
     const meta = vi.spyOn(api, "fileMeta").mockResolvedValue(file);
     const content = vi.spyOn(api, "fileContent");
+    const decode = vi
+      .spyOn(mediaImages, "decode")
+      .mockResolvedValue(new Blob(["cover"], { type: "image/jpeg" }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cover");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const view = render(
       <QueryClientProvider client={new QueryClient()}>
         <FileThumbnail sessionId="s" file={file} />
@@ -50,21 +58,24 @@ it.each([
     );
     expect(meta).not.toHaveBeenCalled();
     enter?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
-    await waitFor(() => expect(view.container.querySelector(tag)).not.toBeNull());
-    const media = view.container.querySelector(tag) as HTMLElement;
-    expect(media.getAttribute("src")).toContain(`${file.stream_url}&version=current`);
+    await waitFor(() => expect(view.container.querySelector("img")).not.toBeNull());
+    const media = view.container.querySelector("img") as HTMLElement;
+    if (rendered) {
+      expect(media.getAttribute("src")).toBe("blob:cover");
+      expect(decode).toHaveBeenCalledWith(
+        expect.objectContaining({ url: `${file.stream_url}&version=current`, size: 256 }),
+        expect.any(AbortSignal),
+      );
+    } else expect(media.getAttribute("src")).toBe(`${file.stream_url}&version=current`);
     expect(content).not.toHaveBeenCalled();
-    if (tag === "video") {
-      expect(media.hasAttribute("autoplay")).toBe(false);
-      expect(media.getAttribute("preload")).toBe("metadata");
-    }
+    expect(view.container.querySelector("video,audio")).toBeNull();
     enter?.([{ isIntersecting: false }] as IntersectionObserverEntry[], {} as IntersectionObserver);
-    await waitFor(() => expect(view.container.querySelector(tag)).toBeNull());
+    await waitFor(() => expect(view.container.querySelector("img")).toBeNull());
     expect(media.hasAttribute("src")).toBe(false);
     enter?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as IntersectionObserver);
-    await waitFor(() => expect(view.container.querySelector(tag)).not.toBeNull());
-    fireEvent.error(view.container.querySelector(tag) as HTMLElement);
-    expect(view.container.querySelector(tag)).toBeNull();
+    await waitFor(() => expect(view.container.querySelector("img")).not.toBeNull());
+    fireEvent.error(view.container.querySelector("img") as HTMLElement);
+    expect(view.container.querySelector("img")).toBeNull();
     expect(view.container.querySelector("svg")).not.toBeNull();
   },
 );

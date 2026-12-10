@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { type FileReference, fileKey, PREVIEW_MAX_BYTES } from "@/lib/files";
+import { type FileReference, fileKey, isHeif, PREVIEW_MAX_BYTES } from "@/lib/files";
+import { useFileImage } from "./use-file-image";
 
 export function useManagedFile(
   sessionId: string,
@@ -15,12 +16,14 @@ export function useManagedFile(
     retry: false,
   });
   const file = metadata.data;
-  const nativeMedia = /^(image|video|audio)\//.test(file?.mime ?? "");
+  const heif = !!file && isHeif(file);
+  const nativeMedia = heif || /^(image|video|audio)\//.test(file?.mime ?? "");
   const preview = options.preview !== false && !(options.collapseGenerated && file?.generation);
   const streamUrl =
-    preview && nativeMedia && file?.stream_url
+    preview && !heif && nativeMedia && file?.stream_url
       ? api.fileStreamUrl(file.stream_url, file.version)
       : "";
+  const conversion = useFileImage(sessionId, file, heif && preview, "preview");
   const content = useQuery({
     queryKey: [
       "file",
@@ -32,6 +35,7 @@ export function useManagedFile(
     queryFn: () => api.fileContent(sessionId, reference, true),
     enabled:
       !streamUrl &&
+      !heif &&
       (preview ||
         (options.thumbnail &&
           /^image\/(png|jpeg|gif|webp)$/.test(metadata.data?.mime ?? "") &&
@@ -52,5 +56,10 @@ export function useManagedFile(
     setObjectUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [content.data]);
-  return { metadata, content, objectUrl, streamUrl };
+  return {
+    metadata,
+    content: heif ? conversion : content,
+    objectUrl: heif ? conversion.url : objectUrl,
+    streamUrl,
+  };
 }

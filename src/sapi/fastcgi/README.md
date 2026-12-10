@@ -637,6 +637,19 @@ complete file. HEAD returns full-file headers without a body. Responses retain
 private/no-store, nosniff, attachment disposition with UTF-8 filenames and a
 sandbox CSP.
 
+HEIC/HEIF decoding and audio/video cover parsing run in browser workers. File
+access never invokes FFmpeg/ffprobe; the content endpoint serves original bytes
+with the same authentication, confinement and range rules. A lazily imported
+libheif WASM build assembles the primary image, including tiled HEIC files,
+instead of treating tile/depth streams as whole images.
+HEIC sources are bounded to 64 MiB and 64 million pixels; output fits within
+256 pixels for thumbnails or 2048 for previews. Artwork uses music-metadata with
+bounded authenticated byte-range reads (8 MiB metadata, 64 requests). A transient
+native video element captures a frame when no embedded cover is available.
+The client queue permits two jobs, at most one HEIC decoder, with a thirty-second
+total deadline and cancellation. Worker heaps, video sources and blob URLs are
+released. Unavailable covers retain icons; HEIC failures retain original download.
+
 Canonical frontend references use `morph-file://workspace/<encoded-path>` or
 `morph-file://output/<encoded-path>`. The browser also resolves existing relative,
 absolute and local `file:` Markdown references without changing core history.

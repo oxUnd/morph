@@ -7,7 +7,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { api, errorMessage } from "@/lib/api";
 import { FileBaseContext, useFileManager } from "@/lib/file-context";
-import { type FileReference, fileKey, type ManagedFile, PREVIEW_MAX_BYTES } from "@/lib/files";
+import {
+  type FileReference,
+  fileKey,
+  isHeif,
+  type ManagedFile,
+  PREVIEW_MAX_BYTES,
+} from "@/lib/files";
 import { prepareHtmlPreview } from "@/lib/html-preview";
 import { formatBytes } from "@/lib/utils";
 import { FileActions } from "./file-actions";
@@ -147,7 +153,8 @@ export function FilePreview({
         anchor.click();
         return;
       }
-      const blob = content.data ?? (await api.fileContent(sessionId, reference));
+      const original = file && isHeif(file) ? undefined : content.data;
+      const blob = original ?? (await api.fileContent(sessionId, reference));
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -229,13 +236,15 @@ export function FilePreview({
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         {mediaError ? (
           <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
-            This browser could not preview the file. Download it to open with a compatible app.
+            {isHeif(file)
+              ? "Could not decode this HEIC/HEIF image in your browser. Download the original to open it locally."
+              : "This browser could not preview the file. Download it to open with a compatible app."}
           </p>
         ) : (content.isError && !streamUrl) || textError ? (
           <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
             Could not load file: {textError || errorMessage(content.error)}
           </p>
-        ) : !streamUrl && file.size_bytes > PREVIEW_MAX_BYTES ? (
+        ) : !streamUrl && !isHeif(file) && file.size_bytes > PREVIEW_MAX_BYTES ? (
           <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
             This file is larger than the 8 MB preview limit. Download it to open locally.
           </p>
@@ -256,10 +265,10 @@ export function FilePreview({
           </section>
         ) : isText ? (
           <CodeBlock label={file.name} value={text ?? ""} variant="document" fill />
-        ) : /^(image|video|audio)\//.test(file.mime) && mediaUrl ? (
+        ) : (/^(image|video|audio)\//.test(file.mime) || isHeif(file)) && mediaUrl ? (
           <MediaPreview
             name={file.name}
-            mime={file.mime}
+            mime={isHeif(file) ? "image/jpeg" : file.mime}
             url={mediaUrl}
             onError={() => setFailedMediaUrl(mediaUrl)}
           />

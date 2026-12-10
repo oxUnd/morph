@@ -425,15 +425,29 @@ file protocol and duplicate paths appear once. Missing/inaccessible files and
 directories are omitted. Files written by scripts need a recorded artifact or
 local message link to appear here; Workspace and Outputs remain available for
 other files. Draft attachments are browser-memory state until submitted.
+HEIC/HEIF preview is decoded in the browser by a lazily loaded libheif WASM
+worker. It selects and assembles the designated primary image, including tiled
+photos, rather than showing individual tiles or auxiliary depth images.
+Thumbnail images fit within 256 pixels; full previews fit within 2048 pixels.
+HEIC reads are limited to 64 MiB and decoded dimensions to 64 million pixels.
+Audio/video artwork is parsed in a worker through authenticated byte ranges,
+with an 8 MiB metadata budget. Videos without artwork use a transient native
+player to capture a frame. At most two preview jobs run, including at most one
+HEIC decoder, with a thirty-second total deadline and cancellation on unmount.
+Worker heaps, native video sources and blob URLs are released after use.
+File access only reads original bytes; it does not start ffmpeg or ffprobe.
+Missing covers and failed previews retain icons; original downloads are unchanged.
 Workspace and Outputs browse the authenticated user's two file mounts.
 Every tab offers List and Thumbnail list views; the choice is remembered in this
-browser. Thumbnail rows retain names, sizes and timestamps. Images and videos
-load native previews only near the visible list, with no autoplay; other types
-and failed previews keep file icons. Media previews use authenticated original
-files, not generated thumbnail copies. All tabs render only the visible rows and
+browser. Thumbnail rows retain names, sizes and timestamps. Images load only
+near the visible list. HEIC/HEIF uses a browser-compatible JPEG preview; audio
+files such as MP3 show embedded cover art. Videos prefer embedded cover art,
+falling back to a video frame when no cover is present. Missing audio covers and
+failed previews keep file icons. Covers are static images with no autoplay.
+All tabs render only the visible rows and
 a small overscan window; long names and panel resizing are measured dynamically.
 Arrow keys and Home/End navigate loaded rows across virtual boundaries. Media
-sources are removed when thumbnails leave view, videos are stopped on removal,
+sources are removed when thumbnails leave view,
 and thumbnail metadata is discarded after its last viewer unmounts. File-page
 caches expire after 30 seconds without viewers. New artifact/tool results and
 final replies refresh the first page while keeping already loaded pages, avoiding

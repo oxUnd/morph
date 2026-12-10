@@ -1197,10 +1197,22 @@ directories are omitted. Script-created files require a recorded artifact or
 message link for this tab. **Workspace** and **Outputs** retain shared directory
 browsing. Draft-only attachments do not survive reload until submitted.
 All three tabs support **List** and **Thumbnail list** views, remembered in this
-browser. Image/video thumbnails load authenticated original media only near the
-viewport, without autoplay; sources are removed when they leave view and video
-resources are stopped on removal. Thumbnail metadata has no retained cache after
-unmounting. Other formats and preview failures use file icons.
+browser. Images load only near the viewport. HEIC/HEIF images use compatible
+JPEG previews. Audio files such as MP3 show embedded cover art; videos prefer
+embedded cover art and otherwise show a video frame. Covers are static images,
+without autoplay. Sources are removed when they leave view. Thumbnail metadata
+has no retained cache after unmounting. Missing audio covers, other formats and
+preview failures use file icons.
+HEIC/HEIF uses a lazily loaded browser libheif WASM worker, selecting and
+assembling the primary image including tiled photos. HEIC input is limited to
+64 MiB and 64 million decoded pixels; previews fit within 2048 pixels and
+thumbnails within 256 pixels. Audio/video artwork is parsed in workers through
+authenticated byte-range reads with an 8 MiB metadata budget. Videos without
+artwork use a temporary native player to capture a frame. Two preview jobs may
+run, including at most one HEIC decoder, with a thirty-second total deadline.
+Unmounting cancels work; worker heaps, video sources and blob URLs are released.
+File access reads original bytes and never starts ffmpeg/ffprobe. Downloads
+retain original data, including when the visible preview is a converted JPEG.
 Names, sizes and creation/modification times remain visible in both layouts.
 All tabs virtualize rows with dynamic heights; Arrow keys and Home/End navigate
 loaded entries. File-page caches expire after 30 idle seconds. Artifact/tool

@@ -23,7 +23,8 @@ session tab, checking all 24 artifact pages for completeness and duplicate IDs.
 If Linux has no PNG files, the image fixture is Morph's bundled
 logo; the result records that source explicitly. When ffmpeg is available,
 20 media fixtures use a generated one-second VP9 video and the other 180 use
-images. Native content requests authenticate through the normal session cookie
+images. Video thumbnails use static JPEG frames, without retaining video decoders
+in the list. Native content requests authenticate through the normal session cookie
 established by a Bearer-authenticated metadata request.
 
 For the browser portion, run in another terminal:

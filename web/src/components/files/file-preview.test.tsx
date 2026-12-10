@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { mediaImages } from "@/lib/media-image";
 import { FilePreview } from "./file-preview";
 
 afterEach(() => vi.restoreAllMocks());
@@ -89,4 +90,74 @@ it("reports a failed text read without leaving an empty or endlessly loading doc
   expect((await screen.findByRole("alert")).textContent).toContain("Read failed");
   expect(screen.queryByRole("status", { name: "Loading preview" })).toBeNull();
   expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+});
+
+it("previews HEIC using a compatible image while downloading the unchanged original", async () => {
+  const file = {
+    root: "workspace" as const,
+    path: "photo.HEIC",
+    name: "photo.HEIC",
+    type: "file" as const,
+    mime: "image/heic",
+    size_bytes: 12 * 1024 * 1024,
+    modified_at: 1,
+    version: "current",
+    stream_url: "/api/sessions/s/files/content?root=workspace&path=photo.HEIC",
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  vi.spyOn(mediaImages, "decode").mockResolvedValue(new Blob(["jpeg"], { type: "image/jpeg" }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:heic-preview");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const content = vi.spyOn(api, "fileContent");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const image = await screen.findByRole("img", { name: "photo.HEIC" });
+  expect(image.getAttribute("src")).toBe("blob:heic-preview");
+  expect(content).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  expect(click).toHaveBeenCalledOnce();
+  const download = click.mock.instances[0] as HTMLAnchorElement;
+  expect(download.href).not.toContain("render=");
+  expect(download.download).toBe("photo.HEIC");
+  fireEvent.error(image);
+  expect(screen.getByRole("alert").textContent).toContain("in your browser");
+});
+
+it("downloads original HEIC bytes even when the compatible preview uses a buffered JPEG", async () => {
+  const file = {
+    root: "workspace" as const,
+    path: "photo.heic",
+    name: "photo.heic",
+    type: "file" as const,
+    mime: "image/heic",
+    size_bytes: 12,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const decode = vi
+    .spyOn(mediaImages, "decode")
+    .mockResolvedValue(new Blob(["jpeg"], { type: "image/jpeg" }));
+  const content = vi
+    .spyOn(api, "fileContent")
+    .mockResolvedValue(new Blob(["original HEIC"], { type: "image/heic" }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("img", { name: "photo.heic" });
+  expect(content).not.toHaveBeenCalled();
+  expect(decode).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "heif", size: 2048 }),
+    expect.any(AbortSignal),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(content).toHaveBeenCalledExactlyOnceWith("s", file));
 });

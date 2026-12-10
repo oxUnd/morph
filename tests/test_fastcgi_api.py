@@ -110,7 +110,8 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
     assert token not in metadata['stream_url'], metadata
     assert metadata['mime'] == 'video/mp4', metadata
     for extension, mime in [('wav', 'audio/wav'), ('mp3', 'audio/mpeg'),
-                            ('ogg', 'audio/ogg'), ('pcm', 'audio/pcm')]:
+                            ('ogg', 'audio/ogg'), ('pcm', 'audio/pcm'),
+                            ('heic', 'image/heic'), ('heif', 'image/heif')]:
         name = f'audio-fixture.{extension}'
         (workspace / name).write_bytes(data)
         audio_query = urllib.parse.urlencode({'root': 'workspace', 'path': name})

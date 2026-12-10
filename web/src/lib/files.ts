@@ -89,3 +89,7 @@ export function fileUri(reference: FileReference): string {
 }
 
 export const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+
+export function isHeif(file: Pick<ManagedFile, "mime" | "name">): boolean {
+  return /^image\/hei[cf]$/i.test(file.mime) || /\.hei[cf]$/i.test(file.name);
+}

@@ -349,6 +349,13 @@ export const api = {
     return buildUrl(`${path}${version ? `&version=${encodeURIComponent(version)}` : ""}`);
   },
 
+  fileContentUrl(sessionId: string, reference: FileReference, version?: string): string {
+    return api.fileStreamUrl(
+      `/api/sessions/${encodeURIComponent(sessionId)}/files/content?${fileQuery(reference)}`,
+      version,
+    );
+  },
+
   async fileContent(sessionId: string, reference: FileReference, preview = false): Promise<Blob> {
     const headers = new Headers();
     const token = getToken();

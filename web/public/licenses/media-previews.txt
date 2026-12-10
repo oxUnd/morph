@@ -1,0 +1,19 @@
+Browser media preview components
+
+libheif-js 1.23.7 (LGPL-3.0)
+Copyright Kiril Vatev and the libheif/libde265 contributors.
+License: libheif-js-LGPL-3.0.txt
+Corresponding package source and build scripts:
+https://github.com/catdad-experiments/libheif-js/tree/v1.23.7
+https://registry.npmjs.org/libheif-js/-/libheif-js-1.23.7.tgz
+https://github.com/strukturag/libheif
+https://github.com/strukturag/libde265
+The unmodified codec is loaded as a separate, replaceable worker module.
+
+music-metadata (MIT), Copyright Borewit and contributors.
+License: music-metadata-MIT.txt
+https://github.com/Borewit/music-metadata
+
+@tokenizer/range (MIT), Copyright Borewit and contributors.
+License: tokenizer-range-MIT.txt
+https://github.com/Borewit/tokenizer-range
