@@ -19,6 +19,18 @@ function event(id: string, time: number, fields: Partial<ToolItem> = {}): ToolIt
 }
 
 describe("collapsed tool activity", () => {
+  it.each(["done", "error", "stopped"] as const)(
+    "retains the terminal %s state even if late stream output arrives",
+    (status) => {
+      const result = event("result", 2, { phase: "result", status, result: "Result detail" });
+      const late = event("late", 3, { phase: "stream", stream: "Late output" });
+      expect(currentToolActivity(toolRows([event("request", 1), result, late]))).toMatchObject({
+        status,
+        output: "Result detail",
+      });
+    },
+  );
+
   it("shows the concrete operation without exposing the raw request", () => {
     const activity = currentToolActivity(toolRows([event("request", 1)]));
     expect(activity).toMatchObject({ name: "Run command", detail: "npm run build", output: "" });

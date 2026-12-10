@@ -883,9 +883,12 @@ One active Working disclosure stays visible from turn start through turn end,
 including before execution records arrive, during Plan-only work and while
 awaiting feedback. Plan creation/updates do not hide it or reset its timer.
 While active and collapsed, a preview shows the latest tool invocation, its
-primary command, path or query and the latest real output line. Output uses the main text color,
-the operation becomes muted once output arrives, and the tool name uses the
-accent color. Only a new invocation rolls the whole old block upward and the new
+primary command, path or query and the latest real output line in a compact
+neutral status strip. A state icon and Running/Done/Failed/Stopped label show the
+latest call's actual state beside its name, independently of the overall Working
+turn. Operation and output are secondary text; the chevron opens full details.
+Terminal results remain authoritative if late stream output arrives.
+Only a new invocation rolls the whole old block upward and the new
 block in from below. Output and results, including new lines, update the same
 call in place. Older parallel calls do not take over the preview. Waiting is
 static, with no looping or horizontal motion. Long text truncates with its full
@@ -973,7 +976,8 @@ limits, and Escape cancels a drag. Limits adapt to the available space while
 reserving room for chat. Narrow layouts keep the navigation drawer and full-width
 Files view without resize handles. Resizing preserves drafts and media playback.
 User prompts and assistant replies share the same left text edge. User messages
-have a subtle borderless background that extends beyond the text to retain padding.
+have a subtle borderless background that extends beyond the text to retain padding,
+with regular-weight body text.
 Each tool invocation uses one row at
 its first received record. Request, process and result events update that row
 even across intervening messages or parallel calls. Identity includes turn,
@@ -1085,12 +1089,21 @@ bytes: at most 16 PNG/JPEG/GIF/WebP images, 8 MiB each and 16 MiB total. Exports
 local file links, external image loads and executable HTML; no public link is
 created. Clipboard/export errors are displayed for retry.
 
-Generated files referenced in final replies use compact file cards with titles
-and metadata. Intermediate outputs use execution-file links.
+Managed images and generated files referenced in final replies use compact file
+cards with titles and metadata. Workspace images use the same card as generated
+images. Intermediate outputs use execution-file links.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
 PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview.
-The question-mark control shows the recorded generation
-prompt on hover or keyboard focus, including in file previews. **Use in message**
+For generated files, activate the question-mark control to open the recorded
+generation prompt, including in file previews. The window stays within the
+viewport; long prompts scroll beneath its fixed **Copy** and **Retry** controls.
+**Copy** preserves the exact prompt. **Retry** sends a new generation message
+using it in the current conversation after the current turn has finished,
+preserving the composer's draft, quote and attachments. A failed request keeps
+the prompt open for another attempt. Copy and Retry are disabled when no prompt
+is recorded. Close the window with its close control, **Escape**, or a click
+outside. Images without generation metadata omit the question-mark control.
+**Use in message**
 adds a file to the current session's composer and focuses it without replacing
 the draft. Attachments can be removed, deduplicated and submitted with or without
 text, up to 16 per message. Navigation and failed sends preserve them; successful

@@ -83,7 +83,7 @@ export function ChatMessage({
             </details>
           )}
           {input?.text && (
-            <p className="whitespace-pre-wrap break-words text-base font-medium leading-7">
+            <p className="whitespace-pre-wrap break-words text-base leading-7">
               <UserMessageText text={input.text} />
             </p>
           )}

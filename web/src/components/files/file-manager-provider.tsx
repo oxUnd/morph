@@ -36,6 +36,10 @@ export function FileManagerProvider({
         streams.get(sessionId).attach(file);
         setVisible(false);
       },
+      async retryGeneration(file: ManagedFile) {
+        await streams.get(sessionId).retryGeneration(file);
+        setVisible(false);
+      },
     }),
     [sessionId, visible, streams],
   );

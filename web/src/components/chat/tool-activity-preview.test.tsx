@@ -8,11 +8,23 @@ const activity: ToolActivity = {
   name: "Run command",
   detail: "npm run build for a very long command",
   output: "",
+  status: "running",
   additionalRunning: 0,
 };
 afterEach(() => vi.useRealTimers());
 
 describe("tool activity block replacement", () => {
+  it.each([
+    ["running", "Running"],
+    ["done", "Done"],
+    ["error", "Failed"],
+    ["stopped", "Stopped"],
+  ] as const)("shows the actual %s state next to the tool name", (status, label) => {
+    render(<ToolActivityPreview activity={{ ...activity, status }} onExpand={vi.fn()} />);
+    expect(screen.getByRole("status").textContent).toBe(label);
+    expect(screen.getByText("Run command")).toBeTruthy();
+  });
+
   it("keeps one tool block still while output, new lines and its result update in place", () => {
     vi.useFakeTimers();
     const props = { onExpand: vi.fn() };

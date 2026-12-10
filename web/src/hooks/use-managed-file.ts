@@ -7,7 +7,12 @@ import { useFileImage } from "./use-file-image";
 export function useManagedFile(
   sessionId: string,
   reference: FileReference,
-  options: { preview?: boolean; collapseGenerated?: boolean; thumbnail?: boolean } = {},
+  options: {
+    preview?: boolean;
+    collapseGenerated?: boolean;
+    collapseImages?: boolean;
+    thumbnail?: boolean;
+  } = {},
 ) {
   const metadata = useQuery({
     queryKey: ["file", sessionId, fileKey(reference), "meta"],
@@ -18,7 +23,10 @@ export function useManagedFile(
   const file = metadata.data;
   const heif = !!file && isHeif(file);
   const nativeMedia = heif || /^(image|video|audio)\//.test(file?.mime ?? "");
-  const preview = options.preview !== false && !(options.collapseGenerated && file?.generation);
+  const preview =
+    options.preview !== false &&
+    !(options.collapseGenerated && file?.generation) &&
+    !(options.collapseImages && file?.mime.startsWith("image/"));
   const streamUrl =
     preview && !heif && nativeMedia && file?.stream_url
       ? api.fileStreamUrl(file.stream_url, file.version)

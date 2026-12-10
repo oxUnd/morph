@@ -301,19 +301,36 @@ export class SessionStream {
     if (frame.event === "turn_end") this.closeIfIdle();
   }
 
-  sendPrompt = async (text: string) => {
-    const selected = this.view.files;
-    const quote = this.view.quote;
+  sendPrompt = (text: string) => this.submitPrompt(text, true);
+
+  retryGeneration = async (file: ManagedFile) => {
+    const prompt = file.generation?.prompt;
+    if (!prompt?.trim()) throw new Error("The generation prompt is unavailable for this file.");
+    if (this.view.state.turnId || this.view.sending || this.view.stopping)
+      throw new Error("Wait for the current turn to finish before retrying generation.");
+    const kind = /^(image|video|audio)\//.exec(file.mime)?.[1] ?? "file";
+    await this.submitPrompt(
+      `Generate a new ${kind} using this generation prompt:\n\n${prompt}`,
+      false,
+    );
+  };
+
+  private submitPrompt = async (text: string, useDraft: boolean) => {
+    const selected = useDraft ? this.view.files : [];
+    const quote = useDraft ? this.view.quote : null;
     const prompt = messageWithFiles(messageWithQuote(text, quote), selected);
-    if (!prompt || this.view.sending || this.view.stopping || this.view.uploading) return;
-    const attachments = [
-      ...new Map(
-        [
-          ...selected.map(({ file }) => ({ root: file.root, path: file.path })),
-          ...fileMentions(text).map(({ reference }) => reference),
-        ].map((file) => [fileKey(file), file]),
-      ).values(),
-    ];
+    if (!prompt || this.view.sending || this.view.stopping || (useDraft && this.view.uploading))
+      return;
+    const attachments = useDraft
+      ? [
+          ...new Map(
+            [
+              ...selected.map(({ file }) => ({ root: file.root, path: file.path })),
+              ...fileMentions(text).map(({ reference }) => reference),
+            ].map((file) => [fileKey(file), file]),
+          ).values(),
+        ]
+      : [];
     if (attachments.length > 16) {
       this.update({ error: "You can attach or mention up to 16 files in a message." });
       return;
@@ -351,9 +368,9 @@ export class SessionStream {
         }
       }
       this.refresh(this.id);
-      if (this.view.quote === quote) this.update({ quote: null });
+      if (useDraft && this.view.quote === quote) this.update({ quote: null });
       // Clear only the submitted draft; preserve any edits made during the request.
-      if (this.view.draft.trim() === text.trim()) {
+      if (useDraft && this.view.draft.trim() === text.trim()) {
         const submitted = new Set(selected.map((item) => item.id));
         this.update({
           draft: "",

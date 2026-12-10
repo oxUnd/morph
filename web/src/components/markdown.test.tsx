@@ -87,6 +87,7 @@ describe("message media stability", () => {
   it("keeps an existing image and blob URL while a draft is typed", async () => {
     seed("image.png", "image/png");
     render(<Conversation client={client} manager={manager} />);
+    fireEvent.click(await screen.findByRole("button", { name: "image.png Preview" }));
     const image = await screen.findByRole("img", { name: "Generated image" });
     const input = screen.getByRole("textbox", { name: "Draft" });
     input.focus();
@@ -128,6 +129,7 @@ describe("message media stability", () => {
     const view = render(
       <Preview client={client} manager={manager} content="![Image](first.png)" />,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "first.png Preview" }));
     const first = await screen.findByRole("img", { name: "Image" });
     const previousUrl = first.getAttribute("src");
     view.rerender(<Preview client={client} manager={manager} content="![Image](second.png)" />);
@@ -154,6 +156,7 @@ describe("message media stability", () => {
       .spyOn(api, "fileContent")
       .mockResolvedValue(new Blob(["updated"], { type: "image/png" }));
     render(<Preview client={client} manager={manager} content="![Image](image.png)" />);
+    fireEvent.click(await screen.findByRole("button", { name: "image.png Preview" }));
     const image = await screen.findByRole("img", { name: "Image" });
     const previousUrl = image.getAttribute("src");
     expect(download).not.toHaveBeenCalled();
@@ -178,6 +181,7 @@ describe("message media stability", () => {
     seed("image.png", "image/png");
     const content = "![Generated image](image.png)\n\n[Source](source.md)";
     const view = render(<Preview client={client} manager={manager} content={content} />);
+    fireEvent.click(await screen.findByRole("button", { name: "image.png Preview" }));
     const image = await screen.findByRole("img", { name: "Generated image" });
     const link = screen.getByRole("button", { name: "Source" });
     link.focus();

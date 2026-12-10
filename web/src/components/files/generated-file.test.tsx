@@ -22,7 +22,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("generated file card", () => {
+describe("file media card", () => {
+  it.each(["workspace", "output"] as const)(
+    "uses the same collapsed image card for %s files without generation metadata",
+    async (root) => {
+      const selected: ManagedFile = {
+        ...file,
+        root,
+        size_bytes: 3 * 1024 * 1024,
+        generation: undefined,
+        stream_url: `/api/sessions/s/files/content?root=${root}&path=cat.png`,
+      };
+      vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+      const content = vi.spyOn(api, "fileContent");
+      const open = vi.fn();
+      const attach = vi.fn();
+      const client = new QueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <FileContext value={{ sessionId: "s", visible: false, open, close: vi.fn(), attach }}>
+            <FileMedia sessionId="s" reference={selected} alt="Edited portrait" />
+          </FileContext>
+        </QueryClientProvider>,
+      );
+      const preview = await screen.findByRole("button", { name: "cat.png Preview" });
+      expect(preview.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.getByText("Edited portrait")).toBeTruthy();
+      expect(screen.getByText("PNG · 3.0 MB")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "View generation prompt" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Use cat.png in next message" }));
+      expect(attach).toHaveBeenCalledWith(selected);
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(preview);
+      const image = await screen.findByRole("img", { name: "Edited portrait" });
+      expect(image.getAttribute("src")).toBe(selected.stream_url);
+      fireEvent.click(image);
+      expect(open).toHaveBeenCalledWith(selected);
+      fireEvent.click(screen.getByRole("button", { name: "cat.png Hide" }));
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(content).not.toHaveBeenCalled();
+      client.clear();
+    },
+  );
+
   it.each([
     { extension: "wav", mime: "audio/wav" },
     { extension: "mp3", mime: "audio/mpeg" },
@@ -87,12 +130,14 @@ describe("generated file card", () => {
   });
 
   it.each([
-    { mime: "image/png", size: 10, loadsThumbnail: true },
-    { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false },
-    { mime: "video/mp4", size: 10, loadsThumbnail: false },
+    { mime: "image/png", size: 10, loadsThumbnail: true, generated: true },
+    { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false, generated: true },
+    { mime: "video/mp4", size: 10, loadsThumbnail: false, generated: true },
+    { mime: "image/png", size: 10, loadsThumbnail: true, generated: false },
+    { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false, generated: false },
   ])(
-    "loads a nearby thumbnail only for small supported images: $mime / $size",
-    async ({ mime, size, loadsThumbnail }) => {
+    "loads a nearby thumbnail only for small supported images: $mime / $size / generated=$generated",
+    async ({ mime, size, loadsThumbnail, generated }) => {
       let enter = () => {};
       vi.stubGlobal(
         "IntersectionObserver",
@@ -117,11 +162,17 @@ describe("generated file card", () => {
         .spyOn(api, "fileContent")
         .mockResolvedValue(new Blob(["image"], { type: mime }));
       const client = new QueryClient();
-      const selected = { ...file, mime, size_bytes: size };
+      const selected = {
+        ...file,
+        mime,
+        size_bytes: size,
+        generation: generated ? file.generation : undefined,
+        stream_url: "/api/sessions/s/files/content?root=output&path=cat.png",
+      };
       client.setQueryData(["file", "s", "output:cat.png", "meta"], selected);
       const view = render(
         <QueryClientProvider client={client}>
-          <FileMedia sessionId="s" reference={selected} alt="A cat" generated />
+          <FileMedia sessionId="s" reference={selected} alt="A cat" generated={generated} />
         </QueryClientProvider>,
       );
       expect(content).not.toHaveBeenCalled();
@@ -151,7 +202,7 @@ describe("generated file card", () => {
         <FileContext
           value={{ sessionId: "s", visible: false, open: vi.fn(), close: vi.fn(), attach }}
         >
-          <FileMedia sessionId="s" reference={file} alt="Generated cat" generated />
+          <FileMedia sessionId="s" reference={file} alt="Generated cat" />
         </FileContext>
       </QueryClientProvider>,
     );
@@ -160,9 +211,11 @@ describe("generated file card", () => {
       screen.getByRole("button", { name: /cat.png.*Preview/ }).getAttribute("aria-expanded"),
     ).toBe("false");
     const prompt = screen.getByRole("button", { name: "View generation prompt" });
-    expect(
-      document.getElementById(prompt.getAttribute("aria-describedby") ?? "")?.textContent,
-    ).toContain(file.generation?.prompt);
+    fireEvent.click(prompt);
+    expect(screen.getByRole("dialog", { name: "Generation prompt" }).textContent).toContain(
+      file.generation?.prompt,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close generation prompt" }));
     fireEvent.click(screen.getByRole("button", { name: "Use cat.png in next message" }));
     expect(attach).toHaveBeenCalledWith(file);
     expect(client.getQueryData(["file", "s", "output:cat.png", "content", 1])).toBeUndefined();

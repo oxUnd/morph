@@ -306,7 +306,8 @@ cmake --install build --prefix /usr/local
 
 The conversation and composer are centered in the space next to navigation;
 user prompts and assistant replies share the same left text edge. User messages
-use a borderless, lightly tinted background with padding outside that shared edge.
+use regular-weight body text and a borderless, lightly tinted background with
+padding outside that shared edge.
 The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
 On desktop, drag the conversation list's right edge or the Files panel's left edge
@@ -323,9 +324,11 @@ collapsed Working/Took elapsed-time disclosure. Opening it shows one borderless
 row per invocation; opening a row shows its output/result and generated-file links.
 While active and collapsed, the latest tool invocation
 has a compact preview of its command/path/query
-and latest received output line. Output is foreground, its operation is muted
-after output arrives, and the readable tool name is accent-colored. Before
-output arrives the operation is foreground. Only a new invocation rolls the
+and latest received output line in a compact neutral status strip. A state icon
+and Running/Done/Failed/Stopped label identify the latest call's actual state,
+independently of the overall Working turn. Operation and output use secondary
+text; a chevron opens full details. A terminal result remains authoritative if
+late stream output arrives. Only a new invocation rolls the
 whole old block upward and the new block in from below. Streamed output and
 results update in place, including new lines. Selection follows first-event call
 order, so older parallel results cannot take over the preview. Waiting stays
@@ -474,12 +477,20 @@ images, 8 MiB each and 16 MiB total, fetched with existing authenticated file AP
 and embedded as data URLs. Local file links and external image loads are removed;
 scripts are disabled. Export/copy failures are shown. No public link is created.
 
-Generated output is a compact file card with a title and metadata; expanding
+Managed images in replies, including workspace images, use the same compact file
+card as generated output, with a title and metadata; expanding
 **Preview** loads its full media. Nearby cards may load image thumbnails up to
 2 MiB (PNG/JPEG/GIF/WebP). Larger images and videos stay unloaded until preview.
-Generated image/video/file viewers expose a question-mark control for the exact
-recorded generation prompt and **Use in message** to attach that file to the
-current composer. Attachments retain the text draft, support removal and stay
+Generated image/video/file viewers expose a question-mark control that opens the
+exact recorded generation prompt. The popover stays within the viewport and
+scrolls long prompts beneath its Copy/Retry toolbar; close it with Escape, the
+close control or an outside click. Copy writes the exact prompt. Retry submits
+a new generation message in the same session through the session stream,
+preserving the composer draft, quote and attachments. It requires an idle turn,
+rejects concurrent sends and leaves errors visible for retry. Missing prompts
+disable Copy/Retry; images without generation metadata omit the prompt control.
+**Use in message** attaches the file to the current composer.
+Attachments retain the text draft, support removal and stay
 session-local across navigation. The limit is 16; attachment-only messages are
 supported. Failure preserves the draft and selected files. Success clears only
 submitted files and preserves concurrent edits. Reload clears unsent drafts/files.

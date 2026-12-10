@@ -127,7 +127,8 @@ remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
 The conversation and composer share a centered content width. User prompts and
 assistant replies share the same left text edge. User messages have a subtle
-background without a border, extending beyond the text to retain padding.
+background without a border, extending beyond the text to retain padding;
+their body text uses regular weight.
 The transcript places each tool invocation at its first
 received record; later request, process and result events update that same row,
 even when feedback, reasoning or other calls arrive between them. Identity uses
@@ -142,8 +143,11 @@ The same presentation applies to child-agent feeds.
 While active and collapsed, a compact preview shows the latest tool invocation,
 its primary operation such as a command, path or search query, and its latest
 received output line.
-The output uses the main text color; the operation becomes muted and the tool
-name uses the accent color. Before output arrives, the operation is emphasized.
+The preview is a compact neutral status strip. A state icon and label identify
+Running, Done, Failed or Stopped beside the tool name, independently of the
+overall Working turn. The operation and output are secondary text; full output
+remains available on hover and in expanded details. Failed calls retain their
+failure state even if late stream output arrives. The chevron opens details.
 Only a new tool invocation rolls the entire old block upward and the new block
 in from below. Output and results from the same call update in place, including
 new output lines. Older parallel calls never replace the latest invocation.
@@ -313,12 +317,20 @@ messages and execution details. Images are opt-in: PNG/JPEG/GIF/WebP, up to 16,
 exports remove local file links and do not load external images or run scripts.
 No public sharing link is created. Copy/export failures are shown for retry.
 
-Generated files referenced in a final reply appear as compact file cards with
-a title and file metadata. Intermediate output uses execution-file links.
+Managed images and generated files referenced in a final reply appear as compact
+file cards with a title and file metadata. Workspace images use the same card as
+generated images. Intermediate output uses execution-file links.
 Full previews stay collapsed until Preview is selected. Visible cards can load
 thumbnails for PNG/JPEG/GIF/WebP images up to 2 MiB; larger files and videos load
-only on preview. The question-mark control shows the recorded generation prompt
-on hover or focus.
+only on preview. For generated files, click the question-mark control to open
+the recorded generation prompt in a window that stays within the viewport.
+Long prompts scroll beneath the Copy and Retry controls. Copy preserves the exact
+prompt. Retry sends a new generation message in the current conversation using
+that prompt, preserving the composer's draft, quote and attachments. Wait until
+the current turn finishes before retrying. Failed requests leave the prompt open
+for another attempt. Copy and Retry are disabled if the prompt is unavailable;
+images without generation metadata omit the question-mark control. Close the
+window with its close control, Escape or a click outside it.
 Use in message adds the file to the current session's composer without replacing
 its text. Remove an attachment with its close control. Up to 16 files can be
 included, including messages containing only attachments. Attachments remain

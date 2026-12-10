@@ -1,12 +1,19 @@
 import { toolDisplayName } from "./tool-labels";
 import { asRecord, parseJson, spawnedAgentId, toolOutput, toolSummary } from "./tool-output";
-import { isPlanTool, type ToolRun, type TranscriptRow, toolPhase } from "./tool-presentation";
+import {
+  isPlanTool,
+  type ToolItem,
+  type ToolRun,
+  type TranscriptRow,
+  toolPhase,
+} from "./tool-presentation";
 
 export interface ToolActivity {
   id: string;
   name: string;
   detail: string;
   output: string;
+  status: ToolItem["status"];
   additionalRunning: number;
 }
 
@@ -74,6 +81,7 @@ export function currentToolActivity(rows: TranscriptRow[]): ToolActivity | undef
     name: toolDisplayName(run.tool, args),
     detail: detail.replace(/\s+/g, " ").trim(),
     output: latestOutput(run),
+    status: (resultEvent(run) ?? run.events.at(-1))?.status ?? "running",
     additionalRunning: runs.filter((other) => other.id !== run.id && running(other)).length,
   };
 }

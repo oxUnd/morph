@@ -1,22 +1,50 @@
+import { ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleMinus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ToolActivity } from "@/lib/tool-activity";
 import { cn } from "@/lib/utils";
 
+const statusPresentation = {
+  running: { icon: CircleDot, label: "Running", color: "text-primary", badge: "bg-primary/10" },
+  done: { icon: CircleCheck, label: "Done", color: "text-success", badge: "bg-success/10" },
+  error: {
+    icon: CircleAlert,
+    label: "Failed",
+    color: "text-destructive",
+    badge: "bg-destructive/10",
+  },
+  stopped: {
+    icon: CircleMinus,
+    label: "Stopped",
+    color: "text-muted-foreground",
+    badge: "bg-muted",
+  },
+} as const;
+
 function ActivityBlock({ activity }: { activity: ToolActivity }) {
+  const status = statusPresentation[activity.status];
+  const Icon = status.icon;
   return (
     <>
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="max-w-[50%] shrink-0 truncate text-primary" title={activity.name}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", status.color)} />
+        <span
+          className="min-w-0 max-w-[50%] truncate font-medium text-foreground"
+          title={activity.name}
+        >
           {activity.name}
         </span>
+        <span
+          role="status"
+          className={cn(
+            "shrink-0 rounded px-1.5 text-[11px] font-medium leading-5",
+            status.color,
+            status.badge,
+          )}
+        >
+          {status.label}
+        </span>
         {activity.detail && (
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              activity.output ? "text-muted-foreground" : "text-foreground",
-            )}
-            title={activity.detail}
-          >
+          <span className="min-w-0 flex-1 truncate text-muted-foreground" title={activity.detail}>
             {activity.detail}
           </span>
         )}
@@ -25,9 +53,16 @@ function ActivityBlock({ activity }: { activity: ToolActivity }) {
             +{activity.additionalRunning} running
           </span>
         )}
+        <ChevronRight
+          aria-hidden="true"
+          className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+        />
       </div>
       {activity.output && (
-        <div className="truncate text-foreground" title={activity.output}>
+        <div
+          className="mt-0.5 truncate pl-5 text-[11px] leading-5 text-muted-foreground"
+          title={activity.output}
+        >
           {activity.output}
         </div>
       )}
@@ -62,7 +97,7 @@ export function ToolActivityPreview({
       <button
         type="button"
         aria-label="Expand tool activity"
-        className="grid w-full min-w-0 overflow-hidden rounded text-left"
+        className="grid w-full min-w-0 overflow-hidden rounded-md border border-border/80 bg-muted/40 px-3 py-1.5 text-left transition-colors hover:bg-muted/80 focus-visible:bg-muted/80"
         onClick={onExpand}
       >
         {outgoing && (

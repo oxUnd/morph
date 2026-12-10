@@ -7,6 +7,7 @@ export interface FileManagerContext {
   open: (file?: FileReference) => void;
   close: () => void;
   attach?: (file: ManagedFile) => void;
+  retryGeneration?: (file: ManagedFile) => Promise<void>;
 }
 export const FileContext = createContext<FileManagerContext | null>(null);
 export const FileBaseContext = createContext<FileReference | undefined>(undefined);

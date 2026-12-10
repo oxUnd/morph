@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { fileMention } from "./file-mentions";
+import type { ManagedFile } from "./files";
 import { SessionStreams } from "./session-streams";
 
 vi.mock("./auth", () => ({ authHeaders: () => ({}), clearAuth: vi.fn() }));
@@ -64,6 +65,89 @@ function fixture() {
   const registry = new SessionStreams(vi.fn());
   return { registry, signals };
 }
+
+describe("generation retry messages", () => {
+  const file: ManagedFile = {
+    root: "output",
+    path: "puppy.jpg",
+    name: "puppy.jpg",
+    type: "file",
+    mime: "image/jpeg",
+    size_bytes: 100,
+    modified_at: 1,
+    generation: { prompt: "A schnauzer puppy.\n\n暖色背景。", tool: "img_gen" },
+  };
+
+  it.each([
+    { mime: "image/jpeg", kind: "image" },
+    { mime: "video/mp4", kind: "video" },
+    { mime: "audio/wav", kind: "audio" },
+  ])("starts a new $kind message without consuming the composer draft", async ({ mime, kind }) => {
+    const { registry } = fixture();
+    const stream = registry.get("generation");
+    const text = `Generate a new ${kind} using this generation prompt:\n\n${file.generation?.prompt}`;
+    stream.setDraft(text);
+    stream.attach(file);
+    const quote = { id: "quoted", text: "An unrelated response" };
+    stream.quoteReply(quote);
+    const files = stream.getSnapshot().files;
+    vi.mocked(api.sendTurn).mockResolvedValueOnce({ turn_id: "new", status: "running" });
+    await stream.retryGeneration({ ...file, mime });
+    expect(api.sendTurn).toHaveBeenCalledExactlyOnceWith("generation", text);
+    expect(api.postAction).not.toHaveBeenCalled();
+    expect(stream.getSnapshot().state.items[0]).toMatchObject({ kind: "user", text });
+    expect(stream.getSnapshot().state.turnId).toBe("new");
+    expect(stream.getSnapshot().draft).toBe(text);
+    expect(stream.getSnapshot().files).toBe(files);
+    expect(stream.getSnapshot().quote).toBe(quote);
+    registry.dispose();
+  });
+
+  it("rejects retries during a running turn instead of steering that turn", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("generation");
+    stream.receive(event("turn_start", { turn_id: "current" }));
+    await expect(stream.retryGeneration(file)).rejects.toThrow("current turn to finish");
+    expect(api.postAction).not.toHaveBeenCalled();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    expect(stream.getSnapshot().state.items).toEqual([]);
+    registry.dispose();
+  });
+
+  it("retains the draft and prompt after failure and prevents concurrent retries", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("generation");
+    stream.setDraft("Keep this draft");
+    vi.mocked(api.sendTurn).mockRejectedValueOnce(new Error("Offline"));
+    await expect(stream.retryGeneration(file)).rejects.toThrow("Offline");
+    expect(stream.getSnapshot().draft).toBe("Keep this draft");
+    expect(stream.getSnapshot().state.items).toEqual([]);
+    let accept!: (data: { turn_id: string; status: string }) => void;
+    vi.mocked(api.sendTurn).mockReturnValueOnce(
+      new Promise((resolve) => {
+        accept = resolve;
+      }),
+    );
+    const retry = stream.retryGeneration(file);
+    await expect(stream.retryGeneration(file)).rejects.toThrow("current turn to finish");
+    expect(api.sendTurn).toHaveBeenCalledTimes(2);
+    accept({ turn_id: "retried", status: "running" });
+    await retry;
+    expect(stream.getSnapshot().draft).toBe("Keep this draft");
+    expect(stream.getSnapshot().state.turnId).toBe("retried");
+    registry.dispose();
+  });
+
+  it("rejects files with no recorded prompt", async () => {
+    const { registry } = fixture();
+    await expect(
+      registry.get("generation").retryGeneration({ ...file, generation: {} }),
+    ).rejects.toThrow("prompt is unavailable");
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    registry.dispose();
+  });
+});
+
 describe("session stream ownership", () => {
   it("refreshes files without reloading conversation history for file-only changes", () => {
     const refresh = vi.fn();

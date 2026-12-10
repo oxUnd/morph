@@ -34,7 +34,7 @@ describe("execution process disclosure", () => {
     const view = render(<ExecutionProcess {...props} group={group(call)} />);
     const process = screen.getByRole("button", { name: /^Execution process: Working/ });
     const initial = screen.getByRole("region", { name: "Tool activity preview" });
-    expect(within(initial).getByText("build").className).toContain("text-foreground");
+    expect(within(initial).getByText("build").className).toContain("text-muted-foreground");
     expect(initial.textContent).not.toContain("private-request");
     const stream: StreamItem = {
       ...call,
@@ -45,7 +45,7 @@ describe("execution process disclosure", () => {
     view.rerender(<ExecutionProcess {...props} group={group(call, stream)} />);
     const preview = screen.getByRole("region", { name: "Tool activity preview" });
     expect(within(preview).queryByText("First line")).toBeNull();
-    expect(within(preview).getByText("Latest output").className).toContain("text-foreground");
+    expect(within(preview).getByText("Latest output").className).toContain("text-muted-foreground");
     expect(within(preview).getByText("build").className).toContain("text-muted-foreground");
     fireEvent.click(process);
     expect(screen.queryByRole("region", { name: "Tool activity preview" })).toBeNull();

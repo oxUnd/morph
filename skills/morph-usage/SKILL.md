@@ -124,9 +124,10 @@ Do not assume an older installed binary supports unreleased source changes.
   chronological execution/feedback boundaries, event replay deduplication,
   cross-page transcript order and loading earlier messages,
   intermediate-output file links, response copy/quote/share,
-  server-persisted helpful/unhelpful ratings, title editing, compact generated files,
+  server-persisted helpful/unhelpful ratings, title editing, compact image/generated-file cards,
   lazy thumbnails, backend-owned artifact/message associations,
-  generation prompts, reusing files as message attachments, @ file mentions and inline feed references,
+  generation prompt copying and retry messages, reusing files as message attachments,
+  @ file mentions and inline feed references,
   HEIC/HEIF previews and embedded audio/video covers in thumbnail lists,
   clipboard image pasting, local file uploads
   and cumulative storage quotas,

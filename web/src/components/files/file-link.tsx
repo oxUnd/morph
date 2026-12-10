@@ -56,11 +56,12 @@ export function FileMedia({
   const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference, {
     preview: !generated || expanded,
     collapseGenerated: !expanded,
+    collapseImages: !expanded,
     thumbnail: nearby,
   });
   const file = metadata.data;
   const mediaUrl = streamUrl || objectUrl;
-  const collapsible = generated || !!file?.generation;
+  const collapsible = generated || !!file?.generation || !!file?.mime.startsWith("image/");
   useEffect(() => {
     if (!collapsible || !card.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
@@ -156,7 +157,7 @@ export function FileMedia({
             />
             <span>{expanded ? "Hide" : "Preview"}</span>
           </button>
-          {file && <FileActions file={file} generated />}
+          {file && <FileActions file={file} generated={generated} />}
         </span>
         {expanded && <span className="block min-w-0 border-t border-border px-3">{media}</span>}
       </span>
