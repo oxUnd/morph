@@ -14,7 +14,8 @@ import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile } from "@/lib/canvas";
 import { CanvasContext, useCanvas } from "@/lib/canvas-context";
-import { fileKey, type ManagedFile } from "@/lib/files";
+import { sameCanvasFile } from "@/lib/canvas-creative";
+import type { ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { CanvasPanel } from "./canvas-panel";
 
@@ -86,24 +87,27 @@ export function CanvasWorkspace({
       const state = store.getSnapshot();
       if (!state.ready) throw new Error("Open the canvas successfully before adding files.");
       const items = state.document.items;
-      const existing = new Map(
-        items.flatMap((item) => (item.kind === "file" ? [[fileKey(item.file), item.id]] : [])),
-      );
-      const additions = new Map(
-        files.filter((file) => file.type === "file").map((file) => [fileKey(file), file]),
+      const additions = files.filter(
+        (file, index) =>
+          file.type === "file" && files.findIndex((other) => sameCanvasFile(file, other)) === index,
       );
       if (
-        items.length + [...additions.keys()].filter((key) => !existing.has(key)).length >
+        items.length +
+          additions.filter(
+            (file) =>
+              !items.some((item) => item.kind === "file" && sameCanvasFile(item.file, file)),
+          ).length >
         CANVAS_LIMIT
-      ) {
+      )
         throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
-      }
       const rect = bounds(items);
       const added: CanvasItem[] = [];
       const selection: string[] = [];
-      for (const [key, file] of additions) {
-        const current = existing.get(key);
-        if (current) selection.push(current);
+      for (const file of additions) {
+        const current = items.find(
+          (item) => item.kind === "file" && sameCanvasFile(item.file, file),
+        );
+        if (current) selection.push(current.id);
         else {
           const id = crypto.randomUUID();
           added.push({
@@ -123,8 +127,11 @@ export function CanvasWorkspace({
       }
       store.edit([
         ...items.map((item) => {
-          const latest = item.kind === "file" ? additions.get(fileKey(item.file)) : null;
-          return latest && item.kind === "file" ? { ...item, file: canvasFile(latest) } : item;
+          const latest =
+            item.kind === "file" ? additions.find((file) => sameCanvasFile(item.file, file)) : null;
+          return latest && item.kind === "file"
+            ? { ...item, file: canvasFile(latest), ...(reveal ? { pinned: true } : {}) }
+            : item;
         }),
         ...added,
       ]);
@@ -147,7 +154,7 @@ export function CanvasWorkspace({
         !state.ready ||
         shared ||
         state.role !== "owner" ||
-        state.document.settings?.autoCollect === false ||
+        state.document.settings?.autoCollect !== true ||
         stream.canvasWorkflow.getSnapshot().running
       )
         continue;

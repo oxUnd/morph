@@ -1,0 +1,262 @@
+import * as Popover from "@radix-ui/react-popover";
+import { Copy, Flag, Sparkles, X } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { errorMessage } from "@/lib/api";
+import type { CanvasItem } from "@/lib/canvas";
+import {
+  type CanvasGeneration,
+  creativeStep,
+  generationVersions,
+  versionFile,
+} from "@/lib/canvas-creative";
+import type { CanvasStore } from "@/lib/canvas-store";
+import { useFileManager } from "@/lib/file-context";
+
+export function CanvasCreation({
+  store,
+  references,
+  onCreated,
+  onClose,
+}: {
+  store: CanvasStore;
+  references: string[];
+  onCreated: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [direction, setDirection] = useState("");
+  const [modality, setModality] = useState<CanvasGeneration["modality"]>("image");
+  const [error, setError] = useState("");
+  const inputs = store
+    .getSnapshot()
+    .document.items.filter((item) => references.includes(item.id) && item.kind !== "frame");
+  function create() {
+    try {
+      const next = creativeStep(
+        store.getSnapshot().document,
+        references,
+        modality,
+        direction.trim(),
+      );
+      store.change(next.document);
+      if (store.getSnapshot().error) throw new Error(store.getSnapshot().error as string);
+      onCreated(next.id);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  }
+  return (
+    <form
+      aria-label="Create with Morph"
+      data-canvas-control
+      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-w-xl rounded-xl border border-border bg-card p-4 shadow-lg"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (direction.trim()) create();
+      }}
+    >
+      <div className="mb-3 flex items-center gap-2">
+        <Sparkles className="size-4 text-primary" />
+        <h3 className="flex-1 text-sm font-medium">What would you like to create?</h3>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close creation form"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      </div>
+      {inputs.length > 0 && (
+        <fieldset aria-label="Selected creation references" className="mb-2 flex flex-wrap gap-1">
+          {inputs.map((item) => (
+            <span
+              key={item.id}
+              className="max-w-40 truncate rounded bg-muted px-2 py-1 text-[11px]"
+              title={
+                item.kind === "file"
+                  ? item.file.name
+                  : item.kind === "note"
+                    ? item.text
+                    : "Step result"
+              }
+            >
+              {item.kind === "file"
+                ? item.file.name
+                : item.kind === "note"
+                  ? item.text || "Note"
+                  : `${item.kind === "generation" ? item.modality : "Reference"} result`}
+            </span>
+          ))}
+        </fieldset>
+      )}
+      <textarea
+        aria-label="Creative direction"
+        value={direction}
+        maxLength={20_000}
+        onChange={(event) => setDirection(event.target.value)}
+        placeholder="Describe your idea, or select references on the canvas first…"
+        className="h-20 w-full resize-none rounded-md border border-input bg-background p-3 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            if (direction.trim()) create();
+          }
+        }}
+      />
+      <div className="mt-3 flex items-center gap-2">
+        <select
+          aria-label="Creation output type"
+          value={modality}
+          onChange={(event) => setModality(event.target.value as CanvasGeneration["modality"])}
+          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+        >
+          {["image", "text", "video", "audio"].map((type) => (
+            <option key={type} value={type}>
+              {type[0].toUpperCase() + type.slice(1)}
+            </option>
+          ))}
+        </select>
+        <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">
+          Uses configured models and normal approvals.
+        </p>
+        <Button size="sm" type="submit" disabled={!direction.trim()}>
+          <Sparkles />
+          Generate
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+export function CanvasFinals({
+  store,
+  onUse,
+}: {
+  store: CanvasStore;
+  onUse?: (items: CanvasItem[]) => void;
+}) {
+  const document = store.getSnapshot().document;
+  const finals = document.items.flatMap((item) => {
+    if (item.kind !== "generation" || !item.final_version) return [];
+    const version = generationVersions(document, item).find(
+      (version) => version.id === item.final_version,
+    );
+    return version ? [{ node: item, version }] : [];
+  });
+  const manager = useFileManager();
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button size="sm" variant="ghost" aria-label="Final deliverables">
+          <Flag />
+          <span className="hidden @min-[600px]/canvas:inline">Finals</span>
+          {finals.length || ""}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          aria-label="Final deliverables"
+          sideOffset={8}
+          collisionPadding={12}
+          align="end"
+          className="z-50 max-h-[70dvh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-border bg-popover p-4 shadow-lg outline-none"
+        >
+          <h3 className="text-sm font-medium">Final deliverables</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Only versions you explicitly mark as final appear here.
+          </p>
+          {!finals.length && (
+            <p className="py-5 text-sm text-muted-foreground">
+              Compare a step's versions, then mark your chosen result final.
+            </p>
+          )}
+          {finals.map(({ node, version }) => {
+            const file = versionFile(document, version);
+            const available = !!file || version.text !== undefined;
+            return (
+              <section key={node.id} className="mt-4 border-t border-border pt-3">
+                <h4 className="truncate text-xs font-medium">
+                  {file?.file.name ??
+                    `${node.modality} · Version ${generationVersions(document, node).findIndex((entry) => entry.id === version.id) + 1}`}
+                </h4>
+                <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                  {version.text ?? version.prompt}
+                </p>
+                {!available && (
+                  <p role="alert" className="mt-2 text-xs text-destructive">
+                    The referenced file is unavailable.
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {file && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => manager?.openCanvas?.({ itemId: file.id, file: file.file })}
+                    >
+                      Open / download
+                    </Button>
+                  )}
+                  {version.text !== undefined && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        navigator.clipboard
+                          .writeText(version.text as string)
+                          .then(() => setCopied(version.id))
+                          .catch((failure) => setError(errorMessage(failure)));
+                      }}
+                    >
+                      <Copy />
+                      {copied === version.id ? "Copied" : "Copy text"}
+                    </Button>
+                  )}
+                  {onUse && available && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        onUse(
+                          file
+                            ? [file]
+                            : [
+                                {
+                                  id: node.id,
+                                  kind: "note",
+                                  text: version.text ?? "",
+                                  x: 0,
+                                  y: 0,
+                                  width: 280,
+                                  height: 220,
+                                },
+                              ],
+                        )
+                      }
+                    >
+                      Use final in message
+                    </Button>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+          {error && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

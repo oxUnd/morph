@@ -1,7 +1,13 @@
 import { api, errorMessage } from "./api";
-import { bounds, CANVAS_LIMIT, type CanvasDocument, type CanvasItem, canvasFile } from "./canvas";
+import type { CanvasDocument, CanvasItem } from "./canvas";
+import {
+  currentVersion,
+  generationVersions,
+  recordVersions,
+  sameCanvasFile,
+  versionFile,
+} from "./canvas-creative";
 import { workflowOrder } from "./canvas-document";
-import { fileKey } from "./files";
 import type { SessionStream } from "./session-streams";
 
 type Generation = Extract<CanvasItem, { kind: "generation" }>;
@@ -23,7 +29,12 @@ export async function workflowFingerprint(document: CanvasDocument, id: string):
       ...(includeOutput
         ? {
             output_text: item.output_text,
-            outputs: item.output_ids?.map((id) => {
+            version_text: currentVersion(document, item)?.text,
+            active_version: item.active_version,
+            outputs: (currentVersion(document, item)?.file_id
+              ? [currentVersion(document, item)?.file_id]
+              : item.output_ids
+            )?.map((id) => {
               const output = document.items.find((output) => output.id === id);
               return output?.kind === "file" ? output.file : undefined;
             }),
@@ -84,7 +95,7 @@ export class CanvasWorkflow {
         ),
     );
   }
-  run = async (targets: string[]) => {
+  run = async (targets: string[], revision?: { nodeId: string; versionId: string }) => {
     if (this.state.running) return;
     const store = this.stream.canvas;
     const session = this.stream.getSnapshot();
@@ -97,6 +108,24 @@ export class CanvasWorkflow {
       return;
     }
     const document = store.getSnapshot().document;
+    const revisionNode = revision
+      ? document.items.find((item) => item.id === revision.nodeId)
+      : undefined;
+    const sourceVersion =
+      revisionNode?.kind === "generation"
+        ? generationVersions(document, revisionNode).find(
+            (version) => version.id === revision?.versionId,
+          )
+        : undefined;
+    if (
+      revision &&
+      (!targets.includes(revision.nodeId) ||
+        !sourceVersion ||
+        (sourceVersion.file_id && !versionFile(document, sourceVersion)))
+    ) {
+      this.update({ error: "Choose an available result before revising it." });
+      return;
+    }
     const order = workflowOrder(document, targets);
     if (!order.length) {
       this.update({ error: "Select a generation node, or add one first." });
@@ -122,6 +151,11 @@ export class CanvasWorkflow {
           this.update({ completed: this.state.completed + 1 });
           continue;
         }
+        if (node.locked) throw new Error("Unlock this creation step before running it.");
+        if (generationVersions(store.getSnapshot().document, node).length >= 300)
+          throw new Error(
+            "This step reached its 300-version limit. Create a new step to continue.",
+          );
         this.update({ current: id });
         this.patch(id, { status: "running", error: undefined, run_turn_id: undefined });
         await store.flush();
@@ -133,18 +167,28 @@ export class CanvasWorkflow {
           .filter((edge) => edge.target === id)
           .map((edge) => current.items.find((item) => item.id === edge.source))
           .filter((item): item is CanvasItem => !!item);
+        for (const input of inputs) {
+          if (input.kind === "generation") {
+            const version = currentVersion(current, input);
+            if (version?.file_id && !versionFile(current, version))
+              throw new Error(
+                "A connected step's selected result was removed. Restore it or select another version before generating.",
+              );
+          }
+        }
         const references = inputs.flatMap((item) =>
           item.kind === "file"
             ? [item.file]
             : item.kind === "generation"
-              ? current.items.flatMap((output) =>
-                  output.kind === "file" && item.output_ids?.includes(output.id)
-                    ? [output.file]
-                    : [],
-                )
+              ? [versionFile(current, currentVersion(current, item))?.file].filter((file) => !!file)
               : [],
         );
-        const files = [...new Map(references.map((file) => [fileKey(file), file])).values()];
+        const revising = revision?.nodeId === id ? sourceVersion : undefined;
+        const revisionFile = revising ? versionFile(current, revising)?.file : undefined;
+        if (revisionFile) references.push(revisionFile);
+        const files = references.filter(
+          (file, index) => references.findIndex((other) => sameCanvasFile(file, other)) === index,
+        );
         if (files.length > 16)
           throw new Error("A generation node can have up to 16 reference files.");
         const text = inputs.flatMap((item) =>
@@ -157,6 +201,10 @@ export class CanvasWorkflow {
         const prompt = [
           `Run this ${node.modality} generation step using the configured ${node.modality} model and normal tool permissions.`,
           `Requested result:\n${node.prompt}`,
+          revising
+            ? "Revise the selected previous result according to the requested direction. Use it as the starting point and preserve the previous file."
+            : "",
+          revising?.text ? `Selected previous result:\n${revising.text}` : "",
           node.settings?.size ? `Requested size: ${node.settings.size}` : "",
           node.settings?.duration ? `Requested duration: ${node.settings.duration} seconds.` : "",
           text.length ? `Connected input text:\n${text.join("\n\n")}` : "",
@@ -189,28 +237,12 @@ export class CanvasWorkflow {
         }
         const outputs = [];
         for (const artifact of results) {
-          if (node.modality !== "text" && !artifact.mime.startsWith(`${node.modality}/`)) continue;
+          if (node.modality === "text" || !artifact.mime.startsWith(`${node.modality}/`)) continue;
           outputs.push(
             await api.fileMeta(this.stream.id, { path: "", artifact: artifact.id }, signal),
           );
         }
-        const latest = store.getSnapshot().document.items;
-        const origin = bounds(latest);
-        if (latest.length + outputs.length > CANVAS_LIMIT)
-          throw new Error(
-            "Canvas item limit reached. Generated files remain available in the conversation.",
-          );
-        const added: CanvasItem[] = outputs.map((file, index) => ({
-          id: crypto.randomUUID(),
-          kind: "file",
-          file: canvasFile(file),
-          provenance: { parent_id: id, turn_id: turnId, prompt: node.prompt },
-          x: Math.min(100_000, (origin ? origin.x + origin.width + 48 : 0) + (index % 3) * 312),
-          y: node.y + Math.floor(index / 3) * 272,
-          width: 280,
-          height: 240,
-        }));
-        if (node.modality !== "text" && !added.length)
+        if (node.modality !== "text" && !outputs.length)
           throw new Error(
             "This turn produced no matching media files. Check the conversation for model or tool errors.",
           );
@@ -218,15 +250,16 @@ export class CanvasWorkflow {
           throw new Error(
             "This turn produced no final text. Check the conversation before retrying.",
           );
-        store.edit([...latest, ...added]);
+        store.change(
+          recordVersions(store.getSnapshot().document, id, outputs, final, turnId, node.prompt),
+        );
+        if (store.getSnapshot().error) throw new Error(store.getSnapshot().error as string);
         this.patch(id, {
           status:
             (await workflowFingerprint(store.getSnapshot().document, id)) === fingerprint
               ? "completed"
               : "stale",
           fingerprint,
-          output_ids: added.map((item) => item.id),
-          output_text: final.slice(0, 80_000),
         });
         await store.flush();
         this.update({ completed: this.state.completed + 1 });

@@ -1595,6 +1595,7 @@ static int start_agent(struct controlled_agent *agent, const char *input, const 
 	agent->runtime.workdir = agent->workdir;
 	agent->runtime.agent_depth = agent->depth;
 	agent->runtime.memory_session_id = agent->info.child_session_id;
+	agent->runtime.root_session_id = agent->info.parent_session_id;
 	agent->runtime.user_id = agent->user_id;
 	agent->runtime.credit_session_id = agent->credit_session_id;
 	agent->runtime.turn_id = NULL;

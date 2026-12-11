@@ -1,6 +1,34 @@
 # Web creative canvas
 
-Research, implemented requirements and verification, reviewed 2026-12-10.
+Research, requirements and verification, revised 2026-12-11.
+
+## Primary creative journey and acceptance
+
+The canvas is a creative workspace. The primary journey is **choose references
+→ describe a direction → generate → revise → compare → finalize**. The file
+manager remains the place to browse all session files. A feature inventory or
+passing unit tests alone does not establish completion of this journey.
+
+All requirements below are P0 and must be exercised together in an integration
+scenario, in addition to the existing persistence, permission and cancellation
+checks. Existing documents and original media must remain recoverable.
+
+| ID | Requirement | Acceptance scenario |
+| --- | --- | --- |
+| C1 | Start with an intention | An empty board offers a visible direction form with output type and Generate. A selected file/note can be used as a reference from the selection toolbar, without visiting Properties or returning to chat. |
+| C2 | Create in place | A creation step shows its editable direction, connected references, Generate/Stop, errors and current result on the board. Advanced graph/settings controls remain secondary. Normal model permissions, quotas and approvals still apply. |
+| C3 | Keep results with their step | A run producing several artifacts adds versions to its owning step. It does not add one visible standalone card per artifact. Re-running preserves previous versions and original files. |
+| C4 | Revise a selected result | Select a version, enter a new direction and choose Revise. The selected file/text is explicitly included as input; the previous result and its prompt remain available. Ordinary regeneration reuses the step's original references. |
+| C5 | Compare before choosing | Open version review, choose any two versions and compare media/text alongside their prompts. Choosing the current version updates downstream inputs and invalidates dependent completed steps. |
+| C6 | Finalize explicitly | Mark a specific version as final. Final choices survive reload, remain stable when a newer run completes, and appear in a deliverables view with preview/use/download or text copy. Finalization does not imply provider quality approval. |
+| C7 | Keep the board intentional | Ordinary chat artifacts stay in the file manager by default; Follow results is opt-in. Exact duplicate references (same artifact or root/path) are presented once. Known generated outputs on old boards are presented inside their owning step without deleting data. Distinct paths with unknown content identity are not silently merged. |
+| C8 | Preserve the full journey | One mocked integration runs reference selection, generation with multiple outputs, revision, comparison, current/final choice and reload; asserts draft preservation and no duplicate visible output cards. Also cover failed/cancelled runs, changed references, read-only/shared access, removed outputs, import/export and narrow/keyboard operation. |
+
+Text, image, video and audio steps follow the same version lifecycle. Comparison
+uses readable text and the existing media viewer; unsupported/oversized previews
+retain an explicit file-manager/download route. Version retention is bounded by
+the existing 300-item/3-MiB board limits and 300 versions per step. Limit failures
+must retain completed files in the conversation and identify the recovery path.
 
 ## Product research
 
@@ -20,7 +48,7 @@ media tools, authenticated file browsing and session-owned canvas metadata. The 
 These requirements are product decisions inferred from the comparison, not a
 claim of feature parity.
 
-## Requirements and status
+## Supporting capabilities
 
 | Priority | Requirement | Implemented behavior |
 | --- | --- | --- |
@@ -28,13 +56,13 @@ claim of feature parity.
 | P0 | Navigate and compare alternatives | Select/hand tools, scroll to pan, Control/Command-scroll to zoom around the cursor, zoom buttons and Fit all. |
 | P0 | Manipulate the board | Notes and file cards; Shift-click and marquee selection; drag headers to move; a resize handle; arrow-key movement/sizing; duplicate, arrange and remove. |
 | P0 | Gather existing and new material | A paginated session-file tray, **Add to canvas** in file actions, upload picker, file drop and clipboard files. Existing references are selected instead of added again. |
-| P0 | Continue creative work with the agent | **Use in message** adds selected files and note text to the existing draft. The user writes the desired change and sends through the existing conversation. No turn starts from selection alone. |
+| P0 | Continue creative work with the agent | **Create** / **Create from selection**, inline direction editing, Generate/Revise and version review implement C1–C6. **Use in message** remains a secondary bridge to the conversation; selection alone never starts a turn. |
 | P0 | Preserve work | Debounced serialized saves, retry with local edits retained, reload restoration, account/session isolation and up to 50 undo steps in the current tab. |
 | P0 | Keep original assets safe | Removing a card changes the board only. Media opens in the existing file preview and retains file access checks. |
 | P0 | Recover layout data | Export a JSON layout containing notes, positions and file references. It contains no media bytes and does not grant another user access. |
-| P1 | Automatic result placement and provenance | **Follow results** adds new artifacts while open, without moving the camera. File cards retain available prompts, parent node and turn IDs. **Create variant step** connects a result to a new generation node; reruns retain earlier files. |
+| P1 | Optional result placement and provenance | **Follow results** is off by default and adds ordinary chat artifacts only when explicitly enabled. Workflow outputs become versions inside their step, without moving the camera. File cards retain available prompts, parent node and turn IDs. **Create variant step** connects a result to a new generation node; reruns retain earlier files. |
 | P1 | Richer organization and export | Named/nested frames, group movement/duplication/removal, locks, 16 px snapping, six alignment actions, clickable minimap, JSON import, PNG/PDF export. |
-| P2 | Executable node workflows | Typed text/image/video/audio connections, size/duration requests, selected/all dependency execution, fingerprint reuse and invalidation, progress/stop and local reusable templates. |
+| P0 | Executable node workflows | Typed text/image/video/audio connections, size/duration requests, selected/all dependency execution, fingerprint reuse and invalidation, progress/stop and local reusable templates. |
 | P2 | Agent operations and collaboration | Runtime canvas tools, transactional revision checks, independent-edit merging, explicit conflicts, live synchronization, attributed comments and authenticated viewer/editor invitations/revocation. |
 
 ## Interaction and data contract
@@ -63,7 +91,37 @@ arrows, Home/End, Enter, Escape and owning-canvas focus restoration. Shift-F10 o
 Menu key opens them from the keyboard; Shift-right-click and text editors keep the
 browser menu. Shared viewers can navigate but mutation commands remain disabled.
 
-The persistent chrome is one compact header. **Add** opens labeled image/video/
+The persistent chrome is one compact header. **Create** opens the direction form;
+select references and choose **Create from selection** to attach them explicitly.
+Each step displays its direction, reference names, result and Generate/Revise
+controls. **Revise** includes the currently selected version as an additional
+reference; **Generate again** uses the connected original references. **Versions**
+opens keyboard-accessible side-by-side review with independent left/right choices,
+source prompts, **Use this version** and **Mark final**. A final choice is explicit
+and remains unchanged by later runs. **Finals** lists those deliverables, with
+original-file preview/download, text copy and use-in-message actions. Missing
+outputs stay visibly unavailable. Full-canvas owner views link back to the
+conversation for execution and approvals; shared members cannot execute models.
+
+Version metadata stays in the version-1 document: generation `versions` entries
+have `id`, `prompt`, `created_at`, optional `turn_id` and exactly one of `file_id`
+or `text`. `active_version` and `final_version` reference retained entries;
+`output_ids`/`output_text` expose the current choice to downstream steps. File
+items remain in the document for authorization/history but owned outputs are
+collapsed into their step by the board view and raster export. Removing a file
+makes its version unavailable; original bytes are never stored in layout JSON.
+Old boards derive version entries from existing output IDs/provenance without
+rewriting the saved document merely by opening it. Exact root/path or artifact
+aliases are consolidated for presentation, without deleting distinct files.
+An explicit **Duplicate** creates a pinned placement and remains visible;
+deduplication targets incidental aliases rather than removing intentional copies.
+
+After upgrading, refresh existing browser tabs before editing versioned steps.
+The server rejects outdated clients that omit retained version arrays, preventing
+silent history loss. Current clients use an explicit empty array for a deliberate
+history reset (including undo); deleting a step remains an explicit board edit.
+
+**Add** opens labeled image/video/
 audio/text choices, notes, frames, uploads and session files; its **Templates**
 tab saves/reuses workflows. Selection actions appear only when items are selected.
 Grouping, locking and alignment live in **More selection actions**. Node/file/
@@ -75,6 +133,8 @@ section; the destination is implicit, with cyclic/self inputs excluded.
 JSON import and the three export formats. Undo/redo remain available there on
 narrow layouts. **Run** targets selected steps, or all when none are selected;
 its adjacent menu explicitly runs selected/all steps.
+On compact canvases, batch run and sharing remain available in Canvas options;
+Create, Finals and Close stay on the single-row top bar.
 
 - A board contains up to 300 items and 3 MiB of serialized layout data. Notes
   contain up to 20,000 characters. Cards resize between 160×120 and 2400×2400.
@@ -153,9 +213,9 @@ FastCGI alone registers `canvas_read` and `canvas_update` through its runtime
 platform callback (`src/sapi/fastcgi/services/canvas_tools.c`). CLI and other
 frontends do not register them. The callback resolves the authenticated user's
 numeric runtime session through the ORM Web-session mapping; the Web session ID
-is deliberately independent of the core display ID. Descendants resolve the
-trusted parent display ID within the same tenant, then apply that same owner
-mapping. Missing mappings fail with `canvas_unavailable`; reading repeatedly
+is deliberately independent of the core display ID. Descendants receive a trusted root conversation ID from runtime agent control
+and apply the same owner mapping; frontend tools do not query core session
+persistence or infer identity from display names. Missing mappings fail with `canvas_unavailable`; reading repeatedly
 cannot create a missing binding. Conflicts, invalid documents and access denial
 have distinct errors and recovery instructions. Updates require expected revision and full document,
 using the same validation/CAS. Neither tool accepts a different session/actor,
@@ -171,6 +231,15 @@ prompt/tool/turn provenance is retained.
 
 ## Acceptance and verification
 
+- The integrated C1–C8 journey is exercised in `canvas-workspace.test.tsx` with
+  ordinary runtime-turn mocks returning multiple real-shaped artifact records.
+  It verifies selected reference propagation, revision input identity, comparison,
+  explicit final choice, draft preservation, reload and absence of output-card floods.
+- `canvas-creative.test.ts` covers legacy projection, alias identity, text/media
+  version retention, selected-output invalidation, missing outputs and limits.
+  Native tests persist versions and reject invalid final pointers/duplicate IDs
+  without changing the existing board. Shared comparison tests forbid broad file
+  reads and mutations. Existing workflow cancellation/failure/conflict tests remain.
 - Web tests cover geometry, grouping, schema/typed graphs, conflict merges,
   dependency invalidation, PDF byte offsets, execution order, artifact provenance,
   cancellation while saving/running, deadlines and failed outputs.

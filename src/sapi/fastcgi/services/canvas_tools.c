@@ -2,7 +2,6 @@
 #include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_sessions.h"
-#include "persistence/orm/session.h"
 #include "agent/tool.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
@@ -18,6 +17,11 @@ static int canvas_tool_error(struct tool_result *result, int rc)
 		code = "canvas_unavailable";
 		message = "This runtime session has no Web canvas binding. Stop retrying and "
 			  "report the session binding error; do not invent another session ID.";
+	} else if (rc == NB_ERR_STALE) {
+		code = "canvas_outdated_document";
+		message = "This document omitted retained version history. Read the canvas again "
+			  "and preserve each generation node's versions and final choices. Use an "
+			  "explicit empty versions array only when intentionally clearing history.";
 	} else if (rc == NB_ERR_AGAIN) {
 		code = "canvas_conflict";
 		message = "Another editor changed the canvas. Read its current revision and merge "
@@ -41,20 +45,15 @@ static int canvas_tool_error(struct tool_result *result, int rc)
 static int canvas_tool_session(struct session_store *store,
 			       const struct tool_runtime_context *runtime, char session[64])
 {
-	if (!runtime || !runtime->user_id || runtime->memory_session_id <= 0)
+	if (!runtime || !runtime->user_id)
 		return NB_ERR_NOT_PERMITTED;
 
-	int rc = store_session_web_id(store, runtime->user_id, runtime->memory_session_id, session,
-				      64);
-	if (rc != NB_ERR_NOT_FOUND || runtime->agent_depth <= 0 || !runtime->db ||
-	    !runtime->credit_session_id)
-		return rc;
+	int64_t owner_session = runtime->agent_depth > 0 ? runtime->root_session_id
+						      : runtime->memory_session_id;
+	if (owner_session <= 0)
+		return NB_ERR_NOT_FOUND;
 
-	/* Descendants keep the parent's credit display ID while their memory session
-	 * is private. Resolve that trusted root within the same tenant database. */
-	struct session parent = {0};
-	rc = session_get_by_display_id(runtime->db, runtime->credit_session_id, &parent);
-	return rc ? rc : store_session_web_id(store, runtime->user_id, parent.id, session, 64);
+	return store_session_web_id(store, runtime->user_id, owner_session, session, 64);
 }
 
 static int canvas_tool_read(const char *input, struct tool_result *result, void *user_data)
@@ -133,7 +132,9 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"Edit this conversation's canvas layout, notes, file cards, frames or "
 			"generation nodes and connections. Read canvas_read first, preserve "
 			"unrelated "
-			"items, and submit the complete document with its exact revision. This "
+			"items, versions, active/final choices, and submit the complete document "
+			"with its exact revision. Keep generated outputs with their creation "
+			"step and avoid duplicate cards for the same file. This "
 			"does "
 			"not generate media or alter sharing permissions. On conflict read again. "
 			"Use existing file and media tools for assets and keep their real file "

@@ -310,9 +310,36 @@ cmake --install build --prefix /usr/local
 
 ### Web conversation workflow
 
+The primary canvas flow is reference selection → direction → Generate → Revise
+→ version comparison → explicit final choice. **Create** and **Create from
+selection** open the direction form; a step exposes prompt, references, current
+result and run/stop controls directly. **Revise** includes the selected previous
+result as input. **Versions** compares any two text/media results and source
+prompts; current selection invalidates downstream completed steps. **Finals**
+provides original-file preview/download, text copy and use-in-message. Final
+choices persist independently of subsequent runs. Full-canvas owner views link
+back to chat for execution/approvals; shared members cannot execute models.
+
+Generation `versions` store `id`, `prompt`, `created_at`, optional `turn_id`, and
+one `file_id` or `text`; `active_version`/`final_version` reference retained IDs.
+Results remain confined file items for authorization/history, grouped inside the
+owning creation step by board/raster presentation. Legacy outputs derive versions
+without writes on opening. Artifact/root/path aliases consolidate visually;
+distinct paths are retained. Ordinary chat artifact collection is opt-in
+(`autoCollect` defaults false); workflow results always belong to their step.
+The existing 300-item/3-MiB limits and a 300-version-per-step limit apply. Completed
+files remain in the conversation if layout persistence or a limit rejects them.
+
+After upgrading, refresh existing browser tabs before editing versioned steps.
+The server rejects outdated clients that omit retained version arrays, preventing
+silent history loss. Current clients use an explicit empty array for a deliberate
+history reset (including undo); deleting a step remains an explicit board edit.
+
 Conversation, agent-feed, Canvas and Files top bars share `PanelHeader`, with a
 fixed 60 CSS px height, single-row layout, matching padding and bottom borders.
 Long titles truncate; title-edit failures appear below the bar without resizing it.
+On compact canvases, batch run and sharing remain available in Canvas options;
+Create, Finals and Close stay on the single-row top bar.
 
 All card kinds use `CanvasCard`: the same 24-world-pixel title bar, 10-pixel
 text, type icons, hover titles, contextual drag grips and selection/resize frame.
@@ -363,7 +390,8 @@ Limits: 300 items, 3 MiB JSON, 20,000 characters per note, 64 MiB uploads,
 platform callback; CLI and other frontends do not register them. Their implementation
 is in services/canvas_tools.c; all database operations remain in ORM models.
 An authenticated (user, runtime session ID) resolves to the independent Web ID;
-descendants resolve the trusted parent display ID in the same tenant. Error codes
+descendants receive a trusted numeric root conversation ID from runtime agent
+control, without direct core persistence queries. Error codes
 distinguish missing mappings, validation, access and CAS conflicts, avoiding futile
 read retries. The tools use the runtime platform callback and shared permission policy; updates
 require revision/document. See [requirements and verification](../../../docs/web-canvas.md)

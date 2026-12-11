@@ -45,6 +45,7 @@ import {
   zoomAt,
 } from "@/lib/canvas";
 import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
+import { canvasBoardItems, generationVersions } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
@@ -67,6 +68,7 @@ export function CanvasViewport({
   selected,
   onSelect,
   fitVersion,
+  focusId,
   visible,
   minimap = false,
   onUse,
@@ -80,6 +82,7 @@ export function CanvasViewport({
   selected: string[];
   onSelect: (ids: string[]) => void;
   fitVersion: number;
+  focusId?: string;
   visible: boolean;
   minimap?: boolean;
   onUse?: (items: CanvasItem[]) => void;
@@ -97,7 +100,8 @@ export function CanvasViewport({
   const gesture = useRef<Gesture | null>(null);
   const previewRef = useRef<CanvasItem[] | null>(null);
   const fitRequest = useRef(-1);
-  const displayed = preview ?? items;
+  const focused = useRef<string | undefined>(undefined);
+  const displayed = canvasBoardItems({ ...store.getSnapshot().document, items: preview ?? items });
   const readonly = store.getSnapshot().role === "viewer";
   const [context, setContext] = useState<{ point: Point; world: Point; ids: string[] } | null>(
     null,
@@ -132,7 +136,8 @@ export function CanvasViewport({
 
   function fitAll() {
     const size = root.current?.getBoundingClientRect();
-    if (size?.width && size.height) setView(fitCanvas(items, size));
+    if (size?.width && size.height)
+      setView(fitCanvas(canvasBoardItems({ ...store.getSnapshot().document, items }), size));
   }
   useLayoutEffect(() => {
     if (!visible || fitRequest.current === fitVersion) return;
@@ -140,7 +145,7 @@ export function CanvasViewport({
     const fitWhenMeasured = () => {
       const size = element?.getBoundingClientRect();
       if (!size?.width || !size.height) return;
-      setView(fitCanvas(items, size));
+      setView(fitCanvas(canvasBoardItems({ ...store.getSnapshot().document, items }), size));
       fitRequest.current = fitVersion;
     };
     fitWhenMeasured();
@@ -148,7 +153,7 @@ export function CanvasViewport({
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitWhenMeasured);
     if (element && fitRequest.current !== fitVersion) observer?.observe(element);
     return () => observer?.disconnect();
-  }, [visible, fitVersion, items]);
+  }, [visible, fitVersion, items, store.getSnapshot]);
 
   useEffect(() => {
     const element = root.current;
@@ -172,6 +177,15 @@ export function CanvasViewport({
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!visible || !focusId || focused.current === focusId) return;
+    const item = items.find((item) => item.id === focusId);
+    const size = root.current?.getBoundingClientRect();
+    if (!item || !size?.width || !size.height) return;
+    setView(fitCanvas([item], size));
+    focused.current = focusId;
+  }, [focusId, items, visible]);
 
   function point(event: PointerEvent): Point {
     const rect = root.current?.getBoundingClientRect();
@@ -230,7 +244,7 @@ export function CanvasViewport({
       onSelect([
         ...new Set([
           ...current.additive,
-          ...items.filter((item) => intersects(item, rect)).map((item) => item.id),
+          ...displayed.filter((item) => intersects(item, rect)).map((item) => item.id),
         ]),
       ]);
     } else {
@@ -265,7 +279,12 @@ export function CanvasViewport({
       root.current.releasePointerCapture(current.pointerId);
   }
   function keyboard(event: KeyboardEvent, id?: string) {
-    if ((event.target as HTMLElement).closest("textarea, input, [contenteditable=true]")) return;
+    if (
+      (event.target as HTMLElement).closest(
+        "textarea, input, select, [contenteditable=true], [data-canvas-control]",
+      )
+    )
+      return;
     const modifier = event.metaKey || event.ctrlKey;
     const targetIds = id && !selected.includes(id) ? [id] : selected;
     const ids = expandGroups(targetIds);
@@ -288,7 +307,8 @@ export function CanvasViewport({
       onSelect([]);
       setEditing(null);
       setSpace(false);
-    } else if (modifier && event.key.toLowerCase() === "a") onSelect(items.map((item) => item.id));
+    } else if (modifier && event.key.toLowerCase() === "a")
+      onSelect(displayed.map((item) => item.id));
     else if (!readonly && modifier && event.key.toLowerCase() === "d" && targetIds.length) {
       try {
         const next = duplicateCanvasItems(store.getSnapshot().document, targetIds);
@@ -501,7 +521,7 @@ export function CanvasViewport({
           label: "Select all",
           icon: MousePointer2,
           disabled: !items.length,
-          action: () => onSelect(items.map((item) => item.id)),
+          action: () => onSelect(displayed.map((item) => item.id)),
         },
       ]);
     }
@@ -568,7 +588,16 @@ export function CanvasViewport({
         >
           <title>Workflow connections</title>
           {(store.getSnapshot().document.edges ?? []).map((edge) => {
-            const source = displayed.find((item) => item.id === edge.source);
+            const owner = items.find(
+              (item) =>
+                item.kind === "generation" &&
+                generationVersions(store.getSnapshot().document, item).some(
+                  (version) => version.file_id === edge.source,
+                ),
+            );
+            const source =
+              displayed.find((item) => item.id === edge.source) ??
+              displayed.find((item) => item.id === owner?.id);
             const target = displayed.find((item) => item.id === edge.target);
             if (!source || !target) return null;
             const x = source.x + source.width,
@@ -592,6 +621,7 @@ export function CanvasViewport({
           <CanvasItemView
             key={item.id}
             sessionId={sessionId}
+            store={store}
             item={item}
             selected={selected.includes(item.id)}
             editing={editing === item.id}
@@ -660,17 +690,6 @@ export function CanvasViewport({
         >
           {contextError}
         </p>
-      )}
-      {!items.length && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
-          <div className="max-w-xs text-center">
-            <p className="text-lg font-medium">Room for your next idea</p>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Add a note, upload a reference, or bring in files from this conversation. Select them
-              to keep creating with Morph.
-            </p>
-          </div>
-        </div>
       )}
       {minimap && items.length > 0 && (
         <CanvasMinimap

@@ -902,6 +902,40 @@ TEST_F(AgentControlTest, PersistsChildEventsWithoutMixingTheirOutputIntoRoot)
 	agent_control_free_events(events, count);
 }
 
+TEST_F(AgentControlTest, ChildToolsReceiveTrustedRootConversation)
+{
+	struct identity_result {
+		int64_t root;
+		int64_t memory;
+	} identity = {};
+	struct tool_spec spec = {};
+	spec.name = "root_identity";
+	spec.description = "Inspect trusted runtime session identity";
+	spec.input_schema = TOOL_EMPTY_INPUT_SCHEMA;
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.flags = TOOL_FLAG_READONLY;
+	spec.user_data = &identity;
+	spec.exec = [](const char *, struct tool_result *result, void *opaque) -> int {
+		auto *seen = static_cast<identity_result *>(opaque);
+		seen->root = result->runtime->root_session_id;
+		seen->memory = result->runtime->memory_session_id;
+		return tool_result_success_text_copy(result, "inspected");
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), NB_OK);
+	runtime.root_session_id = 999;
+	server.respond = [](const std::string &body) -> std::string {
+		if (body.find("call_root") == std::string::npos)
+			return R"({"tool_calls":[{"index":0,"id":"call_root","type":"function","function":{"name":"root_identity","arguments":"{}"}}]})";
+
+		return R"({"content":"identity inspected"})";
+	};
+	ASSERT_EQ(call("spawn_agent", R"({"task_name":"reader","message":"inspect identity"})"),
+		  NB_OK);
+	agent_control_join(control);
+	EXPECT_EQ(identity.root, session.id);
+	EXPECT_NE(identity.memory, session.id);
+}
+
 TEST_F(AgentControlTest, ChildToolCallsShareThePermissionBoundary)
 {
 	struct tool_context *permissions = tool_context_create(nullptr, "/tmp", "/tmp");

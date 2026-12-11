@@ -203,6 +203,56 @@ static bool canvas_item_metadata(const cJSON *item)
 				canvas_text_field(provenance, "prompt", 20000, false)));
 }
 
+static bool canvas_versions_metadata(const cJSON *item)
+{
+	const cJSON *versions = cJSON_GetObjectItemCaseSensitive(item, "versions");
+	if (versions && (!cJSON_IsArray(versions) || cJSON_GetArraySize(versions) > 300))
+		return false;
+
+	for (const cJSON *version = versions ? versions->child : NULL; version;
+	     version = version->next) {
+		const char *id = json_text(version, "id");
+		const cJSON *file = cJSON_GetObjectItemCaseSensitive(version, "file_id");
+		const cJSON *text = cJSON_GetObjectItemCaseSensitive(version, "text");
+		if (!cJSON_IsObject(version) || !id || !*id || strlen(id) > 200 ||
+		    (!file && !text) || (file && text) ||
+		    (file && (!cJSON_IsString(file) || !file->valuestring || !*file->valuestring)) ||
+		    !canvas_text_field(version, "file_id", 200, false) ||
+		    !canvas_text_field(version, "text", 80000, false) ||
+		    !canvas_text_field(version, "prompt", 20000, true) ||
+		    !canvas_text_field(version, "turn_id", 200, false) ||
+		    !canvas_number(version, "created_at", 0, 1e18))
+			return false;
+
+		for (const cJSON *prior = versions->child; prior != version; prior = prior->next) {
+			if (!strcmp(id, json_text(prior, "id")))
+				return false;
+		}
+	}
+
+	const char *const choices[] = {"active_version", "final_version"};
+	for (size_t index = 0; index < NB_ARRAY_SIZE(choices); index++) {
+		const cJSON *choice = cJSON_GetObjectItemCaseSensitive(item, choices[index]);
+		if (!choice)
+			continue;
+
+		if (!canvas_text_valid(choice, 200, true))
+			return false;
+
+		bool found = false;
+		for (const cJSON *version = versions ? versions->child : NULL; version;
+		     version = version->next) {
+			if (!strcmp(choice->valuestring, json_text(version, "id")))
+				found = true;
+		}
+
+		if (!found)
+			return false;
+	}
+
+	return true;
+}
+
 static bool canvas_generation_metadata(const cJSON *item)
 {
 	const cJSON *outputs = cJSON_GetObjectItemCaseSensitive(item, "output_ids");
@@ -228,7 +278,8 @@ static bool canvas_generation_metadata(const cJSON *item)
 			return false;
 	}
 
-	return canvas_text_field(item, "run_turn_id", 3000000, false) &&
+	return canvas_versions_metadata(item) &&
+	       canvas_text_field(item, "run_turn_id", 3000000, false) &&
 	       canvas_text_field(item, "fingerprint", 64, false) &&
 	       canvas_text_field(item, "output_text", 80000, false) &&
 	       canvas_text_field(item, "error", 2000, false);
@@ -385,7 +436,8 @@ static int canvas_validate(const cJSON *document)
 			const char *file_type = json_text(file, "type");
 			const cJSON *generation =
 				cJSON_GetObjectItemCaseSensitive(file, "generation");
-			if (!root || (strcmp(root, "workspace") && strcmp(root, "output")) ||
+			if (!canvas_optional_bool(item, "pinned") ||
+			    !root || (strcmp(root, "workspace") && strcmp(root, "output")) ||
 			    !path || strlen(path) > 4096 || !name || strlen(name) > 16384 ||
 			    !mime || strlen(mime) > 800 || !file_type ||
 			    strcmp(file_type, "file") ||
@@ -456,6 +508,26 @@ static bool canvas_references_retained(const cJSON *before, const cJSON *after)
 	return true;
 }
 
+static bool canvas_history_supported(const cJSON *before, const cJSON *after)
+{
+	const cJSON *original = cJSON_GetObjectItemCaseSensitive(before, "items");
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(after, "items");
+	for (const cJSON *prior = original ? original->child : NULL; prior; prior = prior->next) {
+		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(prior, "versions");
+		if (!cJSON_IsArray(versions) || !cJSON_GetArraySize(versions))
+			continue;
+
+		int index = canvas_item_index(items, json_text(prior, "id"));
+		const cJSON *item = cJSON_GetArrayItem(items, index);
+		const char *kind = json_text(item, "kind");
+		if (kind && !strcmp(kind, "generation") &&
+		    !cJSON_GetObjectItemCaseSensitive(item, "versions"))
+			return false;
+	}
+
+	return true;
+}
+
 static int canvas_write(struct session_store *store, const char *session, const char *actor,
 			const char *expected, const char *text, struct fcgi_canvas_board *out)
 {
@@ -475,8 +547,14 @@ static int canvas_write(struct session_store *store, const char *session, const 
 	if (!expected || strcmp(expected, board.revision))
 		return NB_ERR_AGAIN;
 
+	cJSON *before NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
+	if (!before)
+		return NB_ERR_NOMEM;
+
+	if (!canvas_history_supported(before, document))
+		return NB_ERR_STALE;
+
 	if (strcmp(board.role, "owner")) {
-		cJSON *before NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
 		if (!canvas_references_retained(before, document))
 			return NB_ERR_NOT_PERMITTED;
 	}

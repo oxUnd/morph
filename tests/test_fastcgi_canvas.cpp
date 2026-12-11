@@ -173,6 +173,58 @@ TEST_F(FastcgiCanvasTest, ToolsResolveWebIdsFromTheAuthenticatedRuntimeSession)
 	EXPECT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_ERR_NOT_FOUND);
 	EXPECT_NE(std::string(result.text.ptr, result.text.len).find("Stop retrying"),
 		  std::string::npos);
+	runtime.agent_depth = 1;
+	runtime.root_session_id = 1;
+	runtime.credit_session_id = "unrelated-display-id";
+	ASSERT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_OK);
+	runtime.root_session_id = 0;
+	EXPECT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_ERR_NOT_FOUND);
+}
+
+TEST_F(FastcgiCanvasTest, CreativeVersionsPersistAndInvalidChoicesLeaveTheBoardUnchanged)
+{
+	const std::string document = R"({"format":"morph.canvas","version":1,"items":[{
+"id":"creation","kind":"generation","modality":"text","prompt":"A headline",
+"x":0,"y":0,"width":360,"height":440,"output_text":"First draft",
+"versions":[{"id":"first","text":"First draft","prompt":"Warm","created_at":1},
+{"id":"second","text":"Second draft","prompt":"Shorter","created_at":2}],
+"active_version":"first","final_version":"first"}]})";
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", document.c_str(), &saved),
+		  NB_OK);
+	struct fcgi_canvas_board read NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &read), NB_OK);
+	EXPECT_STREQ(read.document, document.c_str());
+	const std::vector<std::pair<std::string, std::string>> invalid_fields = {
+		{"\"final_version\":\"first\"", "\"final_version\":\"missing\""},
+		{"\"id\":\"second\"", "\"id\":\"first\""},
+		{"\"created_at\":2", "\"created_at\":-1"},
+		{"\"text\":\"Second draft\"", "\"text\":\"Second draft\",\"file_id\":\"file\""},
+		{"\"text\":\"Second draft\"", "\"file_id\":\"\""},
+	};
+	for (const auto &field : invalid_fields) {
+		std::string invalid = document;
+		invalid.replace(invalid.find(field.first), field.first.size(), field.second);
+		struct fcgi_canvas_board rejected NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+		EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, saved.revision,
+					   invalid.c_str(), &rejected), NB_ERR_INVAL);
+	}
+
+	struct fcgi_canvas_board unchanged NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &unchanged), NB_OK);
+	EXPECT_STREQ(unchanged.document, document.c_str());
+	EXPECT_STREQ(unchanged.revision, saved.revision);
+	cJSON *legacy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document.c_str());
+	ASSERT_NE(legacy, nullptr);
+	cJSON *creation = cJSON_GetArrayItem(cJSON_GetObjectItem(legacy, "items"), 0);
+	cJSON_DeleteItemFromObject(creation, "versions");
+	cJSON_DeleteItemFromObject(creation, "active_version");
+	cJSON_DeleteItemFromObject(creation, "final_version");
+	char *legacy_json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(legacy);
+	ASSERT_NE(legacy_json, nullptr);
+	struct fcgi_canvas_board stale NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, saved.revision,
+				   legacy_json, &stale), NB_ERR_STALE);
 }
 
 TEST_F(FastcgiCanvasTest, ExactlyOneConcurrentCreatorCommits)

@@ -7,6 +7,7 @@ import {
   PanelsTopLeft,
   Redo2,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Undo2,
   Users,
@@ -17,14 +18,17 @@ import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button } from "@/components/ui/button";
 import { PanelHeader } from "@/components/ui/panel-header";
 import { useFilePages } from "@/hooks/use-file-pages";
+import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
 import { arrangeCanvas, CANVAS_LIMIT, type CanvasItem, canvasSelection } from "@/lib/canvas";
 import { duplicateCanvasItems } from "@/lib/canvas-commands";
 import { useCanvas } from "@/lib/canvas-context";
+import { canvasBoardItems } from "@/lib/canvas-creative";
 import { downloadCanvas, exportCanvas } from "@/lib/canvas-export";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey, type ManagedFile } from "@/lib/files";
 import { CanvasCollaboration } from "./canvas-collaboration";
+import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasMenu } from "./canvas-menu";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { CanvasViewport } from "./canvas-viewport";
@@ -158,6 +162,10 @@ export function CanvasPanel({
   onError: (error: string) => void;
 }) {
   const client = useQueryClient();
+  const runner = useSessionStreams().get(sessionId).canvasWorkflow;
+  const [creating, setCreating] = useState(false);
+  const [starterDismissed, setStarterDismissed] = useState(false);
+  const [focusId, setFocusId] = useState<string>();
   const [gallery, setGallery] = useState(false);
   const [minimap, setMinimap] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -172,7 +180,7 @@ export function CanvasPanel({
   const selection = items.filter((item) => selected.includes(item.id));
   const [dismissed, setDismissed] = useState<string | null>(null);
   const inspected = selection.length === 1 && selection[0].kind !== "note" ? selection[0] : null;
-  const properties = !!inspected && dismissed !== inspected.id;
+  const properties = !creating && !!inspected && dismissed !== inspected.id;
   const select = (ids: string[]) => {
     onSelect(ids);
     setDismissed(null);
@@ -238,6 +246,24 @@ export function CanvasPanel({
     void upload(files);
   }
 
+  const collaboration = (
+    <CanvasMenu
+      label="Share and discuss canvas"
+      align="end"
+      trigger={
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Share and discuss canvas"
+          title="Share & discuss"
+        >
+          <Users />
+        </Button>
+      }
+    >
+      <CanvasCollaboration store={store} selected={selected} onError={onError} />
+    </CanvasMenu>
+  );
   return (
     <aside
       aria-label="Canvas workspace"
@@ -263,9 +289,19 @@ export function CanvasPanel({
       <PanelHeader role="toolbar" aria-label="Canvas toolbar">
         <h2 className="mr-2 hidden items-center gap-2 text-sm font-medium @min-[600px]/canvas:flex">
           <PanelsTopLeft className="size-4 text-muted-foreground" />
-          Canvas{" "}
-          <span className="text-[11px] font-normal text-muted-foreground">{items.length}</span>
+          Canvas
         </h2>
+        {!shared && state.role === "owner" && (
+          <Button
+            size="sm"
+            disabled={readonly}
+            onClick={() => setCreating(true)}
+            aria-label="Start a creation"
+          >
+            <Sparkles />
+            <span className="hidden @min-[480px]/canvas:inline">Create</span>
+          </Button>
+        )}
         <CanvasStudio
           store={store}
           selected={selected}
@@ -325,24 +361,18 @@ export function CanvasPanel({
                       : ""}
           </span>
         </span>
-        <CanvasRunControls store={store} selected={selected} />
-        <CanvasMenu
-          label="Share and discuss canvas"
-          align="end"
-          trigger={
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Share and discuss canvas"
-              title="Share & discuss"
-            >
-              <Users />
-            </Button>
-          }
-        >
-          <CanvasCollaboration store={store} selected={selected} onError={onError} />
-        </CanvasMenu>
+        <div className="hidden @min-[600px]/canvas:block">
+          <CanvasRunControls store={store} selected={selected} />
+        </div>
+        <CanvasFinals store={store} onUse={!shared && state.role === "owner" ? onUse : undefined} />
+        <div className="hidden @min-[600px]/canvas:block">{collaboration}</div>
         <CanvasBoardMenu
+          extraActions={
+            <>
+              <CanvasRunControls store={store} selected={selected} />
+              {collaboration}
+            </>
+          }
           store={store}
           selected={selected}
           onSelect={select}
@@ -439,6 +469,7 @@ export function CanvasPanel({
               selected={selected}
               onSelect={onSelect}
               fitVersion={fitVersion + fit}
+              focusId={focusId}
               visible={visible}
               minimap={minimap}
               onProperties={() => setDismissed(null)}
@@ -456,6 +487,27 @@ export function CanvasPanel({
               {state.loading ? "Opening your canvas…" : "Canvas unavailable"}
             </div>
           )}
+          {state.ready &&
+            !shared &&
+            state.role === "owner" &&
+            (creating || (!canvasBoardItems(state.document).length && !starterDismissed)) && (
+              <CanvasCreation
+                store={store}
+                references={selected}
+                onClose={() => {
+                  setCreating(false);
+                  setStarterDismissed(true);
+                }}
+                onCreated={(id) => {
+                  setCreating(false);
+                  setStarterDismissed(true);
+                  onSelect([id]);
+                  setDismissed(id);
+                  setFocusId(id);
+                  void runner.run([id]);
+                }}
+              />
+            )}
           {selection.length > 0 && (
             <div
               role="toolbar"
@@ -465,6 +517,18 @@ export function CanvasPanel({
               <span className="hidden px-2 text-[11px] text-muted-foreground @min-[480px]/canvas:inline">
                 {selection.length} selected
               </span>
+              {!shared &&
+                state.role === "owner" &&
+                selection.some((item) => item.kind !== "frame") && (
+                  <Button
+                    size="sm"
+                    onClick={() => setCreating(true)}
+                    aria-label="Create from selection"
+                  >
+                    <Sparkles />
+                    Create
+                  </Button>
+                )}
               {!shared && state.role === "owner" && (
                 <Button
                   size="sm"
@@ -486,7 +550,7 @@ export function CanvasPanel({
                   onClick={() => setDismissed(properties ? inspected.id : null)}
                 >
                   <SlidersHorizontal />
-                  Properties
+                  <span className="hidden @min-[480px]/canvas:inline">Properties</span>
                 </Button>
               )}
               <Button

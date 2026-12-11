@@ -71,6 +71,8 @@ struct tool_runtime_context {
 	const char *user_id;
 	const char *credit_session_id;
 	int64_t memory_session_id;
+	/* Trusted root conversation for frontend bindings in private child sessions. */
+	int64_t root_session_id;
 	int restrict_memory_to_user;
 	tool_runtime_session_visible_fn memory_visible_fn;
 	void *memory_visible_user_data;

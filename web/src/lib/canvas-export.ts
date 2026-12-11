@@ -5,6 +5,8 @@ import {
   type CanvasDocument,
 } from "./canvas";
 
+import { canvasBoardItems, currentVersion, versionFile } from "./canvas-creative";
+
 export function downloadCanvas(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -41,7 +43,8 @@ export async function renderCanvas(
   document: CanvasDocument,
   load: (id: string) => Promise<Blob>,
 ): Promise<HTMLCanvasElement> {
-  const rect = bounds(document.items) ?? { x: 0, y: 0, width: 640, height: 360 };
+  const items = canvasBoardItems(document);
+  const rect = bounds(items) ?? { x: 0, y: 0, width: 640, height: 360 };
   const scale = Math.min(2, 4096 / (rect.width + 64), 4096 / (rect.height + 64));
   const canvas = window.document.createElement("canvas");
   canvas.width = Math.ceil((rect.width + 64) * scale);
@@ -65,7 +68,7 @@ export async function renderCanvas(
     }
   };
   let connected = false;
-  for (const item of [...document.items].sort(
+  for (const item of [...items].sort(
     (left, right) => Number(right.kind === "frame") - Number(left.kind === "frame"),
   )) {
     if (!connected && item.kind !== "frame") {
@@ -88,9 +91,14 @@ export async function renderCanvas(
     const header = CANVAS_CARD_HEADER_HEIGHT;
     context.font = `${CANVAS_CARD_TITLE_SIZE}px sans-serif`;
     text(context, label, item.x + 8, item.y + 4, item.width - 16, header - 4, 14);
-    if (item.kind === "file" && item.file.mime.startsWith("image/")) {
+    const output =
+      item.kind === "generation"
+        ? versionFile(document, currentVersion(document, item))
+        : undefined;
+    const imageFile = item.kind === "file" ? item : output;
+    if (imageFile?.file.mime.startsWith("image/")) {
       try {
-        const blob = await load(item.id);
+        const blob = await load(imageFile.id);
         const url = URL.createObjectURL(blob);
         try {
           const image = new Image();
@@ -114,7 +122,7 @@ export async function renderCanvas(
         }
       } catch {
         throw new Error(
-          `Could not export ${item.file.name}. Restore file access before exporting.`,
+          `Could not export ${imageFile.file.name}. Restore file access before exporting.`,
         );
       }
     } else {

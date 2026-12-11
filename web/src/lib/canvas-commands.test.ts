@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CanvasDocument, type CanvasItem, emptyCanvas } from "./canvas";
+import { type CanvasDocument, type CanvasItem, canvasSchema, emptyCanvas } from "./canvas";
 import { duplicateCanvasItems, groupCanvasItems } from "./canvas-commands";
 
 const note: CanvasItem = {
@@ -37,7 +37,8 @@ describe("canvas selection commands", () => {
       edges: [{ id: "input", source: "brief", target: "image", type: "text" }],
     };
     const copy = duplicateCanvasItems(document, ["frame"]);
-    expect(copy.items.slice(0, 3)).toEqual(document.items);
+    expect(copy.items.slice(0, 3)).toEqual(canvasSchema.parse(document).items);
+    expect(document.items[2]).not.toHaveProperty("versions");
     expect(copy.items).toHaveLength(6);
     expect(new Set(copy.items.map((item) => item.id)).size).toBe(6);
     expect(copy.items[4].group).toBe(copy.items[3].id);

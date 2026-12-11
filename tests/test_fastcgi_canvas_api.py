@@ -72,7 +72,14 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
          'width': 280, 'height': 220,
          'file': {'root': 'workspace', 'path': 'canvas-safe.txt',
                   'name': 'canvas-safe.txt', 'type': 'file', 'mime': 'text/plain',
-                  'size_bytes': 4, 'modified_at': 1}}]}
+                  'size_bytes': 4, 'modified_at': 1}},
+        {'id': 'creation', 'kind': 'generation', 'modality': 'text',
+         'prompt': 'A short creative brief', 'x': 640, 'y': 0,
+         'width': 360, 'height': 440, 'status': 'completed',
+         'output_text': 'Warm, playful and clear.',
+         'versions': [{'id': 'draft', 'text': 'Warm, playful and clear.',
+                       'prompt': 'A short creative brief', 'created_at': 1}],
+         'active_version': 'draft', 'final_version': 'draft'}]}
     (workspace / 'canvas-safe.txt').write_text('safe')
     (workspace / 'canvas-private.txt').write_text('private')
     status, _, _ = call(endpoint, 'GET', route, extra=member_auth)
@@ -99,7 +106,16 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     status, _, raw = call(endpoint, 'GET', route, extra=owner_auth)
     assert status == 200, (status, raw)
     current = json.loads(raw)
+    assert current['nodes'][0]['meta']['items'][2]['final_version'] == 'draft', current
+    assert current['nodes'][0]['meta']['items'][2]['versions'][0]['text'] == 'Warm, playful and clear.', current
     revision = current['nodes'][0]['revision']
+    outdated = copy.deepcopy(current['nodes'][0]['meta'])
+    for key in ('versions', 'active_version', 'final_version'):
+        outdated['items'][2].pop(key, None)
+    status, _, raw = call(endpoint, 'PUT', route, outdated,
+                          extra={**owner_auth, 'HTTP_IF_MATCH': revision})
+    assert status == 400 and 'Refresh' in raw, (status, raw)
+
     status, _, raw = call(endpoint, 'POST', route + '/members',
                           {'username': 'other-user', 'role': 'editor'}, extra=owner_auth)
     assert status == 204, (status, raw)

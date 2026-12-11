@@ -21,7 +21,7 @@ import {
   Upload,
   Video,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
@@ -59,6 +59,17 @@ export function appendCanvas(
           run_turn_id: undefined,
           fingerprint: undefined,
           output_ids: item.output_ids?.map((id) => ids.get(id)).filter((id): id is string => !!id),
+          versions: template
+            ? undefined
+            : item.versions?.map((version) => ({
+                ...version,
+                file_id: version.file_id
+                  ? (ids.get(version.file_id) ?? crypto.randomUUID())
+                  : undefined,
+              })),
+          active_version: template ? undefined : item.active_version,
+          final_version: template ? undefined : item.final_version,
+          output_text: template ? undefined : item.output_text,
         }
       : {}),
   }));
@@ -101,8 +112,8 @@ function addItem(store: CanvasStore, kind: InsertKind, selected: string[] = [], 
         ? Math.max(-100_000, rect.x - 24)
         : Math.min(100_000, rect ? rect.x + rect.width + 48 : 0),
     y: group && rect ? Math.max(-100_000, rect.y - 48) : (rect?.y ?? 0),
-    width: group && rect ? rect.width + 48 : kind === "frame" ? 600 : 280,
-    height: group && rect ? rect.height + 72 : kind === "frame" ? 400 : 240,
+    width: group && rect ? rect.width + 48 : kind === "frame" ? 600 : kind === "note" ? 280 : 360,
+    height: group && rect ? rect.height + 72 : kind === "frame" ? 400 : kind === "note" ? 220 : 440,
   };
   const item: CanvasItem =
     kind === "frame"
@@ -187,8 +198,8 @@ export function CanvasStudio({
           className="gap-1.5"
         >
           <Plus />
-          Add
-          <ChevronDown className="size-3" />
+          <span className="hidden @min-[480px]/canvas:inline">Add</span>
+          <ChevronDown className="hidden size-3 @min-[480px]/canvas:inline" />
         </Button>
       }
     >
@@ -510,6 +521,7 @@ export function CanvasBoardMenu({
   exporting,
   allowCollect,
   onArrange,
+  extraActions,
 }: StudioProps & {
   minimap: boolean;
   onMinimap: () => void;
@@ -517,6 +529,7 @@ export function CanvasBoardMenu({
   exporting: boolean;
   allowCollect: boolean;
   onArrange: () => void;
+  extraActions?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const state = store.getSnapshot();
@@ -532,6 +545,14 @@ export function CanvasBoardMenu({
           </Button>
         }
       >
+        {extraActions && (
+          <fieldset
+            aria-label="Workflow and sharing"
+            className="flex flex-wrap items-center gap-2 border-b border-border p-2"
+          >
+            {extraActions}
+          </fieldset>
+        )}
         <CanvasMenuAction
           icon={Undo2}
           disabled={!state.canUndo}
@@ -575,7 +596,7 @@ export function CanvasBoardMenu({
             <input
               type="checkbox"
               aria-label="Follow results"
-              checked={state.document.settings?.autoCollect ?? true}
+              checked={state.document.settings?.autoCollect ?? false}
               onChange={(event) =>
                 store.change({
                   ...state.document,

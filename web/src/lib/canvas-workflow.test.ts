@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { type CanvasDocument, type CanvasItem, emptyCanvas } from "./canvas";
+import { type CanvasGeneration, chooseVersion, recordVersions } from "./canvas-creative";
 import { workflowFingerprint } from "./canvas-workflow";
 import type { ManagedFile } from "./files";
 import { SessionStream } from "./session-streams";
@@ -141,6 +142,29 @@ async function setup(hold = false) {
 }
 
 describe("executable canvas workflows", () => {
+  it("retains previous versions and the final choice when a new attempt is cancelled", async () => {
+    remote = recordVersions(
+      { ...remote, items: [image], edges: [] },
+      image.id,
+      [file],
+      "",
+      "previous",
+      image.prompt,
+    );
+    const previous = (remote.items[0] as CanvasGeneration).versions?.[0];
+    remote = chooseVersion(remote, image.id, previous?.id as string, true);
+    const { stream, runner } = await setup(true);
+    const running = runner.run([image.id]);
+    await vi.advanceTimersByTimeAsync(0);
+    await runner.cancel();
+    await running;
+    const node = stream.canvas.getSnapshot().document.items[0] as CanvasGeneration;
+    expect(node.status).toBe("cancelled");
+    expect(node.versions).toEqual([previous]);
+    expect(node.final_version).toBe(previous?.id);
+    expect(node.output_ids).toEqual([previous?.file_id]);
+  });
+
   it("runs dependency steps, propagates text inputs and records actual output provenance", async () => {
     const { stream, runner, submit, release } = await setup();
     const running = runner.run(["image"]);

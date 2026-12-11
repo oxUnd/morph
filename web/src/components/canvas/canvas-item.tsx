@@ -9,11 +9,14 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
 import type { CanvasItem as Item } from "@/lib/canvas";
+import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasCard } from "./canvas-card";
 import { CanvasFile } from "./canvas-file";
+import { CanvasGeneration } from "./canvas-generation";
 
 export function CanvasItemView({
   sessionId,
+  store,
   item,
   selected,
   editing,
@@ -25,6 +28,7 @@ export function CanvasItemView({
   readonly = false,
 }: {
   sessionId: string;
+  store: CanvasStore;
   item: Item;
   selected: boolean;
   editing: boolean;
@@ -122,20 +126,7 @@ export function CanvasItemView({
       ) : item.kind === "file" ? (
         <CanvasFile sessionId={sessionId} item={item} />
       ) : item.kind === "generation" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 text-xs">
-          <span className="mb-3 inline-block rounded bg-primary/10 px-2 py-1 text-primary">
-            {item.status ?? "idle"}
-          </span>
-          <p className="whitespace-pre-wrap break-words">
-            {item.prompt || "Select this node to configure its prompt and inputs."}
-          </p>
-          {item.error && <p className="mt-2 text-destructive">{item.error}</p>}
-          {item.output_text && (
-            <p className="mt-3 whitespace-pre-wrap border-t border-border pt-3 text-muted-foreground">
-              {item.output_text.slice(0, 1500)}
-            </p>
-          )}
-        </div>
+        <CanvasGeneration store={store} node={item} selected={selected} />
       ) : (
         <button
           type="button"

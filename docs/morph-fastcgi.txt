@@ -132,6 +132,38 @@ without changing its height.
 
 CREATIVE CANVAS					*morph-web-canvas*
 
+Open Canvas for the creative journey: choose references, describe a direction,
+generate, revise, compare versions and finalize. The existing Files manager
+continues to browse all session files. Create opens a visible direction form;
+Create from selection connects selected notes/files/results as references.
+Choose text/image/video/audio and Generate. Each creation step shows its prompt,
+references, current result and Generate/Stop controls directly on the board.
+Revise uses the selected previous result plus the original connected references;
+Generate again uses the original references. Neither action overwrites originals.
+
+Outputs are versions inside their step instead of a standalone card per artifact.
+Versions compares any two retained results and their source prompts. Use this
+version selects the downstream input and invalidates dependent completed steps.
+Mark final explicitly picks a deliverable; later runs never replace that final
+choice. Finals opens the deliverable list: open/download original files, copy
+text or use the selected final in a message. Missing results are shown as
+unavailable. Shared viewers may compare but cannot change current/final choices;
+editors may make those choices, while only owners execute models. Full-canvas
+owner views link back to the conversation for execution and approvals.
+
+Version/final choices autosave with the board. Old output IDs/provenance are
+presented as versions without deleting or rewriting old data on open. Exact
+artifact or root/path aliases are shown once; distinct files with unknown content
+identity are preserved. File items remain in saved JSON for access checks/history,
+while the board and PNG/PDF show grouped creation steps. JSON still includes no
+media bytes. Each step retains up to 300 versions within the board's existing
+300-item/3-MiB limits. On limit failure, generated files remain in the conversation.
+
+After upgrading, refresh existing browser tabs before editing versioned steps.
+The server rejects outdated clients that omit retained version arrays, preventing
+silent history loss. Current clients use an explicit empty array for a deliberate
+history reset (including undo); deleting a step remains an explicit board edit.
+
 Open Canvas in a conversation's header to collect notes and file references.
 Chat stays beside it when at least 760 pixels are available; narrower layouts
 show the board with a Back to conversation action. Closing Canvas keeps the
@@ -146,6 +178,8 @@ references in that node's Inputs section; no destination selector is needed.
 Canvas options contains Snap, minimap, following results, tidy layout, import,
 exports and narrow-screen undo/redo. Run targets selected steps (all if none);
 its adjacent menu provides explicit selected/all commands.
+On compact canvases, batch run and sharing remain available in Canvas options;
+Create, Finals and Close stay on the single-row top bar.
 The Session files tray adds uploaded references and generated results. The tray supports pagination
 and Refresh. File actions also offer Add to canvas. Adding an existing reference
 selects its card. Click a file card to open the existing Files manager on the
@@ -177,8 +211,9 @@ Control/Command-Z / Shift-Z restore board edits, with up to 50 undo steps kept i
 this tab. Reload clears undo history, selection and the viewport.
 
 Use in message adds selected files and notes to the draft without sending,
-with 16 deduplicated references at most. Follow results adds new artifacts while
-open. Source prompts and workflow parent/turn IDs are retained where available.
+with 16 deduplicated references at most. Follow results is off by default; enable
+it explicitly to collect ordinary chat artifacts while open. Workflow results
+are collected as versions of their owning step instead. Source prompts and workflow parent/turn IDs are retained where available.
 Create variant step connects a result to a new node; earlier files remain.
 Frames/grouping, locks, alignment, 16-pixel Snap and a clickable minimap organize
 the board. Import merges JSON with new IDs; export offers JSON, PNG and raster
@@ -216,7 +251,8 @@ Only FastCGI registers canvas_read/canvas_update; CLI and other frontends do not
 Their code lives in the FastCGI service; database access remains in ORM models.
 They resolve the authenticated user's runtime session through its independent
 Web session mapping, rather than treating a core display ID as a Web ID.
-Descendants retain that root canvas through their trusted parent session.
+Descendants retain that root canvas through the trusted root conversation ID
+provided by runtime agent control; frontend tools never query core sessions.
 Missing bindings, invalid documents, access denial and version conflicts have
 distinct errors: retry a conflict after merging, correct invalid metadata, and
 report a missing binding instead of repeatedly reading it. Updates take

@@ -20,6 +20,7 @@ vi.mock("@/lib/api", () => ({
     fileContent: vi.fn(),
     listFiles: vi.fn(),
     canvasFile: vi.fn(),
+    listArtifacts: vi.fn(),
   },
   errorMessage: (error: Error) => error.message,
   isApiError: (error: { status?: number }) => typeof error.status === "number",
@@ -73,6 +74,174 @@ function setup(mobile = false, shared = false) {
 }
 
 describe("creative workspace integration", () => {
+  it("keeps workflow and sharing commands available in canvas options for compact layouts", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          revision: "saved",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              {
+                id: "step",
+                kind: "generation",
+                modality: "text",
+                prompt: "Write a brief",
+                x: 0,
+                y: 0,
+                width: 360,
+                height: 440,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const { unmount } = setup(true);
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await screen.findByLabelText("Generation node prompt");
+    fireEvent.click(screen.getByRole("button", { name: "Canvas options" }));
+    const options = await screen.findByRole("dialog", { name: "Canvas options" });
+    expect(within(options).getByRole("button", { name: "Run all" })).toBeTruthy();
+    expect(within(options).getByRole("button", { name: "Share and discuss canvas" })).toBeTruthy();
+    unmount();
+  });
+
+  it("completes reference → generate → revise → compare → finalize → reload without flooding the board or changing the draft", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "saved" });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "saved" });
+    vi.mocked(api.fileContent).mockResolvedValue(new Blob(["image"], { type: "image/png" }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:creative-result");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.mocked(api.fileMeta).mockImplementation(async (_session, reference) =>
+      reference.artifact
+        ? {
+            ...file,
+            path: `${reference.artifact}.png`,
+            name: `${reference.artifact}.png`,
+            artifact: reference.artifact,
+          }
+        : { ...file, path: reference.path, name: reference.path },
+    );
+    const { stream, unmount } = setup();
+    vi.spyOn(stream, "retain").mockReturnValue(() => {});
+    let sequence = 0;
+    const submit = vi.spyOn(stream, "submitCanvasPrompt").mockImplementation(async () => {
+      const turn = `creative-${++sequence}`;
+      const outputs = [1, 2].map((index) => ({
+        id: `${turn}-output-${index}`,
+        kind: "image",
+        mime: "image/png",
+        filename: "result.png",
+        size_bytes: 10,
+        url: "",
+        turn_id: turn,
+      }));
+      vi.mocked(api.listArtifacts).mockResolvedValue({
+        items: outputs,
+        offset: 0,
+        limit: 50,
+        has_more: false,
+      });
+      stream.receive({ id: 0, event: "turn_start", data: JSON.stringify({ turn_id: turn }) });
+      setTimeout(() => {
+        for (const output of outputs)
+          stream.receive({ id: 0, event: "artifact", data: JSON.stringify(output) });
+        stream.receive({
+          id: 0,
+          event: "final",
+          data: JSON.stringify({ turn_id: turn, text: "Created the poster" }),
+        });
+        stream.receive({
+          id: 0,
+          event: "turn_end",
+          data: JSON.stringify({ turn_id: turn, status: "completed" }),
+        });
+      }, 0);
+      return turn;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    expect(await screen.findByRole("form", { name: "Create with Morph" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
+    await screen.findByRole("region", { name: "Canvas file: reference.png" });
+    fireEvent.click(screen.getByRole("button", { name: "Create from selection" }));
+    const creation = screen.getByRole("form", { name: "Create with Morph" });
+    expect(within(creation).getByText("reference.png")).toBeTruthy();
+    fireEvent.change(within(creation).getByLabelText("Creative direction"), {
+      target: { value: "A warm studio poster" },
+    });
+    fireEvent.click(within(creation).getByRole("button", { name: "Generate" }));
+    await waitFor(() => expect(stream.canvasWorkflow.getSnapshot().completed).toBe(1));
+    let step = stream.canvas
+      .getSnapshot()
+      .document.items.find((item) => item.kind === "generation");
+    if (step?.kind !== "generation") throw new Error("Missing creative step");
+    expect(step.versions).toHaveLength(2);
+    expect(submit.mock.calls[0][1]).toEqual([expect.objectContaining({ path: file.path })]);
+    expect(
+      screen.queryByRole("region", { name: "Canvas file: creative-1-output-1.png" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Canvas file: creative-1-output-2.png" }),
+    ).toBeNull();
+    fireEvent.change(screen.getByLabelText("Generation node prompt"), {
+      target: { value: "Keep the layout and use warmer light" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Revise" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(stream.canvasWorkflow.getSnapshot().running).toBe(false));
+    step = stream.canvas.getSnapshot().document.items.find((item) => item.kind === "generation");
+    if (step?.kind !== "generation") throw new Error("Missing revised step");
+    expect(step.versions).toHaveLength(4);
+    expect(submit.mock.calls[1][0]).toContain("Revise the selected previous result");
+    expect(submit.mock.calls[1][1]).toContainEqual(
+      expect.objectContaining({ path: "creative-1-output-2.png" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Review image versions" }));
+    const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    fireEvent.change(within(review).getByLabelText("Left version"), {
+      target: { value: step.versions?.[0].id },
+    });
+    const left = within(review).getByRole("region", { name: "Left comparison" });
+    expect(await within(left).findByRole("img", { name: "creative-1-output-1.png" })).toBeTruthy();
+    fireEvent.click(within(left).getByRole("button", { name: "Use this version" }));
+    fireEvent.click(within(left).getByRole("button", { name: "Mark final" }));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Compare creation versions" })).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Final deliverables" }));
+    const finals = await screen.findByRole("dialog", { name: "Final deliverables" });
+    expect(within(finals).getByText("creative-1-output-1.png")).toBeTruthy();
+    fireEvent.click(within(finals).getByRole("button", { name: "Use final in message" }));
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    expect(stream.getSnapshot().files).toHaveLength(1);
+    expect(stream.getSnapshot().files[0].file.path).toBe("creative-1-output-1.png");
+    await act(() => stream.canvas.flush());
+    const saved = structuredClone(stream.canvas.getSnapshot().document);
+    unmount();
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      role: "owner",
+      nodes: [{ id: "board", meta: saved, revision: "saved", updated_at: 1 }],
+    });
+    const reloaded = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await screen.findByRole("button", { name: "Review image versions" });
+    const restored = reloaded.stream.canvas
+      .getSnapshot()
+      .document.items.find((item) => item.kind === "generation");
+    expect(restored).toEqual(
+      expect.objectContaining({
+        final_version: step.versions?.[0].id,
+        active_version: step.versions?.[0].id,
+      }),
+    );
+    reloaded.unmount();
+  });
+
   it("opens only on request, adds file actions to the board once and preserves the message draft", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     const { stream, unmount } = setup();
@@ -87,6 +256,79 @@ describe("creative workspace integration", () => {
     /* Save before unmount so the test leaves no asynchronous work behind. */
     vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "revision" });
     await act(() => stream.canvas.flush());
+    unmount();
+  });
+
+  it("keeps ordinary chat artifacts off the board unless result collection is explicitly enabled", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await screen.findByRole("form", { name: "Create with Morph" });
+    await act(async () =>
+      stream.receive({
+        id: 0,
+        event: "artifact",
+        data: JSON.stringify({
+          id: "ordinary-result",
+          kind: "image",
+          filename: "ordinary.png",
+          mime: "image/png",
+          size_bytes: 10,
+          url: "",
+        }),
+      }),
+    );
+    expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
+    unmount();
+  });
+
+  it("lets a shared viewer compare versions using exact-card reads without editing or finalizing", async () => {
+    const document = {
+      ...emptyCanvas(),
+      items: [
+        {
+          id: "step",
+          kind: "generation",
+          modality: "image",
+          prompt: "A poster",
+          x: 0,
+          y: 0,
+          width: 360,
+          height: 440,
+          active_version: "first",
+          versions: [{ id: "first", file_id: "result", prompt: "Warm light", created_at: 1 }],
+        },
+        {
+          id: "result",
+          kind: "file",
+          file,
+          provenance: { parent_id: "step" },
+          x: 400,
+          y: 0,
+          width: 280,
+          height: 240,
+        },
+      ],
+    };
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      role: "viewer",
+      nodes: [{ id: "board", meta: document, revision: "saved", updated_at: 1 }],
+    });
+    vi.mocked(api.canvasFile).mockResolvedValue(new Blob(["image"], { type: "image/png" }));
+    vi.mocked(api.fileMeta).mockClear();
+    vi.mocked(api.fileContent).mockClear();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared-comparison");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const { stream, unmount } = setup(false, true);
+    fireEvent.click(await screen.findByRole("button", { name: "Review image versions" }));
+    const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    expect(await within(review).findAllByRole("img", { name: file.name })).toHaveLength(2);
+    for (const button of within(review).getAllByRole("button", { name: "Mark final" }))
+      expect(button).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("Generation node prompt")).toHaveProperty("disabled", true);
+    expect(api.fileMeta).not.toHaveBeenCalled();
+    expect(api.fileContent).not.toHaveBeenCalled();
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
     unmount();
   });
 

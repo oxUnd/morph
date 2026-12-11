@@ -13,6 +13,10 @@ static void canvas_error(request_t *request, int rc)
 		reply_json(request, 409, "{\"error\":\"canvas_revision_conflict\"}");
 	else if (rc == NB_ERR_NOT_PERMITTED)
 		reply_403(request);
+	else if (rc == NB_ERR_STALE)
+		reply_json(request, 400,
+			   "{\"error\":\"This canvas has version history. Refresh this page "
+			   "before editing with an outdated client.\"}");
 	else
 		reply_runtime_error(request, rc);
 }

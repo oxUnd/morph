@@ -20,6 +20,7 @@ export function duplicateCanvasItems(document: CanvasDocument, selected: string[
     x: Math.min(100_000, item.x + 32),
     y: Math.min(100_000, item.y + 32),
     group: item.group ? replacements.get(item.group) : undefined,
+    ...(item.kind === "file" ? { pinned: true } : {}),
     provenance: item.provenance
       ? {
           ...item.provenance,
@@ -32,6 +33,10 @@ export function duplicateCanvasItems(document: CanvasDocument, selected: string[
           run_turn_id: undefined,
           fingerprint: undefined,
           output_ids: item.output_ids?.flatMap((id) => replacements.get(id) ?? []),
+          versions: undefined,
+          active_version: undefined,
+          final_version: undefined,
+          output_text: undefined,
         }
       : {}),
   }));
@@ -57,8 +62,8 @@ export function createCanvasItem(kind: "note" | "image" | "frame", point: Point)
     id: crypto.randomUUID(),
     x: Math.max(-100_000, Math.min(100_000, point.x)),
     y: Math.max(-100_000, Math.min(100_000, point.y)),
-    width: kind === "frame" ? 600 : 280,
-    height: kind === "frame" ? 400 : kind === "note" ? 220 : 240,
+    width: kind === "frame" ? 600 : kind === "note" ? 280 : 360,
+    height: kind === "frame" ? 400 : kind === "note" ? 220 : 440,
   };
   return kind === "note"
     ? { ...geometry, kind, text: "" }

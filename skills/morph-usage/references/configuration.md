@@ -866,6 +866,33 @@ Conversation (including agent feeds), Canvas and Files top bars share one fixed
 60-CSS-pixel `PanelHeader` with matching padding, alignment and bottom borders.
 Long titles truncate instead of wrapping; title-edit failures appear below the
 bar without changing its height. This uses no configuration key.
+On compact canvases, batch run and sharing remain available in Canvas options;
+Create, Finals and Close stay on the single-row top bar.
+
+The primary canvas flow is **Create from selection → direction → Generate →
+Revise → Versions → Mark final**. Empty boards expose a direction form; **Create**
+reopens it. Steps display prompts, references, current results and run/stop inline.
+Revise includes the selected previous file/text alongside connected references;
+Generate again uses the original references. Outputs stay as versions of their
+step, with source prompts and explicit current/final choices. Current selection
+invalidates downstream completed steps; later generation preserves final choices.
+**Finals** offers original-file preview/download, text copy and use-in-message.
+Missing files remain visibly unavailable. Shared viewers compare without edits;
+editors may choose current/final, while only owners run models in the conversation
+view where approvals are visible. Full-canvas owner views link back to chat.
+
+Version metadata and final choices autosave in the existing version-1 layout.
+Legacy output IDs/provenance are grouped without rewriting old boards on open;
+exact artifact/root/path aliases display once, while distinct paths are preserved.
+Ordinary chat artifacts stay in Files by default; **Follow results** must be
+explicitly enabled (`autoCollect: true`). Workflow outputs always become versions.
+There is no new TOML setting. The existing 300-item/3-MiB limits and 300 versions
+per step apply; rejected layout changes leave completed files in the conversation.
+
+After upgrading, refresh existing browser tabs before editing versioned steps.
+The server rejects outdated clients that omit retained version arrays, preventing
+silent history loss. Current clients use an explicit empty array for a deliberate
+history reset (including undo); deleting a step remains an explicit board edit.
 
 Files, notes, generation nodes and frames share one card component: the same
 24-pixel world-space title bar, 10-pixel title text, type icons, hover titles,
@@ -918,8 +945,8 @@ members or execute models. Viewers export/comment. Revocation is checked on each
 request and clears the board at next sync; comments use server authors.
 Only FastCGI registers canvas_read/canvas_update in its platform callback (CLI
 and other frontends omit them). They resolve the authenticated runtime session
-through the independent Web-session mapping; descendants use the same root
-canvas. Missing bindings report canvas_unavailable and should not be retried;
+through the independent Web-session mapping; descendants receive a trusted
+numeric root conversation ID from runtime agent control and use that canvas. Missing bindings report canvas_unavailable and should not be retried;
 validation/access/conflict failures have separate recovery messages. Tools are
 current-session only; updates require
 revision/document and shared permissions: Full without callbacks, Read Only

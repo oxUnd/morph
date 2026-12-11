@@ -43,7 +43,12 @@ const geometry = {
 };
 const itemSchema = z.discriminatedUnion("kind", [
   z.object({ ...geometry, kind: z.literal("note"), text: z.string().max(20_000) }),
-  z.object({ ...geometry, kind: z.literal("file"), file: fileSchema }),
+  z.object({
+    ...geometry,
+    kind: z.literal("file"),
+    file: fileSchema,
+    pinned: z.boolean().optional(),
+  }),
   z.object({ ...geometry, kind: z.literal("frame"), title: z.string().max(200) }),
   z.object({
     ...geometry,
@@ -61,6 +66,21 @@ const itemSchema = z.discriminatedUnion("kind", [
     fingerprint: z.string().max(64).optional(),
     output_ids: z.array(z.string()).max(300).optional(),
     output_text: z.string().max(80_000).optional(),
+    versions: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(200),
+          file_id: z.string().min(1).max(200).optional(),
+          text: z.string().max(80_000).optional(),
+          prompt: z.string().max(20_000),
+          turn_id: z.string().max(200).optional(),
+          created_at: z.number().finite().min(0).max(1e18),
+        }),
+      )
+      .max(300)
+      .default([]),
+    active_version: z.string().max(200).optional(),
+    final_version: z.string().max(200).optional(),
     error: z.string().max(2000).optional(),
   }),
 ]);
@@ -90,6 +110,25 @@ export const canvasSchema = z
   )
   .superRefine((document, context) => {
     const items = new Map(document.items.map((item) => [item.id, item]));
+    for (const item of document.items) {
+      if (item.kind !== "generation") continue;
+      const ids = new Set(item.versions?.map((version) => version.id));
+      if (
+        ids.size !== (item.versions?.length ?? 0) ||
+        (item.active_version && !ids.has(item.active_version)) ||
+        (item.final_version && !ids.has(item.final_version)) ||
+        item.versions?.some(
+          (version) =>
+            (!version.file_id && version.text === undefined) ||
+            (version.file_id && version.text !== undefined),
+        )
+      )
+        context.addIssue({
+          code: "custom",
+          message:
+            "Versions need unique IDs, one file or text result, and valid current/final choices.",
+        });
+    }
     if (items.size !== document.items.length)
       context.addIssue({ code: "custom", message: "Canvas item IDs must be unique." });
     const connections = new Set<string>();
@@ -141,7 +180,7 @@ export const canvasSchema = z
       }
     }
   });
-export type CanvasDocument = z.infer<typeof canvasSchema>;
+export type CanvasDocument = z.input<typeof canvasSchema>;
 export type CanvasItem = CanvasDocument["items"][number];
 export function canvasOutputType(
   item: CanvasItem | undefined,

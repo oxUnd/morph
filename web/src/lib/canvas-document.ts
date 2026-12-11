@@ -34,7 +34,9 @@ export function invalidateCanvas(before: CanvasDocument, after: CanvasDocument):
         return (
           item.kind === "generation" &&
           prior?.kind === "generation" &&
-          (!equal(item.output_text, prior.output_text) || !equal(item.output_ids, prior.output_ids))
+          (!equal(item.output_text, prior.output_text) ||
+            !equal(item.output_ids, prior.output_ids) ||
+            !equal(item.active_version, prior.active_version))
         );
       })
       .map((item) => item.id),

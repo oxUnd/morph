@@ -12,7 +12,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { CANVAS_LIMIT, type CanvasItem, canvasOutputType } from "@/lib/canvas";
@@ -62,7 +62,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         onClick={() => void runner.run(targets.length ? targets : nodes.map((item) => item.id))}
       >
         <Play />
-        Run
+        <span className="hidden @min-[480px]/canvas:inline">Run</span>
       </Button>
       <CanvasMenu
         label="Run workflow"
@@ -150,11 +150,6 @@ export function CanvasWorkflowPanel({
   const document = state.document;
   const items = document.items;
   const node = selected.length === 1 ? items.find((item) => item.id === selected[0]) : undefined;
-  const prompt = useRef<HTMLTextAreaElement>(null);
-  const emptyNode = node?.kind === "generation" && !node.prompt ? node.id : null;
-  useEffect(() => {
-    if (emptyNode) prompt.current?.focus();
-  }, [emptyNode]);
   if (!node || node.kind === "note") return null;
   const readonly = state.role === "viewer" || progress.running || node.locked;
   function patch(patch: Partial<CanvasItem>) {
@@ -216,18 +211,6 @@ export function CanvasWorkflowPanel({
         {node.kind === "generation" && (
           <>
             <fieldset disabled={readonly} className="space-y-4">
-              <label className="block font-medium">
-                Prompt
-                <textarea
-                  ref={prompt}
-                  aria-label="Generation node prompt"
-                  maxLength={20_000}
-                  value={node.prompt}
-                  placeholder="Describe what you want to create…"
-                  onChange={(event) => patch({ prompt: event.target.value })}
-                  className="mt-2 min-h-32 w-full resize-y rounded-lg border border-input bg-background p-3 text-xs font-normal leading-5 outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring"
-                />
-              </label>
               <section aria-label="Generation inputs">
                 <div className="mb-2 flex items-center gap-2">
                   <h4 className="flex-1 font-medium">

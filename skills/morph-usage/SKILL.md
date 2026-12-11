@@ -100,7 +100,9 @@ Do not assume an older installed binary supports unreleased source changes.
   immediate model-content streaming outside the process without simulated typing,
   input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, resizable conversation/file panels,
-  session creative canvases (frames/groups, typed workflows, variants, templates,
+  session creative canvases (reference-to-generation flow, inline direction/run,
+  revision from chosen results, side-by-side versions, explicit finals/deliverables,
+  frames/groups, typed workflows, variants, templates,
   import/export, atomic revisions, sharing/comments, canvas_read/canvas_update,
   unified panel headers and card frames, right-side file-manager previews, compact Add menu,
   contextual selection/properties, right-click actions, draft context, autosave, retry
