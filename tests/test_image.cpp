@@ -36,6 +36,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <limits.h>
 #include <unistd.h>
 
 struct FakeImageQaState {
@@ -235,6 +236,86 @@ TEST(ImageGen, VolcengineRequestsDisableProviderWatermarkByDefault) {
 	cJSON *watermark = cJSON_GetObjectItem(json, "watermark");
 	EXPECT_TRUE(cJSON_IsFalse(watermark));
 	cJSON_Delete(json);
+}
+
+struct image_reference_files {
+	char directory[PATH_MAX];
+};
+
+static void image_reference_files_cleanup(struct image_reference_files *files)
+{
+	std::error_code error;
+	std::filesystem::remove_all(files->directory, error);
+}
+
+TEST(ImageGen, VolcengineReferencesPreserveOriginalBytesAndMetadata)
+{
+	struct image_reference_files files NB_CLEANUP(image_reference_files_cleanup) = {
+		"/tmp/morph_seedream_original_XXXXXX"};
+	ASSERT_NE(mkdtemp(files.directory), nullptr);
+	std::vector<std::string> paths;
+	std::vector<std::string> originals;
+	for (bool jpeg : {false, true}) {
+		paths.push_back(std::string(files.directory) +
+				(jpeg ? "/portrait.jpg" : "/wide.png"));
+		ASSERT_EQ(jpeg ? create_solid_jpeg(paths.back().c_str(), 1536, 3072)
+			       : create_solid_png(paths.back().c_str(), 3072, 1536), 0);
+		nb_buf contents NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_file_read_all(paths.back().c_str(), &contents,
+					  MORPH_MEDIA_MAX_FILE_BYTES, nullptr), NB_OK);
+		std::string original(nb_buf_cstr(&contents), nb_buf_len(&contents));
+		if (jpeg) {
+			const std::string comment = "Morph original metadata fixture";
+			const char marker[] = {char(0xff), char(0xfe), 0,
+					       static_cast<char>(comment.size() + 2)};
+			original.insert(2, std::string(marker, sizeof(marker)) + comment);
+		} else {
+			const char text_chunk[] =
+				"\x00\x00\x00\x27tEXtComment\x00"
+				"Morph original metadata fixture\x9a\x66\x42\xb9";
+			original.insert(original.size() - 12,
+					std::string(text_chunk, sizeof(text_chunk) - 1));
+		}
+
+		ASSERT_EQ(nb_file_write_all(paths.back().c_str(), original.data(), original.size(),
+					   nullptr), NB_OK);
+		originals.push_back(original);
+	}
+
+	const char *references[] = {paths[0].c_str(), paths[1].c_str()};
+	struct model image_model = {};
+	snprintf(image_model.model_id, sizeof(image_model.model_id),
+		 "doubao-seedream-5-0-flash-260915");
+	struct image_request request = {};
+	request.prompt = "Combine both references";
+	request.size = "2k";
+	request.reference_images = references;
+	request.reference_image_count = 2;
+	char *body NB_CLEANUP(cJSON_FreeTextOwner) = nullptr;
+	ASSERT_EQ(image_volcengine_request_body_create(&image_model, &request, &body), NB_OK);
+	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(body);
+	ASSERT_NE(json, nullptr);
+	const cJSON *images = cJSON_GetObjectItemCaseSensitive(json, "image");
+	ASSERT_EQ(cJSON_GetArraySize(images), 2);
+	for (size_t index = 0; index < originals.size(); index++) {
+		const char *uri = cJSON_GetStringValue(
+			cJSON_GetArrayItem(images, static_cast<int>(index)));
+		ASSERT_NE(uri, nullptr);
+		const std::string prefix = index ? "data:image/jpeg;base64,"
+						: "data:image/png;base64,";
+		ASSERT_EQ(std::string(uri).rfind(prefix, 0), 0U);
+		nb_buf decoded NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_base64_decode(nb_str_from_cstr(uri + prefix.size()), NB_B64_STD,
+					  &decoded, nullptr), NB_OK);
+		ASSERT_EQ(nb_buf_len(&decoded), originals[index].size());
+		EXPECT_EQ(memcmp(nb_buf_cstr(&decoded), originals[index].data(),
+				 originals[index].size()), 0);
+		nb_buf contents NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_file_read_all(paths[index].c_str(), &contents,
+					  MORPH_MEDIA_MAX_FILE_BYTES, nullptr), NB_OK);
+		EXPECT_EQ(std::string(nb_buf_cstr(&contents), nb_buf_len(&contents)),
+			  originals[index]);
+	}
 }
 
 TEST(ImageGen, ValidatesGptImageSizes) {

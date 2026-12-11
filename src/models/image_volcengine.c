@@ -73,8 +73,9 @@ int image_volcengine_request_body_create(const struct model *model,
 		}
 		for (int i = 0; i < request->reference_image_count; i++) {
 			char *uri NB_CLEANUP(nb_charp_cleanup) = NULL;
+			/* Preserve reference detail and metadata independently of output size. */
 			int encode_rc = image_encode_data_uri_copy(request->reference_images[i],
-								   2048, &uri);
+								   MORPH_IMAGE_MAX_DIMENSION, &uri);
 
 			if (encode_rc != 0) {
 				cJSON_Delete(images);

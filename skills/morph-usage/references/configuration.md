@@ -229,10 +229,12 @@ focus rings and scroll focused inputs into view during keyboard navigation.
 `api_base` is the service's base URL; `adapter` selects request/response behavior.
 A custom proxy may require an explicit adapter even when its provider label differs.
 
-The Volcengine video adapter preserves original local PNG/JPEG reference bytes,
-dimensions and embedded metadata in its Base64 payload. This includes Seedream
+The Volcengine image and video adapters preserve original local PNG/JPEG reference
+bytes, dimensions and embedded metadata in their Base64 payloads. This includes Seedream
 outputs and other PNG/JPEG references; filenames and the current image model do
-not determine preservation. It does not downscale these inputs to 1024 pixels.
+not determine preservation. Image generation no longer downscales references to
+2048 pixels; video generation no longer downscales them to 1024 pixels. The image
+generation output size controls the generated image, not the reference dimensions.
 Shared file/dimension/pixel limits still apply; oversized inputs fail rather than
 being reduced to fit. Other decodable formats retain the existing PNG conversion.
 For portrait references, use original generated files rather than screenshots,

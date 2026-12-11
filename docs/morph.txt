@@ -478,6 +478,13 @@ and Volcengine adapters support ordered reference_images. Pass every reference
 in one img_gen call; the adapter validates editing and multi-reference support
 for the configured model.
 
+The Volcengine image adapter sends local PNG/JPEG reference images as Base64 of
+their original file bytes, retaining dimensions and embedded metadata. It does
+not resize references to 2048 pixels. The requested output size controls the
+generated image, not the reference dimensions. Shared file, dimension and pixel
+limits still apply; oversized references fail instead of being silently reduced.
+Other decodable formats retain the existing PNG conversion behavior.
+
 Volcengine Seedance 2.0 Mini video example (setup default):
 
 	[model.video]

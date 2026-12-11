@@ -180,7 +180,8 @@ Do not assume an older installed binary supports unreleased source changes.
   and optional audio generation.
   Configuring one does not automatically configure the others.
 - For Seedream-to-Seedance portrait references, use the original PNG/JPEG file.
-  Video requests preserve its bytes and metadata. Check Ark's same-account,
+  Volcengine image and video requests preserve its bytes and metadata; reference
+  images are not reduced to the requested output size. Check Ark's same-account,
   supported text-to-image model and 30-day rules; see
   [Model Roles and Adapters](references/configuration.md#model-roles-and-adapters).
 - Treat `adapter` as the wire-protocol selector, not another model/provider name.
