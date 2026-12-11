@@ -13,11 +13,11 @@ import {
   X,
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
-import { Button } from "@/components/ui/button";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { CANVAS_LIMIT, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { CanvasButton as Button } from "./canvas-button";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 
 function useWorkflow(store: CanvasStore) {
@@ -113,13 +113,16 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
 }
 
 function label(item: CanvasItem) {
-  return item.kind === "file"
-    ? item.file.name
-    : item.kind === "note"
-      ? item.text.slice(0, 48) || "Untitled note"
-      : item.kind === "frame"
-        ? item.title
-        : item.prompt.slice(0, 48) || `${item.modality} generation`;
+  return (
+    item.title ||
+    (item.kind === "file"
+      ? item.file.name
+      : item.kind === "note"
+        ? item.text.slice(0, 48) || "Untitled note"
+        : item.kind === "frame"
+          ? item.title
+          : item.prompt.slice(0, 48) || `${item.modality} generation`)
+  );
 }
 function itemIcon(item: CanvasItem) {
   const type = canvasOutputType(item);
@@ -187,9 +190,9 @@ export function CanvasWorkflowPanel({
     <aside
       aria-label="Canvas properties"
       data-canvas-control
-      className="absolute inset-x-3 bottom-16 z-30 flex max-h-[55%] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-lg @min-[760px]/canvas:static @min-[760px]/canvas:max-h-full @min-[760px]/canvas:w-72 @min-[760px]/canvas:shrink-0 @min-[760px]/canvas:rounded-none @min-[760px]/canvas:border-y-0 @min-[760px]/canvas:border-r-0 @min-[760px]/canvas:shadow-none"
+      className="absolute inset-x-3 bottom-16 z-30 flex max-h-[55%] flex-col overflow-hidden rounded border border-border bg-card shadow-lg @min-[760px]/canvas:static @min-[760px]/canvas:max-h-full @min-[760px]/canvas:w-72 @min-[760px]/canvas:shrink-0 @min-[760px]/canvas:rounded-none @min-[760px]/canvas:border-y-0 @min-[760px]/canvas:border-r-0 @min-[760px]/canvas:shadow-none"
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
+      <header className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border px-3">
         <Icon className="size-4 text-primary" />
         <h3 className="min-w-0 flex-1 truncate text-xs font-medium">
           {node.kind === "generation"
@@ -202,7 +205,7 @@ export function CanvasWorkflowPanel({
           <X />
         </Button>
       </header>
-      <div className="min-h-0 overflow-y-auto overscroll-contain p-4 text-xs">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-2 text-[11px]">
         {node.locked && (
           <p className="mb-3 rounded-md bg-muted p-2 text-muted-foreground">
             Locked. Unlock this item to edit its properties.
@@ -210,7 +213,7 @@ export function CanvasWorkflowPanel({
         )}
         {node.kind === "generation" && (
           <>
-            <fieldset disabled={readonly} className="space-y-4">
+            <fieldset disabled={readonly} className="space-y-3">
               <section aria-label="Generation inputs">
                 <div className="mb-2 flex items-center gap-2">
                   <h4 className="flex-1 font-medium">
@@ -304,7 +307,7 @@ export function CanvasWorkflowPanel({
                           modality: event.target.value as "text" | "image" | "video" | "audio",
                         })
                       }
-                      className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-foreground"
+                      className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
                     >
                       {["text", "image", "video", "audio"].map((kind) => (
                         <option key={kind} value={kind}>
@@ -325,7 +328,7 @@ export function CanvasWorkflowPanel({
                           settings: { ...node.settings, size: event.target.value || undefined },
                         })
                       }
-                      className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-foreground"
+                      className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
                     />
                   </label>
                   {(node.modality === "audio" || node.modality === "video") && (
@@ -347,7 +350,7 @@ export function CanvasWorkflowPanel({
                             },
                           })
                         }
-                        className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-foreground"
+                        className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
                       />
                     </label>
                   )}
@@ -375,7 +378,7 @@ export function CanvasWorkflowPanel({
               disabled={readonly}
               value={node.title}
               onChange={(event) => patch({ title: event.target.value })}
-              className="mt-2 h-9 w-full rounded-md border border-input bg-background px-3 font-normal"
+              className="mt-2 h-7 w-full rounded-md border border-input bg-background px-3 font-normal"
             />
           </label>
         )}

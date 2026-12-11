@@ -10,10 +10,12 @@ export function FileThumbnail({
   sessionId,
   file,
   className,
+  onImageSize,
 }: {
   sessionId: string;
   file: ManagedFile;
   className?: string;
+  onImageSize?: (size: { width: number; height: number }) => void;
 }) {
   const container = useRef<HTMLSpanElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
@@ -92,6 +94,11 @@ export function FileThumbnail({
           loading="lazy"
           decoding="async"
           className="absolute inset-0 size-full bg-muted object-contain"
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            if (image.naturalWidth > 0 && image.naturalHeight > 0)
+              onImageSize?.({ width: image.naturalWidth, height: image.naturalHeight });
+          }}
           onError={() => setFailedUrl(url)}
         />
       )}

@@ -15,17 +15,18 @@ export function FileActions({
   const manager = useFileManager();
   const canvas = useCanvas();
   return (
-    <span className="flex shrink-0 items-center gap-1">
+    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       {canvas && (
         <Button
           variant="ghost"
           size="sm"
           className="h-8 text-xs"
           aria-label={`Add ${file.name} to canvas`}
+          title="Add to canvas"
           onClick={() => void canvas.addFile(file).then(() => manager?.close())}
         >
           <PanelsTopLeft className="size-3.5" />
-          <span className="hidden sm:inline">Add to canvas</span>
+          <span className="hidden @min-[440px]/file:inline">Add to canvas</span>
         </Button>
       )}
       {(file.generation || generated) && (
@@ -40,10 +41,11 @@ export function FileActions({
           size="sm"
           className="h-8 text-xs"
           aria-label={`Use ${file.name} in next message`}
+          title="Use in message"
           onClick={() => manager.attach?.(file)}
         >
           <CornerDownLeft className="size-3.5" />
-          <span className="hidden sm:inline">Use in message</span>
+          <span className="hidden @min-[440px]/file:inline">Use in message</span>
         </Button>
       )}
     </span>

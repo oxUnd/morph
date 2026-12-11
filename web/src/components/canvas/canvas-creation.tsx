@@ -1,7 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Copy, Flag, Sparkles, X } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import {
@@ -12,6 +11,7 @@ import {
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
+import { CanvasButton as Button } from "./canvas-button";
 
 export function CanvasCreation({
   store,
@@ -49,15 +49,15 @@ export function CanvasCreation({
     <form
       aria-label="Create with Morph"
       data-canvas-control
-      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-w-xl rounded-xl border border-border bg-card p-4 shadow-lg"
+      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-w-lg rounded border border-border bg-card p-2 shadow-md"
       onSubmit={(event) => {
         event.preventDefault();
         if (direction.trim()) create();
       }}
     >
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-2 flex items-center gap-1.5">
         <Sparkles className="size-4 text-primary" />
-        <h3 className="flex-1 text-sm font-medium">What would you like to create?</h3>
+        <h3 className="flex-1 text-xs font-medium">What would you like to create?</h3>
         <Button
           type="button"
           size="icon-sm"
@@ -97,7 +97,7 @@ export function CanvasCreation({
         maxLength={20_000}
         onChange={(event) => setDirection(event.target.value)}
         placeholder="Describe your idea, or select references on the canvas first…"
-        className="h-20 w-full resize-none rounded-md border border-input bg-background p-3 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-16 w-full resize-none rounded border border-input bg-background p-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
@@ -105,12 +105,12 @@ export function CanvasCreation({
           }
         }}
       />
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-2 flex items-center gap-1.5">
         <select
           aria-label="Creation output type"
           value={modality}
           onChange={(event) => setModality(event.target.value as CanvasGeneration["modality"])}
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+          className="h-7 rounded border border-input bg-background px-2 text-[11px]"
         >
           {["image", "text", "video", "audio"].map((type) => (
             <option key={type} value={type}>

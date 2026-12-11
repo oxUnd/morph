@@ -6,6 +6,7 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  PanelLeftClose,
   Plus,
   ShieldCheck,
   Sun,
@@ -114,7 +115,13 @@ function SessionRow({
   );
 }
 
-export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
+export function SessionSidebar({
+  onNavigate,
+  onCollapse,
+}: {
+  onNavigate?: () => void;
+  onCollapse?: () => void;
+}) {
   const activity = useSessionActivity();
   const streams = useSessionStreams();
   const auth = useAuth();
@@ -166,6 +173,20 @@ export function SessionSidebar({ onNavigate }: { onNavigate?: () => void }) {
     >
       <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <BrandLink onNavigate={onNavigate} />
+        {onCollapse && (
+          <Button
+            aria-label="Hide conversations"
+            aria-controls="session-sidebar"
+            aria-expanded={true}
+            title="Hide conversations"
+            className="hidden md:inline-flex"
+            size="icon-sm"
+            variant="ghost"
+            onClick={onCollapse}
+          >
+            <PanelLeftClose />
+          </Button>
+        )}
       </div>
 
       <div className="px-3 pb-1 pt-2">

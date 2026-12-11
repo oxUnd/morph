@@ -87,7 +87,7 @@ export function AgentFeed({
         >
           <div
             ref={scroll.contentRef}
-            className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-5 py-6 sm:px-10"
+            className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-4 px-5 py-6 @min-[640px]/chat:px-10"
           >
             <details className="text-xs text-muted-foreground">
               <summary className="cursor-pointer">Assignment</summary>

@@ -211,6 +211,7 @@ static int forget_write(struct session_store *store, const char *session_id, con
 	} tables[] = {
 		{&orm_fcgi_artifacts, 2},
 		{&orm_fcgi_canvas_nodes, 1},
+		{&orm_fcgi_canvas_command, 1},
 		{&orm_fcgi_response_feedback, 1},
 		{&orm_fcgi_session_owner, 0},
 	};

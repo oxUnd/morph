@@ -20,6 +20,14 @@ int canvas_board_put(struct session_store *store, const char *session, const cha
 		     const char *expected, const char *document, struct fcgi_canvas_board *out);
 int canvas_board_snapshot(struct session_store *store, const char *session, const char *actor,
 			  char **out);
+/* Scoped to actor/session; successful replay returns an owned result. */
+int canvas_command_replay(struct session_store *store, const char *session, const char *actor,
+			  const char *request_id, const char *request_json, char **out);
+int canvas_command_commit(struct session_store *store, const char *session, const char *actor,
+			  const char *request_id, const char *request_json, const char *expected,
+			  const char *document, const cJSON *changes, char **out);
+int canvas_command_undo_document(struct session_store *store, const char *session, const char *actor,
+				 const char *request_id, const char *expected, char **out);
 int canvas_board_members(struct session_store *store, const char *session, const char *actor,
 			 const char *username, const char *role);
 int canvas_board_comment(struct session_store *store, const char *session, const char *actor,

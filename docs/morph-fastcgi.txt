@@ -118,13 +118,21 @@ browser tab. Background sessions continue running; the sidebar marks Running,
 Waiting for you and New response. Idle background streams close automatically.
 Drafts and these activity indicators are in browser memory, not persistent
 storage; after a page reload, opening a session restores its runtime snapshot.
-On desktop, drag the conversation list's right edge or the file manager's left
-edge to resize it. Widths are remembered in this browser. Double-click a divider
+On desktop, Hide conversations beside the Morph brand collapses the session
+list to a narrow rail; Show conversations on that rail restores it. This choice
+is remembered in this browser and does not interrupt sessions or clear drafts.
+On narrow screens, Open navigation still opens the conversation drawer.
+Drag the conversation list's right edge, the divider between chat and Canvas,
+or the file manager's left edge to resize it. Widths are remembered independently
+in this browser. The chat/Canvas divider appears when both panes fit beside each
+other and defaults to 40% for chat. Double-click a divider
 or press Enter on it to reset; arrow keys adjust by 16 pixels (Shift: 64), and
 Home/End select the available minimum/maximum. Escape cancels a drag. Panels adapt
 to smaller windows while preserving room for chat. On narrow screens navigation
 remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
+Conversation spacing and composer buttons follow the chat pane's actual width.
+Narrow panes use compact icon controls with accessible names.
 Conversation (including agent feeds), Canvas and Files top bars share one
 60-pixel PanelHeader with the same padding, center alignment and bottom border.
 Titles truncate instead of wrapping the bar; title-edit errors appear below it
@@ -136,13 +144,29 @@ Open Canvas for the creative journey: choose references, describe a direction,
 generate, revise, compare versions and finalize. The existing Files manager
 continues to browse all session files. Create opens a visible direction form;
 Create from selection connects selected notes/files/results as references.
-Choose text/image/video/audio and Generate. Each creation step shows its prompt,
-references, current result and Generate/Stop controls directly on the board.
+Choose text/image/video/audio and Generate. Each creation step keeps its result
+and a compact status/action row on the board. Click that row's chevron to expand
+or collapse the prompt, references, Revise and final-choice controls. Steps with
+results start collapsed; new steps start expanded. Each card retains an explicit
+choice while mounted. Folding keeps results and prompts, does not cancel work,
+and never hides errors or the active Stop control. Image card height follows the
+image's aspect ratio and visible controls, removing unused space. Expanding,
+folding and switching image versions update the displayed bounds and connections.
+Image resize handles scale the width proportionally; saved positions and widths
+change only through layout edits. Measuring/folding does not save transient state.
+Version review and Generate remain available in the compact row.
+Canvas controls use a compact type/spacing scale. The floating selection toolbar
+stays on one row, keeps the count from wrapping and uses labeled icons in narrow
+panes. Properties, creation forms, notes, menus and navigation controls share
+the denser styling, smaller corners and tighter padding; coarse-pointer controls
+retain larger hit targets.
 Revise uses the selected previous result plus the original connected references;
 Generate again uses the original references. Neither action overwrites originals.
 
 Outputs are versions inside their step instead of a standalone card per artifact.
-Versions compares any two retained results and their source prompts. Use this
+Versions opens a compact review with two retained results and their source prompts.
+Images retain their proportions; long text scrolls within the review. Close it
+with X or Escape; review controls do not start canvas selection or dragging. Use this
 version selects the downstream input and invalidates dependent completed steps.
 Mark final explicitly picks a deliverable; later runs never replace that final
 choice. Finals opens the deliverable list: open/download original files, copy
@@ -202,7 +226,12 @@ Drag card headers to move. Shift-click or drag empty space to select multiple
 cards. A selected card has a resize handle. Arrow keys move by one world pixel,
 or ten with Shift; a focused resize handle changes dimensions instead. V selects,
 H or holding Space pans, scroll pans, and Control/Command-scroll zooms around the
-pointer. Zoom buttons and Fit all (0) are also available. Click a note body to
+pointer. Zoom buttons choose the next lower/higher fixed level: 15%, 25%, 50%,
+100%, 200% or 300%. Edit the percentage directly and press Enter or leave the
+field to apply; Escape cancels. Optional % signs and decimal percentages are
+accepted. Values outside 15%-300% use the nearest limit; invalid or empty input
+restores the current value. Buttons and entered percentages keep the viewport
+center fixed. Fit all (0) is also available. Click a note body to
 edit; Escape or Control/Command-Enter leaves the editor. Note changes autosave
 while typing. Canvas shortcuts do not intercept the message composer.
 Duplicate, Arrange and Remove act on the selection. Without a selection, Arrange
@@ -247,19 +276,76 @@ chat/other-file access. Every request checks authority; revocation clears cached
 board data on next sync. Already downloaded bytes cannot be recalled. Comments
 record server-verified authors. No anonymous sharing.
 
-Only FastCGI registers canvas_read/canvas_update; CLI and other frontends do not.
-Their code lives in the FastCGI service; database access remains in ORM models.
-They resolve the authenticated user's runtime session through its independent
-Web session mapping, rather than treating a core display ID as a Web ID.
-Descendants retain that root canvas through the trusted root conversation ID
-provided by runtime agent control; frontend tools never query core sessions.
-Missing bindings, invalid documents, access denial and version conflicts have
-distinct errors: retry a conflict after merging, correct invalid metadata, and
-report a missing binding instead of repeatedly reading it. Updates take
-revision and full document, applying shared validation/CAS and permissions.
-Full needs no approval callback; Read Only denies updates; Ask/Auto require
-available review adapters. These tools cannot change members or execute media.
-No new configuration keys or credentials are required for the canvas itself.
+Only FastCGI registers canvas_inspect and canvas_apply through its runtime
+platform callback. CLI and other frontends omit them. There are no legacy tool
+aliases. Both tools resolve the authenticated runtime/root conversation through
+the independent Web-session mapping; callers cannot supply a session or actor.
+Database access, atomic commits and durable command records remain in ORM models.
+
+canvas_inspect returns bounded previews with revision, item_count, offset,
+has_more and next_offset. Choose view=items (default), connections, assets or
+versions. node_id selects one item; versions requires a generation node_id.
+Assets lists this conversation's registered generated files and their resource
+IDs. Pages default to 10 entries, at most 20; follow next_offset while has_more.
+Text and file-string previews may be shortened. No editable internal document
+is returned, even for a small board. If history_truncated appears, reduce limit.
+
+canvas_apply takes request_id, the inspected revision and 1-50 operations.
+Each operation accepts only its declared fields:
+  add_file       asset_id; optional name
+  add_note       text; optional name
+  add_frame      name
+  add_generation modality (text/image/video/audio), prompt; optional name
+  rename         node_id, name
+  move           node_id, x, y
+  resize         node_id, width, height
+  set_text       node_id, text (notes only)
+  set_prompt     node_id, prompt (generation steps only)
+  connect        source, target (target must be a generation step)
+  disconnect     connection_id
+  remove         node_id
+  select_version node_id, version_id
+  mark_final     node_id, version_id
+  undo           request_id of a retained batch; must be the only operation
+Creation operations also accept optional ref, x and y. The server creates IDs,
+default sizes and placement. A ref names a new/reused node within the batch;
+later operations can use @ref as node_id, source or target. add_file resolves a
+ready asset from the current owner/conversation, supplying its real recorded
+metadata; metadata and file paths cannot be forged through operation parameters.
+An already-retained file/connection is reused. Use rename to change its name.
+Names apply to file cards, notes, frames and generation steps, including exports.
+
+Example: canvas_apply({request_id:"prepare-scene", revision:"<inspected>",
+  operations:[{op:"add_file", asset_id:"<asset ID>", name:"Fight scene", ref:"clip"},
+              {op:"move", node_id:"@clip", x:900, y:0}]})
+
+The server validates and commits the entire batch with a revision check.
+Untouched items, metadata, versions and final choices are preserved. Text,
+prompt, input and current-version changes invalidate dependent completed steps;
+renaming and movement do not. Locked cards and running generation steps reject
+edits. Removing a card removes its connections and detaches frame members;
+original files are never changed or deleted. Operations do not execute models,
+inspect media or change sharing. Raw documents and arbitrary field patches are
+not accepted. Results identify actual changed/reused nodes and connections.
+
+Retry the identical request with its original request_id: a saved result is
+replayed without applying it again, even with its old revision. Reusing that ID
+for different arguments fails. The replay returns the original revision and
+current_revision; inspect again if they differ. The latest 16 batches retain
+durable retry/undo records per board, surviving service restart. An undo uses a
+new outer request_id and an undo operation naming the original batch. It succeeds
+only while the board still matches that batch's committed revision, preventing
+overwrite of subsequent edits. Undoing an undo can restore that batch. Expired
+records cannot be undone. Deleting the conversation deletes its command records.
+
+Missing Web bindings return canvas_unavailable; report the binding failure
+instead of retrying or inventing session IDs. Other errors distinguish
+canvas_conflict, canvas_request_reused, canvas_not_found, canvas_invalid_operation
+and canvas_access_denied. Correct invalid arguments;
+inspect/reconsider after a conflict. An operation_index, when available, is
+zero-based. Failed batches save nothing. Shared permission policy still applies:
+Full needs no approval callback, Read Only denies writes, and Ask/Auto require
+available reviewers. No new configuration keys or credentials are needed.
 
 CONVERSATION DISPLAY
 
@@ -489,6 +575,9 @@ at an address recipients can reach; a localhost link is local to its recipient.
 Managed images and generated files referenced in a final reply appear as compact
 file cards with a title and file metadata. Workspace images use the same card as
 generated images. Intermediate output uses execution-file links.
+File cards and expanded previews fit their available width. Card actions wrap
+when needed and use icons in narrow cards or file previews, with hover labels
+for Add to canvas and Use in message; they do not widen the conversation.
 Full previews stay collapsed until Preview is selected. Visible cards can load
 thumbnails for PNG/JPEG/GIF/WebP images up to 2 MiB; larger files and videos load
 only on preview. For generated files, click the question-mark control to open

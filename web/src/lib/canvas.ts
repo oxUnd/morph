@@ -32,6 +32,7 @@ const geometry = {
   width: z.number().min(160).max(2400),
   height: z.number().min(120).max(2400),
   group: z.string().max(200).optional(),
+  title: z.string().max(200).optional(),
   locked: z.boolean().optional(),
   provenance: z
     .object({
@@ -281,8 +282,11 @@ export function toCanvas(point: Point, view: Viewport): Point {
   return { x: (point.x - view.x) / view.zoom, y: (point.y - view.y) / view.zoom };
 }
 
+export const CANVAS_ZOOM_MIN = 0.15;
+export const CANVAS_ZOOM_MAX = 3;
+
 export function zoomAt(view: Viewport, zoom: number, point: Point): Viewport {
-  const next = Math.max(0.15, Math.min(3, zoom));
+  const next = Math.max(CANVAS_ZOOM_MIN, Math.min(CANVAS_ZOOM_MAX, zoom));
   const anchor = toCanvas(point, view);
   return { zoom: next, x: point.x - anchor.x * next, y: point.y - anchor.y * next };
 }
@@ -291,7 +295,7 @@ export function fitCanvas(items: Rect[], size: { width: number; height: number }
   const rect = bounds(items);
   if (!rect) return { x: 48, y: 48, zoom: 1 };
   const zoom = Math.max(
-    0.15,
+    CANVAS_ZOOM_MIN,
     Math.min(1.5, (size.width - 96) / rect.width, (size.height - 96) / rect.height),
   );
   return {

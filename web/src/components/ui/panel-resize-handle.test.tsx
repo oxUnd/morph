@@ -12,7 +12,7 @@ function Panel({ name = "sessions" }: { name?: PanelName }) {
       <PanelResizeHandle
         label={`Resize ${name}`}
         controls="content"
-        edge={name === "sessions" ? "right" : "left"}
+        edge={name === "files" ? "left" : "right"}
         width={panel.width}
         min={panel.min}
         max={panel.max}
@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe("resizable workspace panels", () => {
-  it.each(["sessions", "files"] as const)(
+  it.each(["sessions", "files", "chat"] as const)(
     "drags %s from the correct edge, saves on release and retains the preview element",
     (name) => {
       render(<Panel name={name} />);
@@ -79,7 +79,7 @@ describe("resizable workspace panels", () => {
       preview.currentTime = 12;
       const initial = Number(separator.getAttribute("aria-valuenow"));
       fireEvent.pointerDown(separator, { clientX: 500 });
-      fireEvent.pointerMove(separator, { clientX: name === "sessions" ? 600 : 400 });
+      fireEvent.pointerMove(separator, { clientX: name === "files" ? 400 : 600 });
       expect(separator.getAttribute("aria-valuenow")).toBe(String(initial + 100));
       expect(localStorage.getItem(`morph.panel-width.${name}`)).toBeNull();
       fireEvent.pointerUp(separator);
@@ -105,6 +105,32 @@ describe("resizable workspace panels", () => {
     fireEvent.keyDown(separator, { key: "Home" });
     fireEvent.keyDown(separator, { key: "Enter" });
     expect(separator.getAttribute("aria-valuenow")).toBe("220");
+  });
+
+  it("reserves canvas space while retaining the saved chat width and resets to the available split", () => {
+    localStorage.setItem("morph.panel-width.chat", "800");
+    render(<Panel name="chat" />);
+    const separator = screen.getByRole("separator");
+    expect(separator.getAttribute("aria-valuenow")).toBe("800");
+    act(() => {
+      available = 900;
+      resize();
+    });
+    expect(separator.getAttribute("aria-valuenow")).toBe("480");
+    expect(localStorage.getItem("morph.panel-width.chat")).toBe("800");
+    act(() => {
+      available = 1440;
+      resize();
+    });
+    expect(separator.getAttribute("aria-valuenow")).toBe("800");
+    fireEvent.doubleClick(separator);
+    expect(separator.getAttribute("aria-valuenow")).toBe("576");
+    expect(localStorage.getItem("morph.panel-width.chat")).toBeNull();
+    act(() => {
+      available = 900;
+      resize();
+    });
+    expect(separator.getAttribute("aria-valuenow")).toBe("360");
   });
 
   it("commits when the release reaches the drag shield instead of the handle", () => {

@@ -1,8 +1,10 @@
 import { PanelsTopLeft } from "lucide-react";
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -10,6 +12,8 @@ import {
 } from "react";
 import { FileManagerProvider } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
+import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile } from "@/lib/canvas";
@@ -40,6 +44,9 @@ export function CanvasWorkspace({
   const [selected, setSelected] = useState<string[]>([]);
   const [fitVersion, setFitVersion] = useState(0);
   const [error, setError] = useState("");
+  const container = useRef<HTMLDivElement>(null);
+  const panel = usePanelWidth("chat", container);
+  const chatId = useId();
   const chat = useRef<HTMLDivElement>(null);
   const open = useCallback(() => {
     setVisited(true);
@@ -196,18 +203,38 @@ export function CanvasWorkspace({
           item.kind === "file" ? [{ itemId: item.id, file: item.file }] : [],
         )}
       >
-        <div className="@container/canvas flex h-full min-h-0 min-w-0">
+        <div
+          ref={container}
+          className="@container/canvas flex h-full min-h-0 min-w-0"
+          style={{ "--chat-panel-width": `${panel.width}px` } as CSSProperties}
+        >
           <div
             ref={chat}
+            id={chatId}
             className={cn(
-              "h-full min-h-0 min-w-0 flex-1",
+              "relative h-full min-h-0 min-w-0 flex-1",
               shared && "hidden",
               visible &&
                 !shared &&
-                "hidden @min-[760px]/canvas:block @min-[760px]/canvas:w-[40%] @min-[760px]/canvas:min-w-[340px] @min-[760px]/canvas:flex-none",
+                "hidden @min-[760px]/canvas:block @min-[760px]/canvas:w-[var(--chat-panel-width)] @min-[760px]/canvas:flex-none",
             )}
           >
             {children}
+            {visible && !shared && (
+              <PanelResizeHandle
+                label="Resize conversation and canvas"
+                controls={chatId}
+                edge="right"
+                width={panel.width}
+                min={panel.min}
+                max={panel.max}
+                onChange={panel.change}
+                onCommit={panel.commit}
+                onCancel={panel.cancel}
+                onReset={panel.reset}
+                className="hidden @min-[760px]/canvas:flex"
+              />
+            )}
           </div>
           {visited && (
             <div

@@ -1,8 +1,8 @@
 import { Copy, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { CanvasButton as Button } from "./canvas-button";
 
 export function CanvasCollaboration({
   store,

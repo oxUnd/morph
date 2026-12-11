@@ -80,13 +80,14 @@ export async function renderCanvas(
     context.fillRect(item.x, item.y, item.width, item.height);
     context.strokeRect(item.x, item.y, item.width, item.height);
     const label =
-      item.kind === "note"
+      item.title ||
+      (item.kind === "note"
         ? "Note"
         : item.kind === "frame"
           ? item.title
           : item.kind === "file"
             ? item.file.name
-            : `${item.modality} · ${item.status ?? "idle"}`;
+            : `${item.modality} · ${item.status ?? "idle"}`);
     context.fillStyle = "#24574e";
     const header = CANVAS_CARD_HEADER_HEIGHT;
     context.font = `${CANVAS_CARD_TITLE_SIZE}px sans-serif`;

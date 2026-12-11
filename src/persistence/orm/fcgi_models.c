@@ -806,6 +806,58 @@ static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 	return rc;
 }
 
+static const struct norm_field canvas_command_fields[] = {
+	{.column = NB_STR_LIT("id"), .type = NORM_TYPE_TEXT,
+	 .max_length = 64,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, id),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = NORM_FIELD_PRIMARY_KEY},
+	{.column = NB_STR_LIT("session_id"), .type = NORM_TYPE_TEXT,
+	 .max_length = 64,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, session_id),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("actor_id"), .type = NORM_TYPE_TEXT,
+	 .max_length = 64,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, actor_id),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("request_json"), .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, request_json),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("before_document"), .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, before_document),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("after_revision"), .type = NORM_TYPE_TEXT,
+	 .max_length = 64,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, after_revision),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("response_json"), .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_canvas_command_row, response_json),
+	 .size = sizeof(nb_str), .null_offset = SIZE_MAX,
+	 .flags = 0},
+	NORM_FIELD(struct orm_fcgi_canvas_command_row, created_at, NORM_TYPE_I64, 0),
+};
+static const size_t canvas_command_session_fields[] = {1, 7};
+static const struct norm_index canvas_command_indexes[] = {
+	{.name = NB_STR_LIT("idx_canvas_command_session"),
+	 .fields = canvas_command_session_fields, .field_count = 2},
+};
+const struct norm_model orm_fcgi_canvas_command = {
+	.table = NB_STR_LIT("fcgi_canvas_commands"),
+	.size = sizeof(struct orm_fcgi_canvas_command_row),
+	.alignment = _Alignof(struct orm_fcgi_canvas_command_row),
+	.fields = canvas_command_fields,
+	.field_count = NB_ARRAY_SIZE(canvas_command_fields),
+	.indexes = canvas_command_indexes, .index_count = NB_ARRAY_SIZE(canvas_command_indexes),
+};
+
 int orm_fcgi_schema(struct db *db)
 {
 	static const struct norm_model *const models[] = {
@@ -815,6 +867,7 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_users, &orm_fcgi_invitation, &orm_fcgi_invitation_use,
 		&orm_fcgi_response_feedback,
 		&orm_fcgi_share,
+		&orm_fcgi_canvas_command,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};

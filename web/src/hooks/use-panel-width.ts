@@ -1,10 +1,11 @@
 import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
 
-export type PanelName = "sessions" | "files";
+export type PanelName = "sessions" | "files" | "chat";
 
 const sizes = {
   sessions: { defaultWidth: 220, min: 200, max: 480 },
   files: { defaultWidth: 620, min: 280, max: 1000 },
+  chat: { defaultWidth: 440, min: 340, max: 1600 },
 } as const;
 
 export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivElement | null>) {
@@ -19,15 +20,18 @@ export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivEleme
     } catch {
       // Panel resizing remains available when browser storage is blocked.
     }
-    return config.defaultWidth;
+    return null;
   });
+  const [defaultWidth, setDefaultWidth] = useState<number>(config.defaultWidth);
   const [draft, setDraft] = useState<number | null>(null);
   const [maximum, setMaximum] = useState<number>(config.max);
   useLayoutEffect(() => {
     const measure = () => {
       const available = container.current?.getBoundingClientRect().width || window.innerWidth;
-      const reserve = name === "files" ? 320 : available >= 1024 ? 640 : 360;
+      const reserve =
+        name === "chat" ? 420 : name === "files" ? 320 : available >= 1024 ? 640 : 360;
       setMaximum(Math.max(config.min, Math.min(config.max, Math.floor(available - reserve))));
+      setDefaultWidth(name === "chat" ? Math.round(available * 0.4) : config.defaultWidth);
     };
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -59,17 +63,17 @@ export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivEleme
     [clamp, storageKey],
   );
   const reset = useCallback(() => {
-    setPreferred(config.defaultWidth);
+    setPreferred(null);
     setDraft(null);
     try {
       localStorage.removeItem(storageKey);
     } catch {
       /* Best-effort preference. */
     }
-  }, [config.defaultWidth, storageKey]);
+  }, [storageKey]);
 
   return {
-    width: clamp(draft ?? preferred),
+    width: clamp(draft ?? preferred ?? defaultWidth),
     min: config.min,
     max: maximum,
     change,

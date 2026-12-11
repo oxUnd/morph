@@ -31,29 +31,94 @@ def verify_canvas_tools(call, endpoint, user, auth):
         turn = json.loads(raw)['turn_id']
         body, release = harness.Model.requests.get(timeout=8)
         names = {tool['function']['name'] for tool in body['tools']}
-        assert {'canvas_read', 'canvas_update'} <= names, names
-        respond(release, 'canvas_read', {}, 'canvas_read_initial')
+        assert {'canvas_inspect', 'canvas_apply'} <= names, names
+        assert not {'canvas_read', 'canvas_update'} & names, names
+        respond(release, 'canvas_inspect', {}, 'canvas_initial')
         body, release = harness.Model.requests.get(timeout=8)
-        initial = result(body, 'canvas_read_initial')
-        assert initial['nodes'][0]['revision'] == '0', initial
-        document = initial['nodes'][0]['meta']
-        document['items'].append({'id': 'agent-brief', 'kind': 'note',
-            'text': 'Created through runtime canvas tools', 'x': 0, 'y': 0,
-            'width': 280, 'height': 220})
-        respond(release, 'canvas_update', {'revision': '0', 'document': document}, 'canvas_save')
+        initial = result(body, 'canvas_initial')
+        assert initial['revision'] == '0' and initial['items'] == [], initial
+        respond(release, 'canvas_apply', {'request_id': 'create-brief', 'revision': '0',
+            'operations': [{'op': 'add_note', 'text': 'Created through typed canvas operations'}]},
+            'canvas_create')
         body, release = harness.Model.requests.get(timeout=8)
-        result(body, 'canvas_save')
-        respond(release, 'canvas_read', {}, 'canvas_read_saved')
+        created = result(body, 'canvas_create')
+        brief_id = created['changes'][0]['node_id']
+        status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}', extra=auth)
+        assert status == 200, (status, raw)
+        document = json.loads(raw)['nodes'][0]['meta']
+        assert document['items'][0]['id'] == brief_id, document
+        respond(release, 'canvas_inspect', {}, 'canvas_saved')
         body, release = harness.Model.requests.get(timeout=8)
-        saved = result(body, 'canvas_read_saved')
-        assert saved['nodes'][0]['meta'] == document, saved
-        assert len(saved['nodes'][0]['revision']) == 64, saved
+        saved = result(body, 'canvas_saved')
+        assert saved['items'][0]['id'] == brief_id and 'nodes' not in saved, saved
+        assert saved['revision'] == created['revision'], saved
+        # Full script/version history must never consume the model's tool-result budget.
+        long_text = 'A retained screenplay and its original creative direction. ' * 1000
+        large = copy.deepcopy(document)
+        large['items'].extend([
+            {'id': 'reference', 'kind': 'file', 'x': 300, 'y': 0,
+             'width': 280, 'height': 220, 'file': {'root': 'output',
+                'path': 'reference.jpg', 'name': 'reference.jpg', 'type': 'file',
+                'mime': 'image/jpeg', 'size_bytes': 400, 'modified_at': 1}},
+            {'id': 'script', 'kind': 'generation', 'modality': 'text',
+             'prompt': 'A retained creative direction', 'x': 620, 'y': 0,
+             'width': 360, 'height': 440, 'status': 'completed',
+             'output_text': long_text,
+             'versions': [{'id': f'draft-{index}', 'text': long_text,
+                           'prompt': 'Original direction', 'created_at': index}
+                          for index in range(6)],
+             'active_version': 'draft-5', 'final_version': 'draft-0'}])
+        large['edges'] = [{'id': 'brief-script', 'source': brief_id,
+                           'target': 'script', 'type': 'text'}]
+        status, _, raw = call(endpoint, 'PUT', f'/api/canvas/{session}', large,
+            extra={**auth, 'HTTP_IF_MATCH': saved['revision']})
+        assert status == 200, (status, raw)
+        revision = json.loads(raw)['revision']
+        respond(release, 'canvas_inspect', {}, 'canvas_large')
+        body, release = harness.Model.requests.get(timeout=8)
+        overview = result(body, 'canvas_large')
+        assert overview['revision'] == revision and 'nodes' not in overview, overview
+        assert overview['item_count'] == 3 and len(overview['items']) == 3, overview
+        assert overview['items'][2]['version_count'] == 6, overview
+        observed = next(item for item in body['messages']
+                        if item.get('tool_call_id') == 'canvas_large')
+        assert not json.loads(observed['content']).get('history_truncated'), observed
+        batch = {'request_id': 'prepare-video', 'revision': revision, 'operations': [
+            {'op': 'rename', 'node_id': 'reference', 'name': 'Scene one'},
+            {'op': 'add_generation', 'modality': 'video', 'prompt': 'Fight scene',
+             'name': 'Video step', 'ref': 'video'},
+            {'op': 'connect', 'source': 'script', 'target': '@video'}]}
+        respond(release, 'canvas_apply', batch, 'canvas_apply_large')
+        body, release = harness.Model.requests.get(timeout=8)
+        applied = result(body, 'canvas_apply_large')
+        generated_id = applied['changes'][1]['node_id']
+        status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}', extra=auth)
+        assert status == 200, (status, raw)
+        updated = json.loads(raw)['nodes'][0]['meta']
+        expected_prior = copy.deepcopy(large['items'])
+        expected_prior[1]['file']['name'] = 'Scene one'
+        assert updated['items'][:3] == expected_prior, updated
+        assert len(updated['items']) == 4 and updated['items'][3]['id'] == generated_id, updated
+        assert updated['items'][3]['title'] == 'Video step', updated
+        assert updated['edges'][0] == large['edges'][0] and len(updated['edges']) == 2, updated
+        assert updated['edges'][1]['target'] == generated_id, updated
+        respond(release, 'canvas_apply', batch, 'canvas_retry')
+        body, release = harness.Model.requests.get(timeout=8)
+        replay = result(body, 'canvas_retry')
+        assert replay['replayed'] is True and replay['revision'] == applied['revision'], replay
+        assert replay['changes'] == applied['changes'], replay
+        respond(release, 'canvas_apply', {'request_id': 'undo-video',
+            'revision': applied['revision'],
+            'operations': [{'op': 'undo', 'request_id': 'prepare-video'}]}, 'canvas_undo')
+        body, release = harness.Model.requests.get(timeout=8)
+        result(body, 'canvas_undo')
+        document = large
         release.delta = {'content': 'Canvas updated successfully.'}
         release.set()
         stream.wait('turn_end', turn=turn)
         status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}', extra=auth)
         assert status == 200 and json.loads(raw)['nodes'][0]['meta'] == document, (status, raw)
-        print('PASS: FastCGI runtime canvas tools resolve authenticated Web session mappings')
+        print('PASS: typed canvas batches retain large histories, resolve node refs, replay and undo atomically')
     finally:
         stream.close()
     status, _, _ = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=auth)

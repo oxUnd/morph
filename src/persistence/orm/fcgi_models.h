@@ -45,6 +45,18 @@ struct orm_fcgi_canvas_nodes_row {
 };
 extern const struct norm_model orm_fcgi_canvas_nodes;
 
+struct orm_fcgi_canvas_command_row {
+	nb_str id;
+	nb_str session_id;
+	nb_str actor_id;
+	nb_str request_json;
+	nb_str before_document;
+	nb_str after_revision;
+	nb_str response_json;
+	int64_t created_at;
+};
+extern const struct norm_model orm_fcgi_canvas_command;
+
 struct orm_fcgi_quota_profiles_row {
 	nb_str name;
 	int64_t daily_turns;

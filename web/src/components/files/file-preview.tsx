@@ -210,7 +210,7 @@ export function FilePreview({
     );
   if (!file) return null;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="@container/file flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <span className="mr-auto text-xs text-muted-foreground">
           {formatBytes(file.size_bytes)}

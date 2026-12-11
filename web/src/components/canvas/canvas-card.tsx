@@ -1,5 +1,11 @@
 import { CornerDownRight, GripHorizontal, Lock, type LucideIcon } from "lucide-react";
-import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { CANVAS_CARD_HEADER_HEIGHT, CANVAS_CARD_TITLE_SIZE, type Rect } from "@/lib/canvas";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +26,8 @@ export function CanvasCard({
   onDoubleClick,
   onResize,
   children,
+  autoHeight = false,
+  onMeasure,
 }: {
   id: string;
   label: string;
@@ -37,17 +45,40 @@ export function CanvasCard({
   onDoubleClick?: () => void;
   onResize: (event: PointerEvent) => void;
   children: ReactNode;
+  autoHeight?: boolean;
+  onMeasure?: (size: { width: number; height: number }) => void;
 }) {
+  const element = useRef<HTMLElement>(null);
+  const measured = useRef(onMeasure);
+  measured.current = onMeasure;
+  useLayoutEffect(() => {
+    const card = element.current;
+    if (!autoHeight || !card) return;
+    const measure = () => {
+      if (card.offsetWidth > 0 && card.offsetHeight > 0)
+        measured.current?.({ width: card.offsetWidth, height: card.offsetHeight });
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(card);
+    return () => observer?.disconnect();
+  }, [autoHeight]);
   return (
     <section
+      ref={element}
       aria-label={label}
       data-canvas-item={id}
       className={cn(
-        "group/canvas-item absolute flex flex-col rounded-lg border bg-card text-card-foreground shadow-sm",
+        "group/canvas-item absolute flex flex-col rounded border bg-card text-card-foreground shadow-sm",
         selected ? "border-primary ring-2 ring-primary/25" : "border-border",
         frame ? "z-0 border-dashed bg-primary/5 shadow-none" : "z-10",
       )}
-      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+      style={{
+        left: rect.x,
+        top: rect.y,
+        width: rect.width,
+        height: autoHeight ? "auto" : rect.height,
+      }}
     >
       <button
         type="button"
@@ -56,7 +87,7 @@ export function CanvasCard({
         title={title}
         style={{ height: CANVAS_CARD_HEADER_HEIGHT, fontSize: CANVAS_CARD_TITLE_SIZE }}
         className={cn(
-          "flex shrink-0 touch-none items-center gap-1.5 rounded-t-lg px-2 text-left font-normal leading-none text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex shrink-0 touch-none items-center gap-1 rounded-t px-1.5 text-left font-normal leading-none text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
           movable && "cursor-grab active:cursor-grabbing",
         )}
         onPointerDown={onPointerDown}

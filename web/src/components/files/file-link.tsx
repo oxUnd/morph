@@ -91,7 +91,7 @@ export function FileMedia({
       : file?.name || alt || "Generated file";
   const media =
     file?.mime.startsWith("image/") && mediaUrl ? (
-      <FileLink reference={file}>
+      <FileLink reference={file} className="block max-w-full">
         <img alt={alt} src={mediaUrl} className="my-3 max-h-[460px] max-w-full object-contain" />
       </FileLink>
     ) : file?.mime.startsWith("video/") && mediaUrl ? (
@@ -107,7 +107,7 @@ export function FileMedia({
       // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions
       <audio src={mediaUrl} controls preload="metadata" className="my-3 max-w-full" />
     ) : (
-      <span className="my-2 inline-flex items-center gap-2 text-sm">
+      <span className="my-2 inline-flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm">
         <FileText className="size-4 shrink-0 text-muted-foreground" />
         <FileLink reference={reference}>
           {alt || file?.name || reference.path || "Open file"}
@@ -124,7 +124,10 @@ export function FileMedia({
   if (collapsible) {
     if (nested) return <span>{file?.name || alt || "Generated file"}</span>;
     return (
-      <span ref={card} className="my-3 block min-w-0 rounded-xl border border-border bg-card">
+      <span
+        ref={card}
+        className="@container/file my-3 block w-full min-w-0 max-w-full rounded-xl border border-border bg-card"
+      >
         <span className="flex items-center gap-3 px-4 pt-3">
           <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
             {file?.mime.startsWith("image/") && objectUrl ? (
@@ -172,7 +175,7 @@ export function FileMedia({
     );
   }
   return (
-    <span className="relative inline-block max-w-full">
+    <span className="@container/file relative block min-w-0 max-w-full">
       {file && !nested && (
         <span className="absolute right-1 top-1 z-10 rounded bg-background/95">
           <FileActions file={file} />

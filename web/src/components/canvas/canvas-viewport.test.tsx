@@ -134,6 +134,33 @@ describe("canvas interaction", () => {
     expect(store.getSnapshot().dirty).toBe(false);
   });
 
+  it("edits zoom around the viewport center without changing selection or document data", async () => {
+    const { area, store, header } = await setup();
+    fireEvent.keyDown(header, { key: "Enter" });
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]") as HTMLElement;
+    const centerPoint = () => {
+      const origin = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(world.style.transform);
+      if (!origin) throw new Error("Missing viewport transform");
+      const zoom = Number(world.dataset.zoom);
+      return { x: (450 - Number(origin[1])) / zoom, y: (350 - Number(origin[2])) / zoom };
+    };
+    const before = centerPoint();
+    const input = screen.getByRole("textbox", { name: "Canvas zoom percentage" });
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "125" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(world.dataset.zoom).toBe("1.25");
+    expect(centerPoint().x).toBeCloseTo(before.x);
+    expect(centerPoint().y).toBeCloseTo(before.y);
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "250" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(world.dataset.zoom).toBe("1.25");
+    expect(header.getAttribute("aria-pressed")).toBe("true");
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
   it("deletes only canvas items and restores them with redo and undo", async () => {
     const { area, store } = await setup();
     fireEvent.keyDown(area, { key: "a", metaKey: true });
@@ -203,7 +230,7 @@ describe("canvas interaction", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
     const editing = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-    screen.getByRole("textbox").dispatchEvent(editing);
+    screen.getByRole("textbox", { name: "Edit canvas note" }).dispatchEvent(editing);
     expect(editing.defaultPrevented).toBe(false);
     expect(screen.queryByRole("menu")).toBeNull();
   });

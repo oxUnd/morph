@@ -1,17 +1,19 @@
-#include <gtest/gtest.h>
 #include <atomic>
+#include <gtest/gtest.h>
 #include <string>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 extern "C" {
-#include "persistence/orm/fcgi_canvas_board.h"
-#include "persistence/orm/fcgi_users.h"
-#include "persistence/orm/fcgi_sessions.h"
-#include "sapi/fastcgi/session_store.h"
-#include "sapi/fastcgi/services/canvas_tools.h"
 #include "agent/tool.h"
-#include "agent/tool_runtime.h"
 #include "agent/tool_context.h"
+#include "agent/tool_runtime.h"
+#include "persistence/orm/fcgi_artifacts.h"
+#include "persistence/orm/fcgi_canvas_board.h"
+#include "persistence/orm/fcgi_sessions.h"
+#include "persistence/orm/fcgi_users.h"
+#include "sapi/fastcgi/services/canvas_tools.h"
+#include "sapi/fastcgi/session_store.h"
 #include <nb/cleanup.h>
 }
 
@@ -30,91 +32,312 @@ class FastcgiCanvasTest : public testing::Test
 		ASSERT_NE(store, nullptr);
 		ASSERT_EQ(store_install_user(store, "owner", "canvas-test-password", owner), NB_OK);
 		ASSERT_EQ(
-			store_create_user(store, "editor", "canvas-test-password", "user", editor),
-			NB_OK);
+		    store_create_user(store, "editor", "canvas-test-password", "user", editor),
+		    NB_OK);
 		ASSERT_EQ(
-			store_create_user(store, "viewer", "canvas-test-password", "user", viewer),
-			NB_OK);
+		    store_create_user(store, "viewer", "canvas-test-password", "user", viewer),
+		    NB_OK);
 		ASSERT_EQ(store_session_attach(store, owner, "canvas-session", 1), NB_OK);
+	}
+	void TearDown() override { session_store_close(store); }
+};
+
+class FastcgiCanvasToolTest : public FastcgiCanvasTest
+{
+      protected:
+	struct tool_context *context = nullptr;
+	struct tool_registry registry = {};
+	struct tool_runtime_context runtime = {};
+	struct tool_result result = {};
+	void SetUp() override
+	{
+		FastcgiCanvasTest::SetUp();
+		context = tool_context_create(nullptr, "/tmp", "/tmp");
+		ASSERT_NE(context, nullptr);
+		tool_registry_init(nullptr, &registry);
+		registry.permission_context = context;
+		ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, store), NB_OK);
+		const struct permission_policy policy = {PERMISSION_FULL, PERMISSION_NEVER,
+							 PERMISSION_USER};
+		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+		runtime.user_id = owner;
+		runtime.memory_session_id = 1;
+		runtime.credit_session_id = "independent-runtime-display-id";
+		tool_result_init(&result);
+		result.runtime = &runtime;
 	}
 	void TearDown() override
 	{
-		session_store_close(store);
+		tool_result_cleanup(&result);
+		tool_registry_cleanup(&registry);
+		tool_context_destroy(context);
+		FastcgiCanvasTest::TearDown();
+	}
+	std::string Revision()
+	{
+		struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+		if (canvas_board_get(store, "canvas-session", owner, &board))
+			return "unavailable";
+		return board.revision;
+	}
+	std::string Document()
+	{
+		struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+		if (canvas_board_get(store, "canvas-session", owner, &board))
+			return "unavailable";
+		return board.document;
+	}
+	int Apply(const std::string &request, const std::string &revision,
+		  const std::string &operations)
+	{
+		std::string input = "{\"request_id\":\"" + request + "\",\"revision\":\"" +
+				    revision + "\",\"operations\":" + operations + "}";
+		return tool_exec(&registry, "canvas_apply", input.c_str(), &result);
 	}
 };
 
-static void canvas_permission_cleanup(struct tool_context **owner)
+TEST_F(FastcgiCanvasToolTest, ToolsRespectFullAskAutoAndReadOnlyIncludingMissingAdapters)
 {
-	tool_context_destroy(*owner);
+	ASSERT_EQ(Apply("create", "0", "[{\"op\":\"add_note\",\"text\":\"Creative direction\"}]"),
+		  NB_OK);
+	std::string revision = Revision(), original = Document();
+	cJSON *change =
+	    cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result.data, "changes"), 0);
+	std::string id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(change, "node_id"));
+	std::string operations =
+	    "[{\"op\":\"rename\",\"node_id\":\"" + id + "\",\"name\":\"Brief\"}]";
+	const std::vector<permission_policy> policies = {
+	    {PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+	    {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+	    {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL},
+	};
+	for (const auto &policy : policies) {
+		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+		EXPECT_NE(Apply("rename", revision, operations), NB_OK);
+		EXPECT_EQ(Document(), original);
+		EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{}", &result), NB_OK);
+	}
+
+	struct permission_policy ask = {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST,
+					PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &ask), NB_OK);
+	tool_context_set_review_adapters(
+	    context,
+	    [](const struct tool_operation *, struct permission_review *review, void *) -> int {
+		    review->verdict = TOOL_OP_DENY;
+		    return NB_OK;
+	    },
+	    nullptr, nullptr, nullptr);
+	EXPECT_NE(Apply("rename", revision, operations), NB_OK);
+	EXPECT_EQ(Document(), original);
+	tool_context_set_review_adapters(
+	    context,
+	    [](const struct tool_operation *, struct permission_review *review, void *) -> int {
+		    review->verdict = TOOL_OP_ALLOW;
+		    return NB_OK;
+	    },
+	    nullptr, nullptr, nullptr);
+	ASSERT_EQ(Apply("rename", revision, operations), NB_OK);
+	revision = Revision();
+	ask.reviewer = PERMISSION_MODEL;
+	ASSERT_EQ(tool_context_set_permission_policy(context, &ask), NB_OK);
+	tool_context_set_review_adapters(
+	    context, nullptr, nullptr,
+	    [](const struct tool_operation *, struct permission_review *review, void *) -> int {
+		    review->verdict = TOOL_OP_ALLOW;
+		    return NB_OK;
+	    },
+	    nullptr);
+	EXPECT_EQ(Apply("rename-auto", revision, operations), NB_OK);
 }
 
-TEST_F(FastcgiCanvasTest, ToolsRespectFullAskAutoAndReadOnlyIncludingMissingAdapters)
+TEST_F(FastcgiCanvasToolTest, ResolvesTrustedBindingsAndRemovesLegacyTools)
 {
-	struct tool_context *context NB_CLEANUP(canvas_permission_cleanup) =
-		tool_context_create(nullptr, "/tmp", "/tmp");
-	ASSERT_NE(context, nullptr);
-	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
-	tool_registry_init(nullptr, &registry);
-	registry.permission_context = context;
-	ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, store), NB_OK);
-	struct tool_runtime_context runtime = {};
+	EXPECT_EQ(tool_borrow(&registry, "canvas_read"), nullptr);
+	EXPECT_EQ(tool_borrow(&registry, "canvas_update"), nullptr);
+	ASSERT_NE(tool_borrow(&registry, "canvas_inspect"), nullptr);
+	ASSERT_NE(tool_borrow(&registry, "canvas_apply"), nullptr);
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", "{}", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetObjectItemCaseSensitive(result.data, "nodes"), nullptr);
+	EXPECT_STREQ(
+	    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(result.data, "revision")), "0");
+	ASSERT_EQ(store_session_attach(store, editor, "another-owner-session", 1), NB_OK);
+	runtime.user_id = editor;
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", "{}", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(result.data, "item_count")),
+		  0);
 	runtime.user_id = owner;
-	runtime.memory_session_id = 1;
-	runtime.credit_session_id = "internal-display-id";
-	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
-	tool_result_init(&result);
-	result.runtime = &runtime;
-	struct permission_policy policy = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
-	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
-	std::string arguments = std::string("{\"revision\":\"0\",\"document\":") + note + "}";
-	ASSERT_EQ(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	ASSERT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_OK);
-	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
-	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &saved), NB_OK);
-	arguments =
-		std::string("{\"revision\":\"") + saved.revision + "\",\"document\":" + empty + "}";
-	policy = {PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER};
-	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
-	EXPECT_NE(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	EXPECT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_OK);
-	policy = {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER};
-	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
-	EXPECT_NE(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	tool_context_set_review_adapters(
-		context,
-		[](const struct tool_operation *, struct permission_review *review, void *) -> int {
-			review->verdict = TOOL_OP_DENY;
-			return NB_OK;
-		},
-		nullptr, nullptr, nullptr);
-	EXPECT_NE(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	struct fcgi_canvas_board unchanged NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
-	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &unchanged), NB_OK);
-	EXPECT_STREQ(unchanged.document, note);
-	tool_context_set_review_adapters(
-		context,
-		[](const struct tool_operation *, struct permission_review *review, void *) -> int {
-			review->verdict = TOOL_OP_ALLOW;
-			return NB_OK;
-		},
-		nullptr, nullptr, nullptr);
-	ASSERT_EQ(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	struct fcgi_canvas_board reviewed NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
-	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &reviewed), NB_OK);
-	arguments = std::string("{\"revision\":\"") + reviewed.revision +
-		    "\",\"document\":" + note + "}";
-	tool_context_set_review_adapters(context, nullptr, nullptr, nullptr, nullptr);
-	policy.reviewer = PERMISSION_MODEL;
-	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
-	EXPECT_NE(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	tool_context_set_review_adapters(
-		context, nullptr, nullptr,
-		[](const struct tool_operation *, struct permission_review *review, void *) -> int {
-			review->verdict = TOOL_OP_ALLOW;
-			return NB_OK;
-		},
-		nullptr);
-	EXPECT_EQ(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
+	runtime.memory_session_id = 99;
+	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{}", &result), NB_ERR_NOT_FOUND);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+			 cJSON_GetObjectItemCaseSensitive(result.envelope, "error"), "code")),
+		     "canvas_unavailable");
+	runtime.agent_depth = 1;
+	runtime.root_session_id = 1;
+	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{}", &result), NB_OK);
+	runtime.root_session_id = 0;
+	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{}", &result), NB_ERR_NOT_FOUND);
+}
+
+TEST_F(FastcgiCanvasToolTest, BatchesAreStrictAtomicIdempotentAndUndoable)
+{
+	const std::string create = R"([{"op":"add_note","text":"Original","ref":"brief"},
+{"op":"rename","node_id":"@brief","name":"Scene one"},
+{"op":"add_generation","modality":"video","prompt":"A scene","ref":"render"},
+{"op":"connect","source":"@brief","target":"@render"}])";
+	ASSERT_EQ(Apply("create-scene", "0", create), NB_OK);
+	const std::string saved = Document(), revision = Revision();
+	EXPECT_EQ(Apply("create-scene", "0", create), NB_OK);
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result.data, "replayed")));
+	EXPECT_EQ(Document(), saved);
+	EXPECT_EQ(Apply("create-scene", revision, "[{\"op\":\"add_note\",\"text\":\"Other\"}]"),
+		  NB_ERR_EXISTS);
+	EXPECT_EQ(Apply("stale", "0", create), NB_ERR_AGAIN);
+	for (const auto *operations :
+	     {"[{\"op\":\"add_note\",\"text\":\"Discard\"},{\"op\":\"move\",\"node_id\":"
+	      "\"missing\",\"x\":0,\"y\":0}]",
+	      "[{\"op\":\"add_note\",\"text\":\"Discard\",\"versions\":[]}]",
+	      "[{\"op\":\"add_note\",\"text\":\"Discard\",\"x\":-100001}]",
+	      "[{\"op\":\"unknown\"}]", "[{\"op\":\"add_note\",\"text\":3}]",
+	      "[{\"op\":\"add_note\",\"text\":\"Discard\",\"ref\":\"same\"},{\"op\":\"add_note\","
+	      "\"text\":\"Discard\",\"ref\":\"same\"}]",
+	      "[{\"op\":\"undo\",\"request_id\":\"create-scene\"},{\"op\":\"add_note\",\"text\":"
+	      "\"Other\"}]"}) {
+		EXPECT_NE(Apply("invalid", revision, operations), NB_OK);
+		EXPECT_EQ(Document(), saved);
+	}
+
+	ASSERT_EQ(
+	    Apply("undo-scene", revision, "[{\"op\":\"undo\",\"request_id\":\"create-scene\"}]"),
+	    NB_OK);
+	cJSON *undone NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(undone, "items")), 0);
+	ASSERT_EQ(
+	    Apply("redo-scene", Revision(), "[{\"op\":\"undo\",\"request_id\":\"undo-scene\"}]"),
+	    NB_OK);
+	EXPECT_EQ(Document(), saved);
+	ASSERT_EQ(
+	    Apply("later-edit", Revision(), "[{\"op\":\"add_note\",\"text\":\"Keep later edit\"}]"),
+	    NB_OK);
+	const std::string later = Document();
+	EXPECT_EQ(
+	    Apply("unsafe-undo", Revision(), "[{\"op\":\"undo\",\"request_id\":\"create-scene\"}]"),
+	    NB_ERR_AGAIN);
+	EXPECT_EQ(Document(), later);
+}
+
+TEST_F(FastcgiCanvasToolTest, ServerResolvesAssetsAndPreventsForgedMetadataOrDuplicateFiles)
+{
+	char asset[64] = {}, foreign[64] = {}, unrelated[64] = {};
+	const std::string path = std::string(owner) + "/result.mp4";
+	ASSERT_EQ(store_artifact_register(store, owner, "canvas-session", "video", "video/mp4",
+					  "result.mp4", path.c_str(), 1000, asset),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register(store, editor, "other", "video", "video/mp4",
+					  "foreign.mp4", "foreign.mp4", 1000, foreign),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register(store, owner, "other", "video", "video/mp4", "other.mp4",
+					  "other.mp4", 1000, unrelated),
+		  NB_OK);
+	const std::string operations = std::string("[{\"op\":\"add_file\",\"asset_id\":\"") +
+				       asset + "\",\"name\":\"Fight scene\"}]";
+	ASSERT_EQ(Apply("add-video", "0", operations), NB_OK);
+	const std::string saved = Document();
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved.c_str());
+	cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
+	cJSON *file = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(items, 0), "file");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(file, "path")),
+		     "result.mp4");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(file, "artifact")),
+		     asset);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(file, "name")),
+		     "Fight scene");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(file, "size_bytes")), 1000);
+	ASSERT_EQ(Apply("reuse-video", Revision(), operations), NB_OK);
+	EXPECT_EQ(Document(), saved);
+	for (const char *id : {foreign, unrelated}) {
+		const std::string invalid =
+		    std::string("[{\"op\":\"add_file\",\"asset_id\":\"") + id + "\"}]";
+		EXPECT_NE(Apply("invalid-asset", Revision(), invalid), NB_OK);
+		EXPECT_EQ(Document(), saved);
+	}
+
+	EXPECT_NE(Apply("forge-metadata", Revision(),
+			std::string("[{\"op\":\"add_file\",\"asset_id\":\"") + asset +
+			    "\",\"file\":{\"path\":\"private.mp4\"}}]"),
+		  NB_OK);
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"assets\"}", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result.data, "items")), 1);
+	for (const auto *input : {"{\"limit\":0}", "{\"offset\":-1}", "{\"view\":\"versions\"}",
+				  "{\"document\":{}}", "{\"limit\":21}", "{\"offset\":1.5}"})
+		EXPECT_EQ(tool_exec(&registry, "canvas_inspect", input, &result), NB_ERR_INVAL);
+
+	std::string display_name;
+	for (int count = 0; count < 100; count++)
+		display_name += "场";
+
+	const char *node = cJSON_GetStringValue(
+	    cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(items, 0), "id"));
+	EXPECT_EQ(Apply("unicode-name", Revision(),
+			std::string("[{\"op\":\"rename\",\"node_id\":\"") + node +
+			    "\",\"name\":\"" + display_name + "\"}]"),
+		  NB_OK);
+}
+
+TEST_F(FastcgiCanvasToolTest, CommandsRetainVersionsAndInvalidateDependents)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[{
+"id":"script","kind":"generation","modality":"text","prompt":"Original",
+"x":0,"y":0,"width":360,"height":440,"status":"completed","output_text":"First",
+"versions":[{"id":"first","text":"First","prompt":"Original","created_at":1,
+"internal_payload":"Retain in storage only"},
+{"id":"second","text":"Second","prompt":"Original","created_at":2}],
+"active_version":"first","final_version":"first"},
+{"id":"render","kind":"generation","modality":"video","prompt":"Render",
+"x":400,"y":0,"width":360,"height":440,"status":"completed","versions":[]}],
+"edges":[{"id":"wire","source":"script","target":"render","type":"text"}]})";
+	struct fcgi_canvas_board initial NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &initial), NB_OK);
+	ASSERT_EQ(
+	    Apply("choose-version", initial.revision,
+		  "[{\"op\":\"select_version\",\"node_id\":\"script\",\"version_id\":\"second\"},{"
+		  "\"op\":\"rename\",\"node_id\":\"script\",\"name\":\"Scene one\"}]"),
+	    NB_OK);
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
+	cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
+	cJSON *script = cJSON_GetArrayItem(items, 0), *render = cJSON_GetArrayItem(items, 1);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(script, "output_text")),
+		     "Second");
+	EXPECT_STREQ(
+	    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(script, "final_version")),
+	    "first");
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(script, "versions")), 2);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(render, "status")),
+		     "stale");
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect",
+			    "{\"view\":\"versions\",\"node_id\":\"script\",\"limit\":1}", &result),
+		  NB_OK);
+	EXPECT_EQ(cJSON_GetObjectItemCaseSensitive(
+		      cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result.data, "items"), 0),
+		      "internal_payload"),
+		  nullptr);
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result.data, "has_more")));
+	EXPECT_EQ(
+	    cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(result.data, "next_offset")), 1);
+	const std::string saved = Document();
+	EXPECT_EQ(Apply("cyclic", Revision(),
+			"[{\"op\":\"connect\",\"source\":\"render\",\"target\":\"script\"}]"),
+		  NB_ERR_INVAL);
+	EXPECT_EQ(Document(), saved);
+	ASSERT_EQ(
+	    Apply("disconnect", Revision(), "[{\"op\":\"disconnect\",\"connection_id\":\"wire\"}]"),
+	    NB_OK);
+	ASSERT_EQ(Apply("remove", Revision(), "[{\"op\":\"remove\",\"node_id\":\"render\"}]"),
+		  NB_OK);
+	ASSERT_EQ(
+	    Apply("mark-final", Revision(),
+		  "[{\"op\":\"mark_final\",\"node_id\":\"script\",\"version_id\":\"second\"}]"),
+	    NB_OK);
 }
 
 TEST_F(FastcgiCanvasTest, AtomicRevisionRejectsStaleWritersAndSurvivesReload)
@@ -134,53 +357,6 @@ TEST_F(FastcgiCanvasTest, AtomicRevisionRejectsStaleWritersAndSurvivesReload)
 	EXPECT_STREQ(read.revision, saved.revision);
 }
 
-TEST_F(FastcgiCanvasTest, ToolsResolveWebIdsFromTheAuthenticatedRuntimeSession)
-{
-	struct tool_context *context NB_CLEANUP(canvas_permission_cleanup) =
-		tool_context_create(nullptr, "/tmp", "/tmp");
-	ASSERT_NE(context, nullptr);
-	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
-	tool_registry_init(nullptr, &registry);
-	registry.permission_context = context;
-	ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, store), NB_OK);
-	struct permission_policy policy = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
-	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
-	struct tool_runtime_context runtime = {};
-	runtime.user_id = owner;
-	runtime.memory_session_id = 1;
-	runtime.credit_session_id = "runtime-display-differs-from-web-id";
-	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
-	tool_result_init(&result);
-	result.runtime = &runtime;
-	ASSERT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_OK);
-	std::string arguments = std::string("{\"revision\":\"0\",\"document\":") + note + "}";
-	ASSERT_EQ(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_OK);
-	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
-	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &saved), NB_OK);
-	EXPECT_STREQ(saved.document, note);
-	arguments = std::string("{\"revision\":\"") + saved.revision +
-		    "\",\"document\":{\"format\":\"morph.canvas\",\"version\":2,\"items\":[]}}";
-	EXPECT_EQ(tool_exec(&registry, "canvas_update", arguments.c_str(), &result), NB_ERR_INVAL);
-	EXPECT_NE(std::string(result.text.ptr, result.text.len).find("validation failed"),
-		  std::string::npos);
-	ASSERT_EQ(store_session_attach(store, editor, "another-user-web-id", 1), NB_OK);
-	runtime.user_id = editor;
-	ASSERT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_OK);
-	EXPECT_NE(std::string(result.text.ptr, result.text.len).find("\"items\":[]"),
-		  std::string::npos);
-	runtime.memory_session_id = 99;
-	runtime.credit_session_id = "canvas-session";
-	EXPECT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_ERR_NOT_FOUND);
-	EXPECT_NE(std::string(result.text.ptr, result.text.len).find("Stop retrying"),
-		  std::string::npos);
-	runtime.agent_depth = 1;
-	runtime.root_session_id = 1;
-	runtime.credit_session_id = "unrelated-display-id";
-	ASSERT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_OK);
-	runtime.root_session_id = 0;
-	EXPECT_EQ(tool_exec(&registry, "canvas_read", "{}", &result), NB_ERR_NOT_FOUND);
-}
-
 TEST_F(FastcgiCanvasTest, CreativeVersionsPersistAndInvalidChoicesLeaveTheBoardUnchanged)
 {
 	const std::string document = R"({"format":"morph.canvas","version":1,"items":[{
@@ -196,18 +372,19 @@ TEST_F(FastcgiCanvasTest, CreativeVersionsPersistAndInvalidChoicesLeaveTheBoardU
 	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &read), NB_OK);
 	EXPECT_STREQ(read.document, document.c_str());
 	const std::vector<std::pair<std::string, std::string>> invalid_fields = {
-		{"\"final_version\":\"first\"", "\"final_version\":\"missing\""},
-		{"\"id\":\"second\"", "\"id\":\"first\""},
-		{"\"created_at\":2", "\"created_at\":-1"},
-		{"\"text\":\"Second draft\"", "\"text\":\"Second draft\",\"file_id\":\"file\""},
-		{"\"text\":\"Second draft\"", "\"file_id\":\"\""},
+	    {"\"final_version\":\"first\"", "\"final_version\":\"missing\""},
+	    {"\"id\":\"second\"", "\"id\":\"first\""},
+	    {"\"created_at\":2", "\"created_at\":-1"},
+	    {"\"text\":\"Second draft\"", "\"text\":\"Second draft\",\"file_id\":\"file\""},
+	    {"\"text\":\"Second draft\"", "\"file_id\":\"\""},
 	};
 	for (const auto &field : invalid_fields) {
 		std::string invalid = document;
 		invalid.replace(invalid.find(field.first), field.first.size(), field.second);
 		struct fcgi_canvas_board rejected NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
 		EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, saved.revision,
-					   invalid.c_str(), &rejected), NB_ERR_INVAL);
+					   invalid.c_str(), &rejected),
+			  NB_ERR_INVAL);
 	}
 
 	struct fcgi_canvas_board unchanged NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
@@ -223,8 +400,9 @@ TEST_F(FastcgiCanvasTest, CreativeVersionsPersistAndInvalidChoicesLeaveTheBoardU
 	char *legacy_json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(legacy);
 	ASSERT_NE(legacy_json, nullptr);
 	struct fcgi_canvas_board stale NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
-	EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, saved.revision,
-				   legacy_json, &stale), NB_ERR_STALE);
+	EXPECT_EQ(
+	    canvas_board_put(store, "canvas-session", owner, saved.revision, legacy_json, &stale),
+	    NB_ERR_STALE);
 }
 
 TEST_F(FastcgiCanvasTest, ExactlyOneConcurrentCreatorCommits)
@@ -235,7 +413,7 @@ TEST_F(FastcgiCanvasTest, ExactlyOneConcurrentCreatorCommits)
 		writers.emplace_back([&]() {
 			struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
 			int rc =
-				canvas_board_put(store, "canvas-session", owner, "0", note, &board);
+			    canvas_board_put(store, "canvas-session", owner, "0", note, &board);
 			if (rc == NB_OK)
 				success++;
 			else if (rc == NB_ERR_AGAIN)
@@ -283,8 +461,8 @@ TEST_F(FastcgiCanvasTest, ViewerCommentsAreAttributedAndFileAccessRequiresAnExac
 	char user[64], root[16];
 	char *path NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	EXPECT_EQ(
-		canvas_board_file(store, "canvas-session", viewer, "not-a-card", user, root, &path),
-		NB_ERR_NOT_FOUND);
+	    canvas_board_file(store, "canvas-session", viewer, "not-a-card", user, root, &path),
+	    NB_ERR_NOT_FOUND);
 	EXPECT_EQ(path, nullptr);
 }
 
@@ -311,8 +489,8 @@ TEST_F(FastcgiCanvasTest, GraphValidationRejectsMismatchedTypesAndCycles)
 			    "\"prompt\":\"Poster\","
 			    "\"x\":320,\"y\":0,\"width\":280,\"height\":240}],\"edges\":";
 	std::string invalid =
-		std::string(nodes) +
-		"[{\"id\":\"a\",\"source\":\"text\",\"target\":\"image\",\"type\":\"video\"}]}";
+	    std::string(nodes) +
+	    "[{\"id\":\"a\",\"source\":\"text\",\"target\":\"image\",\"type\":\"video\"}]}";
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
 	EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, "0", invalid.c_str(), &board),
 		  NB_ERR_INVAL);
@@ -321,8 +499,8 @@ TEST_F(FastcgiCanvasTest, GraphValidationRejectsMismatchedTypesAndCycles)
 	EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, "0", invalid.c_str(), &board),
 		  NB_ERR_INVAL);
 	std::string valid =
-		std::string(nodes) +
-		"[{\"id\":\"a\",\"source\":\"text\",\"target\":\"image\",\"type\":\"text\"}]}";
+	    std::string(nodes) +
+	    "[{\"id\":\"a\",\"source\":\"text\",\"target\":\"image\",\"type\":\"text\"}]}";
 	invalid = valid;
 	invalid.insert(invalid.find("\"prompt\":\"Brief\""), "\"status\":123,");
 	EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, "0", invalid.c_str(), &board),
@@ -344,4 +522,113 @@ TEST_F(FastcgiCanvasTest, CommentsAreBoundedAndCannotTargetMissingItems)
 
 	EXPECT_EQ(canvas_board_comment(store, "canvas-session", owner, "brief", "Overflow"),
 		  NB_ERR_RANGE);
+}
+
+TEST_F(FastcgiCanvasToolTest, ConcurrentIdenticalRequestsCreateOnlyOneNode)
+{
+	const std::string input = R"({"request_id":"concurrent-create","revision":"0",
+"operations":[{"op":"add_note","text":"One node"}]})";
+	std::atomic<bool> start{false};
+	int statuses[2] = {NB_ERR_STATE, NB_ERR_STATE};
+	std::string ids[2];
+	std::vector<std::thread> workers;
+	for (size_t index = 0; index < 2; index++) {
+		workers.emplace_back([&, index] {
+			while (!start.load())
+				std::this_thread::yield();
+
+			struct tool_result response NB_CLEANUP(tool_result_cleanup) = {};
+			tool_result_init(&response);
+			response.runtime = &runtime;
+			statuses[index] =
+			    tool_exec(&registry, "canvas_apply", input.c_str(), &response);
+			cJSON *change = cJSON_GetArrayItem(
+			    cJSON_GetObjectItemCaseSensitive(response.data, "changes"), 0);
+			const char *id = cJSON_GetStringValue(
+			    cJSON_GetObjectItemCaseSensitive(change, "node_id"));
+			if (id)
+				ids[index] = id;
+		});
+	}
+
+	start.store(true);
+	for (auto &worker : workers)
+		worker.join();
+
+	EXPECT_EQ(statuses[0], NB_OK);
+	EXPECT_EQ(statuses[1], NB_OK);
+	EXPECT_FALSE(ids[0].empty());
+	EXPECT_EQ(ids[0], ids[1]);
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(document, "items")), 1);
+}
+
+TEST_F(FastcgiCanvasToolTest, RetainsTheLatestSixteenBatchesWithoutLosingCurrentReplay)
+{
+	const std::string operations = "[{\"op\":\"add_note\",\"text\":\"A retained note\"}]";
+	std::string latest_base;
+	for (int index = 0; index < 18; index++) {
+		latest_base = Revision();
+		ASSERT_EQ(Apply("batch-" + std::to_string(index), latest_base, operations), NB_OK);
+	}
+
+	const std::string saved = Document();
+	EXPECT_EQ(Apply("batch-0", "0", operations), NB_ERR_AGAIN);
+	EXPECT_EQ(Apply("batch-17", latest_base, operations), NB_OK);
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result.data, "replayed")));
+	EXPECT_EQ(
+	    Apply("expired-undo", Revision(), "[{\"op\":\"undo\",\"request_id\":\"batch-0\"}]"),
+	    NB_ERR_NOT_FOUND);
+	EXPECT_EQ(Document(), saved);
+}
+
+static void canvas_file_store_cleanup(struct session_store **store)
+{
+	session_store_close(*store);
+	*store = nullptr;
+}
+
+TEST_F(FastcgiCanvasTest, CommandReplayAndUndoSurviveStoreReopen)
+{
+	char path[] = "/tmp/morph-canvas-command-XXXXXX";
+	int descriptor = mkstemp(path);
+	ASSERT_GE(descriptor, 0);
+	ASSERT_EQ(close(descriptor), 0);
+	struct session_store *file_store NB_CLEANUP(canvas_file_store_cleanup) =
+	    session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	char actor[64] = {};
+	ASSERT_EQ(store_install_user(file_store, "owner", "canvas-test-password", actor), NB_OK);
+	ASSERT_EQ(store_session_attach(file_store, actor, "durable", 1), NB_OK);
+	cJSON *changes NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	ASSERT_NE(changes, nullptr);
+	const char *request = "{\"revision\":\"0\",\"request_id\":\"persisted\",\"operations\":[]}";
+	char *saved NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_command_commit(file_store, "durable", actor, "persisted", request, "0",
+					note, changes, &saved),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	char *replayed NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(
+	    canvas_command_replay(file_store, "durable", actor, "persisted", request, &replayed),
+	    NB_OK);
+	ASSERT_NE(replayed, nullptr);
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(file_store, "durable", actor, &board), NB_OK);
+	char *restored NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_command_undo_document(file_store, "durable", actor, "persisted",
+					       board.revision, &restored),
+		  NB_OK);
+	EXPECT_STREQ(restored, empty);
+	ASSERT_EQ(store_session_forget(file_store, "durable", actor), NB_OK);
+	ASSERT_EQ(store_session_attach(file_store, actor, "durable", 1), NB_OK);
+	char *forgotten NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(
+	    canvas_command_replay(file_store, "durable", actor, "persisted", request, &forgotten),
+	    NB_OK);
+	EXPECT_EQ(forgotten, nullptr);
+	canvas_file_store_cleanup(&file_store);
+	EXPECT_EQ(unlink(path), 0);
 }

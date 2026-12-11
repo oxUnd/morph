@@ -3,15 +3,19 @@ export function MediaPreview({
   mime,
   url,
   onError,
+  compact = false,
 }: {
   name: string;
   mime: string;
   url: string;
   onError: () => void;
+  compact?: boolean;
 }) {
   const fitted = "block h-auto max-h-full w-auto max-w-full flex-none object-contain";
   return (
-    <div className="absolute inset-0 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-muted/30 p-4">
+    <div
+      className={`absolute inset-0 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-muted/30 ${compact ? "p-1" : "p-4"}`}
+    >
       {mime.startsWith("image/") ? (
         <img className={fitted} src={url} alt={name} onError={onError} />
       ) : mime.startsWith("video/") ? (

@@ -1,5 +1,8 @@
 # Manual file-manager benchmark
 
+For the isolated Canvas layout and version-review browser regression, see
+[canvas-layout.md](canvas-layout.md).
+
 This benchmark is opt-in. It is not registered with CTest, Vitest or CI. Daily
 tests use small synthetic fixtures and never download or scan Linux source.
 

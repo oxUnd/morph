@@ -8,9 +8,7 @@ import {
   Layers,
   Lock,
   Maximize,
-  Minus,
   MousePointer2,
-  Plus,
   Redo2,
   SlidersHorizontal,
   StickyNote,
@@ -23,12 +21,12 @@ import {
 import {
   type KeyboardEvent,
   type PointerEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import {
   arrangeCanvas,
@@ -45,11 +43,18 @@ import {
   zoomAt,
 } from "@/lib/canvas";
 import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
-import { canvasBoardItems, generationVersions } from "@/lib/canvas-creative";
+import {
+  canvasBoardItems,
+  currentVersion,
+  generationVersions,
+  versionFile,
+} from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
+import { CanvasButton as Button } from "./canvas-button";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { CanvasItemView } from "./canvas-item";
+import { CanvasZoom } from "./canvas-zoom";
 
 interface Gesture {
   pointerId: number;
@@ -57,6 +62,7 @@ interface Gesture {
   start: Point;
   view: Viewport;
   items: CanvasItem[];
+  layout: CanvasItem[];
   ids: string[];
   additive: string[];
 }
@@ -101,7 +107,41 @@ export function CanvasViewport({
   const previewRef = useRef<CanvasItem[] | null>(null);
   const fitRequest = useRef(-1);
   const focused = useRef<string | undefined>(undefined);
-  const displayed = canvasBoardItems({ ...store.getSnapshot().document, items: preview ?? items });
+  const measurements = useRef(new Map<string, { width: number; height: number }>());
+  const [, updateLayout] = useState(0);
+  const document = store.getSnapshot().document;
+  const autoHeight = useCallback(
+    (item: CanvasItem) => {
+      const file =
+        item.kind === "file"
+          ? item
+          : item.kind === "generation"
+            ? versionFile(document, currentVersion(document, item))
+            : undefined;
+      return !!file?.file.mime.startsWith("image/");
+    },
+    [document],
+  );
+  const measuredItem = useCallback(
+    (item: CanvasItem): CanvasItem => {
+      const size = measurements.current.get(item.id);
+      return autoHeight(item) && size && Math.abs(size.width - item.width) < 1
+        ? { ...item, height: size.height }
+        : item;
+    },
+    [autoHeight],
+  );
+  const layout = useCallback(
+    (items: CanvasItem[]) => canvasBoardItems({ ...document, items }).map(measuredItem),
+    [document, measuredItem],
+  );
+  const measureCard = useCallback((id: string, size: { width: number; height: number }) => {
+    const before = measurements.current.get(id);
+    if (before?.width === size.width && before.height === size.height) return;
+    measurements.current.set(id, size);
+    updateLayout((value) => value + 1);
+  }, []);
+  const displayed = layout(preview ?? items);
   const readonly = store.getSnapshot().role === "viewer";
   const [context, setContext] = useState<{ point: Point; world: Point; ids: string[] } | null>(
     null,
@@ -109,7 +149,7 @@ export function CanvasViewport({
   const [contextError, setContextError] = useState("");
   function fitLayout(layout: CanvasItem[]) {
     const size = root.current?.getBoundingClientRect();
-    if (size?.width && size.height) setView(fitCanvas(layout, size));
+    if (size?.width && size.height) setView(fitCanvas(layout.map(measuredItem), size));
   }
   function openContext(point: Point, id?: string) {
     finish(true);
@@ -136,8 +176,7 @@ export function CanvasViewport({
 
   function fitAll() {
     const size = root.current?.getBoundingClientRect();
-    if (size?.width && size.height)
-      setView(fitCanvas(canvasBoardItems({ ...store.getSnapshot().document, items }), size));
+    if (size?.width && size.height) setView(fitCanvas(layout(items), size));
   }
   useLayoutEffect(() => {
     if (!visible || fitRequest.current === fitVersion) return;
@@ -145,7 +184,7 @@ export function CanvasViewport({
     const fitWhenMeasured = () => {
       const size = element?.getBoundingClientRect();
       if (!size?.width || !size.height) return;
-      setView(fitCanvas(canvasBoardItems({ ...store.getSnapshot().document, items }), size));
+      setView(fitCanvas(layout(items), size));
       fitRequest.current = fitVersion;
     };
     fitWhenMeasured();
@@ -153,7 +192,7 @@ export function CanvasViewport({
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitWhenMeasured);
     if (element && fitRequest.current !== fitVersion) observer?.observe(element);
     return () => observer?.disconnect();
-  }, [visible, fitVersion, items, store.getSnapshot]);
+  }, [visible, fitVersion, items, layout]);
 
   useEffect(() => {
     const element = root.current;
@@ -180,12 +219,12 @@ export function CanvasViewport({
 
   useLayoutEffect(() => {
     if (!visible || !focusId || focused.current === focusId) return;
-    const item = items.find((item) => item.id === focusId);
+    const item = layout(items).find((item) => item.id === focusId);
     const size = root.current?.getBoundingClientRect();
     if (!item || !size?.width || !size.height) return;
     setView(fitCanvas([item], size));
     focused.current = focusId;
-  }, [focusId, items, visible]);
+  }, [focusId, items, visible, layout]);
 
   function point(event: PointerEvent): Point {
     const rect = root.current?.getBoundingClientRect();
@@ -210,6 +249,7 @@ export function CanvasViewport({
       start: point(event),
       view,
       items,
+      layout: displayed,
       ids: kind === "move" ? expandGroups(ids) : ids,
       additive: event.shiftKey ? selected : [],
     };
@@ -251,11 +291,7 @@ export function CanvasViewport({
       const next = current.items.map((item) => {
         if (!current.ids.includes(item.id)) return item;
         return current.kind === "resize"
-          ? {
-              ...item,
-              width: Math.max(160, Math.min(2400, item.width + dx)),
-              height: Math.max(120, Math.min(2400, item.height + dy)),
-            }
+          ? resizeItem(item, current.layout.find((rect) => rect.id === item.id) ?? item, dx, dy)
           : {
               ...item,
               x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
@@ -277,6 +313,17 @@ export function CanvasViewport({
     setMarquee(null);
     if (root.current?.hasPointerCapture(current.pointerId))
       root.current.releasePointerCapture(current.pointerId);
+  }
+  function resizeItem(item: CanvasItem, rect: Rect, dx: number, dy: number): CanvasItem {
+    if (autoHeight(item)) {
+      const delta = Math.abs(dx) >= Math.abs(dy) ? dx : (dy * rect.width) / rect.height;
+      return { ...item, width: Math.max(160, Math.min(2400, item.width + delta)) };
+    }
+    return {
+      ...item,
+      width: Math.max(160, Math.min(2400, item.width + dx)),
+      height: Math.max(120, Math.min(2400, item.height + dy)),
+    };
   }
   function keyboard(event: KeyboardEvent, id?: string) {
     if (
@@ -332,11 +379,7 @@ export function CanvasViewport({
           !ids.includes(item.id)
             ? item
             : resize
-              ? {
-                  ...item,
-                  width: Math.max(160, Math.min(2400, item.width + dx)),
-                  height: Math.max(120, Math.min(2400, item.height + dy)),
-                }
+              ? resizeItem(item, displayed.find((rect) => rect.id === item.id) ?? item, dx, dy)
               : {
                   ...item,
                   x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
@@ -352,10 +395,10 @@ export function CanvasViewport({
     event.preventDefault();
     event.stopPropagation();
   }
-  function zoom(factor: number) {
+  function zoom(value: number) {
     const size = root.current?.getBoundingClientRect();
-    setView(
-      zoomAt(view, view.zoom * factor, { x: (size?.width ?? 0) / 2, y: (size?.height ?? 0) / 2 }),
+    setView((view) =>
+      zoomAt(view, value, { x: (size?.width ?? 0) / 2, y: (size?.height ?? 0) / 2 }),
     );
   }
   const commands: CanvasContextCommand[][] = [];
@@ -623,6 +666,8 @@ export function CanvasViewport({
             sessionId={sessionId}
             store={store}
             item={item}
+            autoHeight={autoHeight(item)}
+            onMeasure={(size) => measureCard(item.id, size)}
             selected={selected.includes(item.id)}
             editing={editing === item.id}
             readonly={readonly}
@@ -707,7 +752,7 @@ export function CanvasViewport({
       )}
       <div
         data-canvas-control
-        className="absolute bottom-4 left-4 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-sm"
+        className="absolute bottom-3 left-3 flex items-center gap-0.5 rounded border border-border bg-card p-1 shadow-sm"
       >
         <Button
           size="icon-sm"
@@ -730,29 +775,7 @@ export function CanvasViewport({
           <Hand />
         </Button>
       </div>
-      <div
-        data-canvas-control
-        className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-sm"
-      >
-        <Button size="icon-sm" variant="ghost" aria-label="Zoom out" onClick={() => zoom(1 / 1.2)}>
-          <Minus />
-        </Button>
-        <span className="w-11 text-center text-xs tabular-nums" aria-live="polite">
-          {Math.round(view.zoom * 100)}%
-        </span>
-        <Button size="icon-sm" variant="ghost" aria-label="Zoom in" onClick={() => zoom(1.2)}>
-          <Plus />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Fit all canvas items"
-          title="Fit all (0)"
-          onClick={fitAll}
-        >
-          <Maximize />
-        </Button>
-      </div>
+      <CanvasZoom zoom={view.zoom} onZoom={zoom} onFit={fitAll} />
       <p id="canvas-navigation-help" className="sr-only">
         Drag item headers to move. Shift-click or drag empty space to select multiple items. Use
         arrow keys to move or resize, Shift for larger steps. Hold Space to pan. Scroll to pan;

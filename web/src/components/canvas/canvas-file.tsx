@@ -1,18 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { File } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import { useFileManager } from "@/lib/file-context";
+import { fileKey } from "@/lib/files";
+import { cn } from "@/lib/utils";
 
 export function CanvasFile({
   sessionId,
   item,
+  fitContent = false,
 }: {
   sessionId: string;
   item: Extract<CanvasItem, { kind: "file" }>;
+  fitContent?: boolean;
 }) {
   const shared = useCanvas()?.shared;
   const manager = useFileManager();
@@ -20,6 +24,14 @@ export function CanvasFile({
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
   const [url, setUrl] = useState("");
   const file = item.file;
+  const key = `${fileKey(file)}:${file.version ?? file.modified_at}`;
+  const [intrinsic, setIntrinsic] = useState<{ key: string; ratio: number } | null>(null);
+  const measureImage = useCallback(
+    (size: { width: number; height: number }) => {
+      if (size.width > 0 && size.height > 0) setIntrinsic({ key, ratio: size.width / size.height });
+    },
+    [key],
+  );
   const image = file.mime.startsWith("image/");
   const query = useQuery({
     queryKey: ["canvas-file", sessionId, item.id, file.version ?? file.modified_at],
@@ -46,7 +58,16 @@ export function CanvasFile({
     return () => URL.revokeObjectURL(url);
   }, [query.data]);
   return (
-    <div ref={container} className="relative min-h-0 flex-1 overflow-hidden rounded-b-lg">
+    <div
+      ref={container}
+      className={cn(
+        "relative min-h-0 overflow-hidden rounded-b",
+        fitContent ? "w-full shrink-0" : "flex-1",
+      )}
+      style={
+        fitContent ? { aspectRatio: intrinsic?.key === key ? intrinsic.ratio : 16 / 9 } : undefined
+      }
+    >
       <button
         type="button"
         aria-label={`Preview ${file.name}`}
@@ -60,9 +81,20 @@ export function CanvasFile({
             sessionId={sessionId}
             file={file}
             className="size-full rounded-none [&>svg]:size-10"
+            onImageSize={measureImage}
           />
         ) : image && url ? (
-          <img src={url} alt={file.name} className="size-full object-contain" />
+          <img
+            src={url}
+            alt={file.name}
+            className="size-full object-contain"
+            onLoad={(event) =>
+              measureImage({
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              })
+            }
+          />
         ) : (
           <File className="size-10 text-muted-foreground" />
         )}

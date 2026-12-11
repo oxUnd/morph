@@ -2,7 +2,6 @@ import * as Popover from "@radix-ui/react-popover";
 import { Check, Columns2, Flag, X } from "lucide-react";
 import { useState } from "react";
 import { MediaPreview } from "@/components/files/media-preview";
-import { Button } from "@/components/ui/button";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { errorMessage } from "@/lib/api";
 import type { CanvasDocument } from "@/lib/canvas";
@@ -17,8 +16,17 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { isHeif, PREVIEW_MAX_BYTES } from "@/lib/files";
+import { CanvasButton as Button } from "./canvas-button";
 
-function VersionMedia({ sessionId, item }: { sessionId: string; item: CanvasFileItem }) {
+function VersionMedia({
+  sessionId,
+  item,
+  compact = false,
+}: {
+  sessionId: string;
+  item: CanvasFileItem;
+  compact?: boolean;
+}) {
   const manager = useFileManager();
   const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, item.file, {
     canvasFile: manager?.canvasOnly ? { itemId: item.id, file: item.file } : undefined,
@@ -51,12 +59,22 @@ function VersionMedia({ sessionId, item }: { sessionId: string; item: CanvasFile
         Loading result…
       </p>
     );
+  if (compact && (isHeif(file) || file.mime.startsWith("image/")))
+    return (
+      <img
+        src={url}
+        alt={file.name}
+        className="block h-auto max-h-[32dvh] w-full object-contain"
+        onError={() => setFailed(url)}
+      />
+    );
   return (
     <MediaPreview
       name={file.name}
       mime={isHeif(file) && !manager?.canvasOnly ? "image/jpeg" : file.mime}
       url={url}
       onError={() => setFailed(url)}
+      compact={compact}
     />
   );
 }
@@ -65,18 +83,24 @@ export function CanvasVersionPreview({
   sessionId,
   document,
   version,
+  compact = false,
 }: {
   sessionId: string;
   document: CanvasDocument;
   version?: CanvasVersion;
+  compact?: boolean;
 }) {
   const file = versionFile(document, version);
   return (
-    <div className="relative min-h-40 min-w-0 flex-1 overflow-auto bg-muted/30">
+    <div
+      className={`relative min-w-0 overflow-auto bg-muted/30 ${compact ? (file && !file.file.mime.startsWith("image/") ? "h-44 shrink-0" : "min-h-20 shrink-0") : "min-h-40 flex-1"}`}
+    >
       {file ? (
-        <VersionMedia key={file.id} sessionId={sessionId} item={file} />
+        <VersionMedia key={file.id} sessionId={sessionId} item={file} compact={compact} />
       ) : version?.text !== undefined ? (
-        <p className="whitespace-pre-wrap break-words p-4 text-sm leading-6">{version.text}</p>
+        <p className="max-h-48 overflow-auto whitespace-pre-wrap break-words p-2 text-[11px] leading-4">
+          {version.text}
+        </p>
       ) : (
         <p className="p-4 text-sm text-muted-foreground">
           This result is unavailable. Restore the referenced output or choose another version.
@@ -89,9 +113,11 @@ export function CanvasVersionPreview({
 export function CanvasVersionReview({
   store,
   node,
+  compact = false,
 }: {
   store: CanvasStore;
   node: CanvasGeneration;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const document = store.getSnapshot().document;
@@ -124,29 +150,34 @@ export function CanvasVersionReview({
     >
       <Popover.Trigger asChild>
         <Button
-          size="sm"
+          size={compact ? "icon-sm" : "sm"}
           variant="ghost"
           disabled={!versions.length}
           aria-label={`Review ${node.modality} versions`}
+          title={`Review ${versions.length} versions`}
         >
           <Columns2 />
-          {versions.length} versions
+          {!compact && `${versions.length} versions`}
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          data-canvas-control
           aria-label="Compare creation versions"
           sideOffset={8}
-          collisionPadding={16}
-          className="z-[80] flex max-h-[85dvh] w-[min(68rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl outline-none"
+          collisionPadding={12}
+          className="z-[80] flex max-h-[min(36rem,calc(100dvh-1.5rem))] w-[min(46rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded border border-border bg-popover text-popover-foreground shadow-md outline-none"
         >
-          <header className="flex shrink-0 items-center gap-2 border-b border-border p-4">
-            <h2 className="flex-1 text-sm font-medium">Compare versions</h2>
-            <Popover.Close asChild>
-              <Button size="icon-sm" variant="ghost" aria-label="Close version review">
-                <X />
-              </Button>
-            </Popover.Close>
+          <header className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2">
+            <h2 className="flex-1 text-[11px] font-medium">Compare versions</h2>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Close version review"
+              onClick={() => setOpen(false)}
+            >
+              <X />
+            </Button>
           </header>
           <div className="grid min-h-0 gap-px overflow-auto bg-border sm:grid-cols-2">
             {[
@@ -160,13 +191,13 @@ export function CanvasVersionReview({
                 <section
                   key={side}
                   aria-label={`${side} comparison`}
-                  className="flex min-h-80 min-w-0 flex-col bg-popover"
+                  className="flex min-w-0 flex-col bg-popover"
                 >
                   <select
                     aria-label={`${side} version`}
                     value={id}
                     onChange={(event) => change(event.target.value)}
-                    className="m-3 h-9 rounded-md border border-input bg-background px-2 text-sm"
+                    className="m-1.5 h-6 rounded-sm border border-input bg-background px-1.5 text-[11px]"
                   >
                     {versions.map((version, index) => (
                       <option key={version.id} value={version.id}>
@@ -176,17 +207,18 @@ export function CanvasVersionReview({
                       </option>
                     ))}
                   </select>
-                  <div className="flex h-64 shrink-0 flex-col">
+                  <div className="flex min-h-20 shrink-0 flex-col">
                     <CanvasVersionPreview
                       sessionId={store.sessionId}
                       document={document}
                       version={version}
+                      compact
                     />
                   </div>
-                  <p className="max-h-28 overflow-auto whitespace-pre-wrap break-words p-4 text-xs text-muted-foreground">
+                  <p className="max-h-12 overflow-auto whitespace-pre-wrap break-words px-2 py-1.5 text-[11px] leading-4 text-muted-foreground">
                     {version?.prompt}
                   </p>
-                  <div className="mt-auto flex flex-wrap gap-1 border-t border-border p-3">
+                  <div className="mt-auto flex flex-wrap gap-0.5 border-t border-border p-1">
                     <Button
                       size="sm"
                       variant={node.active_version === id ? "secondary" : "ghost"}

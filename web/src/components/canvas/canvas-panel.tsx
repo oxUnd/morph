@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
-import { Button } from "@/components/ui/button";
 import { PanelHeader } from "@/components/ui/panel-header";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
@@ -27,6 +26,7 @@ import { canvasBoardItems } from "@/lib/canvas-creative";
 import { downloadCanvas, exportCanvas } from "@/lib/canvas-export";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey, type ManagedFile } from "@/lib/files";
+import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasMenu } from "./canvas-menu";
@@ -287,7 +287,7 @@ export function CanvasPanel({
       }}
     >
       <PanelHeader role="toolbar" aria-label="Canvas toolbar">
-        <h2 className="mr-2 hidden items-center gap-2 text-sm font-medium @min-[600px]/canvas:flex">
+        <h2 className="mr-1 hidden items-center gap-1.5 text-xs font-medium @min-[600px]/canvas:flex">
           <PanelsTopLeft className="size-4 text-muted-foreground" />
           Canvas
         </h2>
@@ -512,9 +512,9 @@ export function CanvasPanel({
             <div
               role="toolbar"
               aria-label="Selected canvas items"
-              className="absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-xl border border-border bg-card/95 px-2 py-1.5 shadow-lg backdrop-blur-sm"
+              className="absolute left-1/2 top-2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded border border-border bg-card px-1 py-0.5 shadow-sm"
             >
-              <span className="hidden px-2 text-[11px] text-muted-foreground @min-[480px]/canvas:inline">
+              <span className="hidden shrink-0 whitespace-nowrap px-1 text-[10px] text-muted-foreground @min-[600px]/canvas:inline">
                 {selection.length} selected
               </span>
               {!shared &&
@@ -534,11 +534,11 @@ export function CanvasPanel({
                   size="sm"
                   variant="ghost"
                   aria-label="Use in message"
+                  title="Use in message"
                   onClick={() => onUse(selection)}
                 >
                   <CornerDownLeft />
-                  <span className="hidden @min-[480px]/canvas:inline">Use in message</span>
-                  <span className="@min-[480px]/canvas:hidden">Use</span>
+                  <span className="hidden @min-[760px]/canvas:inline">Use in message</span>
                 </Button>
               )}
               {inspected && (
@@ -546,11 +546,12 @@ export function CanvasPanel({
                   size="sm"
                   variant={properties ? "secondary" : "ghost"}
                   aria-label="Open item properties"
+                  title="Properties"
                   aria-pressed={properties}
                   onClick={() => setDismissed(properties ? inspected.id : null)}
                 >
                   <SlidersHorizontal />
-                  <span className="hidden @min-[480px]/canvas:inline">Properties</span>
+                  <span className="hidden @min-[760px]/canvas:inline">Properties</span>
                 </Button>
               )}
               <Button

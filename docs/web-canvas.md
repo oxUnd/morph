@@ -53,7 +53,7 @@ claim of feature parity.
 | Priority | Requirement | Implemented behavior |
 | --- | --- | --- |
 | P0 | A persistent workspace per conversation | Header **Canvas** action; chat beside the board when at least 760 px is available; board takes the available area on narrower layouts. Closing it preserves the mounted conversation and draft. |
-| P0 | Navigate and compare alternatives | Select/hand tools, scroll to pan, Control/Command-scroll to zoom around the cursor, zoom buttons and Fit all. |
+| P0 | Navigate and compare alternatives | Select/hand tools, scroll to pan, Control/Command-scroll to zoom around the cursor, fixed zoom levels (15%, 25%, 50%, 100%, 200%, 300%), an editable percentage and Fit all. |
 | P0 | Manipulate the board | Notes and file cards; Shift-click and marquee selection; drag headers to move; a resize handle; arrow-key movement/sizing; duplicate, arrange and remove. |
 | P0 | Gather existing and new material | A paginated session-file tray, **Add to canvas** in file actions, upload picker, file drop and clipboard files. Existing references are selected instead of added again. |
 | P0 | Continue creative work with the agent | **Create** / **Create from selection**, inline direction editing, Generate/Revise and version review implement C1–C6. **Use in message** remains a secondary bridge to the conversation; selection alone never starts a turn. |
@@ -93,11 +93,30 @@ browser menu. Shared viewers can navigate but mutation commands remain disabled.
 
 The persistent chrome is one compact header. **Create** opens the direction form;
 select references and choose **Create from selection** to attach them explicitly.
-Each step displays its direction, reference names, result and Generate/Revise
-controls. **Revise** includes the currently selected version as an additional
+Each step keeps its result and a compact status/action row. A chevron expands
+or collapses its direction, references, revision and final-choice controls.
+Existing results start collapsed; new steps start expanded, and explicit choices
+remain while mounted. Folding does not save transient UI state, remount previews
+or cancel work. Image cards follow the loaded image's aspect ratio plus visible
+controls instead of retaining a fixed empty media area. Folding, expansion and
+image-version changes update their measured height; connections, marquee bounds,
+minimap and Fit use those displayed bounds. Measurements stay local and preserve
+stored positions/widths; image resize handles scale width proportionally. Errors
+and Stop stay visible; version review
+and Generate remain available from the compact row. The canvas uses 10 px card
+form text, 11 px panel/button text and 24 px mouse controls, with larger coarse
+pointer hit targets. The floating selection bar is a single row with a no-wrap
+count and icon actions when narrow; notes, menus, creation and properties follow
+the same compact spacing scale with smaller corners and tighter padding. The shared
+60 px panel header stays aligned with
+chat and Files.
+**Revise** includes the currently selected version as an additional
 reference; **Generate again** uses the connected original references. **Versions**
 opens keyboard-accessible side-by-side review with independent left/right choices,
-source prompts, **Use this version** and **Mark final**. A final choice is explicit
+source prompts, **Use this version** and **Mark final**. The compact review fits
+within 736 px and the viewport, preserves image proportions and scrolls long text.
+**X** and Escape close it without starting canvas selection/dragging.
+A final choice is explicit
 and remains unchanged by later runs. **Finals** lists those deliverables, with
 original-file preview/download, text copy and use-in-message actions. Missing
 outputs stay visibly unavailable. Full-canvas owner views link back to the
@@ -137,8 +156,15 @@ On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 
 - A board contains up to 300 items and 3 MiB of serialized layout data. Notes
-  contain up to 20,000 characters. Cards resize between 160×120 and 2400×2400.
+  contain up to 20,000 characters. Fixed-size cards resize between 160×120 and
+  2400×2400. Image cards resize between 160 and 2400 px wide; their displayed
+  height follows image proportions and visible controls.
   World coordinates range from -100,000 to 100,000; zoom ranges from 15% to 300%.
+  Zoom buttons choose the next lower/higher fixed level. Enter a percentage
+  (decimals and an optional % sign are accepted), then press Enter or leave the
+  field to apply; Escape cancels. Values outside the range use its nearest limit,
+  while invalid/empty text restores the current value. Numeric/button zoom keeps
+  the viewport center fixed.
 - Click a note body to edit. Escape or Command/Control-Enter leaves the editor;
   text is already in the local document and autosaves while editing. Typing
   within a one-second interval is grouped into one undo step.
@@ -209,19 +235,50 @@ Comments use `POST /api/canvas/:session/comments` with `item_id` (empty for boar
 and text. The server records author/time. Membership/comment writes are
 transactional, limited to 64 invited accounts and 500 comments per board.
 
-FastCGI alone registers `canvas_read` and `canvas_update` through its runtime
-platform callback (`src/sapi/fastcgi/services/canvas_tools.c`). CLI and other
-frontends do not register them. The callback resolves the authenticated user's
-numeric runtime session through the ORM Web-session mapping; the Web session ID
-is deliberately independent of the core display ID. Descendants receive a trusted root conversation ID from runtime agent control
-and apply the same owner mapping; frontend tools do not query core session
-persistence or infer identity from display names. Missing mappings fail with `canvas_unavailable`; reading repeatedly
-cannot create a missing binding. Conflicts, invalid documents and access denial
-have distinct errors and recovery instructions. Updates require expected revision and full document,
-using the same validation/CAS. Neither tool accepts a different session/actor,
-alters membership or executes media. Shared permissions apply: Full needs no
-approval callback, Read Only denies updates, and Ask/Auto require their review
-adapters. No new canvas configuration keys are needed.
+FastCGI registers `canvas_inspect` and `canvas_apply` through its runtime platform
+callback (`src/sapi/fastcgi/services/canvas_tools.c`); other frontends omit them.
+The authenticated numeric runtime/root conversation resolves through the ORM Web
+mapping. Models cannot select another actor/session, and no legacy aliases are
+registered. `canvas_inspect` returns paged `items`, `connections`, `assets` or
+`versions`, never a raw document. Pages default to 10 entries, at most 20. Text
+previews are bounded; revision and pagination remain outside the entry array.
+`node_id` selects an item or its persisted versions. Asset IDs come from this
+conversation's registered generated files.
+
+`canvas_apply` is a closed operation protocol rather than a JSON patch interface.
+It requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
+operations are `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`,
+`move`, `resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
+`select_version`, `mark_final` and standalone `undo`. Each has an explicit schema;
+raw documents, arbitrary changes, fabricated metadata and unknown fields fail.
+The server assigns IDs, default geometry and recorded asset metadata. File assets
+must be ready and belong to this owner/conversation. Existing files/connections
+are reused. Creation can bind `ref`; later operations resolve `@ref` to server
+IDs. Display names apply to every card kind and survive UI parsing/raster export.
+Input/prompt/text/current-version changes invalidate dependent completed steps;
+layout/naming changes do not. Removing frames detaches children; removing cards
+cleans their connections. Locked/running nodes reject edits. No operation changes
+original files, inspects media, runs models or changes sharing.
+
+Preparation is isolated from persistence in `services/canvas_actions.c`.
+ORM owns atomic CAS writes plus a separate `fcgi_canvas_commands` table, avoiding
+pollution of the board snapshot. A transaction rechecks authority/revision,
+commits the assembled document and request/result/undo record together, and
+retains the latest 16 records per board. Identical retries replay the recorded
+IDs/result even with the old revision; different arguments under the same ID
+fail. Replays expose `current_revision` as well as the original committed
+revision. Undo restores a retained batch's preimage only when its committed
+revision still matches the board, preserving later edits. An undo is itself a
+batch and can be undone. Records survive store reopen, expire after retention,
+and are deleted with the conversation. Original assets are not in undo scope.
+
+Missing Web bindings return `canvas_unavailable` with explicit stop-retrying
+instructions. Other failures distinguish missing resources, invalid operations,
+permission denial, reused request IDs and conflicts; operation indices are zero-based when
+available. No part of a failed batch is saved. Full requires no approval callback;
+Read Only denies writes, and Ask/Auto retain their shared review adapters.
+No new configuration keys are required. The Web client's existing versioned
+storage API and import/export still use full documents internally.
 
 JSON export/import contains layout/references without media bytes or access
 grants. PNG/PDF renders authenticated referenced images, up to 4096 px; other
@@ -240,9 +297,18 @@ prompt/tool/turn provenance is retained.
   Native tests persist versions and reject invalid final pointers/duplicate IDs
   without changing the existing board. Shared comparison tests forbid broad file
   reads and mutations. Existing workflow cancellation/failure/conflict tests remain.
+- Real runtime/tool-dispatch integration seeds a large multi-version screenplay,
+  inspects bounded context, applies typed rename/create/connect operations, retries
+  the batch and undoes it while preserving the entire retained history. Native
+  tests cover trusted asset metadata, permissions, strict/atomic failure, duplicate
+  concurrent requests, bounded retention and durable replay/undo after reopen.
 - Web tests cover geometry, grouping, schema/typed graphs, conflict merges,
   dependency invalidation, PDF byte offsets, execution order, artifact provenance,
   cancellation while saving/running, deadlines and failed outputs.
+- The opt-in [browser layout regression](../tests/manual/canvas-layout.md) checks
+  fitted landscape/portrait cards, folding, measured connection bounds, resizing,
+  compact toolbar/review dimensions and closing review with a real pointer click
+  at 1440 px and 900 px widths, against isolated synthetic files and mocked APIs.
 - Store/context tests cover reload, debounce, edits during saving, failure/retry,
   conflicts, account/session boundaries and atomic 16-file draft context.
 - Workspace tests cover right-side file previews, original owner file access,

@@ -22,7 +22,6 @@ import {
   Video,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
 import {
@@ -34,6 +33,7 @@ import {
   canvasSelection,
 } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { CanvasButton as Button } from "./canvas-button";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 
 export function appendCanvas(
@@ -238,7 +238,7 @@ export function CanvasStudio({
               <Button
                 key={kind}
                 variant="ghost"
-                className="h-16 flex-col gap-1.5 rounded-lg bg-muted/40 text-xs"
+                className="h-12 flex-col gap-1 rounded-md bg-muted/40 text-[11px] [&_svg]:size-4"
                 aria-label={`Add ${kind} generation node`}
                 onClick={() => add(kind)}
               >
@@ -571,7 +571,7 @@ export function CanvasBoardMenu({
         </CanvasMenuAction>
         <div className="my-1 border-t border-border" />
         <CanvasMenuHeading>View</CanvasMenuHeading>
-        <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
+        <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
           <span>Snap to grid</span>
           <input
             type="checkbox"
@@ -586,12 +586,12 @@ export function CanvasBoardMenu({
             }
           />
         </label>
-        <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
+        <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
           <span>Show minimap</span>
           <input type="checkbox" aria-label="Show minimap" checked={minimap} onChange={onMinimap} />
         </label>
         {allowCollect && (
-          <label className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
+          <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
             <span>Follow new results</span>
             <input
               type="checkbox"

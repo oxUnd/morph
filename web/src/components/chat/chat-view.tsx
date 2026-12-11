@@ -179,7 +179,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           >
             <div
               ref={contentRef}
-              className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-5 py-6 sm:px-10"
+              className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-4 px-5 py-6 @min-[640px]/chat:px-10"
             >
               {messagesQuery.hasNextPage && (
                 <Button
@@ -272,7 +272,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             }
           />
         </div>
-        <div className="mx-auto w-full max-w-[1040px] shrink-0 px-5 pb-5 pt-2 sm:px-10">
+        <div className="mx-auto w-full min-w-0 max-w-[1040px] shrink-0 px-5 pb-5 pt-2 @min-[640px]/chat:px-10">
           {pendingFeedback.length > 0 && (
             <section
               aria-label="Pending feedback"

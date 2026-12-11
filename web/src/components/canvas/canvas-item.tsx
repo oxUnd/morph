@@ -26,6 +26,8 @@ export function CanvasItemView({
   onEdit,
   onText,
   readonly = false,
+  autoHeight = false,
+  onMeasure,
 }: {
   sessionId: string;
   store: CanvasStore;
@@ -38,15 +40,18 @@ export function CanvasItemView({
   onEdit: (editing: boolean) => void;
   onText: (text: string) => void;
   readonly?: boolean;
+  autoHeight?: boolean;
+  onMeasure?: (size: { width: number; height: number }) => void;
 }) {
   const name =
-    item.kind === "note"
+    item.title ||
+    (item.kind === "note"
       ? "Note"
       : item.kind === "file"
         ? item.file.name
         : item.kind === "frame"
           ? item.title
-          : `${item.modality} generation`;
+          : `${item.modality} generation`);
   const textarea = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (editing) textarea.current?.focus();
@@ -76,9 +81,11 @@ export function CanvasItemView({
             : `Canvas ${item.kind}: ${name}`
       }
       title={name}
-      selectionLabel={`Select ${item.kind === "note" ? "note" : name}`}
+      selectionLabel={`Select ${item.kind === "note" ? item.title || "note" : name}`}
       icon={icon}
       rect={item}
+      autoHeight={autoHeight}
+      onMeasure={onMeasure}
       selected={selected}
       locked={item.locked}
       frame={item.kind === "frame"}
@@ -96,7 +103,7 @@ export function CanvasItemView({
             aria-label="Edit canvas note"
             value={item.text}
             maxLength={20_000}
-            className="min-h-0 w-full flex-1 resize-none rounded-b-lg bg-primary/5 p-4 text-sm outline-none"
+            className="min-h-0 w-full flex-1 resize-none rounded-b-lg bg-primary/5 p-3 text-[11px] leading-4 outline-none"
             onChange={(event) => onText(event.target.value)}
             onBlur={() => onEdit(false)}
             onKeyDown={(event) => {
@@ -112,7 +119,7 @@ export function CanvasItemView({
           <button
             type="button"
             aria-label="Edit note"
-            className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-b-lg bg-primary/5 p-4 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-b-lg bg-primary/5 p-3 text-left text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
             onClick={() => !readonly && !item.locked && onEdit(true)}
           >
@@ -124,9 +131,9 @@ export function CanvasItemView({
           </button>
         )
       ) : item.kind === "file" ? (
-        <CanvasFile sessionId={sessionId} item={item} />
+        <CanvasFile sessionId={sessionId} item={item} fitContent={autoHeight} />
       ) : item.kind === "generation" ? (
-        <CanvasGeneration store={store} node={item} selected={selected} />
+        <CanvasGeneration store={store} node={item} selected={selected} fitContent={autoHeight} />
       ) : (
         <button
           type="button"

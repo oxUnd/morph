@@ -9,6 +9,7 @@
 #include <nb/hash.h>
 #include <nb/random.h>
 #include <nb/utf8.h>
+#include <nb/time.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -196,6 +197,7 @@ static bool canvas_item_metadata(const cJSON *item)
 {
 	const cJSON *provenance = cJSON_GetObjectItemCaseSensitive(item, "provenance");
 	return canvas_text_field(item, "group", 200, false) &&
+	       canvas_text_field(item, "title", 200, false) &&
 	       canvas_optional_bool(item, "locked") &&
 	       (!provenance || (cJSON_IsObject(provenance) &&
 				canvas_text_field(provenance, "parent_id", 3000000, false) &&
@@ -925,4 +927,270 @@ int canvas_board_file(struct session_store *store, const char *session, const ch
 	}
 
 	return NB_ERR_NOT_FOUND;
+}
+
+static int canvas_command_key(const char *session, const char *actor, const char *request,
+			      char out[65])
+{
+	nb_buf key NB_CLEANUP(nb_buf_destroy) = {0};
+	if (!session || !actor || !request || !*request || strlen(request) > 100 ||
+	    nb_utf8_validate(nb_str_from_cstr(request), NULL) != NB_UTF8_OK)
+		return NB_ERR_INVAL;
+
+	if (!nb_buf_printf(&key, "%s:%s:%s", session, actor, request))
+		return NB_ERR_NOMEM;
+
+	return canvas_digest(nb_buf_cstr(&key), out);
+}
+
+static int canvas_command_rows(struct session_store *store, const char *key, struct norm_rows **out)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	const struct norm_select_query query = {
+	    .where = norm_eq(norm_col(&orm_fcgi_canvas_command, 0), orm_string(key)),
+	    .max_bytes = 8U * 1024U * 1024U,
+	};
+	int rc = orm_scope_begin(&store->db, &scope);
+	return rc ? rc : orm_select_rows(&scope, &orm_fcgi_canvas_command, &query, out);
+}
+
+int canvas_command_replay(struct session_store *store, const char *session, const char *actor,
+			  const char *request_id, const char *request_json, char **out)
+{
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	char key[65];
+	if (!out || *out || !request_json)
+		return NB_ERR_INVAL;
+
+	int rc = canvas_command_key(session, actor, request_id, key);
+	if (!rc)
+		rc = canvas_board_get(store, session, actor, &board);
+
+	if (!rc && !strcmp(board.role, "viewer"))
+		rc = NB_ERR_NOT_PERMITTED;
+
+	if (!rc)
+		rc = canvas_command_rows(store, key, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_canvas_command_row *row = norm_rows_at(rows, 0);
+	if (!row)
+		return NB_OK;
+
+	cJSON *prior NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(row->request_json.ptr);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(request_json);
+	if (!prior || !request)
+		return NB_ERR_INVAL;
+
+	if (!cJSON_Compare(prior, request, 1))
+		return NB_ERR_EXISTS;
+
+	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(row->response_json.ptr);
+	if (!response)
+		return NB_ERR_STATE;
+
+	cJSON_DeleteItemFromObjectCaseSensitive(response, "replayed");
+	if (!cJSON_AddBoolToObject(response, "replayed", 1) ||
+	    !cJSON_AddStringToObject(response, "current_revision", board.revision))
+		return NB_ERR_NOMEM;
+
+	*out = cJSON_PrintUnformatted(response);
+	return *out ? NB_OK : NB_ERR_NOMEM;
+}
+
+static int canvas_command_prune(struct session_store *store, const char *session, const char *key)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const size_t fields[] = {0, 7};
+	const struct norm_order order[] = {
+	    {.column = norm_col(&orm_fcgi_canvas_command, 7), .direction = NORM_DESC},
+	    {.column = norm_col(&orm_fcgi_canvas_command, 0), .direction = NORM_DESC},
+	};
+	const struct norm_select_query query = {
+	    .where = norm_eq(norm_col(&orm_fcgi_canvas_command, 1), orm_string(session)),
+	    .fields = fields,
+	    .field_count = NB_ARRAY_SIZE(fields),
+	    .order = order,
+	    .order_count = NB_ARRAY_SIZE(order),
+	    .max_rows = 32,
+	};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_select_rows(&scope, &orm_fcgi_canvas_command, &query, &rows);
+
+	size_t retained = 1;
+	for (size_t index = 0; !rc && index < norm_rows_count(rows); index++) {
+		const struct orm_fcgi_canvas_command_row *row = norm_rows_at(rows, index);
+		if (!strcmp(row->id.ptr, key))
+			continue;
+
+		if (retained++ < 16)
+			continue;
+
+		rc = orm_delete_rows(
+		    &scope, &orm_fcgi_canvas_command,
+		    norm_eq(norm_col(&orm_fcgi_canvas_command, 0), norm_text(row->id)), NULL);
+	}
+
+	return rc;
+}
+
+static int canvas_command_time(struct session_store *store, const char *session, int64_t *out)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const size_t fields[] = {7};
+	const struct norm_order order = {
+	    .column = norm_col(&orm_fcgi_canvas_command, 7),
+	    .direction = NORM_DESC,
+	};
+	const struct norm_select_query query = {
+	    .where = norm_eq(norm_col(&orm_fcgi_canvas_command, 1), orm_string(session)),
+	    .fields = fields,
+	    .field_count = 1,
+	    .order = &order,
+	    .order_count = 1,
+	    .max_rows = 1,
+	};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_select_rows(&scope, &orm_fcgi_canvas_command, &query, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_canvas_command_row *prior = norm_rows_at(rows, 0);
+	if (prior && prior->created_at == INT64_MAX)
+		return NB_ERR_RANGE;
+
+	*out = nb_time_now_ms();
+	if (prior && prior->created_at >= *out)
+		*out = prior->created_at + 1;
+
+	return NB_OK;
+}
+
+static int canvas_command_write(struct session_store *store, const char *session, const char *actor,
+				const char *request_id, const char *request_json,
+				const char *expected, const char *document, const cJSON *changes,
+				char **out)
+{
+	int rc = canvas_command_replay(store, session, actor, request_id, request_json, out);
+	if (rc || *out)
+		return rc;
+
+	struct fcgi_canvas_board before NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	struct fcgi_canvas_board after NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	char key[65];
+	rc = canvas_command_key(session, actor, request_id, key);
+	if (!rc)
+		rc = canvas_board_get(store, session, actor, &before);
+
+	if (!rc)
+		rc = canvas_write(store, session, actor, expected, document, &after);
+
+	if (rc)
+		return rc;
+
+	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *results NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(changes, 1);
+	if (!response || !results || !cJSON_AddStringToObject(response, "request_id", request_id) ||
+	    !cJSON_AddStringToObject(response, "revision", after.revision) ||
+	    !cJSON_AddBoolToObject(response, "replayed", 0) ||
+	    !cJSON_AddItemToObject(response, "changes", results))
+		return NB_ERR_NOMEM;
+
+	results = NULL;
+	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(response);
+	if (!json)
+		return NB_ERR_NOMEM;
+
+	int64_t sequence = 0;
+	rc = canvas_command_time(store, session, &sequence);
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_canvas_command_row row = {
+	    .id = nb_str_from_cstr(key),
+	    .session_id = nb_str_from_cstr(session),
+	    .actor_id = nb_str_from_cstr(actor),
+	    .request_json = nb_str_from_cstr(request_json),
+	    .before_document = nb_str_from_cstr(before.document),
+	    .after_revision = nb_str_from_cstr(after.revision),
+	    .response_json = nb_str_from_cstr(json),
+	    .created_at = sequence,
+	};
+	rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_insert_row(&scope, &orm_fcgi_canvas_command, &row, NULL, NULL);
+
+	if (!rc)
+		rc = canvas_command_prune(store, session, key);
+
+	if (rc)
+		return rc;
+
+	*out = nb_charp_steal(&json);
+	return NB_OK;
+}
+
+int canvas_command_commit(struct session_store *store, const char *session, const char *actor,
+			  const char *request_id, const char *request_json, const char *expected,
+			  const char *document, const cJSON *changes, char **out)
+{
+	char *response NB_CLEANUP(nb_charp_cleanup) = NULL;
+	if (!store || !out || *out || !document || strlen(document) > 3U * 1024U * 1024U ||
+	    !cJSON_IsArray(changes))
+		return NB_ERR_INVAL;
+
+	int rc = fcgi_store_transaction_begin(store);
+	if (!rc)
+		rc = fcgi_store_transaction_end(
+		    store, canvas_command_write(store, session, actor, request_id, request_json,
+						expected, document, changes, &response));
+
+	if (rc)
+		return rc;
+
+	*out = nb_charp_steal(&response);
+	return NB_OK;
+}
+
+int canvas_command_undo_document(struct session_store *store, const char *session,
+				 const char *actor, const char *request_id, const char *expected,
+				 char **out)
+{
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	char key[65];
+	if (!out || *out || !expected)
+		return NB_ERR_INVAL;
+
+	int rc = canvas_command_key(session, actor, request_id, key);
+	if (!rc)
+		rc = canvas_board_get(store, session, actor, &board);
+
+	if (!rc && (!strcmp(board.role, "viewer") || strcmp(board.revision, expected)))
+		rc = !strcmp(board.role, "viewer") ? NB_ERR_NOT_PERMITTED : NB_ERR_AGAIN;
+
+	if (!rc)
+		rc = canvas_command_rows(store, key, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_canvas_command_row *row = norm_rows_at(rows, 0);
+	if (!row)
+		return NB_ERR_NOT_FOUND;
+
+	if (strcmp(row->after_revision.ptr, expected))
+		return NB_ERR_AGAIN;
+
+	*out = orm_text_copy(row->before_document);
+	return *out ? NB_OK : NB_ERR_NOMEM;
 }

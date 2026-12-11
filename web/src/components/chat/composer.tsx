@@ -84,7 +84,7 @@ export function Composer({
     }
   }
   return (
-    <div>
+    <div className="@container/composer min-w-0">
       {quote && (
         <div className="mb-2 flex min-w-0 gap-3 rounded-lg border border-primary/15 bg-primary/5 px-3 py-2">
           <details className="group/quote min-w-0 flex-1 text-xs">
@@ -132,8 +132,9 @@ export function Composer({
               onClick={() => void onStop()}
             >
               {stopping ? <Loader2 className="animate-spin" /> : <Square className="size-3" />}
-              <span className="hidden sm:inline">{stopping ? "Stopping" : "Stop"}</span>
-              <span className="sr-only sm:hidden">Stop</span>
+              <span className="hidden @min-[480px]/composer:inline">
+                {stopping ? "Stopping" : "Stop"}
+              </span>
             </Button>
           )}
           <Button
@@ -149,7 +150,9 @@ export function Composer({
             onClick={() => void submit()}
           >
             {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
-            <span className="hidden sm:inline">{running ? "Send feedback" : "Send"}</span>
+            <span className="hidden @min-[480px]/composer:inline">
+              {running ? "Send feedback" : "Send"}
+            </span>
           </Button>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -9,6 +9,7 @@ import { router } from "@/router";
 
 beforeEach(() => {
   clearAuth();
+  window.localStorage.removeItem("morph.sidebar-collapsed");
   window.localStorage.setItem("morph_theme", "light");
   vi.spyOn(api, "health").mockResolvedValue({ status: "ok", setup_required: false, ts: 0 });
   vi.stubGlobal(
@@ -28,13 +29,46 @@ function mount(path = "/") {
     routeTree: router.routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={testRouter} />
     </QueryClientProvider>,
   );
-  return testRouter;
+  return Object.assign(testRouter, { unmount: view.unmount });
 }
+
+it("hides and restores conversations without replacing the draft and remembers the choice", async () => {
+  vi.spyOn(api, "me").mockResolvedValue({ user_id: "tester", username: "tester", role: "user" });
+  vi.spyOn(api, "listSessions").mockResolvedValue({
+    items: [{ id: "recent", name: "recent", model: "fixture", created_at: 1, updated_at: 2 }],
+    limit: 50,
+    offset: 0,
+    has_more: false,
+  });
+  vi.spyOn(api, "listMessages").mockResolvedValue({ items: [], limit: 50, has_more: false });
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No live stream in this fixture"));
+  setAuth("fixture-token", "tester");
+  const testRouter = mount("/sessions/recent");
+  const draft = await screen.findByRole("textbox");
+  draft.textContent = "Keep this draft";
+  fireEvent.input(draft);
+  fireEvent.click(screen.getByRole("button", { name: "Hide conversations" }));
+  expect(localStorage.getItem("morph.sidebar-collapsed")).toBe("true");
+  expect(
+    screen.getByRole("button", { name: "Show conversations" }).getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(screen.getByRole("textbox")).toBe(draft);
+  expect(draft.textContent).toBe("Keep this draft");
+  fireEvent.click(screen.getByRole("button", { name: "Show conversations" }));
+  expect(localStorage.getItem("morph.sidebar-collapsed")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Show conversations" })).toBeNull();
+  expect(screen.getByRole("textbox")).toBe(draft);
+  fireEvent.click(screen.getByRole("button", { name: "Hide conversations" }));
+  testRouter.unmount();
+  mount("/workspace");
+  await screen.findByRole("heading", { name: "Your agent workspace is ready" });
+  expect(screen.getByRole("button", { name: "Show conversations" })).toBeTruthy();
+});
 
 it.each(["Sign in", "Open workspace"])(
   "opens the existing sign-in flow from %s",

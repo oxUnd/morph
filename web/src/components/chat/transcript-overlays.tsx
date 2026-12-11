@@ -53,7 +53,7 @@ export function TranscriptOverlays({
 
   if (!showLatest && !dock) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 mx-auto w-full max-w-[1040px] px-5 sm:px-10">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 mx-auto w-full max-w-[1040px] px-5 @min-[640px]/chat:px-10">
       <div ref={canvas} className="relative w-full">
         {showLatest && (
           <Button

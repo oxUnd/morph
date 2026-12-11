@@ -25,10 +25,11 @@ it("keeps canvas thumbnails loaded when StrictMode reattaches refs and releases 
     stream_url: "/api/sessions/s/files/content?path=art.png",
   };
   vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const measure = vi.fn();
   const view = render(
     <StrictMode>
       <QueryClientProvider client={new QueryClient()}>
-        <FileThumbnail sessionId="s" file={file} />
+        <FileThumbnail sessionId="s" file={file} onImageSize={measure} />
       </QueryClientProvider>
     </StrictMode>,
   );
@@ -36,6 +37,12 @@ it("keeps canvas thumbnails loaded when StrictMode reattaches refs and releases 
     expect(view.container.querySelector("img")?.getAttribute("src")).toBe(file.stream_url),
   );
   const image = view.container.querySelector("img");
+  Object.defineProperties(image, {
+    naturalWidth: { configurable: true, value: 1400 },
+    naturalHeight: { configurable: true, value: 600 },
+  });
+  fireEvent.load(image as HTMLImageElement);
+  expect(measure).toHaveBeenCalledWith({ width: 1400, height: 600 });
   view.unmount();
   expect(image?.hasAttribute("src")).toBe(false);
 });

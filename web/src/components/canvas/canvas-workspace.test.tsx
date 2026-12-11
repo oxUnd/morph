@@ -38,6 +38,7 @@ const file: ManagedFile = {
   modified_at: 1,
 };
 afterEach(() => {
+  localStorage.removeItem("morph.panel-width.chat");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -74,6 +75,187 @@ function setup(mobile = false, shared = false) {
 }
 
 describe("creative workspace integration", () => {
+  it("preserves named notes and generation steps returned by server operations", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          revision: "named",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              {
+                id: "scene",
+                kind: "note",
+                title: "Scene one",
+                text: "A scene brief",
+                x: 0,
+                y: 0,
+                width: 280,
+                height: 180,
+              },
+              {
+                id: "render",
+                kind: "generation",
+                title: "Video step",
+                modality: "video",
+                prompt: "Render the scene",
+                x: 400,
+                y: 0,
+                width: 360,
+                height: 440,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    expect(await screen.findByRole("button", { name: "Select Scene one" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Select Video step" })).toBeTruthy();
+    expect(stream.canvas.getSnapshot().document.items.map((item) => item.title)).toEqual([
+      "Scene one",
+      "Video step",
+    ]);
+    unmount();
+  });
+
+  it("collapses completed controls while keeping results, edited prompts and the conversation draft", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          revision: "saved",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              {
+                id: "step",
+                kind: "generation",
+                modality: "text",
+                prompt: "Original direction",
+                status: "completed",
+                versions: [
+                  {
+                    id: "version",
+                    prompt: "Original direction",
+                    text: "Retained result",
+                    created_at: 1,
+                  },
+                ],
+                active_version: "version",
+                x: 0,
+                y: 0,
+                width: 360,
+                height: 440,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "saved" });
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    const result = await screen.findByText("Retained result");
+    const expand = screen.getByRole("button", { name: "Expand generation controls" });
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("textbox", { name: "Generation node prompt" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Generate text" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review text versions" })).toBeTruthy();
+    const header = screen.getByRole("button", { name: "Select text generation" });
+    fireEvent.keyDown(header, { key: "Enter" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Review text versions" }));
+    const comparison = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    await user.click(within(comparison).getByRole("button", { name: "Close version review" }));
+    expect(screen.queryByRole("dialog", { name: "Compare creation versions" })).toBeNull();
+    expect(header.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(expand);
+    const prompt = screen.getByRole("textbox", { name: "Generation node prompt" });
+    fireEvent.change(prompt, { target: { value: "Revised direction" } });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse generation controls" }));
+    expect(screen.queryByRole("textbox", { name: "Generation node prompt" })).toBeNull();
+    expect(screen.getByText("Retained result")).toBe(result);
+    fireEvent.click(screen.getByRole("button", { name: "Expand generation controls" }));
+    expect(screen.getByRole("textbox", { name: "Generation node prompt" })).toBe(prompt);
+    expect(prompt).toHaveProperty("value", "Revised direction");
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    await act(() => stream.canvas.flush());
+    unmount();
+  });
+
+  it("keeps generation errors and Stop available when controls are collapsed", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          revision: "saved",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              {
+                id: "step",
+                kind: "generation",
+                modality: "text",
+                prompt: "A direction",
+                status: "failed",
+                error: "The model is unavailable. Try again.",
+                x: 0,
+                y: 0,
+                width: 360,
+                height: 440,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await screen.findByRole("textbox", { name: "Generation node prompt" });
+    const runner = stream.canvasWorkflow;
+    const running = { ...runner.getSnapshot(), running: true, current: "step", total: 1 };
+    vi.spyOn(runner, "getSnapshot").mockReturnValue(running);
+    const cancel = vi.spyOn(runner, "cancel").mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse generation controls" }));
+    expect(screen.queryByRole("textbox", { name: "Generation node prompt" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("The model is unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
+    expect(cancel).toHaveBeenCalledOnce();
+    unmount();
+  });
+
+  it("adjusts and restores the conversation split without replacing the draft or canvas", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    const { unmount } = setup();
+    expect(screen.queryByRole("separator", { name: "Resize conversation and canvas" })).toBeNull();
+    const draft = screen.getByLabelText("Draft");
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    const board = await screen.findByRole("form", { name: "Create with Morph" });
+    const divider = screen.getByRole("separator", { name: "Resize conversation and canvas" });
+    const width = Number(divider.getAttribute("aria-valuenow"));
+    fireEvent.keyDown(divider, { key: "ArrowRight" });
+    expect(localStorage.getItem("morph.panel-width.chat")).toBe(String(width + 16));
+    expect(screen.getByLabelText("Draft")).toBe(draft);
+    expect(draft.textContent).toBe("Existing draft");
+    expect(screen.getByRole("form", { name: "Create with Morph" })).toBe(board);
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    expect(screen.queryByRole("separator", { name: "Resize conversation and canvas" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    expect(
+      screen
+        .getByRole("separator", { name: "Resize conversation and canvas" })
+        .getAttribute("aria-valuenow"),
+    ).toBe(String(width + 16));
+    expect(screen.getByRole("form", { name: "Create with Morph" })).toBe(board);
+    unmount();
+  });
+
   it("keeps workflow and sharing commands available in canvas options for compact layouts", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({
       nodes: [
@@ -187,6 +369,7 @@ describe("creative workspace integration", () => {
     expect(
       screen.queryByRole("region", { name: "Canvas file: creative-1-output-2.png" }),
     ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand generation controls" }));
     fireEvent.change(screen.getByLabelText("Generation node prompt"), {
       target: { value: "Keep the layout and use warmer light" },
     });

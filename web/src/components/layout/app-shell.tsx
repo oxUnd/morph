@@ -1,5 +1,5 @@
 import { Outlet } from "@tanstack/react-router";
-import { Menu, X } from "lucide-react";
+import { Menu, PanelLeftOpen, X } from "lucide-react";
 import { type CSSProperties, useRef, useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
@@ -11,6 +11,21 @@ import { SessionSidebar } from "../sessions/session-sidebar";
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("morph.sidebar-collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const setSidebarCollapsed = (value: boolean) => {
+    setCollapsed(value);
+    try {
+      localStorage.setItem("morph.sidebar-collapsed", String(value));
+    } catch {
+      /* Best-effort preference. */
+    }
+  };
   const container = useRef<HTMLDivElement>(null);
   const panel = usePanelWidth("sessions", container);
 
@@ -19,7 +34,7 @@ export function AppShell() {
       <div
         ref={container}
         className="flex h-dvh overflow-hidden bg-background text-foreground"
-        style={{ "--session-panel-width": `${panel.width}px` } as CSSProperties}
+        style={{ "--session-panel-width": `${collapsed ? 48 : panel.width}px` } as CSSProperties}
       >
         <div
           className={cn(
@@ -27,8 +42,11 @@ export function AppShell() {
             open ? "translate-x-0" : "-translate-x-full",
           )}
         >
-          <div className="relative h-full">
-            <SessionSidebar onNavigate={() => setOpen(false)} />
+          <div className={cn("relative h-full", collapsed && "md:hidden")}>
+            <SessionSidebar
+              onNavigate={() => setOpen(false)}
+              onCollapse={() => setSidebarCollapsed(true)}
+            />
             <PanelResizeHandle
               label="Resize conversations"
               controls="session-sidebar"
@@ -43,6 +61,21 @@ export function AppShell() {
               className="hidden md:flex"
             />
           </div>
+          {collapsed && (
+            <div className="hidden h-full flex-col items-center border-r border-sidebar-border bg-sidebar pt-2.5 md:flex">
+              <Button
+                aria-label="Show conversations"
+                aria-controls="session-sidebar"
+                aria-expanded={false}
+                title="Show conversations"
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setSidebarCollapsed(false)}
+              >
+                <PanelLeftOpen />
+              </Button>
+            </div>
+          )}
         </div>
         {open && (
           <button

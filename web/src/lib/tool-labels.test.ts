@@ -6,8 +6,8 @@ it("keeps readable tool labels in English even when the browser language is Chin
   try {
     expect(toolDisplayName("spawn_agent")).toBe("Start agent");
     expect(toolDisplayName("exec")).toBe("Run command");
-    expect(toolDisplayName("canvas_read")).toBe("Read canvas");
-    expect(toolDisplayName("canvas_update")).toBe("Update canvas");
+    expect(toolDisplayName("canvas_inspect")).toBe("Inspect canvas");
+    expect(toolDisplayName("canvas_apply")).toBe("Apply canvas operations");
     expect(toolDisplayName("wait_agent")).toBe("Wait for agent updates");
   } finally {
     language.mockRestore();

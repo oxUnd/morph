@@ -60,7 +60,7 @@ export function CanvasContextMenu({
           align="start"
           sideOffset={0}
           collisionPadding={8}
-          className="z-[70] max-h-[calc(100dvh-1rem)] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none"
+          className="z-[70] max-h-[calc(100dvh-1rem)] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded border border-border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             content.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();

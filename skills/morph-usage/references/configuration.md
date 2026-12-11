@@ -871,10 +871,26 @@ Create, Finals and Close stay on the single-row top bar.
 
 The primary canvas flow is **Create from selection → direction → Generate →
 Revise → Versions → Mark final**. Empty boards expose a direction form; **Create**
-reopens it. Steps display prompts, references, current results and run/stop inline.
+reopens it. Each step shows its result and a compact status/action row. Use the
+row's chevron to expand/collapse its prompt, references, **Revise** and final
+choice. Existing results start collapsed; new steps start expanded, and explicit
+choices remain while the card is mounted. Folding preserves prompts, results and
+running work. Image cards fit the image's aspect ratio and visible controls;
+expansion, folding and version changes update their height and connection bounds.
+Image resize handles scale width proportionally. These local measurements and
+folding do not save transient state or change stored positions/widths.
+Errors and the active **Stop** remain visible;
+version review and **Generate** stay accessible from the compact row.
+Canvas buttons, notes, menus, properties and creation forms use compact text and
+spacing, smaller corners and tighter padding. The floating selection toolbar
+stays on one row and uses icon actions
+on narrow canvases, with accessible names and hover labels. Coarse-pointer
+controls keep larger hit targets. No new configuration key is required.
 Revise includes the selected previous file/text alongside connected references;
 Generate again uses the original references. Outputs stay as versions of their
-step, with source prompts and explicit current/final choices. Current selection
+step, with source prompts and explicit current/final choices. The compact Versions
+review preserves image proportions and scrolls long text; **X** or Escape closes
+it without starting canvas selection or dragging. Current selection
 invalidates downstream completed steps; later generation preserves final choices.
 **Finals** offers original-file preview/download, text copy and use-in-message.
 Missing files remain visibly unavailable. Shared viewers compare without edits;
@@ -917,6 +933,12 @@ follow-results, tidy layout, imports/exports and narrow-screen undo/redo.
 
 The header's **Canvas** opens a persistent creative board with notes/files,
 frames/groups, locks, snap/alignment, minimap, pan/zoom, selection and undo.
+Zoom buttons choose the next fixed level: 15%, 25%, 50%, 100%, 200% or 300%.
+Edit the percentage and press **Enter** or move focus away to apply; **Escape**
+cancels. Decimal values and an optional % sign are accepted. Values are bounded
+to 15%-300%; invalid or empty input restores the current value. Button and
+numeric zoom keep the viewport center fixed; **Fit all** and cursor-centered
+Control/Command-scroll remain available.
 Session files, uploads/drop/paste and file actions add references. **Use in
 message** appends context without sending (16 deduplicated files); **Follow
 results** collects new artifacts with available prompt/parent/turn provenance.
@@ -943,14 +965,46 @@ exact referenced files at /canvases/:session, without chat or file browsing.
 Editors change definitions but only owners add new file references, manage
 members or execute models. Viewers export/comment. Revocation is checked on each
 request and clears the board at next sync; comments use server authors.
-Only FastCGI registers canvas_read/canvas_update in its platform callback (CLI
-and other frontends omit them). They resolve the authenticated runtime session
-through the independent Web-session mapping; descendants receive a trusted
-numeric root conversation ID from runtime agent control and use that canvas. Missing bindings report canvas_unavailable and should not be retried;
-validation/access/conflict failures have separate recovery messages. Tools are
-current-session only; updates require
-revision/document and shared permissions: Full without callbacks, Read Only
-denied, Ask/Auto through available reviewers. No new configuration keys. See
+Only FastCGI registers `canvas_inspect` and `canvas_apply`; other frontends omit
+these tools, and no legacy aliases are registered. They use the authenticated
+Web mapping for the runtime/root conversation, with no caller-selected actor or
+session. `canvas_inspect` pages `items`, `connections`, `assets` or `versions`
+using `offset`/`limit` (default 10, maximum 20). Versions requires `node_id`; items
+can filter by `node_id`. The result contains the revision and bounded previews,
+never an editable internal document. `assets` supplies resource IDs for this
+conversation's registered generated files. Reduce the page limit if truncated.
+
+`canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
+`operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
+`resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
+`select_version`, `mark_final`, or a standalone `undo`. Each action has a closed
+schema. Creation accepts optional `name` (required for frames), `ref`, `x` and `y`;
+notes require `text`, generation requires `modality`/`prompt`, and files require
+an `asset_id` from this conversation. The server supplies metadata, IDs, sizes
+and layout, reusing existing files/connections. Subsequent actions can refer to
+new nodes as `@ref`. Names appear on notes/generation steps as well as files and
+frames, including raster export. Renaming a file does not change its path/bytes.
+
+Raw documents, arbitrary patches and fabricated file metadata are not accepted.
+Batches commit atomically using the inspected revision, retaining unrelated
+items/fields, connections and version/final choices. Prompt/text/input/current
+version changes invalidate dependent completed steps; layout/name changes do not.
+Locked cards and running steps reject edits. Removing a card removes its
+connections and detaches its frame members; it never deletes original files.
+No action executes models, inspects media or changes membership.
+
+Retry an identical request with the same ID to replay its saved result without
+applying it twice. Different arguments with that ID fail. Replays include the
+original revision and `current_revision`; inspect again when they differ. The
+latest 16 batches per board retain durable retry records and undo preimages.
+Undo must be alone, uses a new outer request ID, and names the original ID inside
+the operation. It requires the board to still match that batch's committed
+revision, so later edits are never overwritten. Expired records cannot be undone;
+undoing an undo restores its batch. Conversation deletion removes these records.
+Missing Web bindings return `canvas_unavailable`; report them without retrying
+or inventing session IDs. Failures preserve the board and identify the failing zero-based operation index
+when available. Permissions remain Full without callbacks, Read Only denied,
+Ask/Auto through available reviewers. No new configuration keys. See
 `*morph-web-canvas*` in `morph-fastcgi.txt` and
 [research and requirements](../../../docs/web-canvas.md).
 
@@ -1060,13 +1114,21 @@ browser's local time zone, between the filename and size on wide panels and
 below the name on narrow panels. Created is the filesystem birth time; an
 unavailable timestamp displays a dash. Metadata-change time is never substituted
 for creation time.
-Desktop panel widths are adjustable: drag the conversation list's right edge or
-the Files panel's left edge. Each width is remembered in this browser, independently
+On desktop, **Hide conversations** beside the Morph brand collapses the session
+list to a narrow rail. **Show conversations** on the rail restores it; the choice
+is remembered in this browser without clearing drafts or interrupting sessions.
+On narrow screens, **Open navigation** continues to open the conversation drawer.
+Desktop panel widths are adjustable: drag the conversation list's right edge,
+the divider between chat and Canvas, or the Files panel's left edge. The chat/Canvas
+divider is available when both panes fit side by side; its default gives chat 40%
+of that space. Each width is remembered in this browser, independently
 of `config.toml`. Double-click a divider or focus it and press Enter to restore its
 default. Arrow keys adjust by 16 pixels (Shift: 64); Home/End reach the current
 limits, and Escape cancels a drag. Limits adapt to the available space while
 reserving room for chat. Narrow layouts keep the navigation drawer and full-width
 Files view without resize handles. Resizing preserves drafts and media playback.
+Chat spacing and composer controls follow the chat pane's actual width rather
+than the browser window. Narrow panes use compact controls with accessible names.
 User prompts and assistant replies share the same left text edge. User messages
 have a subtle borderless background that extends beyond the text to retain padding,
 with regular-weight body text.
@@ -1209,6 +1271,9 @@ localhost URLs cannot be shared across computers.
 Managed images and generated files referenced in final replies use compact file
 cards with titles and metadata. Workspace images use the same card as generated
 images. Intermediate outputs use execution-file links.
+Cards and expanded previews fit the available width; actions wrap as needed.
+Narrow cards and file previews use icon actions with **Add to canvas** and
+**Use in message** hover labels, keeping the conversation free of overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
 PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview.
 For generated files, activate the question-mark control to open the recorded

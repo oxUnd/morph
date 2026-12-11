@@ -1,6 +1,5 @@
-import { Flag, Play, RotateCcw, Square } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { Button } from "@/components/ui/button";
+import { ChevronDown, ChevronRight, Flag, Play, RotateCcw, Square } from "lucide-react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useCanvas } from "@/lib/canvas-context";
 import {
@@ -11,6 +10,8 @@ import {
   versionFile,
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { cn } from "@/lib/utils";
+import { CanvasButton as Button } from "./canvas-button";
 import { CanvasFile } from "./canvas-file";
 import { CanvasVersionReview } from "./canvas-versions";
 
@@ -18,10 +19,12 @@ export function CanvasGeneration({
   store,
   node,
   selected,
+  fitContent = false,
 }: {
   store: CanvasStore;
   node: Generation;
   selected: boolean;
+  fitContent?: boolean;
 }) {
   const runner = useSessionStreams().get(store.sessionId).canvasWorkflow;
   const progress = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
@@ -36,20 +39,46 @@ export function CanvasGeneration({
     .filter((edge) => edge.target === node.id)
     .map((edge) => document.items.find((item) => item.id === edge.source));
   const prompt = useRef<HTMLTextAreaElement>(null);
+  const controlsId = useId();
+  const [detailsOpen, setDetailsOpen] = useState<boolean | null>(null);
+  const expanded = detailsOpen ?? !current;
+  const running = progress.running && progress.current === node.id;
+  const status = node.error
+    ? "Generation failed"
+    : node.status === "running"
+      ? "Generating…"
+      : node.status === "stale"
+        ? "Direction changed"
+        : current
+          ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
+          : "Ready to create";
   useEffect(() => {
-    if (selected && !node.prompt) prompt.current?.focus();
+    if (selected && !node.prompt) {
+      setDetailsOpen(true);
+    }
   }, [selected, node.prompt]);
+  useEffect(() => {
+    if (selected && expanded && !node.prompt) prompt.current?.focus();
+  }, [selected, expanded, node.prompt]);
   return (
     <div
       data-canvas-control
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-b-lg"
+      className={cn(
+        "flex min-h-0 flex-col rounded-b",
+        fitContent ? "shrink-0" : "flex-1 overflow-y-auto overscroll-contain",
+      )}
     >
       {current ? (
-        <div className="relative flex min-h-16 flex-1 flex-col overflow-auto bg-muted/30">
+        <div
+          className={cn(
+            "relative flex flex-col bg-muted/30",
+            fitContent ? "shrink-0" : "min-h-16 flex-1 overflow-auto",
+          )}
+        >
           {file ? (
-            <CanvasFile sessionId={store.sessionId} item={file} />
+            <CanvasFile sessionId={store.sessionId} item={file} fitContent={fitContent} />
           ) : (
-            <p className="whitespace-pre-wrap break-words p-3 text-xs leading-5">
+            <p className="whitespace-pre-wrap break-words p-2 text-[11px] leading-4">
               {current.text ?? "The referenced result is unavailable."}
             </p>
           )}
@@ -61,22 +90,71 @@ export function CanvasGeneration({
           )}
         </div>
       ) : (
-        <div className="flex min-h-12 flex-1 items-center justify-center p-3 text-xs text-muted-foreground">
+        <div className="flex min-h-12 flex-1 items-center justify-center p-2 text-[11px] text-muted-foreground">
           {node.status === "running"
             ? "Creating your result…"
             : "Describe a direction, then generate."}
         </div>
       )}
-      <div className="shrink-0 space-y-2 border-t border-border p-3">
-        <p role="status" className="text-[10px] text-muted-foreground">
-          {node.status === "running"
-            ? "Generating…"
-            : node.status === "stale"
-              ? "Direction changed · previous result retained"
-              : current
-                ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
-                : "Ready to create"}
+      <div className="flex shrink-0 items-center gap-1 border-t border-border px-1.5 py-0.5">
+        <button
+          type="button"
+          aria-label={expanded ? "Collapse generation controls" : "Expand generation controls"}
+          aria-expanded={expanded}
+          aria-controls={controlsId}
+          title={expanded ? "Collapse generation controls" : "Expand generation controls"}
+          className="flex h-6 min-w-0 flex-1 items-center gap-1 rounded text-left text-[10px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
+          onClick={() => setDetailsOpen(!expanded)}
+        >
+          {expanded ? (
+            <ChevronDown className="size-3 shrink-0" />
+          ) : (
+            <ChevronRight className="size-3 shrink-0" />
+          )}
+          <span role="status" className="truncate" title={status}>
+            {status}
+          </span>
+        </button>
+        {versions.length > 0 && <CanvasVersionReview store={store} node={node} compact />}
+        {running ? (
+          <Button
+            size={expanded ? "sm" : "icon-sm"}
+            variant="outline"
+            aria-label="Stop generation"
+            title="Stop generation"
+            className="text-[10px]"
+            onClick={() => void runner.cancel()}
+          >
+            <Square />
+            {expanded && "Stop"}
+          </Button>
+        ) : (
+          <Button
+            size={expanded ? "sm" : "icon-sm"}
+            disabled={!canRun || readonly || !node.prompt.trim()}
+            aria-label={`Generate ${node.modality}`}
+            title={current ? "Generate again" : "Generate"}
+            className="text-[10px]"
+            onClick={() => void runner.run([node.id])}
+          >
+            <Play />
+            {expanded && (current ? "Generate again" : "Generate")}
+          </Button>
+        )}
+      </div>
+      {node.error && (
+        <p
+          role="alert"
+          className="max-h-12 shrink-0 overflow-auto px-2 pb-1 text-[10px] text-destructive"
+        >
+          {node.error}
         </p>
+      )}
+      <div
+        id={controlsId}
+        hidden={!expanded}
+        className={cn("shrink-0 space-y-1 px-1.5 pb-1.5", !expanded && "hidden")}
+      >
         {inputs.length > 0 && (
           <fieldset
             aria-label="Creation references"
@@ -110,7 +188,7 @@ export function CanvasGeneration({
           maxLength={20_000}
           value={node.prompt}
           placeholder={current ? "Describe the next change…" : "Describe what you want to create…"}
-          className="h-16 w-full resize-none rounded-md border border-input bg-background p-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="block h-12 w-full resize-none rounded border border-input bg-background p-1.5 text-[10px] leading-[1.4] outline-none focus-visible:ring-1 focus-visible:ring-ring"
           onChange={(event) =>
             store.edit(
               document.items.map((item) =>
@@ -122,46 +200,19 @@ export function CanvasGeneration({
             )
           }
         />
-        {node.error && (
-          <p role="alert" className="max-h-16 overflow-auto text-xs text-destructive">
-            {node.error}
-          </p>
-        )}
         <div className="flex flex-wrap items-center gap-1">
-          {progress.running && progress.current === node.id ? (
-            <Button size="sm" variant="outline" onClick={() => void runner.cancel()}>
-              <Square />
-              Stop
+          {current && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-[10px]"
+              disabled={!canRun || readonly || !node.prompt.trim() || (!!current.file_id && !file)}
+              onClick={() => void runner.run([node.id], { nodeId: node.id, versionId: current.id })}
+            >
+              <RotateCcw />
+              Revise
             </Button>
-          ) : (
-            <>
-              <Button
-                size="sm"
-                disabled={!canRun || readonly || !node.prompt.trim()}
-                onClick={() => void runner.run([node.id])}
-                aria-label={`Generate ${node.modality}`}
-              >
-                <Play />
-                {current ? "Generate again" : "Generate"}
-              </Button>
-              {current && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    !canRun || readonly || !node.prompt.trim() || (!!current.file_id && !file)
-                  }
-                  onClick={() =>
-                    void runner.run([node.id], { nodeId: node.id, versionId: current.id })
-                  }
-                >
-                  <RotateCcw />
-                  Revise
-                </Button>
-              )}
-            </>
           )}
-          {versions.length > 0 && <CanvasVersionReview store={store} node={node} />}
           {current && (
             <Button
               size="icon-sm"

@@ -340,6 +340,28 @@ fixed 60 CSS px height, single-row layout, matching padding and bottom borders.
 Long titles truncate; title-edit failures appear below the bar without resizing it.
 On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
+Generation cards keep a compact status/action row; its chevron folds the prompt,
+references, revision and final-choice controls. Existing results start collapsed
+and new steps start expanded; explicit choices persist while mounted. Folding
+does not save transient state, remount previews or cancel generation. Image cards
+fit the loaded image's aspect ratio plus visible controls. Folding, expansion and
+image-version changes update the displayed height, connections, selection bounds,
+minimap and Fit. Measurement preserves stored positions/widths; image resize
+handles scale the width proportionally.
+Errors and Stop remain visible, with version review and Generate in the compact
+row. Canvas buttons, notes, menus, properties and creation forms share a denser
+type/spacing scale with smaller corners and tighter padding. Version review uses
+a compact two-column layout with proportionate images and scrollable long text;
+X or Escape closes it without starting a canvas selection or drag.
+The selection toolbar stays on one row, uses icon actions
+when narrow and never wraps its selection count. Coarse pointers keep larger
+hit targets; shared permissions and the common 60 px panel header are retained.
+Zoom buttons select the next fixed level (15%, 25%, 50%, 100%, 200%, 300%).
+The editable percentage accepts decimals and an optional % sign; Enter or blur
+applies it, Escape cancels, and invalid/empty text restores the current value.
+Values are bounded to 15%-300%. Numeric/button zoom preserves the viewport
+center, while Control/Command-scroll retains cursor-centered zoom and Fit all
+continues to fit the board.
 
 All card kinds use `CanvasCard`: the same 24-world-pixel title bar, 10-pixel
 text, type icons, hover titles, contextual drag grips and selection/resize frame.
@@ -386,16 +408,35 @@ files through confined owner roots, without chat/file browsing/runtime authority
 Editors cannot introduce new file references or manage members; viewers comment
 and export. Revocation is checked per request. Comments use server authors.
 Limits: 300 items, 3 MiB JSON, 20,000 characters per note, 64 MiB uploads,
-64 invited accounts and 500 comments. Only FastCGI's session-bound canvas_read/canvas_update register via its runtime
-platform callback; CLI and other frontends do not register them. Their implementation
-is in services/canvas_tools.c; all database operations remain in ORM models.
-An authenticated (user, runtime session ID) resolves to the independent Web ID;
-descendants receive a trusted numeric root conversation ID from runtime agent
-control, without direct core persistence queries. Error codes
-distinguish missing mappings, validation, access and CAS conflicts, avoiding futile
-read retries. The tools use the runtime platform callback and shared permission policy; updates
-require revision/document. See [requirements and verification](../../../docs/web-canvas.md)
-and `*morph-web-canvas*` in the Web manual.
+64 invited accounts and 500 comments. FastCGI registers the session-bound
+`canvas_inspect` and `canvas_apply` tools through its runtime platform callback;
+other frontends omit them and no legacy aliases are registered. The trusted
+runtime/root conversation resolves through the independent Web-session mapping.
+
+`canvas_inspect` pages items, connections, registered generated assets or retained
+versions, returning revision plus bounded previews rather than an editable
+internal document. `canvas_apply` takes that revision, a unique request ID and
+1-50 closed-schema operations: add file/note/frame/generation, rename, move,
+resize, change note text/generation prompt, connect/disconnect, remove,
+select version, mark final, or standalone undo. File metadata, IDs and default
+layout are supplied by the server; files must belong to this owner/conversation.
+Creation refs allow later actions to use `@ref` in the same batch. Existing assets
+and connections are reused. Names persist for all card kinds and exports.
+
+No raw document, arbitrary patch or caller-supplied file metadata is accepted.
+Unrelated fields/history remain intact; dependency-changing edits invalidate
+completed downstream steps while layout/name changes do not. Locked/running
+nodes reject edits. Operations never modify files, execute models, inspect media
+or alter membership. All steps validate/commit atomically under the shared
+permission policy and revision CAS.
+
+The separate ORM command table retains the latest 16 request/result/preimage
+records per board. Identical requests replay without duplicate effects, including
+after restart; different arguments under the same ID fail. Undo must be alone
+and requires the target batch's committed revision to still match, protecting
+later edits. Conversation deletion cleans command records. See
+[requirements and verification](../../../docs/web-canvas.md) and
+`*morph-web-canvas*` in the Web manual for exact arguments and failure recovery.
 
 The conversation and composer are centered in the space next to navigation;
 user prompts and assistant replies share the same left text edge. User messages
@@ -414,11 +455,20 @@ strings as text nodes. Copy, chat folding and full-height source readers retain
 their existing behavior.
 The header pencil renames the conversation
 through `PATCH /api/sessions/:id`; failed saves retain the proposed name.
-On desktop, drag the conversation list's right edge or the Files panel's left edge
-to resize it. Each width is remembered in this browser. Double-click or Enter
+On desktop, **Hide conversations** beside the Morph brand collapses the session
+list to a narrow rail; **Show conversations** restores it. This browser remembers
+the choice without clearing drafts or interrupting sessions. **Open navigation**
+still opens the drawer on narrow screens.
+Drag the conversation list's right edge, the chat/Canvas divider, or the Files
+panel's left edge to resize it. The chat/Canvas divider is available when both
+panes fit side by side and defaults to 40% for chat. Each width is remembered
+independently in this browser. Double-click or Enter
 resets a divider; arrows adjust by 16 px (Shift: 64), Home/End reach its limits,
 and Escape cancels dragging. Width limits preserve room for chat; narrow screens
 keep their drawer/full-width file layout. Resizing retains drafts and playback.
+Chat spacing and composer controls adapt to the pane's actual width. File cards
+and expanded previews fit their available space; actions wrap and use icons in
+narrow cards or file previews, retaining accessible names and hover labels.
 Each tool invocation uses one `ToolCallCard`, anchored to its first received
 record. The presentation model groups by turn, tool-call ID and tool name;
 request, process and result events update that card even across intervening
