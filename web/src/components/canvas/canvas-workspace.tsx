@@ -1,0 +1,264 @@
+import { PanelsTopLeft } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { FileManagerProvider } from "@/components/files/file-manager-provider";
+import { Button } from "@/components/ui/button";
+import { useSessionStreams } from "@/hooks/use-session-stream";
+import { api, errorMessage } from "@/lib/api";
+import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile } from "@/lib/canvas";
+import { CanvasContext, useCanvas } from "@/lib/canvas-context";
+import { fileKey, type ManagedFile } from "@/lib/files";
+import { cn } from "@/lib/utils";
+import { CanvasPanel } from "./canvas-panel";
+
+export function CanvasWorkspace({
+  sessionId,
+  children,
+  shared = false,
+  onExit,
+}: {
+  sessionId: string;
+  children: ReactNode;
+  shared?: boolean;
+  onExit?: () => void;
+}) {
+  const stream = useSessionStreams().get(sessionId);
+  const store = stream.canvas;
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const session = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
+  const seenArtifacts = useRef(new Set<string>());
+  const [visible, setVisible] = useState(shared);
+  const [visited, setVisited] = useState(shared);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [fitVersion, setFitVersion] = useState(0);
+  const [error, setError] = useState("");
+  const chat = useRef<HTMLDivElement>(null);
+  const open = useCallback(() => {
+    setVisited(true);
+    setVisible(true);
+    void store.load();
+  }, [store]);
+  const close = useCallback(() => {
+    setVisible(false);
+    if (shared) onExit?.();
+  }, [shared, onExit]);
+  useEffect(() => {
+    if (shared) void store.load();
+  }, [shared, store]);
+  useEffect(() => {
+    if (!visible || !state.ready) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") void store.sync();
+    }, 1500);
+    const synchronize = () => void store.sync();
+    window.addEventListener("focus", synchronize);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", synchronize);
+    };
+  }, [visible, state.ready, store]);
+
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      const state = store.getSnapshot();
+      if (!state.dirty && !state.saving) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      void store.flush();
+    };
+  }, [store]);
+
+  const addFiles = useCallback(
+    async (files: ManagedFile[], reveal = true) => {
+      if (reveal) open();
+      await store.load();
+      const state = store.getSnapshot();
+      if (!state.ready) throw new Error("Open the canvas successfully before adding files.");
+      const items = state.document.items;
+      const existing = new Map(
+        items.flatMap((item) => (item.kind === "file" ? [[fileKey(item.file), item.id]] : [])),
+      );
+      const additions = new Map(
+        files.filter((file) => file.type === "file").map((file) => [fileKey(file), file]),
+      );
+      if (
+        items.length + [...additions.keys()].filter((key) => !existing.has(key)).length >
+        CANVAS_LIMIT
+      ) {
+        throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+      }
+      const rect = bounds(items);
+      const added: CanvasItem[] = [];
+      const selection: string[] = [];
+      for (const [key, file] of additions) {
+        const current = existing.get(key);
+        if (current) selection.push(current);
+        else {
+          const id = crypto.randomUUID();
+          added.push({
+            id,
+            kind: "file",
+            file: canvasFile(file),
+            x: Math.min(
+              100_000,
+              rect ? rect.x + rect.width + 48 + (added.length % 3) * 312 : (added.length % 3) * 312,
+            ),
+            y: Math.min(100_000, (rect?.y ?? 0) + Math.floor(added.length / 3) * 272),
+            width: 280,
+            height: 240,
+          });
+          selection.push(id);
+        }
+      }
+      store.edit([
+        ...items.map((item) => {
+          const latest = item.kind === "file" ? additions.get(fileKey(item.file)) : null;
+          return latest && item.kind === "file" ? { ...item, file: canvasFile(latest) } : item;
+        }),
+        ...added,
+      ]);
+      if (reveal) {
+        setSelected(selection);
+        setFitVersion((value) => value + 1);
+      }
+      setError("");
+    },
+    [open, store],
+  );
+  useEffect(() => {
+    if (visible && !state.ready) return;
+    const artifacts = session.state.items.filter((item) => item.kind === "artifact");
+    for (const item of artifacts) {
+      if (seenArtifacts.current.has(item.artifact.id)) continue;
+      seenArtifacts.current.add(item.artifact.id);
+      if (
+        !visible ||
+        !state.ready ||
+        shared ||
+        state.role !== "owner" ||
+        state.document.settings?.autoCollect === false ||
+        stream.canvasWorkflow.getSnapshot().running
+      )
+        continue;
+      void api
+        .fileMeta(sessionId, { path: "", artifact: item.artifact.id })
+        .then((file) => addFiles([file], false))
+        .catch((error: unknown) =>
+          setError(`Could not add generated result: ${errorMessage(error)}`),
+        );
+    }
+  }, [
+    session.state.items,
+    visible,
+    state.ready,
+    state.role,
+    state.document.settings?.autoCollect,
+    shared,
+    stream,
+    sessionId,
+    addFiles,
+  ]);
+  const context = useMemo(
+    () => ({
+      visible,
+      shared,
+      open,
+      close,
+      addFile: (file: ManagedFile) =>
+        addFiles([file]).catch((error: unknown) => setError(errorMessage(error))),
+    }),
+    [visible, shared, open, close, addFiles],
+  );
+  return (
+    <CanvasContext value={context}>
+      <FileManagerProvider
+        sessionId={sessionId}
+        canvasOnly={shared && state.role !== "owner"}
+        canvasFiles={state.document.items.flatMap((item) =>
+          item.kind === "file" ? [{ itemId: item.id, file: item.file }] : [],
+        )}
+      >
+        <div className="@container/canvas flex h-full min-h-0 min-w-0">
+          <div
+            ref={chat}
+            className={cn(
+              "h-full min-h-0 min-w-0 flex-1",
+              shared && "hidden",
+              visible &&
+                !shared &&
+                "hidden @min-[760px]/canvas:block @min-[760px]/canvas:w-[40%] @min-[760px]/canvas:min-w-[340px] @min-[760px]/canvas:flex-none",
+            )}
+          >
+            {children}
+          </div>
+          {visited && (
+            <div
+              hidden={!visible}
+              className={cn("h-full min-h-0 min-w-0 flex-1", !visible && "hidden")}
+            >
+              <CanvasPanel
+                sessionId={sessionId}
+                store={store}
+                state={state}
+                visible={visible}
+                selected={selected}
+                onSelect={setSelected}
+                fitVersion={fitVersion}
+                onAddFiles={addFiles}
+                onClose={close}
+                error={error}
+                onError={setError}
+                onUse={(items) => {
+                  const files = items.flatMap((item) => (item.kind === "file" ? [item.file] : []));
+                  const notes = items.flatMap((item) =>
+                    item.kind === "note" && item.text.trim() ? [item.text] : [],
+                  );
+                  if (!stream.addCanvasContext(files, notes.join("\n\n"))) {
+                    setError(
+                      "Selection exceeds the message limit of 16 files. Select fewer files.",
+                    );
+                    return;
+                  }
+                  setError("");
+                  if (
+                    (chat.current && getComputedStyle(chat.current).display === "none") ||
+                    !window.matchMedia("(min-width: 1024px)").matches
+                  )
+                    close();
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </FileManagerProvider>
+    </CanvasContext>
+  );
+}
+
+export function CanvasButton() {
+  const canvas = useCanvas();
+  if (!canvas) return null;
+  return (
+    <Button
+      size="sm"
+      variant={canvas.visible ? "secondary" : "ghost"}
+      aria-expanded={canvas.visible}
+      aria-label="Canvas"
+      onClick={() => (canvas.visible ? canvas.close() : canvas.open())}
+    >
+      <PanelsTopLeft />
+      <span className="hidden @min-[600px]/chat:inline">Canvas</span>
+    </Button>
+  );
+}

@@ -26,7 +26,7 @@ export function JobsButton({ jobs }: { jobs: SessionJobs }) {
       onClick={() => jobs.setOpen(!jobs.open)}
     >
       <TerminalSquare />
-      <span className="hidden sm:inline">Jobs</span>
+      <span className="hidden @min-[600px]/chat:inline">Jobs</span>
       {jobs.count > 0 && <span className="tabular-nums">{jobs.count}</span>}
     </Button>
   );

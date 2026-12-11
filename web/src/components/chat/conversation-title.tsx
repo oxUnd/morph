@@ -27,7 +27,7 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
     }
   }
   return (
-    <div className="min-w-0 flex-1">
+    <div className="relative min-w-0 flex-1">
       {editing ? (
         <form
           className="flex max-w-md items-center gap-1"
@@ -95,7 +95,10 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-1 text-xs text-destructive">
+        <p
+          role="alert"
+          className="absolute left-0 top-full z-40 mt-2 w-64 max-w-[calc(100vw-2rem)] break-words rounded-md border border-destructive/20 bg-popover p-3 text-xs text-destructive shadow-md"
+        >
           {error}
         </p>
       )}

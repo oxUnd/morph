@@ -9,6 +9,7 @@ import { api, errorMessage } from "@/lib/api";
 import { fileCodeLanguage } from "@/lib/code-language";
 import { FileBaseContext, useFileManager } from "@/lib/file-context";
 import {
+  type CanvasFileSource,
   type FileReference,
   fileKey,
   isHeif,
@@ -101,12 +102,16 @@ export function FilePreview({
   sessionId,
   reference,
   onLocation,
+  canvasFile,
 }: {
   sessionId: string;
   reference: FileReference;
   onLocation: (file: ManagedFile) => void;
+  canvasFile?: CanvasFileSource;
 }) {
-  const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference);
+  const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference, {
+    canvasFile,
+  });
   const [text, setText] = useState<string | null>(null);
   const [textError, setTextError] = useState("");
   const [source, setSource] = useState(false);
@@ -158,7 +163,11 @@ export function FilePreview({
         return;
       }
       const original = file && isHeif(file) ? undefined : content.data;
-      const blob = original ?? (await api.fileContent(sessionId, reference));
+      const blob =
+        original ??
+        (canvasFile
+          ? await api.canvasFile(sessionId, canvasFile.itemId)
+          : await api.fileContent(sessionId, reference));
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -206,7 +215,7 @@ export function FilePreview({
         <span className="mr-auto text-xs text-muted-foreground">
           {formatBytes(file.size_bytes)}
         </span>
-        {(html || markdown) && (
+        {(html || markdown) && !canvasFile && (
           <fieldset className="flex gap-1" aria-label="File view">
             <Button
               size="sm"
@@ -226,7 +235,7 @@ export function FilePreview({
             </Button>
           </fieldset>
         )}
-        <FileActions file={file} />
+        {!canvasFile && <FileActions file={file} />}
         <Button size="sm" variant="ghost" disabled={downloading} onClick={() => void download()}>
           <Download />
           {downloading ? "Downloading…" : "Download"}
@@ -248,15 +257,15 @@ export function FilePreview({
           <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
             Could not load file: {textError || errorMessage(content.error)}
           </p>
-        ) : !streamUrl && !isHeif(file) && file.size_bytes > PREVIEW_MAX_BYTES ? (
+        ) : !streamUrl && (canvasFile || !isHeif(file)) && file.size_bytes > PREVIEW_MAX_BYTES ? (
           <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
             This file is larger than the 8 MB preview limit. Download it to open locally.
           </p>
         ) : (!streamUrl && content.isPending) || (isText && text === null) ? (
           <Skeleton className="m-5 h-40" role="status" aria-label="Loading preview" />
-        ) : html && !source ? (
+        ) : html && !source && !canvasFile ? (
           <HtmlPreview sessionId={sessionId} reference={file} html={text ?? ""} />
-        ) : markdown && !source ? (
+        ) : markdown && !source && !canvasFile ? (
           <section
             className="h-full min-h-0 min-w-0 overflow-auto"
             aria-label={`${file.name} contents`}
@@ -278,7 +287,7 @@ export function FilePreview({
         ) : (/^(image|video|audio)\//.test(file.mime) || isHeif(file)) && mediaUrl ? (
           <MediaPreview
             name={file.name}
-            mime={isHeif(file) ? "image/jpeg" : file.mime}
+            mime={isHeif(file) && !canvasFile ? "image/jpeg" : file.mime}
             url={mediaUrl}
             onError={() => setFailedMediaUrl(mediaUrl)}
           />

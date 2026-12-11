@@ -26,6 +26,7 @@ CONTENTS						*morph-contents*
 	*morph-exts*		Extensions
 	*morph-dynamic*		Dynamic JavaScript tools
 	|morph-fastcgi|		FastCGI Web adapter (morph-fastcgi.txt)
+	|morph-web-canvas|	Web canvas, contextual tools and sharing (morph-fastcgi.txt)
 	*morph-memory*		Memory, context, and credits
 	*morph-config-validate*	Validating Morph configuration
 	*morph-troubleshooting*	Common problems

@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { type FileReference, fileKey, isHeif, PREVIEW_MAX_BYTES } from "@/lib/files";
+import {
+  type CanvasFileSource,
+  type FileReference,
+  fileKey,
+  isHeif,
+  PREVIEW_MAX_BYTES,
+} from "@/lib/files";
 import { useFileImage } from "./use-file-image";
 
 export function useManagedFile(
@@ -12,16 +18,21 @@ export function useManagedFile(
     collapseGenerated?: boolean;
     collapseImages?: boolean;
     thumbnail?: boolean;
+    canvasFile?: CanvasFileSource;
   } = {},
 ) {
+  const canvas = options.canvasFile;
+  const identity = canvas ? `canvas:${canvas.itemId}:${fileKey(canvas.file)}` : fileKey(reference);
   const metadata = useQuery({
-    queryKey: ["file", sessionId, fileKey(reference), "meta"],
-    queryFn: () => api.fileMeta(sessionId, reference),
+    queryKey: ["file", sessionId, identity, "meta", ...(canvas ? [canvas.file] : [])],
+    queryFn: async () =>
+      canvas ? { ...canvas.file, stream_url: undefined } : api.fileMeta(sessionId, reference),
     staleTime: 3000,
     retry: false,
+    ...(canvas ? { gcTime: 0 } : {}),
   });
   const file = metadata.data;
-  const heif = !!file && isHeif(file);
+  const heif = !canvas && !!file && isHeif(file);
   const nativeMedia = heif || /^(image|video|audio)\//.test(file?.mime ?? "");
   const preview =
     options.preview !== false &&
@@ -36,11 +47,14 @@ export function useManagedFile(
     queryKey: [
       "file",
       sessionId,
-      fileKey(reference),
+      identity,
       "content",
       metadata.data?.version ?? metadata.data?.modified_at,
     ],
-    queryFn: () => api.fileContent(sessionId, reference, true),
+    queryFn: ({ signal }) =>
+      canvas
+        ? api.canvasFile(sessionId, canvas.itemId, signal)
+        : api.fileContent(sessionId, reference, true),
     enabled:
       !streamUrl &&
       !heif &&
@@ -53,6 +67,7 @@ export function useManagedFile(
       metadata.data.size_bytes <= PREVIEW_MAX_BYTES,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+    ...(canvas ? { gcTime: 0 } : {}),
   });
   const [objectUrl, setObjectUrl] = useState("");
   useEffect(() => {

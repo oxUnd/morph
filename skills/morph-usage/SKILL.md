@@ -100,6 +100,11 @@ Do not assume an older installed binary supports unreleased source changes.
   immediate model-content streaming outside the process without simulated typing,
   input/output flicker, in-turn Web feedback,
   concurrent sessions, persistent Web session titles, resizable conversation/file panels,
+  session creative canvases (frames/groups, typed workflows, variants, templates,
+  import/export, atomic revisions, sharing/comments, canvas_read/canvas_update,
+  unified panel headers and card frames, right-side file-manager previews, compact Add menu,
+  contextual selection/properties, right-click actions, draft context, autosave, retry
+  and undo/redo; `*morph-web-canvas*` in `morph-fastcgi.txt`),
   agent reports, current-session files and shared file browsing,
   paged list/thumbnail-list views, virtual rows and thumbnail resource release,
   full-height source readers, Sugar High code highlighting, creation/modification timestamps,

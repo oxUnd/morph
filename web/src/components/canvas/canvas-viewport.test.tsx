@@ -1,0 +1,229 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState, useSyncExternalStore } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import type { CanvasItem } from "@/lib/canvas";
+import { CanvasStore } from "@/lib/canvas-store";
+import { CanvasViewport } from "./canvas-viewport";
+
+vi.mock("@/lib/api", () => ({
+  api: { listCanvas: vi.fn() },
+  errorMessage: (error: Error) => error.message,
+}));
+vi.mock("@/lib/auth", () => ({ getToken: () => "owner" }));
+vi.mock("@/components/files/file-thumbnail", () => ({ FileThumbnail: () => null }));
+const note: CanvasItem = {
+  id: "brief",
+  kind: "note",
+  text: "Creative direction",
+  x: 0,
+  y: 0,
+  width: 280,
+  height: 220,
+};
+
+function TestCanvas({ store }: { store: CanvasStore }) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const [selected, select] = useState<string[]>([]);
+  return (
+    <CanvasViewport
+      sessionId="session"
+      store={store}
+      items={state.document.items}
+      selected={selected}
+      onSelect={select}
+      fitVersion={0}
+      visible
+    />
+  );
+}
+async function setup() {
+  const store = new CanvasStore("session");
+  await store.load();
+  render(<TestCanvas store={store} />);
+  return {
+    store,
+    area: screen.getByRole("application", { name: "Creative canvas" }),
+    header: screen.getByRole("button", { name: "Select note" }),
+  };
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(api.listCanvas).mockResolvedValue({
+    nodes: [
+      { id: "board", meta: { format: "morph.canvas", version: 1, items: [note] }, updated_at: 1 },
+    ],
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 900,
+    height: 700,
+    left: 0,
+    top: 0,
+    right: 900,
+    bottom: 700,
+    x: 0,
+    y: 0,
+    toJSON() {},
+  });
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("ResizeObserver", undefined);
+  HTMLElement.prototype.setPointerCapture = vi.fn();
+  HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+});
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("canvas interaction", () => {
+  it("moves in world coordinates and records one undo step per completed drag", async () => {
+    const { area, header, store } = await setup();
+    const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
+    fireEvent.pointerDown(header, { button: 0, clientX: 300, clientY: 250 });
+    fireEvent.pointerMove(area, { clientX: 330, clientY: 265 });
+    fireEvent.pointerMove(area, { clientX: 360, clientY: 280 });
+    expect(store.getSnapshot().document.items[0].x).toBe(0);
+    fireEvent.pointerUp(area);
+    expect(store.getSnapshot().document.items[0].x).toBe(60 / zoom);
+    expect(store.getSnapshot().document.items[0].y).toBe(30 / zoom);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(store.getSnapshot().canUndo).toBe(false);
+  });
+
+  it("cancels a pointer gesture without saving partial movement", async () => {
+    const { area, header, store } = await setup();
+    fireEvent.pointerDown(header, { button: 0, clientX: 300, clientY: 250 });
+    fireEvent.pointerMove(area, { clientX: 420, clientY: 280 });
+    fireEvent.pointerCancel(area);
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
+  it("resizes with pointer and keyboard while keeping note typing local to the note", async () => {
+    const { area, header, store } = await setup();
+    fireEvent.keyDown(header, { key: "Enter" });
+    const resize = screen.getByRole("button", { name: "Resize canvas item" });
+    fireEvent.keyDown(resize, { key: "ArrowRight", shiftKey: true });
+    expect(store.getSnapshot().document.items[0].width).toBe(290);
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    const editor = screen.getByRole("textbox", { name: "Edit canvas note" });
+    fireEvent.change(editor, { target: { value: "Keep this before navigating" } });
+    fireEvent.keyDown(editor, { key: "Backspace" });
+    fireEvent.keyDown(editor, { key: "ArrowRight" });
+    expect(store.getSnapshot().document.items[0]).toEqual(
+      expect.objectContaining({ text: "Keep this before navigating", x: 0 }),
+    );
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(area.querySelector("textarea")).toBeNull();
+  });
+
+  it("pans and zooms without changing the document or intercepting browser shortcuts outside it", async () => {
+    const { area, store } = await setup();
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const before = world?.style.transform;
+    fireEvent.pointerDown(area, { button: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(area, { clientX: 200, clientY: 180 });
+    fireEvent.pointerUp(area);
+    expect(world?.style.transform).not.toBe(before);
+    const zoom = Number(world?.dataset.zoom);
+    fireEvent.wheel(area, { ctrlKey: true, deltaY: -20, clientX: 400, clientY: 300 });
+    expect(Number(world?.dataset.zoom)).toBeGreaterThan(zoom);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
+  it("deletes only canvas items and restores them with redo and undo", async () => {
+    const { area, store } = await setup();
+    fireEvent.keyDown(area, { key: "a", metaKey: true });
+    fireEvent.keyDown(area, { key: "Delete" });
+    expect(store.getSnapshot().document.items).toEqual([]);
+    fireEvent.keyDown(area, { key: "z", metaKey: true });
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    fireEvent.keyDown(area, { key: "z", metaKey: true, shiftKey: true });
+    expect(store.getSnapshot().document.items).toEqual([]);
+  });
+
+  it("opens card commands on right click and duplicates nearby without changing the original", async () => {
+    const { header, store, area } = await setup();
+    fireEvent.contextMenu(header, { clientX: 350, clientY: 280 });
+    expect(screen.getByRole("menu", { name: "Canvas context menu" })).toBeTruthy();
+    expect(header.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    const items = store.getSnapshot().document.items;
+    expect(items).toHaveLength(2);
+    expect(items[0]).toEqual(note);
+    expect(items[1]).toEqual(expect.objectContaining({ x: 32, y: 32, text: note.text }));
+    expect(items[1].id).not.toBe(note.id);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toEqual([note]);
+  });
+
+  it("creates a note at the clicked world position and focuses its editor", async () => {
+    const { area, store } = await setup();
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]") as HTMLElement;
+    const origin = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(
+      world.style.transform,
+    ) as RegExpExecArray;
+    const zoom = Number(world.dataset.zoom);
+    fireEvent.contextMenu(area, { clientX: 650, clientY: 420 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "New note" }));
+    const added = store.getSnapshot().document.items[1];
+    expect(added.x * zoom + Number(origin[1])).toBeCloseTo(650);
+    expect(added.y * zoom + Number(origin[2])).toBeCloseTo(420);
+    expect(screen.getByRole("textbox", { name: "Edit canvas note" })).toBe(document.activeElement);
+  });
+
+  it("supports keyboard menu navigation and closes Escape without clearing selection", async () => {
+    const { header, area } = await setup();
+    fireEvent.keyDown(header, { key: "F10", shiftKey: true });
+    const menu = screen.getByRole("menu", { name: "Canvas context menu" });
+    act(() => vi.advanceTimersByTime(0));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Duplicate" }));
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Lock" }));
+    fireEvent.keyDown(menu, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(0));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(header.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(area);
+  });
+
+  it("preserves the browser menu for Shift-right-click and text editing", async () => {
+    const { header } = await setup();
+    const shifted = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: true,
+    });
+    header.dispatchEvent(shifted);
+    expect(shifted.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    const editing = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    screen.getByRole("textbox").dispatchEvent(editing);
+    expect(editing.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("never offers enabled mutation commands to a shared viewer", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValueOnce({
+      role: "viewer",
+      nodes: [
+        { id: "board", meta: { format: "morph.canvas", version: 1, items: [note] }, updated_at: 1 },
+      ],
+    });
+    const { header, store } = await setup();
+    fireEvent.contextMenu(header, { clientX: 350, clientY: 280 });
+    for (const name of ["Duplicate", "Lock", "Remove from canvas"])
+      expect(screen.getByRole("menuitem", { name })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from canvas" }));
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(screen.getByRole("menuitem", { name: "Fit selection" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+});

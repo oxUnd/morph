@@ -1,0 +1,191 @@
+# Web creative canvas
+
+Research, implemented requirements and verification, reviewed 2026-12-10.
+
+## Product research
+
+This is a comparison of publicly documented capabilities, not a measurement of
+adoption or user satisfaction. No paid accounts or private projects were used.
+
+| Product | Documented workflow | Implication for Morph |
+| --- | --- | --- |
+| [Lovart](https://www.lovart.ai/docs/edit-your-design/customize-your-canvas) | An infinite canvas with select/hand tools, multiple selection, resizing, quick edits, layers and generated-file browsing. | Navigation and direct manipulation should be familiar; working on an existing result must start with selecting it. |
+| [FLORA Canvas](https://docs.flora.ai/editor/canvas) and [FAUNA](https://docs.flora.ai/editor/fauna) | Connected text/image/video blocks; selected nodes and explicit mentions provide context to an agent that creates and changes workflows. | The canvas should connect to the conversation. Workflow execution needs explicit inputs, dependencies and execution state. |
+| [Freepik / Magnific Spaces](https://www.magnific.com/spaces) | A node canvas with uploads, text, an assistant, image/video generators and upscaling; reusable workflows and simultaneous collaboration. | Organize references and outputs together now; reusable pipelines and collaboration require separate execution and synchronization work. |
+| [Adobe Firefly Boards](https://helpx.adobe.com/ca/firefly/web/create-mood-boards/firefly-boards/create-mood-boards.html) | Imported/generated images and video, artboards, arrangement and sampling images as style or composition references. | Gathering, comparing and reusing references is a core workflow, even before adding a node graph. |
+
+Two complementary approaches emerge: a freeform visual workspace around a
+conversation, and a connected workflow graph. Morph already has conversations,
+media tools, authenticated file browsing and session-owned canvas metadata. The implementation combines a freeform board and an explicit dependency graph.
+These requirements are product decisions inferred from the comparison, not a
+claim of feature parity.
+
+## Requirements and status
+
+| Priority | Requirement | Implemented behavior |
+| --- | --- | --- |
+| P0 | A persistent workspace per conversation | Header **Canvas** action; chat beside the board when at least 760 px is available; board takes the available area on narrower layouts. Closing it preserves the mounted conversation and draft. |
+| P0 | Navigate and compare alternatives | Select/hand tools, scroll to pan, Control/Command-scroll to zoom around the cursor, zoom buttons and Fit all. |
+| P0 | Manipulate the board | Notes and file cards; Shift-click and marquee selection; drag headers to move; a resize handle; arrow-key movement/sizing; duplicate, arrange and remove. |
+| P0 | Gather existing and new material | A paginated session-file tray, **Add to canvas** in file actions, upload picker, file drop and clipboard files. Existing references are selected instead of added again. |
+| P0 | Continue creative work with the agent | **Use in message** adds selected files and note text to the existing draft. The user writes the desired change and sends through the existing conversation. No turn starts from selection alone. |
+| P0 | Preserve work | Debounced serialized saves, retry with local edits retained, reload restoration, account/session isolation and up to 50 undo steps in the current tab. |
+| P0 | Keep original assets safe | Removing a card changes the board only. Media opens in the existing file preview and retains file access checks. |
+| P0 | Recover layout data | Export a JSON layout containing notes, positions and file references. It contains no media bytes and does not grant another user access. |
+| P1 | Automatic result placement and provenance | **Follow results** adds new artifacts while open, without moving the camera. File cards retain available prompts, parent node and turn IDs. **Create variant step** connects a result to a new generation node; reruns retain earlier files. |
+| P1 | Richer organization and export | Named/nested frames, group movement/duplication/removal, locks, 16 px snapping, six alignment actions, clickable minimap, JSON import, PNG/PDF export. |
+| P2 | Executable node workflows | Typed text/image/video/audio connections, size/duration requests, selected/all dependency execution, fingerprint reuse and invalidation, progress/stop and local reusable templates. |
+| P2 | Agent operations and collaboration | Runtime canvas tools, transactional revision checks, independent-edit merging, explicit conflicts, live synchronization, attributed comments and authenticated viewer/editor invitations/revocation. |
+
+## Interaction and data contract
+
+Conversation, agent-feed, canvas and file-manager top bars use the shared
+`PanelHeader`: a fixed 60 CSS px single row with matching padding, vertical
+alignment and bottom borders. Long titles truncate; title-edit failures appear
+below the bar without increasing its height.
+
+All items use one shared card frame: files, notes, generation nodes and groups
+have the same 24 px world-space title bar, 10 px title text, type icon, selection
+outline and drag/resize behavior. Full titles remain available on hover; drag
+grips appear on hover, keyboard focus or selection. Images omit the redundant
+IMAGE badge. PNG/PDF exports use the same title dimensions.
+Clicking a file opens the existing file manager to the right of the canvas, both
+in conversation and full-canvas views. Owners retain file browsing and file
+actions; shared viewers/editors see only files referenced by that board, using
+the exact-card endpoint. Shared HTML/Markdown files show source without fetching
+other files. Closing the panel preserves the board and conversation draft.
+Right-click a card for selection actions (duplicate, lock/unlock, remove, properties,
+group/ungroup where applicable). Right-click empty canvas for a note/image step/frame,
+uploads, undo/redo, tidy layout, select-all or fit-all. Creation uses the clicked
+world position; duplication stays nearby and retains generation inputs.
+Control/Command-D duplicates the focused canvas selection. Menus support
+arrows, Home/End, Enter, Escape and owning-canvas focus restoration. Shift-F10 or the
+Menu key opens them from the keyboard; Shift-right-click and text editors keep the
+browser menu. Shared viewers can navigate but mutation commands remain disabled.
+
+The persistent chrome is one compact header. **Add** opens labeled image/video/
+audio/text choices, notes, frames, uploads and session files; its **Templates**
+tab saves/reuses workflows. Selection actions appear only when items are selected.
+Grouping, locking and alignment live in **More selection actions**. Node/file/
+frame properties open beside the board on wide canvases and as a dismissible
+bottom sheet on narrow ones. Closing properties retains the edit. New generation
+nodes focus their prompt. Inputs are connected from the selected node's **Inputs**
+section; the destination is implicit, with cyclic/self inputs excluded.
+**Canvas options** contains Snap, minimap, following results, tidy layout,
+JSON import and the three export formats. Undo/redo remain available there on
+narrow layouts. **Run** targets selected steps, or all when none are selected;
+its adjacent menu explicitly runs selected/all steps.
+
+- A board contains up to 300 items and 3 MiB of serialized layout data. Notes
+  contain up to 20,000 characters. Cards resize between 160×120 and 2400×2400.
+  World coordinates range from -100,000 to 100,000; zoom ranges from 15% to 300%.
+- Click a note body to edit. Escape or Command/Control-Enter leaves the editor;
+  text is already in the local document and autosaves while editing. Typing
+  within a one-second interval is grouped into one undo step.
+- V selects; H or holding Space pans. Shift-click toggles selection. Dragging
+  empty space selects a rectangle. Arrow keys move selected cards by one world
+  pixel, or ten with Shift; a focused resize handle changes dimensions instead.
+  Delete/Backspace removes cards. Command/Control-Z undoes; Shift-Z or Y redoes.
+  These shortcuts apply inside the canvas, not the message composer.
+- **Use in message** deduplicates selected references with existing attachments
+  and enforces the shared 16-file message limit before changing the draft.
+  Notes are appended as text. The selection supplies no implicit style or
+  composition instruction; the user specifies that in the message.
+- Uploads use the existing authenticated file API and its 64 MiB per-file
+  limit. Successful uploads remain on the board when another file fails; retry
+  targets failed files only. Files can be images, video, audio or documents.
+  Cards use the existing lazy thumbnail/cover renderer and full file preview.
+- Layout edits do not execute models. **Run selected** executes dependencies first;
+  **Run all** explicitly reruns all generation steps. Matching completed input
+  fingerprints allow dependency reuse. Content/result changes invalidate dependent
+  completed nodes; moving cards does not. Only the conversation owner can run.
+- Workflows submit sequential ordinary runtime turns with connected text and up
+  to 16 deduplicated files. Configured models, approvals, quotas and cancellation
+  apply. Size/duration are agent requests subject to provider/tool support.
+  Approvals and live outputs appear in chat. Each step has a 15-minute total
+  deadline. Stop targets its owning turn; completed effects remain. Missing
+  outputs/failures stop downstream nodes. Reload/closing does not resume remaining
+  browser-controlled steps: inspect the saved running notice and conversation
+  before retrying after an active turn finishes. In-app navigation retains runs.
+- **Templates** saves up to 20 named selections/boards in this browser by account
+  name. Reuse/import assigns new IDs and preserves internal connections; referenced
+  files must remain present and authorized. Templates are not media packages.
+
+## Persistence, sharing and API
+
+A version-1 JSON document occupies one existing canvas record's `meta`, with
+optional edges, groups and generation state. Existing P0 boards load without
+schema/configuration migration. Unrelated legacy rows are preserved. Invalid
+versions, duplicate IDs, dangling/cyclic graphs, cyclic groups and mismatched
+connection output types are rejected rather than overwritten.
+
+`GET /api/canvas/:session` returns the document, revision, role, members and
+comments. `PUT` requires `If-Match: <revision>` (`0` for creation). The ORM
+transaction compares the current raw document before replacement; stale writes
+return 409 and missing revisions return 428. Legacy node POST/PATCH cannot
+create or overwrite a canonical board to bypass CAS.
+
+Saves debounce 500 ms and serialize snapshots, retaining edits made during a
+save. Open boards poll every 1.5 seconds and synchronize on focus. Three-way
+merges combine independent item fields; conflicting fields require **Keep my
+conflicting changes** or **Use saved board**. Conflicts block saves/workflows.
+Network errors retain local changes with retry. Remote merges clear undo history
+to avoid undoing somebody else's changes. Undo (50 steps), selection and viewport
+are tab-local; unsaved exits use the browser warning when supported. There is no
+durable offline recovery or CRDT keystroke presence.
+
+Owners invite existing accounts as viewer/editor using
+`POST /api/canvas/:session/members`; role `remove` revokes access. Shared boards
+appear at `/workspace` and `/canvases/:session`. Editors change layouts, notes,
+nodes and connections, but cannot introduce a new owner file reference, alter
+members or run models. Viewers can view/export and comment. Both can fetch only
+exact cards at `/api/canvas/:session/files/:item`, which rechecks membership and
+uses the existing confined owner roots. Sharing grants no chat history, normal
+file-browsing endpoint or runtime-turn access. Next synchronization clears the
+board after revocation; already downloaded bytes cannot be recalled. No anonymous
+sharing. `GET /api/canvases/shared` lists invitations.
+
+Comments use `POST /api/canvas/:session/comments` with `item_id` (empty for board)
+and text. The server records author/time. Membership/comment writes are
+transactional, limited to 64 invited accounts and 500 comments per board.
+
+FastCGI alone registers `canvas_read` and `canvas_update` through its runtime
+platform callback (`src/sapi/fastcgi/services/canvas_tools.c`). CLI and other
+frontends do not register them. The callback resolves the authenticated user's
+numeric runtime session through the ORM Web-session mapping; the Web session ID
+is deliberately independent of the core display ID. Descendants resolve the
+trusted parent display ID within the same tenant, then apply that same owner
+mapping. Missing mappings fail with `canvas_unavailable`; reading repeatedly
+cannot create a missing binding. Conflicts, invalid documents and access denial
+have distinct errors and recovery instructions. Updates require expected revision and full document,
+using the same validation/CAS. Neither tool accepts a different session/actor,
+alters membership or executes media. Shared permissions apply: Full needs no
+approval callback, Read Only denies updates, and Ask/Auto require their review
+adapters. No new canvas configuration keys are needed.
+
+JSON export/import contains layout/references without media bytes or access
+grants. PNG/PDF renders authenticated referenced images, up to 4096 px; other
+media remain labeled cards. Image fetch/decode failure aborts export visibly.
+PDF is one raster page. Temporary preview URLs are not persisted; available
+prompt/tool/turn provenance is retained.
+
+## Acceptance and verification
+
+- Web tests cover geometry, grouping, schema/typed graphs, conflict merges,
+  dependency invalidation, PDF byte offsets, execution order, artifact provenance,
+  cancellation while saving/running, deadlines and failed outputs.
+- Store/context tests cover reload, debounce, edits during saving, failure/retry,
+  conflicts, account/session boundaries and atomic 16-file draft context.
+- Workspace tests cover right-side file previews, original owner file access,
+  shared exact-card reads, bounded file lists and clearing previews on revocation.
+- Native tests cover atomic revisions, eight simultaneous first writers,
+  membership/revocation, attributed comments, exact-card access and tool permission
+  behavior in Full/Ask/Auto/Read Only, including missing review adapters.
+- Real FastCGI API integration exercises model-dispatched read/update/read before
+  opening the canvas UI, as well as authentication, stale/missing revisions,
+  file confinement, non-owner history denial, sharing, comments, revocation and
+  legacy CAS bypass attempts.
+- Run `cd web && npm run check`; build `morph-fastcgi`, `morph-tests` and
+  `morph-js-runner`; run `FastcgiCanvasTest.*`, `fastcgi_api_integration`, relevant
+  runtime facade/turn-control tests and required source/ORM conventions.
+- Deployment verification uses the existing localhost FastCGI/nginx service.

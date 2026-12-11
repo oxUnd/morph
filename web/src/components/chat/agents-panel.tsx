@@ -32,7 +32,7 @@ export function AgentsButton({ agents, onOpen }: { agents: SessionAgents; onOpen
       }}
     >
       <Users />
-      <span className="hidden sm:inline">Agents</span>
+      <span className="hidden @min-[600px]/chat:inline">Agents</span>
       {agents.known && !agents.error && agents.count > 0 && (
         <span className="tabular-nums">{agents.count}</span>
       )}

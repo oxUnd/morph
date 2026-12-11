@@ -18,6 +18,8 @@ const labels: Record<string, string> = {
   file_info: "Inspect file",
   apply_patch: "Edit files",
   checkpoint: "Restore checkpoint",
+  canvas_read: "Read canvas",
+  canvas_update: "Update canvas",
   config_validate: "Check configuration",
   tasks: "Manage scheduled tasks",
   credits: "Check usage",

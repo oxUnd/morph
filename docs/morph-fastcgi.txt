@@ -125,6 +125,108 @@ Home/End select the available minimum/maximum. Escape cancels a drag. Panels ada
 to smaller windows while preserving room for chat. On narrow screens navigation
 remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
+Conversation (including agent feeds), Canvas and Files top bars share one
+60-pixel PanelHeader with the same padding, center alignment and bottom border.
+Titles truncate instead of wrapping the bar; title-edit errors appear below it
+without changing its height.
+
+CREATIVE CANVAS					*morph-web-canvas*
+
+Open Canvas in a conversation's header to collect notes and file references.
+Chat stays beside it when at least 760 pixels are available; narrower layouts
+show the board with a Back to conversation action. Closing Canvas keeps the
+conversation and draft mounted. Each conversation has its own saved board.
+The compact header's Add menu offers generation nodes, notes, frames, uploads
+and Session files, with Templates on its second tab. Drop/paste files onto the
+board to add references. Selection actions appear only after selection; More
+selection actions provides grouping, locking and alignment. Generation/reference/
+frame properties open at the side on wide canvases, or in a dismissible bottom
+sheet on narrow ones. New generation nodes focus their prompt. Add connected
+references in that node's Inputs section; no destination selector is needed.
+Canvas options contains Snap, minimap, following results, tidy layout, import,
+exports and narrow-screen undo/redo. Run targets selected steps (all if none);
+its adjacent menu provides explicit selected/all commands.
+The Session files tray adds uploaded references and generated results. The tray supports pagination
+and Refresh. File actions also offer Add to canvas. Adding an existing reference
+selects its card. Click a file card to open the existing Files manager on the
+right of the canvas, including in the full-canvas view. Owners can return to file
+browsing; shared viewers/editors can preview only this board's referenced files.
+Shared HTML/Markdown previews show source without fetching other files. Closing
+Files preserves the board and conversation draft.
+
+Files, notes, generation nodes and frames share one card component with the same
+24-world-pixel title bar, 10-pixel text, type icons, selection and drag/resize
+behavior. Full titles appear on hover. Idle drag grips and IMAGE badges are hidden.
+Right-click a card for duplicate, lock, remove and relevant properties/grouping;
+right-click empty space for new content at that position, uploads, undo/redo,
+arrangement and view commands. Arrows/Home/End navigate; Enter activates and
+Escape dismisses. Shift-F10 or the Menu key opens it from a focused card/canvas.
+Shift-right-click and text editing retain the browser menu. Control/Command-D
+duplicates selected items. Duplicate keeps
+connected inputs and places copies nearby; Read Only disables mutation commands.
+Drag card headers to move. Shift-click or drag empty space to select multiple
+cards. A selected card has a resize handle. Arrow keys move by one world pixel,
+or ten with Shift; a focused resize handle changes dimensions instead. V selects,
+H or holding Space pans, scroll pans, and Control/Command-scroll zooms around the
+pointer. Zoom buttons and Fit all (0) are also available. Click a note body to
+edit; Escape or Control/Command-Enter leaves the editor. Note changes autosave
+while typing. Canvas shortcuts do not intercept the message composer.
+Duplicate, Arrange and Remove act on the selection. Without a selection, Arrange
+organizes all cards. Removing cards preserves the original files. Undo/Redo and
+Control/Command-Z / Shift-Z restore board edits, with up to 50 undo steps kept in
+this tab. Reload clears undo history, selection and the viewport.
+
+Use in message adds selected files and notes to the draft without sending,
+with 16 deduplicated references at most. Follow results adds new artifacts while
+open. Source prompts and workflow parent/turn IDs are retained where available.
+Create variant step connects a result to a new node; earlier files remain.
+Frames/grouping, locks, alignment, 16-pixel Snap and a clickable minimap organize
+the board. Import merges JSON with new IDs; export offers JSON, PNG and raster
+PDF. JSON contains references without media/access grants; image export resolves
+authenticated images and fails visibly if one cannot load. Other media are cards.
+Templates saves up to 20 named workflows in this browser by account name.
+
+Typed text/image/video/audio nodes support selected/all execution. Dependencies
+run first, reusing matching completed fingerprints. Content/result changes mark
+dependent results stale; moving cards does not. Size/duration are agent requests
+subject to provider/tool support. Only owners run models, through normal runtime
+turns with configured models, approvals and quotas. Steps run sequentially with
+a 15-minute deadline. Stop cancels the owning turn and retains completed effects.
+Failures/missing outputs stop downstream execution. In-app navigation retains
+runs; reload/closing does not resume remaining browser-controlled steps. Inspect
+chat and saved running notices before retrying after an active turn finishes.
+
+Saves debounce 500 ms; open boards synchronize every 1.5 seconds and on focus.
+The server checks revisions atomically: stale writes return 409, missing If-Match
+returns 428. Independent fields merge; conflicts require Keep my conflicting
+changes or Use saved board and block saves/runs. Errors retain local changes for
+retry. Remote merges clear undo. Reload restores saved data only; no durable
+offline recovery. Limits: 300 items, 3 MiB JSON, 20,000 characters per note,
+64 MiB per upload, 64 invited accounts and 500 comments per board.
+
+Share & discuss invites existing accounts as viewer/editor. Boards appear in
+workspace and /canvases/:session. Viewers view/export/comment; editors also edit
+layout, notes and workflow definitions. Only owners add new file references,
+change membership or run models. Members fetch exact referenced files without
+chat/other-file access. Every request checks authority; revocation clears cached
+board data on next sync. Already downloaded bytes cannot be recalled. Comments
+record server-verified authors. No anonymous sharing.
+
+Only FastCGI registers canvas_read/canvas_update; CLI and other frontends do not.
+Their code lives in the FastCGI service; database access remains in ORM models.
+They resolve the authenticated user's runtime session through its independent
+Web session mapping, rather than treating a core display ID as a Web ID.
+Descendants retain that root canvas through their trusted parent session.
+Missing bindings, invalid documents, access denial and version conflicts have
+distinct errors: retry a conflict after merging, correct invalid metadata, and
+report a missing binding instead of repeatedly reading it. Updates take
+revision and full document, applying shared validation/CAS and permissions.
+Full needs no approval callback; Read Only denies updates; Ask/Auto require
+available review adapters. These tools cannot change members or execute media.
+No new configuration keys or credentials are required for the canvas itself.
+
+CONVERSATION DISPLAY
+
 The conversation and composer share a centered content width. User prompts and
 assistant replies share the same left text edge. User messages have a subtle
 background without a border, extending beyond the text to retain padding;

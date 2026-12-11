@@ -130,6 +130,8 @@ static const char *status_text(int code)
 		return "409 Conflict";
 	case 413:
 		return "413 Payload Too Large";
+	case 428:
+		return "428 Precondition Required";
 	case 429:
 		return "429 Too Many Requests";
 	case 500:

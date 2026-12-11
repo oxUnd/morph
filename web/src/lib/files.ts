@@ -16,6 +16,10 @@ export interface ManagedFile extends FileReference {
   stream_url?: string;
   generation?: { prompt?: string; tool?: string; artifact_id?: string; session_id?: string };
 }
+export interface CanvasFileSource {
+  itemId: string;
+  file: ManagedFile;
+}
 export interface FileListing extends ManagedFile {
   items: ManagedFile[];
   offset: number;

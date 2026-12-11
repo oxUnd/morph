@@ -20,6 +20,7 @@ import type {
   SessionListResponse,
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
+import type { CanvasDocument, CanvasResponse } from "./canvas";
 import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
 import type { ProcessJob } from "./jobs";
 import { captureName, type VideoClip } from "./media-selection";
@@ -193,6 +194,61 @@ export const api = {
 
   listSessions(): Promise<SessionListResponse> {
     return request<SessionListResponse>("/api/sessions?limit=100");
+  },
+
+  listCanvas(sessionId: string): Promise<CanvasResponse> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}`);
+  },
+
+  createCanvas(
+    sessionId: string,
+    document: CanvasDocument,
+  ): Promise<{ id: string; revision: string }> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}`, {
+      method: "PUT",
+      headers: { "If-Match": "0" },
+      body: jsonBody(document),
+    });
+  },
+
+  saveCanvas(
+    sessionId: string,
+    _nodeId: string,
+    document: CanvasDocument,
+    revision = "0",
+  ): Promise<{ id: string; revision: string }> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}`, {
+      method: "PUT",
+      headers: { "If-Match": revision },
+      body: jsonBody(document),
+    });
+  },
+
+  canvasMember(sessionId: string, username: string, role: string): Promise<void> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/members`, {
+      method: "POST",
+      body: jsonBody({ username, role }),
+    });
+  },
+  canvasComment(sessionId: string, item_id: string, text: string): Promise<void> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/comments`, {
+      method: "POST",
+      body: jsonBody({ item_id, text }),
+    });
+  },
+  sharedCanvases(): Promise<{ items: { id: string; role: string }[] }> {
+    return request("/api/canvases/shared");
+  },
+  async canvasFile(sessionId: string, itemId: string, signal?: AbortSignal): Promise<Blob> {
+    const headers = new Headers();
+    const token = getToken();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetch(
+      buildUrl(`/api/canvas/${encodeURIComponent(sessionId)}/files/${encodeURIComponent(itemId)}`),
+      { headers, signal },
+    );
+    if (!response.ok) throw new ApiError(response.status, "Canvas file unavailable");
+    return response.blob();
   },
 
   listJobs(sessionId: string): Promise<ProcessJob[]> {

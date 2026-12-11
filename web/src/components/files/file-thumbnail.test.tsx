@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { ManagedFile } from "@/lib/files";
@@ -9,6 +10,34 @@ import { FileThumbnail } from "./file-thumbnail";
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("keeps canvas thumbnails loaded when StrictMode reattaches refs and releases them on unmount", async () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const file: ManagedFile = {
+    root: "output",
+    path: "art.png",
+    name: "art.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 100,
+    modified_at: 1,
+    stream_url: "/api/sessions/s/files/content?path=art.png",
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const view = render(
+    <StrictMode>
+      <QueryClientProvider client={new QueryClient()}>
+        <FileThumbnail sessionId="s" file={file} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+  await waitFor(() =>
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(file.stream_url),
+  );
+  const image = view.container.querySelector("img");
+  view.unmount();
+  expect(image?.hasAttribute("src")).toBe(false);
 });
 
 it.each([

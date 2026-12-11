@@ -14,6 +14,7 @@ import { HomePage } from "@/pages/home-page";
 import { IndexPage } from "@/pages/index-page";
 import { SessionPage } from "@/pages/session-page";
 import { SharePage } from "@/pages/share-page";
+import { SharedCanvasPage } from "@/pages/shared-canvas-page";
 
 function RootComponent() {
   const auth = useAuth();
@@ -59,6 +60,12 @@ const adminRoute = createRoute({
   component: AdminPage,
 });
 
+const sharedCanvasRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/canvases/$sessionId",
+  component: SharedCanvasPage,
+});
+
 const shareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/share",
@@ -75,6 +82,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   workspaceRoute,
   sessionRoute,
+  sharedCanvasRoute,
   adminRoute,
   signInRoute,
   shareRoute,

@@ -18,6 +18,7 @@ import time
 import urllib.parse
 
 import test_fastcgi_ask_user as harness
+from test_fastcgi_canvas_api import verify_canvas_workspace, verify_canvas_tools
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -385,6 +386,10 @@ def main():
 output_dir = "{root}/output"
 [memory]
 enabled = false
+[permissions]
+access = "full"
+approval = "never"
+reviewer = "user"
 [features]
 hooks = false
 [model.text]
@@ -765,6 +770,8 @@ retry_count = 0
 
                 admin_auth = login('apitest', 'test-password-123')
                 other_auth = login('other-user', 'other-password')
+                verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
+                verify_canvas_tools(call, endpoint, user, admin_auth)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 # Response feedback is durable Web data, scoped to the authenticated owner.
                 messages_path = f'/api/sessions/{session}/messages'

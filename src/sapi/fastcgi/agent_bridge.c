@@ -4,6 +4,7 @@
 #include "sapi/fastcgi/adapters/turn_events.h"
 #include "sapi/fastcgi/event_store.h"
 #include "sapi/fastcgi/security.h"
+#include "sapi/fastcgi/services/canvas_tools.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_quota.h"
 #include "runtime/runtime.h"
@@ -96,6 +97,12 @@ void fcgi_bridge_share_release(struct fcgi_bridge *bridge)
 		bridge->share_operations--;
 
 	nb_mutex_unlock(bridge->lock);
+}
+
+static int bridge_canvas_tools(struct tool_registry *tools, struct tool_context *context,
+			       void *user_data)
+{
+	return fcgi_canvas_tools_register(tools, context, user_data);
 }
 
 static void tenant_cleanup(struct fcgi_tenant **owner)
@@ -242,6 +249,8 @@ static int tenant_open_locked(struct fcgi_bridge *bridge, const char *user,
 		.workdir = tenant->workspace,
 		.output_dir_override = tenant->output,
 		.front_name = "fastcgi",
+		.platform_tools_cb = bridge_canvas_tools,
+		.platform_tools_user_data = bridge->store,
 		.enable_exec = 1,
 		.enable_apply_patch = 1,
 		.enable_config_validate = 1,

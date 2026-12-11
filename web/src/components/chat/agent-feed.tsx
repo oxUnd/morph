@@ -2,6 +2,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
+import { PanelHeader } from "@/components/ui/panel-header";
 import { agentRunning, type SessionAgents } from "@/hooks/use-session-agents";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
@@ -53,7 +54,7 @@ export function AgentFeed({
       inert={!active}
       className={cn("absolute inset-0 flex min-h-0 flex-col bg-background", !active && "invisible")}
     >
-      <header className="flex min-h-[60px] shrink-0 items-center gap-2 border-b border-border px-5 sm:px-8">
+      <PanelHeader>
         <Button
           size="icon-sm"
           variant="ghost"
@@ -77,7 +78,7 @@ export function AgentFeed({
           <RefreshCw />
         </Button>
         <AgentsButton agents={agents} />
-      </header>
+      </PanelHeader>
       <div className="relative min-h-0 flex-1">
         <div
           ref={scroll.viewportRef}

@@ -1,8 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { clearAuth, getToken, setAuth } from "./auth";
+import { emptyCanvas } from "./canvas";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("persists versioned canvas documents through authenticated, encoded session routes", async () => {
+  setAuth("canvas-token", "fixture");
+  const fetch = vi.fn().mockImplementation(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const document = emptyCanvas();
+    await api.listCanvas("session / one");
+    await api.createCanvas("session / one", document);
+    await api.saveCanvas("session / one", "node&one", document);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/api/canvas/session%20%2F%20one",
+      "/api/canvas/session%20%2F%20one",
+      "/api/canvas/session%20%2F%20one",
+    ]);
+    expect(fetch.mock.calls[1][1].method).toBe("PUT");
+    expect(fetch.mock.calls[2][1].method).toBe("PUT");
+    expect(fetch.mock.calls[2][1].body).toBe(JSON.stringify(document));
+    expect(fetch.mock.calls[2][1].headers.get("Authorization")).toBe("Bearer canvas-token");
+  } finally {
+    clearAuth();
+  }
+});
 
 it("uses a separate capability header for public sharing without cookies or account credentials", async () => {
   setAuth("private-account-token", "fixture");

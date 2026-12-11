@@ -862,6 +862,71 @@ unique; duplicate names return 409.
 The header pencil renames a conversation through the existing session update API;
 failed saves keep the proposed name for retry.
 
+Conversation (including agent feeds), Canvas and Files top bars share one fixed
+60-CSS-pixel `PanelHeader` with matching padding, alignment and bottom borders.
+Long titles truncate instead of wrapping; title-edit failures appear below the
+bar without changing its height. This uses no configuration key.
+
+Files, notes, generation nodes and frames share one card component: the same
+24-pixel world-space title bar, 10-pixel title text, type icons, hover titles,
+contextual drag grips and selection/resize frame. Images omit redundant badges.
+File clicks open the original file manager to the right of the canvas, including
+full-canvas views. Owners retain normal browsing/actions; shared viewers/editors
+see only board references through exact-card reads. Shared HTML/Markdown shows
+source without fetching other files. Revocation clears open shared previews.
+Closing Files preserves the board and message draft.
+Right-click cards for selection commands or empty space to create at that world
+position, undo/redo, arrange or fit. Duplicates stay nearby and retain inputs.
+Control/Command-D duplicates the canvas selection. Arrow/Home/End/Enter/Escape
+navigation and Shift-F10/Menu-key opening are supported.
+Shift-right-click and text editors keep the browser menu. Viewer mutations stay
+disabled. The canvas uses one compact header. **Add** offers generation types, notes,
+frames, uploads and session files; its **Templates** tab manages saved workflows.
+Selection commands appear on selection, with grouping/lock/alignment in **More
+selection actions**. Properties open beside the board or as a dismissible bottom
+sheet on narrow layouts; new nodes focus their prompt. Choose inputs within the
+selected node to connect them. **Canvas options** contains view settings,
+follow-results, tidy layout, imports/exports and narrow-screen undo/redo.
+
+The header's **Canvas** opens a persistent creative board with notes/files,
+frames/groups, locks, snap/alignment, minimap, pan/zoom, selection and undo.
+Session files, uploads/drop/paste and file actions add references. **Use in
+message** appends context without sending (16 deduplicated files); **Follow
+results** collects new artifacts with available prompt/parent/turn provenance.
+**Create variant step** retains earlier files. Import merges JSON with new IDs;
+export offers JSON/PNG/raster PDF. Templates holds up to 20 workflows in this
+browser per account name. JSON/templates grant no file access or media package.
+
+Typed text/image/video/audio graphs execute selected dependencies or all nodes
+through normal configured models, approvals and quotas. Fingerprints reuse
+unchanged completed dependencies; content/results invalidate downstream nodes.
+Only owners run. Stop targets the owning turn; each step has a 15-minute deadline;
+failures stop downstream steps. Reload does not resume a browser pipeline: check
+chat/saved running status before retrying after the active turn finishes.
+
+Saves debounce 500 ms; open boards sync every 1.5 seconds and on focus. Atomic
+If-Match writes return 409 for stale versions, 428 without a revision. Independent
+fields merge; conflicting edits require explicit resolution before saves/runs.
+Errors retain local edits. Remote merges clear undo; reload restores saved data
+only. Limits: 300 items, 3 MiB JSON, 20,000 characters per note, 64 MiB uploads,
+64 invited accounts, 500 comments. There is no durable offline recovery.
+
+Share & discuss grants existing accounts viewer/editor access to the board and
+exact referenced files at /canvases/:session, without chat or file browsing.
+Editors change definitions but only owners add new file references, manage
+members or execute models. Viewers export/comment. Revocation is checked on each
+request and clears the board at next sync; comments use server authors.
+Only FastCGI registers canvas_read/canvas_update in its platform callback (CLI
+and other frontends omit them). They resolve the authenticated runtime session
+through the independent Web-session mapping; descendants use the same root
+canvas. Missing bindings report canvas_unavailable and should not be retried;
+validation/access/conflict failures have separate recovery messages. Tools are
+current-session only; updates require
+revision/document and shared permissions: Full without callbacks, Read Only
+denied, Ask/Auto through available reviewers. No new configuration keys. See
+`*morph-web-canvas*` in `morph-fastcgi.txt` and
+[research and requirements](../../../docs/web-canvas.md).
+
 The composer remains editable while a turn runs. **Send feedback** targets that
 turn through the existing runtime input queue, with `expedite: false`. It waits
 for the next normal input boundary and never

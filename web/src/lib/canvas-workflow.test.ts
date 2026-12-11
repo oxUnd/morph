@@ -1,0 +1,281 @@
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api";
+import { type CanvasDocument, type CanvasItem, emptyCanvas } from "./canvas";
+import { workflowFingerprint } from "./canvas-workflow";
+import type { ManagedFile } from "./files";
+import { SessionStream } from "./session-streams";
+
+vi.mock("./api", () => ({
+  api: {
+    listCanvas: vi.fn(),
+    createCanvas: vi.fn(),
+    saveCanvas: vi.fn(),
+    sendTurn: vi.fn(),
+    postAction: vi.fn(),
+    listArtifacts: vi.fn(),
+    fileMeta: vi.fn(),
+  },
+  errorMessage: (error: Error) => error.message,
+  isApiError: () => false,
+}));
+vi.mock("./auth", () => ({ getToken: () => "owner", authHeaders: () => ({}), clearAuth: vi.fn() }));
+const text: CanvasItem = {
+  id: "text",
+  kind: "generation",
+  modality: "text",
+  prompt: "Write a creative brief",
+  x: 0,
+  y: 0,
+  width: 280,
+  height: 240,
+};
+const image: CanvasItem = {
+  id: "image",
+  kind: "generation",
+  modality: "image",
+  prompt: "Create a campaign poster",
+  x: 320,
+  y: 0,
+  width: 280,
+  height: 240,
+};
+const file: ManagedFile = {
+  root: "output",
+  path: "poster.png",
+  name: "poster.png",
+  type: "file",
+  mime: "image/png",
+  size_bytes: 100,
+  modified_at: 1,
+};
+let remote: CanvasDocument;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    return new Uint8Array(createHash("sha256").update(bytes).digest()).buffer;
+  });
+  remote = {
+    ...emptyCanvas(),
+    items: [text, image],
+    edges: [{ id: "brief-to-image", source: "text", target: "image" }],
+  };
+  vi.mocked(api.listCanvas).mockImplementation(async () => ({
+    nodes: [
+      {
+        id: "board",
+        meta: structuredClone(remote),
+        revision: JSON.stringify(remote),
+        updated_at: 1,
+      },
+    ],
+    role: "owner",
+  }));
+  vi.mocked(api.saveCanvas).mockImplementation(async (_session, _id, document) => {
+    remote = structuredClone(document);
+    return { id: "board", revision: JSON.stringify(document) };
+  });
+  vi.mocked(api.listArtifacts).mockResolvedValue({
+    items: [],
+    has_more: false,
+    offset: 0,
+    limit: 50,
+  });
+  vi.mocked(api.fileMeta).mockResolvedValue(file);
+  vi.mocked(api.postAction).mockResolvedValue({ accepted: true });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+async function setup(hold = false) {
+  const stream = new SessionStream("session", vi.fn(), vi.fn());
+  const release = vi.fn();
+  vi.spyOn(stream, "retain").mockReturnValue(release);
+  await stream.canvas.load();
+  let sequence = 0;
+  const submit = vi.spyOn(stream, "submitCanvasPrompt").mockImplementation(async (prompt) => {
+    const id = `turn-${++sequence}`;
+    stream.receive({ id: 0, event: "turn_start", data: JSON.stringify({ turn_id: id }) });
+    if (!hold)
+      setTimeout(() => {
+        stream.receive({
+          id: 0,
+          event: "final",
+          data: JSON.stringify({ turn_id: id, text: "Generated creative brief" }),
+        });
+        stream.receive({
+          id: 0,
+          event: "turn_end",
+          data: JSON.stringify({ turn_id: id, status: "completed" }),
+        });
+      }, 10);
+    vi.mocked(api.listArtifacts).mockResolvedValue({
+      items: prompt.includes("this image generation")
+        ? [
+            {
+              id: "art_poster",
+              kind: "image",
+              mime: "image/png",
+              filename: file.name,
+              size_bytes: 100,
+              url: "",
+              turn_id: id,
+            },
+          ]
+        : [],
+      has_more: false,
+      offset: 0,
+      limit: 50,
+    });
+    return id;
+  });
+  return { stream, runner: stream.canvasWorkflow, submit, release };
+}
+
+describe("executable canvas workflows", () => {
+  it("runs dependency steps, propagates text inputs and records actual output provenance", async () => {
+    const { stream, runner, submit, release } = await setup();
+    const running = runner.run(["image"]);
+    await vi.advanceTimersByTimeAsync(50);
+    await running;
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1][0]).toContain("Generated creative brief");
+    const items = stream.canvas.getSnapshot().document.items;
+    expect(items.filter((item) => item.kind === "generation").map((item) => item.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(items.find((item) => item.kind === "file")).toEqual(
+      expect.objectContaining({
+        provenance: { parent_id: "image", turn_id: "turn-2", prompt: image.prompt },
+      }),
+    );
+    expect(runner.getSnapshot()).toEqual(
+      expect.objectContaining({ running: false, completed: 2, total: 2, error: null }),
+    );
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("reuses a completed dependency when only the downstream node is run", async () => {
+    remote.items = [
+      {
+        ...text,
+        status: "completed",
+        output_text: "Existing direction",
+        fingerprint: await workflowFingerprint(remote, "text"),
+      },
+      image,
+    ];
+    const { runner, submit } = await setup();
+    const running = runner.run(["image"]);
+    await vi.advanceTimersByTimeAsync(30);
+    await running;
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0][0]).toContain("Existing direction");
+  });
+
+  it("cancels the owning turn and never starts a downstream node", async () => {
+    const { stream, runner, submit } = await setup(true);
+    const running = runner.run(["image"]);
+    await vi.advanceTimersByTimeAsync(0);
+    await runner.cancel();
+    await running;
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(api.postAction).toHaveBeenCalledWith("session", "cancel", { turn_id: "turn-1" });
+    expect(runner.getSnapshot().running).toBe(false);
+    expect(stream.canvas.getSnapshot().document.items[0]).toEqual(
+      expect.objectContaining({ status: "cancelled" }),
+    );
+  });
+
+  it("bounds a stalled backend with one total deadline and requests cancellation", async () => {
+    const { stream, runner } = await setup(true);
+    const running = runner.run(["text"]);
+    await vi.advanceTimersByTimeAsync(0);
+    stream.receive({
+      id: 0,
+      event: "turn_end",
+      data: JSON.stringify({ turn_id: "unrelated", status: "completed" }),
+    });
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + 300);
+    await running;
+    expect(runner.getSnapshot().error).toContain("15 minute deadline");
+    expect(api.postAction).toHaveBeenCalledWith("session", "cancel", { turn_id: "turn-1" });
+  });
+
+  it("does not send empty prompts or execute workflows for shared viewers", async () => {
+    remote.items = [{ ...text, prompt: "" }];
+    remote.edges = [];
+    const { runner, submit } = await setup();
+    await runner.run(["text"]);
+    expect(submit).not.toHaveBeenCalled();
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [{ id: "board", meta: remote, revision: "viewer", updated_at: 1 }],
+      role: "viewer",
+    });
+    const viewer = new SessionStream("shared", vi.fn(), vi.fn());
+    await viewer.canvas.load();
+    await viewer.canvasWorkflow.run(["text"]);
+    expect(viewer.canvasWorkflow.getSnapshot().error).toContain("owner");
+  });
+
+  it("does not start a model request after cancellation while saving", async () => {
+    const { stream, runner, submit } = await setup();
+    let saved!: () => void;
+    vi.spyOn(stream.canvas, "flush").mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          saved = resolve;
+        }),
+    );
+    const running = runner.run(["text"]);
+    await vi.advanceTimersByTimeAsync(0);
+    await runner.cancel();
+    saved();
+    await running;
+    expect(submit).not.toHaveBeenCalled();
+    expect(runner.getSnapshot().running).toBe(false);
+  });
+
+  it("fails missing media outputs and does not continue to a dependent node", async () => {
+    remote.items = [image, { ...text, id: "caption" }];
+    remote.edges = [{ id: "result", source: "image", target: "caption" }];
+    const { runner, submit } = await setup();
+    vi.mocked(api.fileMeta).mockRejectedValue(new Error("Generated artifact is unavailable"));
+    const running = runner.run(["caption"]);
+    await vi.advanceTimersByTimeAsync(50);
+    await running;
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(runner.getSnapshot().error).toContain("unavailable");
+  });
+
+  it("marks dependent results stale when an upstream result changes without changing its prompt", async () => {
+    const { stream, runner } = await setup();
+    const running = runner.run(["image"]);
+    await vi.advanceTimersByTimeAsync(50);
+    await running;
+    const document = stream.canvas.getSnapshot().document;
+    const fingerprint = await workflowFingerprint(document, "image");
+    stream.canvas.edit(
+      document.items.map((item) =>
+        item.id === "text" && item.kind === "generation"
+          ? { ...item, output_text: "A new direction" }
+          : item,
+      ),
+    );
+    expect(stream.canvas.getSnapshot().document.items[1]).toEqual(
+      expect.objectContaining({ status: "stale" }),
+    );
+    expect(await workflowFingerprint(stream.canvas.getSnapshot().document, "image")).not.toBe(
+      fingerprint,
+    );
+  });
+});

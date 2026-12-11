@@ -44,6 +44,11 @@ void handle_agent_events(request_t *r);
 void handle_post_turn(request_t *r);
 
 /* canvas */
+void handle_canvas_workspace(request_t *r);
+void handle_canvas_members(request_t *r);
+void handle_canvas_comments(request_t *r);
+void handle_shared_canvases(request_t *r);
+void handle_canvas_file(request_t *r);
 void handle_get_canvas(request_t *r);
 void handle_add_canvas_node(request_t *r);
 void handle_patch_canvas_node(request_t *r);

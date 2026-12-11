@@ -1,0 +1,548 @@
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Check,
+  Copy,
+  CornerDownLeft,
+  Loader2,
+  PanelsTopLeft,
+  Redo2,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+  Users,
+  X,
+} from "lucide-react";
+import { type ChangeEvent, useRef, useState } from "react";
+import { FileThumbnail } from "@/components/files/file-thumbnail";
+import { Button } from "@/components/ui/button";
+import { PanelHeader } from "@/components/ui/panel-header";
+import { useFilePages } from "@/hooks/use-file-pages";
+import { api, errorMessage } from "@/lib/api";
+import { arrangeCanvas, CANVAS_LIMIT, type CanvasItem, canvasSelection } from "@/lib/canvas";
+import { duplicateCanvasItems } from "@/lib/canvas-commands";
+import { useCanvas } from "@/lib/canvas-context";
+import { downloadCanvas, exportCanvas } from "@/lib/canvas-export";
+import type { CanvasStore } from "@/lib/canvas-store";
+import { fileKey, type ManagedFile } from "@/lib/files";
+import { CanvasCollaboration } from "./canvas-collaboration";
+import { CanvasMenu } from "./canvas-menu";
+import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
+import { CanvasViewport } from "./canvas-viewport";
+import {
+  CanvasRunControls,
+  CanvasWorkflowNotice,
+  CanvasWorkflowPanel,
+} from "./canvas-workflow-panel";
+
+function CanvasFiles({
+  sessionId,
+  enabled,
+  items,
+  onAdd,
+  onClose,
+}: {
+  sessionId: string;
+  enabled: boolean;
+  items: CanvasItem[];
+  onAdd: (files: ManagedFile[]) => Promise<void>;
+  onClose: () => void;
+}) {
+  const query = useFilePages(sessionId, "session", "workspace", "", enabled);
+  const existing = new Set(
+    items.flatMap((item) => (item.kind === "file" ? [fileKey(item.file)] : [])),
+  );
+  return (
+    <section
+      aria-label="Canvas session files"
+      className="flex h-48 shrink-0 flex-col border-t border-border bg-card"
+    >
+      <header className="flex items-center gap-2 px-4 py-2 text-xs">
+        <h3 className="flex-1 font-medium">Files from this conversation</h3>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={query.isFetching}
+          onClick={() => void query.refresh()}
+        >
+          Refresh
+        </Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Close session files" onClick={onClose}>
+          <X />
+        </Button>
+      </header>
+      <div className="flex flex-1 items-start gap-3 overflow-x-auto px-4 pb-3">
+        {query.entries.map((file) => (
+          <button
+            key={fileKey(file)}
+            type="button"
+            aria-label={`Add ${file.name} to canvas`}
+            className="relative w-28 shrink-0 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => void onAdd([file])}
+          >
+            <FileThumbnail
+              sessionId={sessionId}
+              file={file}
+              className="h-20 w-28 rounded-md border border-border"
+            />
+            {existing.has(fileKey(file)) && (
+              <Check
+                className="absolute right-1 top-1 size-4 rounded-full bg-primary p-0.5 text-primary-foreground"
+                aria-label="Already on canvas"
+              />
+            )}
+            <span className="mt-1.5 block truncate text-xs" title={file.name}>
+              {file.name}
+            </span>
+          </button>
+        ))}
+        {query.isPending && (
+          <p role="status" className="py-4 text-xs text-muted-foreground">
+            Loading session files…
+          </p>
+        )}
+        {query.error && (
+          <div role="alert" className="py-4 text-xs text-destructive">
+            Could not load files: {errorMessage(query.error)}{" "}
+            <Button size="sm" variant="ghost" onClick={() => void query.refresh()}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {query.isSuccess && !query.entries.length && (
+          <p className="py-4 text-xs text-muted-foreground">
+            {query.hasMore
+              ? "No files in this batch. Load more to check earlier files."
+              : "Uploaded references and generated results will appear here."}
+          </p>
+        )}
+        {query.hasMore && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={query.isFetchingNextPage}
+            onClick={() => void query.loadMore()}
+          >
+            Load more
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function CanvasPanel({
+  sessionId,
+  store,
+  state,
+  visible,
+  selected,
+  onSelect,
+  fitVersion,
+  onAddFiles,
+  onClose,
+  onUse,
+  error,
+  onError,
+}: {
+  sessionId: string;
+  store: CanvasStore;
+  state: ReturnType<CanvasStore["getSnapshot"]>;
+  visible: boolean;
+  selected: string[];
+  onSelect: (ids: string[]) => void;
+  fitVersion: number;
+  onAddFiles: (files: ManagedFile[]) => Promise<void>;
+  onClose: () => void;
+  onUse: (items: CanvasItem[]) => void;
+  error: string;
+  onError: (error: string) => void;
+}) {
+  const client = useQueryClient();
+  const [gallery, setGallery] = useState(false);
+  const [minimap, setMinimap] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const shared = useCanvas()?.shared;
+  const readonly = state.role === "viewer" || !state.ready;
+  const [fit, setFit] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const uploadLock = useRef(false);
+  const [failedUploads, setFailedUploads] = useState<File[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const items = state.document.items;
+  const selection = items.filter((item) => selected.includes(item.id));
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const inspected = selection.length === 1 && selection[0].kind !== "note" ? selection[0] : null;
+  const properties = !!inspected && dismissed !== inspected.id;
+  const select = (ids: string[]) => {
+    onSelect(ids);
+    setDismissed(null);
+  };
+
+  function duplicate() {
+    try {
+      const next = duplicateCanvasItems(state.document, selected);
+      store.change(next);
+      onSelect(next.items.slice(items.length).map((item) => item.id));
+      setFit((value) => value + 1);
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  }
+  async function exportBoard(format: "json" | "png" | "pdf") {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const blob =
+        format === "json"
+          ? new Blob([JSON.stringify(state.document, null, 2)], { type: "application/json" })
+          : await exportCanvas(state.document, format, (id) => api.canvasFile(sessionId, id));
+      downloadCanvas(blob, `morph-canvas-${sessionId}.${format}`);
+    } catch (error) {
+      onError(errorMessage(error));
+    } finally {
+      setExporting(false);
+    }
+  }
+  async function upload(files: File[]) {
+    if (uploadLock.current || !files.length || !state.ready || state.role !== "owner" || shared)
+      return;
+    if (items.length + files.length > CANVAS_LIMIT) {
+      onError(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+      return;
+    }
+    uploadLock.current = true;
+    setUploading(true);
+    setFailedUploads([]);
+    onError("");
+    const failures: File[] = [];
+    const messages: string[] = [];
+    for (const file of files) {
+      try {
+        if (file.size > 64 * 1024 * 1024)
+          throw new Error("Uploads are limited to 64 MiB per file.");
+        await onAddFiles([await api.uploadFile(sessionId, file)]);
+        void client.invalidateQueries({ queryKey: ["session-files", sessionId] });
+      } catch (error) {
+        failures.push(file);
+        messages.push(`${file.name}: ${errorMessage(error)}`);
+      }
+    }
+    setFailedUploads(failures);
+    onError(messages.join(" "));
+    uploadLock.current = false;
+    setUploading(false);
+  }
+  function pick(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void upload(files);
+  }
+
+  return (
+    <aside
+      aria-label="Canvas workspace"
+      className="@container/canvas flex h-full min-h-0 min-w-0 flex-col border-l border-border bg-background"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void upload(Array.from(event.dataTransfer.files));
+      }}
+      onPaste={(event) => {
+        if ((event.target as HTMLElement).closest("textarea, input, [contenteditable=true]"))
+          return;
+        const files = Array.from(event.clipboardData.files);
+        if (!files.length) return;
+        event.preventDefault();
+        void upload(files);
+      }}
+    >
+      <PanelHeader role="toolbar" aria-label="Canvas toolbar">
+        <h2 className="mr-2 hidden items-center gap-2 text-sm font-medium @min-[600px]/canvas:flex">
+          <PanelsTopLeft className="size-4 text-muted-foreground" />
+          Canvas{" "}
+          <span className="text-[11px] font-normal text-muted-foreground">{items.length}</span>
+        </h2>
+        <CanvasStudio
+          store={store}
+          selected={selected}
+          onSelect={select}
+          onFit={() => setFit((value) => value + 1)}
+          onError={onError}
+          onUpload={() => input.current?.click()}
+          onFiles={() => setGallery(true)}
+          filesDisabled={state.role !== "owner" || !!shared}
+          uploading={uploading}
+        />
+        <div className="hidden items-center gap-0.5 @min-[760px]/canvas:flex">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Undo canvas change"
+            title="Undo (⌘/Ctrl Z)"
+            disabled={!state.canUndo}
+            onClick={store.undo}
+          >
+            <Undo2 />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Redo canvas change"
+            title="Redo (⌘/Ctrl Shift Z)"
+            disabled={!state.canRedo}
+            onClick={store.redo}
+          >
+            <Redo2 />
+          </Button>
+        </div>
+        <span
+          role="status"
+          className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+          title={state.error ? "Not saved" : state.dirty ? "Unsaved changes" : "Saved"}
+        >
+          {state.saving || state.loading || uploading ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : !state.dirty && state.ready ? (
+            <Check className="size-3 text-primary" />
+          ) : (
+            <span className="size-1.5 rounded-full bg-muted-foreground" />
+          )}
+          <span className="hidden truncate @min-[520px]/canvas:inline">
+            {state.loading
+              ? "Opening…"
+              : state.error
+                ? "Not saved"
+                : state.saving
+                  ? "Saving…"
+                  : state.dirty
+                    ? "Unsaved"
+                    : state.ready
+                      ? "Saved"
+                      : ""}
+          </span>
+        </span>
+        <CanvasRunControls store={store} selected={selected} />
+        <CanvasMenu
+          label="Share and discuss canvas"
+          align="end"
+          trigger={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Share and discuss canvas"
+              title="Share & discuss"
+            >
+              <Users />
+            </Button>
+          }
+        >
+          <CanvasCollaboration store={store} selected={selected} onError={onError} />
+        </CanvasMenu>
+        <CanvasBoardMenu
+          store={store}
+          selected={selected}
+          onSelect={select}
+          onFit={() => setFit((value) => value + 1)}
+          onError={onError}
+          minimap={minimap}
+          onMinimap={() => setMinimap((value) => !value)}
+          exporting={exporting}
+          onExport={(format) => void exportBoard(format)}
+          allowCollect={!shared && state.role === "owner"}
+          onArrange={() => {
+            store.edit(arrangeCanvas(items, selected));
+            setFit((value) => value + 1);
+          }}
+        />
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close canvas"
+          title="Back to conversation"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      </PanelHeader>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        aria-label="Upload canvas files"
+        className="hidden"
+        onChange={pick}
+      />
+      {state.conflicts.length > 0 && (
+        <div className="flex shrink-0 flex-wrap gap-2 border-b border-border bg-warning/10 p-3 text-xs">
+          <span className="w-full">
+            {state.conflicts.length} conflicting changes. Choose explicitly; other collaborators'
+            unrelated edits are retained.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => store.resolveConflict(true)}>
+            Keep my conflicting changes
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => store.resolveConflict(false)}>
+            Use saved board
+          </Button>
+        </div>
+      )}
+      {(state.error || error) && (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-destructive/20 bg-destructive/5 px-4 py-2 text-xs text-destructive"
+        >
+          <span className="min-w-0 flex-1 break-words">{state.error || error}</span>
+          {state.error && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={state.saving || state.loading}
+              onClick={() => void (state.ready ? store.flush() : store.load())}
+            >
+              {state.ready ? "Retry save" : "Retry opening"}
+            </Button>
+          )}
+          {failedUploads.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={uploading}
+              onClick={() => void upload(failedUploads)}
+            >
+              Retry failed uploads
+            </Button>
+          )}
+          {!state.error && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Dismiss canvas error"
+              onClick={() => onError("")}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+      )}
+      <CanvasWorkflowNotice store={store} />
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          {state.ready ? (
+            <CanvasViewport
+              sessionId={sessionId}
+              store={store}
+              items={items}
+              selected={selected}
+              onSelect={onSelect}
+              fitVersion={fitVersion + fit}
+              visible={visible}
+              minimap={minimap}
+              onProperties={() => setDismissed(null)}
+              onUse={!shared && state.role === "owner" ? onUse : undefined}
+              onUpload={
+                !shared && state.role === "owner" ? () => input.current?.click() : undefined
+              }
+              onError={onError}
+            />
+          ) : (
+            <div
+              role="status"
+              className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
+            >
+              {state.loading ? "Opening your canvas…" : "Canvas unavailable"}
+            </div>
+          )}
+          {selection.length > 0 && (
+            <div
+              role="toolbar"
+              aria-label="Selected canvas items"
+              className="absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-xl border border-border bg-card/95 px-2 py-1.5 shadow-lg backdrop-blur-sm"
+            >
+              <span className="hidden px-2 text-[11px] text-muted-foreground @min-[480px]/canvas:inline">
+                {selection.length} selected
+              </span>
+              {!shared && state.role === "owner" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Use in message"
+                  onClick={() => onUse(selection)}
+                >
+                  <CornerDownLeft />
+                  <span className="hidden @min-[480px]/canvas:inline">Use in message</span>
+                  <span className="@min-[480px]/canvas:hidden">Use</span>
+                </Button>
+              )}
+              {inspected && (
+                <Button
+                  size="sm"
+                  variant={properties ? "secondary" : "ghost"}
+                  aria-label="Open item properties"
+                  aria-pressed={properties}
+                  onClick={() => setDismissed(properties ? inspected.id : null)}
+                >
+                  <SlidersHorizontal />
+                  Properties
+                </Button>
+              )}
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Duplicate selected canvas items"
+                title="Duplicate"
+                disabled={readonly}
+                onClick={duplicate}
+              >
+                <Copy />
+              </Button>
+              <CanvasSelectionMenu
+                store={store}
+                selected={selected}
+                onSelect={select}
+                onFit={() => setFit((value) => value + 1)}
+                onError={onError}
+              />
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Remove selected items from canvas"
+                title="Remove from canvas; keep original files"
+                disabled={readonly}
+                onClick={() => {
+                  const ids = canvasSelection(items, selected);
+                  store.edit(items.filter((item) => !ids.has(item.id) || item.locked));
+                  onSelect([]);
+                }}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          )}
+        </div>
+        {state.ready && properties && (
+          <CanvasWorkflowPanel
+            store={store}
+            selected={selected}
+            onSelect={select}
+            onClose={() => setDismissed(inspected?.id ?? null)}
+          />
+        )}
+      </div>
+      {gallery && (
+        <CanvasFiles
+          sessionId={sessionId}
+          onClose={() => setGallery(false)}
+          enabled={visible}
+          items={items}
+          onAdd={(files) =>
+            onAddFiles(files).catch((error: unknown) => onError(errorMessage(error)))
+          }
+        />
+      )}
+    </aside>
+  );
+}

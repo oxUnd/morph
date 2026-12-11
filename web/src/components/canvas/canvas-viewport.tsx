@@ -1,0 +1,806 @@
+import {
+  AlignCenter,
+  Copy,
+  CornerDownLeft,
+  Group,
+  Hand,
+  Image as ImageIcon,
+  Layers,
+  Lock,
+  Maximize,
+  Minus,
+  MousePointer2,
+  Plus,
+  Redo2,
+  SlidersHorizontal,
+  StickyNote,
+  Trash2,
+  Undo2,
+  Ungroup,
+  Unlock,
+  Upload,
+} from "lucide-react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { errorMessage } from "@/lib/api";
+import {
+  arrangeCanvas,
+  bounds,
+  CANVAS_LIMIT,
+  type CanvasItem,
+  canvasSelection,
+  fitCanvas,
+  intersects,
+  type Point,
+  type Rect,
+  toCanvas,
+  type Viewport,
+  zoomAt,
+} from "@/lib/canvas";
+import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
+import type { CanvasStore } from "@/lib/canvas-store";
+import { cn } from "@/lib/utils";
+import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
+import { CanvasItemView } from "./canvas-item";
+
+interface Gesture {
+  pointerId: number;
+  kind: "pan" | "move" | "resize" | "select";
+  start: Point;
+  view: Viewport;
+  items: CanvasItem[];
+  ids: string[];
+  additive: string[];
+}
+
+export function CanvasViewport({
+  sessionId,
+  store,
+  items,
+  selected,
+  onSelect,
+  fitVersion,
+  visible,
+  minimap = false,
+  onUse,
+  onProperties,
+  onUpload,
+  onError,
+}: {
+  sessionId: string;
+  store: CanvasStore;
+  items: CanvasItem[];
+  selected: string[];
+  onSelect: (ids: string[]) => void;
+  fitVersion: number;
+  visible: boolean;
+  minimap?: boolean;
+  onUse?: (items: CanvasItem[]) => void;
+  onProperties?: () => void;
+  onUpload?: () => void;
+  onError?: (message: string) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<Viewport>({ x: 48, y: 48, zoom: 1 });
+  const [tool, setTool] = useState<"select" | "hand">("select");
+  const [space, setSpace] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CanvasItem[] | null>(null);
+  const [marquee, setMarquee] = useState<Rect | null>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const previewRef = useRef<CanvasItem[] | null>(null);
+  const fitRequest = useRef(-1);
+  const displayed = preview ?? items;
+  const readonly = store.getSnapshot().role === "viewer";
+  const [context, setContext] = useState<{ point: Point; world: Point; ids: string[] } | null>(
+    null,
+  );
+  const [contextError, setContextError] = useState("");
+  function fitLayout(layout: CanvasItem[]) {
+    const size = root.current?.getBoundingClientRect();
+    if (size?.width && size.height) setView(fitCanvas(layout, size));
+  }
+  function openContext(point: Point, id?: string) {
+    finish(true);
+    setSpace(false);
+    setContextError("");
+    const ids = id ? (selected.includes(id) ? selected : [id]) : [];
+    onSelect(ids);
+    const rect = root.current?.getBoundingClientRect();
+    setContext({
+      point,
+      ids,
+      world: toCanvas({ x: point.x - (rect?.left ?? 0), y: point.y - (rect?.top ?? 0) }, view),
+    });
+  }
+  function expandGroups(ids: string[]) {
+    const included = new Set(ids);
+    for (let pass = 0; pass < items.length; pass++) {
+      const count = included.size;
+      for (const item of items) if (item.group && included.has(item.group)) included.add(item.id);
+      if (count === included.size) break;
+    }
+    return items.filter((item) => included.has(item.id) && !item.locked).map((item) => item.id);
+  }
+
+  function fitAll() {
+    const size = root.current?.getBoundingClientRect();
+    if (size?.width && size.height) setView(fitCanvas(items, size));
+  }
+  useLayoutEffect(() => {
+    if (!visible || fitRequest.current === fitVersion) return;
+    const element = root.current;
+    const fitWhenMeasured = () => {
+      const size = element?.getBoundingClientRect();
+      if (!size?.width || !size.height) return;
+      setView(fitCanvas(items, size));
+      fitRequest.current = fitVersion;
+    };
+    fitWhenMeasured();
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitWhenMeasured);
+    if (element && fitRequest.current !== fitVersion) observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [visible, fitVersion, items]);
+
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const wheel = (event: WheelEvent) => {
+      if ((event.target as HTMLElement).closest("textarea, [data-canvas-control]")) return;
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+      setView((view) =>
+        event.ctrlKey || event.metaKey
+          ? zoomAt(view, view.zoom * Math.exp(-event.deltaY * multiplier * 0.01), point)
+          : {
+              ...view,
+              x: view.x - event.deltaX * multiplier,
+              y: view.y - event.deltaY * multiplier,
+            },
+      );
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, []);
+
+  function point(event: PointerEvent): Point {
+    const rect = root.current?.getBoundingClientRect();
+    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+  }
+  function start(event: PointerEvent, kind: Gesture["kind"], ids: string[]) {
+    if (event.button !== 0 && event.button !== 1) return;
+    if (
+      (kind === "move" || kind === "resize") &&
+      (readonly || items.find((item) => item.id === ids[0])?.locked) &&
+      tool !== "hand" &&
+      !space &&
+      event.button !== 1
+    )
+      return;
+    event.preventDefault();
+    root.current?.focus({ preventScroll: true });
+    root.current?.setPointerCapture(event.pointerId);
+    gesture.current = {
+      pointerId: event.pointerId,
+      kind: event.button === 1 || tool === "hand" || space ? "pan" : kind,
+      start: point(event),
+      view,
+      items,
+      ids: kind === "move" ? expandGroups(ids) : ids,
+      additive: event.shiftKey ? selected : [],
+    };
+    setEditing(null);
+  }
+  function move(event: PointerEvent) {
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    const end = point(event);
+    let dx = (end.x - current.start.x) / current.view.zoom;
+    let dy = (end.y - current.start.y) / current.view.zoom;
+    const primary = current.items.find((item) => item.id === current.ids[0]);
+    if (current.kind === "move" && primary && store.getSnapshot().document.settings?.snap) {
+      dx = Math.round((primary.x + dx) / 16) * 16 - primary.x;
+      dy = Math.round((primary.y + dy) / 16) * 16 - primary.y;
+    }
+    if (current.kind === "pan") {
+      setView({
+        ...current.view,
+        x: current.view.x + dx * current.view.zoom,
+        y: current.view.y + dy * current.view.zoom,
+      });
+    } else if (current.kind === "select") {
+      const origin = toCanvas(current.start, current.view);
+      const rect = {
+        x: origin.x + Math.min(0, dx),
+        y: origin.y + Math.min(0, dy),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      };
+      setMarquee(rect);
+      onSelect([
+        ...new Set([
+          ...current.additive,
+          ...items.filter((item) => intersects(item, rect)).map((item) => item.id),
+        ]),
+      ]);
+    } else {
+      const next = current.items.map((item) => {
+        if (!current.ids.includes(item.id)) return item;
+        return current.kind === "resize"
+          ? {
+              ...item,
+              width: Math.max(160, Math.min(2400, item.width + dx)),
+              height: Math.max(120, Math.min(2400, item.height + dy)),
+            }
+          : {
+              ...item,
+              x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
+              y: Math.max(-100_000, Math.min(100_000, item.y + dy)),
+            };
+      });
+      previewRef.current = next;
+      setPreview(next);
+    }
+  }
+  function finish(cancelled = false) {
+    const current = gesture.current;
+    if (!current) return;
+    gesture.current = null;
+    if (!cancelled && previewRef.current) store.edit(previewRef.current);
+    if (cancelled && current.kind === "pan") setView(current.view);
+    previewRef.current = null;
+    setPreview(null);
+    setMarquee(null);
+    if (root.current?.hasPointerCapture(current.pointerId))
+      root.current.releasePointerCapture(current.pointerId);
+  }
+  function keyboard(event: KeyboardEvent, id?: string) {
+    if ((event.target as HTMLElement).closest("textarea, input, [contenteditable=true]")) return;
+    const modifier = event.metaKey || event.ctrlKey;
+    const targetIds = id && !selected.includes(id) ? [id] : selected;
+    const ids = expandGroups(targetIds);
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      openContext(
+        { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 48) },
+        id,
+      );
+      return;
+    }
+    const delta = event.shiftKey ? 10 : 1;
+    const dx = event.key === "ArrowLeft" ? -delta : event.key === "ArrowRight" ? delta : 0;
+    const dy = event.key === "ArrowUp" ? -delta : event.key === "ArrowDown" ? delta : 0;
+    if (event.key === "Enter" && id) onSelect([id]);
+    else if (event.key === "Escape") {
+      finish(true);
+      onSelect([]);
+      setEditing(null);
+      setSpace(false);
+    } else if (modifier && event.key.toLowerCase() === "a") onSelect(items.map((item) => item.id));
+    else if (!readonly && modifier && event.key.toLowerCase() === "d" && targetIds.length) {
+      try {
+        const next = duplicateCanvasItems(store.getSnapshot().document, targetIds);
+        store.change(next);
+        onSelect(next.items.slice(items.length).map((item) => item.id));
+      } catch (error) {
+        if (onError) onError(errorMessage(error));
+        else setContextError(errorMessage(error));
+      }
+    } else if (!readonly && modifier && event.key.toLowerCase() === "z") {
+      if (event.shiftKey) store.redo();
+      else store.undo();
+    } else if (!readonly && modifier && event.key.toLowerCase() === "y") store.redo();
+    else if (!readonly && (event.key === "Delete" || event.key === "Backspace")) {
+      store.edit(items.filter((item) => !ids.includes(item.id)));
+      onSelect([]);
+    } else if (!readonly && (dx || dy) && ids.length) {
+      const resize = (event.target as HTMLElement).hasAttribute("data-resize");
+      store.edit(
+        items.map((item) =>
+          !ids.includes(item.id)
+            ? item
+            : resize
+              ? {
+                  ...item,
+                  width: Math.max(160, Math.min(2400, item.width + dx)),
+                  height: Math.max(120, Math.min(2400, item.height + dy)),
+                }
+              : {
+                  ...item,
+                  x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
+                  y: Math.max(-100_000, Math.min(100_000, item.y + dy)),
+                },
+        ),
+      );
+    } else if (event.key === " ") setSpace(true);
+    else if (!modifier && event.key.toLowerCase() === "h") setTool("hand");
+    else if (!modifier && event.key.toLowerCase() === "v") setTool("select");
+    else if (event.key === "0") fitAll();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  function zoom(factor: number) {
+    const size = root.current?.getBoundingClientRect();
+    setView(
+      zoomAt(view, view.zoom * factor, { x: (size?.width ?? 0) / 2, y: (size?.height ?? 0) / 2 }),
+    );
+  }
+  const commands: CanvasContextCommand[][] = [];
+  if (context) {
+    const state = store.getSnapshot();
+    const selection = items.filter((item) => context.ids.includes(item.id));
+    const included = canvasSelection(items, context.ids);
+    if (selection.length) {
+      commands.push([
+        ...(onUse
+          ? [{ label: "Use in message", icon: CornerDownLeft, action: () => onUse(selection) }]
+          : []),
+        ...(onProperties && selection.length === 1 && selection[0].kind !== "note"
+          ? [
+              {
+                label: "Properties",
+                icon: SlidersHorizontal,
+                action: onProperties,
+              },
+            ]
+          : []),
+        {
+          label: "Duplicate",
+          icon: Copy,
+          hotkey: "duplicate",
+          disabled: readonly || items.length + included.size > CANVAS_LIMIT,
+          action: () => {
+            const next = duplicateCanvasItems(store.getSnapshot().document, context.ids);
+            store.change(next);
+            onSelect(next.items.slice(items.length).map((item) => item.id));
+          },
+        },
+      ]);
+      const frames = new Set(
+        selection.filter((item) => item.kind === "frame").map((item) => item.id),
+      );
+      commands.push([
+        ...(selection.length > 1
+          ? [
+              {
+                label: "Group in frame",
+                icon: Group,
+                disabled:
+                  readonly || items.length >= CANVAS_LIMIT || selection.some((item) => item.locked),
+                action: () => {
+                  const grouped = groupCanvasItems(store.getSnapshot().document, context.ids);
+                  store.change(grouped.document);
+                  onSelect([grouped.id]);
+                },
+              },
+            ]
+          : []),
+        ...(frames.size || selection.some((item) => item.group)
+          ? [
+              {
+                label: "Ungroup",
+                icon: Ungroup,
+                disabled: readonly || selection.some((item) => item.locked),
+                action: () => {
+                  store.edit(
+                    items
+                      .filter((item) => !frames.has(item.id))
+                      .map((item) =>
+                        item.group && (frames.has(item.group) || context.ids.includes(item.id))
+                          ? { ...item, group: undefined }
+                          : item,
+                      ),
+                  );
+                  onSelect(selection.filter((item) => !frames.has(item.id)).map((item) => item.id));
+                },
+              },
+            ]
+          : []),
+        {
+          label: selection.every((item) => item.locked) ? "Unlock" : "Lock",
+          icon: selection.every((item) => item.locked) ? Unlock : Lock,
+          disabled: readonly,
+          action: () =>
+            store.edit(
+              items.map((item) =>
+                included.has(item.id)
+                  ? { ...item, locked: !selection.every((item) => item.locked) }
+                  : item,
+              ),
+            ),
+        },
+        {
+          label: "Remove from canvas",
+          icon: Trash2,
+          hotkey: "remove",
+          destructive: true,
+          disabled: readonly || selection.every((item) => item.locked),
+          action: () => {
+            store.edit(items.filter((item) => !included.has(item.id) || item.locked));
+            onSelect([]);
+          },
+        },
+      ]);
+      commands.push([
+        {
+          label: "Fit selection",
+          icon: Maximize,
+          action: () => fitLayout(items.filter((item) => included.has(item.id))),
+        },
+      ]);
+    } else {
+      commands.push(
+        (
+          [
+            { kind: "note", label: "New note", icon: StickyNote },
+            { kind: "image", label: "New image step", icon: ImageIcon },
+            { kind: "frame", label: "New frame", icon: Layers },
+          ] as const
+        ).map(({ kind, label, icon }) => ({
+          label,
+          icon,
+          disabled: readonly || items.length >= CANVAS_LIMIT,
+          preserveFocus: kind !== "frame",
+          action: () => {
+            const item = createCanvasItem(kind, context.world);
+            store.edit([...items, item]);
+            onSelect([item.id]);
+            if (kind === "note") setEditing(item.id);
+          },
+        })),
+      );
+      if (onUpload)
+        commands[0].push({
+          label: "Upload files…",
+          icon: Upload,
+          action: onUpload,
+          disabled: readonly || items.length >= CANVAS_LIMIT,
+        });
+      commands.push([
+        {
+          label: "Undo",
+          icon: Undo2,
+          hotkey: "undo",
+          disabled: readonly || !state.canUndo,
+          action: store.undo,
+        },
+        {
+          label: "Redo",
+          icon: Redo2,
+          hotkey: "redo",
+          disabled: readonly || !state.canRedo,
+          action: store.redo,
+        },
+      ]);
+      commands.push([
+        {
+          label: "Tidy layout",
+          icon: AlignCenter,
+          disabled: readonly || items.length < 2,
+          action: () => {
+            const arranged = arrangeCanvas(items, []);
+            store.edit(arranged);
+            fitLayout(arranged);
+          },
+        },
+        { label: "Fit all", icon: Maximize, disabled: !items.length, action: fitAll },
+        {
+          label: "Select all",
+          icon: MousePointer2,
+          disabled: !items.length,
+          action: () => onSelect(items.map((item) => item.id)),
+        },
+      ]);
+    }
+  }
+  return (
+    <div
+      ref={root}
+      role="application"
+      aria-label="Creative canvas"
+      aria-describedby="canvas-navigation-help"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas application owns keyboard navigation and selection
+      tabIndex={0}
+      className={cn(
+        "relative min-h-0 flex-1 touch-none overflow-hidden bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        (tool === "hand" || space) && "cursor-grab",
+      )}
+      style={{
+        backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
+        backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px`,
+        backgroundPosition: `${view.x}px ${view.y}px`,
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 && event.button !== 1) return;
+        if ((event.target as HTMLElement).closest("[data-canvas-item], [data-canvas-control]"))
+          return;
+        if (tool === "select" && !space && !event.shiftKey) onSelect([]);
+        start(event, "select", []);
+      }}
+      onContextMenu={(event) => {
+        const target = event.target as HTMLElement;
+        if (
+          event.shiftKey ||
+          target.closest("textarea, input, [contenteditable=true], [data-canvas-control]")
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        openContext(
+          { x: event.clientX, y: event.clientY },
+          target.closest("[data-canvas-item]")?.getAttribute("data-canvas-item") ?? undefined,
+        );
+      }}
+      onPointerMove={move}
+      onPointerUp={() => finish()}
+      onPointerCancel={() => finish(true)}
+      onLostPointerCapture={() => finish(true)}
+      onKeyDown={(event) => keyboard(event)}
+      onKeyUp={(event) => event.key === " " && setSpace(false)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setSpace(false);
+      }}
+    >
+      <div
+        className="absolute left-0 top-0 origin-top-left"
+        data-canvas-world
+        data-zoom={view.zoom}
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+      >
+        <svg
+          className="pointer-events-none absolute left-0 top-0 z-[5] overflow-visible"
+          width="1"
+          height="1"
+          aria-label="Workflow connections"
+        >
+          <title>Workflow connections</title>
+          {(store.getSnapshot().document.edges ?? []).map((edge) => {
+            const source = displayed.find((item) => item.id === edge.source);
+            const target = displayed.find((item) => item.id === edge.target);
+            if (!source || !target) return null;
+            const x = source.x + source.width,
+              y = source.y + source.height / 2;
+            const endX = target.x,
+              endY = target.y + target.height / 2;
+            return (
+              <g key={edge.id}>
+                <path
+                  d={`M${x} ${y} C${x + 80} ${y},${endX - 80} ${endY},${endX} ${endY}`}
+                  fill="none"
+                  stroke="var(--primary)"
+                  strokeWidth="2"
+                />
+                <circle cx={endX} cy={endY} r="4" fill="var(--primary)" />
+              </g>
+            );
+          })}
+        </svg>
+        {displayed.map((item) => (
+          <CanvasItemView
+            key={item.id}
+            sessionId={sessionId}
+            item={item}
+            selected={selected.includes(item.id)}
+            editing={editing === item.id}
+            readonly={readonly}
+            onEdit={(value) => {
+              onSelect([item.id]);
+              setEditing(value ? item.id : null);
+            }}
+            onText={(text) =>
+              store.edit(
+                items.map((current) =>
+                  current.id === item.id && current.kind === "note"
+                    ? { ...current, text }
+                    : current,
+                ),
+                `note:${item.id}`,
+              )
+            }
+            onPointerDown={(event) => {
+              if (event.button !== 0 && event.button !== 1) return;
+              if (event.shiftKey) {
+                onSelect(
+                  selected.includes(item.id)
+                    ? selected.filter((id) => id !== item.id)
+                    : [...selected, item.id],
+                );
+                return;
+              }
+              const ids = selected.includes(item.id) ? selected : [item.id];
+              if (tool !== "hand" && !space && event.button !== 1) onSelect(ids);
+              start(event, "move", ids);
+            }}
+            onResize={(event) => start(event, "resize", [item.id])}
+            onKeyDown={(event) => keyboard(event, item.id)}
+          />
+        ))}
+        {marquee && (
+          <div
+            className="pointer-events-none absolute border border-primary bg-primary/10"
+            style={{
+              left: marquee.x,
+              top: marquee.y,
+              width: marquee.width,
+              height: marquee.height,
+            }}
+          />
+        )}
+      </div>
+      {context && (
+        <CanvasContextMenu
+          point={context.point}
+          groups={commands}
+          onClose={() => setContext(null)}
+          restoreFocus={() => root.current?.focus({ preventScroll: true })}
+          onError={(error) => {
+            if (onError) onError(errorMessage(error));
+            else setContextError(errorMessage(error));
+          }}
+        />
+      )}
+      {contextError && (
+        <p
+          role="alert"
+          className="absolute left-4 top-4 z-30 max-w-sm rounded-lg border border-destructive/20 bg-card p-3 text-xs text-destructive"
+          data-canvas-control
+        >
+          {contextError}
+        </p>
+      )}
+      {!items.length && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8">
+          <div className="max-w-xs text-center">
+            <p className="text-lg font-medium">Room for your next idea</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Add a note, upload a reference, or bring in files from this conversation. Select them
+              to keep creating with Morph.
+            </p>
+          </div>
+        </div>
+      )}
+      {minimap && items.length > 0 && (
+        <CanvasMinimap
+          items={displayed}
+          view={view}
+          onCenter={(point) => {
+            const size = root.current?.getBoundingClientRect();
+            setView({
+              ...view,
+              x: (size?.width ?? 0) / 2 - point.x * view.zoom,
+              y: (size?.height ?? 0) / 2 - point.y * view.zoom,
+            });
+          }}
+        />
+      )}
+      <div
+        data-canvas-control
+        className="absolute bottom-4 left-4 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-sm"
+      >
+        <Button
+          size="icon-sm"
+          variant={tool === "select" ? "secondary" : "ghost"}
+          aria-label="Select tool"
+          title="Select (V)"
+          aria-pressed={tool === "select"}
+          onClick={() => setTool("select")}
+        >
+          <MousePointer2 />
+        </Button>
+        <Button
+          size="icon-sm"
+          variant={tool === "hand" ? "secondary" : "ghost"}
+          aria-label="Hand tool"
+          title="Pan (H or hold Space)"
+          aria-pressed={tool === "hand"}
+          onClick={() => setTool("hand")}
+        >
+          <Hand />
+        </Button>
+      </div>
+      <div
+        data-canvas-control
+        className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-sm"
+      >
+        <Button size="icon-sm" variant="ghost" aria-label="Zoom out" onClick={() => zoom(1 / 1.2)}>
+          <Minus />
+        </Button>
+        <span className="w-11 text-center text-xs tabular-nums" aria-live="polite">
+          {Math.round(view.zoom * 100)}%
+        </span>
+        <Button size="icon-sm" variant="ghost" aria-label="Zoom in" onClick={() => zoom(1.2)}>
+          <Plus />
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Fit all canvas items"
+          title="Fit all (0)"
+          onClick={fitAll}
+        >
+          <Maximize />
+        </Button>
+      </div>
+      <p id="canvas-navigation-help" className="sr-only">
+        Drag item headers to move. Shift-click or drag empty space to select multiple items. Use
+        arrow keys to move or resize, Shift for larger steps. Hold Space to pan. Scroll to pan;
+        Control or Command-scroll to zoom. Delete removes selected items. Control or Command-Z
+        undoes. Right-click for canvas actions, or press Shift-F10. Shift-right-click keeps the
+        browser menu.
+      </p>
+    </div>
+  );
+}
+
+function CanvasMinimap({
+  items,
+  view,
+  onCenter,
+}: {
+  items: CanvasItem[];
+  view: Viewport;
+  onCenter: (point: Point) => void;
+}) {
+  const rect = bounds(items);
+  if (!rect) return null;
+  const padding = 40;
+  const box = {
+    x: rect.x - padding,
+    y: rect.y - padding,
+    width: rect.width + padding * 2,
+    height: rect.height + padding * 2,
+  };
+  return (
+    <button
+      data-canvas-control
+      type="button"
+      aria-label="Canvas minimap; click to navigate"
+      title="Click to navigate"
+      className="absolute bottom-20 right-4 h-24 w-36 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+      onClick={(event) => {
+        const size = event.currentTarget.getBoundingClientRect();
+        onCenter({
+          x: box.x + ((event.clientX - size.left) / size.width) * box.width,
+          y: box.y + ((event.clientY - size.top) / size.height) * box.height,
+        });
+      }}
+    >
+      <svg
+        viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
+        preserveAspectRatio="none"
+        className="size-full"
+        role="img"
+        aria-label={`Overview at ${Math.round(view.zoom * 100)} percent`}
+      >
+        <title>Canvas overview</title>
+        {items.map((item) => (
+          <rect
+            key={item.id}
+            x={item.x}
+            y={item.y}
+            width={item.width}
+            height={item.height}
+            rx="6"
+            fill={item.kind === "frame" ? "none" : "var(--primary)"}
+            fillOpacity="0.3"
+            stroke="var(--primary)"
+            strokeWidth="3"
+          />
+        ))}
+      </svg>
+    </button>
+  );
+}

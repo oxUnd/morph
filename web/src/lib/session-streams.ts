@@ -1,6 +1,8 @@
 import { AgentStream, readAgentEvent } from "./agent-stream";
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
+import { CanvasStore } from "./canvas-store";
+import { CanvasWorkflow } from "./canvas-workflow";
 import { fileMentions } from "./file-mentions";
 import { fileKey, type ManagedFile } from "./files";
 import type { ActionRequest } from "./interactions";
@@ -35,6 +37,8 @@ export interface SessionActivity {
 }
 
 export class SessionStream {
+  readonly canvas: CanvasStore;
+  readonly canvasWorkflow: CanvasWorkflow;
   private agents = new Map<string, AgentStream>();
   getAgent = (id: string) => {
     let stream = this.agents.get(id);
@@ -63,6 +67,7 @@ export class SessionStream {
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private seen = new Set<number>();
   private ended = new Set<string>();
+  private turnOutcomes = new Map<string, string>();
   private lastEventId = 0;
   private snapshotSequence = 0;
   private attempt = 0;
@@ -74,7 +79,10 @@ export class SessionStream {
     private changed: (stream: SessionStream) => void,
     private refresh: (id: string) => void,
     private refreshFiles: (id: string) => void = () => {},
-  ) {}
+  ) {
+    this.canvas = new CanvasStore(id);
+    this.canvasWorkflow = new CanvasWorkflow(this);
+  }
 
   getSnapshot = () => this.view;
   subscribe = (listener: () => void) => {
@@ -118,6 +126,27 @@ export class SessionStream {
     this.refreshFiles(this.id);
   };
   clearError = () => this.update({ error: null });
+
+  addCanvasContext = (files: ManagedFile[], notes: string): boolean => {
+    const selected = new Map(this.view.files.map((item) => [fileKey(item.file), item]));
+    for (const file of files) {
+      if (file.type === "file" && !selected.has(fileKey(file)))
+        selected.set(fileKey(file), { id: crypto.randomUUID(), file });
+    }
+    if (selected.size + this.view.uploading > 16) {
+      this.update({ error: "You can attach up to 16 files to a message." });
+      return false;
+    }
+    this.update({
+      files: [...selected.values()],
+      draft: notes
+        ? [this.view.draft, `Canvas notes:\n${notes}`].filter(Boolean).join("\n\n")
+        : this.view.draft,
+      focusVersion: this.view.focusVersion + 1,
+    });
+    this.refreshFiles(this.id);
+    return true;
+  };
 
   upload = async (files: File[], clip?: VideoClip) => {
     if (clip && files.length !== 1) throw new Error("Select one source video for a clip.");
@@ -268,6 +297,9 @@ export class SessionStream {
     }
     if (frame.event === "turn_end" && record?.turn_id) {
       this.ended.add(record.turn_id);
+      this.turnOutcomes.set(record.turn_id, record.status ?? "completed");
+      if (this.turnOutcomes.size > 4096)
+        this.turnOutcomes.delete(this.turnOutcomes.keys().next().value as string);
       if (this.ended.size > 4096) this.ended.delete(this.ended.values().next().value as string);
       this.unread = !this.viewers;
       if (!this.view.state.turnId || this.view.state.turnId === record.turn_id)
@@ -301,7 +333,16 @@ export class SessionStream {
     if (frame.event === "turn_end") this.closeIfIdle();
   }
 
-  sendPrompt = (text: string) => this.submitPrompt(text, true);
+  sendPrompt = async (text: string) => {
+    await this.submitPrompt(text, true);
+  };
+  turnEnded = (id: string) => this.ended.has(id);
+  turnOutcome = (id: string) => this.turnOutcomes.get(id);
+  submitCanvasPrompt = async (text: string, files: ManagedFile[]) => {
+    if (this.view.state.turnId || this.view.sending || this.view.stopping)
+      throw new Error("A conversation turn is already running.");
+    return this.submitPrompt(text, false, files);
+  };
 
   retryGeneration = async (file: ManagedFile) => {
     const prompt = file.generation?.prompt;
@@ -315,7 +356,7 @@ export class SessionStream {
     );
   };
 
-  private submitPrompt = async (text: string, useDraft: boolean) => {
+  private submitPrompt = async (text: string, useDraft: boolean, canvasFiles?: ManagedFile[]) => {
     const selected = useDraft ? this.view.files : [];
     const quote = useDraft ? this.view.quote : null;
     const prompt = messageWithFiles(messageWithQuote(text, quote), selected);
@@ -330,7 +371,7 @@ export class SessionStream {
             ].map((file) => [fileKey(file), file]),
           ).values(),
         ]
-      : [];
+      : (canvasFiles ?? []).map(({ root, path }) => ({ root, path }));
     if (attachments.length > 16) {
       this.update({ error: "You can attach or mention up to 16 files in a message." });
       return;
@@ -338,6 +379,7 @@ export class SessionStream {
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
     this.update({ sending: true, error: null });
+    let acceptedTurnId: string | undefined;
     this.dispatch({ type: "user", text: prompt, id, turnId });
     try {
       if (turnId) {
@@ -358,6 +400,7 @@ export class SessionStream {
         const accepted = attachments.length
           ? await api.sendTurn(this.id, prompt, attachments)
           : await api.sendTurn(this.id, prompt);
+        acceptedTurnId = accepted.turn_id;
         this.dispatch({ type: "accepted", id, turnId: accepted.turn_id, feedback: false });
         if (!this.ended.has(accepted.turn_id) && !this.view.state.turnId) {
           this.dispatch({
@@ -378,6 +421,7 @@ export class SessionStream {
         });
       }
       if (!this.controller && !this.reconnectTimer) void this.connect();
+      return acceptedTurnId;
     } catch (error) {
       this.dispatch({ type: "remove_user", id });
       this.update({ error: errorMessage(error) });

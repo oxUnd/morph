@@ -214,6 +214,12 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | GET | `/api/sessions/:id/artifacts` | Owned registered artifacts |
 | GET | `/api/artifacts/:artifact/meta` | Owned artifact metadata |
 | GET | `/api/artifacts/:artifact` | Owned artifact binary |
+| GET | `/api/canvas/:id` | Document, revision, role, members, comments |
+| PUT | `/api/canvas/:id` | Transactional full write; If-Match required |
+| POST | `/api/canvas/:id/members` | Owner grants viewer/editor/remove |
+| POST | `/api/canvas/:id/comments` | Attributed board/item comment |
+| GET | `/api/canvas/:id/files/:item` | Confined exact shared file card |
+| GET | `/api/canvases/shared` | Boards shared with signed-in account |
 | GET | `/api/sessions/:id/canvas` | Canvas nodes |
 | POST | `/api/sessions/:id/canvas/nodes` | Add a node |
 | PATCH | `/api/sessions/:id/canvas/nodes/:node` | Patch a node |
@@ -303,6 +309,65 @@ cmake --install build --prefix /usr/local
 ```
 
 ### Web conversation workflow
+
+Conversation, agent-feed, Canvas and Files top bars share `PanelHeader`, with a
+fixed 60 CSS px height, single-row layout, matching padding and bottom borders.
+Long titles truncate; title-edit failures appear below the bar without resizing it.
+
+All card kinds use `CanvasCard`: the same 24-world-pixel title bar, 10-pixel
+text, type icons, hover titles, contextual drag grips and selection/resize frame.
+Images omit the redundant badge; exports share the title dimensions. File clicks
+open the existing file manager on the right, in conversation and full-canvas views.
+Owners keep normal file browsing/actions; shared viewers/editors use the same
+panel with only board references and exact-card reads. Shared HTML/Markdown shows
+source without resolving other files; revocation clears an open preview.
+Card/background context menus expose selection or creation/view commands, with
+world-position creation, nearby duplication retaining inputs, keyboard navigation,
+Control/Command-D duplication, Shift-F10/Menu-key access and Shift-right-click
+browser-menu bypass. Text editors
+keep native menus and viewer mutations remain disabled.
+
+The compact header's **Add** menu groups creation and references; **Templates**
+is a tab within it. Selection commands appear only after selecting items, and
+properties open beside the board (a dismissible bottom sheet on narrow screens).
+New nodes focus their prompt; their Inputs picker supplies the connection target
+implicitly. **Canvas options** groups view settings, import/export and undo/redo.
+
+The header's **Canvas** opens a persistent board with notes/files, frames/groups,
+locks, snap/alignment, minimap, undo and draft context. Follow results collects
+artifacts; variants retain available prompts and parent/turn IDs. JSON import
+assigns fresh IDs; export offers JSON/PNG/raster PDF. Browser templates store up
+to 20 workflows per account name. Original files survive card removal.
+
+Typed text/image/video/audio graphs run selected dependencies or all nodes through
+normal configured runtime turns, approvals and quotas. Input fingerprints reuse
+unchanged dependencies; content/results invalidate downstream nodes. Only owners
+run models. Stop cancels its owning turn, preserving completed effects; each step
+has a 15-minute deadline. Reload does not resume the browser-controlled pipeline:
+inspect chat/saved state before retrying after an active turn finishes.
+
+Version-1 board JSON and membership/comments use the existing ORM canvas table;
+no schema/configuration migration. Canonical writes require If-Match (0 for
+creation, SHA256 revision afterward), checked transactionally. Stale writes return
+409, missing revisions 428; legacy routes cannot bypass CAS. Open boards poll
+every 1.5 seconds and on focus. Saves debounce 500 ms; errors retain changes.
+Independent edits merge; conflicts require explicit resolution. Remote merges
+clear undo. Reload restores saved data only; no durable offline recovery.
+
+Owners invite existing editor/viewer accounts. Shared pages expose exact card
+files through confined owner roots, without chat/file browsing/runtime authority.
+Editors cannot introduce new file references or manage members; viewers comment
+and export. Revocation is checked per request. Comments use server authors.
+Limits: 300 items, 3 MiB JSON, 20,000 characters per note, 64 MiB uploads,
+64 invited accounts and 500 comments. Only FastCGI's session-bound canvas_read/canvas_update register via its runtime
+platform callback; CLI and other frontends do not register them. Their implementation
+is in services/canvas_tools.c; all database operations remain in ORM models.
+An authenticated (user, runtime session ID) resolves to the independent Web ID;
+descendants resolve the trusted parent display ID in the same tenant. Error codes
+distinguish missing mappings, validation, access and CAS conflicts, avoiding futile
+read retries. The tools use the runtime platform callback and shared permission policy; updates
+require revision/document. See [requirements and verification](../../../docs/web-canvas.md)
+and `*morph-web-canvas*` in the Web manual.
 
 The conversation and composer are centered in the space next to navigation;
 user prompts and assistant replies share the same left text edge. User messages

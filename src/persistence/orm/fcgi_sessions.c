@@ -58,6 +58,31 @@ int store_session_owned_by(struct session_store *store, const char *session_id, 
 	return store_session_resolve(store, session_id, user_id, &runtime_id) == NB_OK;
 }
 
+int store_session_web_id(struct session_store *store, const char *user_id, int64_t runtime_id,
+			 char *out, size_t capacity)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	if (!store || !user_id || runtime_id <= 0 || !out || !capacity)
+		return NB_ERR_INVAL;
+
+	out[0] = '\0';
+	const struct norm_expr predicates[] = {
+		norm_eq(norm_col(&orm_fcgi_session_owner, 1), orm_string(user_id)),
+		norm_eq(norm_col(&orm_fcgi_session_owner, 2), norm_i64(runtime_id)),
+	};
+	const struct norm_select_query query = {.where = norm_and(predicates, 2), .max_rows = 1};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_select_rows(&scope, &orm_fcgi_session_owner, &query, &rows);
+
+	if (rc)
+		return rc;
+
+	const struct orm_fcgi_session_owner_row *row = norm_rows_at(rows, 0);
+	return row ? nb_str_copy_to(row->session_id, out, capacity) : NB_ERR_NOT_FOUND;
+}
+
 int store_session_title_copy(struct session_store *store, const char *session_id,
 			     const char *user_id, char **title)
 {

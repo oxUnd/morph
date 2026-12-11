@@ -49,6 +49,7 @@ set(FCGI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_sessions.c
     ${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/event_store.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_board.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_tokens.c
     auth.c
     router.c
@@ -69,7 +70,9 @@ set(FCGI_SOURCES
     presentation/session_title.c
     presentation/response_feedback.c
     services/video_clip.c
+    services/canvas_tools.c
     handlers/canvas.c
+    handlers/canvas_workspace.c
     handlers/actions.c
     handlers/files.c
     handlers/artifacts.c

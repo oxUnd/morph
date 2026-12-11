@@ -1,11 +1,14 @@
 #ifndef MORPH_FCGI_STORAGE_SESSIONS_H
 #define MORPH_FCGI_STORAGE_SESSIONS_H
 #include <stdint.h>
+#include <stddef.h>
 struct session_store;
 int store_session_attach(struct session_store *store, const char *user_id, const char *session_id,
 			 int64_t runtime_id);
 int store_session_resolve(struct session_store *store, const char *session_id, const char *user_id,
 			  int64_t *runtime_id);
+int store_session_web_id(struct session_store *store, const char *user_id, int64_t runtime_id,
+			 char *out, size_t capacity);
 int store_session_owned_by(struct session_store *store, const char *session_id,
 			   const char *user_id);
 int store_session_title_copy(struct session_store *store, const char *session_id,

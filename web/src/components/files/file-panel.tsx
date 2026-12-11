@@ -1,10 +1,11 @@
-import { ArrowLeft, ChevronRight, List, ListVideo, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, File, List, ListVideo, RefreshCw, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PanelHeader } from "@/components/ui/panel-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { errorMessage } from "@/lib/api";
-import type { FileReference, FileRoot, ManagedFile } from "@/lib/files";
+import type { CanvasFileSource, FileReference, FileRoot, ManagedFile } from "@/lib/files";
 import { FileList } from "./file-list";
 import { FilePreview } from "./file-preview";
 
@@ -13,11 +14,17 @@ export function FilePanel({
   selected,
   onSelect,
   onClose,
+  canvasFiles,
+  canvasFile,
+  onCanvasSelect,
 }: {
   sessionId: string;
   selected: FileReference | null;
   onSelect: (file: FileReference | null) => void;
   onClose: () => void;
+  canvasFiles?: CanvasFileSource[];
+  canvasFile?: CanvasFileSource;
+  onCanvasSelect?: (source: CanvasFileSource) => void;
 }) {
   const [location, setLocation] = useState<"session" | FileRoot>("session");
   const [root, setRoot] = useState<FileRoot>("workspace");
@@ -40,6 +47,7 @@ export function FilePanel({
   }
   const locate = useCallback(
     (file: ManagedFile) => {
+      if (canvasFiles) return;
       setRoot(file.root);
       setPath(
         file.type === "directory"
@@ -48,9 +56,9 @@ export function FilePanel({
       );
       onSelect(file.type === "directory" ? null : file);
     },
-    [onSelect],
+    [onSelect, canvasFiles],
   );
-  const query = useFilePages(sessionId, location, root, path, !selected);
+  const query = useFilePages(sessionId, location, root, path, !selected && !canvasFiles);
   const name = selected?.path.split("/").at(-1) || "File preview";
   return (
     <aside
@@ -58,7 +66,7 @@ export function FilePanel({
       aria-label="File manager"
       className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
     >
-      <header className="flex min-h-[60px] min-w-0 shrink-0 items-center gap-2 border-b border-border px-4">
+      <PanelHeader>
         {selected && (
           <Button
             size="icon-sm"
@@ -70,9 +78,9 @@ export function FilePanel({
           </Button>
         )}
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={selected?.path}>
-          {selected ? name : "Files"}
+          {selected ? name : canvasFiles ? "Canvas files" : "Files"}
         </h2>
-        {!selected && (
+        {!selected && !canvasFiles && (
           <Button
             size="icon-sm"
             variant="ghost"
@@ -86,14 +94,32 @@ export function FilePanel({
         <Button size="icon-sm" variant="ghost" aria-label="Close files" onClick={onClose}>
           <X />
         </Button>
-      </header>
+      </PanelHeader>
       {selected ? (
         <FilePreview
           key={`${selected.root}:${selected.path}:${selected.artifact}`}
           sessionId={sessionId}
           reference={selected}
           onLocation={locate}
+          canvasFile={canvasFile}
         />
+      ) : canvasFiles ? (
+        <div className="min-h-0 flex-1 overflow-auto p-2">
+          <p className="px-2 py-3 text-xs text-muted-foreground">
+            Only files referenced by this canvas are available.
+          </p>
+          {canvasFiles.map((source) => (
+            <Button
+              key={source.itemId}
+              variant="ghost"
+              className="h-auto min-h-10 w-full justify-start text-left text-xs"
+              onClick={() => onCanvasSelect?.(source)}
+            >
+              <File className="shrink-0" />
+              <span className="truncate">{source.file.name}</span>
+            </Button>
+          ))}
+        </div>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">

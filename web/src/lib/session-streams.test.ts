@@ -66,6 +66,70 @@ function fixture() {
   return { registry, signals };
 }
 
+describe("canvas selection context", () => {
+  const file: ManagedFile = {
+    root: "output",
+    path: "reference.png",
+    name: "reference.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 10,
+    modified_at: 1,
+  };
+
+  it("starts a canvas turn without consuming the message draft, quote or existing attachments", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("canvas");
+    stream.setDraft("Keep my unsent message");
+    stream.attach({ ...file, path: "draft.png" });
+    stream.quoteReply({ id: "quoted", text: "Keep this quote" });
+    vi.mocked(api.sendTurn).mockResolvedValue({ turn_id: "canvas-turn", status: "running" });
+    expect(await stream.submitCanvasPrompt("Run one image step", [file])).toBe("canvas-turn");
+    expect(api.sendTurn).toHaveBeenCalledWith("canvas", "Run one image step", [
+      { root: "output", path: "reference.png" },
+    ]);
+    expect(stream.getSnapshot().draft).toBe("Keep my unsent message");
+    expect(stream.getSnapshot().quote?.id).toBe("quoted");
+    expect(stream.getSnapshot().files[0].file.path).toBe("draft.png");
+    registry.dispose();
+  });
+
+  it("adds selected references and notes without sending or replacing the existing draft", () => {
+    const { registry } = fixture();
+    const stream = registry.get("canvas");
+    stream.setDraft("Make three variations.");
+    stream.attach(file);
+    expect(
+      stream.addCanvasContext([file, { ...file, path: "second.png" }], "Use a warm palette."),
+    ).toBe(true);
+    expect(stream.getSnapshot().draft).toBe(
+      "Make three variations.\n\nCanvas notes:\nUse a warm palette.",
+    );
+    expect(stream.getSnapshot().files).toHaveLength(2);
+    expect(stream.getSnapshot().focusVersion).toBe(2);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    registry.dispose();
+  });
+
+  it("rejects an oversized selection atomically", () => {
+    const { registry } = fixture();
+    const stream = registry.get("canvas");
+    stream.setDraft("Keep this");
+    stream.attach(file);
+    const before = stream.getSnapshot();
+    expect(
+      stream.addCanvasContext(
+        Array.from({ length: 16 }, (_, index) => ({ ...file, path: `${index}.png` })),
+        "Extra context",
+      ),
+    ).toBe(false);
+    expect(stream.getSnapshot().files).toBe(before.files);
+    expect(stream.getSnapshot().draft).toBe(before.draft);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    registry.dispose();
+  });
+});
+
 describe("generation retry messages", () => {
   const file: ManagedFile = {
     root: "output",

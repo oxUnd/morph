@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Loader2, Plus, TriangleAlert } from "lucide-react";
 import { BrandMark } from "@/components/brand";
+import { SharedCanvasList } from "@/components/canvas/shared-canvas-list";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
@@ -92,6 +93,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
         {create.isError && (
           <p className="mt-3 text-xs text-destructive">{errorMessage(create.error)}</p>
         )}
+        <SharedCanvasList />
       </div>
     </div>
   );

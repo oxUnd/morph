@@ -61,6 +61,12 @@ static const route_t ROUTES[] = {
 	{"POST", "/api/sessions/:id/turns", handle_post_turn, 1, 0},
 
 	/* canvas */
+	{"GET", "/api/canvases/shared", handle_shared_canvases, 1, 0},
+	{"GET", "/api/canvas/:id", handle_canvas_workspace, 1, 0},
+	{"PUT", "/api/canvas/:id", handle_canvas_workspace, 1, 0},
+	{"POST", "/api/canvas/:id/members", handle_canvas_members, 1, 0},
+	{"POST", "/api/canvas/:id/comments", handle_canvas_comments, 1, 0},
+	{"GET", "/api/canvas/:id/files/:item", handle_canvas_file, 1, 0},
 	{"GET", "/api/sessions/:id/canvas", handle_get_canvas, 1, 0},
 	{"POST", "/api/sessions/:id/canvas/nodes", handle_add_canvas_node, 1, 0},
 	{"PATCH", "/api/sessions/:id/canvas/nodes/:node", handle_patch_canvas_node, 1, 0},

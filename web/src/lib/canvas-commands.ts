@@ -1,0 +1,95 @@
+import {
+  bounds,
+  CANVAS_LIMIT,
+  type CanvasDocument,
+  type CanvasItem,
+  canvasSchema,
+  canvasSelection,
+  type Point,
+} from "./canvas";
+
+export function duplicateCanvasItems(document: CanvasDocument, selected: string[]): CanvasDocument {
+  const ids = canvasSelection(document.items, selected);
+  const source = document.items.filter((item) => ids.has(item.id));
+  if (document.items.length + source.length > CANVAS_LIMIT)
+    throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+  const replacements = new Map(source.map((item) => [item.id, crypto.randomUUID()]));
+  const copies = source.map((item) => ({
+    ...item,
+    id: replacements.get(item.id),
+    x: Math.min(100_000, item.x + 32),
+    y: Math.min(100_000, item.y + 32),
+    group: item.group ? replacements.get(item.group) : undefined,
+    provenance: item.provenance
+      ? {
+          ...item.provenance,
+          parent_id: replacements.get(item.provenance.parent_id ?? "") ?? item.provenance.parent_id,
+        }
+      : undefined,
+    ...(item.kind === "generation"
+      ? {
+          status: "stale",
+          run_turn_id: undefined,
+          fingerprint: undefined,
+          output_ids: item.output_ids?.flatMap((id) => replacements.get(id) ?? []),
+        }
+      : {}),
+  }));
+  return canvasSchema.parse({
+    ...document,
+    items: [...document.items, ...copies],
+    edges: [
+      ...(document.edges ?? []),
+      ...(document.edges ?? [])
+        .filter((edge) => ids.has(edge.target))
+        .map((edge) => ({
+          ...edge,
+          id: crypto.randomUUID(),
+          source: replacements.get(edge.source) ?? edge.source,
+          target: replacements.get(edge.target),
+        })),
+    ],
+  });
+}
+
+export function createCanvasItem(kind: "note" | "image" | "frame", point: Point): CanvasItem {
+  const geometry = {
+    id: crypto.randomUUID(),
+    x: Math.max(-100_000, Math.min(100_000, point.x)),
+    y: Math.max(-100_000, Math.min(100_000, point.y)),
+    width: kind === "frame" ? 600 : 280,
+    height: kind === "frame" ? 400 : kind === "note" ? 220 : 240,
+  };
+  return kind === "note"
+    ? { ...geometry, kind, text: "" }
+    : kind === "frame"
+      ? { ...geometry, kind, title: "Untitled frame" }
+      : { ...geometry, kind: "generation", modality: "image", prompt: "", status: "idle" };
+}
+
+export function groupCanvasItems(
+  document: CanvasDocument,
+  selected: string[],
+): { document: CanvasDocument; id: string } {
+  const members = document.items.filter((item) => selected.includes(item.id));
+  const rect = bounds(members);
+  if (!rect || rect.width > 2352 || rect.height > 2328)
+    throw new Error("Select a smaller group of items to fit in one frame.");
+  const frame = {
+    ...createCanvasItem("frame", { x: rect.x - 24, y: rect.y - 48 }),
+    width: rect.width + 48,
+    height: rect.height + 72,
+  };
+  return {
+    document: canvasSchema.parse({
+      ...document,
+      items: [
+        ...document.items.map((item) =>
+          selected.includes(item.id) ? { ...item, group: frame.id } : item,
+        ),
+        frame,
+      ],
+    }),
+    id: frame.id,
+  };
+}

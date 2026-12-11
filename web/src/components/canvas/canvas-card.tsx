@@ -1,0 +1,95 @@
+import { CornerDownRight, GripHorizontal, Lock, type LucideIcon } from "lucide-react";
+import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { CANVAS_CARD_HEADER_HEIGHT, CANVAS_CARD_TITLE_SIZE, type Rect } from "@/lib/canvas";
+import { cn } from "@/lib/utils";
+
+export function CanvasCard({
+  id,
+  label,
+  title,
+  selectionLabel,
+  icon: Icon,
+  rect,
+  selected,
+  locked,
+  frame,
+  movable,
+  resizable,
+  onPointerDown,
+  onKeyDown,
+  onDoubleClick,
+  onResize,
+  children,
+}: {
+  id: string;
+  label: string;
+  title: string;
+  selectionLabel?: string;
+  icon: LucideIcon;
+  rect: Rect;
+  selected: boolean;
+  locked?: boolean;
+  frame?: boolean;
+  movable: boolean;
+  resizable: boolean;
+  onPointerDown: (event: PointerEvent) => void;
+  onKeyDown: (event: KeyboardEvent) => void;
+  onDoubleClick?: () => void;
+  onResize: (event: PointerEvent) => void;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={label}
+      data-canvas-item={id}
+      className={cn(
+        "group/canvas-item absolute flex flex-col rounded-lg border bg-card text-card-foreground shadow-sm",
+        selected ? "border-primary ring-2 ring-primary/25" : "border-border",
+        frame ? "z-0 border-dashed bg-primary/5 shadow-none" : "z-10",
+      )}
+      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+    >
+      <button
+        type="button"
+        aria-label={selectionLabel ?? `Select ${title}`}
+        aria-pressed={selected}
+        title={title}
+        style={{ height: CANVAS_CARD_HEADER_HEIGHT, fontSize: CANVAS_CARD_TITLE_SIZE }}
+        className={cn(
+          "flex shrink-0 touch-none items-center gap-1.5 rounded-t-lg px-2 text-left font-normal leading-none text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          movable && "cursor-grab active:cursor-grabbing",
+        )}
+        onPointerDown={onPointerDown}
+        onKeyDown={onKeyDown}
+        onDoubleClick={onDoubleClick}
+      >
+        <Icon className="size-3 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {locked ? (
+          <Lock className="size-3" />
+        ) : (
+          <GripHorizontal
+            className={cn(
+              "size-3 shrink-0 transition-opacity group-hover/canvas-item:opacity-50 group-focus-within/canvas-item:opacity-50",
+              selected ? "opacity-50" : "opacity-0",
+            )}
+          />
+        )}
+      </button>
+      {children}
+      {resizable && (
+        <button
+          type="button"
+          aria-label="Resize canvas item"
+          title="Drag to resize; use arrow keys for precise sizing"
+          className="absolute -bottom-2 -right-2 flex size-5 touch-none items-center justify-center rounded border border-primary bg-card text-primary shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onPointerDown={onResize}
+          onKeyDown={onKeyDown}
+          data-resize
+        >
+          <CornerDownRight className="size-3" />
+        </button>
+      )}
+    </section>
+  );
+}

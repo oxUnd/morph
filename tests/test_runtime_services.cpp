@@ -890,6 +890,14 @@ TEST_F(RuntimeFacadeTest, ToolRegistrationIsVisibleThroughFacade)
 	EXPECT_EQ(runtime_tool_find_borrow(instance, "missing", &desc), NB_ERR_NOT_FOUND);
 }
 
+TEST_F(RuntimeFacadeTest, CanvasToolsRequireFrontendRegistration)
+{
+	Open();
+	struct tool_desc descriptor = {};
+	EXPECT_EQ(runtime_tool_find_borrow(instance, "canvas_read", &descriptor), NB_ERR_NOT_FOUND);
+	EXPECT_EQ(runtime_tool_find_borrow(instance, "canvas_update", &descriptor), NB_ERR_NOT_FOUND);
+}
+
 TEST_F(RuntimeFacadeTest, McpRegistryReturnsCopiedStatusWithoutConnecting)
 {
 	struct mcp_server_config server{};

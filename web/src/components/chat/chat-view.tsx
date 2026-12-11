@@ -1,8 +1,10 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Loader2, TriangleAlert, Upload, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { CanvasButton } from "@/components/canvas/canvas-workspace";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
+import { PanelHeader } from "@/components/ui/panel-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { useSessionAgents } from "@/hooks/use-session-agents";
@@ -123,7 +125,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     <section
       ref={agentNavigation}
       aria-label="Conversation"
-      className="relative h-full min-h-0"
+      className="@container/chat relative h-full min-h-0"
       {...fileDrop.handlers}
     >
       <div
@@ -131,13 +133,13 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         inert={!!agents.selected}
         className={cn("flex h-full min-h-0 flex-col", agents.selected && "invisible")}
       >
-        <header className="flex min-h-[60px] shrink-0 items-center gap-3 border-b border-border px-5 sm:px-8">
+        <PanelHeader>
           <ConversationTitle key={sessionId} sessionId={sessionId} title={title} />
           {phase && (
             <span
               role="status"
               className={cn(
-                "flex shrink-0 items-center gap-1.5 text-xs",
+                "flex min-w-0 items-center gap-1.5 overflow-hidden text-xs [&>span]:min-w-0 [&_.working-label]:truncate",
                 waiting ? "text-warning" : "text-primary",
               )}
             >
@@ -146,7 +148,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               ) : (
                 <>
                   {!waiting && <Loader2 className="size-3 animate-spin" />}
-                  {phase}
+                  <span className="truncate">{phase}</span>
                 </>
               )}
             </span>
@@ -162,12 +164,13 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             ) : (
               <TriangleAlert className="size-3 text-warning" aria-hidden="true" />
             )}
-            <span className="hidden sm:inline">{connection}</span>
+            <span className="hidden @min-[600px]/chat:inline">{connection}</span>
           </span>
           <AgentsButton agents={agents} onOpen={() => jobs.setOpen(false)} />
           <JobsButton jobs={jobs} />
+          <CanvasButton />
           <FilesButton />
-        </header>
+        </PanelHeader>
         <div className="relative min-h-0 flex-1">
           <div
             ref={viewportRef}

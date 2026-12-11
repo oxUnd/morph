@@ -1610,7 +1610,7 @@ static int store_directory_access(struct tool_context *tctx,
 	}
 
 	if (rc == NB_OK && persistent && tctx->grant_db && tctx->grant_project_root[0])
-		rc = permission_grant_save_batch(tctx->grant_db, grants.data, grants.len);
+		rc = permission_grant_save_batch(tctx->grant_db, nb_vec_at(&grants, 0), grants.len);
 
 	for (size_t i = 0; rc == NB_OK && i < grants.len; i++)
 		rc = add_persistent_grant(tctx, nb_vec_at(&grants, i));

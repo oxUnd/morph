@@ -1,10 +1,12 @@
 import { createContext, useContext } from "react";
-import type { FileReference, ManagedFile } from "./files";
+import type { CanvasFileSource, FileReference, ManagedFile } from "./files";
 
 export interface FileManagerContext {
   sessionId: string;
   visible: boolean;
   open: (file?: FileReference) => void;
+  openCanvas?: (source: CanvasFileSource) => void;
+  canvasOnly?: boolean;
   close: () => void;
   attach?: (file: ManagedFile) => void;
   retryGeneration?: (file: ManagedFile) => Promise<void>;

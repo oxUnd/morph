@@ -18,12 +18,6 @@ export function FileThumbnail({
   const container = useRef<HTMLSpanElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
   const [failedUrl, setFailedUrl] = useState("");
-  const mediaRef = useCallback((node: HTMLImageElement | null) => {
-    if (!node) return;
-    return () => {
-      node.removeAttribute("src");
-    };
-  }, []);
   const image = file.type === "file" && (file.mime.startsWith("image/") || isHeif(file));
   const video = file.type === "file" && file.mime.startsWith("video/");
   const audio = file.type === "file" && file.mime.startsWith("audio/");
@@ -48,6 +42,15 @@ export function FileThumbnail({
     : nearby && metadata.data?.stream_url
       ? api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)
       : "";
+  const mediaRef = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (!node) return;
+      /* StrictMode reattaches refs after cleanup without reapplying JSX props. */
+      if (url) node.setAttribute("src", url);
+      return () => node.removeAttribute("src");
+    },
+    [url],
+  );
   useEffect(() => {
     if (!container.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(

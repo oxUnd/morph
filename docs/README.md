@@ -14,6 +14,7 @@ Morph 在终端中运行多模态 Agent。交互式 CLI、单次命令和可选�
 | 控制授权和自动化 | [权限模式](permissions-design.md)、[沙箱](sandbox.md)、[生命周期 Hook](hooks.md)、[Guardrail](guardrails.md)、[macOS 应用启动](macos-launch-adapter.md) |
 | 读取目录和文件，创建工具 | [目录分页](file-list.md)、[文件读取](file-read.md)、[QuickJS 工具](quickjs-tools.md) |
 | 在 Windows 构建或部署 Web 入口 | [Cygwin 构建](windows-cygwin.md)、[FastCGI/Web 手册](morph-fastcgi.txt)、[FastCGI 部署与接口](../src/sapi/fastcgi/README.md) |
+| 在 Web 画布整理素材，选中后继续创作 | [画布调研、需求与实现范围](web-canvas.md)、[Web 使用手册](morph-fastcgi.txt) |
 
 ## 开发与维护
 
