@@ -7,8 +7,10 @@ extern "C" {
 #include "models/llm.h"
 #include "models/video_gen.h"
 #include "models/video_provider.h"
+#include "stb_image_write.h"
 #include "errors.h"
 #include "encoding_fixture.h"
+#include <nb/file.h>
 #include <unistd.h>
 }
 
@@ -22,6 +24,7 @@ extern "C" {
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 static struct model make_video_model(const char *provider,
 				     const char *adapter,
@@ -197,6 +200,7 @@ class VideoTaskServer
 	std::atomic<bool> submitted{false};
 	std::atomic<bool> queried{false};
 	std::string base;
+	std::string submitted_body;
 
 	explicit VideoTaskServer(Mode mode) : mode(mode)
 	{
@@ -276,6 +280,9 @@ class VideoTaskServer
 					break;
 			}
 			bool post = request.rfind("POST ", 0) == 0;
+			if (post)
+				submitted_body = request.substr(request.find("\r\n\r\n") + 4);
+
 			std::string body = "{\"id\":\"task\",\"status\":\"running\"}";
 			if (!post) {
 				queried = true;
@@ -311,6 +318,81 @@ static model video_poll_model(const VideoTaskServer &server)
 	result.poll_interval_seconds = 1;
 	result.poll_timeout_seconds = 5;
 	return result;
+}
+
+struct video_reference_file {
+	char path[PATH_MAX];
+};
+
+static void video_reference_file_cleanup(struct video_reference_file *file)
+{
+	if (file->path[0])
+		unlink(file->path);
+}
+
+TEST(VideoAdapterTest, PreservesOriginalImageBytesAndMetadataOnWire)
+{
+	for (bool jpeg : {false, true}) {
+		struct video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {
+			"/tmp/morph_video_original_XXXXXX"};
+		int fd = mkstemp(file.path);
+		ASSERT_GE(fd, 0);
+		ASSERT_EQ(close(fd), 0);
+		std::vector<unsigned char> pixels(2048 * 1024 * 3, 0x80);
+		ASSERT_NE(jpeg ? stbi_write_jpg(file.path, 2048, 1024, 3, pixels.data(), 90)
+			       : stbi_write_png(file.path, 2048, 1024, 3, pixels.data(), 2048 * 3),
+			  0);
+		nb_buf contents NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_file_read_all(file.path, &contents, MORPH_MEDIA_MAX_FILE_BYTES,
+					  nullptr), NB_OK);
+		std::string original(nb_buf_cstr(&contents), nb_buf_len(&contents));
+		if (jpeg) {
+			const std::string comment = "Morph original metadata fixture";
+			const char marker[] = {char(0xff), char(0xfe), 0,
+					       static_cast<char>(comment.size() + 2)};
+			original.insert(2, std::string(marker, sizeof(marker)) + comment);
+		} else {
+			const char text_chunk[] =
+				"\x00\x00\x00\x27tEXtComment\x00"
+				"Morph original metadata fixture\x9a\x66\x42\xb9";
+			original.insert(original.size() - 12,
+					std::string(text_chunk, sizeof(text_chunk) - 1));
+		}
+
+		ASSERT_EQ(nb_file_write_all(file.path, original.data(), original.size(), nullptr),
+			  NB_OK);
+		VideoTaskServer server(VideoTaskServer::FAILED);
+		ASSERT_TRUE(server.start());
+		struct model model = video_poll_model(server);
+		struct video_result result = {};
+		const char *images[] = {file.path};
+		EXPECT_LT(video_gen_create(&model, "animate", images, 1, nullptr, 0,
+					   nullptr, 0, -1, 5, nullptr, &result), 0);
+		ASSERT_TRUE(server.submitted.load());
+		cJSON *request NB_CLEANUP(cJSON_DeleteOwner) =
+			cJSON_Parse(server.submitted_body.c_str());
+		ASSERT_NE(request, nullptr);
+		const cJSON *content = cJSON_GetObjectItemCaseSensitive(request, "content");
+		ASSERT_EQ(cJSON_GetArraySize(content), 2);
+		const cJSON *image = cJSON_GetArrayItem(content, 1);
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(image, "role")),
+			     "reference_image");
+		const cJSON *address = cJSON_GetObjectItemCaseSensitive(image, "image_url");
+		const char *uri = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(address, "url"));
+		ASSERT_NE(uri, nullptr);
+		const std::string prefix = jpeg ? "data:image/jpeg;base64,"
+					       : "data:image/png;base64,";
+		ASSERT_EQ(std::string(uri).rfind(prefix, 0), 0U);
+		nb_buf decoded NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_base64_decode(nb_str_from_cstr(uri + prefix.size()), NB_B64_STD,
+					  &decoded, nullptr), NB_OK);
+		ASSERT_EQ(nb_buf_len(&decoded), original.size());
+		EXPECT_EQ(memcmp(nb_buf_cstr(&decoded), original.data(), original.size()), 0);
+		ASSERT_EQ(nb_file_read_all(file.path, &contents, MORPH_MEDIA_MAX_FILE_BYTES,
+					  nullptr), NB_OK);
+		EXPECT_EQ(std::string(nb_buf_cstr(&contents), nb_buf_len(&contents)), original);
+	}
 }
 
 TEST(VideoPollingTest, CancellationStopsWaitingAndBlockedQueries)

@@ -368,7 +368,10 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 
 		if (!image_paths || !image_paths[i] || !image_paths[i][0])
 			continue;
-		rc = image_encode_data_uri_copy(image_paths[i], 1024, &uri);
+
+		/* Keep Seedream PNG/JPEG originals and their trusted-origin metadata.
+		 * Resizing or recompression can invalidate Ark's model-output trust. */
+		rc = image_encode_data_uri_copy(image_paths[i], MORPH_IMAGE_MAX_DIMENSION, &uri);
 		if (rc == 0)
 			rc = video_add_reference_take(content_arr, "image_url",
 						      caps->supports_multi_reference_images

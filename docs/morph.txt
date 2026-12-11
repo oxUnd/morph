@@ -517,6 +517,20 @@ generate_audio. Models that support audio generation default to
 generate_audio = true; callers can explicitly disable it when no reference
 audio is supplied.
 
+The Volcengine video adapter sends local PNG/JPEG reference images as Base64
+of their original file bytes, retaining dimensions and embedded metadata rather
+than resizing to 1024 pixels. This applies to all PNG/JPEG inputs, including
+Seedream outputs, without relying on filenames or the current image-model setting.
+Shared local image file, dimension and pixel limits still apply; other decodable
+formats retain the existing PNG conversion behavior. Oversized inputs fail
+rather than being silently reduced to fit these limits.
+
+Ark's trusted portrait inputs require original text-to-image outputs from the
+same Ark account within 30 days, from the currently supported Seedream models.
+Resizing, recompression or editing can invalidate trust. Original bytes do not
+override account, model, expiry or other content checks. See the provider's
+current rules: https://www.volcengine.com/docs/82379/2608626#trust-model-output
+
 Audio generation					*morph-model-audio*
 
 Configure Seed Audio 1.5 separately:
@@ -1510,6 +1524,14 @@ TROUBLESHOOTING					*morph-troubleshooting*
 	Check [model.video]. Reference video and reference audio require a
 	recognized Seedance 2.0+ model ID. Opaque ep-... IDs use conservative
 	capabilities.
+
+"InputImageSensitiveContentDetected.PrivacyInformation"
+
+	For Seedream portrait references, use the original generated PNG/JPEG
+	file, not a thumbnail, screenshot, resized copy or edited export.
+	The video adapter preserves these original bytes. Check Ark's supported
+	text-to-image source models, same-account requirement and 30-day expiry;
+	preserving bytes alone does not make other sources eligible.
 
 "exec cannot run a command"
 
