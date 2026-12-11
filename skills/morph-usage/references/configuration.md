@@ -1017,6 +1017,10 @@ consumption. It then enters the transcript at that input boundary, between
 earlier work and the steps that follow it. Failed/stale sends
 retain the draft. **Stop** targets the current turn and preserves the draft and
 completed work.
+**Stopping** clears when that turn's terminal event or an inactive runtime
+snapshot arrives, restoring normal **Send**. The stopped/error notice and
+`turn_end` can share a runtime sequence; both are processed without duplicating
+replayed notices.
 
 Session drafts and active SSE streams survive navigation within the browser tab.
 The sidebar marks running sessions, pending interactions and new background

@@ -794,7 +794,11 @@ runtime's existing input queue without interrupting the current step. Acceptance
 `react.user.steer` (in `runtime_event`) or runtime history confirms consumption.
 Rejected/stale sends preserve the draft instead of silently starting a new turn.
 **Stop** sends a targeted `cancel` and waits for the terminal event. It preserves
-the draft and completed work.
+the draft and completed work. The matching `turn_end` or an inactive snapshot
+clears **Stopping** and restores normal **Send**. Failed/interrupted completion
+projects to both `error` and `turn_end` with the same runtime sequence. Browser
+deduplication includes the SSE event type so neither projection suppresses the
+other, while repeated delivery of either remains idempotent.
 
 Different sessions can execute concurrently within the user's quota. Navigation
 does not cancel running turns: the browser retains each active session stream,

@@ -547,7 +547,10 @@ describe("strict server chronology", () => {
       data: { turn_id: "turn", text: "Same", sequence: 11 },
     });
     expect(state.items).toHaveLength(2);
-    expect(state.items.map((item) => item.eventKey)).toEqual(["runtime:10", "runtime:11"]);
+    expect(state.items.map((item) => item.eventKey)).toEqual([
+      "runtime:10:final",
+      "runtime:11:final",
+    ]);
   });
 
   it("deduplicates repeated delta events even after they extended an existing row", () => {
@@ -607,11 +610,11 @@ describe("strict server chronology", () => {
       "reasoning",
     ]);
     expect(state.items.map((item) => item.eventKey)).toEqual([
-      "runtime:1",
-      "runtime:2",
-      "runtime:3",
-      "runtime:4",
-      "runtime:5",
+      "runtime:1:tool_call",
+      "runtime:2:runtime_event",
+      "runtime:3:final",
+      "runtime:4:tool_result",
+      "runtime:5:reasoning",
     ]);
   });
 });

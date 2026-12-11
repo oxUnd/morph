@@ -490,9 +490,11 @@ function applyEvent(
   receivedAt: number | null = Date.now(),
 ): StreamState {
   const data = asRecord(event.data);
+  // One runtime completion projects to both error and turn_end SSE events.
+  // Deduplicate each projection so the error cannot swallow lifecycle cleanup.
   const eventKey =
     typeof data.sequence === "number" && data.sequence > 0
-      ? `runtime:${data.sequence}`
+      ? `runtime:${data.sequence}:${event.type}`
       : event.id > 0
         ? `sse:${event.id}`
         : undefined;

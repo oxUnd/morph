@@ -112,6 +112,9 @@ consumption. Consumed feedback enters the transcript at that exact input boundar
 between earlier work and the steps that follow it. A failed/stale submission
 keeps the draft for retry. Stop interrupts only that
 session's current turn and preserves the draft and completed work.
+Stopping ends when the matching terminal event or an inactive runtime snapshot
+arrives, restoring normal Send. The stopped/error notice and turn_end may share
+one runtime sequence; both are processed while repeated deliveries are ignored.
 
 Switching conversations preserves each draft and running stream in the current
 browser tab. Background sessions continue running; the sidebar marks Running,

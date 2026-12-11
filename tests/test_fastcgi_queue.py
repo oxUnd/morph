@@ -167,9 +167,16 @@ retry_count = 0
                 started = time.monotonic()
                 assert call('POST', base + '/actions',
                             {'type': 'cancel', 'payload': {'turn_id': turn}})[0] == 202
-                _, ended = stream.wait('turn_end', turn=turn, timeout=3)
+                end_id, ended = stream.wait('turn_end', turn=turn, timeout=3)
                 assert time.monotonic() - started < 3
                 assert ended['status'] == 'interrupted', ended
+                notices = [(event_id, data) for event_id, kind, data in stream.events
+                           if kind == 'error' and data.get('turn_id') == turn]
+                assert len(notices) == 1, notices
+                notice_id, notice = notices[0]
+                assert notice_id < end_id, (notice_id, end_id)
+                assert notice['status'] == ended['status'], notice
+                assert notice['sequence'] == ended['sequence'], (notice, ended)
                 assert not release.is_set(), 'Backend released before cancellation was checked'
                 release.delta = {'content': 'Late cancelled output'}
                 release.set()

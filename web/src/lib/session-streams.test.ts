@@ -430,11 +430,76 @@ describe("session stream ownership", () => {
     expect(stream.getSnapshot().stopping).toBe(true);
     stream.receive(event("turn_end", { turn_id: "stale" }));
     expect(stream.getSnapshot().state.turnId).toBe("current");
+    expect(stream.getSnapshot().stopping).toBe(true);
     stream.receive(event("turn_end", { turn_id: "current", status: "interrupted" }));
+    expect(stream.getSnapshot().state.turnId).toBeNull();
+    expect(stream.getSnapshot().stopping).toBe(false);
     expect(stream.getSnapshot().draft).toBe("Continue later");
     expect(stream.getSnapshot().state.items.some((item) => item.kind === "final")).toBe(false);
     registry.dispose();
   });
+
+  it.each(["interrupted", "cancelled", "failed"])(
+    "finishes a %s turn when its error and end share a runtime sequence",
+    async (status) => {
+      const { registry } = fixture();
+      const stream = registry.get("one");
+      stream.receive(event("turn_start", { turn_id: "current", sequence: 10 }, 1));
+      stream.receive(
+        event(
+          "tool_call",
+          { turn_id: "current", sequence: 11, tool: "img_gen", tool_call_id: "image" },
+          2,
+        ),
+      );
+      stream.setDraft("Continue later");
+      stream.quoteReply({ id: "quote", text: "Keep this context" });
+      stream.attach({
+        root: "output",
+        path: "reference.png",
+        name: "reference.png",
+        type: "file",
+        mime: "image/png",
+        size_bytes: 10,
+        modified_at: 1,
+      });
+      const { files, quote } = stream.getSnapshot();
+      vi.mocked(api.postAction).mockResolvedValue({ accepted: true });
+      await stream.stop();
+
+      const terminal = { turn_id: "current", status, sequence: 12 };
+      stream.receive(event("error", terminal, 3));
+      expect(stream.getSnapshot().stopping).toBe(true);
+      expect(stream.getSnapshot().state.turnId).toBe("current");
+      stream.receive(event("turn_end", terminal, 4));
+      expect(stream.getSnapshot()).toMatchObject({
+        stopping: false,
+        draft: "Continue later",
+        files,
+        quote,
+        state: { turnId: null, phase: "idle", pending: [] },
+      });
+      expect(stream.getSnapshot().state.items[0]).toMatchObject({ status: "stopped" });
+      expect(stream.turnOutcome("current")).toBe(status);
+      expect(stream.activity().running).toBe(false);
+
+      const items = stream.getSnapshot().state.items;
+      stream.receive(event("error", terminal, 5));
+      stream.receive(event("turn_end", terminal, 6));
+      expect(stream.getSnapshot().state.items).toBe(items);
+      await stream.stop();
+      expect(api.postAction).toHaveBeenCalledTimes(1);
+
+      vi.mocked(api.sendTurn).mockResolvedValue({ turn_id: "next", status: "running" });
+      await stream.sendPrompt("Continue later");
+      expect(api.sendTurn).toHaveBeenCalledWith("one", expect.any(String), [
+        { root: "output", path: "reference.png" },
+      ]);
+      expect(api.postAction).toHaveBeenCalledTimes(1);
+      expect(stream.getSnapshot().state.turnId).toBe("next");
+      registry.dispose();
+    },
+  );
 });
 
 it("does not leave feedback queued if completion beats the HTTP acknowledgement", async () => {

@@ -98,7 +98,7 @@ Do not assume an older installed binary supports unreleased source changes.
   collapsed-only tool previews that roll upward only on a new invocation,
   in-place output/result updates and static waiting (hidden when expanded),
   immediate model-content streaming outside the process without simulated typing,
-  input/output flicker, in-turn Web feedback,
+  input/output flicker, in-turn Web feedback, Stop completion restoring normal Send,
   concurrent sessions, persistent Web session titles, collapsible session navigation,
   resizable conversation/Canvas/file panels, compact controls for narrow chat/file panes,
   session creative canvases (reference-to-generation flow, inline direction/run,
