@@ -74,8 +74,77 @@ function setup(mobile = false, shared = false) {
   return { ...view, stream };
 }
 
+function mockCanvasSize() {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 900,
+    bottom: 700,
+    width: 900,
+    height: 700,
+    toJSON() {},
+  });
+}
+
 describe("creative workspace integration", () => {
+  it("tidies dependencies from Canvas options in one undo step", async () => {
+    mockCanvasSize();
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              {
+                id: "brief",
+                kind: "note",
+                text: "# Original brief",
+                x: 700,
+                y: 100,
+                width: 280,
+                height: 220,
+              },
+              {
+                id: "result",
+                kind: "generation",
+                modality: "text",
+                prompt: "Original prompt",
+                x: 0,
+                y: 0,
+                width: 360,
+                height: 440,
+                status: "completed",
+                versions: [{ id: "v", text: "# Result", prompt: "Original prompt", created_at: 1 }],
+              },
+            ],
+            edges: [{ id: "edge", source: "brief", target: "result" }],
+          },
+        },
+      ],
+    });
+    const { stream, unmount } = setup();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Canvas" }));
+    await screen.findByRole("region", { name: "Canvas generation: text generation" });
+    const before = JSON.stringify(stream.canvas.getSnapshot().document);
+    await user.click(screen.getByRole("button", { name: "Canvas options" }));
+    await user.click(screen.getByRole("button", { name: "Arrange canvas items" }));
+    await waitFor(() => expect(stream.canvas.getSnapshot().dirty).toBe(true));
+    const [brief, result] = stream.canvas.getSnapshot().document.items;
+    expect(brief.x + brief.width).toBeLessThan(result.x);
+    expect(result.kind === "generation" && result.status).toBe("completed");
+    await user.click(screen.getByRole("button", { name: "Undo canvas change" }));
+    expect(JSON.stringify(stream.canvas.getSnapshot().document)).toBe(before);
+    expect(stream.canvas.getSnapshot().canUndo).toBe(false);
+    unmount();
+  });
+
   it("shows named references in a collapsible list and preserves the original input text", async () => {
+    mockCanvasSize();
     const references: CanvasItem[] = Array.from({ length: 7 }, (_, index) => ({
       id: `reference-${index}`,
       kind: "note",
@@ -130,7 +199,103 @@ describe("creative workspace integration", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(references.map((item) => item.title?.trim()));
+    const area = screen.getByRole("application", { name: "Creative canvas" });
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const originalView = world?.style.transform;
+    const reference = within(details).getAllByRole("button", { name: /^Go to card:/ })[0];
+    const user = userEvent.setup();
+    await user.click(reference);
+    expect(
+      screen.getByRole("button", { name: /^Select Scene 1:/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(world?.style.transform).toBe("translate(-360px, 215px) scale(1.5)");
+    expect(world?.style.transform).not.toBe(originalView);
+    fireEvent.wheel(area, { deltaX: 200, deltaY: 100 });
+    expect(world?.style.transform).toBe("translate(-560px, 115px) scale(1.5)");
+    reference.focus();
+    await user.keyboard("{Enter}");
+    expect(world?.style.transform).toBe("translate(-360px, 215px) scale(1.5)");
+    expect(document.activeElement).toBe(area);
     expect(stream.canvas.getSnapshot().document.items.slice(0, 7)).toEqual(references);
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
+    unmount();
+  });
+
+  it("navigates a hidden result reference to its owning card in a read-only shared canvas", async () => {
+    mockCanvasSize();
+    const items: CanvasItem[] = [
+      {
+        id: "original",
+        kind: "generation",
+        title: "Original result",
+        modality: "text",
+        prompt: "Draft",
+        x: 5000,
+        y: -2000,
+        width: 360,
+        height: 440,
+        versions: [{ id: "v", file_id: "asset", prompt: "Draft", created_at: 1 }],
+      },
+      {
+        id: "asset",
+        kind: "file",
+        x: 1000,
+        y: 0,
+        width: 280,
+        height: 240,
+        file: {
+          ...file,
+          type: "file",
+          name: "Reference.pdf",
+          path: "reference.pdf",
+          mime: "application/pdf",
+        },
+      },
+      {
+        id: "next",
+        kind: "generation",
+        title: "Next step",
+        modality: "text",
+        prompt: "Continue",
+        x: 0,
+        y: 0,
+        width: 360,
+        height: 440,
+      },
+    ];
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      role: "viewer",
+      nodes: [
+        {
+          id: "board",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items,
+            edges: [{ id: "edge", source: "asset", target: "next" }],
+          },
+        },
+      ],
+    });
+    const { stream, unmount } = setup(false, true);
+    const card = await screen.findByRole("region", { name: "Canvas generation: Next step" });
+    const details = within(card).getByLabelText("Creation references");
+    const before = JSON.stringify(stream.canvas.getSnapshot().document);
+    fireEvent.click(details.querySelector("summary") as HTMLElement);
+    const button = within(details).getByRole("button", { name: "Go to card: Reference.pdf" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    expect(
+      screen.getByRole("button", { name: "Select Original result" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.queryByRole("region", { name: "Canvas file: Reference.pdf" })).toBeNull();
+    expect(
+      screen
+        .getByRole("application", { name: "Creative canvas" })
+        .querySelector<HTMLElement>("[data-canvas-world]")?.style.transform,
+    ).toBe("translate(-6660.727272727273px, 2793.4545454545455px) scale(1.3727272727272728)");
+    expect(JSON.stringify(stream.canvas.getSnapshot().document)).toBe(before);
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
     unmount();
   });
 

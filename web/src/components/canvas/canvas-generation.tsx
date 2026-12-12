@@ -21,11 +21,13 @@ export function CanvasGeneration({
   store,
   node,
   selected,
+  onReference,
   fitContent = false,
 }: {
   store: CanvasStore;
   node: Generation;
   selected: boolean;
+  onReference: (id: string) => void;
   fitContent?: boolean;
 }) {
   const runner = useSessionStreams().get(store.sessionId).canvasWorkflow;
@@ -179,7 +181,17 @@ export function CanvasGeneration({
             </summary>
             <ol className="max-h-32 list-decimal space-y-0.5 overflow-y-auto overscroll-contain py-1 pl-5 [overflow-wrap:anywhere]">
               {inputs.map((item, index) => (
-                <li key={item.id}>{referenceLabels[index]}</li>
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-label={`Go to card: ${referenceLabels[index]}`}
+                    title="Go to card"
+                    className="max-w-full rounded text-left text-primary underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-1 focus-visible:ring-ring"
+                    onClick={() => onReference(item.id)}
+                  >
+                    {referenceLabels[index]}
+                  </button>
+                </li>
               ))}
             </ol>
           </details>

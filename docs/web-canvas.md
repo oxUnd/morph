@@ -109,6 +109,21 @@ Each step keeps its result and a compact status/action row. A chevron expands
 or collapses its direction, references, revision and final-choice controls.
 The reference summary stays within the card width and prefers card titles over
 note text. Expand it to read the full name list; long names wrap inside the card.
+Each name is a keyboard-accessible navigation button: it centers/fits and selects
+the referenced card, including offscreen or locked cards, without editing it.
+Hidden version-file references navigate to the owning generation card. Shared
+viewers can use the same navigation.
+
+**Tidy layout** arranges the whole board; **Tidy selection** limits it to selected
+groups. Both arrange by dependency
+layers with Dagre 3.1.5. It reduces crossings, keeps groups together, respects
+displayed image heights and leaves locked/running groups fixed. Fixed or
+unselected groups are obstacles. Layout changes form one undo step; content,
+versions and dependency directions are preserved. The browser computes on a
+worker and rejects stale results if the board changes while computing. Independent
+unconnected cards use a compact grid. Multiple connections spread along each
+card edge in neighbor order; selecting a card emphasizes its incident connections
+and dims unrelated ones. Exports include all connections with the same ports.
 Existing results start collapsed; new steps start expanded, and explicit choices
 remain while mounted. Folding does not save transient UI state, remount previews
 or cancel work. Image cards follow the loaded image's aspect ratio plus visible
@@ -326,16 +341,31 @@ agents provide parallelism and cancellation.
 It requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
 operations are `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`,
 `move`, `resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
-`select_version`, `mark_final` and standalone `undo`. Each has an explicit schema;
+`select_version`, `mark_final`, `layout` and standalone `undo`. Each has an explicit schema;
 raw documents, arbitrary changes, fabricated metadata and unknown fields fail.
 The server assigns IDs, default geometry and recorded asset metadata. File assets
 must be ready and belong to this owner/conversation. Existing files/connections
 are reused. Creation can bind `ref`; later operations resolve `@ref` to server
 IDs. Display names apply to every card kind and survive UI parsing/raster export.
+For dense boards, models should inspect once for the current revision and use
+one `{"op":"layout"}` operation instead of emitting many coordinate moves.
+Optional `node_ids` (1-300 IDs or in-batch `@ref` values) limits the selection;
+`direction` is `right` (default) or `down`. Selected group members promote to their
+outer frame. The response reports moved/skipped counts. Native calls and Web
+workers use the same policy and pinned Dagre bundles; native QuickJS has a
+5-second deadline and 128 MiB limit, without filesystem/network bindings.
+The native adapter probes image headers under the authenticated roots with a
+separate 5-second budget, reserving aspect ratio plus control space without saving
+new heights. Only one layout operation is allowed per atomic batch, including
+creation/ref batches. Its VM runs on a dedicated 32 MiB stack and is joined before
+returning; no runtime objects are borrowed by its copied-input calculation.
+Failures preserve the existing revision/document; retry and undo use ordinary
+canvas command semantics. Bounds failures request a smaller selection.
 Input/prompt/text/current-version changes invalidate dependent completed steps;
 layout/naming changes do not. Removing frames detaches children; removing cards
-cleans their connections. Locked/running nodes reject edits. No operation changes
-original files, inspects media, runs models or changes sharing.
+cleans their connections. Other edits to locked/running nodes are rejected;
+layout skips their groups. No operation changes original files, runs models or
+changes sharing.
 
 Preparation is isolated from persistence in `services/canvas_actions.c`.
 ORM owns atomic CAS writes plus a separate `fcgi_canvas_commands` table, avoiding

@@ -1,4 +1,10 @@
 #include "sapi/fastcgi/services/canvas_actions.h"
+#include "canvas/layout.h"
+#include "agent/tool_context.h"
+#include "agent/tool_runtime.h"
+#include "media/image.h"
+#include <nb/file.h>
+#include <nb/time.h>
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include <math.h>
@@ -50,6 +56,7 @@ static const struct action_spec specs[] = {
 	{"add_generation", "modality,prompt,name,ref,x,y", "modality,prompt"},
 	{"rename", "node_id,name", "node_id,name"},
 	{"move", "node_id,x,y", "node_id,x,y"},
+	{"layout", "node_ids,direction", ""},
 	{"resize", "node_id,width,height", "node_id,width,height"},
 	{"set_text", "node_id,text", "node_id,text"},
 	{"set_prompt", "node_id,prompt", "node_id,prompt"},
@@ -87,7 +94,19 @@ static int validate_action(const cJSON *action)
 				return NB_ERR_INVAL;
 		}
 
-		if (same(value->string, "settings")) {
+		if (same(value->string, "node_ids")) {
+			if (!cJSON_IsArray(value) || cJSON_GetArraySize(value) < 1 ||
+			    cJSON_GetArraySize(value) > 300)
+				return NB_ERR_INVAL;
+
+			for (const cJSON *id = value->child; id; id = id->next) {
+				if (!cJSON_IsString(id) || !*id->valuestring ||
+				    strlen(id->valuestring) > 200 ||
+				    nb_utf8_validate(nb_str_from_cstr(id->valuestring), NULL) !=
+					    NB_UTF8_OK)
+					return NB_ERR_INVAL;
+			}
+		} else if (same(value->string, "settings")) {
 			if (!cJSON_IsObject(value))
 				return NB_ERR_INVAL;
 
@@ -100,8 +119,8 @@ static int validate_action(const cJSON *action)
 
 		} else if (listed("x,y,width,height", value->string)) {
 			double minimum = listed("width,height", value->string)
-					     ? (same(value->string, "width") ? 160 : 120)
-					     : -100000;
+						 ? (same(value->string, "width") ? 160 : 120)
+						 : -100000;
 			double maximum = listed("width,height", value->string) ? 2400 : 100000;
 			if (!cJSON_IsNumber(value) || !isfinite(value->valuedouble) ||
 			    value->valuedouble < minimum || value->valuedouble > maximum)
@@ -113,7 +132,7 @@ static int validate_action(const cJSON *action)
 			if (!cJSON_IsString(value) || (!content && !*value->valuestring) ||
 			    strlen(value->valuestring) > limit ||
 			    nb_utf8_validate(nb_str_from_cstr(value->valuestring), NULL) !=
-				NB_UTF8_OK ||
+				    NB_UTF8_OK ||
 			    (name && nb_utf8_count(nb_str_from_cstr(value->valuestring)) > 200))
 				return NB_ERR_INVAL;
 		}
@@ -130,6 +149,10 @@ static int validate_action(const cJSON *action)
 	}
 
 	const char *modality = text(action, "modality");
+	const char *direction = text(action, "direction");
+	if (direction && !listed("right,down", direction))
+		return NB_ERR_INVAL;
+
 	return !modality || listed("text,image,video,audio", modality) ? NB_OK : NB_ERR_INVAL;
 }
 
@@ -294,8 +317,8 @@ static int create_item(struct session_store *store, const char *session, const c
 		return NB_ERR_NOMEM;
 
 	int rc = same(op, "add_file")
-		     ? artifact_file(store, session, actor, text(action, "asset_id"), item)
-		     : NB_OK;
+			 ? artifact_file(store, session, actor, text(action, "asset_id"), item)
+			 : NB_OK;
 	if (rc)
 		return rc;
 
@@ -338,13 +361,13 @@ static int create_item(struct session_store *store, const char *session, const c
 		return NB_ERR_RANGE;
 
 	rc = fresh_id(item, "id");
-	if (!rc &&
-	    (!cJSON_AddStringToObject(item, "kind", kind) ||
-	     !cJSON_AddNumberToObject(item, "x", x) ||
-	     !cJSON_AddNumberToObject(
-		 item, "y", field(action, "y") ? cJSON_GetNumberValue(field(action, "y")) : 0) ||
-	     !cJSON_AddNumberToObject(item, "width", width) ||
-	     !cJSON_AddNumberToObject(item, "height", height)))
+	if (!rc && (!cJSON_AddStringToObject(item, "kind", kind) ||
+		    !cJSON_AddNumberToObject(item, "x", x) ||
+		    !cJSON_AddNumberToObject(
+			    item, "y",
+			    field(action, "y") ? cJSON_GetNumberValue(field(action, "y")) : 0) ||
+		    !cJSON_AddNumberToObject(item, "width", width) ||
+		    !cJSON_AddNumberToObject(item, "height", height)))
 		rc = NB_ERR_NOMEM;
 
 	const char *name = text(action, "name");
@@ -472,10 +495,55 @@ static int choose_version(cJSON *document, cJSON *item, const cJSON *action)
 	return rc ? rc : invalidate(document, text(item, "id"), false);
 }
 
-static int change_item(cJSON *document, const cJSON *action, cJSON *refs, cJSON *results)
+static int change_item(cJSON *document, const cJSON *action, cJSON *refs, cJSON *results,
+		       const cJSON *image_sizes)
 {
 	const char *op = text(action, "op");
 	cJSON *items = field(document, "items"), *edges = field(document, "edges");
+	if (same(op, "layout")) {
+		cJSON *options NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(action, 1);
+		cJSON *layout NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		if (!options)
+			return NB_ERR_NOMEM;
+
+		if (image_sizes && set_value(options, "image_sizes", image_sizes))
+			return NB_ERR_NOMEM;
+
+		for (cJSON *id = field(options, "node_ids") ? field(options, "node_ids")->child
+							    : NULL;
+		     id; id = id->next) {
+			const char *resolved = resolve(refs, id->valuestring);
+			if (!find_item(items, resolved))
+				return NB_ERR_NOT_FOUND;
+
+			if (resolved != id->valuestring && !cJSON_SetValuestring(id, resolved))
+				return NB_ERR_NOMEM;
+		}
+
+		int rc = canvas_layout_compute(document, options, &layout);
+		if (rc)
+			return rc;
+
+		for (const cJSON *position = field(layout, "positions")->child; position;
+		     position = position->next) {
+			cJSON *item = find_item(items, text(position, "id"));
+			if (!item || !editable(item))
+				return NB_ERR_NOT_PERMITTED;
+
+			cJSON_SetNumberValue(field(item, "x"), field(position, "x")->valuedouble);
+			cJSON_SetNumberValue(field(item, "y"), field(position, "y")->valuedouble);
+		}
+
+		cJSON_DeleteItemFromObjectCaseSensitive(layout, "positions");
+		if (!cJSON_AddStringToObject(layout, "op", "layout") ||
+		    !cJSON_AddStringToObject(layout, "status", "updated") ||
+		    !cJSON_AddItemToArray(results, layout))
+			return NB_ERR_NOMEM;
+
+		layout = NULL;
+		return NB_OK;
+	}
+
 	if (same(op, "connect"))
 		return connect_items(document, action, refs, results);
 
@@ -605,8 +673,81 @@ static int change_item(cJSON *document, const cJSON *action, cJSON *refs, cJSON 
 	return rc ? rc : result_add(results, op, "node_id", id, "updated");
 }
 
+static int canvas_layout_image_sizes(const struct tool_runtime_context *runtime,
+				     const cJSON *document, cJSON **out)
+{
+	cJSON *sizes NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!sizes)
+		return NB_ERR_NOMEM;
+
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
+	int64_t deadline = nb_time_deadline_after_ns(INT64_C(5000000000));
+	for (const cJSON *item = items->child; item; item = item->next) {
+		const cJSON *file = cJSON_GetObjectItemCaseSensitive(item, "file");
+		const char *mime =
+			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(file, "mime"));
+		if (!mime || strncmp(mime, "image/", 6) ||
+		    cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(file, "size_bytes")) >
+			    MORPH_MEDIA_MAX_FILE_BYTES)
+			continue;
+
+		if (!nb_time_remaining_ns(deadline))
+			return NB_ERR_TIMEOUT;
+
+		const char *id = text(item, "id"), *root = text(file, "root"),
+			   *path = text(file, "path");
+		if (!id || !root || !path || !*path)
+			continue;
+
+		const char *mount =
+			!strcmp(root, "output")
+				? tool_context_output_dir_borrow(runtime->permission_context)
+				: tool_context_workdir_borrow(runtime->permission_context);
+		if (!mount || !*mount)
+			continue;
+
+		nb_buf canonical_mount NB_CLEANUP(nb_buf_destroy) = {0};
+		if (nb_path_canonical(&canonical_mount, mount, NULL))
+			continue;
+
+		nb_buf joined NB_CLEANUP(nb_buf_destroy) = {0};
+		nb_buf canonical NB_CLEANUP(nb_buf_destroy) = {0};
+		int rc = path[0] == '/' ? (nb_buf_append_cstr(&joined, path) ? NB_OK : NB_ERR_NOMEM)
+					: nb_path_concat(&joined, mount, path);
+		if (rc)
+			return rc;
+
+		rc = nb_path_canonical(&canonical, nb_buf_cstr(&joined), NULL);
+		if (rc || !nb_path_is_within(nb_buf_cstr(&canonical), nb_buf_cstr(&canonical_mount),
+					     false))
+			continue;
+
+		nb_file_info info = {0};
+		if (nb_file_stat(nb_buf_cstr(&canonical), false, &info, NULL) || !info.is_regular ||
+		    info.size > MORPH_MEDIA_MAX_FILE_BYTES)
+			continue;
+
+		int width = 0, height = 0;
+		if (image_probe_size(nb_buf_cstr(&canonical), &width, &height))
+			continue;
+
+		cJSON *size NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		if (!size || !cJSON_AddNumberToObject(size, "width", width) ||
+		    !cJSON_AddNumberToObject(size, "height", height) ||
+		    !cJSON_AddItemToObject(sizes, id, size))
+			return NB_ERR_NOMEM;
+
+		size = NULL;
+	}
+
+	*out = sizes;
+	sizes = NULL;
+	return NB_OK;
+}
+
 int canvas_actions_prepare(struct session_store *store, const char *session, const char *actor,
-			   const char *before, const cJSON *operations, char **document,
+			   const char *before, const cJSON *operations,
+			   const struct tool_runtime_context *runtime, char **document,
 			   cJSON **changes, int *failed_operation)
 {
 	cJSON *next NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(before);
@@ -620,15 +761,27 @@ int canvas_actions_prepare(struct session_store *store, const char *session, con
 		return NB_ERR_NOMEM;
 
 	int index = 0;
+	bool layout_seen = false;
 	for (const cJSON *action = operations->child; action; action = action->next, index++) {
 		if (failed_operation)
 			*failed_operation = index;
 
 		int rc = validate_action(action);
+		cJSON *image_sizes NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		if (!rc && same(text(action, "op"), "layout")) {
+			if (layout_seen)
+				return NB_ERR_INVAL;
+
+			layout_seen = true;
+			if (runtime)
+				rc = canvas_layout_image_sizes(runtime, next, &image_sizes);
+		}
+
 		if (!rc)
 			rc = !strncmp(text(action, "op"), "add_", 4)
-				 ? create_item(store, session, actor, next, action, refs, results)
-				 : change_item(next, action, refs, results);
+				     ? create_item(store, session, actor, next, action, refs,
+						   results)
+				     : change_item(next, action, refs, results, image_sizes);
 
 		if (rc)
 			return rc;
@@ -647,6 +800,12 @@ int canvas_actions_prepare(struct session_store *store, const char *session, con
 }
 
 static const char *const operation_schemas[] = {
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"layout\"]},"
+	"\"direction\":{\"type\":\"string\",\"enum\":[\"right\",\"down\"]},\"node_ids\":{\"type\":"
+	"\"array\","
+	"\"minItems\":1,\"maxItems\":300,\"items\":{\"type\":\"string\",\"minLength\":1,"
+	"\"maxLength\":200}}},"
+	"\"required\":[\"op\"],\"additionalProperties\":false}",
 	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
 	"[\"add_file\"]},\"asset_id\":{\"type\":\"string\",\"minLength\":1,\"max"
 	"Length\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
@@ -766,10 +925,11 @@ int canvas_actions_schema_copy(char **out)
 		return NB_ERR_INVAL;
 
 	if (!nb_buf_append_cstr(
-		&schema, "{\"type\":\"object\",\"properties\":{\"request_id\":{\"type\":\"string\","
-			 "\"minLength\":1,\"maxLength\":100},\"revision\":{\"type\":\"string\","
-			 "\"minLength\":1,\"maxLength\":64},\"operations\":{\"type\":\"array\","
-			 "\"minItems\":1,\"maxItems\":50,\"items\":{\"anyOf\":["))
+		    &schema,
+		    "{\"type\":\"object\",\"properties\":{\"request_id\":{\"type\":\"string\","
+		    "\"minLength\":1,\"maxLength\":100},\"revision\":{\"type\":\"string\","
+		    "\"minLength\":1,\"maxLength\":64},\"operations\":{\"type\":\"array\","
+		    "\"minItems\":1,\"maxItems\":50,\"items\":{\"anyOf\":["))
 		return NB_ERR_NOMEM;
 
 	for (size_t index = 0; index < NB_ARRAY_SIZE(operation_schemas); index++) {

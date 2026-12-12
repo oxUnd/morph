@@ -972,6 +972,13 @@ Connections select facing left/right or top/bottom edges from displayed position
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
 exports share this geometry. Reference summaries prefer card titles and truncate
 within the card; expand them for the full name list with long names wrapped.
+Click a reference name to fit/select its card; hidden version files lead to their
+owning generation card. Navigation also works for shared viewers and locked cards.
+Tidy layout uses Dagre dependency layers and crossing reduction for the whole
+board or selection. It preserves groups, skips locked/running groups, respects
+measured image heights and forms one undo step. Browser computation uses a worker;
+edits made during calculation reject stale layout results. Shared connection
+ports spread in neighbor order, and selection dims unrelated connections.
 Image resize handles scale width proportionally. These local measurements and
 folding do not save transient state or change stored positions/widths.
 Errors and the active **Stop** remain visible;
@@ -1128,13 +1135,25 @@ conversation's registered generated files. Reduce the page limit if truncated.
 `canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
 `operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
 `resize`, `set_text`, `set_prompt`, `configure`, `set_group`, `set_reference`, `connect`, `disconnect`, `remove`,
-`select_version`, `mark_final`, or a standalone `undo`. Each action has a closed
+`select_version`, `mark_final`, `layout`, or a standalone `undo`. Each action has a closed
 schema. Creation accepts optional `name` (required for frames), `ref`, `x` and `y`;
 notes require `text`, generation requires `modality`/`prompt`, and files require
 an `asset_id` from this conversation. The server supplies metadata, IDs, sizes
 and layout, reusing existing files/connections. Subsequent actions can refer to
 new nodes as `@ref`. Names appear on notes/generation steps as well as files and
 frames, including raster export. Renaming a file does not change its path/bytes.
+For a dense graph, inspect for the revision then use one `{"op":"layout"}`
+operation instead of calculating many coordinates. Optional `node_ids` (1-300
+IDs/`@ref` values) limits scope; `direction` is `right` (default) or `down`.
+Groups move as units, fixed groups remain obstacles, and locked/running groups
+are skipped. Only positions change. Results report moved/skipped counts. The
+native and Web paths share the same policy and pinned Dagre 3.1.5 engine; native
+QuickJS is bounded to 5 seconds/128 MiB with no filesystem/network bindings.
+Revision checks, identical-request replay and standalone undo remain in force.
+Use at most one `layout` per batch. Native layout reserves available original
+image dimensions plus controls with a separate 5-second header-probe budget;
+saved sizes remain unchanged. Canvas options offers **Tidy layout** for the
+whole board and **Tidy selection** for selected groups.
 
 `configure` replaces generation settings; `set_group` assigns a frame ID/`@ref`
 or null, and `set_reference` sets connection role/strength. `canvas_plan` previews
@@ -1150,9 +1169,10 @@ Raw documents, arbitrary patches and fabricated file metadata are not accepted.
 Batches commit atomically using the inspected revision, retaining unrelated
 items/fields, connections and version/final choices. Prompt/text/input/current
 version changes invalidate dependent completed steps; layout/name changes do not.
-Locked cards and running steps reject edits. Removing a card removes its
+Other edits to locked cards/running steps are rejected; layout skips their groups.
+Removing a card removes its
 connections and detaches its frame members; it never deletes original files.
-No action executes models, inspects media or changes membership.
+No action executes models or changes membership.
 
 Retry an identical request with the same ID to replay its saved result without
 applying it twice. Different arguments with that ID fail. Replays include the

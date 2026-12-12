@@ -173,6 +173,13 @@ Connections use facing left/right or top/bottom card edges and update during
 moving/resizing without changing dependency direction; exports use the same curves.
 Reference summaries prefer card titles and truncate within the card width.
 Expand the summary for the complete name list; long names wrap inside the card.
+Click a reference name to fit/select its card; hidden results lead to their
+owning generation card. Keyboard users and shared viewers can navigate too.
+Tidy layout arranges the whole board or selection in dependency layers, reduces
+crossings and preserves groups. Locked/running groups stay fixed. It uses measured
+image heights and one undo step. Shared endpoints are spread along card edges;
+selection emphasizes related connections and dims the others. Exports retain all
+connections. Model and Web layouts share Dagre 3.1.5 and the same layout policy.
 Image resize handles scale the width proportionally; saved positions and widths
 change only through layout edits. Measuring/folding does not save transient state.
 Version review and Generate remain available in the compact row.
@@ -386,6 +393,7 @@ Each operation accepts only its declared fields:
   add_generation modality (text/image/video/audio), prompt; optional name
   rename         node_id, name
   move           node_id, x, y
+  layout         optional node_ids (1-300 IDs/@refs), direction (right/down)
   resize         node_id, width, height
   set_text       node_id, text (notes only)
   set_prompt     node_id, prompt (generation steps only)
@@ -405,6 +413,13 @@ ready asset from the current owner/conversation, supplying its real recorded
 metadata; metadata and file paths cannot be forged through operation parameters.
 An already-retained file/connection is reused. Use rename to change its name.
 Names apply to file cards, notes, frames and generation steps, including exports.
+For dense graphs, inspect for a revision then use one layout operation instead of
+calculating hundreds of coordinates. With no node_ids it arranges all visible
+cards; the default direction is right. Groups move as units and locked/running
+groups are skipped. This changes positions only, reporting moved/skipped counts.
+Native computation is bounded to 5 seconds/128 MiB. Retry, undo and revision
+conflict handling are the same as other canvas_apply operations.
+At most one layout is allowed per batch, including creation/ref batches.
 
 canvas_plan previews dependencies with node_ids, revision and request_id.
 canvas_run with those fields prepares a run owned by the calling Chat turn;
@@ -428,7 +443,9 @@ prompt, input and current-version changes invalidate dependent completed steps;
 renaming and movement do not. Locked cards and running generation steps reject
 edits. Removing a card removes its connections and detaches frame members;
 original files are never changed or deleted. Operations do not execute models,
-inspect media or change sharing. Raw documents and arbitrary field patches are
+describe media content or change sharing. Layout may read original image headers
+within authenticated file roots to reserve their aspect ratio plus control space;
+this does not change stored card sizes. Raw documents and arbitrary field patches are
 not accepted. Results identify actual changed/reused nodes and connections.
 
 Retry the identical request with its original request_id: a saved result is

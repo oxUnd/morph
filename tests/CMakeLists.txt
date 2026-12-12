@@ -227,6 +227,7 @@ target_compile_definitions(morph-tests PRIVATE
 )
 
 target_link_libraries(morph-tests PRIVATE
+    morph-canvas-layout
 	morph-cli
 	morph-orm-fixtures
 	nothing_orm::sqlite

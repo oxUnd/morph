@@ -315,7 +315,11 @@ Canvas exposes these options, separate variants and direct image editing; see
 Canvas text results render Markdown in cards and version previews while retaining
 their original source for copying, storage and downstream inputs.
 Note cards render Markdown in view mode and edit the original source.
-Canvas references show card names in a width-limited, expandable list. Connections
+Canvas references show clickable card names in a width-limited, expandable list;
+clicking fits/selects the referenced card. Tidy layout arranges by dependencies,
+reduces crossings and supports one-step undo. Chat can apply the same layout in
+one canvas_apply layout operation, with optional node_ids and right/down direction.
+Groups stay together and locked/running groups stay fixed. Connections
 adapt to facing card edges during movement/resizing and use the same geometry in
 exports, preserving dependency direction. See |morph-web-canvas|.
 

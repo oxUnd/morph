@@ -545,7 +545,7 @@ static int run_record_document(struct session_store *store, const char *session,
 			cJSON *changes NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 			int failed_operation = -1;
 			int rc = snapshot ? canvas_actions_prepare(store, session, actor, snapshot,
-								   operations, &updated, &changes,
+								   operations, NULL, &updated, &changes,
 								   &failed_operation)
 					  : NB_ERR_NOMEM;
 			if (rc) {

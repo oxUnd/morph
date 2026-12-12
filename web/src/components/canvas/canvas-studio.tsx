@@ -485,6 +485,7 @@ export function CanvasBoardMenu({
   exporting,
   allowCollect,
   onArrange,
+  arranging,
   extraActions,
 }: StudioProps & {
   minimap: boolean;
@@ -492,7 +493,8 @@ export function CanvasBoardMenu({
   onExport: (format: CanvasExportFormat, options: CanvasExportOptions) => void;
   exporting: boolean;
   allowCollect: boolean;
-  onArrange: () => void;
+  onArrange: (scope: "board" | "selection") => void;
+  arranging: boolean;
   extraActions?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -575,12 +577,21 @@ export function CanvasBoardMenu({
         )}
         <CanvasMenuAction
           icon={AlignCenter}
-          disabled={readonly || state.document.items.length < 2}
+          disabled={readonly || arranging || state.document.items.length < 2}
           label="Arrange canvas items"
-          onClick={onArrange}
+          onClick={() => onArrange("board")}
         >
-          Tidy layout
+          {arranging ? "Tidying…" : "Tidy layout"}
         </CanvasMenuAction>
+        {selected.length > 0 && (
+          <CanvasMenuAction
+            icon={AlignCenter}
+            disabled={readonly || arranging}
+            onClick={() => onArrange("selection")}
+          >
+            Tidy selection
+          </CanvasMenuAction>
+        )}
         <div className="my-1 border-t border-border" />
         <CanvasMenuAction
           icon={FileInput}

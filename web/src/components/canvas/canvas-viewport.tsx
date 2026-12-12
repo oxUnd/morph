@@ -29,7 +29,6 @@ import {
 } from "react";
 import { errorMessage } from "@/lib/api";
 import {
-  arrangeCanvas,
   bounds,
   CANVAS_LIMIT,
   type CanvasItem,
@@ -48,8 +47,10 @@ import {
   canvasBoardItems,
   canvasLayoutConnections,
   currentVersion,
+  generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
+import { tidyCanvas } from "@/lib/canvas-layout";
 import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
@@ -179,9 +180,24 @@ export function CanvasViewport({
     null,
   );
   const [contextError, setContextError] = useState("");
+  const [arranging, setArranging] = useState(false);
   function fitLayout(layout: CanvasItem[]) {
     const size = root.current?.getBoundingClientRect();
     if (size?.width && size.height) setView(fitCanvas(layout.map(measuredItem), size));
+  }
+  function revealReference(id: string) {
+    const target =
+      displayed.find((item) => item.id === id) ??
+      displayed.find(
+        (item) =>
+          item.kind === "generation" &&
+          generationVersions(document, item).some((version) => version.file_id === id),
+      );
+    if (!target) return;
+    onSelect([target.id]);
+    setEditing(null);
+    fitLayout([target]);
+    root.current?.focus({ preventScroll: true });
   }
   function openContext(point: Point, id?: string) {
     finish(true);
@@ -586,11 +602,13 @@ export function CanvasViewport({
         {
           label: "Tidy layout",
           icon: AlignCenter,
-          disabled: readonly || items.length < 2,
+          disabled: readonly || arranging || items.length < 2,
           action: () => {
-            const arranged = arrangeCanvas(items, []);
-            store.edit(arranged);
-            fitLayout(arranged);
+            setArranging(true);
+            void tidyCanvas(store, [], displayed)
+              .then(fitLayout)
+              .catch((error) => onError?.(errorMessage(error)))
+              .finally(() => setArranging(false));
           },
         },
         { label: "Fit all", icon: Maximize, disabled: !items.length, action: fitAll },
@@ -667,14 +685,25 @@ export function CanvasViewport({
           aria-label="Workflow connections"
         >
           <title>Workflow connections</title>
-          {canvasLayoutConnections(document, displayed).map(({ id, path, endX, endY }) => {
-            return (
-              <g key={id}>
-                <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2" />
-                <circle cx={endX} cy={endY} r="4" fill="var(--primary)" />
-              </g>
-            );
-          })}
+          {canvasLayoutConnections(document, displayed).map(
+            ({ id, path, endX, endY, source, target }) => {
+              return (
+                <g
+                  key={id}
+                  opacity={
+                    selected.length &&
+                    !selected.includes(source.id) &&
+                    !selected.includes(target.id)
+                      ? 0.12
+                      : 1
+                  }
+                >
+                  <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2" />
+                  <circle cx={endX} cy={endY} r="4" fill="var(--primary)" />
+                </g>
+              );
+            },
+          )}
         </svg>
         {rendered.map((item) => (
           <CanvasItemView
@@ -687,6 +716,7 @@ export function CanvasViewport({
             selected={selected.includes(item.id)}
             editing={editing === item.id}
             readonly={readonly}
+            onReference={revealReference}
             onEdit={(value) => {
               onSelect([item.id]);
               setEditing(value ? item.id : null);

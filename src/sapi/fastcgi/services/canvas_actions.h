@@ -3,9 +3,11 @@
 #include "cJSON.h"
 #include <stdbool.h>
 struct session_store;
+struct tool_runtime_context;
 int canvas_actions_invalidate(cJSON *document, const char *id, bool self);
 int canvas_actions_schema_copy(char **out);
 int canvas_actions_prepare(struct session_store *store, const char *session, const char *actor,
-			   const char *before, const cJSON *operations, char **document,
+			   const char *before, const cJSON *operations,
+			   const struct tool_runtime_context *runtime, char **document,
 			   cJSON **changes, int *failed_operation);
 #endif

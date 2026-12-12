@@ -1,0 +1,2 @@
+static const unsigned char canvas_policy_source[] = {@canvas_policy_bytes@0};
+static const unsigned char canvas_engine_source[] = {@canvas_engine_bytes@0};

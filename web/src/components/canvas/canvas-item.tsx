@@ -26,6 +26,7 @@ export function CanvasItemView({
   onKeyDown,
   onEdit,
   onText,
+  onReference,
   readonly = false,
   autoHeight = false,
   onMeasure,
@@ -40,6 +41,7 @@ export function CanvasItemView({
   onKeyDown: (event: KeyboardEvent) => void;
   onEdit: (editing: boolean) => void;
   onText: (text: string) => void;
+  onReference: (id: string) => void;
   readonly?: boolean;
   autoHeight?: boolean;
   onMeasure?: (size: { width: number; height: number }) => void;
@@ -136,7 +138,13 @@ export function CanvasItemView({
       ) : item.kind === "file" ? (
         <CanvasFile sessionId={sessionId} item={item} fitContent={autoHeight} />
       ) : item.kind === "generation" ? (
-        <CanvasGeneration store={store} node={item} selected={selected} fitContent={autoHeight} />
+        <CanvasGeneration
+          store={store}
+          node={item}
+          selected={selected}
+          fitContent={autoHeight}
+          onReference={onReference}
+        />
       ) : (
         <button
           type="button"

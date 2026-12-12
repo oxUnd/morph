@@ -99,6 +99,8 @@ target_include_directories(morph-fastcgi PRIVATE
 target_link_libraries(morph-fastcgi PRIVATE
     ${FCGI_LIBRARIES}
     morph-runtime
+    morph-canvas-layout
+    morph-media
     nbase::nbase
     nothing_orm::sqlite
     Threads::Threads)

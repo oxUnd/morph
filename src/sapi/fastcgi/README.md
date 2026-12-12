@@ -418,17 +418,28 @@ versions, returning revision plus bounded previews rather than an editable
 internal document. `canvas_apply` takes that revision, a unique request ID and
 1-50 closed-schema operations: add file/note/frame/generation, rename, move,
 resize, change note text/generation prompt, connect/disconnect, remove,
-select version, mark final, or standalone undo. File metadata, IDs and default
+select version, mark final, dependency layout, or standalone undo. File metadata, IDs and default
 layout are supplied by the server; files must belong to this owner/conversation.
 Creation refs allow later actions to use `@ref` in the same batch. Existing assets
 and connections are reused. Names persist for all card kinds and exports.
+`layout` takes optional `node_ids` (1-300 IDs/`@ref`) and `direction` (`right` or
+`down`, default `right`). One operation arranges the whole visible dependency
+graph or selected groups with Dagre 3.1.5, reporting moved/skipped counts.
+Locked/running groups remain fixed; content, versions and edges are preserved.
+The pure policy in `src/canvas/layout.js` is shared with Web workers; the native
+QuickJS adapter has a 5-second deadline, 128 MiB heap, JSON-only structuredClone,
+and no OS/network bindings. No npm/Node installation is needed for native builds.
 
 No raw document, arbitrary patch or caller-supplied file metadata is accepted.
 Unrelated fields/history remain intact; dependency-changing edits invalidate
 completed downstream steps while layout/name changes do not. Locked/running
-nodes reject edits. Operations never modify files, execute models, inspect media
+nodes reject other edits; layout skips their groups. Operations never modify files,
+execute models, describe media content
 or alter membership. All steps validate/commit atomically under the shared
 permission policy and revision CAS.
+Layout optionally probes bounded regular-image headers under the authenticated
+owner's roots, with a separate 5-second probe budget. It reserves image aspect
+ratio plus controls without storing measured card heights.
 
 The separate ORM command table retains the latest 16 request/result/preimage
 records per board. Identical requests replay without duplicate effects, including

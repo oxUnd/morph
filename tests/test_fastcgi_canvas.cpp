@@ -8,6 +8,7 @@ extern "C" {
 #include "agent/tool.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
+#include "canvas/layout.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_canvas_resources.h"
@@ -18,6 +19,8 @@ extern "C" {
 #include "sapi/fastcgi/services/canvas_tools.h"
 #include "sapi/fastcgi/session_store.h"
 #include <nb/cleanup.h>
+#include <nb/encoding.h>
+#include <nb/file.h>
 }
 
 class FastcgiCanvasTest : public testing::Test
@@ -98,6 +101,175 @@ class FastcgiCanvasToolTest : public FastcgiCanvasTest
 		return tool_exec(&registry, "canvas_apply", input.c_str(), &result);
 	}
 };
+
+TEST_F(FastcgiCanvasToolTest, LayoutIsAtomicReplayableUndoableAndPreservesGenerationState)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"a","kind":"note","text":"# Original Markdown","x":0,"y":0,"width":280,"height":220},
+{"id":"b","kind":"note","text":"Reference B","x":0,"y":300,"width":280,"height":220},
+{"id":"c","kind":"generation","modality":"text","prompt":"C","x":700,"y":0,"width":360,"height":440,
+"status":"completed","versions":[{"id":"v","text":"# Result","prompt":"C","created_at":1}],"final_version":"v"},
+{"id":"d","kind":"generation","modality":"text","prompt":"D","x":700,"y":500,"width":360,"height":440}],
+"edges":[{"id":"ad","source":"a","target":"d"},{"id":"bc","source":"b","target":"c"}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &board), NB_OK);
+	std::string before = Document();
+	const std::string layout = "[{\"op\":\"layout\",\"node_ids\":[\"a\",\"b\",\"c\",\"d\"]}]";
+	ASSERT_EQ(Apply("tidy", board.revision, layout), NB_OK);
+	cJSON *after NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
+	cJSON *items = cJSON_GetObjectItemCaseSensitive(after, "items");
+	cJSON *a = cJSON_GetArrayItem(items, 0), *b = cJSON_GetArrayItem(items, 1);
+	cJSON *c = cJSON_GetArrayItem(items, 2), *d = cJSON_GetArrayItem(items, 3);
+	auto number = [](const cJSON *item, const char *key) {
+		return cJSON_GetObjectItemCaseSensitive(item, key)->valuedouble;
+	};
+	EXPECT_LT(number(a, "x") + number(a, "width"), number(d, "x"));
+	EXPECT_GT((number(a, "y") - number(b, "y")) * (number(d, "y") - number(c, "y")), 0);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "status")),
+		     "completed");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "final_version")),
+		     "v");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "text")),
+		     "# Original Markdown");
+	std::string arranged = Document();
+	EXPECT_EQ(Apply("tidy", board.revision, layout), NB_OK);
+	EXPECT_EQ(Document(), arranged);
+	const struct permission_policy readonly_policy = {PERMISSION_READ_ONLY, PERMISSION_NEVER,
+							  PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &readonly_policy), NB_OK);
+	EXPECT_NE(Apply("denied-layout", Revision(), "[{\"op\":\"layout\"}]"), NB_OK);
+	EXPECT_EQ(Document(), arranged);
+	const struct permission_policy full_policy = {PERMISSION_FULL, PERMISSION_NEVER,
+						      PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &full_policy), NB_OK);
+	ASSERT_EQ(Apply("undo-layout", Revision(), "[{\"op\":\"undo\",\"request_id\":\"tidy\"}]"),
+		  NB_OK);
+	EXPECT_EQ(Document(), before);
+	EXPECT_NE(Apply("invalid-layout", Revision(),
+			"[{\"op\":\"rename\",\"node_id\":\"a\",\"name\":\"Discard\"},{\"op\":"
+			"\"layout\",\"direction\":\"invalid\"}]"),
+		  NB_OK);
+	EXPECT_EQ(Document(), before);
+	EXPECT_NE(Apply("unknown-layout", Revision(),
+			"[{\"op\":\"layout\",\"node_ids\":[\"missing\"]}]"),
+		  NB_OK);
+	EXPECT_EQ(Document(), before);
+}
+
+static void canvas_image_fixture_cleanup(nb_buf *path)
+{
+	if (!nb_buf_empty(path))
+		nb_file_remove(nb_buf_cstr(path), nullptr);
+
+	nb_buf_destroy(path);
+}
+
+TEST_F(FastcgiCanvasToolTest, LayoutReservesImageAspectRatioWithoutChangingSavedSizes)
+{
+	nb_buf path NB_CLEANUP(canvas_image_fixture_cleanup) = {};
+	nb_buf bytes NB_CLEANUP(nb_buf_destroy) = {};
+	ASSERT_EQ(nb_file_temp_in(&path, "/tmp", nullptr, nullptr), NB_OK);
+	ASSERT_EQ(nb_base64_decode(NB_STR_LIT("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+					      "AAAAC0lEQVR42mP8/x8AAwMCAO+jF6kAAAAASUVORK5CYII="),
+				   NB_B64_STD, &bytes, nullptr),
+		  NB_OK);
+	ASSERT_EQ(nb_file_write_all(nb_buf_cstr(&path), nb_buf_cstr(&bytes), bytes.len, nullptr),
+		  NB_OK);
+	const char *filename = strrchr(nb_buf_cstr(&path), '/') + 1;
+	std::string recorded_path = std::string(owner) + "/" + filename;
+	char asset[64] = {};
+	ASSERT_EQ(store_artifact_register(store, owner, "canvas-session", "image", "image/png",
+					  "Pixel.png", recorded_path.c_str(),
+					  static_cast<int64_t>(bytes.len), asset),
+		  NB_OK);
+	std::string operations =
+		std::string("[{\"op\":\"add_file\",\"asset_id\":\"") + asset +
+		"\",\"ref\":\"picture\"},{\"op\":\"add_generation\",\"modality\":\"text\","
+		"\"prompt\":\"Describe\",\"ref\":\"caption\"},"
+		"{\"op\":\"connect\",\"source\":\"@picture\",\"target\":\"@caption\"},"
+		"{\"op\":\"layout\",\"direction\":\"down\",\"node_ids\":[\"@picture\",\"@caption\"]"
+		"}]";
+	ASSERT_EQ(Apply("image-layout", "0", operations), NB_OK);
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
+	cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
+	cJSON *picture = cJSON_GetArrayItem(items, 0), *caption = cJSON_GetArrayItem(items, 1);
+	double y = cJSON_GetObjectItemCaseSensitive(picture, "y")->valuedouble;
+	double width = cJSON_GetObjectItemCaseSensitive(picture, "width")->valuedouble;
+	EXPECT_GE(cJSON_GetObjectItemCaseSensitive(caption, "y")->valuedouble, y + width + 400);
+	EXPECT_EQ(cJSON_GetObjectItemCaseSensitive(picture, "height")->valuedouble, 240);
+}
+
+TEST(CanvasLayoutTest, HandlesTheMaximumVisibleGraphWithoutMutatingItsInput)
+{
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	ASSERT_NE(document, nullptr);
+	cJSON *items = cJSON_AddArrayToObject(document, "items");
+	cJSON *edges = cJSON_AddArrayToObject(document, "edges");
+	cJSON *options NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *result NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_NE(options, nullptr);
+	ASSERT_NE(items, nullptr);
+	ASSERT_NE(edges, nullptr);
+	for (int index = 0; index < 300; index++) {
+		cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		ASSERT_NE(item, nullptr);
+		ASSERT_NE(cJSON_AddStringToObject(item, "id",
+						  ("node-" + std::to_string(index)).c_str()),
+			  nullptr);
+		ASSERT_NE(cJSON_AddStringToObject(item, "kind", "generation"), nullptr);
+		for (const auto &key : {"x", "y"}) {
+			ASSERT_NE(cJSON_AddNumberToObject(item, key, 0), nullptr);
+		}
+
+		ASSERT_NE(cJSON_AddNumberToObject(item, "width", 280), nullptr);
+		ASSERT_NE(cJSON_AddNumberToObject(item, "height", 220), nullptr);
+		ASSERT_TRUE(cJSON_AddItemToArray(items, item));
+		item = nullptr;
+	}
+
+	for (int index = 0; index < 900; index++) {
+		cJSON *edge NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		ASSERT_NE(edge, nullptr);
+		ASSERT_NE(cJSON_AddStringToObject(edge, "id",
+						  ("edge-" + std::to_string(index)).c_str()),
+			  nullptr);
+		ASSERT_NE(cJSON_AddStringToObject(edge, "source",
+						  ("node-" + std::to_string(index % 150)).c_str()),
+			  nullptr);
+		ASSERT_NE(
+			cJSON_AddStringToObject(
+				edge, "target",
+				("node-" + std::to_string(150 + (index % 150 + index / 150) % 150))
+					.c_str()),
+			nullptr);
+		ASSERT_TRUE(cJSON_AddItemToArray(edges, edge));
+		edge = nullptr;
+	}
+
+	ASSERT_EQ(canvas_layout_compute(document, options, &result), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result, "positions")), 300);
+	EXPECT_EQ(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(items, 0), "x")->valuedouble,
+		  0);
+	cJSON_DeleteItemFromObjectCaseSensitive(document, "edges");
+	edges = cJSON_AddArrayToObject(document, "edges");
+	ASSERT_NE(edges, nullptr);
+	for (int index = 0; index < 299; index++) {
+		cJSON *edge NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		ASSERT_NE(edge, nullptr);
+		std::string id = "edge-" + std::to_string(index);
+		std::string source = "node-" + std::to_string(index);
+		std::string target = "node-" + std::to_string(index + 1);
+		ASSERT_NE(cJSON_AddStringToObject(edge, "id", id.c_str()), nullptr);
+		ASSERT_NE(cJSON_AddStringToObject(edge, "source", source.c_str()), nullptr);
+		ASSERT_NE(cJSON_AddStringToObject(edge, "target", target.c_str()), nullptr);
+		ASSERT_TRUE(cJSON_AddItemToArray(edges, edge));
+		edge = nullptr;
+	}
+
+	cJSON_Delete(result);
+	result = nullptr;
+	ASSERT_EQ(canvas_layout_compute(document, options, &result), NB_OK);
+}
 
 TEST_F(FastcgiCanvasToolTest, ToolsRespectFullAskAutoAndReadOnlyIncludingMissingAdapters)
 {

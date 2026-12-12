@@ -152,7 +152,7 @@ export function canvasLayoutConnections(
       if (version.file_id) owners.set(version.file_id, node.id);
     }
   }
-  return (document.edges ?? []).flatMap((edge) => {
+  const connections = (document.edges ?? []).flatMap((edge) => {
     const source = visible.get(edge.source) ?? visible.get(owners.get(edge.source) ?? "");
     const target = visible.get(edge.target);
     return source && target
@@ -166,6 +166,48 @@ export function canvasLayoutConnections(
         ]
       : [];
   });
+  const ports = new Map<
+    string,
+    { index: number; endpoint: "source" | "target"; order: number }[]
+  >();
+  connections.forEach((edge, index) => {
+    for (const endpoint of ["source", "target"] as const) {
+      const side = endpoint === "source" ? edge.sourceSide : edge.targetSide;
+      const node = edge[endpoint];
+      const opposite = edge[endpoint === "source" ? "target" : "source"];
+      const key = `${node.id}:${side}`;
+      const group = ports.get(key) ?? [];
+      group.push({
+        index,
+        endpoint,
+        order:
+          side === "left" || side === "right"
+            ? opposite.y + opposite.height / 2
+            : opposite.x + opposite.width / 2,
+      });
+      ports.set(key, group);
+    }
+  });
+  const offsets = connections.map(() => ({ source: 0.5, target: 0.5 }));
+  for (const group of ports.values()) {
+    group.sort(
+      (left, right) =>
+        left.order - right.order ||
+        connections[left.index].id.localeCompare(connections[right.index].id),
+    );
+    group.forEach((port, index) => {
+      offsets[port.index][port.endpoint] = (index + 1) / (group.length + 1);
+    });
+  }
+  return connections.map((edge, index) => ({
+    ...edge,
+    ...canvasConnectionGeometry(
+      edge.source,
+      edge.target,
+      offsets[index].source,
+      offsets[index].target,
+    ),
+  }));
 }
 
 export function creativeStep(

@@ -375,9 +375,9 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 	cJSON *args NB_CLEANUP(cJSON_DeleteOwner) = cJSON_ParseWithOpts(input, NULL, 1);
 	const char *const keys[] = {"request_id", "revision", "operations"};
 	const char *request_id =
-	    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "request_id"));
+		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "request_id"));
 	const char *revision =
-	    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "revision"));
+		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "revision"));
 	const cJSON *operations = cJSON_GetObjectItemCaseSensitive(args, "operations");
 	if (!canvas_keys(args, keys, NB_ARRAY_SIZE(keys)) || !request_id || !*request_id ||
 	    strlen(request_id) > 100 || !revision || !*revision || strlen(revision) > 64 ||
@@ -436,7 +436,7 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 			rc = NB_ERR_NOMEM;
 	} else {
 		rc = canvas_actions_prepare(user_data, session, runtime->user_id, board.document,
-					    operations, &document, &changes, &failed_operation);
+					    operations, runtime, &document, &changes, &failed_operation);
 	}
 
 	if (!rc)
@@ -503,6 +503,12 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"from inspect view=assets; the server supplies metadata, IDs and layout. "
 			"New nodes may declare ref; later operations use @ref as "
 			"node_id/source/target. "
+			"Use layout to tidy dense graphs in ONE operation, instead of calculating "
+			"coordinates or issuing many moves. Omit node_ids for the whole board; "
+			"otherwise pass selected IDs. direction is right (default) or down. "
+			"It layers by dependencies, reduces crossings, preserves group geometry, "
+			"and leaves locked/running groups fixed. It changes positions only. "
+			"Use it at most once per batch. "
 			"rename changes a display name; remove removes only a card and its "
 			"connections, "
 			"never original files. configure replaces generation settings; set_group "

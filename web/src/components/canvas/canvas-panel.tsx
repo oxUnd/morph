@@ -21,13 +21,7 @@ import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
-import {
-  arrangeCanvas,
-  CANVAS_LIMIT,
-  type CanvasItem,
-  canvasObjectCount,
-  canvasSelection,
-} from "@/lib/canvas";
+import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasSelection } from "@/lib/canvas";
 import { duplicateCanvasItems } from "@/lib/canvas-commands";
 import { useCanvas } from "@/lib/canvas-context";
 import { canvasBoardItems, currentVersion, versionFile } from "@/lib/canvas-creative";
@@ -37,6 +31,7 @@ import {
   downloadCanvas,
   exportCanvas,
 } from "@/lib/canvas-export";
+import { tidyCanvas } from "@/lib/canvas-layout";
 import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey, type ManagedFile } from "@/lib/files";
@@ -190,6 +185,7 @@ export function CanvasPanel({
     exportLayout.current = items;
   }, []);
   const [exporting, setExporting] = useState(false);
+  const [arranging, setArranging] = useState(false);
   const [editingImage, setEditingImage] = useState(false);
   const shared = useCanvas()?.shared;
   const readonly = state.role === "viewer" || !state.ready;
@@ -423,10 +419,15 @@ export function CanvasPanel({
           exporting={exporting}
           onExport={(format, options) => void exportBoard(format, options)}
           allowCollect={!shared && state.role === "owner"}
-          onArrange={() => {
-            store.edit(arrangeCanvas(items, selected));
-            setFit((value) => value + 1);
+          onArrange={(scope) => {
+            if (arranging) return;
+            setArranging(true);
+            void tidyCanvas(store, scope === "selection" ? selected : [], exportLayout.current)
+              .then(() => setFit((value) => value + 1))
+              .catch((error) => onError(errorMessage(error)))
+              .finally(() => setArranging(false));
           }}
+          arranging={arranging}
         />
         <Button
           size="icon-sm"
