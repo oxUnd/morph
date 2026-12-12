@@ -1,0 +1,376 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FileActions } from "@/components/files/file-actions";
+import { api } from "@/lib/api";
+import { type CanvasDocument, type CanvasItem, emptyCanvas } from "@/lib/canvas";
+import type { CanvasResource, CanvasRunState } from "@/lib/canvas-resources";
+import type { ManagedFile } from "@/lib/files";
+import { SessionStreamContext } from "@/lib/session-stream-context";
+import { SessionStreams } from "@/lib/session-streams";
+import { CanvasButton, CanvasWorkspace } from "./canvas-workspace";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    listCanvas: vi.fn(),
+    createCanvas: vi.fn(),
+    saveCanvas: vi.fn(),
+    canvasModels: vi.fn(),
+    canvasRuns: vi.fn(),
+    runCanvas: vi.fn(),
+    cancelCanvasRun: vi.fn(),
+    fileMeta: vi.fn(),
+    fileContent: vi.fn(),
+    canvasFile: vi.fn(),
+    listFiles: vi.fn(),
+    listArtifacts: vi.fn(),
+    sendTurn: vi.fn(),
+  },
+  errorMessage: (error: Error) => error.message,
+  isApiError: (error: { status?: number }) => typeof error.status === "number",
+}));
+vi.mock("@/components/files/file-thumbnail", () => ({
+  FileThumbnail: () => <span>Thumbnail</span>,
+}));
+
+type Generation = Extract<CanvasItem, { kind: "generation" }>;
+const reference: ManagedFile = {
+  root: "output",
+  path: "reference.png",
+  name: "reference.png",
+  type: "file",
+  mime: "image/png",
+  size_bytes: 10,
+  modified_at: 1,
+};
+const mime = { text: "text/markdown", image: "image/png", video: "video/mp4", audio: "audio/wav" };
+const extension = { text: "md", image: "png", video: "mp4", audio: "wav" };
+const sessions: SessionStreams[] = [];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected network request")));
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 900,
+    bottom: 700,
+    width: 900,
+    height: 700,
+    toJSON() {},
+  });
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:server-result");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.mocked(api.canvasModels).mockResolvedValue({
+    model_catalog: { text: [], image: [], video: [], audio: [] },
+    media: [],
+  });
+  vi.mocked(api.fileContent).mockResolvedValue(new Blob(["result"]));
+  vi.mocked(api.canvasFile).mockResolvedValue(new Blob(["result"]));
+});
+afterEach(() => {
+  for (const streams of sessions.splice(0)) streams.dispose();
+  localStorage.removeItem("morph.panel-width.chat");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function mount(sessionId: string) {
+  const streams = new SessionStreams(vi.fn());
+  sessions.push(streams);
+  const stream = streams.get(sessionId);
+  stream.setDraft("**Existing Chat draft**\n\nDo not send this yet.");
+  stream.attach(reference);
+  vi.spyOn(stream, "retain").mockReturnValue(() => {});
+  vi.spyOn(stream as unknown as { connect: () => Promise<void> }, "connect").mockResolvedValue();
+  const legacy = vi.spyOn(stream, "submitCanvasPrompt");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <SessionStreamContext value={streams}>
+        <CanvasWorkspace sessionId={sessionId}>
+          <CanvasButton />
+          <FileActions file={reference} />
+        </CanvasWorkspace>
+      </SessionStreamContext>
+    </QueryClientProvider>,
+  );
+  return { ...view, stream, legacy, client };
+}
+
+function generation(document: CanvasDocument): Generation {
+  const node = document.items.find((item) => item.kind === "generation");
+  if (node?.kind !== "generation") throw new Error("Missing server generation node");
+  return node;
+}
+
+describe("current Chat-owned Canvas server journey", () => {
+  it.each(["text", "image", "video", "audio"] as const)(
+    "%s: references → server run → exact revision → compare/current/final → reload",
+    async (modality) => {
+      const sessionId = `server-journey-${modality}`;
+      let document: CanvasDocument = { ...emptyCanvas(), settings: { autoCollect: true } };
+      let revision = 1;
+      let sequence = 0;
+      let run: CanvasResource<CanvasRunState> | undefined;
+      vi.mocked(api.listCanvas).mockImplementation(async () => ({
+        workflow_api: true,
+        role: "owner",
+        nodes: revision
+          ? [
+              {
+                id: "board",
+                revision: `revision-${revision}`,
+                updated_at: revision,
+                meta: structuredClone(document),
+              },
+            ]
+          : [],
+      }));
+      const save = async (next: CanvasDocument) => {
+        document = structuredClone(next);
+        return { id: "board", revision: `revision-${++revision}` };
+      };
+      vi.mocked(api.createCanvas).mockImplementation(async (_session, next) => save(next));
+      vi.mocked(api.saveCanvas).mockImplementation(async (_session, _board, next, expected) => {
+        expect(expected).toBe(`revision-${revision}`);
+        return save(next);
+      });
+      vi.mocked(api.canvasRuns).mockImplementation(async () => ({
+        items: run ? [structuredClone(run)] : [],
+      }));
+      vi.mocked(api.fileMeta).mockImplementation(async (_session, requested) => {
+        const item = document.items.find(
+          (item) =>
+            item.kind === "file" &&
+            (requested.artifact
+              ? item.file.artifact === requested.artifact
+              : item.file.path === requested.path),
+        );
+        return item?.kind === "file" ? item.file : reference;
+      });
+      vi.mocked(api.runCanvas).mockImplementation(async (_session, request) => {
+        expect(request.revision).toBe(`revision-${revision}`);
+        const node = generation(document);
+        expect(request.node_ids).toEqual([node.id]);
+        expect(node.modality).toBe(modality);
+        const source = document.items.find(
+          (item) => item.kind === "file" && item.file.path === reference.path,
+        );
+        expect(document.edges).toContainEqual(
+          expect.objectContaining({ source: source?.id, target: node.id }),
+        );
+        run = {
+          id: request.request_id,
+          session_id: sessionId,
+          author: "owner",
+          revision: `run-${++sequence}`,
+          updated_at: sequence,
+          value: {
+            turn_id: `chat-${modality}-${sequence}`,
+            status: "running",
+            completed: 0,
+            total: 1,
+            request,
+            steps: [
+              {
+                node_id: node.id,
+                status: "running",
+                agent_id: "/root/creative",
+                turn_id: `child-${modality}-${sequence}`,
+              },
+            ],
+          },
+        };
+        return structuredClone(run);
+      });
+      const view = mount(sessionId);
+      const { stream, legacy } = view;
+      const original = stream.getSnapshot();
+      const finish = async () => {
+        if (!run) throw new Error("No accepted server run");
+        const node = generation(document);
+        const id = `version-${modality}-${sequence}`;
+        const fileId = `output-${modality}-${sequence}`;
+        const name = `${fileId}.${extension[modality]}`;
+        const child = `child-${modality}-${sequence}`;
+        const result =
+          modality === "text"
+            ? { text: `# Server result ${sequence}\n\n**Raw Markdown**` }
+            : { file_id: fileId };
+        const next = {
+          ...node,
+          status: "completed" as const,
+          active_version: id,
+          output_text: modality === "text" ? result.text : "",
+          output_ids: modality === "text" ? [] : [fileId],
+          versions: [
+            ...(node.versions ?? []),
+            {
+              id,
+              ...result,
+              prompt: node.prompt,
+              created_at: sequence,
+              turn_id: child,
+              settings: node.settings,
+            },
+          ],
+        };
+        document = {
+          ...document,
+          items: document.items.map((item) => (item.id === node.id ? next : item)),
+        };
+        if (modality !== "text")
+          document.items.push({
+            id: fileId,
+            kind: "file",
+            x: 0,
+            y: 0,
+            width: 280,
+            height: 240,
+            file: {
+              ...reference,
+              type: "file",
+              path: name,
+              name,
+              artifact: fileId,
+              mime: mime[modality],
+              modified_at: sequence,
+            },
+          });
+        revision++;
+        run = {
+          ...run,
+          value: {
+            ...run.value,
+            status: "completed",
+            completed: 1,
+            steps: run.value.steps.map((step) => ({ ...step, status: "completed" })),
+          },
+        };
+        await act(async () => {
+          if (modality !== "text")
+            stream.receive({
+              id: 0,
+              event: "artifact",
+              data: JSON.stringify({
+                id: fileId,
+                kind: modality,
+                mime: mime[modality],
+                filename: name,
+                size_bytes: 10,
+                url: "",
+                turn_id: child,
+              }),
+            });
+          stream.receive({
+            id: 0,
+            event: "final",
+            data: JSON.stringify({
+              turn_id: run?.value.turn_id,
+              text: "The requested Canvas result is ready.",
+            }),
+          });
+          stream.receive({
+            id: 0,
+            event: "turn_end",
+            data: JSON.stringify({
+              turn_id: run?.value.turn_id,
+              status: "completed",
+            }),
+          });
+          await stream.canvasWorkflow.syncRemote();
+        });
+        await waitFor(() => expect(stream.canvasWorkflow.getSnapshot().running).toBe(false));
+        expect(generation(stream.canvas.getSnapshot().document).active_version).toBe(id);
+        expect(stream.getSnapshot().state.turnId).toBeNull();
+        expect(stream.getSnapshot().draft).toBe(original.draft);
+        expect(stream.getSnapshot().files).toEqual(original.files);
+        expect(screen.queryByRole("region", { name: `Canvas file: ${name}` })).toBeNull();
+        return id;
+      };
+
+      fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+      await screen.findByRole("form", { name: "Create with Morph" });
+      expect(stream.canvas.getSnapshot().serverRuns).toBe(true);
+      expect(stream.canvas.getSnapshot().document.settings?.autoCollect).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
+      await screen.findByRole("region", { name: "Canvas file: reference.png" });
+      fireEvent.click(screen.getByRole("button", { name: "Create from selection" }));
+      const creation = screen.getByRole("form", { name: "Create with Morph" });
+      expect(
+        within(creation).getByRole("group", { name: "Selected creation references" }).textContent,
+      ).toContain(reference.name);
+      if (modality !== "image") {
+        fireEvent.click(within(creation).getByRole("combobox", { name: "Creation output type" }));
+        fireEvent.click(
+          await screen.findByRole("option", {
+            name: modality[0].toUpperCase() + modality.slice(1),
+          }),
+        );
+      }
+      fireEvent.change(within(creation).getByLabelText("Creative direction"), {
+        target: { value: "Create a warm forest scene" },
+      });
+      fireEvent.click(within(creation).getByRole("button", { name: "Generate" }));
+      await waitFor(() => expect(api.runCanvas).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(stream.getSnapshot().state.turnId).toBe(`chat-${modality}-1`));
+      expect(generation(stream.canvas.getSnapshot().document).versions ?? []).toHaveLength(0);
+      expect(legacy).not.toHaveBeenCalled();
+      const first = await finish();
+      fireEvent.click(screen.getByRole("button", { name: "Expand generation controls" }));
+      fireEvent.change(screen.getByLabelText("Generation node prompt"), {
+        target: { value: "Keep the layout and add warmer light" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Revise" }));
+      await waitFor(() => expect(api.runCanvas).toHaveBeenCalledTimes(2));
+      const node = generation(stream.canvas.getSnapshot().document);
+      expect(vi.mocked(api.runCanvas).mock.calls[1][1]).toEqual(
+        expect.objectContaining({
+          revision_node: node.id,
+          revision_version: first,
+          node_ids: [node.id],
+        }),
+      );
+      await waitFor(() => expect(stream.getSnapshot().state.turnId).toBe(`chat-${modality}-2`));
+      const second = await finish();
+      fireEvent.click(screen.getByRole("button", { name: `Review ${modality} versions` }));
+      const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
+      expect(within(review).getByLabelText("Left version")).toHaveProperty("value", first);
+      expect(within(review).getByLabelText("Right version")).toHaveProperty("value", second);
+      const left = within(review).getByRole("region", { name: "Left comparison" });
+      fireEvent.click(within(left).getByRole("button", { name: "Use this version" }));
+      fireEvent.click(within(left).getByRole("button", { name: "Mark final" }));
+      await userEvent.keyboard("{Escape}");
+      await act(() => stream.canvas.flush());
+      expect(generation(document)).toMatchObject({ active_version: first, final_version: first });
+      expect(generation(document).versions).toHaveLength(2);
+      expect(legacy).not.toHaveBeenCalled();
+      expect(api.sendTurn).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(api.canvasRuns).toHaveBeenCalled();
+      view.unmount();
+      view.client.clear();
+
+      const reload = mount(sessionId);
+      fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+      await screen.findByRole("region", { name: `Canvas generation: ${modality} generation` });
+      await waitFor(() =>
+        expect(generation(reload.stream.canvas.getSnapshot().document)).toMatchObject({
+          active_version: first,
+          final_version: first,
+        }),
+      );
+      expect(generation(reload.stream.canvas.getSnapshot().document).versions).toHaveLength(2);
+      expect(screen.getAllByRole("region", { name: /^Canvas file:/ })).toHaveLength(1);
+      expect(reload.stream.getSnapshot().draft).toBe(original.draft);
+      expect(api.runCanvas).toHaveBeenCalledTimes(2);
+      reload.unmount();
+      reload.client.clear();
+    },
+  );
+});

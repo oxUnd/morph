@@ -272,6 +272,9 @@ export const api = {
         estimated_cost: number | null;
         estimated_credits: number | null;
         controls?: {
+          supports_edit?: boolean;
+          supports_mask?: boolean;
+          supports_background?: boolean;
           sizes: { value: string; label: string }[];
           default_size: string;
           durations: number[];
@@ -304,10 +307,18 @@ export const api = {
       signal: canvasSignal(),
     });
   },
-  cancelCanvasRun(sessionId: string, id: string): Promise<CanvasResource<CanvasRunState>> {
+  cancelCanvasRun(
+    sessionId: string,
+    id: string,
+    nodeId?: string,
+  ): Promise<CanvasResource<CanvasRunState>> {
     return request(
       `/api/canvas/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(id)}/cancel`,
-      { method: "POST", signal: canvasSignal() },
+      {
+        method: "POST",
+        ...(nodeId ? { body: jsonBody({ node_id: nodeId }) } : {}),
+        signal: canvasSignal(),
+      },
     );
   },
 

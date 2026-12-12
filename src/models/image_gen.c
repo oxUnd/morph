@@ -6,6 +6,8 @@
 #include <nb/log.h>
 #include <nb/file.h>
 #include <nb/encoding.h>
+#include <nb/str.h>
+#include <nb/hash.h>
 #include "media/image.h"
 #include <nb/cleanup.h>
 #include "cJSON.h"
@@ -21,8 +23,207 @@
 #include <time.h>
 #include <limits.h>
 #include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
 
 #include "stb_image.h"
+
+void image_input_snapshot_cleanup(struct image_input_snapshot *snapshot)
+{
+	if (!snapshot)
+		return;
+
+	if (snapshot->path[0])
+		nb_file_remove(snapshot->path, NULL);
+
+	memset(snapshot, 0, sizeof(*snapshot));
+}
+
+static unsigned int image_exif_u16(const unsigned char *bytes, bool little_endian)
+{
+	return little_endian ? (unsigned int)bytes[0] | (unsigned int)bytes[1] << 8
+			     : (unsigned int)bytes[0] << 8 | (unsigned int)bytes[1];
+}
+
+static uint32_t image_exif_u32(const unsigned char *bytes, bool little_endian)
+{
+	return little_endian
+		? (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+		  (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24
+		: (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 |
+		  (uint32_t)bytes[2] << 8 | (uint32_t)bytes[3];
+}
+
+/* Orientation belongs to IFD0. Malformed orientation metadata is unsafe for
+ * strict selections because browser and native decoders may interpret it differently. */
+static int image_tiff_orientation(const unsigned char *bytes, size_t length)
+{
+	if (length < 8 || (memcmp(bytes, "II", 2) && memcmp(bytes, "MM", 2)))
+		return 0;
+
+	bool little_endian = bytes[0] == 'I';
+	if (image_exif_u16(bytes + 2, little_endian) != 42)
+		return 0;
+
+	size_t offset = image_exif_u32(bytes + 4, little_endian);
+	if (offset > length || length - offset < 2)
+		return 0;
+
+	unsigned int count = image_exif_u16(bytes + offset, little_endian);
+	offset += 2;
+	if (count > (length - offset) / 12)
+		return 0;
+
+	int orientation = 1;
+	bool found = false;
+	for (unsigned int index = 0; index < count; index++) {
+		const unsigned char *entry = bytes + offset + (size_t)index * 12;
+		if (image_exif_u16(entry, little_endian) != 0x0112)
+			continue;
+
+		if (found || image_exif_u16(entry + 2, little_endian) != 3 ||
+		    image_exif_u32(entry + 4, little_endian) != 1)
+			return 0;
+
+		orientation = (int)image_exif_u16(entry + 8, little_endian);
+		found = true;
+	}
+
+	return orientation;
+}
+
+static int image_source_orientation(const unsigned char *bytes, size_t length)
+{
+	if (length >= 8 && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8)) {
+		for (size_t offset = 8; length - offset >= 12;) {
+			size_t chunk_length = image_exif_u32(bytes + offset, false);
+			if (chunk_length > length - offset - 12)
+				return 0;
+
+			if (!memcmp(bytes + offset + 4, "eXIf", 4))
+				return image_tiff_orientation(bytes + offset + 8, chunk_length);
+
+			offset += chunk_length + 12;
+		}
+
+		return 1;
+	}
+
+	if (length < 2 || bytes[0] != 0xff || bytes[1] != 0xd8)
+		return 1;
+
+	size_t offset = 2;
+	while (offset < length) {
+		if (bytes[offset++] != 0xff)
+			return 0;
+
+		while (offset < length && bytes[offset] == 0xff)
+			offset++;
+
+		if (offset == length)
+			return 0;
+
+		unsigned int marker = bytes[offset++];
+		if (marker == 0xda || marker == 0xd9)
+			return 1;
+
+		if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8))
+			continue;
+
+		if (length - offset < 2)
+			return 0;
+
+		size_t segment_length = image_exif_u16(bytes + offset, false);
+		if (segment_length < 2 || segment_length > length - offset)
+			return 0;
+
+		if (marker == 0xe1 && segment_length >= 8 &&
+		    !memcmp(bytes + offset + 2, "Exif\0\0", 6)) {
+			int orientation = image_tiff_orientation(bytes + offset + 8,
+							 segment_length - 8);
+			if (orientation != 1)
+				return orientation;
+		}
+
+		offset += segment_length;
+	}
+
+	return 1;
+}
+
+int image_source_sha256_validate(const char *hash)
+{
+	if (!hash || strlen(hash) != 64)
+		return NB_ERR_INVAL;
+
+	for (size_t index = 0; index < 64; index++) {
+		if (!((hash[index] >= '0' && hash[index] <= '9') ||
+		      (hash[index] >= 'a' && hash[index] <= 'f')))
+			return NB_ERR_INVAL;
+	}
+
+	return NB_OK;
+}
+
+int image_input_snapshot_create(const char *source, const char *output_dir,
+				struct image_input_snapshot *out)
+{
+	if (!source || !out || out->path[0])
+		return NB_ERR_INVAL;
+
+	nb_buf bytes NB_CLEANUP(nb_buf_cleanup) = {0};
+	nb_buf hash NB_CLEANUP(nb_buf_cleanup) = {0};
+	struct image_input_snapshot snapshot NB_CLEANUP(image_input_snapshot_cleanup) = {0};
+	int rc = nb_file_read_all(source, &bytes, MORPH_MEDIA_MAX_FILE_BYTES, NULL);
+	int channels = 0;
+	if (rc)
+		return rc;
+
+	if (!stbi_info_from_memory((const unsigned char *)bytes.ptr, (int)bytes.len,
+		&snapshot.width, &snapshot.height, &channels))
+		return NB_ERR_FORMAT;
+
+	snapshot.channels = channels;
+	snapshot.orientation = image_source_orientation((const unsigned char *)bytes.ptr, bytes.len);
+
+	size_t pixel_bytes = 0;
+	rc = image_pixel_bytes(snapshot.width, snapshot.height, 4, &pixel_bytes);
+	if (rc)
+		return rc;
+
+	unsigned char digest[32];
+	nb_sha256(bytes.ptr, bytes.len, digest);
+	rc = nb_hex_encode(digest, sizeof(digest), false, &hash, NULL);
+	if (!rc)
+		rc = nb_str_copy_to(nb_buf_str(&hash), snapshot.sha256, sizeof(snapshot.sha256));
+
+	const char *extension = image_format_extension(image_format_detect(
+		(const unsigned char *)bytes.ptr, bytes.len));
+	if (rc || !extension)
+		return rc ? rc : NB_ERR_FORMAT;
+
+	rc = media_output_write(output_dir, "edit_source", extension, bytes.ptr, bytes.len,
+				snapshot.path, sizeof(snapshot.path));
+	if (rc)
+		return rc;
+
+	*out = snapshot;
+	memset(&snapshot, 0, sizeof(snapshot));
+	return NB_OK;
+}
+
+struct image_request_snapshots {
+	struct image_input_snapshot references[IMAGE_GEN_MAX_REFERENCE_IMAGES];
+	struct image_input_snapshot mask;
+};
+
+static void image_request_snapshots_cleanup(struct image_request_snapshots *snapshots)
+{
+	for (size_t index = 0; index < IMAGE_GEN_MAX_REFERENCE_IMAGES; index++)
+		image_input_snapshot_cleanup(&snapshots->references[index]);
+
+	image_input_snapshot_cleanup(&snapshots->mask);
+}
 
 int image_provider_build_request_meta(const struct model *model, const char *path, nb_buf *url,
 				      nb_buf *auth)
@@ -252,6 +453,16 @@ const char *image_gen_adapter_name(const struct model *model)
 	return ops ? ops->name : NULL;
 }
 
+int image_gen_capabilities(const struct model *model, struct image_capabilities *caps)
+{
+	const struct image_provider_ops *ops = image_provider_resolve(model);
+	if (!caps)
+		return NB_ERR_INVAL;
+
+	memset(caps, 0, sizeof(*caps));
+	return ops ? ops->capabilities(model, caps) : NB_ERR_UNSUPPORTED;
+}
+
 int image_gen_validate_size_for_model(const struct model *model, const char *size)
 {
 	const struct image_provider_ops *ops = image_provider_resolve(model);
@@ -415,6 +626,43 @@ int image_gen_create(struct model *self, const char *prompt, const char *style, 
 				       output_dir, result);
 }
 
+static void image_gen_pixels_cleanup(unsigned char **pixels)
+{
+	stbi_image_free(*pixels);
+	*pixels = NULL;
+}
+
+static int image_gen_finish_transparent(struct image_result *result)
+{
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels NB_CLEANUP(image_gen_pixels_cleanup) =
+		image_load_bounded_copy(result->path, &width, &height, &channels, 4);
+	if (!pixels || (channels != 2 && channels != 4))
+		return NB_ERR_FORMAT;
+
+	bool transparent = false;
+	for (size_t offset = 3; offset < (size_t)width * (size_t)height * 4; offset += 4) {
+		if (pixels[offset] != 255) {
+			transparent = true;
+			break;
+		}
+	}
+
+	if (!transparent)
+		return NB_ERR_FORMAT;
+
+	image_gen_pixels_cleanup(&pixels);
+	nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!nb_buf_printf(&output, "%s.transparent.png", result->path) ||
+	    nb_buf_len(&output) >= sizeof(result->path))
+		return NB_ERR_RANGE;
+
+	struct image_edit_region frame = {0, 0, width, height};
+	int rc = image_composite_edit_file(result->path, result->path, &frame, NULL,
+					  nb_buf_cstr(&output));
+	return rc ? rc : nb_str_copy_to(nb_buf_str(&output), result->path, sizeof(result->path));
+}
+
 int image_gen_create_masked(struct model *self, const char *prompt, const char *style,
 			    const char *size, const char **image_paths, int image_count,
 			    const char *mask_path, const char *output_dir,
@@ -424,6 +672,8 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 	struct image_capabilities caps;
 	struct image_payload payload NB_CLEANUP(image_payload_cleanup) = {0};
 	struct image_request request;
+	struct image_request_snapshots snapshots NB_CLEANUP(image_request_snapshots_cleanup) = {0};
+	const char *fixed_references[IMAGE_GEN_MAX_REFERENCE_IMAGES] = {0};
 	nb_buf prompt_buf NB_CLEANUP(nb_buf_cleanup) = {0};
 	char normalized_size[64];
 	int rc;
@@ -459,6 +709,22 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		return NB_ERR_UNSUPPORTED;
 	}
 
+	int source_width = 0, source_height = 0;
+	if (mask_path) {
+		int mask_width = 0, mask_height = 0, mask_channels = 0;
+		rc = image_probe_size(image_paths[0], &source_width, &source_height);
+		if (!rc)
+			rc = image_validate_file(mask_path);
+
+		if (rc || !stbi_info(mask_path, &mask_width, &mask_height, &mask_channels) ||
+		    source_width != mask_width || source_height != mask_height ||
+		    (mask_channels != 2 && mask_channels != 4)) {
+			snprintf(self->last_error, sizeof(self->last_error),
+				 "Edit mask must have an alpha channel and match the source dimensions");
+			return rc ? rc : NB_ERR_INVAL;
+		}
+	}
+
 	if (image_count > 1 && !caps.supports_multi_reference) {
 		snprintf(self->last_error, sizeof(self->last_error),
 			 "image adapter '%s' does not support multiple reference "
@@ -473,6 +739,40 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 			 ops->name, self->model_id);
 		return NB_ERR_UNSUPPORTED;
 	}
+
+	for (int index = 0; index < image_count; index++) {
+		rc = image_input_snapshot_create(image_paths[index], output_dir,
+						 &snapshots.references[index]);
+		if (rc)
+			return rc;
+
+		fixed_references[index] = snapshots.references[index].path;
+	}
+
+	if (image_count > 0)
+		image_paths = fixed_references;
+
+	if (mask_path) {
+		rc = image_input_snapshot_create(mask_path, output_dir, &snapshots.mask);
+		if (rc)
+			return rc;
+
+		if (snapshots.mask.width != snapshots.references[0].width ||
+		    snapshots.mask.height != snapshots.references[0].height ||
+		    (snapshots.mask.channels != 2 && snapshots.mask.channels != 4))
+			return NB_ERR_INVAL;
+
+		if (snapshots.references[0].orientation != 1) {
+			snprintf(self->last_error, sizeof(self->last_error),
+				 "Precise edits require normalized image orientation; export a PNG copy first");
+			return NB_ERR_UNSUPPORTED;
+		}
+
+		source_width = snapshots.references[0].width;
+		source_height = snapshots.references[0].height;
+		mask_path = snapshots.mask.path;
+	}
+
 	if ((nb_buf_init(&prompt_buf),
 	     nb_buf_reserve(&prompt_buf, strlen(prompt) + 64) ? 0 : NB_ERR_NOMEM) != 0)
 		return NB_ERR_NOMEM;
@@ -488,6 +788,13 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		nb_buf_cleanup(&prompt_buf);
 		return rc;
 	}
+
+	if (mask_path && !nb_buf_append_cstr(&prompt_buf,
+		" Return the entire source frame, never a cropped region. Preserve its framing. "
+		"The full-frame candidate will be mapped to the source dimensions, and protected "
+		"pixels will be restored exactly from the source."))
+		return NB_ERR_NOMEM;
+
 	memset(&request, 0, sizeof(request));
 	request.prompt = nb_buf_cstr(&prompt_buf);
 	request.size = normalized_size;
@@ -534,6 +841,52 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 	rc = image_materialize(&self->http, &payload, output_dir, result);
 	if (rc == 0)
 		image_report_usage(self, &payload, result);
+
+	if (!rc && image_count > 0) {
+		memcpy(result->source_sha256, snapshots.references[0].sha256,
+		       sizeof(result->source_sha256));
+		result->source_width = snapshots.references[0].width;
+		result->source_height = snapshots.references[0].height;
+		result->candidate_width = result->width;
+		result->candidate_height = result->height;
+	}
+
+	if (!rc && background && !strcmp(background, "transparent") && !mask_path) {
+		rc = image_gen_finish_transparent(result);
+		if (rc) {
+			snprintf(self->last_error, sizeof(self->last_error),
+				 "The image provider returned no transparent pixels; an opaque "
+				 "background is not a valid transparent result");
+			return rc;
+		}
+	}
+
+	if (!rc && mask_path) {
+		nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+		if (!nb_buf_printf(&output, "%s.edit.png", result->path) ||
+		    nb_buf_len(&output) >= sizeof(result->path))
+			return NB_ERR_RANGE;
+
+		rc = image_composite_edit_file(image_paths[0], result->path, NULL, mask_path,
+					       nb_buf_cstr(&output));
+		if (rc) {
+			snprintf(self->last_error, sizeof(self->last_error),
+				 "Could not preserve protected source pixels in the edited image");
+			return rc;
+		}
+
+		result->source_width = source_width;
+		result->source_height = source_height;
+		result->candidate_width = result->width;
+		result->candidate_height = result->height;
+		result->width = source_width;
+		result->height = source_height;
+		result->protected_pixels_preserved = 1;
+		memcpy(result->source_sha256, snapshots.references[0].sha256,
+		       sizeof(result->source_sha256));
+		rc = nb_str_copy_to(nb_buf_str(&output), result->path, sizeof(result->path));
+	}
+
 	image_payload_cleanup(&payload);
 	return rc;
 }

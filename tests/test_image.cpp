@@ -2210,3 +2210,611 @@ TEST(ImageGen, EmitsFreeformStyleAndTransparentPngOptionsInTheProviderRequest)
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(body, "background")), "transparent");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(body, "output_format")), "png");
 }
+
+TEST(ImageEdit, RectanglePreservesEveryOutsideRgbaPixelAndNormalizesTheFullFrame)
+{
+	char directory[] = "/tmp/morph-image-region-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string candidate = std::string(directory) + "/candidate.png";
+	std::string output = std::string(directory) + "/output.png";
+	std::vector<unsigned char> original(5 * 4 * 4);
+	for (size_t index = 0; index < original.size(); index++)
+		original[index] = static_cast<unsigned char>(index * 3);
+
+	unsigned char replacement[] = {240, 20, 50, 130, 240, 20, 50, 130,
+				       240, 20, 50, 130, 240, 20, 50, 130};
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 5, 4, 4, original.data(), 5 * 4));
+	ASSERT_TRUE(stbi_write_png(candidate.c_str(), 2, 2, 4, replacement, 2 * 4));
+	struct image_edit_region region = {1, 1, 3, 2};
+	ASSERT_EQ(image_composite_edit_file(source.c_str(), candidate.c_str(), &region, nullptr,
+					  output.c_str()), NB_OK);
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels = stbi_load(output.c_str(), &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	EXPECT_EQ(width, 5);
+	EXPECT_EQ(height, 4);
+	EXPECT_EQ(channels, 4);
+	for (int y = 0; y < 4; y++) {
+		for (int x = 0; x < 5; x++) {
+			size_t offset = static_cast<size_t>(y * 5 + x) * 4;
+			bool inside = x >= 1 && x < 4 && y >= 1 && y < 3;
+			for (size_t channel = 0; channel < 4; channel++)
+				EXPECT_EQ(pixels[offset + channel],
+					  inside ? replacement[channel] : original[offset + channel]);
+		}
+	}
+
+	stbi_image_free(pixels);
+	pixels = stbi_load(source.c_str(), &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	EXPECT_EQ(memcmp(pixels, original.data(), original.size()), 0);
+	stbi_image_free(pixels);
+	std::filesystem::remove_all(directory);
+}
+
+TEST(ImageEdit, RectangleUnionPreservesOutsidePixelsAndNormalizesOnlyOneCandidate)
+{
+	char directory[] = "/tmp/morph-image-union-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string candidate = std::string(directory) + "/candidate.png";
+	std::string output = std::string(directory) + "/output.png";
+	std::vector<unsigned char> original(8 * 6 * 4);
+	for (size_t index = 0; index < original.size(); index++)
+		original[index] = static_cast<unsigned char>(index * 7 + 11);
+
+	std::vector<unsigned char> replacement(4 * 4 * 4, 210);
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4, original.data(), 8 * 4));
+	ASSERT_TRUE(stbi_write_png(candidate.c_str(), 4, 4, 4, replacement.data(), 4 * 4));
+	struct image_edit_region regions[] = {{1, 1, 3, 2}, {2, 2, 3, 2}, {6, 0, 2, 2}};
+	ASSERT_EQ(image_composite_edit_regions_file(source.c_str(), candidate.c_str(), regions,
+						    3, output.c_str()), NB_OK);
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels = stbi_load(output.c_str(), &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	EXPECT_EQ(width, 8);
+	EXPECT_EQ(height, 6);
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			bool inside = (x >= 1 && x < 4 && y >= 1 && y < 3) ||
+				      (x >= 2 && x < 5 && y >= 2 && y < 4) ||
+				      (x >= 6 && y < 2);
+			size_t offset = static_cast<size_t>(y * width + x) * 4;
+			for (size_t channel = 0; channel < 4; channel++)
+				EXPECT_EQ(pixels[offset + channel],
+					  inside ? 210 : original[offset + channel]);
+		}
+	}
+
+	stbi_image_free(pixels);
+	std::filesystem::remove(output);
+	regions[2].width = 3;
+	EXPECT_EQ(image_composite_edit_regions_file(source.c_str(), candidate.c_str(), regions,
+						    3, output.c_str()), NB_ERR_INVAL);
+	EXPECT_FALSE(std::filesystem::exists(output));
+	EXPECT_EQ(image_composite_edit_regions_file(source.c_str(), candidate.c_str(), regions,
+						    0, output.c_str()), NB_ERR_INVAL);
+	EXPECT_EQ(image_composite_edit_regions_file(source.c_str(), candidate.c_str(), regions,
+						    9, output.c_str()), NB_ERR_INVAL);
+	std::filesystem::remove_all(directory);
+}
+
+TEST(ImageEdit, AlphaMaskPreservesProtectedPixelsAndBlendsOnlyItsSelectedBoundary)
+{
+	char directory[] = "/tmp/morph-image-mask-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string candidate = std::string(directory) + "/candidate.png";
+	std::string mask_path = std::string(directory) + "/mask.png";
+	std::string output = std::string(directory) + "/output.png";
+	std::vector<unsigned char> original(3 * 2 * 4, 80);
+	std::vector<unsigned char> replacement(3 * 2 * 4, 200);
+	std::vector<unsigned char> mask(3 * 2 * 4, 255);
+	mask[3] = 0;
+	mask[7] = 128;
+	original[11] = 0;
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 3, 2, 4, original.data(), 3 * 4));
+	ASSERT_TRUE(stbi_write_png(candidate.c_str(), 3, 2, 4, replacement.data(), 3 * 4));
+	ASSERT_TRUE(stbi_write_png(mask_path.c_str(), 3, 2, 4, mask.data(), 3 * 4));
+	ASSERT_EQ(image_composite_edit_file(source.c_str(), candidate.c_str(), nullptr,
+					  mask_path.c_str(), output.c_str()), NB_OK);
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels = stbi_load(output.c_str(), &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	for (size_t index = 0; index < original.size(); index++) {
+		unsigned int amount = 255u - mask[index / 4 * 4 + 3];
+		unsigned char expected = static_cast<unsigned char>(
+			(static_cast<unsigned int>(original[index]) * (255u - amount) +
+			 static_cast<unsigned int>(replacement[index]) * amount + 127u) / 255u);
+		EXPECT_EQ(pixels[index], expected);
+	}
+
+	stbi_image_free(pixels);
+	EXPECT_EQ(image_composite_edit_file(source.c_str(), candidate.c_str(), nullptr,
+					  mask_path.c_str(), source.c_str()), NB_ERR_INVAL);
+	std::filesystem::remove_all(directory);
+}
+
+TEST(ImageEdit, RejectsInvalidMasksAndRegionsBeforePublishingAnOutput)
+{
+	char directory[] = "/tmp/morph-image-edit-invalid-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string mask = std::string(directory) + "/mask.png";
+	std::string output = std::string(directory) + "/output.png";
+	ASSERT_EQ(create_solid_png(source.c_str(), 8, 6), NB_OK);
+	std::vector<unsigned char> opaque_rgb(8 * 6 * 3, 255);
+	ASSERT_TRUE(stbi_write_png(mask.c_str(), 8, 6, 3, opaque_rgb.data(), 8 * 3));
+	EXPECT_EQ(image_composite_edit_file(source.c_str(), source.c_str(), nullptr,
+					  mask.c_str(), output.c_str()), NB_ERR_FORMAT);
+	struct image_edit_region region = {7, 5, 2, 2};
+	EXPECT_EQ(image_composite_edit_file(source.c_str(), source.c_str(), &region, nullptr,
+					  output.c_str()), NB_ERR_INVAL);
+	EXPECT_FALSE(std::filesystem::exists(output));
+	std::filesystem::remove_all(directory);
+}
+
+TEST_F(ImgGenToolTest, InpaintCompositesTheMockProviderResultAtExactSourceCoordinates)
+{
+	char directory[] = "/tmp/morph-inpaint-strict-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string candidate = std::string(directory) + "/candidate.png";
+	std::vector<unsigned char> original(8 * 6 * 4, 70);
+	std::vector<unsigned char> replacement(4 * 4 * 4, 210);
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4, original.data(), 8 * 4));
+	ASSERT_TRUE(stbi_write_png(candidate.c_str(), 4, 4, 4, replacement.data(), 4 * 4));
+	char *encoded NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(image_file_payload_copy(candidate.c_str(), "", 65536, &encoded), NB_OK);
+	std::string body = std::string("{\"data\":[{\"b64_json\":\"") + encoded + "\"}]}";
+	AgentHttpServer server;
+	server.respond_http = [body](const std::string &) {
+		return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+		       "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
+	struct image_input_snapshot captured NB_CLEANUP(image_input_snapshot_cleanup) = {};
+	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &captured), NB_OK);
+	std::string arguments = "{\"size\":\"1024x1024\",\"source_sha256\":\"" +
+		std::string(captured.sha256) + "\",\"annotation\":{"
+		"\"coordinate_space\":\"pixels\",\"images\":[{\"path\":\"" +
+		source + "\",\"width\":8,\"height\":6}],\"bboxes\":[{\"image_index\":0,"
+		"\"x\":0,\"y\":0,\"w\":1,\"h\":1,\"label\":\"Red scarf\"}]}}";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	ASSERT_EQ(tool_exec(&reg, "img_inpaint", arguments.c_str(), &result), NB_OK);
+	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result.text.ptr);
+	const cJSON *entry = cJSON_GetArrayItem(
+		cJSON_GetObjectItem(cJSON_GetObjectItem(response, "data"), "results"), 0);
+	ASSERT_NE(entry, nullptr) << result.text.ptr;
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "protected_pixels_preserved")));
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "normalized_full_frame")));
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(entry, "source_sha256")),
+		     captured.sha256);
+	const char *output = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "output_path"));
+	ASSERT_NE(output, nullptr);
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels = stbi_load(output, &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	EXPECT_EQ(width, 8);
+	EXPECT_EQ(height, 6);
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			bool inside = x == 0 && y == 0;
+			for (int channel = 0; channel < 4; channel++)
+				EXPECT_EQ(pixels[(y * width + x) * 4 + channel], inside ? 210 : 70);
+		}
+	}
+
+	stbi_image_free(pixels);
+	const auto requests = server.snapshot();
+	ASSERT_EQ(requests.size(), 1U);
+	EXPECT_NE(requests[0].find("Return the entire source frame"), std::string::npos);
+	std::filesystem::remove(output);
+	std::filesystem::remove(std::string(output).substr(0, std::string(output).size() - 9));
+	std::filesystem::remove_all(directory);
+}
+
+TEST_F(ImgGenToolTest, InpaintBatchUsesOneEditOnlyProviderRequestAndPreservesTheFrozenUnion)
+{
+	char directory[] = "/tmp/morph-batch-inpaint-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string candidate = std::string(directory) + "/candidate.png";
+	std::vector<unsigned char> original(8 * 6 * 4);
+	for (size_t index = 0; index < original.size(); index++)
+		original[index] = static_cast<unsigned char>(index * 7 + 11);
+
+	std::vector<unsigned char> replacement(4 * 4 * 4, 210);
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4, original.data(), 8 * 4));
+	ASSERT_TRUE(stbi_write_png(candidate.c_str(), 4, 4, 4, replacement.data(), 4 * 4));
+	struct image_input_snapshot captured NB_CLEANUP(image_input_snapshot_cleanup) = {};
+	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &captured), NB_OK);
+	char *encoded NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(image_file_payload_copy(candidate.c_str(), "", 65536, &encoded), NB_OK);
+	std::string body = std::string("{\"data\":[{\"b64_json\":\"") + encoded + "\"}]}";
+	AgentHttpServer server;
+	server.respond_http = [body, source](const std::string &) {
+		std::vector<unsigned char> overwritten(8 * 6 * 4, 150);
+		stbi_write_png(source.c_str(), 8, 6, 4, overwritten.data(), 8 * 4);
+		return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+		       "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "volcengine");
+	std::strcpy(image_model.model_id, "doubao-seedream-4-0-250828");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	struct image_capabilities capabilities = {};
+	ASSERT_EQ(image_gen_capabilities(&image_model, &capabilities), NB_OK);
+	ASSERT_TRUE(capabilities.supports_edit);
+	ASSERT_FALSE(capabilities.supports_mask);
+	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
+	std::string arguments = "{\"size\":\"2k\",\"source_sha256\":\"" +
+		std::string(captured.sha256) + "\",\"prompt\":\"Match the watercolor style\","
+		"\"annotation\":{\"batch_regions\":true,\"coordinate_space\":\"pixels\","
+		"\"images\":[{\"path\":\"" + source + "\",\"width\":8,\"height\":6}],\"bboxes\":["
+		"{\"image_index\":0,\"x\":1,\"y\":1,\"w\":3,\"h\":2,\"label\":\"1. Red scarf\"},"
+		"{\"image_index\":0,\"x\":2,\"y\":2,\"w\":3,\"h\":2,\"label\":\"2. Blue coat\"},"
+		"{\"image_index\":0,\"x\":6,\"y\":0,\"w\":2,\"h\":2,"
+		"\"label\":\"3. Yellow sun\"}]}}";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	ASSERT_EQ(tool_exec(&reg, "img_inpaint", arguments.c_str(), &result), NB_OK)
+		<< result.text.ptr;
+	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result.text.ptr);
+	const cJSON *entries =
+		cJSON_GetObjectItem(cJSON_GetObjectItem(response, "data"), "results");
+	ASSERT_EQ(cJSON_GetArraySize(entries), 1);
+	const cJSON *entry = cJSON_GetArrayItem(entries, 0);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(entry, "edits_applied")), 3);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(entry, "provider_requests")), 1);
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "batch_regions")));
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "protected_pixels_preserved")));
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "normalized_full_frame")));
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(entry, "source_sha256")),
+		     captured.sha256);
+	const char *output = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "output_path"));
+	ASSERT_NE(output, nullptr);
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels = stbi_load(output, &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	EXPECT_EQ(width, 8);
+	EXPECT_EQ(height, 6);
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			bool inside = (x >= 1 && x < 4 && y >= 1 && y < 3) ||
+				      (x >= 2 && x < 5 && y >= 2 && y < 4) || (x >= 6 && y < 2);
+			size_t offset = static_cast<size_t>(y * width + x) * 4;
+			for (size_t channel = 0; channel < 4; channel++)
+				EXPECT_EQ(pixels[offset + channel],
+					  inside ? 210 : original[offset + channel]);
+		}
+	}
+
+	stbi_image_free(pixels);
+	const auto requests = server.snapshot();
+	ASSERT_EQ(requests.size(), 1U);
+	EXPECT_NE(requests[0].find("Region 1: x=1, y=1, width=3, height=2"), std::string::npos);
+	EXPECT_NE(requests[0].find("2. Blue coat"), std::string::npos);
+	EXPECT_NE(requests[0].find("3. Yellow sun"), std::string::npos);
+	EXPECT_NE(requests[0].find("Common direction for all regions: Match the watercolor style"),
+		  std::string::npos);
+	EXPECT_NE(requests[0].find("entire source frame"), std::string::npos);
+	EXPECT_EQ(requests[0].find("\"mask\""), std::string::npos);
+	std::filesystem::remove(output);
+	std::filesystem::remove(std::string(output).substr(0, std::string(output).size() - 9));
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4, original.data(), 8 * 4));
+	cJSON *legacy_arguments NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(arguments.c_str());
+	ASSERT_NE(legacy_arguments, nullptr);
+	cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItem(legacy_arguments, "annotation"),
+						 "batch_regions");
+	char *legacy_text NB_CLEANUP(cJSON_FreeTextOwner) =
+		cJSON_PrintUnformatted(legacy_arguments);
+	ASSERT_NE(legacy_text, nullptr);
+	struct tool_result legacy_result NB_CLEANUP(tool_result_cleanup) = {};
+	ASSERT_EQ(tool_exec(&reg, "img_inpaint", legacy_text, &legacy_result), NB_OK)
+		<< legacy_result.text.ptr;
+	EXPECT_EQ(server.snapshot().size(), 4U);
+	cJSON *legacy_response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(legacy_result.text.ptr);
+	const cJSON *legacy_entry = cJSON_GetArrayItem(cJSON_GetObjectItem(
+		cJSON_GetObjectItem(legacy_response, "data"), "results"), 0);
+	ASSERT_NE(legacy_entry, nullptr);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(legacy_entry, "edits_applied")), 3);
+	EXPECT_EQ(cJSON_GetObjectItem(legacy_entry, "batch_regions"), nullptr);
+	const char *legacy_output =
+		cJSON_GetStringValue(cJSON_GetObjectItem(legacy_entry, "output_path"));
+	ASSERT_NE(legacy_output, nullptr);
+	std::filesystem::remove(legacy_output);
+	std::filesystem::remove(std::string(legacy_output).substr(
+		0, std::string(legacy_output).size() - 9));
+	std::filesystem::remove_all(directory);
+}
+
+TEST_F(ImgGenToolTest, InvalidBatchRegionsAndChangedSourcesNeverReachTheProvider)
+{
+	char directory[] = "/tmp/morph-invalid-batch-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	ASSERT_EQ(create_solid_png(source.c_str(), 8, 6), NB_OK);
+	struct image_input_snapshot captured NB_CLEANUP(image_input_snapshot_cleanup) = {};
+	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &captured), NB_OK);
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		return "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n";
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "volcengine");
+	std::strcpy(image_model.model_id, "doubao-seedream-4-0-250828");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
+	std::string valid = "{\"size\":\"2k\",\"source_sha256\":\"" +
+		std::string(captured.sha256) + "\",\"annotation\":{\"batch_regions\":true,"
+		"\"coordinate_space\":\"pixels\",\"images\":[{\"path\":\"" + source +
+		"\",\"width\":8,\"height\":6}],\"bboxes\":["
+		"{\"image_index\":0,\"x\":1,\"y\":1,\"w\":2,\"h\":2,\"label\":\"1. Scarf\"},"
+		"{\"image_index\":0,\"x\":5,\"y\":3,\"w\":2,\"h\":2,\"label\":\"2. Coat\"}]}}";
+	for (int invalid_case = 0; invalid_case < 10; invalid_case++) {
+		cJSON *arguments NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(valid.c_str());
+		ASSERT_NE(arguments, nullptr);
+		cJSON *annotation = cJSON_GetObjectItem(arguments, "annotation");
+		cJSON *boxes = cJSON_GetObjectItem(annotation, "bboxes");
+		cJSON *second = cJSON_GetArrayItem(boxes, 1);
+		if (invalid_case == 0) {
+			cJSON_DeleteItemFromObjectCaseSensitive(arguments, "source_sha256");
+		} else if (invalid_case == 1) {
+			cJSON_ReplaceItemInObjectCaseSensitive(annotation, "batch_regions",
+							cJSON_CreateString("true"));
+		} else if (invalid_case == 2) {
+			cJSON_DeleteItemFromObjectCaseSensitive(annotation, "coordinate_space");
+		} else if (invalid_case == 3) {
+			cJSON_ReplaceItemInObjectCaseSensitive(second, "label",
+							cJSON_CreateString("  \t"));
+		} else if (invalid_case == 4) {
+			cJSON_SetNumberValue(cJSON_GetObjectItem(second, "x"), 7);
+		} else if (invalid_case == 5) {
+			cJSON *image =
+				cJSON_GetArrayItem(cJSON_GetObjectItem(annotation, "images"), 0);
+			cJSON_SetNumberValue(cJSON_GetObjectItem(image, "width"), 9);
+		} else if (invalid_case == 6) {
+			cJSON_SetNumberValue(cJSON_GetObjectItem(second, "w"), 0);
+		} else if (invalid_case == 7) {
+			for (int extra = 0; extra < 7; extra++)
+				ASSERT_TRUE(cJSON_AddItemToArray(boxes,
+								cJSON_Duplicate(second, true)));
+		} else if (invalid_case == 8) {
+			cJSON *images = cJSON_GetObjectItem(annotation, "images");
+			ASSERT_TRUE(cJSON_AddItemToArray(images,
+				cJSON_Duplicate(cJSON_GetArrayItem(images, 0), true)));
+		} else {
+			std::vector<unsigned char> overwritten(8 * 6 * 4, 150);
+			ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4,
+						  overwritten.data(), 8 * 4));
+		}
+
+		char *text NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(arguments);
+		ASSERT_NE(text, nullptr);
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		EXPECT_NE(tool_exec(&reg, "img_inpaint", text, &result), NB_OK) << invalid_case;
+		EXPECT_EQ(server.snapshot().size(), 0U) << invalid_case;
+	}
+
+	std::filesystem::remove_all(directory);
+}
+
+TEST_F(ImgGenToolTest, RejectsSourceOverwriteAfterPreviewBeforeAnyProviderCall)
+{
+	char directory[] = "/tmp/morph-pinned-source-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::vector<unsigned char> original(4 * 3 * 4, 40);
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 4, 3, 4, original.data(), 4 * 4));
+	struct image_input_snapshot captured NB_CLEANUP(image_input_snapshot_cleanup) = {};
+	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &captured), NB_OK);
+	std::fill(original.begin(), original.end(), 190);
+	ASSERT_TRUE(stbi_write_png(source.c_str(), 4, 3, 4, original.data(), 4 * 4));
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		return "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n";
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
+	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
+	std::string common = "{\"size\":\"1024x1024\",\"source_sha256\":\"" +
+		std::string(captured.sha256) + "\",";
+	std::string generation = common + "\"prompt\":\"Change scarf\",\"reference_images\":[\"" +
+		source + "\"]}";
+	std::string inpaint = common + "\"annotation\":{\"coordinate_space\":\"pixels\","
+		"\"images\":[{\"path\":\"" + source + "\",\"width\":4,\"height\":3}],"
+		"\"bboxes\":[{\"image_index\":0,\"x\":0,\"y\":0,\"w\":1,\"h\":1,"
+		"\"label\":\"Change scarf\"}]}}";
+	struct tool_result generation_result NB_CLEANUP(tool_result_cleanup) = {};
+	EXPECT_NE(tool_exec(&reg, "img_gen", generation.c_str(), &generation_result), NB_OK);
+	ASSERT_NE(generation_result.text.ptr, nullptr);
+	EXPECT_NE(strstr(generation_result.text.ptr, "Source image changed"), nullptr);
+	struct tool_result inpaint_result NB_CLEANUP(tool_result_cleanup) = {};
+	EXPECT_NE(tool_exec(&reg, "img_inpaint", inpaint.c_str(), &inpaint_result), NB_OK);
+	ASSERT_NE(inpaint_result.text.ptr, nullptr);
+	EXPECT_NE(strstr(inpaint_result.text.ptr, "Source image changed"), nullptr);
+	EXPECT_EQ(server.snapshot().size(), 0U);
+	std::filesystem::remove_all(directory);
+}
+
+TEST_F(ImgGenToolTest, RejectsAutoOrientedSourceBeforeStrictEditsReachTheProvider)
+{
+	char directory[] = "/tmp/morph-oriented-source-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.jpg";
+	std::string mask = std::string(directory) + "/mask.png";
+	std::vector<unsigned char> original(4 * 3 * 3, 40);
+	std::vector<unsigned char> mask_pixels(4 * 3 * 4, 255);
+	ASSERT_TRUE(stbi_write_jpg(source.c_str(), 4, 3, 3, original.data(), 95));
+	ASSERT_TRUE(stbi_write_png(mask.c_str(), 4, 3, 4, mask_pixels.data(), 4 * 4));
+	nb_buf jpeg NB_CLEANUP(nb_buf_cleanup) = {};
+	nb_buf oriented NB_CLEANUP(nb_buf_cleanup) = {};
+	ASSERT_EQ(nb_file_read_all(source.c_str(), &jpeg, 65536, nullptr), NB_OK);
+	const unsigned char exif[] = {
+		0xff, 0xe1, 0, 34, 'E', 'x', 'i', 'f', 0, 0,
+		'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0,
+		0x12, 1, 3, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+	};
+	ASSERT_TRUE(nb_buf_append(&oriented, jpeg.ptr, 2));
+	ASSERT_TRUE(nb_buf_append(&oriented, exif, sizeof(exif)));
+	ASSERT_TRUE(nb_buf_append(&oriented, jpeg.ptr + 2, jpeg.len - 2));
+	ASSERT_EQ(nb_file_write_all_atomic(source.c_str(), oriented.ptr, oriented.len,
+					   nullptr, nullptr),
+		  NB_OK);
+	struct image_input_snapshot captured NB_CLEANUP(image_input_snapshot_cleanup) = {};
+	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &captured), NB_OK);
+	EXPECT_EQ(captured.orientation, 3);
+	EXPECT_EQ(captured.width, 4);
+	EXPECT_EQ(captured.height, 3);
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		return "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n";
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
+	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
+	std::string common = "{\"size\":\"1024x1024\",\"source_sha256\":\"" +
+		std::string(captured.sha256) + "\",";
+	std::string generation = common + "\"prompt\":\"Change scarf\",\"mask\":\"" + mask +
+		"\",\"reference_images\":[\"" + source + "\"]}";
+	std::string inpaint = common + "\"annotation\":{\"coordinate_space\":\"pixels\","
+		"\"images\":[{\"path\":\"" + source + "\",\"width\":4,\"height\":3}],"
+		"\"bboxes\":[{\"image_index\":0,\"x\":0,\"y\":0,\"w\":1,\"h\":1,"
+		"\"label\":\"Change scarf\"}]}}";
+	struct tool_result generation_result NB_CLEANUP(tool_result_cleanup) = {};
+	EXPECT_NE(tool_exec(&reg, "img_gen", generation.c_str(), &generation_result), NB_OK);
+	ASSERT_NE(generation_result.text.ptr, nullptr);
+	EXPECT_NE(strstr(generation_result.text.ptr, "normalized image orientation"), nullptr);
+	struct tool_result inpaint_result NB_CLEANUP(tool_result_cleanup) = {};
+	EXPECT_NE(tool_exec(&reg, "img_inpaint", inpaint.c_str(), &inpaint_result), NB_OK);
+	ASSERT_NE(inpaint_result.text.ptr, nullptr);
+	EXPECT_NE(strstr(inpaint_result.text.ptr, "normalized image orientation"), nullptr);
+	EXPECT_EQ(server.snapshot().size(), 0U);
+	std::filesystem::remove_all(directory);
+}
+
+TEST(ImageGen, RejectsAnOpaqueProviderResultWhenTransparencyWasRequested)
+{
+	char directory[] = "/tmp/morph-provider-transparency-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/opaque.png";
+	ASSERT_EQ(create_solid_png(source.c_str(), 4, 3), NB_OK);
+	char *encoded NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(image_file_payload_copy(source.c_str(), "", 65536, &encoded), NB_OK);
+	std::string body = std::string("{\"data\":[{\"b64_json\":\"") + encoded + "\"}]}";
+	AgentHttpServer server;
+	server.respond_http = [body](const std::string &) {
+		return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+		       "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::strcpy(image_model.extra_body_json, "{\"background\":\"transparent\"}");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	struct image_result result = {};
+	EXPECT_EQ(image_gen_create(&image_model, "Remove background", nullptr, "1024x1024",
+				   nullptr, 0, directory, &result), NB_ERR_FORMAT);
+	EXPECT_NE(strstr(image_model.last_error, "no transparent pixels"), nullptr);
+	EXPECT_EQ(server.snapshot().size(), 1U);
+	std::filesystem::remove_all(directory);
+}
+
+TEST(ImageGen, MaskedProviderResultRestoresProtectedPixelsAndRejectsMismatchedMasksBeforeHttp)
+{
+	char directory[] = "/tmp/morph-provider-mask-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string source = std::string(directory) + "/source.png";
+	std::string candidate = std::string(directory) + "/candidate.png";
+	std::string mask_path = std::string(directory) + "/mask.png";
+	ASSERT_EQ(create_solid_png(source.c_str(), 4, 3), NB_OK);
+	std::vector<unsigned char> replacement(4 * 3 * 4, 180);
+	std::vector<unsigned char> mask(4 * 3 * 4, 255);
+	mask[3] = 0;
+	ASSERT_TRUE(stbi_write_png(candidate.c_str(), 4, 3, 4, replacement.data(), 4 * 4));
+	ASSERT_TRUE(stbi_write_png(mask_path.c_str(), 4, 3, 4, mask.data(), 4 * 4));
+	char *encoded NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(image_file_payload_copy(candidate.c_str(), "", 65536, &encoded), NB_OK);
+	std::string body = std::string("{\"data\":[{\"b64_json\":\"") + encoded + "\"}]}";
+	AgentHttpServer server;
+	server.respond_http = [body, source](const std::string &) {
+		std::vector<unsigned char> changed(4 * 3 * 4, 15);
+		stbi_write_png(source.c_str(), 4, 3, 4, changed.data(), 4 * 4);
+		return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+		       "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+	};
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
+				  sizeof(image_model.api_base)), NB_OK);
+	const char *references[] = {source.c_str()};
+	struct image_result result = {};
+	ASSERT_EQ(image_gen_create_masked(&image_model, "Edit the masked area", nullptr,
+		"1024x1024", references, 1, mask_path.c_str(), directory, &result), NB_OK);
+	EXPECT_TRUE(result.protected_pixels_preserved);
+	EXPECT_EQ(result.width, 4);
+	EXPECT_EQ(result.height, 3);
+	EXPECT_EQ(result.source_width, 4);
+	EXPECT_EQ(result.candidate_height, 3);
+	EXPECT_EQ(strlen(result.source_sha256), 64U);
+	struct image_input_snapshot changed_source NB_CLEANUP(image_input_snapshot_cleanup) = {};
+	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &changed_source), NB_OK);
+	EXPECT_STRNE(result.source_sha256, changed_source.sha256);
+	int width = 0, height = 0, channels = 0;
+	unsigned char *pixels = stbi_load(result.path, &width, &height, &channels, 4);
+	ASSERT_NE(pixels, nullptr);
+	for (int channel = 0; channel < 4; channel++)
+		EXPECT_EQ(pixels[channel], 180);
+
+	EXPECT_EQ(pixels[4], 0x40);
+	EXPECT_EQ(pixels[5], 0x80);
+	EXPECT_EQ(pixels[6], 0xc0);
+	EXPECT_EQ(pixels[7], 255);
+	stbi_image_free(pixels);
+	ASSERT_EQ(server.snapshot().size(), 1U);
+	EXPECT_NE(server.snapshot()[0].find("Return the entire source frame"), std::string::npos);
+	ASSERT_EQ(create_solid_png(mask_path.c_str(), 3, 3), NB_OK);
+	EXPECT_EQ(image_gen_create_masked(&image_model, "Edit", nullptr, "1024x1024",
+		references, 1, mask_path.c_str(), directory, &result), NB_ERR_INVAL);
+	EXPECT_EQ(server.snapshot().size(), 1U);
+	std::filesystem::remove_all(directory);
+}

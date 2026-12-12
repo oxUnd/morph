@@ -818,6 +818,13 @@ TEST_F(AgentControlTest, InterruptPreservesIdentityForLaterWork)
 		       R"({"task_name":"reader","message":"slow work","fork_turns":"none"})"),
 		  0);
 	ASSERT_TRUE(server.await_requests(1));
+	EXPECT_EQ(call("interrupt_agent",
+		R"({"target":"reader","expected_turn_id":"replaced-turn"})"), NB_ERR_STALE);
+	struct agent_info *active = nullptr;
+	ASSERT_EQ(agent_control_read_copy(control, "/root/reader", &active), NB_OK);
+	ASSERT_NE(active, nullptr);
+	EXPECT_EQ(active->status, AGENT_RUNNING);
+	agent_control_free_list(active, 1);
 	EXPECT_EQ(call("interrupt_agent", R"({"target":"reader"})"), 0);
 	{
 		std::lock_guard<std::mutex> lock(gate_mutex);

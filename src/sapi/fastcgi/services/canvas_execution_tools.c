@@ -16,6 +16,13 @@ struct canvas_execution_tool {
 	bool result;
 };
 
+static int execution_validate_call(void *data, const char *tool, const char *input,
+				   const struct tool_runtime_context *runtime, bool authorized)
+{
+	struct canvas_execution_tool *context = data;
+	return canvas_execution_validate_call(context->store, runtime, tool, input, authorized);
+}
+
 static int execution_tool_call(const char *input, struct tool_result *result, void *data)
 {
 	struct canvas_execution_tool *context = data;
@@ -77,6 +84,14 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 		result, rc == NB_ERR_AGAIN ? "canvas_revision_conflict" : "canvas_execution_failed",
 		rc == NB_ERR_NOT_FOUND ? "Canvas binding, run, step or result is unavailable. "
 					 "Inspect the canvas before retrying."
+		: rc == NB_ERR_NOT_PERMITTED && run_id && !context->result &&
+		  runtime->agent_depth <= 0
+			? "The root Chat agent coordinates only. "
+			  "Spawn a child or follow up an idle "
+			  "worker, then let that child claim and execute this step in its own turn."
+		: rc == NB_ERR_UNSUPPORTED && run_id && !context->result
+			? "This saved run has no authoritative dependency graph. "
+			  "Stop its workflow and start a new run before claiming more steps."
 		: rc == NB_ERR_AGAIN
 			? "The canvas changed. Inspect its current revision before retrying."
 			: nb_status_str(rc));
@@ -98,7 +113,9 @@ int canvas_execution_tools_register(struct tool_registry *tools, struct tool_con
 		"node_ids. "
 		"Then claim a step using run_id and node_id; returns exact input and settings. "
 		"This tool never executes models. Chat executes generation tools or delegates "
-		"independent branches to spawn_agent. Workers claim their own steps after "
+		"every generation step to a Chat child through spawn_agent/followup_task, "
+		"including default text/media. Root claims only reuse completed dependencies. "
+		"Workers claim their own steps after "
 		"dependencies "
 		"finish. Each variant needs a fresh Chat agent turn. cancel_run stops the owning "
 		"Chat turn.",
@@ -144,6 +161,7 @@ int canvas_execution_tools_register(struct tool_registry *tools, struct tool_con
 						   : schema,
 			.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 			.exec = execution_tool_call,
+			.validate_call = index == 1 ? execution_validate_call : NULL,
 			.user_data = binding,
 			.user_data_destroy = free,
 		};

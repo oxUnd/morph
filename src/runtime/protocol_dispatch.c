@@ -813,7 +813,10 @@ static int protocol_agent(struct runtime *runtime, const char *method, const cJS
 
 		rc = runtime_agent_followup(runtime, id, message);
 	} else if (!strcmp(method, "agent.interrupt")) {
-		rc = id ? runtime_agent_interrupt(runtime, id) : NB_ERR_INVAL;
+		const char *expected = protocol_string(params, "turn_id");
+		rc = !id ? NB_ERR_INVAL
+			 : expected ? runtime_agent_interrupt_turn(runtime, id, expected)
+				    : runtime_agent_interrupt(runtime, id);
 	} else if (!strcmp(method, "agent.select")) {
 		rc = id ? runtime_agent_select(runtime, id) : NB_ERR_INVAL;
 	} else if (!strcmp(method, "agent.subscribe") || !strcmp(method, "agent.events")) {

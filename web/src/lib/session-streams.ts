@@ -1,6 +1,7 @@
 import { AgentStream, readAgentEvent } from "./agent-stream";
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
+import { sameCanvasFile } from "./canvas-creative";
 import { CanvasStore } from "./canvas-store";
 import { CanvasWorkflow } from "./canvas-workflow";
 import { fileMentions } from "./file-mentions";
@@ -127,10 +128,13 @@ export class SessionStream {
   };
   clearError = () => this.update({ error: null });
 
-  addCanvasContext = (files: ManagedFile[], notes: string): boolean => {
+  addCanvasContext = (files: ManagedFile[], notes: string, context = ""): boolean => {
     const selected = new Map(this.view.files.map((item) => [fileKey(item.file), item]));
     for (const file of files) {
-      if (file.type === "file" && !selected.has(fileKey(file)))
+      if (
+        file.type === "file" &&
+        ![...selected.values()].some((existing) => sameCanvasFile(existing.file, file))
+      )
         selected.set(fileKey(file), { id: crypto.randomUUID(), file });
     }
     if (selected.size + this.view.uploading > 16) {
@@ -139,9 +143,9 @@ export class SessionStream {
     }
     this.update({
       files: [...selected.values()],
-      draft: notes
-        ? [this.view.draft, `Canvas notes:\n${notes}`].filter(Boolean).join("\n\n")
-        : this.view.draft,
+      draft: [this.view.draft, context, notes ? `Canvas notes:\n${notes}` : ""]
+        .filter(Boolean)
+        .join("\n\n"),
       focusVersion: this.view.focusVersion + 1,
     });
     this.refreshFiles(this.id);

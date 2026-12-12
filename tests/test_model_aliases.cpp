@@ -259,6 +259,34 @@ TEST_F(ModelAliasTest, AliasInstancesAreIndependentAndCannotBeCombinedWithRawMod
 	EXPECT_EQ(request.owned, nullptr);
 }
 
+TEST_F(ModelAliasTest, ExplicitEmptyKeyUsesOriginalDefaultInsteadOfTheBoundSelection)
+{
+	auto config = Load("[model.image]\nmodels=['edit']\napi_key='parent-key'\n"
+		"[model.image.edit]\nmodel='image-v2'\nadapter='openai-images'\n"
+		"api_key='selected-key'\n");
+	struct config_model_entry selected = {};
+	ASSERT_EQ(config_model_resolve(config.get(), "image", "edit", &selected), NB_OK);
+	struct model *fallback NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "image", &selected, &fallback), NB_OK);
+	struct tool_runtime_context runtime = {};
+	runtime.config = config.get();
+	runtime.models.image = fallback;
+	cJSON *omitted NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse("{}");
+	cJSON *explicit_default NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse("{\"model_key\":\"\"}");
+	struct tool_model_request inherited NB_CLEANUP(tool_model_request_cleanup) = {};
+	ASSERT_EQ(tool_model_request_init(&inherited, "image", omitted, &runtime, fallback), NB_OK);
+	EXPECT_EQ(inherited.owned, nullptr);
+	EXPECT_STREQ(inherited.model->model_id, "image-v2");
+	struct tool_model_request configured NB_CLEANUP(tool_model_request_cleanup) = {};
+	ASSERT_EQ(tool_model_request_init(&configured, "image", explicit_default, &runtime,
+		fallback), NB_OK);
+	ASSERT_NE(configured.owned, nullptr);
+	EXPECT_STREQ(configured.model->model_id, "dall-e-3");
+	EXPECT_STREQ(model_api_key_borrow(configured.model), "parent-key");
+	EXPECT_STREQ(fallback->model_id, "image-v2");
+	EXPECT_STREQ(model_api_key_borrow(fallback), "selected-key");
+}
+
 TEST_F(ModelAliasTest, OptionCountAndSnapshotLimitsFailWithoutTruncation)
 {
 	std::string source = "[model.image]\nmodels=[";

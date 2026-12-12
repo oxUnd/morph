@@ -49,6 +49,28 @@ void image_encoded_cleanup(struct image_encoded *encoded);
 int image_probe_size(const char *path, int *width, int *height);
 /* Replaces a regular image atomically, preserving mode; rejects symlinks. */
 int image_resize_file_exact(const char *path, int width, int height);
+struct image_edit_region {
+	int x;
+	int y;
+	int width;
+	int height;
+};
+
+#define MORPH_IMAGE_EDIT_MAX_REGIONS 8
+
+/* Writes a lossless full-frame PNG, preserving decoded source pixels outside
+ * region or opaque mask pixels exactly. A full-frame candidate is mapped to
+ * source dimensions explicitly; mask dimensions must match the source.
+ * Exactly one of region/mask_path is required. Inputs are never changed. */
+int image_composite_edit_file(const char *source_path, const char *candidate_path,
+			      const struct image_edit_region *region, const char *mask_path,
+			      const char *output_path);
+/* One full-frame candidate, normalized once, supplies the union of 1..8
+ * rectangles. Overlap is allowed; all decoded source RGBA outside the union
+ * is preserved exactly. Inputs are never changed. */
+int image_composite_edit_regions_file(const char *source_path, const char *candidate_path,
+				      const struct image_edit_region *regions, size_t region_count,
+				      const char *output_path);
 int image_gen_normalize_reference_size(int src_w, int src_h,
 				       int *out_w, int *out_h);
 

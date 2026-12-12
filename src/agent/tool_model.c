@@ -33,7 +33,7 @@ int tool_model_request_init(struct tool_model_request *request, const char *type
 	const cJSON *field = cJSON_GetObjectItemCaseSensitive(parameters, "model_key");
 	if (field) {
 		const char *key = cJSON_GetStringValue(field);
-		if (!key || !*key || !runtime || !runtime->config ||
+		if (!key || !runtime || !runtime->config ||
 		    cJSON_GetObjectItemCaseSensitive(parameters, "model"))
 			return NB_ERR_INVAL;
 

@@ -418,6 +418,114 @@ int image_resize_file_exact(const char *path, int width, int height)
 					NULL);
 }
 
+static int image_composite_edit_regions(const char *source_path, const char *candidate_path,
+					const struct image_edit_region *regions,
+					size_t region_count, const char *mask_path,
+					const char *output_path)
+{
+	if (!source_path || !candidate_path || !output_path ||
+	    (regions && !region_count) || (!regions && region_count) ||
+	    region_count > MORPH_IMAGE_EDIT_MAX_REGIONS ||
+	    (!!region_count == !!mask_path) || !strcmp(source_path, output_path) ||
+	    !strcmp(candidate_path, output_path) ||
+	    (mask_path && !strcmp(mask_path, output_path)))
+		return NB_ERR_INVAL;
+
+	int width = 0, height = 0, channels = 0;
+	int candidate_width = 0, candidate_height = 0;
+	unsigned char *source NB_CLEANUP(image_stbi_cleanup) =
+		image_load_bounded_copy(source_path, &width, &height, &channels, 4);
+	unsigned char *candidate NB_CLEANUP(image_stbi_cleanup) =
+		image_load_bounded_copy(candidate_path, &candidate_width, &candidate_height,
+					&channels, 4);
+	if (!source || !candidate)
+		return NB_ERR_FORMAT;
+
+	for (size_t index = 0; index < region_count; index++) {
+		const struct image_edit_region *region = &regions[index];
+		if (region->x < 0 || region->y < 0 || region->width <= 0 || region->height <= 0 ||
+		    region->x > width - region->width || region->y > height - region->height)
+			return NB_ERR_INVAL;
+	}
+
+	unsigned char *mask NB_CLEANUP(image_stbi_cleanup) = NULL;
+	if (mask_path) {
+		int mask_width = 0, mask_height = 0, mask_channels = 0;
+		mask = image_load_bounded_copy(mask_path, &mask_width, &mask_height,
+					    &mask_channels, 4);
+		if (!mask || mask_width != width || mask_height != height ||
+		    (mask_channels != 2 && mask_channels != 4))
+			return NB_ERR_FORMAT;
+	}
+
+	unsigned char *normalized NB_CLEANUP(nb_ucharp_cleanup) = NULL;
+	const unsigned char *pixels = candidate;
+	if (candidate_width != width || candidate_height != height) {
+		size_t bytes = 0;
+		int rc = image_pixel_bytes(width, height, 4, &bytes);
+		if (rc)
+			return rc;
+
+		normalized = malloc(bytes);
+		if (!normalized)
+			return NB_ERR_NOMEM;
+
+		if (!stbir_resize_uint8_linear(candidate, candidate_width, candidate_height, 0,
+					       normalized, width, height, 0, STBIR_4CHANNEL))
+			return MORPH_ERR_PROCESSING;
+
+		pixels = normalized;
+	}
+
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			size_t offset = ((size_t)y * (size_t)width + (size_t)x) * 4;
+			unsigned int amount = mask ? 255u - mask[offset + 3] : 0u;
+			for (size_t index = 0; index < region_count; index++) {
+				const struct image_edit_region *region = &regions[index];
+				if (x >= region->x && x < region->x + region->width &&
+				    y >= region->y && y < region->y + region->height) {
+					amount = 255u;
+					break;
+				}
+			}
+
+			if (!amount)
+				continue;
+
+			for (size_t channel = 0; channel < 4; channel++)
+				source[offset + channel] = (unsigned char)(
+					((unsigned int)source[offset + channel] * (255u - amount) +
+					 (unsigned int)pixels[offset + channel] * amount +
+					 127u) / 255u);
+		}
+	}
+
+	struct image_encode_sink sink NB_CLEANUP(image_encode_sink_cleanup) = {0};
+	if (!stbi_write_png_to_func(image_encode_sink_write, &sink, width, height, 4, source,
+				     width * 4) || sink.rc || nb_buf_empty(&sink.buf))
+		return sink.rc ? sink.rc : NB_ERR_IO;
+
+	return nb_file_write_all_atomic(output_path, nb_buf_cstr(&sink.buf), nb_buf_len(&sink.buf),
+					NULL, NULL);
+}
+
+int image_composite_edit_file(const char *source_path, const char *candidate_path,
+			      const struct image_edit_region *region, const char *mask_path,
+			      const char *output_path)
+{
+	return image_composite_edit_regions(source_path, candidate_path, region, region ? 1 : 0,
+					    mask_path, output_path);
+}
+
+int image_composite_edit_regions_file(const char *source_path, const char *candidate_path,
+				      const struct image_edit_region *regions, size_t region_count,
+				      const char *output_path)
+{
+	return image_composite_edit_regions(source_path, candidate_path, regions, region_count,
+					    NULL, output_path);
+}
+
 static void base64_file_cleanup(FILE **file)
 {
 	if (file && *file) {

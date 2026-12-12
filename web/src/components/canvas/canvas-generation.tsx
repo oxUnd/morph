@@ -34,7 +34,13 @@ export function CanvasGeneration({
   const progress = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const shared = useCanvas()?.shared;
   const document = store.getSnapshot().document;
-  const readonly = store.getSnapshot().role === "viewer" || node.locked || progress.running;
+  const step = progress.steps.find((step) => step.node_id === node.id);
+  const participating =
+    progress.running &&
+    (progress.steps.length
+      ? !!step && !["completed", "reused", "cancelled", "failed", "blocked"].includes(step.status)
+      : true);
+  const readonly = store.getSnapshot().role === "viewer" || node.locked || participating;
   const canRun = store.getSnapshot().role === "owner" && !shared;
   const versions = generationVersions(document, node);
   const current = currentVersion(document, node);
@@ -49,15 +55,22 @@ export function CanvasGeneration({
   const expanded = detailsOpen ?? !current;
   const running =
     progress.running && (progress.current === node.id || progress.active.includes(node.id));
-  const status = node.error
-    ? "Generation failed"
-    : running || node.status === "running"
-      ? "Generating…"
-      : node.status === "stale"
-        ? "Direction changed"
-        : current
-          ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
-          : "Ready to create";
+  const branchStop = !!step && step.agent_id !== "/root";
+  const stopLabel = branchStop ? "Stop this branch" : "Stop entire workflow";
+  const error = step?.error || node.error;
+  const status = running
+    ? "Generating…"
+    : step?.status === "cancelled"
+      ? "Branch stopped"
+      : error
+        ? "Generation failed"
+        : node.status === "running"
+          ? "Generating…"
+          : node.status === "stale"
+            ? "Direction changed"
+            : current
+              ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
+              : "Ready to create";
   useEffect(() => {
     if (selected && !node.prompt) {
       setDetailsOpen(true);
@@ -123,24 +136,24 @@ export function CanvasGeneration({
           </span>
         </button>
         {versions.length > 0 && (
-          <CanvasVersionReview store={store} node={node} compact busy={progress.running} />
+          <CanvasVersionReview store={store} node={node} compact busy={participating} />
         )}
         {running ? (
           <Button
             size={expanded ? "sm" : "icon-sm"}
             variant="outline"
-            aria-label="Stop generation"
-            title="Stop generation"
+            aria-label={stopLabel}
+            title={stopLabel}
             className="text-[10px]"
-            onClick={() => void runner.cancel()}
+            onClick={() => void runner.cancel(branchStop ? node.id : undefined)}
           >
             <Square />
-            {expanded && "Stop"}
+            {expanded && (branchStop ? "Stop branch" : "Stop workflow")}
           </Button>
         ) : (
           <Button
             size={expanded ? "sm" : "icon-sm"}
-            disabled={!canRun || readonly || !node.prompt.trim()}
+            disabled={!canRun || readonly || progress.running || !node.prompt.trim()}
             aria-label={`Generate ${node.modality}`}
             title={current ? "Generate again" : "Generate"}
             className="text-[10px]"
@@ -151,12 +164,12 @@ export function CanvasGeneration({
           </Button>
         )}
       </div>
-      {node.error && (
+      {error && (
         <p
-          role="alert"
+          role={step?.status === "cancelled" ? "status" : "alert"}
           className="max-h-12 shrink-0 overflow-auto px-2 pb-1 text-[10px] text-destructive"
         >
-          {node.error}
+          {error}
         </p>
       )}
       <div
@@ -221,7 +234,13 @@ export function CanvasGeneration({
               size="sm"
               variant="outline"
               className="text-[10px]"
-              disabled={!canRun || readonly || !node.prompt.trim() || (!!current.file_id && !file)}
+              disabled={
+                !canRun ||
+                readonly ||
+                progress.running ||
+                !node.prompt.trim() ||
+                (!!current.file_id && !file)
+              }
               onClick={() => void runner.run([node.id], { nodeId: node.id, versionId: current.id })}
             >
               <RotateCcw />

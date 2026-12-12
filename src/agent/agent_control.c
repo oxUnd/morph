@@ -2368,7 +2368,7 @@ static int validate_arguments(const char *operation, const cJSON *args)
 		else if (!strcmp(operation, "send_message") || !strcmp(operation, "followup_task"))
 			allowed = !strcmp(key, "target") || !strcmp(key, "message");
 		else if (!strcmp(operation, "interrupt_agent"))
-			allowed = !strcmp(key, "target");
+			allowed = !strcmp(key, "target") || !strcmp(key, "expected_turn_id");
 		else if (!strcmp(operation, "read_agent")) {
 			number = !strcmp(key, "offset") || !strcmp(key, "max_bytes");
 			allowed = number || !strcmp(key, "target");
@@ -2460,10 +2460,14 @@ int agent_control_call(struct agent_control *control, const char *operation, con
 										   : "MESSAGE",
 					       message);
 		} else if (!strcmp(operation, "interrupt_agent")) {
+			const char *expected = string_arg(args, "expected_turn_id");
 			if (!agent || agent == source)
 				rc = NB_ERR_NOT_PERMITTED;
+			else if (expected && (!agent->react || !agent->react->turn_id[0] ||
+					      strcmp(expected, agent->react->turn_id)))
+				rc = NB_ERR_STALE;
 			else
-				(void)agent_interrupt_locked(control, agent->info.id, 1);
+				agent_interrupt_locked(control, agent->info.id, 1);
 		} else {
 			rc = NB_ERR_INVAL;
 		}

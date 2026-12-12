@@ -7,8 +7,11 @@ extern "C" {
 #include "sapi/fastcgi/session_store.h"
 #include "sapi/fastcgi/services/canvas_tools.h"
 #include "sapi/fastcgi/services/canvas_execution.h"
+#include "sapi/fastcgi/services/canvas_run_document.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
+#include "models/llm.h"
+#include "models/configured.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_quota.h"
 #include "persistence/orm/fcgi_users.h"
@@ -228,6 +231,30 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 1);
 	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
 			    &result),
+		  NB_ERR_NOT_PERMITTED);
+	runtime.agent_id = "/root/brief";
+	runtime.agent_depth = 1;
+	runtime.root_session_id = id;
+	runtime.turn_id = "chat-policy-child-turn";
+	struct config active_config = {};
+	ASSERT_EQ(config_load(nullptr, &active_config, (root + "/config.toml").c_str()), NB_OK);
+	runtime.config = &active_config;
+	struct model *actual_text NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "text", &active_config.models.text,
+		&actual_text), NB_OK);
+	std::strcpy(actual_text->model_id, "unselected-raw-model");
+	runtime.models.text = actual_text;
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
+			    &result),
+		  NB_ERR_NOT_PERMITTED);
+	std::strcpy(actual_text->model_id, "configured-model");
+	std::strcpy(actual_text->api_base, "http://127.0.0.1:2/v1");
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
+			    &result),
+		  NB_ERR_NOT_PERMITTED);
+	std::strcpy(actual_text->api_base, active_config.models.text.api_base);
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
+			    &result),
 		  NB_OK);
 	struct fcgi_canvas_board active NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
 	ASSERT_EQ(canvas_board_get(store, display, actor, &active), NB_OK);
@@ -251,6 +278,75 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	cJSON *step = cJSON_GetArrayItem(cJSON_GetObjectItem(saved, "items"), 0);
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(step, "status")), "stale");
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(step, "versions")), 1);
+}
+
+TEST_F(FastcgiRuntimeTest, NumberedEditsBindOneBatchAnnotationAndRejectChangedInstructions)
+{
+	char workspace[PATH_MAX], output[PATH_MAX];
+	ASSERT_EQ(fcgi_bridge_file_roots(bridge, "alice", workspace, output, sizeof(output)), NB_OK);
+	std::filesystem::create_directories(output);
+	std::ofstream(std::string(output) + "/source.png") << "fixture";
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+"format":"morph.canvas","version":1,"items":[{"id":"source","kind":"file",
+"x":0,"y":0,"width":360,"height":440,"file":{"root":"output","path":"source.png",
+"name":"source.png","type":"file","mime":"image/png","size_bytes":7,"modified_at":1}},
+{"id":"edit","kind":"generation","modality":"image","prompt":"Preserve face and lighting",
+"x":400,"y":0,"width":360,"height":440,"settings":{"operation":"inpaint","count":1,
+"model_key":"","source_width":1000,"source_height":500,
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+"edits":[{"id":"1","region":{"x":10,"y":20,"width":30,"height":40},
+"label":"Make jacket blue"},{"id":"2","region":{"x":20,"y":30,"width":10,"height":10},
+"label":"Make buttons gold"}]}}],"edges":[{"id":"source-edit","source":"source",
+"target":"edit","type":"image","role":"subject"}]})");
+	ASSERT_EQ(canvas_document_validate(document), NB_OK);
+	cJSON *node = cJSON_GetArrayItem(cJSON_GetObjectItem(document, "items"), 1);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	char *input NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_input(bridge, "alice", document, node, request, &input, &contract), NB_OK);
+	EXPECT_NE(std::string(input).find("Preserve face and lighting"), std::string::npos);
+	EXPECT_NE(std::string(input).find("one img_inpaint call"), std::string::npos);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(contract, "tool")), "img_inpaint");
+	cJSON *hard = cJSON_GetObjectItem(contract, "parameters");
+	cJSON *annotation = cJSON_GetObjectItem(hard, "annotation");
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(annotation, "batch_regions")));
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(annotation, "coordinate_space")),
+		"pixels");
+	ASSERT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(annotation, "images")), 1);
+	cJSON *image = cJSON_GetArrayItem(cJSON_GetObjectItem(annotation, "images"), 0);
+	EXPECT_EQ(cJSON_GetStringValue(cJSON_GetObjectItem(image, "path")),
+		std::filesystem::canonical(std::string(output) + "/source.png").string());
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(hard, "source_sha256")),
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+	cJSON *boxes = cJSON_GetObjectItem(annotation, "bboxes");
+	ASSERT_EQ(cJSON_GetArraySize(boxes), 2);
+	cJSON *first = cJSON_GetArrayItem(boxes, 0);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(first, "label")), "1. Make jacket blue");
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "x")), 100);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "y")), 100);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "w")), 300);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "h")), 200);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(boxes, 1), "label")),
+		"2. Make buttons gold");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_inpaint", hard), NB_OK);
+	for (const char *field : {"batch_regions", "bboxes", "images"}) {
+		cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(hard, true);
+		cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItem(changed, "annotation"),
+			field);
+		EXPECT_EQ(canvas_run_contract_validate(contract, "img_inpaint", changed), NB_ERR_INVAL);
+	}
+
+	cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(hard, true);
+	cJSON *changed_box = cJSON_GetArrayItem(cJSON_GetObjectItem(
+		cJSON_GetObjectItem(changed, "annotation"), "bboxes"), 0);
+	cJSON_ReplaceItemInObjectCaseSensitive(changed_box, "label", cJSON_CreateString("Ignored"));
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_inpaint", changed), NB_ERR_INVAL);
+	cJSON *edge = cJSON_GetArrayItem(cJSON_GetObjectItem(document, "edges"), 0);
+	cJSON_ReplaceItemInObjectCaseSensitive(edge, "role", cJSON_CreateString("mask"));
+	char *masked_input NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	cJSON *masked_contract NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	EXPECT_EQ(canvas_run_input(bridge, "alice", document, node, request, &masked_input,
+		&masked_contract), NB_ERR_INVAL);
 }
 
 TEST_F(FastcgiRuntimeTest, SharingBoundsMemoryHeavyRequestsAndReleasesAdmission)
@@ -339,9 +435,11 @@ TEST_F(FastcgiRuntimeTest, GeneratedPromptsFollowTheirAgentAndPersistWithArtifac
 	snprintf(job.turn_id, sizeof(job.turn_id), "%s", "turn_generation");
 	cJSON *child NB_CLEANUP(cJSON_DeleteOwner) =
 		cJSON_Parse("{\"tool\":\"img_gen\",\"tool_call_id\":\"child_call\","
+			    "\"turn_id\":\"turn_child_generation\","
 			    "\"args\":{\"prompt\":\"Child image prompt\"}}");
 	cJSON *parent NB_CLEANUP(cJSON_DeleteOwner) =
-		cJSON_Parse("{\"tool\":\"img_gen\",\"args\":{\"prompt\":\"Parent image prompt\"}}");
+		cJSON_Parse("{\"tool\":\"img_gen\",\"turn_id\":\"turn_generation\","
+			    "\"args\":{\"prompt\":\"Parent image prompt\"}}");
 	ASSERT_EQ(fcgi_media_track_event(&job, "tool.result", "/root/child", child), NB_OK);
 	cJSON *generations NB_CLEANUP(cJSON_DeleteOwner) = job.generations;
 	ASSERT_EQ(fcgi_media_track_event(&job, "tool.result", "/root", parent), NB_OK);
@@ -360,7 +458,7 @@ TEST_F(FastcgiRuntimeTest, GeneratedPromptsFollowTheirAgentAndPersistWithArtifac
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "prompt")),
 		     "Child image prompt");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "turn_id")),
-		     "turn_generation");
+		     "turn_child_generation");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "tool_call_id")),
 		     "child_call");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(saved, "agent_id")), "/root/child");

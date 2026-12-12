@@ -31,7 +31,7 @@ checks. Existing documents and original media must remain recoverable.
 | C5 | Compare before choosing | Open version review, choose any two versions and compare media/text alongside their prompts. Choosing the current version updates downstream inputs and invalidates dependent completed steps. |
 | C6 | Finalize explicitly | Mark a specific version as final. Final choices survive reload, remain stable when a newer run completes, and appear in a deliverables view with preview/use/download or text copy. Finalization does not imply provider quality approval. |
 | C7 | Keep the board intentional | Ordinary chat artifacts stay in the file manager by default; Follow results is opt-in. Exact duplicate references (same artifact or root/path) are presented once. Known generated outputs on old boards are presented inside their owning step without deleting data. Distinct paths with unknown content identity are not silently merged. |
-| C8 | Preserve the full journey | One mocked integration runs reference selection, generation with multiple outputs, revision, comparison, current/final choice and reload; asserts draft preservation and no duplicate visible output cards. Also cover failed/cancelled runs, changed references, read-only/shared access, removed outputs, import/export and narrow/keyboard operation. |
+| C8 | Preserve the full journey | Integration uses the current server-run → Chat → child-agent/tool → result path for reference selection, multiple outputs, revision, comparison, current/final choice and reload; asserts draft preservation and no duplicate visible output cards. Also cover exact node/version identity, frame run boundaries, hard-parameter/provenance rejection, protected image pixels, independent branch cancellation, failed runs, changed references, shared access, removed outputs, import/export and narrow/keyboard operation. |
 
 Text, image, video and audio steps follow the same version lifecycle. Comparison
 uses readable text and the existing media viewer; unsupported/oversized previews
@@ -124,6 +124,15 @@ worker and rejects stale results if the board changes while computing. Independe
 unconnected cards use a compact grid. Multiple connections spread along each
 card edge in neighbor order; selecting a card emphasizes its incident connections
 and dims unrelated ones. Exports include all connections with the same ports.
+**Find card** searches names/IDs, note text and generation directions/results;
+choosing a match selects and fits its card. **Focus selected branch** shows selected
+cards with their upstream inputs, downstream results and containing frames. It
+does not pull in sibling branches through shared ancestors. **Show entire canvas**
+clears this view-only filter; saved data, exports and execution targets are unchanged.
+Connection arrows show dependency direction. Pointer or Enter/Space selection
+opens endpoint navigation, role and intent-strength details. Disconnect is blocked
+for viewers, locked endpoints and unfinished participating steps. Escape closes
+details without changing the graph.
 Equivalent neighboring cards retain document order, so pages with the same
 connections keep their reading sequence. An explicit `node_ids` list also sets
 the order of chosen units within each dependency layer.
@@ -182,8 +191,11 @@ nodes focus their prompt. Inputs are connected from the selected node's **Inputs
 section; the destination is implicit, with cyclic/self inputs excluded.
 **Canvas options** contains Snap, minimap, following results, tidy layout,
 JSON/media-package import and JSON, PNG, SVG, PDF and ZIP exports. Undo/redo remain available there on
-narrow layouts. **Run** targets selected steps, or all when none are selected;
-its adjacent menu explicitly runs selected/all steps.
+narrow layouts. **Run** recursively expands selected frames into generation steps;
+with no selection it targets all steps. Selecting only notes/files or an empty
+frame disables primary Run, never promoting that selection to the whole board.
+Its menu lists exact targets and connected dependencies, without promising reuse
+until matching fingerprints are checked. **Run entire workflow** remains explicit.
 On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 
@@ -205,32 +217,60 @@ Create, Finals and Close stay on the single-row top bar.
   pixel, or ten with Shift; a focused resize handle changes dimensions instead.
   Delete/Backspace removes cards. Command/Control-Z undoes; Shift-Z or Y redoes.
   These shortcuts apply inside the canvas, not the message composer.
-- **Use in message** deduplicates selected references with existing attachments
-  and enforces the shared 16-file message limit before changing the draft.
-  Notes are appended as text. The selection supplies no implicit style or
-  composition instruction; the user specifies that in the message.
+- **Use in message** expands frames and resolves selected generation cards to their
+  exact current version's file or original Markdown. Reference-only node/version/
+  file identity accompanies content, distinguishing same-name cards without
+  implicitly authorizing edits. Existing drafts, quotes and attachments remain;
+  exact asset aliases are deduplicated with the existing attachments. Missing
+  results, empty frames and the shared 16-file limit reject atomically before
+  changing the draft. Selection does not send a message or imply a style instruction.
 - Uploads use the existing authenticated file API and its 64 MiB per-file
   limit. Successful uploads remain on the board when another file fails; retry
   targets failed files only. Files can be images, video, audio or documents.
   Cards use the existing lazy thumbnail/cover renderer and full file preview.
-- Layout edits do not execute models. **Run selected** executes dependencies first;
+- Layout edits do not execute models. **Run selected** expands frame descendants
+  and executes dependencies first;
   **Run all** explicitly reruns all generation steps. Matching completed input
   fingerprints allow dependency reuse. Content/result changes invalidate dependent
   completed nodes; moving cards does not. Only the conversation owner can run.
 - Chat is the only generation executor. Canvas starts a normal turn in its owning
   conversation, including an empty conversation. Process/tool events, approvals and
   cancellation use the ordinary Chat lifecycle. Canvas never owns an LLM loop or
-  starts hidden runtime sessions. Existing Chat agent tools execute independent
-  branches and variants under configured agent/account limits; configured text
-  aliases use spawn_agent with fork_turns=none and model_key.
+  starts hidden runtime sessions. Every new generation step/variant executes in a
+  Chat child-agent turn under configured agent/account limits. The root coordinates
+  and may reuse matching completed dependencies, but cannot claim new execution.
+  Configured text aliases use spawn_agent with fork_turns=none and model_key;
+  idle workers can receive followup_task for a fresh turn. Text claims verify the
+  actual complete configured connection, including the configured default.
 - Server resources retain the dependency plan, claimed steps, variant index,
   settings and exact chosen result. Workers claim ready steps with canvas_run and
-  persist their own output with canvas_result. These tools never start models.
-  Matching completed fingerprints reuse dependencies. Stop interrupts the owning
-  Chat turn and descendants, preserving completed outputs. Browser close/reload
-  does not stop Chat work. Request idempotency avoids duplicate turns; restart
+  persist their own output with canvas_result. Claims also bind a structured
+  required tool/parameter contract to the worker/turn. The normal inherited tool
+  guard rejects wrong tools, changed or unselected hard-parameter overrides,
+  raw-model substitution and unselected reference/mask inputs before provider calls.
+  Duplicate JSON keys and mixed-case hard arguments, including nested duplicates,
+  reject before execution. Media contracts always pass `model_key`, with `""`
+  selecting the original configured default. Outside Canvas, omission preserves
+  the current session binding.
+  Media results require an approved tool-call ID and matching actual hard
+  parameters as well as the claiming agent/turn/type. The board version and run
+  progress commit atomically; cancellation that wins the claim revision check
+  prevents a late result from being published. These tools never start models.
+  Matching completed fingerprints reuse dependencies. **Stop this branch** interrupts
+  its exact Chat child turn and cancels unfinished descendants using dependencies
+  frozen in the accepted run. Readiness uses that same plan; later board-edge
+  edits cannot broaden or narrow cancellation. Independent
+  branches continue. **Stop entire workflow** interrupts the owning Chat turn and
+  descendants, and is the explicit fallback for legacy root-owned work. Completed
+  outputs remain. Unrelated properties stay editable while unfinished participating
+  steps are protected. **Retry incomplete steps** submits only noncompleted/nonreused
+  targets through Chat. Browser close/reload does not stop Chat work. Identical
+  request IDs replay accepted runs rather than starting twice; restart
   never launches pending Canvas steps independently. Interrupted Chat work needs
   an explicit retry. Explicit final choices survive new runs.
+  Legacy runs without frozen dependencies cannot claim additional steps or use
+  branch Stop. Already-owned results may finish; stop the entire workflow and
+  start a new run for remaining steps.
 - Creation and creative-settings selects share an inset chevron and consistent
   spacing. Their page-owned lists open below the field with matching width and
   left alignment; long lists scroll within the space below. Arrow keys, Home/End,
@@ -252,13 +292,63 @@ Create, Finals and Close stay on the single-row top bar.
   estimate when configured pricing, the configured model and explicit image pixel
   dimensions or video duration are available. Reasoning, retries and provider
   adjustments are excluded; no quote is invented for missing pricing.
+- The **image editor** keeps Chat interactive and provides an editing-only work area
+  with a tool strip, zoom/pan/Fit/100%, movable/corner-resizable rectangles, keyboard
+  adjustment, adjustable Add/Subtract brushes, mask visibility and selection undo/redo.
+  Local editing starts with an empty selection. Crop offers common aspect ratios
+  and the actual PNG output size; precise percentages and configured models live
+  in tool settings. Remove object uses the same selected-region inpaint contract
+  with a removal instruction. The fixed footer submits to Chat and keeps the editor
+  open for shared progress, branch Stop, retained versions, original/result comparison
+  and continuing from a retained result. Closing does not cancel the turn.
+- **Annotations** is an independent toolbar tool for 1–8 numbered rectangles with
+  required directions. Draw a region, click to place a 10% × 10% adjustable box,
+  or use **Add annotation** for keyboard-friendly placement. Region-list title
+  buttons select and center their boxes. Focusing a direction field selects its
+  region without moving the view. Geometry, deletion and per-region instruction
+  changes enter local undo/redo; instruction edits group by focus. Common direction
+  is optional. Displayed and submitted numbers follow list order and are regenerated
+  after deletion. Overlap and nesting are allowed;
+  the UI warns about shared regions but does not assign priority to contradictory
+  directions. Split conflicting changes into separate edits when needed.
+  One submission creates one edit step through the existing Chat runner, one
+  provider request and one retained result. It does not start a Canvas model loop
+  or execute the regions as separate generations.
 - **Edit selected image** supports rectangle inpainting, a painted PNG alpha mask,
   local crop, expansion and background removal. Cropping creates a new uploaded
-  copy; expansion prepares a centered source with 25% padding on all sides plus an
-  exact mask. Pixel masks require one source and a supported GPT image adapter.
-  Background removal requests a transparent PNG on a supported GPT image model.
-  Unsupported adapters fail visibly; sources remain. Brush masks/expansion are
-  bounded to 32 megapixels; local crop uses the existing 4096 px capture limit.
+  copy. The editor captures the displayed concrete source file/version, rejects
+  removed/changed source metadata and connects that file rather than a dynamic
+  generation parent. The editor previews one frozen source download and binds
+  its SHA-256 digest to the edit; changed source bytes reject before provider work.
+  The provider and compositor then consume private copies of the same captured
+  bytes. Its model choice comes from the selected version or file
+  provenance and can only be replaced with configured catalog choices supporting
+  the requested edit. Inpaint/expand require `supports_edit`; brush/expand also need
+  `supports_mask`, and background removal needs `supports_background`. An unsupported
+  inherited model requires an explicit supported choice, without silent substitution.
+  Expansion starts with 25% padding per side; drag individual outer edges, choose a
+  target aspect ratio or enter side percentages to prepare an exact source/mask pair.
+  Rectangle edits normalize the provider candidate to source dimensions once and
+  composite only the floor/ceil-bounded selected rectangle union. Alpha masks must
+  match source dimensions: transparent pixels use generated content, opaque pixels retain exact
+  decoded source RGBA and partial alpha blends the boundary. Rectangle/masked
+  results are lossless PNGs at source dimensions, preserving protected pixels and
+  the protected expansion source independently of provider drift. Unsupported capabilities
+  and invalid masks reject before provider calls. Rectangle and brush-mask edits
+  also reject nonidentity/malformed EXIF orientation with guidance to export a
+  normalized PNG copy first. Browser crop/expansion already render normalized
+  PNGs; background removal has no region-coordinate restriction. Originals remain. Brush masks/
+  expansion are bounded to 32 megapixels; local crop retains the 4096 px capture limit.
+  Numbered steps store `settings.edits` entries
+  `{id,region:{x,y,width,height},label}` with percentage coordinates and consecutive
+  string IDs `"1"`…`"8"`. Labels are nonblank and at most 2,000 UTF-16 units. This is
+  image `operation:"inpaint"`, with one result and one frozen source; a legacy
+  single `region` and mask inputs cannot be mixed into that step. Source dimensions
+  and digest come from the editor. The server converts these entries into exact
+  `img_inpaint` arguments with `annotation.batch_regions:true` and pixel-coordinate
+  bboxes, binding them to the same claim/provenance guard. The native tool combines
+  all labels and optional common direction in one request and preserves every
+  decoded source RGBA pixel outside their union, including with overlapping boxes.
 - Version review includes a selectable history, recorded settings/tool parameters,
   synchronized image zoom/pan, a before/after slider and synchronized video/audio
   playback. It initially pairs the current version with another available version
@@ -308,7 +398,10 @@ Resource endpoints are `/api/canvas/:session/resources/{template,history,presenc
 and `/:resource`; writes use `If-Match`. History is server-written and unavailable
 to viewers. `/plan` previews dependencies, `/models` reports configured media
 capabilities/pricing, `/runs` submits/lists durable runs, `/:run` reads a run and
-`/:run/cancel` cancels it. Runs remain owner-only. Up to 32 recent run records,
+`/:run/cancel` cancels it: optional `{node_id:...}` targets one branch and its
+unfinished graph descendants, while omission stops the owning Chat turn.
+Invalid or unknown cancellation selectors return 400 and never fall back to a
+global stop. Runs remain owner-only. Up to 32 recent run records,
 64 synced templates per queried personal/board scope and 128 live presences are
 retained; completed run records and expired presence are pruned. Resource scope
 also has a 192 MiB aggregate bound. Conversation deletion cancels owning
@@ -343,9 +436,11 @@ conversation's registered generated files.
 `configure` replaces a generation node’s settings, `set_group` assigns a frame
 (or null), and `set_reference` updates an edge’s role and strength. These changes
 use the same atomic revision and invalidation rules. `canvas_plan` previews a
-revision-bound run; `canvas_run` prepares it inside the active Chat turn, then
-claims a ready step with run_id/node_id. It never executes a model. `canvas_result`
-records the claiming agent turn's text or exact ready artifact. Chat's existing
+revision-bound run; `canvas_run` prepares it inside the active root Chat turn, then
+Chat children claim ready steps with run_id/node_id and receive structured contracts.
+The root may only reuse completed inputs, not claim new execution. It never executes
+a model. `canvas_result` records the claiming agent turn's text or exact ready
+artifact from an approved call with matching hard parameters. Chat's existing
 agents provide parallelism and cancellation.
 It requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
 operations are `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`,
@@ -411,10 +506,53 @@ failure aborts visibly. Temporary preview URLs are never persisted.
 
 ## Acceptance and verification
 
-- The integrated C1–C8 journey is exercised in `canvas-workspace.test.tsx` with
+- [canvas-server-journey.test.tsx](../web/src/components/canvas/canvas-server-journey.test.tsx)
+  exercises the current `workflow_api=true`
+  reference → Create → `api.runCanvas` → owning Chat turn → polled board result
+  path for text, image, video and audio. It verifies exact
+  `revision_node`/`revision_version` arguments, comparison, current/final choice
+  and saved-board reload while retaining the original Chat draft and attachments.
+  Auto-collection is enabled and generated output files remain inside their
+  generation cards. The test forbids legacy `submitCanvasPrompt`, direct
+  `sendTurn` and real network calls. Native/API integration below verifies the
+  actual Chat child-agent/tool execution behind this UI route.
+- The compatibility journey is also exercised in `canvas-workspace.test.tsx` with
   ordinary runtime-turn mocks returning multiple real-shaped artifact records.
   It verifies selected reference propagation, revision input identity, comparison,
   explicit final choice, draft preservation, reload and absence of output-card floods.
+  This compatibility-path mock alone does not validate the current server-run
+  claim/contract path; use the current-path regressions and native/API dispatch
+  integration below as well.
+- Current server-run workspace tests cover exact same-name node/older-version Chat
+  context, generated-image attachments, missing-result and 17-file frame atomicity,
+  note/file run boundaries, nested-frame targets/dependency previews, unrelated
+  property editing and incomplete-step retry. `canvas-selection.test.ts` covers
+  reference identity, frame expansion and final/current distinction independently.
+- Strict edit tests in [test_image.cpp](../tests/test_image.cpp) and
+  [canvas-image-edit.test.tsx](../web/src/components/canvas/canvas-image-edit.test.tsx)
+  cover unchanged decoded RGBA outside rectangles/opaque masks,
+  partial-alpha blending, dimension normalization, invalid-mask rejection before
+  HTTP, frozen-preview digest checks, source overwrites before/during provider work,
+  rotated EXIF orientation and capability-filtered configured model choices.
+  Numbered-region native regressions assert all directions in one provider request,
+  edit-only adapters without mask support, exact outside-union pixels for
+  overlapping/disjoint boxes, frozen-source overwrites, invalid-batch preflight
+  and preservation of the unflagged sequential tool behavior.
+  Numbered-step schema tests cover ordered IDs, nonblank labels, percentage bounds,
+  required source identity, one result and incompatible region/mask inputs.
+  UI regressions cover click/button placement, percentage bounds, eight-region
+  limits, deletion/renumbering undo/redo retaining region instructions, required labels versus
+  optional common guidance, and one pinned Chat-run submission without a mask or
+  competing single region. The overlap helper distinguishes intersections from
+  touching boxes. Browser acceptance also checks drawn regions, box/handle dragging,
+  keyboard operation and list-title centering versus direction-focus selection
+  while Chat remains interactive.
+  Contract tests in [test_fastcgi_canvas.cpp](../tests/test_fastcgi_canvas.cpp)
+  reject wrong tool/model/hard parameters, duplicate/mixed-case arguments,
+  default-connection substitutions, cancelled late-result commits and mismatched result
+  provenance through normal Chat tool dispatch; branch cancellation uses existing
+  agent interruption and retains independent work using the accepted frozen
+  dependency plan even after board connections change.
 - `canvas-creative.test.ts` covers legacy projection, alias identity, text/media
   version retention, selected-output invalidation, missing outputs and limits.
   Native tests persist versions and reject invalid final pointers/duplicate IDs

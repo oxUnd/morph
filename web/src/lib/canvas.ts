@@ -9,6 +9,15 @@ export const CANVAS_CARD_TITLE_SIZE = 10;
 export const CANVAS_FORMAT = "morph.canvas";
 
 const coordinate = z.number().finite().min(-100_000).max(100_000);
+const editRegionSchema = z
+  .object({
+    x: z.number().min(0).max(100),
+    y: z.number().min(0).max(100),
+    width: z.number().min(0.001).max(100),
+    height: z.number().min(0.001).max(100),
+  })
+  .strict()
+  .refine((region) => region.x + region.width <= 100 && region.y + region.height <= 100);
 const fileSchema = z.object({
   root: z.enum(["workspace", "output"]),
   path: z.string().max(4096),
@@ -89,6 +98,42 @@ const itemSchema = z.discriminatedUnion("kind", [
           .optional(),
         source_width: z.number().int().positive().max(65536).optional(),
         source_height: z.number().int().positive().max(65536).optional(),
+        source_sha256: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .optional(),
+        edits: z
+          .array(
+            z
+              .object({
+                id: z.string().regex(/^[1-8]$/),
+                region: editRegionSchema,
+                label: z
+                  .string()
+                  .max(2000)
+                  .refine((label) => label.trim().length > 0),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(8)
+          .refine((edits) => edits.every((edit, index) => edit.id === String(index + 1)))
+          .optional(),
+      })
+      .superRefine((settings, context) => {
+        if (
+          settings.edits &&
+          (settings.operation !== "inpaint" ||
+            settings.region ||
+            !settings.source_width ||
+            !settings.source_height ||
+            !settings.source_sha256 ||
+            (settings.count !== undefined && settings.count !== 1))
+        )
+          context.addIssue({
+            code: "custom",
+            message: "Numbered edits need one pinned source and one inpaint result without a mask.",
+          });
       })
       .optional(),
     status: z.enum(["idle", "running", "completed", "failed", "cancelled", "stale"]).optional(),
@@ -163,6 +208,8 @@ export const canvasSchema = z
     const items = new Map(document.items.map((item) => [item.id, item]));
     for (const item of document.items) {
       if (item.kind !== "generation") continue;
+      if (item.settings?.edits && item.modality !== "image")
+        context.addIssue({ code: "custom", message: "Numbered regions edit images only." });
       const ids = new Set(item.versions?.map((version) => version.id));
       if (
         ids.size !== (item.versions?.length ?? 0) ||
@@ -185,6 +232,9 @@ export const canvasSchema = z
     const connections = new Set<string>();
     for (const edge of document.edges ?? []) {
       const key = `${edge.source}:${edge.target}`;
+      const target = items.get(edge.target);
+      if (edge.role === "mask" && target?.kind === "generation" && target.settings?.edits)
+        context.addIssue({ code: "custom", message: "Numbered regions do not use a pixel mask." });
       if (
         !items.has(edge.source) ||
         items.get(edge.source)?.kind === "frame" ||

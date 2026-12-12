@@ -114,6 +114,19 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 		(void)tool_result_finalize(result);
 		return NB_ERR_PERMISSION;
 	}
+	rc = tool_registry_validate_call(reg, name, args_json, result->runtime, false);
+	if (rc) {
+		tool_handle_release(&handle);
+		result_rc = tool_result_error_copy(result, "tool_constraint_violation",
+			"This call does not match the active task's claimed model, inputs or "
+			"generation parameters. Claim the correct step and use its exact "
+			"tool_parameters before retrying. No tool side effect was started.");
+		if (!result_rc)
+			result_rc = tool_result_finalize(result);
+
+		return result_rc ? result_rc : rc;
+	}
+
 	if (handle.permission_context &&
 	    (!(handle.flags & (TOOL_FLAG_READONLY | TOOL_FLAG_INTERNAL_APPROVAL)) ||
 	     (result->runtime && result->runtime->permission_require_user))) {
@@ -142,6 +155,9 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	    !(handle.flags & (TOOL_FLAG_READONLY | TOOL_FLAG_MANAGED_STATE)) &&
 	    strcmp(name, "apply_patch") && strcmp(name, "exec") && strcmp(name, "monitor"))
 		rc = result->runtime->mutation_begin(result->runtime->mutation_user_data, name);
+
+	if (rc == 0)
+		rc = tool_registry_validate_call(reg, name, args_json, result->runtime, true);
 
 	if (rc == 0) {
 		const struct tool_runtime_context *saved_runtime = result->runtime;

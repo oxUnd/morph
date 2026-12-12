@@ -211,6 +211,7 @@ int runtime_agent_subscribe(struct runtime *runtime, const char *id,
 	char ***events, int *count, int64_t *sequence);
 int runtime_agent_followup(struct runtime *runtime, const char *id, const char *message);
 int runtime_agent_interrupt(struct runtime *runtime, const char *id);
+int runtime_agent_interrupt_turn(struct runtime *runtime, const char *id, const char *turn);
 void runtime_agent_list_free(struct agent_info *tasks,
 				 int count);
 int runtime_agent_select(struct runtime *runtime, const char *task_id);

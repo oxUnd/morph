@@ -1,5 +1,6 @@
 #include "persistence/orm/fcgi_canvas_resources.h"
 #include "persistence/orm/fcgi_canvas_board.h"
+#include "persistence/orm/fcgi_canvas_internal.h"
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/fcgi_store.h"
 #include "persistence/orm/records.h"
@@ -415,6 +416,34 @@ int canvas_resource_remove(struct session_store *store, const char *session, con
 		  : fcgi_store_transaction_end(store,
 					       resource_write(store, session, actor, kind, id,
 							      expected, NULL, true, NULL));
+}
+
+int canvas_run_commit_result(struct session_store *store, const char *session, const char *actor,
+	const char *id, const char *run_revision, const cJSON *run_value,
+	const char *board_revision, const char *document, char **out)
+{
+	if (!store || !session || !actor || !id || !*id || !run_revision || !board_revision ||
+	    !document || strlen(document) > FCGI_CANVAS_BYTES_LIMIT ||
+	    !cJSON_IsObject(run_value) || !out || *out)
+		return NB_ERR_INVAL;
+
+	char *result NB_CLEANUP(nb_charp_cleanup) = NULL;
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	int rc = fcgi_store_transaction_begin(store);
+	if (rc)
+		return rc;
+
+	rc = resource_write(store, session, actor, "run", id, run_revision, run_value, false,
+		&result);
+	if (!rc)
+		rc = orm_fcgi_canvas_write(store, session, actor, board_revision, document, &saved);
+
+	rc = fcgi_store_transaction_end(store, rc);
+	if (rc)
+		return rc;
+
+	*out = nb_charp_steal(&result);
+	return NB_OK;
 }
 
 int canvas_history_record(struct session_store *store, const char *session, const char *actor,

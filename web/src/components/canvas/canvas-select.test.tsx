@@ -11,7 +11,13 @@ const options = [
   { value: "fast", label: "Fast" },
 ];
 
-function Example({ onChange = vi.fn() }: { onChange?: (value: string) => void }) {
+function Example({
+  onChange = vi.fn(),
+  portalContainer,
+}: {
+  onChange?: (value: string) => void;
+  portalContainer?: HTMLElement | null;
+}) {
   const [value, setValue] = useState("");
   return (
     <CanvasSelect
@@ -22,11 +28,38 @@ function Example({ onChange = vi.fn() }: { onChange?: (value: string) => void })
         setValue(next);
         onChange(next);
       }}
+      portalContainer={portalContainer}
     />
   );
 }
 
+function ModalExample({ onChange }: { onChange: (value: string) => void }) {
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  return (
+    <dialog open ref={setDialog} aria-label="Image edit">
+      <Example onChange={onChange} portalContainer={dialog} />
+    </dialog>
+  );
+}
+
 describe("anchored canvas select", () => {
+  it("keeps a modal menu inside its native dialog for pointer and keyboard selection", async () => {
+    const change = vi.fn();
+    render(<ModalExample onChange={change} />);
+    const dialog = screen.getByRole("dialog", { name: "Image edit" });
+    const trigger = screen.getByRole("combobox", { name: "Model" });
+    await userEvent.click(trigger);
+    expect(screen.getByRole("listbox").closest("dialog")).toBe(dialog);
+    await userEvent.click(screen.getByRole("option", { name: "Quality" }));
+    expect(change).toHaveBeenLastCalledWith("quality");
+    expect(document.activeElement).toBe(trigger);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("listbox").closest("dialog")).toBe(dialog);
+    await userEvent.keyboard("f{Enter}");
+    expect(change).toHaveBeenLastCalledWith("fast");
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("opens below the trigger and preserves the empty default value", async () => {
     const change = vi.fn();
     render(<Example onChange={change} />);

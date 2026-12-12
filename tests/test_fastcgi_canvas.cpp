@@ -983,3 +983,474 @@ TEST_F(FastcgiCanvasTest, DurablePlanAndResultSelectionRetainTheChosenTurnAsset)
 	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &replay), NB_OK);
 	EXPECT_STREQ(saved.document, replay.document);
 }
+
+TEST(CanvasContractTest, RejectsChangedOrOmittedHardParametersAndUnselectedReferences)
+{
+	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"vid_gen",
+"parameters":{"model_key":"movie","resolution":"720p","duration":5,
+"reference_images":["/tmp/pinned.png"]}})");
+	cJSON *correct NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"model_key":"movie",
+"resolution":"720p","duration":5,"reference_images":["/tmp/pinned.png"],"prompt":"Animate"})");
+	ASSERT_NE(contract, nullptr);
+	ASSERT_NE(correct, nullptr);
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", correct), NB_OK);
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", correct), NB_ERR_INVAL);
+	const char *const keys[] = {"model_key", "resolution", "duration", "reference_images"};
+	for (const char *key : keys) {
+		cJSON *missing NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(correct, true);
+		cJSON_DeleteItemFromObjectCaseSensitive(missing, key);
+		EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", missing), NB_ERR_INVAL);
+	}
+
+	cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(correct, true);
+	cJSON_ReplaceItemInObjectCaseSensitive(changed, "model_key", cJSON_CreateString("other"));
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", changed), NB_ERR_INVAL);
+	cJSON_ReplaceItemInObjectCaseSensitive(changed, "model_key", cJSON_CreateString("movie"));
+	cJSON_AddStringToObject(changed, "mask", "/tmp/unselected.png");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", changed), NB_ERR_INVAL);
+}
+
+TEST(CanvasContractTest, KeepsConfiguredDefaultsAndRequiresThePinnedMask)
+{
+	cJSON *defaults NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"tool":"img_gen","parameters":{}})");
+	cJSON *prompt NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"prompt":"Create"})");
+	EXPECT_EQ(canvas_run_contract_validate(defaults, "img_gen", prompt), NB_OK);
+	cJSON_AddStringToObject(prompt, "size", "4096x4096");
+	EXPECT_EQ(canvas_run_contract_validate(defaults, "img_gen", prompt), NB_ERR_INVAL);
+	cJSON *masked NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"img_gen",
+"parameters":{"mask":"/tmp/pinned-mask.png","reference_images":["/tmp/pinned-source.png"]}})");
+	cJSON *wrong NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"prompt":"Change",
+"reference_images":["/tmp/pinned-source.png"]})");
+	EXPECT_EQ(canvas_run_contract_validate(masked, "img_gen", wrong), NB_ERR_INVAL);
+	cJSON_AddStringToObject(wrong, "mask", "/tmp/replacement-mask.png");
+	EXPECT_EQ(canvas_run_contract_validate(masked, "img_gen", wrong), NB_ERR_INVAL);
+	cJSON_ReplaceItemInObjectCaseSensitive(wrong, "mask",
+					       cJSON_CreateString("/tmp/pinned-mask.png"));
+	EXPECT_EQ(canvas_run_contract_validate(masked, "img_gen", wrong), NB_OK);
+}
+
+TEST(CanvasContractTest, RejectsAmbiguousAndCaseVariantHardParameters)
+{
+	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"tool":"img_gen","parameters":{"size":"1024x1024"}})");
+	const char *const ambiguous[] = {
+		R"({"SIZE":"4096x4096","size":"1024x1024","prompt":"Create"})",
+		R"({"size":"1024x1024","SIZE":"4096x4096","prompt":"Create"})",
+		R"({"size":"1024x1024","size":"4096x4096","prompt":"Create"})",
+		R"({"size":"1024x1024","REFERENCE_IMAGES":["/tmp/unselected.png"]})",
+		R"({"size":"1024x1024","MODEL":"unselected-provider-model"})",
+	};
+	for (const char *input : ambiguous) {
+		cJSON *parameters NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(input);
+		EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters),
+			NB_ERR_INVAL);
+	}
+
+	cJSON *rectangle NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"img_inpaint",
+"parameters":{"annotation":{"image":"/tmp/source.png","bbox":[0,0,10,10]}}})");
+	cJSON *duplicate NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"annotation":{
+"image":"/tmp/source.png","bbox":[0,0,10,10],"BBOX":[0,0,100,100]},"prompt":"Change"})");
+	EXPECT_EQ(canvas_run_contract_validate(rectangle, "img_inpaint", duplicate), NB_ERR_INVAL);
+}
+
+TEST(CanvasContractTest, PreservesTextReferenceIntentAndPinnedSourceHashInCanonicalParameters)
+{
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"items":[
+{"id":"brief","kind":"note","text":"Keep the blue background"},
+{"id":"image","kind":"generation","modality":"image","prompt":"Poster","settings":{
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}],
+"edges":[{"source":"brief","target":"image","role":"style","strength":0.75}]})");
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	char *input NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_input(nullptr, "owner", document,
+		cJSON_GetArrayItem(cJSON_GetObjectItem(document, "items"), 1), request,
+		&input, &contract), NB_OK);
+	ASSERT_NE(input, nullptr);
+	EXPECT_NE(std::string(input).find("source_node_id=brief; role=style; strength=0.75"),
+		std::string::npos);
+	EXPECT_NE(std::string(input).find("Keep the blue background"), std::string::npos);
+	cJSON *hard = cJSON_GetObjectItem(contract, "parameters");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(hard, "model_key")), "");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(hard, "source_sha256")),
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+	cJSON *parameters NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(hard, true);
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters), NB_OK);
+	cJSON_DeleteItemFromObjectCaseSensitive(parameters, "source_sha256");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters), NB_ERR_INVAL);
+	cJSON_AddStringToObject(parameters, "source_sha256",
+		"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters), NB_ERR_INVAL);
+}
+
+TEST_F(FastcgiCanvasTest, AtomicResultCommitRejectsCancellationAndRollsBackRunOnBoardConflict)
+{
+	const char *document = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"text","kind":"generation","modality":"text","prompt":"Original",
+"x":0,"y":0,"width":360,"height":440}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", document, &board), NB_OK);
+	cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"status":"running",
+"request":{"request_id":"atomic-result","node_ids":["text"]},
+"steps":[{"node_id":"text","status":"running","agent_id":"/root/text",
+"turn_id":"child","prompt":"Original"}]})");
+	cJSON_AddStringToObject(cJSON_GetObjectItem(value, "request"), "revision", board.revision);
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "atomic-result", "0",
+		value, &run), NB_OK);
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(run);
+	const char *revision = cJSON_GetStringValue(cJSON_GetObjectItem(record, "revision"));
+	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
+	char fingerprint[65] = {};
+	ASSERT_EQ(canvas_run_fingerprint(parsed, "text", fingerprint), NB_OK);
+	struct fcgi_canvas_board before NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	char *prepared NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_run_prepare(store, "canvas-session", owner, "text", "child", "Result",
+		fingerprint, "", cJSON_GetArrayItem(cJSON_GetObjectItem(value, "steps"), 0),
+		&before, &prepared), NB_OK);
+	cJSON *cancelled NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(value, true);
+	cJSON_ReplaceItemInObjectCaseSensitive(cancelled, "status",
+		cJSON_CreateString("cancelled"));
+	cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(
+		cJSON_GetObjectItem(cancelled, "steps"), 0), "status",
+		cJSON_CreateString("cancelled"));
+	char *stopped NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "atomic-result",
+		revision, cancelled, &stopped), NB_OK);
+	char *rejected NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(canvas_run_commit_result(store, "canvas-session", owner, "atomic-result",
+		revision, value, before.revision, prepared, &rejected), NB_ERR_AGAIN);
+	struct fcgi_canvas_board retained NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &retained), NB_OK);
+	EXPECT_STREQ(retained.document, board.document);
+	cJSON *stopped_record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(stopped);
+	char *restarted NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "atomic-result",
+		cJSON_GetStringValue(cJSON_GetObjectItem(stopped_record, "revision")), value,
+		&restarted), NB_OK);
+	cJSON *restarted_record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(restarted);
+	cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(
+		cJSON_GetObjectItem(parsed, "items"), 0), "prompt",
+		cJSON_CreateString("New direction"));
+	char *changed NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(parsed);
+	struct fcgi_canvas_board edited NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, board.revision,
+		changed, &edited), NB_OK);
+	EXPECT_EQ(canvas_run_commit_result(store, "canvas-session", owner, "atomic-result",
+		cJSON_GetStringValue(cJSON_GetObjectItem(restarted_record, "revision")), value,
+		before.revision, prepared, &rejected), NB_ERR_AGAIN);
+	char *unchanged NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "atomic-result",
+		&unchanged), NB_OK);
+	EXPECT_STREQ(unchanged, restarted);
+}
+
+static int canvas_contract_media_call(const char *, struct tool_result *result, void *data)
+{
+	int *calls = static_cast<int *>(data);
+	(*calls)++;
+	return tool_result_success_text_copy(result, "Generated");
+}
+
+TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualCallProvenance)
+{
+	const char *document = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"image","kind":"generation","modality":"image","prompt":"Poster",
+"x":0,"y":0,"width":360,"height":440}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", document, &board), NB_OK);
+	cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"status":"running",
+"turn_id":"parent","completed":0,"total":1,"request":{"node_ids":["image"]},
+"steps":[{"node_id":"image","status":"running","agent_id":"/root/image",
+"turn_id":"child","tool_call_ids":[],"contract":{"tool":"img_gen","modality":"image",
+"model_key":"picture","parameters":{"model_key":"picture","size":"1024x1024",
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}}]})");
+	cJSON *request = cJSON_GetObjectItem(value, "request");
+	cJSON_AddStringToObject(request, "request_id", "contract-run");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "contract-run", "0",
+				    value, &run), NB_OK);
+	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);
+	int calls = 0;
+	struct tool_spec spec = {};
+	spec.name = "img_gen";
+	spec.exec = canvas_contract_media_call;
+	spec.input_schema = "{\"type\":\"object\"}";
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE;
+	spec.user_data = &calls;
+	ASSERT_EQ(tool_register_borrow(&registry, &spec), NB_OK);
+	struct tool_registry child NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &child);
+	ASSERT_EQ(tool_registry_copy(&child, &registry), NB_OK);
+	runtime.turn_id = "child";
+	runtime.agent_id = "/root/image";
+	runtime.agent_depth = 1;
+	runtime.root_session_id = 1;
+	runtime.tool_call_id = "approved-image";
+	EXPECT_EQ(tool_exec(&child, "img_gen", R"({"prompt":"Poster","size":"1024x1024"})",
+			    &result), NB_ERR_INVAL);
+	EXPECT_EQ(tool_exec(&child, "img_gen",
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"other"})",
+		&result), NB_ERR_INVAL);
+	EXPECT_EQ(calls, 0);
+	EXPECT_EQ(tool_exec(&child, "img_gen",
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})", &result),
+		NB_ERR_INVAL);
+	const struct permission_policy readonly = {PERMISSION_READ_ONLY, PERMISSION_NEVER,
+						   PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &readonly), NB_OK);
+	EXPECT_LT(tool_exec(&child, "img_gen",
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture",
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"})", &result), 0);
+	EXPECT_EQ(calls, 0);
+	char *denied NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "contract-run",
+				     &denied), NB_OK);
+	EXPECT_STREQ(run, denied);
+	const struct permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	ASSERT_EQ(tool_exec(&child, "img_gen",
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture",
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"})",
+		&result), NB_OK);
+	EXPECT_EQ(calls, 1);
+	char *stored NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "contract-run",
+				     &stored), NB_OK);
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(stored);
+	cJSON *saved_value = cJSON_GetObjectItem(record, "value");
+	cJSON *step = cJSON_GetArrayItem(cJSON_GetObjectItem(saved_value, "steps"), 0);
+	ASSERT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(step, "tool_call_ids")), 1);
+
+	char wrong[64] = {}, changed_hash[64] = {}, correct[64] = {};
+	std::string prefix = std::string(owner) + "/";
+	ASSERT_EQ(store_artifact_register_generated(store, owner, "canvas-session",
+		"image", "image/png",
+		"wrong.png", (prefix + "wrong.png").c_str(), 5,
+		R"({"turn_id":"child","agent_id":"/root/image","tool_call_id":"other-node",
+"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024",
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}})",
+		wrong), NB_OK);
+	ASSERT_EQ(store_artifact_register_generated(store, owner, "canvas-session",
+		"image", "image/png", "changed.png", (prefix + "changed.png").c_str(), 5,
+		R"({"turn_id":"child","agent_id":"/root/image","tool_call_id":"approved-image",
+"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024",
+"source_sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}})",
+		changed_hash), NB_OK);
+	ASSERT_EQ(store_artifact_register_generated(store, owner, "canvas-session",
+		"image", "image/png",
+		"correct.png", (prefix + "correct.png").c_str(), 5,
+		R"({"turn_id":"child","agent_id":"/root/image","tool_call_id":"approved-image",
+"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024",
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}})",
+		correct), NB_OK);
+	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
+	char fingerprint[65];
+	ASSERT_EQ(canvas_run_fingerprint(parsed, "image", fingerprint), NB_OK);
+	EXPECT_EQ(canvas_run_record(store, "canvas-session", owner, "image", "child", "",
+		fingerprint, wrong, step), NB_ERR_NOT_FOUND);
+	EXPECT_EQ(canvas_run_record(store, "canvas-session", owner, "image", "child", "",
+		fingerprint, changed_hash, step), NB_ERR_NOT_FOUND);
+	EXPECT_EQ(Document(), document);
+	ASSERT_EQ(canvas_run_record(store, "canvas-session", owner, "image", "child", "",
+		fingerprint, correct, step), NB_OK);
+	EXPECT_NE(Document().find(correct), std::string::npos);
+}
+
+TEST_F(FastcgiCanvasTest, NumberedImageEditsValidateBoundsIdentityAndPinnedSourceSettings)
+{
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+"format":"morph.canvas","version":1,"items":[{"id":"edit","kind":"generation",
+"modality":"image","prompt":"Preserve face and lighting","x":0,"y":0,
+"width":360,"height":440,"settings":{"operation":"inpaint","count":1,
+"source_width":1000,"source_height":500,
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+"edits":[{"id":"1","region":{"x":10,"y":20,"width":30,"height":40},
+"label":"Make jacket blue"},{"id":"2","region":{"x":20,"y":30,"width":10,"height":10},
+"label":"Make buttons gold"}]}}]})");
+	ASSERT_NE(document, nullptr);
+	EXPECT_EQ(canvas_document_validate(document), NB_OK);
+	auto invalid = [&](auto change) {
+		cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(document, true);
+		cJSON *node = cJSON_GetArrayItem(cJSON_GetObjectItem(changed, "items"), 0);
+		cJSON *settings = cJSON_GetObjectItem(node, "settings");
+		cJSON *edits = cJSON_GetObjectItem(settings, "edits");
+		change(node, settings, edits);
+		EXPECT_EQ(canvas_document_validate(changed), NB_ERR_INVAL);
+	};
+	for (const char *key : {"source_sha256", "source_width", "source_height"})
+		invalid([&](cJSON *, cJSON *settings, cJSON *) {
+			cJSON_DeleteItemFromObjectCaseSensitive(settings, key);
+		});
+
+	invalid([](cJSON *, cJSON *settings, cJSON *) {
+		cJSON_ReplaceItemInObjectCaseSensitive(settings, "edits", cJSON_CreateArray());
+	});
+	invalid([](cJSON *, cJSON *, cJSON *edits) {
+		for (int index = 2; index < 9; index++)
+			cJSON_AddItemToArray(edits, cJSON_Duplicate(cJSON_GetArrayItem(edits, 0), true));
+	});
+	invalid([](cJSON *, cJSON *, cJSON *edits) {
+		cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(edits, 0), "id",
+			cJSON_CreateString("2"));
+	});
+	invalid([](cJSON *, cJSON *, cJSON *edits) {
+		cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(edits, 0), "label",
+			cJSON_CreateString(" \t\n"));
+	});
+	invalid([](cJSON *, cJSON *, cJSON *edits) {
+		cJSON_AddStringToObject(cJSON_GetArrayItem(edits, 0), "id", "1");
+	});
+	for (const auto &change : std::vector<std::pair<const char *, double>>{
+		{"x", -1}, {"width", 0}, {"x", 80}, {"height", 90}})
+		invalid([&](cJSON *, cJSON *, cJSON *edits) {
+			cJSON *region = cJSON_GetObjectItem(cJSON_GetArrayItem(edits, 0), "region");
+			cJSON_ReplaceItemInObjectCaseSensitive(region, change.first,
+				cJSON_CreateNumber(change.second));
+		});
+
+	invalid([](cJSON *, cJSON *settings, cJSON *) {
+		cJSON_ReplaceItemInObjectCaseSensitive(settings, "operation",
+			cJSON_CreateString("expand"));
+	});
+	invalid([](cJSON *, cJSON *settings, cJSON *edits) {
+		cJSON_AddItemToObject(settings, "region", cJSON_Duplicate(
+			cJSON_GetObjectItem(cJSON_GetArrayItem(edits, 0), "region"), true));
+	});
+	invalid([](cJSON *, cJSON *settings, cJSON *) {
+		cJSON_ReplaceItemInObjectCaseSensitive(settings, "count", cJSON_CreateNumber(2));
+	});
+	invalid([](cJSON *node, cJSON *, cJSON *) {
+		cJSON_ReplaceItemInObjectCaseSensitive(node, "modality", cJSON_CreateString("video"));
+	});
+}
+
+TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnectionsChange)
+{
+	const char *document = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"first","kind":"generation","modality":"text","prompt":"A",
+"x":0,"y":0,"width":360,"height":440},
+{"id":"dependent","kind":"generation","modality":"text","prompt":"B",
+"x":400,"y":0,"width":360,"height":440},
+{"id":"independent","kind":"generation","modality":"text","prompt":"C",
+"x":0,"y":500,"width":360,"height":440}],
+"edges":[{"id":"edge","source":"first","target":"dependent","type":"text"}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", document, &board), NB_OK);
+	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+"request_id":"frozen-run","node_ids":["dependent","independent"]})");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_plan(parsed, request, &plan), NB_OK);
+	cJSON *planned_steps = cJSON_GetObjectItem(plan, "steps");
+	ASSERT_EQ(cJSON_GetArraySize(planned_steps), 3);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(cJSON_GetArrayItem(planned_steps, 0),
+		"dependencies")), 0);
+	cJSON *dependencies = cJSON_GetObjectItem(cJSON_GetArrayItem(planned_steps, 1),
+		"dependencies");
+	ASSERT_EQ(cJSON_GetArraySize(dependencies), 1);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetArrayItem(dependencies, 0)), "first");
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(cJSON_GetArrayItem(planned_steps, 2),
+		"dependencies")), 0);
+	cJSON_ReplaceItemInObjectCaseSensitive(plan, "status", cJSON_CreateString("running"));
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "frozen-run",
+		"0", plan, &run), NB_OK);
+	cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(
+		cJSON_GetObjectItem(parsed, "edges"), 0), "target", cJSON_CreateString("independent"));
+	char *changed NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(parsed);
+	struct fcgi_canvas_board edited NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, board.revision,
+		changed, &edited), NB_OK);
+	struct tool_runtime_context runtime = {};
+	runtime.user_id = owner;
+	runtime.agent_id = "/root/worker";
+	runtime.agent_depth = 1;
+	runtime.root_session_id = 1;
+	runtime.turn_id = "worker-turn";
+	cJSON *claim NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"run_id":"frozen-run","node_id":"dependent"})");
+	char *blocked NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
+		false, &blocked), NB_ERR_AGAIN);
+	cJSON_ReplaceItemInObjectCaseSensitive(claim, "node_id", cJSON_CreateString("independent"));
+	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
+		false, &blocked), NB_ERR_STALE);
+	char *cancelled NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
+		"frozen-run", "first", &cancelled), NB_OK);
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(cancelled);
+	cJSON *value = cJSON_GetObjectItem(record, "value");
+	cJSON *steps = cJSON_GetObjectItem(value, "steps");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(steps, 0),
+		"status")), "cancelled");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(steps, 1),
+		"status")), "cancelled");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(steps, 2),
+		"status")), "pending");
+	for (cJSON *step = steps->child; step; step = step->next)
+		cJSON_DeleteItemFromObjectCaseSensitive(step, "dependencies");
+
+	char *legacy NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "frozen-run",
+		cJSON_GetStringValue(cJSON_GetObjectItem(record, "revision")), value, &legacy), NB_OK);
+	EXPECT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
+		"frozen-run", "independent", &blocked), NB_ERR_UNSUPPORTED);
+	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
+		false, &blocked), NB_ERR_UNSUPPORTED);
+	char *retained NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "frozen-run",
+		&retained), NB_OK);
+	EXPECT_STREQ(retained, legacy);
+}
+
+TEST_F(FastcgiCanvasTest, CancelPendingBranchKeepsIndependentStepsAndRejectsRootIsolation)
+{
+	const char *document = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"first","kind":"generation","modality":"text","prompt":"A",
+"x":0,"y":0,"width":360,"height":440},
+{"id":"dependent","kind":"generation","modality":"text","prompt":"B",
+"x":400,"y":0,"width":360,"height":440},
+{"id":"independent","kind":"generation","modality":"text","prompt":"C",
+"x":0,"y":500,"width":360,"height":440}],
+"edges":[{"id":"edge","source":"first","target":"dependent","type":"text"}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", document, &board), NB_OK);
+	cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+"status":"running","turn_id":"root",
+"steps":[{"node_id":"first","status":"pending","dependencies":[]},
+{"node_id":"dependent","status":"pending","dependencies":["first"]},
+{"node_id":"independent","status":"running","agent_id":"/root","turn_id":"root",
+"dependencies":[]}]})");
+	cJSON *request = cJSON_AddObjectToObject(value, "request");
+	cJSON_AddStringToObject(request, "request_id", "branch-run");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	cJSON *targets = cJSON_AddArrayToObject(request, "node_ids");
+	cJSON_AddItemToArray(targets, cJSON_CreateString("first"));
+	cJSON_AddItemToArray(targets, cJSON_CreateString("dependent"));
+	cJSON_AddItemToArray(targets, cJSON_CreateString("independent"));
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "branch-run",
+				    "0", value, &run), NB_OK);
+	char *cancelled NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
+		"branch-run",
+		"first", &cancelled), NB_OK);
+	cJSON *result NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(cancelled);
+	cJSON *steps = cJSON_GetObjectItem(cJSON_GetObjectItem(result, "value"), "steps");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
+		cJSON_GetArrayItem(steps, 0), "status")), "cancelled");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
+		cJSON_GetArrayItem(steps, 1), "status")), "cancelled");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
+		cJSON_GetArrayItem(steps, 2), "status")), "running");
+	char *unsupported NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
+		"branch-run",
+		"independent", &unsupported), NB_ERR_UNSUPPORTED);
+	EXPECT_EQ(unsupported, nullptr);
+}

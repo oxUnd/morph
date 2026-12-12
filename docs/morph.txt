@@ -301,15 +301,54 @@ Important sections:
 
 Named text/image/video/audio options are described in |morph-model-options|.
 Media tools accept model_key for a complete configured option, or a legacy
-model on the already configured provider; these fields are exclusive. Request
-views do not change saved defaults, endpoints or credentials. Image tools also
+model on the already configured provider; these fields are exclusive. An explicit
+model_key="" selects the original configured default; omitting model_key keeps
+the current session binding. Canvas passes the empty key explicitly for Default.
+Request views do not change saved defaults, endpoints or credentials. Image tools also
 accept a preset or freeform style, seed (0..2147483647, Volcengine image adapter),
 and background
 (auto/opaque/transparent, supported GPT image adapters). img_gen accepts a PNG
 alpha mask with one reference image: transparent pixels are edited and opaque
-pixels retained. Unsupported masks, seeds and transparency fail explicitly.
+pixels retained. Masks must match the source dimensions. Masked edits and
+img_inpaint normalize the generated candidate to the source dimensions and
+composite only the selected pixels into a lossless PNG; decoded source RGBA
+outside the selected rectangle union or under an opaque mask stays exact.
+Partial mask alpha blends the boundary. The image editor displays one frozen source download and
+binds its bytes with a SHA-256 digest; a changed source fails before a provider
+request. Provider work and compositing then use private copies of the same bytes.
+Rectangle and brush-mask edits reject rotated/mirrored or malformed EXIF
+orientation before provider calls: export a normalized PNG copy first. Browser
+crop and expansion already render a normalized PNG; background removal has no
+region-coordinate restriction. Unsupported masks, seeds and transparency fail
+explicitly.
 Chat is the only entry point for generation execution. Canvas submits creative
-intent to its owning conversation; parallel branches use Chat's existing agents.
+intent to its owning conversation; every new step/variant executes in an existing
+Chat child-agent turn. The root Chat agent coordinates and may reuse completed
+dependency inputs. Claimed media steps bind their required tool, model and hard
+parameters to the ordinary tool permission path and verify output provenance.
+Duplicate/mixed-case hard arguments are rejected. Text claims also verify the
+actual complete configured connection, including Default. Result publication
+and run progress commit atomically; a cancelled claim cannot publish a late result.
+New runs freeze generation dependencies at acceptance for readiness and branch
+Stop scope; later board-edge edits cannot broaden or narrow that cancellation.
+Older runs without this metadata need global Stop and a new run for remaining steps.
+The image editor keeps Chat interactive and offers direct region handles, image
+zoom/pan, Add/Subtract brushes with undo, crop ratios/output sizes, asymmetric
+expansion and original/result review. Generation remains Chat-owned; closing
+the editor does not cancel its turn.
+The independent Annotations tool adds 1-8 numbered rectangles on one image, each
+with its own required direction. Draw a box, click to place a 10% x 10% adjustable
+box, or use Add annotation. Region-list titles select and center their boxes;
+editing a direction selects its region without moving the view. Move, resize,
+delete and per-region instruction edits enter local undo/redo. Deletion renumbers the regions.
+Optional common direction applies to all regions. One submission creates one
+Chat-owned edit step and one provider request for a shared result. Overlapping
+or nested regions are allowed; conflicting directions have no implicit priority.
+Only pixels inside their rectangle union are used from the generated candidate.
+img_inpaint enables this mode with annotation.batch_regions=true, one source with
+its width/height, explicit pixels/normalized coordinate_space, 1-8 labeled boxes
+and a top-level source_sha256 matching the frozen source bytes. Unflagged multi-box requests
+retain their existing sequential behavior.
 Canvas exposes these options, separate variants and direct image editing; see
 |morph-web-canvas| for durable workflows, recovery and media-package export.
 Canvas text results render Markdown in cards and version previews while retaining
@@ -322,7 +361,15 @@ one canvas_apply layout operation, with optional node_ids and right/down directi
 Equivalent pages retain their reading order; node_ids can set an explicit order.
 Groups stay together and locked/running groups stay fixed. Connections
 adapt to facing card edges during movement/resizing and use the same geometry in
-exports, preserving dependency direction. See |morph-web-canvas|.
+exports, preserving dependency direction. Find card searches names, note text,
+generation directions/results and IDs. Focus selected branch shows its ancestors
+and descendants without adding siblings; it changes the view only. Connections
+have direction arrows and selectable role/strength details with guarded disconnect.
+Use in message resolves exact selected result versions and appends reference-only
+node/version identity without sending; frames expand recursively. Run selected
+uses generation steps inside selected frames and never promotes a selected note
+or file to a full-board run. Branch Stop interrupts its Chat worker and dependent
+steps; Stop entire workflow interrupts the owning turn. See |morph-web-canvas|.
 
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.
@@ -421,7 +468,9 @@ selection also updates tokenizer/context limits and compression budgets.
 
 img_gen, img_inpaint, img_compose, vid_gen and audio_gen accept model_key for one
 call. These calls own independent clients under normal permissions and quotas,
-without changing session selections. Raw model overrides and the CLI /model
+without changing session selections. model_key="" selects the original configured
+default; omitting it retains the session's current model binding. Raw model
+overrides and the CLI /model
 command retain their current-provider semantics. The Web Canvas selector retains
 only configured choices, read from model.get's credential-free model_catalog.
 Creation/settings selectors open a page-owned list below the field, aligned to
@@ -920,7 +969,7 @@ Creative and processing tools include:
 	img_qa		Answer questions about an image.
 	img_gen		Create or transform images.
 	img_annotate	Ask the user to mark an image.
-	img_inpaint	Edit labeled bounding boxes.
+	img_inpaint	Edit labeled boxes; batch_regions applies 1-8 in one request.
 	img_compose	Blend labeled objects between images.
 	img_resize	Resize images.
 	img_convert	Convert image formats.

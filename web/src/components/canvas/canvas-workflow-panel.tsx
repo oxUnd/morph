@@ -16,6 +16,8 @@ import { useSyncExternalStore } from "react";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
+import { canvasReferenceLabel } from "@/lib/canvas-creative";
+import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
@@ -33,8 +35,11 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
   const state = store.getSnapshot();
   const nodes = state.document.items.filter((item) => item.kind === "generation");
   if (!nodes.length) return null;
-  const targets = nodes.filter((item) => selected.includes(item.id)).map((item) => item.id);
+  const targets = canvasRunSelection(state.document, selected);
+  const effective = selected.length ? targets : nodes.map((item) => item.id);
+  const scope = canvasRunScope(state.document, effective);
   const disabled = state.role !== "owner" || !state.ready || shared;
+  const selectionUnavailable = selected.length > 0 && !targets.length;
   if (progress.running)
     return (
       <Button
@@ -55,12 +60,18 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
       <Button
         size="sm"
         className="rounded-r-none shadow-none"
-        disabled={disabled}
-        aria-label={targets.length ? "Run selected" : "Run all"}
+        disabled={disabled || selectionUnavailable}
+        aria-label={selected.length ? "Run selected" : "Run all"}
         title={
-          targets.length ? `Run ${targets.length} selected steps` : `Run all ${nodes.length} steps`
+          selectionUnavailable
+            ? "Select a generation step or a frame containing steps to run."
+            : selected.length
+              ? `Run ${targets.length} selected steps${scope.dependencies.length ? ` with ${scope.dependencies.length} connected dependencies` : ""}`
+              : `Run all ${nodes.length} steps`
         }
-        onClick={() => void runner.run(targets.length ? targets : nodes.map((item) => item.id))}
+        onClick={() => {
+          if (effective.length) void runner.run(effective);
+        }}
       >
         <Play />
         <span className="hidden @min-[480px]/canvas:inline">Run</span>
@@ -79,6 +90,41 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
           </Button>
         }
       >
+        <section aria-label="Workflow execution scope" className="px-2 py-2 text-[11px]">
+          {selectionUnavailable ? (
+            <p className="text-muted-foreground">This selection has no generation steps.</p>
+          ) : (
+            <>
+              <p className="font-medium">
+                {selected.length ? "Selected targets" : "All targets"} · {scope.targets.length}
+              </p>
+              <ul className="mt-1 max-h-24 space-y-0.5 overflow-auto text-muted-foreground">
+                {scope.targets.map((item) => (
+                  <li key={item.id} className="truncate" title={item.id}>
+                    {canvasReferenceLabel(item)}
+                  </li>
+                ))}
+              </ul>
+              {scope.dependencies.length > 0 && (
+                <>
+                  <p className="mt-2 font-medium">
+                    Connected dependencies · {scope.dependencies.length}
+                  </p>
+                  <ul className="mt-1 max-h-24 space-y-0.5 overflow-auto text-muted-foreground">
+                    {scope.dependencies.map((item) => (
+                      <li key={item.id} className="truncate" title={item.id}>
+                        {canvasReferenceLabel(item)}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-muted-foreground">
+                    Chat reuses matching completed inputs and runs dependencies that need updates.
+                  </p>
+                </>
+              )}
+            </>
+          )}
+        </section>
         <CanvasMenuAction
           icon={Play}
           disabled={!targets.length}
@@ -100,7 +146,14 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
 }
 
 export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
-  const { progress } = useWorkflow(store);
+  const { runner, progress } = useWorkflow(store);
+  const shared = useCanvas()?.shared;
+  const canRetry =
+    store.getSnapshot().role === "owner" &&
+    !shared &&
+    !progress.running &&
+    !!progress.error &&
+    progress.steps.some((step) => !["completed", "reused"].includes(step.status));
   if (!progress.error && !progress.running) return null;
   return (
     <p
@@ -111,6 +164,16 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
         (store.getSnapshot().serverRuns
           ? `Chat is running this workflow · ${progress.completed} of ${progress.total} completed · ${progress.active.length} active steps. Follow progress and approvals in the conversation; results stay in their steps.`
           : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
+      {canRetry && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-2"
+          onClick={() => void runner.retryIncomplete()}
+        >
+          Retry incomplete steps
+        </Button>
+      )}
     </p>
   );
 }
@@ -157,7 +220,13 @@ export function CanvasWorkflowPanel({
   const items = document.items;
   const node = selected.length === 1 ? items.find((item) => item.id === selected[0]) : undefined;
   if (!node || node.kind === "note") return null;
-  const readonly = state.role === "viewer" || progress.running || node.locked;
+  const step = progress.steps.find((step) => step.node_id === node.id);
+  const participating =
+    progress.running &&
+    (progress.steps.length
+      ? !!step && !["completed", "reused", "cancelled", "failed", "blocked"].includes(step.status)
+      : true);
+  const readonly = state.role === "viewer" || participating || node.locked;
   function patch(patch: Partial<CanvasItem>) {
     store.change(
       {

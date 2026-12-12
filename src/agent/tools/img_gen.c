@@ -168,6 +168,29 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	}
 
 	struct image_result img_res = {0};
+	struct image_input_snapshot pinned_source NB_CLEANUP(image_input_snapshot_cleanup) = {0};
+	const cJSON *hash_value = cJSON_GetObjectItemCaseSensitive(root, "source_sha256");
+	const char *expected_hash = cJSON_GetStringValue(hash_value);
+	if (hash_value) {
+		if (reference_count != 1 || image_source_sha256_validate(expected_hash)) {
+			cJSON_Delete(root);
+			tool_result_error_copy(result, "invalid_source_hash",
+				"source_sha256 requires one source and a lowercase SHA-256 hash");
+			return NB_ERR_INVAL;
+		}
+
+		int snapshot_rc = image_input_snapshot_create(references_to_send[0], output_dir,
+							     &pinned_source);
+		if (snapshot_rc || strcmp(expected_hash, pinned_source.sha256)) {
+			cJSON_Delete(root);
+			tool_result_error_copy(result, "source_changed",
+				"Source image changed since selection or could not be captured; reopen the editor");
+			return snapshot_rc ? snapshot_rc : NB_ERR_INVAL;
+		}
+
+		references_to_send[0] = pinned_source.path;
+	}
+
 	const cJSON *mask_value = cJSON_GetObjectItemCaseSensitive(root, "mask");
 	const char *mask = cJSON_GetStringValue(mask_value);
 	char mask_path[PATH_MAX];
@@ -209,7 +232,37 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		return NB_ERR_NOMEM;
 	snprintf(msg, msg_len, "image generated: %s (%dx%d)",
 		 img_res.path, img_res.width, img_res.height);
-	(void)tool_result_success_json_text_copy(result, msg);
+	if (img_res.protected_pixels_preserved) {
+		tool_result_success_format(result,
+			"image generated: %s (%dx%d); protected source pixels preserved exactly; "
+			"full-frame candidate %dx%d normalized to source %dx%d as lossless PNG",
+			img_res.path, img_res.width, img_res.height, img_res.candidate_width,
+			img_res.candidate_height, img_res.source_width, img_res.source_height);
+	} else {
+		tool_result_success_json_text_copy(result, msg);
+	}
+
+	if (img_res.source_sha256[0]) {
+		cJSON *meta NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		if (!meta ||
+		    !cJSON_AddStringToObject(meta, "source_sha256", img_res.source_sha256) ||
+		    !cJSON_AddBoolToObject(meta, "protected_pixels_preserved",
+					    img_res.protected_pixels_preserved) ||
+		    !cJSON_AddBoolToObject(meta, "normalized_full_frame",
+			img_res.protected_pixels_preserved &&
+			(img_res.candidate_width != img_res.source_width ||
+			 img_res.candidate_height != img_res.source_height)) ||
+		    !cJSON_AddNumberToObject(meta, "source_width", img_res.source_width) ||
+		    !cJSON_AddNumberToObject(meta, "source_height", img_res.source_height) ||
+		    !cJSON_AddNumberToObject(meta, "candidate_width", img_res.candidate_width) ||
+		    !cJSON_AddNumberToObject(meta, "candidate_height", img_res.candidate_height))
+			return NB_ERR_NOMEM;
+
+		int meta_rc = tool_result_set_meta_copy(result, meta);
+		if (meta_rc)
+			return meta_rc;
+	}
+
 	(void)tool_result_add_image_copy(result, img_res.path, img_res.width, img_res.height);
 	nb_log_write(result && result->runtime ? result->runtime->http.logger : NULL, NB_LOG_DEBUG,
 		     "img_gen: %s", msg);

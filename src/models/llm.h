@@ -224,12 +224,15 @@ struct model *model_request_view_init(const struct model *source,
 /* Applies bounded public media overrides to a request view, never its source. */
 int model_media_options_apply(struct model *view, const cJSON *parameters);
 #define MODEL_MEDIA_OPTIONS_SCHEMA                                                                 \
-	"\"model_key\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":63,"                  \
-	"\"description\":\"Configured model alias for this media type; exclusive with model\"}," \
+	"\"model_key\":{\"type\":\"string\",\"maxLength\":63,"                                   \
+	"\"description\":\"Configured media alias; empty selects configured default, omitted keeps " \
+	"current model; exclusive with model\"},"                                                   \
 	"\"model\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":127,"                        \
 	"\"description\":\"Model on the configured provider; does not change defaults\"},"
 #define MODEL_IMAGE_OPTIONS_SCHEMA                                                                 \
 	MODEL_MEDIA_OPTIONS_SCHEMA                                                                 \
+	"\"source_sha256\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\","               \
+	"\"description\":\"Expected SHA-256 of the single source image; abort if its bytes changed\"}," \
 	"\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":2147483647,"                     \
 	"\"description\":\"Reproducible seed; requires the Volcengine image adapter\"},"           \
 	"\"background\":{\"type\":\"string\",\"enum\":[\"auto\",\"opaque\",\"transparent\"],"      \

@@ -308,6 +308,77 @@ describe("executable canvas workflows", () => {
 });
 
 describe("durable server workflow client", () => {
+  it("cancels one child branch without stopping its independent sibling or the Chat turn", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { runner, stream } = await setup();
+    const record = {
+      id: "parallel-run",
+      session_id: "session",
+      author: "owner",
+      revision: "r",
+      updated_at: 1,
+      value: {
+        turn_id: "chat-turn",
+        status: "running" as const,
+        completed: 0,
+        total: 2,
+        request: { request_id: "parallel-run", revision: "0", node_ids: ["first", "second"] },
+        steps: [
+          { node_id: "first", status: "running", agent_id: "/root/first" },
+          { node_id: "second", status: "running", agent_id: "/root/second" },
+        ],
+      },
+    };
+    vi.mocked(api.canvasRuns).mockResolvedValue({ items: [record] });
+    await runner.syncRemote();
+    const stop = vi.spyOn(stream, "stop").mockResolvedValue();
+    vi.mocked(api.cancelCanvasRun).mockResolvedValue({
+      ...record,
+      value: {
+        ...record.value,
+        steps: [{ ...record.value.steps[0], status: "cancelled" }, record.value.steps[1]],
+      },
+    });
+    await runner.cancel("first");
+    expect(api.cancelCanvasRun).toHaveBeenCalledWith("session", "parallel-run", "first");
+    expect(runner.getSnapshot()).toMatchObject({
+      running: true,
+      current: "second",
+      active: ["second"],
+    });
+    expect(stop).not.toHaveBeenCalled();
+    stream.destroy();
+  });
+  it("retries only unfinished targets and retains completed steps as reusable dependencies", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { runner, stream } = await setup();
+    vi.mocked(api.canvasRuns).mockResolvedValue({
+      items: [
+        {
+          id: "failed-run",
+          session_id: "session",
+          author: "owner",
+          revision: "r",
+          updated_at: 1,
+          value: {
+            status: "failed",
+            completed: 1,
+            total: 2,
+            request: { request_id: "failed-run", revision: "0", node_ids: ["done", "failed"] },
+            steps: [
+              { node_id: "done", status: "completed" },
+              { node_id: "failed", status: "cancelled" },
+            ],
+          },
+        },
+      ],
+    });
+    await runner.syncRemote();
+    const run = vi.spyOn(runner, "run").mockResolvedValue();
+    await runner.retryIncomplete();
+    expect(run).toHaveBeenCalledWith(["failed"]);
+    stream.destroy();
+  });
   it("attaches an empty Canvas submission to the ordinary Chat turn without consuming its draft", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
     const { stream, runner } = await setup();

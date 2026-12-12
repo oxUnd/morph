@@ -75,7 +75,7 @@ int fcgi_turn_events_message(struct fcgi_turn_job *view, const struct runtime_me
 	cJSON_DeleteItemFromObjectCaseSensitive(payload, "agent_id");
 	cJSON_AddStringToObject(payload, "agent_id", agent);
 	cJSON_AddNumberToObject(payload, "sequence", (double)message->sequence);
-	int media_rc = fcgi_media_track_event(view, name, *agent ? agent : "/root", data);
+	int media_rc = fcgi_media_track_event(view, name, *agent ? agent : "/root", payload);
 	if (media_rc)
 		return media_rc;
 

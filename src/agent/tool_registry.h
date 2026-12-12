@@ -67,6 +67,12 @@ void tool_desc_move(struct tool_desc *out, struct tool_desc *source);
 
 typedef int (*tool_exec_fn)(const char *args_json, struct tool_result *result, void *user_data);
 typedef void (*tool_user_data_destroy_fn)(void *user_data);
+struct tool_runtime_context;
+/* Domain guards validate before authorization (authorized=false), then recheck
+ * and bind provenance before execution (true). Denial must not bind a call.
+ * Guards are retained with their tool binding and copied to child registries. */
+typedef int (*tool_validate_call_fn)(void *user_data, const char *name, const char *args_json,
+				   const struct tool_runtime_context *runtime, bool authorized);
 
 struct prompt_context_input;
 typedef void (*tool_environment_fn)(void *user_data, struct prompt_context_input *out);
@@ -91,6 +97,7 @@ struct tool_spec {
 	tool_exec_fn exec;
 	tool_environment_fn get_environment;
 	tool_refresh_context_fn refresh_context;
+	tool_validate_call_fn validate_call;
 	tool_background_list_fn background_list;
 	tool_background_collect_fn background_collect;
 	tool_background_cancel_fn background_cancel;
@@ -108,6 +115,7 @@ struct tool_entry {
 	tool_exec_fn exec;
 	tool_environment_fn get_environment;
 	tool_refresh_context_fn refresh_context;
+	tool_validate_call_fn validate_call;
 	tool_background_list_fn background_list;
 	tool_background_collect_fn background_collect;
 	tool_background_cancel_fn background_cancel;
@@ -129,6 +137,7 @@ struct tool_handle {
 	tool_exec_fn exec;
 	tool_environment_fn get_environment;
 	tool_refresh_context_fn refresh_context;
+	tool_validate_call_fn validate_call;
 	tool_background_list_fn background_list;
 	tool_background_collect_fn background_collect;
 	tool_background_cancel_fn background_cancel;
@@ -197,6 +206,9 @@ void tool_handle_release(struct tool_handle *handle);
 /* Missing tools and tools without a refresh callback are successful no-ops.
  * The registry retains the binding while running the callback outside its lock. */
 int tool_refresh_context(struct tool_registry *reg, const char *name);
+int tool_registry_validate_call(struct tool_registry *reg, const char *name,
+				const char *args_json,
+				const struct tool_runtime_context *runtime, bool authorized);
 int tool_set_timeout(struct tool_registry *reg, const char *name, int timeout_seconds);
 int tool_timeout_seconds(struct tool_registry *reg, const char *name);
 void tool_entry_cleanup_user_data(struct tool_registry *reg);

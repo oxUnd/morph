@@ -22,6 +22,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <limits.h>
+#include <math.h>
 
 struct img_inpaint_context {
 	struct model *image_llm;
@@ -39,9 +40,23 @@ struct inpaint_img {
 	int W;
 	int H;
 	int applied;
+	int candidate_width;
+	int candidate_height;
+	int normalized;
+	struct image_input_snapshot source;
 	char current_ref[PATH_MAX];
 	char final_path[PATH_MAX];
 };
+
+static void inpaint_images_cleanup(nb_vec *images)
+{
+	for (size_t index = 0; index < nb_vec_len(images); index++) {
+		struct inpaint_img *image = nb_vec_at(images, index);
+		image_input_snapshot_cleanup(&image->source);
+	}
+
+	nb_vec_cleanup(images);
+}
 
 /* Find existing per-image state by index, or append a fresh zeroed entry. */
 static struct inpaint_img *img_state_for(nb_vec *arr, int idx)
@@ -58,6 +73,186 @@ static struct inpaint_img *img_state_for(nb_vec *arr, int idx)
 	memset(it, 0, sizeof(*it));
 	it->image_index = idx;
 	return it;
+}
+
+static int img_inpaint_batch_error(struct tool_result *result, const char *message, int status)
+{
+	int rc = tool_result_error_copy(result, "invalid_batch_edit", message);
+	return rc ? rc : status;
+}
+
+static int img_inpaint_batch_region(const struct annotation_bbox *bbox,
+				    const char *coordinate_space, int width, int height,
+				    struct image_edit_region *out)
+{
+	struct annotation_rect rect = bbox->rect;
+	if (!strcmp(coordinate_space, "pixels")) {
+		rect.x /= width;
+		rect.y /= height;
+		rect.width /= width;
+		rect.height /= height;
+	}
+
+	if (!isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.width) ||
+	    !isfinite(rect.height) || rect.x < 0 || rect.y < 0 || rect.width <= 0 ||
+	    rect.height <= 0 || rect.x > 1 || rect.y > 1 ||
+	    rect.width > 1 - rect.x + 1e-9 || rect.height > 1 - rect.y + 1e-9)
+		return NB_ERR_INVAL;
+
+	struct image_edit_region region = {
+		.x = (int)floor(rect.x * width + 1e-9),
+		.y = (int)floor(rect.y * height + 1e-9),
+	};
+	region.width = (int)ceil(fmin(1.0, rect.x + rect.width) * width - 1e-9) - region.x;
+	region.height = (int)ceil(fmin(1.0, rect.y + rect.height) * height - 1e-9) - region.y;
+	if (region.width <= 0 || region.height <= 0)
+		return NB_ERR_INVAL;
+
+	*out = region;
+	return NB_OK;
+}
+
+static int img_inpaint_batch(struct img_inpaint_context *ctx,
+			     const struct annotation *annotation, const char *coordinate_space,
+			     const char *expected_hash, const char *user_prompt,
+			     const char *style, const char *size, struct tool_result *result)
+{
+	size_t count = nb_vec_len(&annotation->bboxes);
+	if (nb_vec_len(&annotation->images) != 1 || !count ||
+	    count > MORPH_IMAGE_EDIT_MAX_REGIONS || nb_vec_len(&annotation->arrows) ||
+	    !coordinate_space || !expected_hash)
+		return img_inpaint_batch_error(result,
+			"Batch edits require one source, 1..8 labeled rectangles, "
+			"explicit coordinates and source_sha256; arrows are not supported",
+			NB_ERR_INVAL);
+
+	const struct annotation_image *image = annotation_image_borrow(annotation, 0);
+	if (!image || image->width <= 0 || image->height <= 0)
+		return img_inpaint_batch_error(result,
+			"Batch edits require the frozen source width and height", NB_ERR_INVAL);
+
+	struct image_edit_region regions[MORPH_IMAGE_EDIT_MAX_REGIONS] = {0};
+	for (size_t index = 0; index < count; index++) {
+		const struct annotation_bbox *bbox = nb_vec_at(&annotation->bboxes, index);
+		if (bbox->image_index || nb_str_trim(nb_str_from_cstr(bbox->label)).len == 0 ||
+		    img_inpaint_batch_region(bbox, coordinate_space, image->width, image->height,
+					    &regions[index]))
+			return img_inpaint_batch_error(result,
+				"Every batch rectangle needs a label and positive area "
+				"within the source",
+				NB_ERR_INVAL);
+	}
+
+	const char *output_dir = ctx->tctx ? tool_context_output_dir_borrow(ctx->tctx) : NULL;
+	char resolved_source[PATH_MAX];
+	int rc = ctx->tctx
+		? tool_context_authorize_path(ctx->tctx, TOOL_PATH_READ, image->path,
+					      resolved_source, sizeof(resolved_source))
+		: nb_str_copy_to(nb_str_from_cstr(image->path), resolved_source,
+				 sizeof(resolved_source));
+	if (rc)
+		return img_inpaint_batch_error(result, "Cannot read the selected source image", rc);
+
+	struct image_input_snapshot source NB_CLEANUP(image_input_snapshot_cleanup) = {0};
+	rc = image_input_snapshot_create(resolved_source, output_dir, &source);
+	if (rc)
+		return img_inpaint_batch_error(result,
+			"Could not capture the selected source image", rc);
+
+	if (source.width != image->width || source.height != image->height ||
+	    strcmp(source.sha256, expected_hash))
+		return img_inpaint_batch_error(result,
+			"Source image changed since selection; reopen the editor", NB_ERR_INVAL);
+
+	if (source.orientation != 1)
+		return img_inpaint_batch_error(result,
+			"Precise edits require normalized image orientation; "
+			"export a PNG copy first",
+			NB_ERR_UNSUPPORTED);
+
+	nb_buf prompt NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!nb_buf_printf(&prompt,
+		"Edit the single reference image in one unified generation. The source frame is "
+		"%dx%d pixels. Apply all numbered region directions together. Coordinates use "
+		"the top-left image origin. Regions may overlap or nest; consider all their "
+		"directions together without assigning an implicit priority.\n",
+		source.width, source.height))
+		return NB_ERR_NOMEM;
+
+	for (size_t index = 0; index < count; index++) {
+		const struct annotation_bbox *bbox = nb_vec_at(&annotation->bboxes, index);
+		const struct image_edit_region *region = &regions[index];
+		if (!nb_buf_printf(&prompt,
+			"Region %zu: x=%d, y=%d, width=%d, height=%d pixels. Direction: %s\n",
+			index + 1, region->x, region->y, region->width, region->height,
+			bbox->label))
+			return NB_ERR_NOMEM;
+	}
+
+	if (user_prompt && *user_prompt &&
+	    !nb_buf_printf(&prompt, "Common direction for all regions: %s\n", user_prompt))
+		return NB_ERR_NOMEM;
+
+	if (!nb_buf_append_cstr(&prompt,
+		"Keep the surrounding lighting, perspective, color and style consistent. Return "
+		"the entire source frame, never only a crop, and do not draw region numbers or "
+		"annotation borders. The full-frame candidate will be mapped to the original "
+		"dimensions once. Only pixels in the union of the listed rectangles will be "
+		"used; every source RGBA pixel outside that union will be restored exactly."))
+		return NB_ERR_NOMEM;
+
+	struct image_result candidate = {0};
+	const char *references[] = {source.path};
+	rc = image_gen_create(ctx->image_llm, nb_buf_cstr(&prompt), style, size, references, 1,
+			      output_dir, &candidate);
+	if (rc)
+		return img_inpaint_batch_error(result,
+			ctx->image_llm->last_error[0] ? ctx->image_llm->last_error
+						      : "Batch image generation failed", rc);
+
+	nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!nb_buf_printf(&output, "%s.edit.png", candidate.path) ||
+	    nb_buf_len(&output) >= sizeof(candidate.path))
+		return NB_ERR_RANGE;
+
+	rc = image_composite_edit_regions_file(source.path, candidate.path, regions, count,
+					      nb_buf_cstr(&output));
+	if (rc)
+		return img_inpaint_batch_error(result,
+			"Could not preserve pixels outside the selected rectangle union", rc);
+
+	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *entries = response ? cJSON_AddArrayToObject(response, "results") : NULL;
+	cJSON *entry NB_CLEANUP(cJSON_DeleteOwner) = entries ? cJSON_CreateObject() : NULL;
+	if (!entry)
+		return NB_ERR_NOMEM;
+
+	if (!cJSON_AddNumberToObject(entry, "image_index", 0) ||
+	    !cJSON_AddStringToObject(entry, "output_path", nb_buf_cstr(&output)) ||
+	    !cJSON_AddNumberToObject(entry, "edits_applied", (double)count) ||
+	    !cJSON_AddBoolToObject(entry, "batch_regions", true) ||
+	    !cJSON_AddNumberToObject(entry, "provider_requests", 1) ||
+	    !cJSON_AddNumberToObject(entry, "source_width", source.width) ||
+	    !cJSON_AddNumberToObject(entry, "source_height", source.height) ||
+	    !cJSON_AddNumberToObject(entry, "candidate_width", candidate.width) ||
+	    !cJSON_AddNumberToObject(entry, "candidate_height", candidate.height) ||
+	    !cJSON_AddBoolToObject(entry, "normalized_full_frame",
+		candidate.width != source.width || candidate.height != source.height) ||
+	    !cJSON_AddBoolToObject(entry, "protected_pixels_preserved", true) ||
+	    !cJSON_AddStringToObject(entry, "source_sha256", source.sha256))
+		return NB_ERR_NOMEM;
+
+	if (!cJSON_AddItemToArray(entries, entry))
+		return NB_ERR_NOMEM;
+
+	entry = NULL;
+	char *text NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(response);
+	if (!text)
+		return NB_ERR_NOMEM;
+
+	rc = tool_result_success_json_text_copy(result, text);
+	return rc ? rc : tool_result_add_image_copy(result, nb_buf_cstr(&output), source.width,
+						    source.height);
 }
 
 static int img_inpaint_exec(const char *args_json, struct tool_result *result, void *user_data)
@@ -78,7 +273,8 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 		result->runtime, local.image_llm);
 	if (selection_rc != NB_OK) {
 		cJSON_Delete(root);
-		tool_result_error_copy(result, "invalid_model_key", "Unknown or invalid image model key");
+		tool_result_error_copy(result, "invalid_model_key",
+			"Unknown or invalid image model key");
 		return selection_rc;
 	}
 
@@ -112,6 +308,38 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 		return parse_rc;
 	}
 
+	const cJSON *annotation_input = annotation.owned;
+	const cJSON *hash_value = cJSON_GetObjectItemCaseSensitive(root, "source_sha256");
+	const char *expected_hash = cJSON_GetStringValue(hash_value);
+	if (hash_value && (nb_vec_len(&annotation.images) != 1 ||
+			   image_source_sha256_validate(expected_hash))) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_source_hash",
+			"source_sha256 requires one source and a lowercase SHA-256 hash");
+		return NB_ERR_INVAL;
+	}
+
+	if (!annotation_input)
+		annotation_input = root;
+
+	const cJSON *batch_value =
+		cJSON_GetObjectItemCaseSensitive(annotation_input, "batch_regions");
+	if (batch_value && !cJSON_IsBool(batch_value)) {
+		cJSON_Delete(root);
+		return img_inpaint_batch_error(result,
+			"batch_regions must be a boolean", NB_ERR_INVAL);
+	}
+
+	const char *coordinate_space = cJSON_GetStringValue(
+		cJSON_GetObjectItemCaseSensitive(annotation_input, "coordinate_space"));
+	if (coordinate_space && strcmp(coordinate_space, "pixels") &&
+	    strcmp(coordinate_space, "normalized")) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_coordinates",
+			"Unknown annotation coordinate space");
+		return NB_ERR_INVAL;
+	}
+
 	const char *user_prompt = NULL, *style = NULL, *size = NULL;
 	cJSON *up = cJSON_GetObjectItem(root, "prompt");
 	if (cJSON_IsString(up))
@@ -141,8 +369,14 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 	}
 
 	const char *output_dir = tctx ? tool_context_output_dir_borrow(tctx) : NULL;
+	if (cJSON_IsTrue(batch_value)) {
+		int rc = img_inpaint_batch(ctx, &annotation, coordinate_space, expected_hash,
+					   user_prompt, style, size, result);
+		cJSON_Delete(root);
+		return rc;
+	}
 
-	nb_vec imgs;
+	nb_vec imgs NB_CLEANUP(inpaint_images_cleanup) = {0};
 	struct inpaint_img *it;
 	if ((nb_vec_init(&imgs, sizeof(*it)), nb_vec_reserve(&imgs, 16) ? 0 : NB_ERR_NOMEM) != 0) {
 		annotation_cleanup(&annotation);
@@ -208,20 +442,87 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 							    sizeof(st_img->current_ref) - 1)),
 				st_img->current_ref, (sizeof(st_img->current_ref) - 1) + 1);
 			st_img->current_ref[sizeof(st_img->current_ref) - 1] = '\0';
-			st_img->W = image->width;
-			st_img->H = image->height;
-			if (st_img->W <= 0 || st_img->H <= 0)
-				(void)image_probe_size(resolved_in, &st_img->W, &st_img->H);
+			int probe_rc = image_input_snapshot_create(resolved_in, output_dir,
+							   &st_img->source);
+			st_img->W = st_img->source.width;
+			st_img->H = st_img->source.height;
+			if (!probe_rc && st_img->source.orientation != 1) {
+				snprintf(err_msg, sizeof(err_msg),
+					 "Precise edits require normalized image orientation; "
+					 "export a PNG copy first");
+				hard_error = 1;
+				break;
+			}
+
+			if (probe_rc || (image->width > 0 && image->width != st_img->W) ||
+			    (image->height > 0 && image->height != st_img->H)) {
+				snprintf(err_msg, sizeof(err_msg),
+					 "Source dimensions changed; reopen the image selection");
+				hard_error = 1;
+				break;
+			}
+
+			if (expected_hash && strcmp(expected_hash, st_img->source.sha256)) {
+				snprintf(err_msg, sizeof(err_msg),
+					 "Source image changed since selection; reopen the editor");
+				hard_error = 1;
+				break;
+			}
+
+			int copy_rc = nb_str_copy_to(
+				nb_str_from_cstr(st_img->source.path), st_img->current_ref,
+				sizeof(st_img->current_ref));
+			if (copy_rc) {
+				snprintf(err_msg, sizeof(err_msg),
+					 "Source snapshot path is too long");
+				hard_error = 1;
+				break;
+			}
 		}
 
 		struct annotation_rect rect;
 		double x0, y0, wp, hp;
 
-		if (annotation_rect_normalize(&bbox->rect, st_img->W, st_img->H, &rect) != 0) {
+		int region_rc = annotation_rect_normalize(&bbox->rect, st_img->W, st_img->H, &rect);
+		if (coordinate_space && !strcmp(coordinate_space, "pixels")) {
+			rect = bbox->rect;
+			rect.x /= st_img->W;
+			rect.y /= st_img->H;
+			rect.width /= st_img->W;
+			rect.height /= st_img->H;
+		} else if (coordinate_space && !strcmp(coordinate_space, "normalized")) {
+			rect = bbox->rect;
+		}
+
+		if (region_rc != NB_OK) {
 			snprintf(err_msg, sizeof(err_msg), "invalid image coordinates");
 			hard_error = 1;
 			break;
 		}
+
+		if (rect.x > 1 || rect.y > 1 || rect.width > 1 - rect.x + 1e-9 ||
+		    rect.height > 1 - rect.y + 1e-9) {
+			snprintf(err_msg, sizeof(err_msg),
+				 "Selected rectangle exceeds the source image");
+			hard_error = 1;
+			break;
+		}
+
+		struct image_edit_region selection = {
+			.x = (int)floor(rect.x * st_img->W + 1e-9),
+			.y = (int)floor(rect.y * st_img->H + 1e-9),
+		};
+		selection.width =
+			(int)ceil((rect.x + rect.width) * st_img->W - 1e-9) - selection.x;
+		selection.height =
+			(int)ceil((rect.y + rect.height) * st_img->H - 1e-9) - selection.y;
+		if (selection.width <= 0 || selection.height <= 0) {
+			snprintf(err_msg, sizeof(err_msg),
+				 "Selected rectangle contains no source pixels");
+			hard_error = 1;
+			break;
+		}
+
 		x0 = rect.x * 100.0;
 		y0 = rect.y * 100.0;
 		wp = rect.width * 100.0;
@@ -243,7 +544,11 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 			      "%.1f%% wide by %.1f%% tall), generate: %s. Keep "
 			      "everything outside this region unchanged, and match "
 			      "the surrounding lighting, perspective, color, and "
-			      "style so the result looks natural and seamless.",
+				      "style so the result looks natural and seamless. Return the "
+				      "entire source frame, never only a crop. The full-frame "
+				      "candidate will be mapped to the source dimensions, then "
+				      "pixels outside the selected rectangle will be restored "
+				      "exactly from the source.",
 			      x0, x1, y0, y1, cx, cy, wp, hp, label);
 		if (user_prompt && user_prompt[0])
 			nb_buf_printf(&pb, " Additional direction: %s", user_prompt);
@@ -256,6 +561,32 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 		if (rc < 0) {
 			snprintf(err_msg, sizeof(err_msg), "image edit failed for label '%s'",
 				 label);
+			hard_error = 1;
+			break;
+		}
+
+		nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+		if (!nb_buf_printf(&output, "%s.edit.png", r.path) ||
+		    nb_buf_len(&output) >= sizeof(r.path)) {
+			snprintf(err_msg, sizeof(err_msg), "Edited image path is too long");
+			hard_error = 1;
+			break;
+		}
+
+		rc = image_composite_edit_file(st_img->current_ref, r.path, &selection, NULL,
+					       nb_buf_cstr(&output));
+		if (rc) {
+			snprintf(err_msg, sizeof(err_msg),
+				 "Could not preserve pixels outside the selected rectangle");
+			hard_error = 1;
+			break;
+		}
+
+		st_img->candidate_width = r.width;
+		st_img->candidate_height = r.height;
+		st_img->normalized |= r.width != st_img->W || r.height != st_img->H;
+		if (nb_str_copy_to(nb_buf_str(&output), r.path, sizeof(r.path)) != NB_OK) {
+			snprintf(err_msg, sizeof(err_msg), "Edited image path is too long");
 			hard_error = 1;
 			break;
 		}
@@ -282,6 +613,13 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 		cJSON_AddNumberToObject(one, "image_index", it->image_index);
 		cJSON_AddStringToObject(one, "output_path", it->final_path);
 		cJSON_AddNumberToObject(one, "edits_applied", it->applied);
+		cJSON_AddNumberToObject(one, "source_width", it->W);
+		cJSON_AddNumberToObject(one, "source_height", it->H);
+		cJSON_AddNumberToObject(one, "candidate_width", it->candidate_width);
+		cJSON_AddNumberToObject(one, "candidate_height", it->candidate_height);
+		cJSON_AddBoolToObject(one, "normalized_full_frame", it->normalized);
+		cJSON_AddBoolToObject(one, "protected_pixels_preserved", true);
+		cJSON_AddStringToObject(one, "source_sha256", it->source.sha256);
 		cJSON_AddItemToArray(results, one);
 	}
 
@@ -299,7 +637,7 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 	}
 	char *out_str NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(out);
 	cJSON_Delete(out);
-	nb_vec_cleanup(&imgs);
+	inpaint_images_cleanup(&imgs);
 	annotation_cleanup(&annotation);
 	cJSON_Delete(root);
 
@@ -327,7 +665,15 @@ int img_inpaint_init(struct tool_registry *reg, struct model *image_llm, struct 
 			       "output (images[] + bboxes[]) verbatim; for each box the tool "
 			       "deterministically builds a precise percentage-coordinate "
 			       "instruction and edits the image via the image model, keeping "
-			       "the rest unchanged. Use img_compose instead when the annotation "
+			       "the rest unchanged. The full-frame candidate is explicitly mapped "
+			       "to the original dimensions and composited into each rectangle; "
+			       "outside RGBA pixels are restored exactly in a lossless PNG. "
+			       "Set annotation.batch_regions=true with one source, source_sha256, "
+			       "explicit coordinate_space and 1..8 labeled boxes to apply them in "
+			       "one provider request and composite only their union. Overlap is "
+			       "allowed without a priority guarantee. Without this flag boxes "
+			       "retain their sequential editing behavior. "
+			       "Use img_compose instead when the annotation "
 			       "has arrows (cross-image fusion).",
 		.input_schema = "{\"type\":\"object\",\"properties\":{" MODEL_IMAGE_OPTIONS_SCHEMA
 				"\"annotation\":{\"type\":\"object\",\"description\":\"The full "

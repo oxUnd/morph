@@ -1,6 +1,7 @@
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_canvas.h"
 #include "persistence/orm/fcgi_canvas_resources.h"
+#include "persistence/orm/fcgi_canvas_internal.h"
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/fcgi_store.h"
 #include "persistence/orm/fcgi_users.h"
@@ -9,6 +10,7 @@
 #include <nb/encoding.h>
 #include <nb/hash.h>
 #include <nb/random.h>
+#include <nb/str.h>
 #include <nb/utf8.h>
 #include <nb/time.h>
 #include <math.h>
@@ -361,6 +363,10 @@ static int canvas_graph_validate(const cJSON *document, const cJSON *items)
 				return NB_ERR_INVAL;
 		}
 
+		if (role && !strcmp(role, "mask") && cJSON_GetObjectItemCaseSensitive(
+		    cJSON_GetObjectItemCaseSensitive(target_item, "settings"), "edits"))
+			return NB_ERR_INVAL;
+
 		if (strength && !canvas_number(edge, "strength", 0, 1))
 			return NB_ERR_INVAL;
 
@@ -464,6 +470,74 @@ int canvas_document_object_count(const cJSON *items)
 	return count;
 }
 
+static bool canvas_edit_region(const cJSON *region)
+{
+	if (!cJSON_IsObject(region) || !canvas_number(region, "x", 0, 100) ||
+	    !canvas_number(region, "y", 0, 100) ||
+	    !canvas_number(region, "width", 0.001, 100) ||
+	    !canvas_number(region, "height", 0.001, 100))
+		return false;
+
+	const char *const keys[] = {"x", "y", "width", "height"};
+	if (cJSON_GetArraySize(region) != (int)NB_ARRAY_SIZE(keys))
+		return false;
+
+	for (const cJSON *field = region->child; field; field = field->next) {
+		bool known = false;
+		for (size_t index = 0; index < NB_ARRAY_SIZE(keys); index++) {
+			if (field->string && !strcmp(field->string, keys[index]))
+				known = true;
+		}
+
+		if (!known || cJSON_GetObjectItemCaseSensitive(region, field->string) != field)
+			return false;
+	}
+
+	return cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "x")) +
+		cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "width")) <= 100 &&
+		cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "y")) +
+		cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "height")) <= 100;
+}
+
+static bool canvas_numbered_edits(const cJSON *settings)
+{
+	const cJSON *edits = cJSON_GetObjectItemCaseSensitive(settings, "edits");
+	if (!edits)
+		return true;
+
+	const char *operation = json_text(settings, "operation");
+	const cJSON *count = cJSON_GetObjectItemCaseSensitive(settings, "count");
+	if (!cJSON_IsArray(edits) || cJSON_GetArraySize(edits) < 1 ||
+	    cJSON_GetArraySize(edits) > 8 || !operation || strcmp(operation, "inpaint") ||
+	    cJSON_GetObjectItemCaseSensitive(settings, "region") ||
+	    !cJSON_GetObjectItemCaseSensitive(settings, "source_width") ||
+	    !cJSON_GetObjectItemCaseSensitive(settings, "source_height") ||
+	    !cJSON_GetObjectItemCaseSensitive(settings, "source_sha256") ||
+	    (count && count->valuedouble != 1))
+		return false;
+
+	int number = 1;
+	for (const cJSON *edit = edits->child; edit; edit = edit->next, number++) {
+		const char *id = json_text(edit, "id");
+		const char *label = json_text(edit, "label");
+		if (!cJSON_IsObject(edit) || cJSON_GetArraySize(edit) != 3 || !id ||
+		    id[0] != '0' + number || id[1] ||
+		    !canvas_text_field(edit, "label", 2000, true) || !label ||
+		    !nb_str_trim(nb_str_from_cstr(label)).len ||
+		    !canvas_edit_region(cJSON_GetObjectItemCaseSensitive(edit, "region")))
+			return false;
+
+		for (const cJSON *field = edit->child; field; field = field->next) {
+			if (!field->string || (strcmp(field->string, "id") &&
+			    strcmp(field->string, "region") && strcmp(field->string, "label")) ||
+			    cJSON_GetObjectItemCaseSensitive(edit, field->string) != field)
+				return false;
+		}
+	}
+
+	return true;
+}
+
 static bool canvas_creative_settings(const cJSON *settings)
 {
 	if (!settings)
@@ -482,7 +556,7 @@ static bool canvas_creative_settings(const cJSON *settings)
 	const char *const allowed[] = {"size",	       "duration",     "model",	    "style",
 				       "model_key",
 				       "count",	       "seed",	       "operation", "region",
-				       "source_width", "source_height"};
+				       "source_width", "source_height", "source_sha256", "edits"};
 	for (const cJSON *value = settings->child; value; value = value->next) {
 		bool known = false;
 		for (size_t index = 0; index < NB_ARRAY_SIZE(allowed); index++) {
@@ -495,6 +569,19 @@ static bool canvas_creative_settings(const cJSON *settings)
 
 		for (const cJSON *prior = settings->child; prior != value; prior = prior->next) {
 			if (!strcmp(prior->string, value->string))
+				return false;
+		}
+	}
+
+	const cJSON *source_hash_value = cJSON_GetObjectItemCaseSensitive(settings, "source_sha256");
+	if (source_hash_value) {
+		const char *source_hash = cJSON_GetStringValue(source_hash_value);
+		if (!source_hash || strlen(source_hash) != 64)
+			return false;
+
+		for (size_t index = 0; index < 64; index++) {
+			if (!((source_hash[index] >= '0' && source_hash[index] <= '9') ||
+			      (source_hash[index] >= 'a' && source_hash[index] <= 'f')))
 				return false;
 		}
 	}
@@ -534,7 +621,7 @@ static bool canvas_creative_settings(const cJSON *settings)
 			return false;
 	}
 
-	return true;
+	return canvas_numbered_edits(settings);
 }
 
 int canvas_document_validate(const cJSON *document)
@@ -619,7 +706,9 @@ int canvas_document_validate(const cJSON *document)
 
 			const cJSON *parameters =
 				cJSON_GetObjectItemCaseSensitive(item, "settings");
-			if (!canvas_creative_settings(parameters))
+			if (!canvas_creative_settings(parameters) ||
+			    (cJSON_GetObjectItemCaseSensitive(parameters, "edits") &&
+			     strcmp(modality, "image")))
 				return NB_ERR_INVAL;
 		}
 	}
@@ -671,7 +760,7 @@ static bool canvas_history_supported(const cJSON *before, const cJSON *after)
 	return true;
 }
 
-static int canvas_write(struct session_store *store, const char *session, const char *actor,
+int orm_fcgi_canvas_write(struct session_store *store, const char *session, const char *actor,
 			const char *expected, const char *text, struct fcgi_canvas_board *out)
 {
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
@@ -753,7 +842,7 @@ int canvas_board_put(struct session_store *store, const char *session, const cha
 	int rc = fcgi_store_transaction_begin(store);
 	if (!rc)
 		rc = fcgi_store_transaction_end(
-			store, canvas_write(store, session, actor, expected, document, &result));
+			store, orm_fcgi_canvas_write(store, session, actor, expected, document, &result));
 
 	if (rc)
 		return rc;
@@ -1237,7 +1326,7 @@ static int canvas_command_write(struct session_store *store, const char *session
 		rc = canvas_board_get(store, session, actor, &before);
 
 	if (!rc)
-		rc = canvas_write(store, session, actor, expected, document, &after);
+		rc = orm_fcgi_canvas_write(store, session, actor, expected, document, &after);
 
 	if (rc)
 		return rc;

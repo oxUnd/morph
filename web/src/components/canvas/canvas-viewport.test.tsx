@@ -79,6 +79,80 @@ afterEach(() => {
 });
 
 describe("canvas interaction", () => {
+  it("selects a directional connection, explains its role and disconnects it in one undo step", async () => {
+    const target: CanvasItem = {
+      id: "target",
+      kind: "generation",
+      modality: "text",
+      title: "Target",
+      prompt: "Draft",
+      x: 600,
+      y: 0,
+      width: 280,
+      height: 220,
+    };
+    const edge = { id: "edge", source: note.id, target: target.id, role: "style", strength: 0.5 };
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          updated_at: 1,
+          meta: { format: "morph.canvas", version: 1, items: [note, target], edges: [edge] },
+        },
+      ],
+    });
+    const { store } = await setup();
+    const before = structuredClone(store.getSnapshot().document.items);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connection: Creative direction → Target · style · 50%" }),
+    );
+    expect(screen.getByRole("region", { name: "Selected connection" })).toBeTruthy();
+    expect(screen.getByText("style · 50% intent strength")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect selected connection" }));
+    expect(store.getSnapshot().document.edges).toEqual([]);
+    act(() => store.undo());
+    expect(store.getSnapshot().document.edges).toEqual([edge]);
+    expect(store.getSnapshot().document.items).toEqual(before);
+  });
+
+  it("supports keyboard connection inspection and denies disconnect for viewers", async () => {
+    const target: CanvasItem = {
+      id: "target",
+      kind: "generation",
+      modality: "text",
+      title: "Target",
+      prompt: "Draft",
+      x: 600,
+      y: 0,
+      width: 280,
+      height: 220,
+    };
+    const edge = { id: "edge", source: note.id, target: target.id };
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      role: "viewer",
+      nodes: [
+        {
+          id: "board",
+          updated_at: 1,
+          meta: { format: "morph.canvas", version: 1, items: [note, target], edges: [edge] },
+        },
+      ],
+    });
+    const { store } = await setup();
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Connection: Creative direction → Target · reference" }),
+      { key: "Enter" },
+    );
+    const disconnect = screen.getByRole("button", { name: "Disconnect selected connection" });
+    expect(disconnect).toHaveProperty("disabled", true);
+    fireEvent.click(disconnect);
+    expect(store.getSnapshot().document.edges).toEqual([edge]);
+    fireEvent.keyDown(screen.getByRole("region", { name: "Selected connection" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("region", { name: "Selected connection" })).toBeNull();
+  });
+
   it("moves connection endpoints to facing edges during a drag without reversing dependencies", async () => {
     const target: CanvasItem = {
       id: "target",

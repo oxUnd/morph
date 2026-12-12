@@ -121,10 +121,32 @@ describe("canvas selection context", () => {
       stream.addCanvasContext(
         Array.from({ length: 16 }, (_, index) => ({ ...file, path: `${index}.png` })),
         "Extra context",
+        "Canvas references: exact selected version",
       ),
     ).toBe(false);
     expect(stream.getSnapshot().files).toBe(before.files);
     expect(stream.getSnapshot().draft).toBe(before.draft);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    registry.dispose();
+  });
+
+  it("deduplicates generated asset aliases against existing attachments while retaining reference identity", () => {
+    const { registry } = fixture();
+    const stream = registry.get("canvas");
+    stream.setDraft("Existing direction");
+    stream.attach({ ...file, artifact: "shared-asset" });
+    expect(
+      stream.addCanvasContext(
+        [{ ...file, path: "alias.png", artifact: "shared-asset" }],
+        "# Original Markdown",
+        'Canvas references: {"node_id":"chosen","version_id":"v1"}',
+      ),
+    ).toBe(true);
+    expect(stream.getSnapshot().files).toHaveLength(1);
+    expect(stream.getSnapshot().files[0].file.path).toBe(file.path);
+    expect(stream.getSnapshot().draft).toBe(
+      'Existing direction\n\nCanvas references: {"node_id":"chosen","version_id":"v1"}\n\nCanvas notes:\n# Original Markdown',
+    );
     expect(api.sendTurn).not.toHaveBeenCalled();
     registry.dispose();
   });

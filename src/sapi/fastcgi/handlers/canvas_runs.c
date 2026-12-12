@@ -27,8 +27,21 @@ void handle_canvas_runs(request_t *request)
 			: canvas_resource_list(request->store, session, request->user_id, "run",
 					       &result);
 	} else if (id) {
-		rc = canvas_execution_cancel(request->bridge, request->store, session,
-					     request->user_id, id, &result);
+		cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		rc = request->content_length > 0 ? fcgi_request_object(request, &value) : NB_OK;
+		const cJSON *selector = value ? value->child : NULL;
+		const char *node = cJSON_GetStringValue(selector);
+		if (!rc && selector &&
+		    (selector->next || !selector->string || strcmp(selector->string, "node_id") ||
+		     !node || !*node))
+			rc = NB_ERR_INVAL;
+
+		if (!rc)
+			rc = node ? canvas_execution_cancel_step(request->bridge, request->store,
+				session,
+				request->user_id, id, node, &result)
+				: canvas_execution_cancel(request->bridge, request->store, session,
+					request->user_id, id, &result);
 	} else {
 		cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 		rc = fcgi_request_object(request, &value);
@@ -59,7 +72,8 @@ void handle_canvas_runs(request_t *request)
 			cJSON *steps = cJSON_GetObjectItemCaseSensitive(
 				cJSON_GetObjectItemCaseSensitive(item, "value"), "steps");
 			for (cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
-				const char *const fields[] = {"input", "prompt", "settings"};
+				const char *const fields[] = {
+					"input", "prompt", "settings", "contract", "tool_call_ids"};
 				for (size_t index = 0; index < NB_ARRAY_SIZE(fields); index++)
 					cJSON_DeleteItemFromObjectCaseSensitive(step,
 										fields[index]);
@@ -88,6 +102,11 @@ void handle_canvas_runs(request_t *request)
 			   "{\"error\":\"Canvas changed, a workflow is already running, "
 			   "or request_id was reused with different arguments. Refresh before "
 			   "retrying.\"}");
+	else if (rc == NB_ERR_UNSUPPORTED)
+		reply_json(request, 409,
+			"{\"error\":\"This branch cannot be stopped independently. "
+			"Use Stop workflow "
+			"to interrupt the owning Chat turn; no unrelated branch was stopped.\"}");
 	else
 		reply_runtime_error(request, rc);
 }

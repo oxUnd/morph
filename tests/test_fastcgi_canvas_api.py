@@ -240,9 +240,58 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     assert status == 204, status
 
 
+def verify_canvas_numbered_edits(call, endpoint, auth):
+    status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=auth)
+    assert status == 201, (status, raw)
+    session = json.loads(raw)['id']
+    route = f'/api/canvas/{session}'
+    settings = {'operation': 'inpaint', 'count': 1, 'source_width': 1000,
+                'source_height': 500, 'source_sha256': 'a' * 64, 'edits': [
+                    {'id': '1', 'label': 'Make jacket blue',
+                     'region': {'x': 10, 'y': 20, 'width': 30, 'height': 40}},
+                    {'id': '2', 'label': 'Make buttons gold',
+                     'region': {'x': 20, 'y': 30, 'width': 10, 'height': 10}}]}
+    board = {'format': 'morph.canvas', 'version': 1, 'items': [
+        {'id': 'edit', 'kind': 'generation', 'modality': 'image',
+         'prompt': 'Preserve face and lighting', 'x': 0, 'y': 0,
+         'width': 360, 'height': 440, 'settings': settings}]}
+    status, _, raw = call(endpoint, 'PUT', route, board,
+                          extra={**auth, 'HTTP_IF_MATCH': '0'})
+    assert status == 200, (status, raw)
+    revision = json.loads(raw)['revision']
+    invalid = []
+    for field in ['source_width', 'source_height', 'source_sha256']:
+        changed = copy.deepcopy(board)
+        del changed['items'][0]['settings'][field]
+        invalid.append(changed)
+    for field, value in [('edits', []), ('edits', settings['edits'] * 5),
+                         ('operation', 'generate'), ('count', 2),
+                         ('region', settings['edits'][0]['region'])]:
+        changed = copy.deepcopy(board)
+        changed['items'][0]['settings'][field] = value
+        invalid.append(changed)
+    for field, value in [('id', '8'), ('label', ' \t\n'),
+                         ('region', {'x': 90, 'y': 20, 'width': 30, 'height': 40})]:
+        changed = copy.deepcopy(board)
+        changed['items'][0]['settings']['edits'][0][field] = value
+        invalid.append(changed)
+    for changed in invalid:
+        status, _, raw = call(endpoint, 'PUT', route, changed,
+                              extra={**auth, 'HTTP_IF_MATCH': revision})
+        assert status == 400, (changed, status, raw)
+    status, _, raw = call(endpoint, 'GET', route, extra=auth)
+    saved = json.loads(raw)['nodes'][0]
+    assert status == 200 and saved['revision'] == revision, (status, raw)
+    assert saved['meta']['items'][0]['settings'] == settings, saved
+    assert harness.Model.requests.empty(), 'Saving numbered edits started a provider request'
+    status, _, raw = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=auth)
+    assert status == 204, (status, raw)
+
+
 def verify_canvas_runs(call, endpoint, auth, owner):
     """Submit an empty Canvas to Chat and execute parallel Chat agents."""
     import time
+    verify_canvas_numbered_edits(call, endpoint, auth)
     status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=auth)
     assert status == 201, (status, raw)
     session = json.loads(raw)['id']
@@ -474,7 +523,117 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
         assert len(nodes['combined']['versions']) == 2, nodes
         assert nodes['combined']['output_text'] == 'Combined variant two', nodes
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        saved = json.loads(raw)['nodes'][0]
+        status, _, raw = call(endpoint, 'POST', route + '/runs', {
+            'request_id': 'cancel-one-branch', 'revision': saved['revision'],
+            'node_ids': ['first', 'second']}, extra=auth)
+        assert status == 200, (status, raw)
+        run = json.loads(raw)
+        branch_turn = run['value']['turn_id']
+        body, release = harness.Model.requests.get(timeout=8)
+        held.append(release)
+        tools(release, [
+            ('spawn-cancel-' + name, 'spawn_agent', {
+                'task_name': 'cancel-' + name, 'message': 'Cancellable Canvas ' + name,
+                'fork_turns': 'none',
+                **({'model_key': 'alternate'} if name == 'first' else {})})
+            for name in ['first', 'second']])
+        ready = {}
+        stages = {}
+        deadline = time.monotonic() + 15
+        while len(ready) < 2 and time.monotonic() < deadline:
+            body, release = harness.Model.requests.get(timeout=8)
+            held.append(release)
+            users = [item['content'] for item in body['messages'] if item['role'] == 'user']
+            worker = next((name for name in ['first', 'second']
+                           if users[-1].endswith('Cancellable Canvas ' + name)), None)
+            if not worker:
+                tools(release, [('wait-cancellable', 'wait_agent', {'timeout_ms': 5000})])
+            elif worker not in stages:
+                tools(release, [('claim-cancellable-' + worker, 'canvas_run', {
+                    'run_id': run['id'], 'node_id': worker})])
+                stages[worker] = 'claim'
+            else:
+                message = next(item for item in reversed(body['messages']) if item['role'] == 'tool')
+                result = json.loads(message['content']) if message['content'].startswith('{') else {}
+                if not result.get('ok'):
+                    tools(release, [('claim-cancellable-retry-' + worker, 'canvas_run', {
+                        'run_id': run['id'], 'node_id': worker})])
+                    continue
+                ready[worker] = release
+        assert len(ready) == 2, ready
+        for invalid in [{'node_id': item} for item in [None, False, 123, {}, '']] + [
+                {'NODE_ID': 'first'}, {'unexpected': 'first'}]:
+            status, _, raw = call(endpoint, 'POST', route + f'/runs/{run["id"]}/cancel',
+                                  invalid, extra=auth)
+            assert status == 400, (invalid, status, raw)
+            status, _, raw = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
+            unchanged = json.loads(raw)['value']
+            assert status == 200 and unchanged['status'] == 'running', (status, raw)
+            assert all(step['status'] == 'running' for step in unchanged['steps']), unchanged
+        status, _, raw = call(endpoint, 'POST', route + f'/runs/{run["id"]}/cancel',
+                              {'node_id': 'first'}, extra=auth)
+        assert status == 200, (status, raw)
+        value = json.loads(raw)['value']
+        assert value['status'] == 'running', value
+        step_status = {step['node_id']: step['status'] for step in value['steps']}
+        assert step_status == {'first': 'cancelled', 'second': 'running'}, value
+        ready['first'].delta = {'content': 'Late cancelled branch response'}
+        ready['first'].set()
+        held.remove(ready['first'])
+        tools(ready['second'], [('record-independent', 'canvas_result', {
+            'run_id': run['id'], 'node_id': 'second', 'text': 'Independent branch survived'})])
+        independent_done = False
+        root_done = False
+        deadline = time.monotonic() + 15
+        while not root_done and time.monotonic() < deadline:
+            body, release = harness.Model.requests.get(timeout=8)
+            held.append(release)
+            users = [item['content'] for item in body['messages'] if item['role'] == 'user']
+            if users[-1].endswith('Cancellable Canvas second'):
+                release.delta = {'content': 'Independent work finished'}
+                release.set()
+                held.remove(release)
+                independent_done = True
+            elif users[-1].endswith('Cancellable Canvas first'):
+                release.delta = {'content': 'Cancelled worker drained'}
+                release.set()
+                held.remove(release)
+            elif independent_done:
+                last = next((item for item in reversed(body['messages'])
+                             if item['role'] == 'tool'), None)
+                result = json.loads(last['content']) if last and last['content'].startswith('{') else {}
+                agents = result.get('data', {}).get('agents', [])
+                statuses = {agent.get('agent_id'): agent.get('status') for agent in agents}
+                completed = statuses.get('/root/cancel-second') == 'completed' and statuses.get(
+                    '/root/cancel-first') in {'completed', 'failed', 'interrupted'}
+                if completed:
+                    release.delta = {'content': 'Stopped only the selected branch'}
+                    release.set()
+                    held.remove(release)
+                    root_done = True
+                else:
+                    tools(release, [('collect-independent', 'list_agents', {
+                        'path_prefix': '/root', 'limit': 8})])
+            else:
+                tools(release, [('wait-independent', 'wait_agent', {'timeout_ms': 5000})])
+        assert root_done and independent_done
+        stream.wait('turn_end', turn=branch_turn)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            status, _, raw = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
+            value = json.loads(raw)['value']
+            if value['status'] in ['cancelled', 'failed']:
+                break
+            time.sleep(0.05)
+        assert value['status'] == 'cancelled' and value['completed'] == 1, value
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
+        assert len(nodes['first']['versions']) == 1, nodes
+        assert nodes['second']['output_text'] == 'Independent branch survived', nodes
         print('PASS: empty Canvas requests run through one Chat turn, parallel Chat agents use configured models, questions/processes recover, cancellation retains outputs, and dependency reuse plus two variants complete')
+        print('PASS: cancelling a claimed child branch leaves its independent sibling and owning Chat turn running')
     finally:
         if stream:
             stream.close()

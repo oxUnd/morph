@@ -18,6 +18,11 @@ int canvas_resource_put(struct session_store *store, const char *session, const 
 			char **out);
 int canvas_resource_remove(struct session_store *store, const char *session, const char *actor,
 			   const char *kind, const char *id, const char *expected);
+/* Atomically publishes a prepared result and its claimed run progress. A changed
+ * run revision (including cancellation) leaves both values unchanged. */
+int canvas_run_commit_result(struct session_store *store, const char *session, const char *actor,
+	const char *id, const char *run_revision, const cJSON *run_value,
+	const char *board_revision, const char *document, char **out);
 int canvas_history_record(struct session_store *store, const char *session, const char *actor,
 			  const char *revision, const char *document);
 int canvas_runs_pending(struct session_store *store, char **out);

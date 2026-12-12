@@ -195,7 +195,7 @@ int fcgi_media_track_event(struct fcgi_turn_job *job, const char *name, const ch
 		if (!strcmp(name, "tool.result")) {
 			cJSON *generation NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 			if (!generation || !cJSON_AddStringToObject(generation, "prompt", prompt) ||
-			    !cJSON_AddStringToObject(generation, "turn_id", job->turn_id) ||
+			    !cJSON_AddStringToObject(generation, "turn_id", media_string(data, "turn_id")) ||
 			    !cJSON_AddStringToObject(generation, "agent_id", agent) ||
 			    !cJSON_AddStringToObject(generation, "tool_call_id",
 						     media_string(data, "tool_call_id")) ||
@@ -211,8 +211,10 @@ int fcgi_media_track_event(struct fcgi_turn_job *job, const char *name, const ch
 			if (!parameters)
 				return NB_ERR_NOMEM;
 
-			const char *const names[] = {"model", "size",	  "seed",
-						     "style", "duration", "background"};
+			const char *const names[] = {"model", "model_key", "size", "seed", "style",
+				"duration", "resolution", "background", "reference_images",
+				"reference_image", "reference_videos", "reference_video",
+				"reference_audios", "mask", "annotation", "source_sha256"};
 			for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
 				const cJSON *value =
 					cJSON_GetObjectItemCaseSensitive(args, names[index]);

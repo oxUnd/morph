@@ -1,5 +1,7 @@
 #include "models/generation_controls.h"
 #include "models/llm.h"
+#include "models/image_gen.h"
+#include "models/image_provider.h"
 #include "models/video_gen.h"
 #include "models/video_provider.h"
 #include <nb/cleanup.h>
@@ -72,6 +74,16 @@ int model_generation_controls_copy(const char *type, const char *provider,
 	const char *duration_mode = "none";
 	int duration_min = 0, duration_max = 0, default_duration = 0;
 	if (!strcmp(type, "image")) {
+		struct image_capabilities caps = {0};
+		int caps_rc = image_gen_capabilities(&model, &caps);
+		if (!cJSON_AddBoolToObject(controls, "supports_edit",
+					   caps_rc == NB_OK && caps.supports_edit) ||
+		    !cJSON_AddBoolToObject(controls, "supports_mask",
+					   caps_rc == NB_OK && caps.supports_mask) ||
+		    !cJSON_AddBoolToObject(controls, "supports_background",
+					   caps_rc == NB_OK && caps.supports_background))
+			return NB_ERR_NOMEM;
+
 		if ((!strcmp(wire, "volcengine") || !strcmp(wire, "volcengine-images")) &&
 		    (!strncmp(name, "doubao-seedream-4-", 18) ||
 		     !strncmp(name, "doubao-seedream-5-", 18))) {

@@ -19,6 +19,7 @@ import { api, errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile, canvasObjectCount } from "@/lib/canvas";
 import { CanvasContext, useCanvas } from "@/lib/canvas-context";
 import { sameCanvasFile } from "@/lib/canvas-creative";
+import { canvasSelectionContext } from "@/lib/canvas-selection";
 import type { ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { CanvasPanel } from "./canvas-panel";
@@ -261,14 +262,16 @@ export function CanvasWorkspace({
                 error={error}
                 onError={setError}
                 onUse={(items) => {
-                  const files = items.flatMap((item) => (item.kind === "file" ? [item.file] : []));
-                  const notes = items.flatMap((item) =>
-                    item.kind === "note" && item.text.trim() ? [item.text] : [],
-                  );
-                  if (!stream.addCanvasContext(files, notes.join("\n\n"))) {
-                    setError(
-                      "Selection exceeds the message limit of 16 files. Select fewer files.",
-                    );
+                  try {
+                    const context = canvasSelectionContext(store.getSnapshot().document, items);
+                    if (!stream.addCanvasContext(context.files, context.notes, context.context)) {
+                      setError(
+                        "Selection exceeds the message limit of 16 files. Select fewer files.",
+                      );
+                      return;
+                    }
+                  } catch (failure) {
+                    setError(errorMessage(failure));
                     return;
                   }
                   setError("");

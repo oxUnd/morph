@@ -60,6 +60,7 @@ interface WorkflowSnapshot {
   current: string | null;
   active: string[];
   error: string | null;
+  steps: CanvasRunState["steps"];
 }
 
 export class CanvasWorkflow {
@@ -70,6 +71,7 @@ export class CanvasWorkflow {
     current: null,
     active: [],
     error: null,
+    steps: [],
   };
   private listeners = new Set<() => void>();
   private controller: AbortController | null = null;
@@ -330,15 +332,28 @@ export class CanvasWorkflow {
       void store.flush();
     }
   };
-  cancel = async () => {
+  cancel = async (nodeId?: string) => {
     this.remoteEpoch++;
-    this.controller?.abort();
+    if (!nodeId) this.controller?.abort();
     if (this.remoteId) {
       try {
-        this.acceptRemote(await api.cancelCanvasRun(this.stream.id, this.remoteId));
+        this.acceptRemote(
+          await (nodeId
+            ? api.cancelCanvasRun(this.stream.id, this.remoteId, nodeId)
+            : api.cancelCanvasRun(this.stream.id, this.remoteId)),
+        );
       } catch (error) {
-        this.update({ error: `Could not confirm cancellation: ${errorMessage(error)}` });
+        this.update({
+          error: `Could not confirm ${nodeId ? "branch" : "workflow"} cancellation: ${errorMessage(error)}`,
+        });
       }
+      return;
+    }
+    if (nodeId) {
+      this.update({
+        error:
+          "Branch cancellation requires an accepted Chat-owned workflow. Use Stop entire workflow to stop this request.",
+      });
       return;
     }
     if (this.turnId && this.stream.getSnapshot().state.turnId === this.turnId)
@@ -352,6 +367,7 @@ export class CanvasWorkflow {
       running,
       completed: value.completed,
       total: value.total,
+      steps: value.steps,
       active: running
         ? value.steps
             .filter((step) => ["running", "starting"].includes(step.status))
@@ -359,7 +375,7 @@ export class CanvasWorkflow {
         : [],
       current: running
         ? (value.steps.find((step) => ["running", "starting"].includes(step.status))?.node_id ??
-          value.steps.find((step) => !["completed", "reused"].includes(step.status))?.node_id ??
+          value.steps.find((step) => step.status === "pending")?.node_id ??
           null)
         : null,
       error: value.error || null,
@@ -403,6 +419,13 @@ export class CanvasWorkflow {
     } finally {
       this.remoteSyncing = false;
     }
+  };
+  retryIncomplete = async () => {
+    if (this.state.running) return;
+    const targets = this.state.steps
+      .filter((step) => !["completed", "reused"].includes(step.status))
+      .map((step) => step.node_id);
+    if (targets.length) await this.run(targets);
   };
   private async runRemote(targets: string[], revision?: { nodeId: string; versionId: string }) {
     const store = this.stream.canvas;

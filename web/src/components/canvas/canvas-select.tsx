@@ -8,6 +8,7 @@ type CanvasSelectProps = Omit<ComponentProps<typeof Select.Trigger>, "value" | "
   value: string | number;
   options: CanvasSelectOption[];
   onValueChange: (value: string) => void;
+  portalContainer?: ComponentProps<typeof Select.Portal>["container"];
 };
 
 export function CanvasSelect({
@@ -15,6 +16,7 @@ export function CanvasSelect({
   value,
   options,
   onValueChange,
+  portalContainer,
   disabled,
   ...props
 }: CanvasSelectProps) {
@@ -36,7 +38,7 @@ export function CanvasSelect({
             <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           </Select.Icon>
         </Select.Trigger>
-        <Select.Portal>
+        <Select.Portal container={portalContainer}>
           <Select.Content
             data-canvas-control
             position="popper"

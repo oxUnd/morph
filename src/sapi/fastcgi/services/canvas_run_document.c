@@ -40,6 +40,35 @@ static bool run_contains(const cJSON *array, const char *id)
 	return false;
 }
 
+static int run_dependencies(const cJSON *document, const char *id, cJSON *visited,
+			    cJSON *dependencies)
+{
+	if (run_contains(visited, id))
+		return NB_OK;
+
+	if (!cJSON_AddItemToArray(visited, cJSON_CreateString(id)))
+		return NB_ERR_NOMEM;
+
+	const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
+	for (const cJSON *edge = edges ? edges->child : NULL; edge; edge = edge->next) {
+		if (strcmp(run_text(edge, "target"), id))
+			continue;
+
+		const char *source = run_text(edge, "source");
+		if (!strcmp(run_text(run_item(document, source), "kind"), "generation")) {
+			if (!run_contains(dependencies, source) &&
+			    !cJSON_AddItemToArray(dependencies, cJSON_CreateString(source)))
+				return NB_ERR_NOMEM;
+		} else {
+			int rc = run_dependencies(document, source, visited, dependencies);
+			if (rc)
+				return rc;
+		}
+	}
+
+	return NB_OK;
+}
+
 static int run_visit(const cJSON *document, const char *id, cJSON *visited, cJSON *steps)
 {
 	if (run_contains(visited, id))
@@ -68,7 +97,16 @@ static int run_visit(const cJSON *document, const char *id, cJSON *visited, cJSO
 		return rc;
 
 	cJSON *step NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	if (!step || !cJSON_AddStringToObject(step, "definition", definition) ||
+	cJSON *ancestry NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	cJSON *dependencies = step ? cJSON_AddArrayToObject(step, "dependencies") : NULL;
+	if (!dependencies || !ancestry)
+		return NB_ERR_NOMEM;
+
+	rc = run_dependencies(document, id, ancestry, dependencies);
+	if (rc)
+		return rc;
+
+	if (!cJSON_AddStringToObject(step, "definition", definition) ||
 	    !cJSON_AddStringToObject(step, "node_id", id) ||
 	    !cJSON_AddStringToObject(step, "status", "pending") ||
 	    !cJSON_AddItemToArray(steps, step))
@@ -250,12 +288,37 @@ static int run_attach(struct fcgi_bridge *bridge, const char *actor, const cJSON
 	return NB_OK;
 }
 
+static int run_annotation_box(cJSON *boxes, const cJSON *region, double width, double height,
+			      const char *label)
+{
+	cJSON *box NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!box || !cJSON_AddNumberToObject(box, "image_index", 0))
+		return NB_ERR_NOMEM;
+
+	const char *const keys[] = {"x", "y", "width", "height"};
+	const char *const output_keys[] = {"x", "y", "w", "h"};
+	for (size_t index = 0; index < NB_ARRAY_SIZE(keys); index++) {
+		double coordinate = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(
+			region, keys[index])) * (index % 2 ? height : width) / 100;
+		if (!cJSON_AddNumberToObject(box, output_keys[index], coordinate))
+			return NB_ERR_NOMEM;
+	}
+
+	if (!cJSON_AddStringToObject(box, "label", label) || !cJSON_AddItemToArray(boxes, box))
+		return NB_ERR_NOMEM;
+
+	box = NULL;
+	return NB_OK;
+}
+
 int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
-		     const cJSON *node, const cJSON *request, char **out)
+		     const cJSON *node, const cJSON *request, char **out, cJSON **contract)
 {
 	nb_buf prompt NB_CLEANUP(nb_buf_destroy) = {0};
+	cJSON *binding NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *hard = binding ? cJSON_AddObjectToObject(binding, "parameters") : NULL;
 	cJSON *references NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
-	if (!references || !*run_text(node, "prompt") ||
+	if (!contract || *contract || !hard || !references || !*run_text(node, "prompt") ||
 	    !nb_buf_printf(&prompt,
 			   "Execute this %s canvas step using normal model tools, "
 			   "permissions and quotas. Preserve all source files.\n\nDirection:\n%s\n",
@@ -263,18 +326,60 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		return references ? NB_ERR_INVAL : NB_ERR_NOMEM;
 
 	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
+	const char *modality = run_text(node, "modality");
+	const cJSON *edits = cJSON_GetObjectItemCaseSensitive(settings, "edits");
+	if (edits && (!cJSON_IsArray(edits) || cJSON_GetArraySize(edits) < 1 ||
+	    cJSON_GetArraySize(edits) > 8 || strcmp(modality, "image") ||
+	    strcmp(run_text(settings, "operation"), "inpaint") ||
+	    cJSON_GetObjectItemCaseSensitive(settings, "region")))
+		return NB_ERR_INVAL;
+
+	const char *tool = !strcmp(modality, "image") ? "img_gen"
+			 : !strcmp(modality, "video") ? "vid_gen"
+			 : !strcmp(modality, "audio") ? "audio_gen" : "";
+	if (!cJSON_AddStringToObject(binding, "modality", modality) ||
+	    !cJSON_AddStringToObject(binding, "model_key", run_text(settings, "model_key")))
+		return NB_ERR_NOMEM;
+
+	const char *const copied[] = {"model_key", "size", "seed", "style", "source_sha256"};
+	for (size_t index = 0; index < NB_ARRAY_SIZE(copied); index++) {
+		const cJSON *field = cJSON_GetObjectItemCaseSensitive(settings, copied[index]);
+		if (!field)
+			continue;
+
+		const char *key = !strcmp(modality, "video") && !strcmp(copied[index], "size")
+				? "resolution" : copied[index];
+		if (!cJSON_AddItemToObject(hard, key, cJSON_Duplicate(field, true)))
+			return NB_ERR_NOMEM;
+	}
+
+	if (*tool && !cJSON_GetObjectItemCaseSensitive(hard, "model_key") &&
+	    !cJSON_AddStringToObject(hard, "model_key", ""))
+		return NB_ERR_NOMEM;
+
+	const cJSON *hard_duration = cJSON_GetObjectItemCaseSensitive(settings, "duration");
+	if (!strcmp(modality, "video") && hard_duration &&
+	    !cJSON_AddItemToObject(hard, "duration", cJSON_Duplicate(hard_duration, true)))
+		return NB_ERR_NOMEM;
 	char *parameters NB_CLEANUP(nb_charp_cleanup) =
 		settings ? cJSON_PrintUnformatted(settings) : strdup("{}");
 	if (!parameters)
 		return NB_ERR_NOMEM;
 
 	nb_buf_printf(&prompt, "\nCreative parameters:\n%s\n", parameters);
-	nb_buf_printf(
-		&prompt,
-		"\nUse configured model_key=%s for this modality. Pass this exact key to "
-		"media generation tools. For text, run in a Chat child with this model_key "
-		"and fork_turns=none. Never replace a configured key with a raw model name.\n",
-		run_text(settings, "model_key"));
+	const char *model_key = run_text(settings, "model_key");
+	if (*model_key)
+		nb_buf_printf(&prompt,
+			"\nUse configured model_key=%s for this modality. Pass this exact key to "
+			"media generation tools. For text, run in a Chat child with this model_key "
+			"and fork_turns=none. Never substitute a raw model name.\n", model_key);
+	else
+		nb_buf_append_cstr(&prompt,
+			"\nUse the configured default for this modality. Pass model_key=\"\" "
+			"and omit model in media calls. For text, spawn a Chat child with "
+			"fork_turns=none and "
+			"model_key=\"\" so it uses the configured default.\n");
+
 	if (!strcmp(run_text(node, "modality"), "video")) {
 		const char *resolution = run_text(settings, "size");
 		if (*resolution)
@@ -310,8 +415,15 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		if (rc)
 			return rc;
 
-		nb_buf_printf(&prompt, "\nConnected text (%s):\n%s%s\n", run_text(edge, "role"),
-			      run_text(input, "text"), run_text(input, "output_text"));
+		nb_buf_printf(&prompt, "\nConnected text (source_node_id=%s; role=%s",
+			run_text(edge, "source"), run_text(edge, "role"));
+		const cJSON *strength = cJSON_GetObjectItemCaseSensitive(edge, "strength");
+		if (cJSON_IsNumber(strength))
+			nb_buf_printf(&prompt, "; strength=%.17g (creative intent)",
+				strength->valuedouble);
+
+		nb_buf_printf(&prompt, "):\n%s%s\n", run_text(input, "text"),
+			run_text(input, "output_text"));
 	}
 
 	if (!strcmp(run_text(request, "revision_node"), run_text(node, "id"))) {
@@ -363,7 +475,15 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		if (!source)
 			return NB_ERR_INVAL;
 
+		if (edits && (mask || cJSON_GetArraySize(references) != 1 ||
+		    strncmp(run_text(source, "mime"), "image/", 6) ||
+		    !*run_text(settings, "source_sha256")))
+			return NB_ERR_INVAL;
+
 		if (mask) {
+			if (!cJSON_AddStringToObject(hard, "mask", mask))
+				return NB_ERR_NOMEM;
+
 			nb_buf_printf(&prompt,
 				      "\nUse img_gen with reference_images containing only %s "
 				      "and mask=%s. Transparent mask pixels identify edits. If the "
@@ -372,7 +492,8 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 				      "stop; do not "
 				      "substitute an unmasked edit.\n",
 				      run_text(source, "path"), mask);
-		} else if (region) {
+		} else if (region || edits) {
+			tool = "img_inpaint";
 			double width = cJSON_GetNumberValue(
 				cJSON_GetObjectItemCaseSensitive(settings, "source_width"));
 			double height = cJSON_GetNumberValue(
@@ -386,52 +507,71 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 			cJSON *boxes =
 				annotation ? cJSON_AddArrayToObject(annotation, "bboxes") : NULL;
 			cJSON *image_owner NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-			cJSON *box_owner NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-			if (!images || !boxes || !image_owner || !box_owner)
+			if (!images || !boxes || !image_owner)
+				return NB_ERR_NOMEM;
+
+			if (!cJSON_AddStringToObject(annotation, "coordinate_space", "pixels"))
 				return NB_ERR_NOMEM;
 
 			cJSON *image = image_owner;
-			cJSON *box = box_owner;
 			if (!cJSON_AddItemToArray(images, image_owner))
 				return NB_ERR_NOMEM;
 
 			image_owner = NULL;
-			if (!cJSON_AddItemToArray(boxes, box_owner))
-				return NB_ERR_NOMEM;
-
-			box_owner = NULL;
 			if (!cJSON_AddStringToObject(image, "path", run_text(source, "path")) ||
 			    !cJSON_AddNumberToObject(image, "width", width) ||
-			    !cJSON_AddNumberToObject(image, "height", height) ||
-			    !cJSON_AddNumberToObject(box, "image_index", 0))
+			    !cJSON_AddNumberToObject(image, "height", height))
 				return NB_ERR_NOMEM;
 
-			const char *const keys[] = {"x", "y", "width", "height"};
-			const char *const output_keys[] = {"x", "y", "w", "h"};
-			for (size_t index = 0; index < NB_ARRAY_SIZE(keys); index++) {
-				double coordinate =
-					cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(
-						region, keys[index])) *
-					(index % 2 ? height : width) / 100;
-				if (!cJSON_AddNumberToObject(box, output_keys[index], coordinate))
+			if (edits) {
+				if (!cJSON_AddBoolToObject(annotation, "batch_regions", true))
 					return NB_ERR_NOMEM;
-			}
 
-			if (!cJSON_AddStringToObject(box, "label", run_text(node, "prompt")))
-				return NB_ERR_NOMEM;
+				for (const cJSON *edit = edits->child; edit; edit = edit->next) {
+					nb_buf label NB_CLEANUP(nb_buf_destroy) = {0};
+					if (!nb_buf_printf(&label, "%s. %s", run_text(edit, "id"),
+						run_text(edit, "label")))
+						return NB_ERR_NOMEM;
+
+					int rc = run_annotation_box(boxes,
+						cJSON_GetObjectItemCaseSensitive(edit, "region"),
+						width, height, nb_buf_cstr(&label));
+					if (rc)
+						return rc;
+				}
+			} else {
+				int rc = run_annotation_box(boxes, region, width, height,
+					run_text(node, "prompt"));
+				if (rc)
+					return rc;
+			}
 
 			char *encoded NB_CLEANUP(nb_charp_cleanup) =
 				cJSON_PrintUnformatted(annotation);
 			if (!encoded)
 				return NB_ERR_NOMEM;
 
+			if (!cJSON_AddItemToObject(hard, "annotation",
+						  cJSON_Duplicate(annotation, true)))
+				return NB_ERR_NOMEM;
+
 			nb_buf_printf(&prompt,
 				      "\nUse img_inpaint with this exact annotation:\n%s\n",
 				      encoded);
+			if (edits)
+				nb_buf_append_cstr(&prompt,
+					"Apply all numbered region instructions together in one "
+					"img_inpaint call. Use the direction above as common guidance. "
+					"Preserve all pixels outside the union of these rectangles. "
+					"Overlapping regions share one result; do not split this batch into "
+					"sequential generation calls.\n");
 		}
 	}
 
-	if (!strcmp(run_text(settings, "operation"), "remove_background"))
+	if (!strcmp(run_text(settings, "operation"), "remove_background")) {
+		if (!cJSON_AddStringToObject(hard, "background", "transparent"))
+			return NB_ERR_NOMEM;
+
 		nb_buf_append_cstr(
 			&prompt,
 			"\nUse img_gen with the subject reference and background=transparent. "
@@ -440,6 +580,52 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 			"required. If the adapter cannot produce transparency, report the failure; "
 			"do not "
 			"return a painted checkerboard or opaque replacement.\n");
+	}
+
+	const char *const types[] = {"image/", "video/", "audio/"};
+	const char *const keys[] = {"reference_images", "reference_videos", "reference_audios"};
+	for (size_t index = 0; *tool && strcmp(tool, "img_inpaint") && index < NB_ARRAY_SIZE(types);
+	     index++) {
+		cJSON *paths NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+		if (!paths)
+			return NB_ERR_NOMEM;
+
+		for (const cJSON *reference = references->child; reference;
+		     reference = reference->next) {
+			if (strcmp(run_text(reference, "role"), "mask") &&
+			    !strncmp(run_text(reference, "mime"), types[index],
+				     strlen(types[index])) &&
+			    !cJSON_AddItemToArray(paths,
+				cJSON_CreateString(run_text(reference, "path"))))
+				return NB_ERR_NOMEM;
+		}
+
+		if (!cJSON_GetArraySize(paths))
+			continue;
+
+		if (!strcmp(tool, "audio_gen") && index < 2) {
+			if (cJSON_GetArraySize(paths) != 1 ||
+			    !cJSON_AddItemToObject(hard,
+				index ? "reference_video" : "reference_image",
+				cJSON_Duplicate(cJSON_GetArrayItem(paths, 0), true)))
+				return NB_ERR_INVAL;
+		} else if (!strcmp(tool, "img_gen") && index) {
+			return NB_ERR_UNSUPPORTED;
+		} else if (!cJSON_AddItemToObject(hard, keys[index], paths)) {
+			return NB_ERR_NOMEM;
+		} else {
+			paths = NULL;
+		}
+	}
+
+	if (!cJSON_AddStringToObject(binding, "tool", tool))
+		return NB_ERR_NOMEM;
+
+	char *exact NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(hard);
+	if (!exact || !nb_buf_printf(&prompt,
+		"\nRequired tool: %s. Exact tool_parameters (add your creative prompt only):\n%s\n",
+		*tool ? tool : "text response from the selected Chat model", exact))
+		return NB_ERR_NOMEM;
 
 	nb_buf_printf(
 		&prompt,
@@ -454,13 +640,64 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		return NB_ERR_NOMEM;
 
 	*out = strdup(nb_buf_cstr(&prompt));
-	return *out ? NB_OK : NB_ERR_NOMEM;
+	if (!*out)
+		return NB_ERR_NOMEM;
+
+	*contract = binding;
+	binding = NULL;
+	return NB_OK;
+}
+
+static bool run_json_unambiguous(const cJSON *value)
+{
+	for (const cJSON *field = value ? value->child : NULL; field; field = field->next) {
+		if (cJSON_IsObject(value) &&
+		    (!field->string || cJSON_GetObjectItem(value, field->string) != field))
+			return false;
+
+		if (!run_json_unambiguous(field))
+			return false;
+	}
+
+	return true;
+}
+
+int canvas_run_contract_validate(const cJSON *contract, const char *tool,
+				 const cJSON *parameters)
+{
+	if (!tool || !cJSON_IsObject(contract) || strcmp(run_text(contract, "tool"), tool) ||
+	    !cJSON_IsObject(parameters) || !run_json_unambiguous(parameters) ||
+	    cJSON_GetObjectItem(parameters, "model"))
+		return NB_ERR_INVAL;
+
+	const cJSON *required = cJSON_GetObjectItemCaseSensitive(contract, "parameters");
+	for (const cJSON *field = required ? required->child : NULL; field; field = field->next) {
+		if (!cJSON_Compare(field,
+			cJSON_GetObjectItemCaseSensitive(parameters, field->string), true))
+			return NB_ERR_INVAL;
+	}
+
+	const char *const exact[] = {"model_key", "size", "resolution", "duration", "seed",
+		"source_sha256",
+		"style", "background", "mask", "annotation", "reference_images",
+		"reference_image", "reference_videos", "reference_video", "reference_audios"};
+	for (size_t index = 0; index < NB_ARRAY_SIZE(exact); index++) {
+		const cJSON *field = cJSON_GetObjectItemCaseSensitive(parameters, exact[index]);
+		if (cJSON_GetObjectItem(parameters, exact[index]) != field)
+			return NB_ERR_INVAL;
+
+		if (field &&
+		    !cJSON_GetObjectItemCaseSensitive(required, exact[index]))
+			return NB_ERR_INVAL;
+	}
+
+	return NB_OK;
 }
 
 static int run_record_document(struct session_store *store, const char *session, const char *actor,
 			       const char *node_id, const char *turn_id, const char *final_text,
 			       const char *fingerprint, const char *preferred,
-			       const cJSON *requested, struct fcgi_canvas_board *board)
+			       const cJSON *requested, struct fcgi_canvas_board *board, char **out)
 {
 	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board->document);
 	cJSON *node = run_item(document, node_id);
@@ -475,8 +712,10 @@ static int run_record_document(struct session_store *store, const char *session,
 		return NB_ERR_NOMEM;
 
 	for (const cJSON *version = versions->child; version; version = version->next) {
-		if (!strcmp(run_text(version, "turn_id"), turn_id))
-			return NB_OK;
+		if (!strcmp(run_text(version, "turn_id"), turn_id)) {
+			*out = strdup(board->document);
+			return *out ? NB_OK : NB_ERR_NOMEM;
+		}
 	}
 
 	cJSON *assets NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
@@ -500,6 +739,20 @@ static int run_record_document(struct session_store *store, const char *session,
 			    strcmp(run_text(asset, "status"), "ready") ||
 			    (*preferred && strcmp(run_text(asset, "id"), preferred)))
 				continue;
+
+			const cJSON *contract =
+				cJSON_GetObjectItemCaseSensitive(requested, "contract");
+			if (contract) {
+				if (strcmp(run_text(generation, "agent_id"),
+					   run_text(requested, "agent_id")) ||
+				    !run_contains(cJSON_GetObjectItemCaseSensitive(
+						  requested, "tool_call_ids"),
+						  run_text(generation, "tool_call_id")) ||
+				    canvas_run_contract_validate(contract,
+					run_text(generation, "tool"),
+					cJSON_GetObjectItemCaseSensitive(generation, "parameters")))
+					continue;
+			}
 
 			if (!cJSON_AddItemToArray(assets, cJSON_Duplicate(asset, true)))
 				return NB_ERR_NOMEM;
@@ -636,12 +889,24 @@ static int run_record_document(struct session_store *store, const char *session,
 		rc = canvas_actions_invalidate(document, node_id, false);
 	}
 
-	char *updated NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(document);
-	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
-	return rc ? rc
-	       : !updated
-		       ? NB_ERR_NOMEM
-		       : canvas_board_put(store, session, actor, board->revision, updated, &saved);
+	if (rc)
+		return rc;
+
+	*out = cJSON_PrintUnformatted(document);
+	return *out ? NB_OK : NB_ERR_NOMEM;
+}
+
+int canvas_run_prepare(struct session_store *store, const char *session, const char *actor,
+	const char *node_id, const char *turn_id, const char *final_text, const char *fingerprint,
+	const char *preferred_asset, const cJSON *requested, struct fcgi_canvas_board *board,
+	char **document)
+{
+	if (!board || board->document || !document || *document)
+		return NB_ERR_INVAL;
+
+	int rc = canvas_board_get(store, session, actor, board);
+	return rc ? rc : run_record_document(store, session, actor, node_id, turn_id, final_text,
+		fingerprint, preferred_asset ? preferred_asset : "", requested, board, document);
 }
 
 int canvas_run_record(struct session_store *store, const char *session, const char *actor,
@@ -650,11 +915,13 @@ int canvas_run_record(struct session_store *store, const char *session, const ch
 {
 	for (int attempt = 0; attempt < 4; attempt++) {
 		struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
-		int rc = canvas_board_get(store, session, actor, &board);
+		struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+		char *document NB_CLEANUP(nb_charp_cleanup) = NULL;
+		int rc = canvas_run_prepare(store, session, actor, node_id, turn_id, final_text,
+			fingerprint, preferred_asset, requested, &board, &document);
 		if (!rc)
-			rc = run_record_document(
-				store, session, actor, node_id, turn_id, final_text, fingerprint,
-				preferred_asset ? preferred_asset : "", requested, &board);
+			rc = !strcmp(board.document, document) ? NB_OK : canvas_board_put(store,
+				session, actor, board.revision, document, &saved);
 
 		if (rc != NB_ERR_AGAIN)
 			return rc;

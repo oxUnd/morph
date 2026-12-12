@@ -27,7 +27,14 @@ export interface CanvasRunState {
   total: number;
   error?: string;
   request: CanvasRunRequest;
-  steps: { node_id: string; status: string; turn_id?: string; deadline_at?: number }[];
+  steps: {
+    node_id: string;
+    status: string;
+    turn_id?: string;
+    agent_id?: string;
+    error?: string;
+    deadline_at?: number;
+  }[];
 }
 
 export interface CanvasPresence {

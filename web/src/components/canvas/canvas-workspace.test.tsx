@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileActions } from "@/components/files/file-actions";
 import { api } from "@/lib/api";
-import { type CanvasItem, emptyCanvas } from "@/lib/canvas";
+import { type CanvasDocument, type CanvasItem, emptyCanvas } from "@/lib/canvas";
 import type { ManagedFile } from "@/lib/files";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 import { SessionStreams } from "@/lib/session-streams";
@@ -21,6 +21,10 @@ vi.mock("@/lib/api", () => ({
     listFiles: vi.fn(),
     canvasFile: vi.fn(),
     listArtifacts: vi.fn(),
+    runCanvas: vi.fn(),
+    canvasRuns: vi.fn(),
+    canvasModels: vi.fn(),
+    sendTurn: vi.fn(),
   },
   errorMessage: (error: Error) => error.message,
   isApiError: (error: { status?: number }) => typeof error.status === "number",
@@ -89,6 +93,323 @@ function mockCanvasSize() {
 }
 
 describe("creative workspace integration", () => {
+  async function serverBoard(items: CanvasItem[], edges: CanvasDocument["edges"] = []) {
+    mockCanvasSize();
+    vi.mocked(api.runCanvas).mockClear();
+    vi.mocked(api.sendTurn).mockClear();
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      workflow_api: true,
+      role: "owner",
+      nodes: [
+        { id: "board", revision: "saved", updated_at: 1, meta: { ...emptyCanvas(), items, edges } },
+      ],
+    });
+    vi.mocked(api.canvasRuns).mockResolvedValue({ items: [] });
+    vi.mocked(api.canvasModels).mockResolvedValue({
+      model_catalog: { text: [], image: [], video: [], audio: [] },
+      media: [],
+    });
+    vi.mocked(api.runCanvas).mockImplementation(async (_session, request) => ({
+      id: request.request_id,
+      session_id: "session",
+      author: "owner",
+      revision: "saved",
+      updated_at: 1,
+      value: {
+        status: "completed",
+        completed: request.node_ids.length,
+        total: request.node_ids.length,
+        request,
+        steps: request.node_ids.map((id) => ({ node_id: id, status: "completed" })),
+      },
+    }));
+    const view = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await screen.findAllByRole("region", { name: /Canvas generation:/ });
+    return view;
+  }
+  const completedText = (
+    id: string,
+    group?: string,
+  ): Extract<CanvasItem, { kind: "generation" }> => ({
+    id,
+    group,
+    kind: "generation",
+    modality: "text",
+    prompt: "Create a scene",
+    x: 0,
+    y: 0,
+    width: 360,
+    height: 440,
+    status: "completed",
+    active_version: `version-${id}`,
+    versions: [
+      {
+        id: `version-${id}`,
+        text: "# Exact selected result\n\n**Markdown**",
+        prompt: "Create",
+        created_at: 1,
+      },
+    ],
+  });
+  it("adds the exact selected text result and version identity to Chat on the current server path", async () => {
+    const { stream, unmount } = await serverBoard([
+      {
+        ...completedText("unselected"),
+        title: "Same title",
+        versions: [
+          { id: "version-unselected", text: "Other card", prompt: "Create", created_at: 1 },
+        ],
+      },
+      {
+        ...completedText("selected"),
+        title: "Same title",
+        versions: [
+          ...(completedText("selected").versions ?? []),
+          {
+            id: "newest-result",
+            text: "Unselected newer version",
+            prompt: "Changed",
+            created_at: 2,
+          },
+        ],
+      },
+    ]);
+    fireEvent.keyDown(screen.getAllByRole("button", { name: "Select Same title" })[1], {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
+    expect(stream.getSnapshot().draft).toContain("Existing draft");
+    expect(stream.getSnapshot().draft).toContain("# Exact selected result\n\n**Markdown**");
+    expect(stream.getSnapshot().draft).toContain('"node_id": "selected"');
+    expect(stream.getSnapshot().draft).toContain('"version_id": "version-selected"');
+    expect(stream.getSnapshot().draft).not.toContain('"node_id": "unselected"');
+    expect(stream.getSnapshot().draft).not.toContain("Unselected newer version");
+    expect(stream.getSnapshot().draft).toContain("reference inputs only");
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("rejects a frame with an unavailable generated result without partially appending references", async () => {
+    const { stream, unmount } = await serverBoard([
+      { id: "frame", kind: "frame", title: "Selected frame", x: 0, y: 0, width: 600, height: 600 },
+      completedText("available", "frame"),
+      {
+        ...completedText("missing", "frame"),
+        modality: "image",
+        title: "Missing result",
+        active_version: "missing-version",
+        versions: [{ id: "missing-version", file_id: "gone", prompt: "Create", created_at: 1 }],
+      },
+    ]);
+    stream.attach(file);
+    const before = stream.getSnapshot();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Selected frame" }), {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
+    expect(
+      await screen.findByText(/The selected result for Missing result is unavailable/),
+    ).toBeTruthy();
+    expect(stream.getSnapshot().draft).toBe(before.draft);
+    expect(stream.getSnapshot().files).toBe(before.files);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("rejects an oversized generated frame selection atomically on the current server path", async () => {
+    const items: CanvasItem[] = [
+      { id: "frame", kind: "frame", title: "Selected frame", x: 0, y: 0, width: 600, height: 600 },
+    ];
+    for (let index = 0; index < 17; index++) {
+      const id = `image-${index}`;
+      const fileId = `file-${index}`;
+      items.push(
+        {
+          ...completedText(id, "frame"),
+          modality: "image",
+          versions: [{ id: `version-${id}`, file_id: fileId, prompt: "Create", created_at: 1 }],
+        },
+        {
+          id: fileId,
+          kind: "file",
+          file: { ...file, type: "file", path: `${index}.png` },
+          x: 0,
+          y: 0,
+          width: 280,
+          height: 240,
+        },
+      );
+    }
+    const { stream, unmount } = await serverBoard(items);
+    const before = stream.getSnapshot();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Selected frame" }), {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
+    expect(await screen.findByText(/Selection exceeds the message limit of 16 files/)).toBeTruthy();
+    expect(stream.getSnapshot().draft).toBe(before.draft);
+    expect(stream.getSnapshot().files).toBe(before.files);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("attaches the current generated image version without replacing the existing draft or attachments", async () => {
+    const output: CanvasItem = {
+      id: "chosen-file",
+      kind: "file",
+      file: { ...file, type: "file" },
+      x: 0,
+      y: 0,
+      width: 280,
+      height: 240,
+    };
+    const generation: CanvasItem = {
+      ...completedText("image"),
+      kind: "generation",
+      modality: "image",
+      active_version: "chosen",
+      versions: [{ id: "chosen", file_id: output.id, prompt: "Create", created_at: 1 }],
+    };
+    const { stream, unmount } = await serverBoard([generation, output]);
+    stream.attach({ ...file, path: "existing.png" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select image generation" }), {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
+    expect(stream.getSnapshot().files.map((entry) => entry.file.path)).toEqual([
+      "existing.png",
+      file.path,
+    ]);
+    expect(stream.getSnapshot().draft).toContain("Existing draft");
+    expect(stream.getSnapshot().draft).toContain('"node_id": "image"');
+    expect(stream.getSnapshot().draft).toContain('"version_id": "chosen"');
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("disables implicit full-board execution for a selected note while keeping explicit Run entire workflow", async () => {
+    const { stream, unmount } = await serverBoard([
+      completedText("result"),
+      { id: "brief", kind: "note", text: "Brief", x: 0, y: 0, width: 280, height: 220 },
+    ]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select note" }), { key: "Enter" });
+    const primary = screen.getByRole("button", { name: "Run selected" }) as HTMLButtonElement;
+    expect(primary.disabled).toBe(true);
+    fireEvent.click(primary);
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Workflow run options" }));
+    const menu = await screen.findByRole("dialog", { name: "Run workflow" });
+    expect(within(menu).getByText("This selection has no generation steps.")).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("button", { name: /Run entire workflow/ }));
+    await waitFor(() => expect(api.runCanvas).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.runCanvas).mock.calls[0][1].node_ids).toEqual(["result"]);
+    expect(stream.canvas.getSnapshot().serverRuns).toBe(true);
+    unmount();
+  });
+  it("runs only nested generation children of a selected frame and previews its dependency scope", async () => {
+    const inside = { ...completedText("inside", "nested"), title: "Selected scene" };
+    const upstream = { ...completedText("upstream"), title: "Required brief" };
+    const items: CanvasItem[] = [
+      {
+        id: "frame",
+        kind: "frame",
+        title: "Selected chapter",
+        x: 0,
+        y: 0,
+        width: 600,
+        height: 600,
+      },
+      {
+        id: "nested",
+        kind: "frame",
+        title: "Nested scene",
+        group: "frame",
+        x: 20,
+        y: 20,
+        width: 500,
+        height: 500,
+      },
+      inside,
+      upstream,
+      { ...completedText("outside"), title: "Unrelated scene", x: 800 },
+    ];
+    const { unmount } = await serverBoard(items, [
+      { id: "dependency", source: upstream.id, target: inside.id },
+    ]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Selected chapter" }), {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Workflow run options" }));
+    const menu = await screen.findByRole("dialog", { name: "Run workflow" });
+    const scope = within(menu).getByRole("region", { name: "Workflow execution scope" });
+    expect(within(scope).getByText("Selected scene")).toBeTruthy();
+    expect(within(scope).getByText("Required brief")).toBeTruthy();
+    expect(within(scope).queryByText("Unrelated scene")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    fireEvent.click(screen.getByRole("button", { name: "Run selected" }));
+    await waitFor(() => expect(api.runCanvas).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.runCanvas).mock.calls[0][1].node_ids).toEqual(["inside"]);
+    unmount();
+  });
+  it("keeps unrelated properties editable while another planned step is running", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("running"), title: "Running step" },
+      { ...completedText("unrelated"), title: "Unrelated step" },
+    ]);
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      running: true,
+      current: "running",
+      active: ["running"],
+      total: 1,
+      steps: [{ node_id: "running", status: "running" }],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Unrelated step" }), {
+      key: "Enter",
+    });
+    let properties = await screen.findByRole("complementary", { name: "Canvas properties" });
+    expect(
+      (
+        within(properties)
+          .getByLabelText("Generation output type")
+          .closest("fieldset") as HTMLFieldSetElement
+      ).disabled,
+    ).toBe(false);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Running step" }), {
+      key: "Enter",
+    });
+    properties = await screen.findByRole("complementary", { name: "Canvas properties" });
+    expect(
+      (
+        within(properties)
+          .getByLabelText("Generation output type")
+          .closest("fieldset") as HTMLFieldSetElement
+      ).disabled,
+    ).toBe(true);
+    unmount();
+  });
+  it("offers retrying incomplete steps through the existing Chat workflow runner", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("done"), title: "Completed step" },
+      { ...completedText("failed"), title: "Failed step" },
+    ]);
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      error: "A branch failed. Completed outputs are retained.",
+      completed: 1,
+      total: 2,
+      steps: [
+        { node_id: "done", status: "completed" },
+        { node_id: "failed", status: "failed" },
+      ],
+    });
+    const retry = vi.spyOn(runner, "retryIncomplete").mockResolvedValue(undefined);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Failed step" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry incomplete steps" }));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
   it("tidies dependencies from Canvas options in one undo step", async () => {
     mockCanvasSize();
     vi.mocked(api.listCanvas).mockResolvedValue({
@@ -544,7 +865,7 @@ describe("creative workspace integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Collapse generation controls" }));
     expect(screen.queryByRole("textbox", { name: "Generation node prompt" })).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("The model is unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop entire workflow" }));
     expect(cancel).toHaveBeenCalledOnce();
     unmount();
   });
@@ -729,7 +1050,8 @@ describe("creative workspace integration", () => {
     const finals = await screen.findByRole("dialog", { name: "Final deliverables" });
     expect(within(finals).getByText("creative-1-output-1.png")).toBeTruthy();
     fireEvent.click(within(finals).getByRole("button", { name: "Use final in message" }));
-    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    expect(stream.getSnapshot().draft).toContain("Existing draft");
+    expect(stream.getSnapshot().draft).toContain(`"version_id": "${step.versions?.[0].id}"`);
     expect(stream.getSnapshot().files).toHaveLength(1);
     expect(stream.getSnapshot().files[0].file.path).toBe("creative-1-output-1.png");
     await act(() => stream.canvas.flush());
@@ -764,7 +1086,8 @@ describe("creative workspace integration", () => {
     await waitFor(() => expect(stream.canvas.getSnapshot().document.items).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
     expect(stream.getSnapshot().files[0].file.path).toBe(file.path);
-    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    expect(stream.getSnapshot().draft).toContain("Existing draft");
+    expect(stream.getSnapshot().draft).toContain('"path": "reference.png"');
     /* Save before unmount so the test leaves no asynchronous work behind. */
     vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "revision" });
     await act(() => stream.canvas.flush());
@@ -872,7 +1195,9 @@ describe("creative workspace integration", () => {
     const header = await screen.findByRole("button", { name: "Select note" });
     fireEvent.keyDown(header, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
-    expect(stream.getSnapshot().draft).toBe("Existing draft\n\nCanvas notes:\nUse soft lighting");
+    expect(stream.getSnapshot().draft).toContain("Existing draft");
+    expect(stream.getSnapshot().draft).toContain('"node_id": "brief"');
+    expect(stream.getSnapshot().draft).toContain("Use soft lighting");
     expect(screen.getByRole("button", { name: "Canvas" }).getAttribute("aria-expanded")).toBe(
       "false",
     );

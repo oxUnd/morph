@@ -16,7 +16,9 @@ import {
   Undo2,
   Ungroup,
   Unlock,
+  Unplug,
   Upload,
+  X,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -45,7 +47,7 @@ import {
 import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
 import {
   canvasBoardItems,
-  canvasLayoutConnections,
+  canvasReferenceLabel,
   currentVersion,
   generationVersions,
   versionFile,
@@ -55,6 +57,7 @@ import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { CanvasItemView } from "./canvas-item";
 import { CanvasZoom } from "./canvas-zoom";
@@ -78,6 +81,10 @@ export function CanvasViewport({
   onSelect,
   fitVersion,
   focusId,
+  focusVersion = 0,
+  focusedIds,
+  blockedIds = [],
+  onReveal,
   visible,
   minimap = false,
   onUse,
@@ -95,6 +102,10 @@ export function CanvasViewport({
   onSelect: (ids: string[]) => void;
   fitVersion: number;
   focusId?: string;
+  focusVersion?: number;
+  focusedIds?: string[];
+  blockedIds?: string[];
+  onReveal?: (id: string) => void;
   visible: boolean;
   minimap?: boolean;
   onUse?: (items: CanvasItem[]) => void;
@@ -120,6 +131,7 @@ export function CanvasViewport({
   const [tool, setTool] = useState<"select" | "hand">("select");
   const [space, setSpace] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [preview, setPreview] = useState<CanvasItem[] | null>(null);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -160,10 +172,16 @@ export function CanvasViewport({
     measurements.current.set(id, size);
     updateLayout((value) => value + 1);
   }, []);
-  const displayed = layout(preview ?? items);
+  const allDisplayed = layout(preview ?? items);
+  const displayed = focusedIds
+    ? allDisplayed.filter((item) => focusedIds.includes(item.id))
+    : allDisplayed;
   useEffect(() => {
-    onLayout?.(displayed);
-  }, [displayed, onLayout]);
+    onLayout?.(allDisplayed);
+  }, [allDisplayed, onLayout]);
+  useEffect(() => {
+    if (selected.length) setSelectedEdge(null);
+  }, [selected]);
   const rendered = displayed.filter(
     (item) =>
       !viewportSize.width ||
@@ -187,13 +205,14 @@ export function CanvasViewport({
   }
   function revealReference(id: string) {
     const target =
-      displayed.find((item) => item.id === id) ??
-      displayed.find(
+      allDisplayed.find((item) => item.id === id) ??
+      allDisplayed.find(
         (item) =>
           item.kind === "generation" &&
           generationVersions(document, item).some((version) => version.file_id === id),
       );
     if (!target) return;
+    onReveal?.(target.id);
     onSelect([target.id]);
     setEditing(null);
     fitLayout([target]);
@@ -224,7 +243,7 @@ export function CanvasViewport({
 
   function fitAll() {
     const size = root.current?.getBoundingClientRect();
-    if (size?.width && size.height) setView(fitCanvas(layout(items), size));
+    if (size?.width && size.height) setView(fitCanvas(displayed, size));
   }
   useLayoutEffect(() => {
     if (!visible || fitRequest.current === fitVersion) return;
@@ -232,7 +251,8 @@ export function CanvasViewport({
     const fitWhenMeasured = () => {
       const size = element?.getBoundingClientRect();
       if (!size?.width || !size.height) return;
-      setView(fitCanvas(layout(items), size));
+      const next = layout(items).filter((item) => !focusedIds || focusedIds.includes(item.id));
+      setView(fitCanvas(next, size));
       fitRequest.current = fitVersion;
     };
     fitWhenMeasured();
@@ -240,7 +260,7 @@ export function CanvasViewport({
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitWhenMeasured);
     if (element && fitRequest.current !== fitVersion) observer?.observe(element);
     return () => observer?.disconnect();
-  }, [visible, fitVersion, items, layout]);
+  }, [visible, fitVersion, items, layout, focusedIds]);
 
   useEffect(() => {
     const element = root.current;
@@ -266,13 +286,15 @@ export function CanvasViewport({
   }, []);
 
   useLayoutEffect(() => {
-    if (!visible || !focusId || focused.current === focusId) return;
+    const request = `${focusId}:${focusVersion}`;
+    if (!visible || !focusId || focused.current === request) return;
     const item = layout(items).find((item) => item.id === focusId);
     const size = root.current?.getBoundingClientRect();
     if (!item || !size?.width || !size.height) return;
     setView(fitCanvas([item], size));
-    focused.current = focusId;
-  }, [focusId, items, visible, layout]);
+    root.current?.focus({ preventScroll: true });
+    focused.current = request;
+  }, [focusId, focusVersion, items, visible, layout]);
 
   function point(event: PointerEvent): Point {
     const rect = root.current?.getBoundingClientRect();
@@ -642,7 +664,10 @@ export function CanvasViewport({
         if (event.button !== 0 && event.button !== 1) return;
         if ((event.target as HTMLElement).closest("[data-canvas-item], [data-canvas-control]"))
           return;
-        if (tool === "select" && !space && !event.shiftKey) onSelect([]);
+        if (tool === "select" && !space && !event.shiftKey) {
+          onSelect([]);
+          setSelectedEdge(null);
+        }
         start(event, "select", []);
       }}
       onContextMenu={(event) => {
@@ -678,33 +703,17 @@ export function CanvasViewport({
         data-zoom={view.zoom}
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
-        <svg
-          className="pointer-events-none absolute left-0 top-0 z-[5] overflow-visible"
-          width="1"
-          height="1"
-          aria-label="Workflow connections"
-        >
-          <title>Workflow connections</title>
-          {canvasLayoutConnections(document, displayed).map(
-            ({ id, path, endX, endY, source, target }) => {
-              return (
-                <g
-                  key={id}
-                  opacity={
-                    selected.length &&
-                    !selected.includes(source.id) &&
-                    !selected.includes(target.id)
-                      ? 0.12
-                      : 1
-                  }
-                >
-                  <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2" />
-                  <circle cx={endX} cy={endY} r="4" fill="var(--primary)" />
-                </g>
-              );
-            },
-          )}
-        </svg>
+        <CanvasConnections
+          document={document}
+          displayed={displayed}
+          selected={selected}
+          selectedEdge={selectedEdge}
+          zoom={view.zoom}
+          onSelect={(id) => {
+            setSelectedEdge(id);
+            if (id) onSelect([]);
+          }}
+        />
         {rendered.map((item) => (
           <CanvasItemView
             key={item.id}
@@ -796,6 +805,91 @@ export function CanvasViewport({
           />
         )}
       </div>
+      {(() => {
+        const edge = document.edges?.find((edge) => edge.id === selectedEdge);
+        if (!edge) return null;
+        const source = items.find((item) => item.id === edge.source);
+        const target = items.find((item) => item.id === edge.target);
+        if (!source || !target) return null;
+        const blocked =
+          readonly ||
+          source.locked ||
+          target.locked ||
+          blockedIds.includes(source.id) ||
+          blockedIds.includes(target.id);
+        return (
+          <section
+            data-canvas-control
+            aria-label="Selected connection"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setSelectedEdge(null);
+                root.current?.focus();
+              }
+            }}
+            className="absolute left-3 top-3 z-20 max-w-[calc(100%-1.5rem)] rounded border border-border bg-card p-2 text-[11px] shadow-md"
+          >
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1 break-words">
+                <button
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => revealReference(source.id)}
+                >
+                  {canvasReferenceLabel(source)}
+                </button>
+                <span aria-hidden="true"> → </span>
+                <button
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => revealReference(target.id)}
+                >
+                  {canvasReferenceLabel(target)}
+                </button>
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  {edge.role?.replaceAll("_", " ") ?? "reference"} ·{" "}
+                  {Math.round((edge.strength ?? 1) * 100)}% intent strength
+                </p>
+              </div>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Close connection details"
+                onClick={() => {
+                  setSelectedEdge(null);
+                  root.current?.focus();
+                }}
+              >
+                <X />
+              </Button>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              disabled={blocked}
+              aria-label="Disconnect selected connection"
+              onClick={() => {
+                store.change({
+                  ...document,
+                  edges: document.edges?.filter((current) => current.id !== edge.id),
+                });
+                if (store.getSnapshot().error) onError?.(store.getSnapshot().error as string);
+                else setSelectedEdge(null);
+              }}
+            >
+              <Unplug />
+              Disconnect
+            </Button>
+            {blocked && (
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                Read-only, locked or participating in an active workflow.
+              </p>
+            )}
+          </section>
+        );
+      })()}
       {context && (
         <CanvasContextMenu
           point={context.point}

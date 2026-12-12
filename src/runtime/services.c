@@ -223,14 +223,15 @@ int runtime_agent_subscribe(struct runtime *runtime, const char *id, char ***eve
 }
 
 static int runtime_agent_interaction(struct runtime *runtime, const char *operation, const char *id,
-				     const char *message)
+				     const char *message, const char *expected_turn)
 {
 	if (!runtime || !runtime->context.agents || !id || !*id)
 		return NB_ERR_INVAL;
 	cJSON *args NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *out NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	if (!args || !cJSON_AddStringToObject(args, "target", id) ||
-	    (message && !cJSON_AddStringToObject(args, "message", message)))
+	    (message && !cJSON_AddStringToObject(args, "message", message)) ||
+	    (expected_turn && !cJSON_AddStringToObject(args, "expected_turn_id", expected_turn)))
 		return NB_ERR_NOMEM;
 	struct runtime_agent_actor actor = {0};
 	int rc = runtime_agent_actor_begin(runtime, &actor);
@@ -245,12 +246,20 @@ int runtime_agent_followup(struct runtime *runtime, const char *id, const char *
 {
 	if (!message || !*message)
 		return NB_ERR_INVAL;
-	return runtime_agent_interaction(runtime, "followup_task", id, message);
+	return runtime_agent_interaction(runtime, "followup_task", id, message, NULL);
 }
 
 int runtime_agent_interrupt(struct runtime *runtime, const char *id)
 {
-	return runtime_agent_interaction(runtime, "interrupt_agent", id, NULL);
+	return runtime_agent_interaction(runtime, "interrupt_agent", id, NULL, NULL);
+}
+
+int runtime_agent_interrupt_turn(struct runtime *runtime, const char *id, const char *turn)
+{
+	if (!turn || !*turn)
+		return NB_ERR_INVAL;
+
+	return runtime_agent_interaction(runtime, "interrupt_agent", id, NULL, turn);
 }
 
 void runtime_agent_list_free(struct agent_info *tasks, int count)

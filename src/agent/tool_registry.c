@@ -332,6 +332,7 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 	e->exec = spec->exec;
 	e->get_environment = spec->get_environment;
 	e->refresh_context = spec->refresh_context;
+	e->validate_call = spec->validate_call;
 	e->background_list = spec->background_list;
 	e->background_collect = spec->background_collect;
 	e->background_cancel = spec->background_cancel;
@@ -541,6 +542,7 @@ int tool_register_copy(struct tool_registry *out, const struct tool_entry *entry
 		.exec = entry->exec,
 		.get_environment = entry->get_environment,
 		.refresh_context = entry->refresh_context,
+		.validate_call = entry->validate_call,
 		.background_list = entry->background_list,
 		.background_collect = entry->background_collect,
 		.background_cancel = entry->background_cancel,
@@ -679,7 +681,8 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	if (!out)
 		return NB_ERR_INVAL;
 	if (out->binding || out->permission_context || out->exec || out->get_environment ||
-	    out->refresh_context || out->background_list || out->background_collect ||
+	    out->refresh_context || out->validate_call || out->background_list ||
+	    out->background_collect ||
 	    out->background_cancel || out->user_data)
 		return NB_ERR_STATE;
 	if (!reg || !name)
@@ -701,6 +704,7 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	out->exec = entry->exec;
 	out->get_environment = entry->get_environment;
 	out->refresh_context = entry->refresh_context;
+	out->validate_call = entry->validate_call;
 	out->background_list = entry->background_list;
 	out->background_collect = entry->background_collect;
 	out->background_cancel = entry->background_cancel;
@@ -732,6 +736,37 @@ int tool_refresh_context(struct tool_registry *reg, const char *name)
 	if (rc != NB_OK)
 		return rc;
 	return handle.refresh_context ? handle.refresh_context(handle.user_data) : NB_OK;
+}
+
+int tool_registry_validate_call(struct tool_registry *reg, const char *name,
+				const char *args_json,
+				const struct tool_runtime_context *runtime, bool authorized)
+{
+	if (!reg || !runtime)
+		return NB_OK;
+
+	for (int index = 0;; index++) {
+		struct tool_handle handle NB_CLEANUP(tool_handle_release) = {0};
+		tool_registry_lock(reg);
+		if (index >= reg->count) {
+			tool_registry_unlock(reg);
+			return NB_OK;
+		}
+
+		struct tool_entry *entry = &reg->entries[index];
+		int rc = entry->validate_call
+			 ? tool_registry_acquire(reg, entry->desc.name, &handle) : NB_OK;
+		tool_registry_unlock(reg);
+		if (rc)
+			return rc;
+
+		if (handle.validate_call) {
+			rc = handle.validate_call(handle.user_data, name, args_json, runtime,
+					  authorized);
+			if (rc)
+				return rc;
+		}
+	}
 }
 
 static int tool_set_timeout_locked(struct tool_registry *reg, const char *name, int timeout_seconds)

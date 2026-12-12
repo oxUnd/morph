@@ -42,6 +42,8 @@ Do not assume an older installed binary supports unreleased source changes.
   inheritance, complete connection selection and saved runtime model_key):
   `*morph-model-options*` and [named model options](references/configuration.md#named-model-options).
   Canvas model choices come from these configured options; no raw model entry.
+  Media calls with `model_key=""` choose the original configured default;
+  omission outside Canvas retains the session binding.
   Choices show aliases/default, with the exact model and provider below the field.
   Menus open below the selector at its width and support keyboard navigation.
   Generation parameters use model-specific presets and recommended defaults;
@@ -115,14 +117,27 @@ Do not assume an older installed binary supports unreleased source changes.
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,
   stable sibling/page order and optional explicit reading order through node_ids,
-  distributed connection ports, selection focus and matching exports,
+  distributed directional connections with guarded inspect/disconnect,
+  card search by name/content/ID, view-only branch focus and matching exports,
   revision from chosen results, compact side-by-side versions with X/Escape close,
   rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,
   explicit finals/deliverables,
   paged canvas inspection and typed atomic operations with retry/undo records,
   frames/groups, Chat-owned workflows and existing multi-agent parallel generation,
+  child-only claimed generation with exact tool/parameter/provenance guards,
+  unambiguous hard arguments and atomic late-result rejection after cancellation,
+  recursive frame run scope and reference-only exact selected-version Chat context,
+  per-branch/global Stop with frozen run scope, incomplete-step retry and unrelated-node editing,
   configured text aliases on spawn_agent, seeded variants, synced personal/board templates,
-  local image edits/masks, synchronized comparisons, SVG/multipage PDF/media ZIP,
+  image-editor tool strip, zoom/pan, region handles and keyboard adjustment,
+  Add/Subtract brushes with undo, crop ratios and asymmetric expansion previews,
+  independent Annotations tool with numbered regions, per-region directions,
+  click/draw/keyboard placement and local instruction/geometry undo, one Chat-owned
+  unified edit and overlap-aware rectangle-union pixel protection,
+  in-editor Chat progress/results, comparison and retained-result continuation,
+  frozen-source image previews/digests with capability-filtered configured models,
+  deterministic region/mask compositing and normalized-orientation requirements,
+  synchronized comparisons, SVG/multipage PDF/media ZIP,
   offline drafts/history/presence, atomic revisions, sharing/comments,
   canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
   unified panel headers and card frames, right-side file-manager previews, compact Add menu,
