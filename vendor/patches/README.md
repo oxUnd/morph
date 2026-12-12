@@ -5,6 +5,18 @@ those again during normal builds. MathJax is an ignored, separate source checkou
 its tracked patch is applied during CMake configure after a forward/reverse check.
 Keep dependency fixes separate from project changes.
 
+## QuickJS opcode packing
+
+`quickjs-opcode-unsigned-pack.patch` applies to the pinned QuickJS 2026-06-04
+archive during CMake configuration, with forward/reverse checks. Its `M4` macro
+packs four opcodes for the variadic `code_match` optimizer. A high fourth byte
+previously overflowed a signed left shift while compiling the Dagre bundle.
+Packing in `uint32_t` and explicitly converting the completed word to `int`
+preserves the expected varargs type and bit pattern without undefined behavior.
+The native Canvas layout sanitizer regression compiles/runs that bundle and tests
+300 nodes/900 edges plus a 300-node chain. Remove the patch when upgrading to a
+QuickJS version with the upstream fix.
+
 ## stb_image_write: unsigned JPEG bit buffer
 
 - Patch: `stb_image_write-unsigned-jpeg-bit-buffer.patch`

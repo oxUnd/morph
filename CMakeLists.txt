@@ -106,6 +106,7 @@ FetchContent_Declare(
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_Populate(quickjs)
+include(cmake/ApplyQuickJsPatch.cmake)
 
 FetchContent_Declare(
 	wasm3
