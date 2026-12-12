@@ -493,6 +493,7 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 
 	const struct tool_spec apply = {
 		.origin = TOOL_ORIGIN_BUILTIN,
+		.flags = TOOL_FLAG_MANAGED_STATE,
 		.name = "canvas_apply",
 		.title = "Apply canvas operations",
 		.description =

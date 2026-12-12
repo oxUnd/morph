@@ -354,11 +354,46 @@ static int history_generation_bind(struct session_store *store, const char *user
 	return json ? store_artifact_generation_set(store, user, artifact_id, json) : NB_ERR_NOMEM;
 }
 
+static int history_canvas_inputs(cJSON *history)
+{
+	cJSON *message;
+	cJSON_ArrayForEach (message, cJSON_GetObjectItemCaseSensitive(history, "items")) {
+		const char *content = media_string(message, "content");
+		if (strcmp(media_string(message, "role"), "user") ||
+		    strncmp(content, "Execute this Canvas request in this conversation.",
+			    strlen("Execute this Canvas request in this conversation.")))
+			continue;
+
+		const char *plan_text = strstr(content, "\nRun plan:\n");
+		if (!plan_text)
+			continue;
+
+		cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) =
+			cJSON_Parse(plan_text + strlen("\nRun plan:\n"));
+		const cJSON *total = cJSON_GetObjectItemCaseSensitive(plan, "total");
+		if (!cJSON_IsNumber(total) || strcmp(media_string(plan, "execution"), "chat"))
+			continue;
+
+		nb_buf display NB_CLEANUP(nb_buf_cleanup) = {0};
+		if (!nb_buf_printf(&display, "Generate the selected Canvas workflow (%d steps).",
+				   total->valueint))
+			return NB_ERR_NOMEM;
+
+		cJSON_DeleteItemFromObjectCaseSensitive(message, "content");
+		if (!cJSON_AddStringToObject(message, "content", nb_buf_cstr(&display)))
+			return NB_ERR_NOMEM;
+	}
+
+	return NB_OK;
+}
+
 int fcgi_media_history_enrich(struct fcgi_bridge *bridge, struct session_store *store,
 			      const char *user, const char *session, cJSON *history)
 {
 	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
-	int rc = store_artifact_list_json(store, user, session, &json);
+	int rc = history_canvas_inputs(history);
+	if (!rc)
+		rc = store_artifact_list_json(store, user, session, &json);
 	if (rc)
 		return rc;
 

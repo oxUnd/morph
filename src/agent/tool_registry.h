@@ -25,6 +25,9 @@ extern "C" {
 #define TOOL_FLAG_DYNAMIC 0x04
 #define TOOL_FLAG_MEDIA 0x08
 #define TOOL_FLAG_READONLY_CONFIGURED 0x10
+/* Runtime-owned session state/output only; not arbitrary workspace mutation.
+ * Shared access/approval checks still apply. Never grant to opaque tools. */
+#define TOOL_FLAG_MANAGED_STATE 0x20
 #define TOOL_EMPTY_INPUT_SCHEMA                                                                    \
 	"{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
 #define TOOL_OBJECT_OUTPUT_SCHEMA "{\"type\":\"object\",\"properties\":{}}"

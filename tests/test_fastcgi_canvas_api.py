@@ -240,8 +240,8 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     assert status == 204, status
 
 
-def verify_canvas_runs(call, endpoint, auth):
-    """Execute independent branches without a browser or an SSE subscriber."""
+def verify_canvas_runs(call, endpoint, auth, owner):
+    """Submit an empty Canvas to Chat and execute parallel Chat agents."""
     import time
     status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=auth)
     assert status == 201, (status, raw)
@@ -291,33 +291,104 @@ def verify_canvas_runs(call, endpoint, auth):
     run = json.loads(raw)
     status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
     assert status == 200 and json.loads(raw)['id'] == run['id'], (status, raw)
+    stream = None
     held = []
     try:
-        # Neither branch has replied when the second model request arrives.
-        for _ in range(2):
-            try:
-                body, release = harness.Model.requests.get(timeout=8)
-            except Exception as error:
-                _, _, state = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
-                raise AssertionError(f'Expected two concurrent branches, received {len(held)}: {state}') from error
-            held.append(release)
-            messages = json.dumps(body['messages'])
-            assert 'Workflow first' in messages or 'Workflow second' in messages, messages
-            assert body['model'] == ('canvas-alternate-text' if 'Workflow first' in messages
-                                     else 'api-test'), body
-            release.delta = {'content': 'Branch first output' if 'Workflow first' in messages else 'Branch second output'}
-        for release in held:
-            release.set()
-        held.clear()
+        # An empty conversation receives exactly one normal Chat request.
         body, release = harness.Model.requests.get(timeout=8)
         held.append(release)
-        messages = json.dumps(body['messages'])
-        assert 'Branch first output' in messages and 'Branch second output' in messages, messages
-        status, _, raw = call(endpoint, 'POST', route + f'/runs/{run["id"]}/cancel', {}, extra=auth)
-        assert status == 200, (status, raw)
-        release.delta = {'content': 'Late cancelled result'}
-        release.set()
-        held.clear()
+        assert body['model'] == 'api-test', body
+        assert 'Chat is the only generation executor' in json.dumps(body['messages']), body
+        turn = run['value']['turn_id']
+        stream = harness.EventStream(endpoint, session, owner)
+        _, snapshot = stream.wait('snapshot')
+        assert snapshot['turn_id'] == turn and snapshot['status'] == 'running', snapshot
+
+        def tools(release, calls):
+            release.delta = {'tool_calls': [
+                {'index': index, 'id': invocation, 'type': 'function',
+                 'function': {'name': name, 'arguments': json.dumps(arguments)}}
+                for index, (invocation, name, arguments) in enumerate(calls)]}
+            release.set()
+            if release in held:
+                held.remove(release)
+
+        def child(name):
+            return (f'spawn-{name}', 'spawn_agent', {
+                'task_name': name, 'message': f'Canvas worker {name}',
+                'fork_turns': 'none',
+                **({'model_key': 'alternate'} if name == 'first' else {})})
+
+        tools(release, [('question', 'ask_user', {'question': 'Canvas direction?',
+            'choices': ['Warm', 'Cool'], 'selection_mode': 'single',
+            'response_policy': 'required'})])
+        _, question = stream.wait('ask_user')
+        recovered = harness.EventStream(endpoint, session, owner)
+        _, recovery = recovered.wait('snapshot')
+        assert any(item['interaction_id'] == question['data']['request_id']
+                   for item in recovery['pending_interactions']), recovery
+        stream.close()
+        stream = recovered
+        status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/actions',
+            {'type': 'answer', 'payload': {'request_id': question['data']['request_id'],
+             'turn_id': question['turn_id'], 'answers': ['Warm']}}, extra=auth)
+        assert status == 202, (status, raw)
+        body, release = harness.Model.requests.get(timeout=8)
+        held.append(release)
+        tools(release, [child('first'), child('second')])
+        stages = {}
+        children = []
+        # Both children must reach the provider before either receives an answer.
+        while len(children) < 2:
+            body, release = harness.Model.requests.get(timeout=8)
+            held.append(release)
+            users = [item['content'] for item in body['messages'] if item['role'] == 'user']
+            worker = next((name for name in ['first', 'second']
+                           if users[-1].endswith('Canvas worker ' + name)), None)
+            if worker:
+                children.append((worker, release))
+                assert body['model'] == ('canvas-alternate-text' if worker == 'first' else 'api-test'), body
+            else:
+                tools(release, [('collect', 'wait_agent', {'timeout_ms': 5000})])
+        for name, release in children:
+            tools(release, [('claim-' + name, 'canvas_run', {'run_id': run['id'], 'node_id': name})])
+            stages[name] = 'claimed'
+
+        finished = set()
+        root_done = False
+        deadline = time.monotonic() + 15
+        while not root_done and time.monotonic() < deadline:
+            body, release = harness.Model.requests.get(timeout=8)
+            held.append(release)
+            users = [item['content'] for item in body['messages'] if item['role'] == 'user']
+            worker = next((name for name in ['first', 'second']
+                           if users[-1].endswith('Canvas worker ' + name)), None)
+            if worker and stages[worker] == 'claimed':
+                message = next(item for item in reversed(body['messages']) if item['role'] == 'tool')
+                result = json.loads(message['content']) if message['content'].startswith('{') else {}
+                if not result.get('ok'):
+                    tools(release, [('claim-' + worker, 'canvas_run', {'run_id': run['id'], 'node_id': worker})])
+                    continue
+                assert 'Workflow ' + worker in message['content'], message
+                tools(release, [('record-' + worker, 'canvas_result', {
+                    'run_id': run['id'], 'node_id': worker, 'text': 'Branch ' + worker + ' output'})])
+                stages[worker] = 'recorded'
+            elif worker:
+                release.delta = {'content': 'Finished ' + worker}
+                release.set()
+                held.remove(release)
+                finished.add(worker)
+            elif len(finished) < 2:
+                tools(release, [('collect-again', 'wait_agent', {'timeout_ms': 5000})])
+            else:
+                # Cancellation owns the main Chat turn, never a hidden lane.
+                status, _, raw = call(endpoint, 'POST', route + f'/runs/{run["id"]}/cancel', {}, extra=auth)
+                assert status == 200, (status, raw)
+                release.delta = {'content': 'Late result after cancellation'}
+                release.set()
+                held.remove(release)
+                root_done = True
+        stream.wait('turn_end', turn=turn)
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
             status, _, raw = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
@@ -325,22 +396,71 @@ def verify_canvas_runs(call, endpoint, auth):
             if value['status'] in ['cancelled', 'failed']:
                 break
             time.sleep(0.05)
-        assert value['status'] == 'cancelled', value
+        assert value['status'] == 'cancelled' and value['completed'] == 2, value
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
+        assert len(nodes['first']['versions']) == len(nodes['second']['versions']) == 1, nodes
+        assert all(event[1] != 'canvas.turn.event' for event in stream.events), stream.events
+        assert any(event[1] == 'tool_call' and event[2].get('tool') == 'spawn_agent' for event in stream.events), stream.events
+        status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}/messages', extra=auth)
+        assert status == 200 and 'spawn_agent' in raw and 'Generate the selected Canvas workflow' in raw, (status, raw)
+        status, _, raw = call(endpoint, 'GET', route + '/models', extra=auth)
+        assert status == 200 and json.loads(raw)['model'] == 'api-test', (status, raw)
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
         saved = json.loads(raw)['nodes'][0]
-        nodes = {item['id']: item for item in saved['meta']['items']}
-        assert len(nodes['first']['versions']) == len(nodes['second']['versions']) == 1, nodes
-        request = {'request_id': 'remaining-variants', 'revision': saved['revision'], 'node_ids': ['combined']}
-        status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
+        status, _, raw = call(endpoint, 'POST', route + '/runs', {
+            'request_id': 'chat-variants', 'revision': saved['revision'],
+            'node_ids': ['combined']}, extra=auth)
         assert status == 200, (status, raw)
         run = json.loads(raw)
-        for variant in range(2):
+        variant_turn = run['value']['turn_id']
+        spawned = set()
+        finished = set()
+        stages = {}
+        root_stage = 'reuse'
+        root_done = False
+        deadline = time.monotonic() + 15
+        while not root_done and time.monotonic() < deadline:
             body, release = harness.Model.requests.get(timeout=8)
             held.append(release)
-            assert 'Workflow combined' in json.dumps(body['messages']), body
-            release.delta = {'content': f'Combined variant {variant + 1}'}
-            release.set()
-            held.clear()
+            users = [item['content'] for item in body['messages'] if item['role'] == 'user']
+            variant = next((name for name in ['one', 'two']
+                            if users[-1].endswith('Canvas variant ' + name)), None)
+            if variant:
+                stage = stages.get(variant, 'claim')
+                if stage == 'claim':
+                    tools(release, [('claim-variant', 'canvas_run', {
+                        'run_id': run['id'], 'node_id': 'combined'})])
+                    stages[variant] = 'record'
+                elif stage == 'record':
+                    tools(release, [('save-variant', 'canvas_result', {
+                        'run_id': run['id'], 'node_id': 'combined',
+                        'text': 'Combined variant ' + variant})])
+                    stages[variant] = 'finish'
+                else:
+                    release.delta = {'content': 'Saved variant ' + variant}
+                    release.set()
+                    held.remove(release)
+                    finished.add(variant)
+            elif root_stage == 'reuse':
+                tools(release, [('reuse-' + name, 'canvas_run', {
+                    'run_id': run['id'], 'node_id': name}) for name in ['first', 'second']])
+                root_stage = 'workers'
+            elif len(finished) == 2:
+                release.delta = {'content': 'Both Canvas variants are ready.'}
+                release.set()
+                held.remove(release)
+                root_done = True
+            else:
+                name = 'one' if 'one' not in spawned else ('two' if 'one' in finished and 'two' not in spawned else None)
+                if name:
+                    tools(release, [('spawn-variant-' + name, 'spawn_agent', {
+                        'task_name': 'combined-' + name, 'message': 'Canvas variant ' + name,
+                        'fork_turns': 'none', 'model_key': ''})])
+                    spawned.add(name)
+                else:
+                    tools(release, [('wait-variants', 'wait_agent', {'timeout_ms': 5000})])
+        stream.wait('turn_end', turn=variant_turn)
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
             status, _, raw = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
@@ -352,11 +472,12 @@ def verify_canvas_runs(call, endpoint, auth):
         assert [step['status'] for step in value['steps'][:2]] == ['reused', 'reused'], value
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
         nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
-        assert len(nodes['combined']['versions']) == 2 and nodes['combined']['output_text'] == 'Combined variant 2', nodes
-        status, _, raw = call(endpoint, 'GET', route + '/resources/history', extra=auth)
-        assert status == 200 and json.loads(raw)['items'], (status, raw)
-        print('PASS: durable canvas runs execute parallel branches, reuse dependencies, cancel and collect exact variant turns without a browser')
+        assert len(nodes['combined']['versions']) == 2, nodes
+        assert nodes['combined']['output_text'] == 'Combined variant two', nodes
+        print('PASS: empty Canvas requests run through one Chat turn, parallel Chat agents use configured models, questions/processes recover, cancellation retains outputs, and dependency reuse plus two variants complete')
     finally:
+        if stream:
+            stream.close()
         for release in held:
             release.delta = {'content': 'Test cleanup'}
             release.set()

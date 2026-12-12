@@ -431,17 +431,6 @@ static void *channel_main(void *data)
 				break;
 		}
 
-		if (channel->view.canvas_lane && !strcmp(message->method, "turn.started")) {
-			nb_mutex_lock(channel->lock);
-			int copy_rc = nb_str_copy_to(nb_str_from_cstr(message->turn_id),
-						     channel->view.turn_id,
-						     sizeof(channel->view.turn_id));
-			channel->view.artifacts_count = 0;
-			nb_mutex_unlock(channel->lock);
-			if (copy_rc)
-				break;
-		}
-
 		int event_rc = fcgi_turn_events_message(&channel->view, message);
 		if (event_rc) {
 			events_invalidate(channel->view.store);
@@ -493,12 +482,11 @@ static void channel_cleanup(struct fcgi_channel **owner)
 	}
 }
 
-static int bridge_channel_slot(struct fcgi_bridge *bridge, const char *user, const char *session,
-			       int slot, struct fcgi_channel **out)
+static int bridge_channel(struct fcgi_bridge *bridge, const char *user, const char *session,
+			  struct fcgi_channel **out)
 {
 	int64_t id;
-	int rc = slot ? canvas_lane_get(bridge->store, session, user, slot, &id)
-		      : store_session_resolve(bridge->store, session, user, &id);
+	int rc = store_session_resolve(bridge->store, session, user, &id);
 	if (rc)
 		return rc;
 
@@ -536,7 +524,6 @@ static int bridge_channel_slot(struct fcgi_bridge *bridge, const char *user, con
 	channel->view.bridge = bridge;
 	channel->view.store = bridge->store;
 	channel->runtime_id = id;
-	channel->view.canvas_lane = slot != 0;
 	channel->lock = nb_mutex_new(0);
 	channel->submit_lock = nb_mutex_new(0);
 	channel->changed = nb_cond_new();
@@ -569,12 +556,6 @@ static int bridge_channel_slot(struct fcgi_bridge *bridge, const char *user, con
 	channel = NULL;
 	nb_mutex_unlock(bridge->lock);
 	return NB_OK;
-}
-
-static int bridge_channel(struct fcgi_bridge *bridge, const char *user, const char *session,
-			  struct fcgi_channel **out)
-{
-	return bridge_channel_slot(bridge, user, session, 0, out);
 }
 
 static void channel_release(struct fcgi_channel **owner)
@@ -682,9 +663,8 @@ int fcgi_bridge_start_inputs(struct fcgi_bridge *bridge, const char *user, const
 	return fcgi_bridge_start_key(bridge, user, session, input, display, NULL, out);
 }
 
-int fcgi_bridge_canvas_start(struct fcgi_bridge *bridge, const char *user, const char *session,
-			     int slot, const char *input, const char *display, const char *key,
-			     cJSON **out)
+int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const char *session,
+			  const char *input, const char *display, const char *key, cJSON **out)
 {
 	if (!bridge || !user || !session || !input || !*input)
 		return NB_ERR_INVAL;
@@ -693,7 +673,7 @@ int fcgi_bridge_canvas_start(struct fcgi_bridge *bridge, const char *user, const
 		return NB_ERR_EXISTS;
 
 	struct fcgi_channel *channel NB_CLEANUP(channel_release) = NULL;
-	int rc = bridge_channel_slot(bridge, user, session, slot, &channel);
+	int rc = bridge_channel(bridge, user, session, &channel);
 	if (rc)
 		return rc;
 
@@ -731,7 +711,7 @@ int fcgi_bridge_canvas_start(struct fcgi_bridge *bridge, const char *user, const
 	nb_mutex_unlock(channel->lock);
 	if (!rc) {
 		rc = channel_call(channel, "turn.start", params, out);
-		if (!rc && !slot && !previous_title) {
+		if (!rc && !previous_title) {
 			int title_rc =
 				fcgi_session_title_capture(bridge->store, user, session, display);
 			if (title_rc)
@@ -749,110 +729,6 @@ int fcgi_bridge_canvas_start(struct fcgi_bridge *bridge, const char *user, const
 
 	nb_mutex_unlock(channel->submit_lock);
 	return rc;
-}
-
-int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const char *session,
-			  const char *input, const char *display, const char *key, cJSON **out)
-{
-	return fcgi_bridge_canvas_start(bridge, user, session, 0, input, display, key, out);
-}
-
-int fcgi_bridge_canvas_request(struct fcgi_bridge *bridge, const char *user, const char *session,
-			       int slot, const char *method, const cJSON *params, cJSON **out)
-{
-	struct fcgi_channel *channel NB_CLEANUP(channel_release) = NULL;
-	int rc = bridge_channel_slot(bridge, user, session, slot, &channel);
-	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) =
-		params ? cJSON_Duplicate(params, true) : cJSON_CreateObject();
-	if (rc || !request)
-		return rc ? rc : NB_ERR_NOMEM;
-
-	cJSON_DeleteItemFromObjectCaseSensitive(request, "session_id");
-	if (!cJSON_AddNumberToObject(request, "session_id", (double)channel->runtime_id))
-		return NB_ERR_NOMEM;
-
-	return channel_call(channel, method, request, out);
-}
-
-int fcgi_bridge_canvas_prepare(struct fcgi_bridge *bridge, const char *user, const char *session,
-			       int slot)
-{
-	int64_t runtime_id = 0;
-	int rc = canvas_lane_get(bridge->store, session, user, slot, &runtime_id);
-	if (rc == NB_ERR_NOT_FOUND) {
-		cJSON *parent NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-		cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-		cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-		nb_buf name NB_CLEANUP(nb_buf_destroy) = {0};
-		if (!nb_buf_printf(&name, "Canvas %s lane %d", session, slot))
-			return NB_ERR_NOMEM;
-
-		rc = fcgi_bridge_session_request(bridge, user, session, "session.get", NULL,
-						 &parent);
-		if (!rc &&
-		    (!params || !cJSON_AddStringToObject(params, "name", nb_buf_cstr(&name)) ||
-		     !cJSON_AddItemToObject(
-			     params, "workdir",
-			     cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(parent, "workdir"),
-					     true)) ||
-		     !cJSON_AddItemToObject(
-			     params, "model",
-			     cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(parent, "model"),
-					     true))))
-			rc = NB_ERR_NOMEM;
-
-		if (!rc)
-			rc = fcgi_bridge_request(bridge, user, "session.create", params, &created);
-
-		if (!rc) {
-			runtime_id = (int64_t)cJSON_GetNumberValue(
-				cJSON_GetObjectItemCaseSensitive(created, "id"));
-			rc = canvas_lane_attach(bridge->store, session, user, slot, runtime_id);
-		}
-	}
-
-	if (rc)
-		return rc;
-
-	cJSON *models NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	rc = fcgi_bridge_session_request(bridge, user, session, "model.get", NULL, &models);
-	const cJSON *keys = cJSON_GetObjectItemCaseSensitive(models, "model_keys");
-	for (size_t i = 0; rc == NB_OK && i < CONFIG_MODEL_KIND_COUNT; i++) {
-		const char *type = config_model_type_name(i);
-		const char *key =
-			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(keys, type));
-		cJSON *options NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-		if (!options || !key || !cJSON_AddStringToObject(options, "type", type) ||
-		    !cJSON_AddStringToObject(options, "model_key", key))
-			return NB_ERR_NOMEM;
-
-		rc = fcgi_bridge_canvas_request(bridge, user, session, slot,
-			"model.update", options, NULL);
-	}
-
-	if (rc)
-		return rc;
-
-	const char *text_key =
-		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(keys, "text"));
-	if (text_key && !*text_key) {
-		cJSON *options NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-		const char *model =
-			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(models, "model"));
-		if (!options || !model || !cJSON_AddStringToObject(options, "model", model))
-			return NB_ERR_NOMEM;
-
-		rc = fcgi_bridge_canvas_request(bridge, user, session, slot,
-			"model.update", options, NULL);
-		if (rc)
-			return rc;
-	}
-
-	cJSON *policy NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	rc = fcgi_bridge_session_request(bridge, user, session, "permission.get", NULL, &policy);
-	return rc ? rc
-		  : fcgi_bridge_canvas_request(bridge, user, session, slot, "permission.update",
-					       policy, NULL);
 }
 
 int fcgi_bridge_canvas_clear(struct fcgi_bridge *bridge, const char *user, const char *session)
@@ -931,34 +807,6 @@ int fcgi_bridge_action(struct fcgi_bridge *bridge, const char *user, const char 
 	int rc = bridge_channel(bridge, user, session, &channel);
 	if (rc)
 		return rc;
-
-	if ((turn && *turn) || (id && *id)) {
-		nb_mutex_lock(bridge->lock);
-		nb_queue *entry;
-		struct fcgi_channel *matched = NULL;
-		NB_QUEUE_FOREACH (entry, &bridge->channels) {
-			struct fcgi_channel *candidate =
-				NB_QUEUE_DATA(entry, struct fcgi_channel, link);
-			nb_mutex_lock(candidate->lock);
-			bool matches = candidate->view.canvas_lane &&
-				       !strcmp(candidate->view.user_id, user) &&
-				       !strcmp(candidate->view.session_id, session) &&
-				       ((turn && !strcmp(candidate->view.turn_id, turn)) ||
-					(id && nb_map_has_cstr(candidate->interactions, id)));
-			nb_mutex_unlock(candidate->lock);
-			if (matches) {
-				candidate->references++;
-				matched = candidate;
-				break;
-			}
-		}
-
-		nb_mutex_unlock(bridge->lock);
-		if (matched) {
-			channel_release(&channel);
-			channel = matched;
-		}
-	}
 
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(payload, 1);
 	cJSON *reply NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();

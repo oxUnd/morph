@@ -105,7 +105,7 @@ TEST_F(FastcgiRuntimeTest, RejectsInvalidPrincipalsAndStoppedRequests)
 		  NB_ERR_CLOSED);
 }
 
-TEST_F(FastcgiRuntimeTest, CanvasLanesCopyCompleteTypeScopedModelChoices)
+TEST_F(FastcgiRuntimeTest, ChatRetainsCompleteTypeScopedModelChoices)
 {
 	fcgi_bridge_shutdown(bridge);
 	bridge = nullptr;
@@ -142,10 +142,9 @@ TEST_F(FastcgiRuntimeTest, CanvasLanesCopyCompleteTypeScopedModelChoices)
 			"model.update", choice, nullptr), NB_OK);
 	}
 
-	ASSERT_EQ(fcgi_bridge_canvas_prepare(bridge, actor, display, 1), NB_OK);
 	cJSON *lane NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-	ASSERT_EQ(fcgi_bridge_canvas_request(bridge, actor, display, 1,
-		"model.get", nullptr, &lane), NB_OK);
+	ASSERT_EQ(fcgi_bridge_session_request(bridge, actor, display, "model.get", nullptr, &lane),
+		  NB_OK);
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(lane, "model")), "chosen-text");
 	cJSON *selected = cJSON_GetObjectItem(lane, "model_keys");
 	for (size_t i = 0; i < 4; i++) {
@@ -199,6 +198,7 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	runtime.memory_session_id = id;
 	runtime.credit_session_id = display;
 	runtime.permission_context = context;
+	runtime.turn_id = "chat-policy-turn";
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
 	tool_result_init(&result);
 	result.runtime = &runtime;
@@ -226,6 +226,31 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
 	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"runs\"}", &result), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 1);
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
+			    &result),
+		  NB_OK);
+	struct fcgi_canvas_board active NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, display, actor, &active), NB_OK);
+	cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(active.document);
+	cJSON *node = cJSON_GetArrayItem(cJSON_GetObjectItem(changed, "items"), 0);
+	cJSON_DeleteItemFromObjectCaseSensitive(node, "prompt");
+	cJSON_AddStringToObject(node, "prompt", "Changed direction during generation");
+	char *changed_json NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(changed);
+	struct fcgi_canvas_board edited NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, display, actor, active.revision, changed_json, &edited),
+		  NB_OK);
+	EXPECT_EQ(
+		tool_exec(
+			&registry, "canvas_result",
+			R"({"run_id":"durable","node_id":"brief","text":"Retained earlier result"})",
+			&result),
+		NB_ERR_STALE);
+	struct fcgi_canvas_board retained NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, display, actor, &retained), NB_OK);
+	cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(retained.document);
+	cJSON *step = cJSON_GetArrayItem(cJSON_GetObjectItem(saved, "items"), 0);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(step, "status")), "stale");
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(step, "versions")), 1);
 }
 
 TEST_F(FastcgiRuntimeTest, SharingBoundsMemoryHeavyRequestsAndReleasesAdmission)

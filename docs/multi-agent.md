@@ -297,10 +297,20 @@ idle agent use the same admission limit; wait for capacity before starting more 
 up to the spawning tool exchange, leaving that incomplete exchange behind. The
 child gets fresh identity, project context and cancellation state. `none` starts
 with the supplied task and project instructions. Inherited tasks and live tool/process
-handles are explicitly marked as historical context, not a new assignment. Only `none` accepts `model` and
-`reasoning_effort` overrides. Model overrides use the configured text provider
-and endpoint. Each execution clones its LLM client; provider request state is
-never shared with the root or another agent.
+handles are explicitly marked as historical context, not a new assignment. Only
+`none` accepts `model`, `model_key` and `reasoning_effort` overrides. Raw `model`
+keeps the inherited text connection. `model_key` selects a configured text alias
+with its full provider connection/options (empty selects the configured default),
+is mutually exclusive with `model`, and survives cold follow-up. Unknown keys fail
+before creating an agent. Each execution owns its LLM client; provider request
+state is never shared with the root or another agent. Canvas parallel generation
+uses this same Chat agent mechanism, never private Canvas runtime lanes.
+
+Built-in media generation and Canvas state tools own their output/session storage.
+They can run in child agents without workspace write claims. The shared permission
+layer still authorizes each operation: Full works without an approval adapter;
+Read Only denies mutation, and Ask/Auto require their configured reviewer. Opaque
+tools and arbitrary workspace writes retain the existing scope restrictions.
 
 Messages arrive before model requests and before accepting a final response.
 An unread follow-up that races with a final response triggers another turn on

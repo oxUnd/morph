@@ -367,7 +367,7 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"\"required\":[\"prompt\"]}";
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
 		.name = "vid_gen",
 		.description = description,
 		.input_schema = input_schema,

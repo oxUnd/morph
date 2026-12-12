@@ -21,6 +21,7 @@ export interface CanvasRunRequest {
 }
 
 export interface CanvasRunState {
+  turn_id?: string;
   status: "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
   completed: number;
   total: number;

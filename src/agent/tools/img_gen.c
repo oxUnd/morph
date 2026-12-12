@@ -222,7 +222,7 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 {
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
 		.name = "img_gen",
 		.description = "Generate an image from a text prompt, with optional "
 			       "reference_images for editing or composition. Pass all "

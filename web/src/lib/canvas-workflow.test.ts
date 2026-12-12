@@ -308,9 +308,60 @@ describe("executable canvas workflows", () => {
 });
 
 describe("durable server workflow client", () => {
+  it("attaches an empty Canvas submission to the ordinary Chat turn without consuming its draft", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { stream, runner } = await setup();
+    stream.setDraft("Keep this unsent thought");
+    stream.quoteReply({ id: "quote", text: "Keep the quote" });
+    vi.mocked(api.runCanvas).mockResolvedValue({
+      id: "chat-run",
+      session_id: "session",
+      author: "owner",
+      revision: "r",
+      updated_at: 1,
+      value: {
+        turn_id: "chat-turn",
+        status: "running",
+        completed: 0,
+        total: 1,
+        request: { request_id: "chat-run", revision: "0", node_ids: ["a"] },
+        steps: [{ node_id: "a", status: "pending" }],
+      },
+    });
+    await runner.run(["a"]);
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    expect(stream.getSnapshot().state.turnId).toBe("chat-turn");
+    expect(stream.getSnapshot().state.items[0]).toMatchObject({
+      kind: "user",
+      turnId: "chat-turn",
+      delivery: "delivered",
+      feedback: false,
+    });
+    expect(stream.getSnapshot().draft).toBe("Keep this unsent thought");
+    expect(stream.getSnapshot().quote?.id).toBe("quote");
+    stream.receive({
+      id: 1,
+      event: "tool_call",
+      data: JSON.stringify({
+        turn_id: "chat-turn",
+        tool: "spawn_agent",
+        tool_call_id: "parallel",
+        args: {},
+      }),
+    });
+    expect(stream.getSnapshot().state.items.at(-1)).toMatchObject({
+      kind: "tool",
+      tool: "spawn_agent",
+      turnId: "chat-turn",
+      status: "running",
+    });
+    await runner.run(["b"]);
+    expect(api.runCanvas).toHaveBeenCalledOnce();
+    stream.destroy();
+  });
   it("recovers simultaneous active steps from the server and ignores overlapping polls", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
-    const { runner } = await setup();
+    const { runner, stream } = await setup();
     const record = {
       id: "run",
       session_id: "session",
@@ -318,6 +369,7 @@ describe("durable server workflow client", () => {
       revision: "r",
       updated_at: 1,
       value: {
+        turn_id: "recovered-chat-turn",
         status: "running" as const,
         completed: 0,
         total: 2,
@@ -341,6 +393,7 @@ describe("durable server workflow client", () => {
     resolve({ items: [record] });
     await sync;
     expect(runner.getSnapshot()).toMatchObject({ running: true, active: ["a", "b"], total: 2 });
+    expect(stream.getSnapshot().state.turnId).toBeNull();
     vi.mocked(api.cancelCanvasRun).mockResolvedValue({
       ...record,
       value: { ...record.value, status: "cancelled" },

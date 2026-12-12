@@ -411,6 +411,11 @@ export class CanvasWorkflow {
       this.update({ error: "Only the conversation owner can execute model workflows." });
       return;
     }
+    const session = this.stream.getSnapshot();
+    if (session.state.turnId || session.sending || session.stopping) {
+      this.update({ error: "Finish the active conversation turn before starting a workflow." });
+      return;
+    }
     this.controller = new AbortController();
     const signal = this.controller.signal;
     const deadline = canvasDeadline(signal, 30_000);
@@ -444,7 +449,10 @@ export class CanvasWorkflow {
           if (signal.aborted) void api.cancelCanvasRun(this.stream.id, record.id).catch(() => {});
           return record;
         });
-      this.acceptRemote(await canvasRequest(request, deadline.signal));
+      const record = await canvasRequest(request, deadline.signal);
+      if (record.value.turn_id)
+        this.stream.observeCanvasTurn(record.value.turn_id, record.value.total);
+      this.acceptRemote(record);
     } catch (error) {
       this.update({
         running: false,

@@ -470,7 +470,7 @@ int img_compose_init(struct tool_registry *reg, struct model *image_llm, struct 
 
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
 		.name = "img_compose",
 		.description = "Composite/fuse objects across images following annotation "
 			       "arrows. An arrow + label means \"blend the object at the arrow "

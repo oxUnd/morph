@@ -9,17 +9,24 @@ struct session_store;
 struct canvas_execution;
 struct tool_context;
 struct tool_registry;
+struct tool_runtime_context;
 
 int canvas_execution_open(struct fcgi_bridge *bridge, struct session_store *store,
 			  struct canvas_execution **out);
 void canvas_execution_stop(struct canvas_execution *service);
 void canvas_execution_close(struct canvas_execution *service);
 int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
-	const char *session, const char *actor, const cJSON *request, bool preview, char **out);
+			    const char *session, const char *actor, const cJSON *request,
+			    bool preview, char **out);
 int canvas_execution_cancel(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const char *id, char **out);
-int canvas_execution_result(struct session_store *store, const char *session, const char *actor,
-			    const char *turn_id, const char *asset_id);
+int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store *store,
+				const char *session, const char *actor, const char *id, char **out);
+int canvas_execution_bind(struct session_store *store, const char *session, const char *actor,
+			  const char *id, const char *turn, char **out);
+int canvas_execution_task(struct fcgi_bridge *bridge, struct session_store *store,
+			  const char *session, const struct tool_runtime_context *runtime,
+			  const cJSON *request, bool complete, char **out);
 int canvas_execution_tools_register(struct tool_registry *tools, struct tool_context *context,
 				    struct fcgi_bridge *bridge, struct session_store *store);
 

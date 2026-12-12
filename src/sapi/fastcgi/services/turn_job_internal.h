@@ -24,7 +24,6 @@ struct fcgi_turn_job {
 		int64_t size_bytes;
 	} artifacts[32];
 	int artifacts_count;
-	int canvas_lane;
 	struct cJSON *generations;
 };
 #endif

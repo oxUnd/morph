@@ -79,11 +79,6 @@ int fcgi_turn_events_message(struct fcgi_turn_job *view, const struct runtime_me
 	if (media_rc)
 		return media_rc;
 
-	if (view->canvas_lane) {
-		cJSON_AddItemToObject(payload, "event", cJSON_Duplicate(message->data, true));
-		return publish(view, "canvas.turn.event", payload);
-	}
-
 	if (*agent && strcmp(agent, "/root")) {
 		cJSON_AddItemToObject(payload, "event", cJSON_Duplicate(message->data, 1));
 		return publish(view, "runtime_event", payload);

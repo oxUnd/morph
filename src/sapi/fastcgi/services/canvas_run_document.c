@@ -269,10 +269,12 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		return NB_ERR_NOMEM;
 
 	nb_buf_printf(&prompt, "\nCreative parameters:\n%s\n", parameters);
-	nb_buf_append_cstr(&prompt,
-		"\nThe server selected this step's configured model connection. "
-		"Use the active model for this modality; do not supply raw model "
-		"or model_key overrides in tool calls.\n");
+	nb_buf_printf(
+		&prompt,
+		"\nUse configured model_key=%s for this modality. Pass this exact key to "
+		"media generation tools. For text, run in a Chat child with this model_key "
+		"and fork_turns=none. Never replace a configured key with a raw model name.\n",
+		run_text(settings, "model_key"));
 	if (!strcmp(run_text(node, "modality"), "video")) {
 		const char *resolution = run_text(settings, "size");
 		if (*resolution)
@@ -495,7 +497,8 @@ static int run_record_document(struct session_store *store, const char *session,
 				cJSON_GetObjectItemCaseSensitive(asset, "generation");
 			if (strcmp(run_text(generation, "turn_id"), turn_id) ||
 			    strcmp(run_text(asset, "kind"), run_text(node, "modality")) ||
-			    strcmp(run_text(asset, "status"), "ready"))
+			    strcmp(run_text(asset, "status"), "ready") ||
+			    (*preferred && strcmp(run_text(asset, "id"), preferred)))
 				continue;
 
 			if (!cJSON_AddItemToArray(assets, cJSON_Duplicate(asset, true)))

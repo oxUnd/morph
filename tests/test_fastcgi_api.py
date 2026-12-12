@@ -787,7 +787,7 @@ api_key = "audio-controls-test-key"
                 other_auth = login('other-user', 'other-password')
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
                 verify_canvas_tools(call, endpoint, user, admin_auth)
-                verify_canvas_runs(call, endpoint, admin_auth)
+                verify_canvas_runs(call, endpoint, admin_auth, user)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 # Response feedback is durable Web data, scoped to the authenticated owner.
                 messages_path = f'/api/sessions/{session}/messages'

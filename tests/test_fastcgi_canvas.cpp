@@ -755,7 +755,7 @@ TEST_F(FastcgiCanvasTest, DurablePlanAndResultSelectionRetainTheChosenTurnAsset)
 	cJSON *after NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved.document);
 	cJSON *image = cJSON_GetArrayItem(cJSON_GetObjectItem(after, "items"), 0);
 	cJSON *versions = cJSON_GetObjectItem(image, "versions");
-	ASSERT_EQ(cJSON_GetArraySize(versions), 2);
+	ASSERT_EQ(cJSON_GetArraySize(versions), 1);
 	std::string active = cJSON_GetStringValue(cJSON_GetObjectItem(image, "active_version"));
 	const char *file_id = nullptr;
 	for (cJSON *version = versions->child; version; version = version->next) {

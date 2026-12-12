@@ -26,6 +26,14 @@ read-only does not inherit their write/delete access. Runtime storage, logs,
 model communication and review communication are control-plane operations,
 separate from model-requested business effects.
 
+The trusted built-in `TOOL_FLAG_MANAGED_STATE` annotation distinguishes Canvas
+session mutations and generated media output from arbitrary workspace writes.
+It skips workspace ownership claims only; it does not skip shared access,
+approval, reviewer, forbidden-operation or mandatory-human checks. Opaque tools
+must not receive this annotation. Child agents can execute these managed tools
+in Full without an approval adapter, while Read Only and unavailable Ask/Auto
+reviewers still reject mutations.
+
 An operation can be allowed, forbidden, require review, or require a fresh human
 decision. Explicit rejection and mandatory-human requirements take precedence
 over cached grants. `never` rejects an operation that still requires review; it

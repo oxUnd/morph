@@ -109,7 +109,7 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
     >
       {progress.error ??
         (store.getSnapshot().serverRuns
-          ? `Completed ${progress.completed} of ${progress.total} · ${progress.active.length} active branches. Approvals appear in the conversation; results stay in their steps.`
+          ? `Chat is running this workflow · ${progress.completed} of ${progress.total} completed · ${progress.active.length} active steps. Follow progress and approvals in the conversation; results stay in their steps.`
           : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
     </p>
   );

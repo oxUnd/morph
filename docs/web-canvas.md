@@ -71,7 +71,7 @@ claim of feature parity.
 | P0 | Recover layout data | Export a JSON layout containing notes, positions and file references. It contains no media bytes and does not grant another user access. |
 | P1 | Optional result placement and provenance | **Follow results** is off by default and adds ordinary chat artifacts only when explicitly enabled. Workflow outputs become versions inside their step, without moving the camera. File cards retain available prompts, parent node and turn IDs. **Create variant step** connects a result to a new generation node; reruns retain earlier files. |
 | P1 | Richer organization and export | Named/nested frames, group movement/duplication/removal, locks, 16 px snapping, six alignment actions, clickable minimap, measured PNG/SVG export, multipage/frame PDF and media ZIP import/export. |
-| P0 | Executable node workflows | Typed text/image/video/audio connections, model/style/seed/variant settings, reference intent, durable three-branch execution, dependency reuse/invalidation, cancellation/recovery and local/synced templates. |
+| P0 | Executable node workflows | Typed text/image/video/audio connections, model/style/seed/variant settings, reference intent, Chat-owned multi-agent execution, dependency reuse/invalidation, cancellation/recovery and local/synced templates. |
 | P2 | Agent operations and collaboration | Typed inspect/apply/plan/run/result tools, revision-checked resources, independent-edit merging with rebased undo, offline drafts/project history, cursor/selection presence and authenticated sharing/comments/revocation. |
 
 ## Interaction and data contract
@@ -194,21 +194,20 @@ Create, Finals and Close stay on the single-row top bar.
   **Run all** explicitly reruns all generation steps. Matching completed input
   fingerprints allow dependency reuse. Content/result changes invalidate dependent
   completed nodes; moving cards does not. Only the conversation owner can run.
-- Server-backed workflows persist their request, dependency order, variant index, owning
-  turns, settings, deadlines and result choice. Up to three independent branches run
-  concurrently in private runtime lanes, subject to the account's normal concurrency
-  quota; dependencies wait for completed inputs. The same request ID replays a run.
-  Native turn lookup by idempotency key prevents a lost acceptance from generating
-  or charging a second turn. Browser close/reload does not stop server work.
-  A process restart resumes collection and pending steps; an abandoned model turn
-  is reported interrupted and requires an explicit retry, never automatic billing.
-- Each step has a 15-minute total deadline including queueing, submission, all
-  variants and output collection. Stop persists cancellation and targets every
-  owning lane; completed effects/files remain. Missing results, failed turns and
-  edits that make a collected result stale stop downstream work. A short collection
-  grace period accommodates artifact-event registration. Latest artifacts are
-  selected by newest-first API order unless `canvas_result` names an exact ready
-  asset from the same turn. Explicit final choices survive new runs.
+- Chat is the only generation executor. Canvas starts a normal turn in its owning
+  conversation, including an empty conversation. Process/tool events, approvals and
+  cancellation use the ordinary Chat lifecycle. Canvas never owns an LLM loop or
+  starts hidden runtime sessions. Existing Chat agent tools execute independent
+  branches and variants under configured agent/account limits; configured text
+  aliases use spawn_agent with fork_turns=none and model_key.
+- Server resources retain the dependency plan, claimed steps, variant index,
+  settings and exact chosen result. Workers claim ready steps with canvas_run and
+  persist their own output with canvas_result. These tools never start models.
+  Matching completed fingerprints reuse dependencies. Stop interrupts the owning
+  Chat turn and descendants, preserving completed outputs. Browser close/reload
+  does not stop Chat work. Request idempotency avoids duplicate turns; restart
+  never launches pending Canvas steps independently. Interrupted Chat work needs
+  an explicit retry. Explicit final choices survive new runs.
 - Creative settings select configured models and model-specific presets rather
   than free-text size or numeric duration fields. Images offer recognizable
   square/landscape/mobile formats; video quality and whole-second length choices
@@ -283,8 +282,8 @@ capabilities/pricing, `/runs` submits/lists durable runs, `/:run` reads a run an
 `/:run/cancel` cancels it. Runs remain owner-only. Up to 32 recent run records,
 64 synced templates per queried personal/board scope and 128 live presences are
 retained; completed run records and expired presence are pruned. Resource scope
-also has a 192 MiB aggregate bound. Conversation deletion cancels private runtime
-lanes and removes board-scoped records, while personal templates remain.
+also has a 192 MiB aggregate bound. Conversation deletion cancels owning
+Chat work and removes board-scoped records, while personal templates remain.
 
 Owners invite existing accounts as viewer/editor using
 `POST /api/canvas/:session/members`; role `remove` revokes access. Shared boards
@@ -315,9 +314,10 @@ conversation's registered generated files.
 `configure` replaces a generation node’s settings, `set_group` assigns a frame
 (or null), and `set_reference` updates an edge’s role and strength. These changes
 use the same atomic revision and invalidation rules. `canvas_plan` previews a
-revision-bound run; `canvas_run` starts it with a unique request ID or cancels a
-named run. `canvas_result` chooses only a ready artifact owned by its actual
-workflow turn, preserving downstream result identity.
+revision-bound run; `canvas_run` prepares it inside the active Chat turn, then
+claims a ready step with run_id/node_id. It never executes a model. `canvas_result`
+records the claiming agent turn's text or exact ready artifact. Chat's existing
+agents provide parallelism and cancellation.
 It requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
 operations are `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`,
 `move`, `resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
@@ -407,8 +407,9 @@ failure aborts visibly. Temporary preview URLs are never persisted.
 
 Upgrade verification adds native resource privacy/CAS/history, typed settings/group/
 reference operations, explicit result selection and idempotent quota regressions.
-The FastCGI integration runs parallel branches without a browser, checks dependency
-reuse, cancellation and two separately collected variants. Frontend tests cover
+The FastCGI integration submits an empty Canvas through Chat, holds two existing
+Chat agents concurrently, verifies configured text connections, recovers a Chat
+question through the main snapshot and checks cancellation with retained outputs. Frontend tests cover
 portable media bytes/integrity/rebinding, multipage PDF offsets, measured geometry,
 recovery under offline/account/storage failures, bounded IndexedDB retention,
 rebased undo and delayed server acceptance. The opt-in fixture also accepts

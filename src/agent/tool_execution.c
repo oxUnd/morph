@@ -100,8 +100,9 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	}
 	if (result->runtime && result->runtime->agents &&
 	    agent_control_shell_readonly(result->runtime->agents, result->runtime->agent_id) &&
-	    !(handle.flags & TOOL_FLAG_READONLY) && strcmp(name, "exec") &&
-	    strcmp(name, "background") && strcmp(name, "monitor") && strcmp(name, "apply_patch")) {
+	    !(handle.flags & (TOOL_FLAG_READONLY | TOOL_FLAG_MANAGED_STATE)) &&
+	    strcmp(name, "exec") && strcmp(name, "background") && strcmp(name, "monitor") &&
+	    strcmp(name, "apply_patch")) {
 		tool_handle_release(&handle);
 		(void)tool_result_error_format(
 			result, "permission_denied",
@@ -138,8 +139,8 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 		rc = 0;
 	}
 	if (rc == 0 && result->runtime && result->runtime->mutation_begin &&
-	    !(handle.flags & TOOL_FLAG_READONLY) && strcmp(name, "apply_patch") &&
-	    strcmp(name, "exec") && strcmp(name, "monitor"))
+	    !(handle.flags & (TOOL_FLAG_READONLY | TOOL_FLAG_MANAGED_STATE)) &&
+	    strcmp(name, "apply_patch") && strcmp(name, "exec") && strcmp(name, "monitor"))
 		rc = result->runtime->mutation_begin(result->runtime->mutation_user_data, name);
 
 	if (rc == 0) {

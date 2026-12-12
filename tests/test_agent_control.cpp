@@ -19,6 +19,7 @@ extern "C" {
 #include "permission/context.h"
 #include "persistence/orm/session.h"
 #include "persistence/orm/agent_store.h"
+#include "config/config.h"
 #include "cJSON.h"
 #include <nb/signal.h>
 }
@@ -165,6 +166,50 @@ TEST_F(AgentControlTest, SpawnsIndependentClientsAndDeliversAttributedResult)
 	EXPECT_TRUE(receive().empty());
 	ASSERT_EQ(server.snapshot().size(), 1u);
 	EXPECT_TRUE(model->last_error[0] == '\0');
+}
+
+TEST_F(AgentControlTest, ConfiguredTextAliasUsesItsConnectionAndSurvivesColdFollowup)
+{
+	AgentHttpServer alternate;
+	alternate.start();
+	char directory[] = "/tmp/morph-agent-alias-XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string path = std::string(directory) + "/config.toml";
+	{
+		std::ofstream file(path);
+		file << "[model.text]\nprovider='openai'\nmodel='parent'\nmodels=['creative']\n"
+		     << "[model.text.creative]\nmodel='creative-model'\napi_key='creative-key'\n"
+		     << "api_base='http://127.0.0.1:" << alternate.port << "/v1'\n"
+		     << "max_tokens=64\nretry_count=0\n";
+	}
+	std::unique_ptr<struct config> configured = std::make_unique<struct config>();
+	ASSERT_EQ(config_load(nullptr, configured.get(), path.c_str()), NB_OK);
+	runtime.config = configured.get();
+	EXPECT_EQ(call("spawn_agent",
+		       R"({"task_name":"bad","message":"task","model_key":"creative"})"),
+		  NB_ERR_INVAL);
+	EXPECT_EQ(
+		call("spawn_agent",
+		     R"({"task_name":"bad","message":"task","fork_turns":"none","model_key":"missing"})"),
+		NB_ERR_NOT_FOUND);
+	ASSERT_EQ(
+		call("spawn_agent",
+		     R"({"task_name":"artist","message":"task","fork_turns":"none","model_key":"creative"})"),
+		NB_OK);
+	agent_control_join(control);
+	ASSERT_EQ(alternate.snapshot().size(), 1u);
+	EXPECT_NE(alternate.snapshot()[0].find("creative-model"), std::string::npos);
+	EXPECT_NE(alternate.raw_snapshot()[0].find("Bearer creative-key"), std::string::npos);
+	EXPECT_TRUE(server.snapshot().empty());
+	reopen();
+	ASSERT_EQ(call("followup_task", R"({"target":"artist","message":"second task"})"), NB_OK);
+	agent_control_join(control);
+	ASSERT_EQ(alternate.snapshot().size(), 2u);
+	EXPECT_NE(alternate.raw_snapshot()[1].find("Bearer creative-key"), std::string::npos);
+	EXPECT_STREQ(model->model_id, "test-model");
+	EXPECT_STREQ(model->api_key, "test-key");
+	runtime.config = nullptr;
+	std::filesystem::remove_all(directory);
 }
 
 TEST_F(AgentControlTest, CoordinationOnlyParentCannotInvestigateUntilChildEvidenceIsCollected)
@@ -966,6 +1011,49 @@ TEST_F(AgentControlTest, ChildToolCallsShareThePermissionBoundary)
 	agent_control_join(control);
 	EXPECT_EQ(executed, 0);
 	EXPECT_NE(receive().find("write denied"), std::string::npos);
+	tools.permission_context = nullptr;
+	tool_context_destroy(permissions);
+}
+
+TEST_F(AgentControlTest, ManagedChildStateRetainsSharedPermissionsWithoutWorkspaceClaims)
+{
+	struct tool_context *permissions = tool_context_create(nullptr, "/tmp", "/tmp");
+	ASSERT_NE(permissions, nullptr);
+	tools.permission_context = permissions;
+	int executed = 0;
+	struct tool_spec spec{};
+	spec.name = "managed_result";
+	spec.description = "Persist runtime-owned session state";
+	spec.input_schema = TOOL_EMPTY_INPUT_SCHEMA;
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.flags = TOOL_FLAG_MANAGED_STATE;
+	spec.user_data = &executed;
+	spec.exec = [](const char *, struct tool_result *result, void *opaque) -> int {
+		++*static_cast<int *>(opaque);
+		return tool_result_success_text_copy(result, "recorded");
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), NB_OK);
+	server.respond = [](const std::string &body) -> std::string {
+		if (body.find("managed_call") == std::string::npos)
+			return R"({"tool_calls":[{"index":0,"id":"managed_call","type":"function","function":{"name":"managed_result","arguments":"{}"}}]})";
+
+		return R"({"content":"completed check"})";
+	};
+	const std::vector<permission_policy> policies = {
+		{PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER},
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL}};
+	int ordinal = 0;
+	for (const auto &policy : policies) {
+		ASSERT_EQ(tool_context_set_permission_policy(permissions, &policy), NB_OK);
+		std::string args = "{\"task_name\":\"policy-" + std::to_string(ordinal++) +
+				   "\",\"message\":\"record result\",\"fork_turns\":\"none\"}";
+		ASSERT_EQ(call("spawn_agent", args.c_str()), NB_OK);
+		agent_control_join(control);
+		EXPECT_EQ(executed, 1);
+	}
+
 	tools.permission_context = nullptr;
 	tool_context_destroy(permissions);
 }

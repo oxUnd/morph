@@ -197,7 +197,7 @@ int audio_gen_init(struct tool_registry *registry, struct model *model,
 	context->permissions = permissions;
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
 		.name = "audio_gen",
 		.description =
 			"Generate speech with music, sound effects and ambience using "

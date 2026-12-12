@@ -320,7 +320,7 @@ int img_inpaint_init(struct tool_registry *reg, struct model *image_llm, struct 
 
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
 		.name = "img_inpaint",
 		.description = "Regenerate labeled regions of an image. A bbox + label means "
 			       "\"generate this content inside this box\". Pass the img_annotate "

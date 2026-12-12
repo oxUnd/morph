@@ -112,9 +112,12 @@ int multi_agents_register(struct tool_registry *tools, struct agent_control *con
 		 "{\"type\":\"object\",\"properties\":{\"task_name\":{\"type\":\"string\"},"
 		 "\"message\":{\"type\":\"string\"},\"fork_turns\":{\"type\":\"string\","
 		 "\"enum\":[\"all\",\"none\"]},\"model\":{\"type\":\"string\"},"
+		 "\"model_key\":{\"type\":\"string\",\"description\":\"Configured text model "
+		 "alias with its complete provider connection. Empty selects the configured "
+		 "default. Requires fork_turns=none; mutually exclusive with model.\"},"
 		 "\"reasoning_effort\":{\"type\":\"string\"},"
-		 "\"write_paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
-		 AGENT_ASSIGNMENT_SCHEMA "},"
+		 "\"write_paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}"
+		 "," AGENT_ASSIGNMENT_SCHEMA "},"
 		 "\"required\":[\"task_name\","
 		 "\"message\"],"
 		 "\"additionalProperties\":false}"},
@@ -127,12 +130,13 @@ int multi_agents_register(struct tool_registry *tools, struct agent_control *con
 		{"followup_task",
 		 "Give an existing agent more work. Starts a new turn if idle; "
 		 "delivers steering at safe points if running. Set assignment for a new idle "
-		 "task's scope, parent_task, expected_evidence and stop_condition (512 bytes each). "
+		 "task's scope, parent_task, expected_evidence and stop_condition (512 bytes "
+		 "each). "
 		 "Assignment changes require the agent to be idle.",
 		 "{\"type\":\"object\",\"properties\":{\"target\":{\"type\":\"string\"},"
 		 "\"message\":{\"type\":\"string\"},"
-		 "\"write_paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
-		 AGENT_ASSIGNMENT_SCHEMA "},"
+		 "\"write_paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}"
+		 "," AGENT_ASSIGNMENT_SCHEMA "},"
 		 "\"required\":[\"target\",\"message\"],"
 		 "\"additionalProperties\":false}"},
 		{"interrupt_agent",

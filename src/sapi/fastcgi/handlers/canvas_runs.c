@@ -37,6 +37,19 @@ void handle_canvas_runs(request_t *request)
 				session, request->user_id,
 						     value, strstr(request->path, "/plan") != NULL,
 						     &result);
+
+		if (!rc && !strstr(request->path, "/plan")) {
+			const char *run_id = cJSON_GetStringValue(
+				cJSON_GetObjectItemCaseSensitive(value, "request_id"));
+			char *started NB_CLEANUP(nb_charp_cleanup) = NULL;
+			rc = canvas_execution_chat_start(request->bridge, request->store, session,
+							 request->user_id, run_id, &started);
+			if (!rc) {
+				free(result);
+				result = started;
+				started = NULL;
+			}
+		}
 	}
 
 	if (!rc && !strcmp(request->method, "GET") && !id && !strstr(request->path, "/models")) {

@@ -1,6 +1,9 @@
 #include "agent_control.h"
 #include "persistence/orm/business_store.h"
 #include "persistence/orm/agent_store.h"
+#include "persistence/orm/runtime_store.h"
+#include "config/models.h"
+#include "models/configured.h"
 #include <nb/time.h>
 
 #include "agent/react.h"
@@ -1283,10 +1286,26 @@ static int agent_execute(struct controlled_agent *agent)
 	struct db worker_db NB_CLEANUP(db_close) = {0};
 	struct db *db = control->db;
 	struct guardrail_config guardrail = {.max_retries = 1, .max_empty_rounds = 2};
-	struct model *model NB_CLEANUP(model_cleanup) =
-		model_llm_clone(control->model, control->db->logger);
+	struct model *model NB_CLEANUP(model_cleanup) = NULL;
+	char model_key[CONFIG_MODEL_KEY_MAX] = {0};
+	int selection_rc = runtime_store_model_key_copy(control->db, agent->info.child_session_id,
+							"text", model_key, sizeof(model_key));
+	if (selection_rc == NB_OK && agent->runtime.config) {
+		struct config_model_entry entry = {0};
+		selection_rc =
+			config_model_resolve(agent->runtime.config, "text", model_key, &entry);
+		if (!selection_rc)
+			selection_rc = model_configured_create(control->db->logger, "text", &entry,
+							       &model);
+	} else if (selection_rc == NB_ERR_NO_DATA) {
+		model = model_llm_clone(control->model, control->db->logger);
+		selection_rc = model ? NB_OK : NB_ERR_NOMEM;
+	} else if (selection_rc == NB_OK) {
+		selection_rc = NB_ERR_INVAL;
+	}
+
 	struct react_context *react NB_CLEANUP(react_context_clear) = NULL;
-	int rc = model ? 0 : NB_ERR_NOMEM;
+	int rc = selection_rc;
 	if (rc == 0 && !db_is_memory(control->db)) {
 		rc = db_reopen(control->db->logger, &worker_db, control->db);
 		if (rc == 0)
@@ -1953,13 +1972,28 @@ static int spawn_agent(struct agent_control *control, const cJSON *args,
 	const char *message = string_arg(args, "message");
 	const char *fork = string_arg(args, "fork_turns");
 	const char *model = string_arg(args, "model");
+	const char *model_key = string_arg(args, "model_key");
 	const char *effort = string_arg(args, "reasoning_effort");
 	if (!valid_task_name(name) || !message || !*message || strlen(message) > AGENT_MAIL_MAX)
 		return NB_ERR_INVAL;
 	if (fork && strcmp(fork, "all") && strcmp(fork, "none"))
 		return NB_ERR_INVAL;
-	if ((!fork || !strcmp(fork, "all")) && (model || effort))
+	if ((!fork || !strcmp(fork, "all")) && (model || model_key || effort))
 		return NB_ERR_INVAL;
+
+	struct config_model_entry selected = {0};
+	if (model_key) {
+		if (model || !runtime->config)
+			return NB_ERR_INVAL;
+
+		int selection_rc =
+			config_model_resolve(runtime->config, "text", model_key, &selected);
+		if (selection_rc)
+			return selection_rc;
+
+		model = selected.model;
+	}
+
 	if ((model && (!*model || strlen(model) >= sizeof(control->model->model_id))) ||
 	    (effort && (!*effort || strlen(effort) >= 32)))
 		return NB_ERR_INVAL;
@@ -2025,7 +2059,22 @@ static int spawn_agent(struct agent_control *control, const cJSON *args,
 	if (rc != 0)
 		return rc;
 	agent->info.child_session_id = session.id;
-	if (!fork || !strcmp(fork, "all"))
+	rc = runtime_store_init(control->db);
+	if (rc == NB_OK && model_key)
+		rc = runtime_store_model_key_put(control->db, session.id, "text", model_key, model);
+	else if (rc == NB_OK && !model) {
+		char inherited[CONFIG_MODEL_KEY_MAX] = {0};
+		int selection_rc =
+			runtime_store_model_key_copy(control->db, runtime->memory_session_id,
+						     "text", inherited, sizeof(inherited));
+		if (selection_rc == NB_OK)
+			rc = runtime_store_model_key_put(control->db, session.id, "text", inherited,
+							 agent->model);
+		else if (selection_rc != NB_ERR_NO_DATA)
+			rc = selection_rc;
+	}
+
+	if (rc == NB_OK && (!fork || !strcmp(fork, "all")))
 		rc = fork_history(control, runtime->memory_session_id, session.id);
 	if (rc == 0)
 		rc = start_agent(agent, message, args, runtime);
@@ -2315,7 +2364,7 @@ static int validate_arguments(const char *operation, const cJSON *args)
 		if (!strcmp(operation, "spawn_agent"))
 			allowed = !strcmp(key, "task_name") || !strcmp(key, "message") ||
 				  !strcmp(key, "fork_turns") || !strcmp(key, "model") ||
-				  !strcmp(key, "reasoning_effort");
+				  !strcmp(key, "model_key") || !strcmp(key, "reasoning_effort");
 		else if (!strcmp(operation, "send_message") || !strcmp(operation, "followup_task"))
 			allowed = !strcmp(key, "target") || !strcmp(key, "message");
 		else if (!strcmp(operation, "interrupt_agent"))

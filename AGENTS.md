@@ -48,6 +48,13 @@
   the current implementation and schema before claiming the docs are current.
 
 ## Architecture
+- **Canvas generation**: Chat is the only execution entry point for generation
+  tasks. Canvas submits creative intent, configured model choices and references
+  to the owning conversation, then projects its execution and retained results.
+  Parallel branches use Chat's existing multi-agent tools and runtime ownership.
+  Never add a Canvas-owned LLM loop, hidden runtime conversations, independent
+  generation scheduler or separate approval/event lifecycle. Preserve this rule
+  when extending models, workflows, retries, cancellation or recovery.
 - **ReAct** `src/agent/react.c`: Thought → Action → Observation → Guardrail → Final, via OpenAI Function Calling (not text parsing).
 - **Models**: configure text chat, vision understanding, image generation, video generation and optional audio generation independently under `[model.text]`, `[model.vision]`, `[model.image]`, `[model.video]` and `[model.audio]`.
 - **Runtime service** `src/runtime/`: process-level owner. Frontends use opaque runtime/client handles and submit explicit session requests through `runtime_client_request_copy()`. Responses, events and interaction requests arrive on the client channel; each frontend owns navigation and presentation. `runtime_execute_turn()` remains the synchronous compatibility engine. Frontends never reimplement init/exec/persistence/shutdown. See `docs/runtime-architecture.md` and `docs/runtime-request-response.md`.

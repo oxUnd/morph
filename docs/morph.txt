@@ -308,6 +308,8 @@ and background
 (auto/opaque/transparent, supported GPT image adapters). img_gen accepts a PNG
 alpha mask with one reference image: transparent pixels are edited and opaque
 pixels retained. Unsupported masks, seeds and transparency fail explicitly.
+Chat is the only entry point for generation execution. Canvas submits creative
+intent to its owning conversation; parallel branches use Chat's existing agents.
 Canvas exposes these options, separate variants and direct image editing; see
 |morph-web-canvas| for durable workflows, recovery and media-package export.
 
@@ -923,6 +925,8 @@ Workspace, task, and configuration tools include:
 Collaboration tools include:
 
 	spawn_agent	Start a collaborating agent with independent context.
+			With fork_turns="none", model_key selects a configured text
+			alias and its full connection; it cannot be combined with model.
 	send_message	Send a message without starting an idle agent.
 	followup_task	Continue an idle agent or steer a running agent.
 	interrupt_agent	Interrupt work while preserving its identity and history.

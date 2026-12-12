@@ -338,6 +338,27 @@ export class SessionStream {
   };
   turnEnded = (id: string) => this.ended.has(id);
   turnOutcome = (id: string) => this.turnOutcomes.get(id);
+  observeCanvasTurn = (turnId: string, steps: number) => {
+    if (this.ended.has(turnId)) return;
+    const text = `Generate the selected Canvas workflow (${steps} steps).`;
+    if (!this.view.state.items.some((item) => item.kind === "user" && item.turnId === turnId)) {
+      const id = `canvas-${turnId}`;
+      this.dispatch({ type: "user", id, text });
+      this.dispatch({ type: "accepted", id, turnId, feedback: false });
+    }
+    if (!this.view.state.turnId)
+      this.dispatch({
+        type: "event",
+        eventId: 0,
+        event: {
+          id: 0,
+          type: "turn_start",
+          data: { turn_id: turnId },
+        },
+      });
+    if (!this.controller && !this.reconnectTimer) void this.connect();
+    this.refresh(this.id);
+  };
   submitCanvasPrompt = async (text: string, files: ManagedFile[]) => {
     if (this.view.state.turnId || this.view.sending || this.view.stopping)
       throw new Error("A conversation turn is already running.");
