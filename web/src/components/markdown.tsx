@@ -72,16 +72,25 @@ const documentComponents: Components = {
   pre: ({ children }) => <MarkdownCode variant="document">{children}</MarkdownCode>,
 };
 
+const nonInteractiveComponents: Components = {
+  a: ({ children, href }) => <span title={href}>{children}</span>,
+  pre: ({ children }) => <pre className="overflow-x-auto">{children}</pre>,
+  img: ({ alt }) => <span>{alt}</span>,
+  input: ({ checked }) => <span aria-hidden="true">{checked ? "☑" : "☐"}</span>,
+};
+
 export const Markdown = memo(function Markdown({
   content,
   className,
   document = false,
+  interactive = true,
   components: overrides,
   urlTransform,
 }: {
   content: string;
   className?: string;
   document?: boolean;
+  interactive?: boolean;
   components?: Components;
   urlTransform?: UrlTransform;
 }) {
@@ -90,7 +99,11 @@ export const Markdown = memo(function Markdown({
   return (
     <div className={cn("prose-morph min-w-0", className)}>
       <ReactMarkdown
-        components={{ ...(document ? documentComponents : components), ...overrides }}
+        components={{
+          ...(document ? documentComponents : components),
+          ...(!interactive ? nonInteractiveComponents : {}),
+          ...overrides,
+        }}
         urlTransform={
           urlTransform ??
           ((url) => (manager && fileReference(url, base) ? url : defaultUrlTransform(url)))

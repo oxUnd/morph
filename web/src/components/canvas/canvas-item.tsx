@@ -8,6 +8,7 @@ import {
   Video,
 } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
+import { Markdown } from "@/components/markdown";
 import type { CanvasItem as Item } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasCard } from "./canvas-card";
@@ -119,11 +120,13 @@ export function CanvasItemView({
           <button
             type="button"
             aria-label="Edit note"
-            className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-b-lg bg-primary/5 p-3 text-left text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
             onClick={() => !readonly && !item.locked && onEdit(true)}
           >
-            {item.text || (
+            {item.text ? (
+              <Markdown className="canvas-markdown" content={item.text} interactive={false} />
+            ) : (
               <span className="text-muted-foreground">
                 Write a brief, collect an idea, or leave a direction…
               </span>

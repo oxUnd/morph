@@ -314,6 +314,7 @@ Canvas exposes these options, separate variants and direct image editing; see
 |morph-web-canvas| for durable workflows, recovery and media-package export.
 Canvas text results render Markdown in cards and version previews while retaining
 their original source for copying, storage and downstream inputs.
+Note cards render Markdown in view mode and edit the original source.
 
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.

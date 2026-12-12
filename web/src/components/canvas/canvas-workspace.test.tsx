@@ -125,6 +125,15 @@ describe("creative workspace integration", () => {
                 ],
                 active_version: "current",
               },
+              {
+                id: "note",
+                kind: "note",
+                text: source,
+                x: 400,
+                y: 0,
+                width: 280,
+                height: 220,
+              },
             ],
           },
         },
@@ -147,6 +156,18 @@ describe("creative workspace integration", () => {
     expect(within(review).getByRole("heading", { level: 1, name: "Earlier" })).toBeTruthy();
     const saved = stream.canvas.getSnapshot().document.items.find((item) => item.id === "story");
     expect(saved?.kind === "generation" && saved.versions?.[1].text).toBe(source);
+    await user.click(within(review).getByRole("button", { name: "Close version review" }));
+    const note = screen.getByRole("button", { name: "Edit note" });
+    expect(note.querySelector("strong")?.textContent).toBe("Panel:");
+    expect(within(note).queryByRole("button")).toBeNull();
+    await user.click(note);
+    expect(
+      (screen.getByRole("textbox", { name: "Edit canvas note" }) as HTMLTextAreaElement).value,
+    ).toBe(source);
+    const storedNote = stream.canvas
+      .getSnapshot()
+      .document.items.find((item) => item.id === "note");
+    expect(storedNote?.kind === "note" && storedNote.text).toBe(source);
     unmount();
   });
   it("preserves named notes and generation steps returned by server operations", async () => {

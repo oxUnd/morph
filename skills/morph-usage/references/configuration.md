@@ -988,6 +988,7 @@ Text results render Markdown in creation cards, version comparisons and Finals,
 using the shared sanitized Web renderer for headings, emphasis, lists, tables and
 fenced code. Long content scrolls within previews. Copying, saved version text,
 JSON and downstream model inputs retain the original Markdown source.
+Note cards render Markdown in view mode; editing shows their original source.
 Missing files remain visibly unavailable. Shared viewers compare without edits;
 editors may choose current/final, while only owners run models in the conversation
 view where approvals are visible. Full-canvas owner views link back to chat.

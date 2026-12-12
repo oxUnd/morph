@@ -186,6 +186,7 @@ preview using the shared Web renderer, including headings, emphasis, lists,
 tables and fenced code. Links/content use the same sanitization as Chat. Long
 results scroll inside the card/review. Saved/copied text and downstream model
 inputs retain the original Markdown source; rendering does not rewrite results.
+Note cards also render Markdown while viewing; editing opens the unchanged source.
 Versions opens a compact review with two retained results and their source prompts.
 Images retain their proportions; long text scrolls within the review. Close it
 with X or Escape; review controls do not start canvas selection or dragging. Use this

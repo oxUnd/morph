@@ -110,7 +110,7 @@ Do not assume an older installed binary supports unreleased source changes.
   session creative canvases (reference-to-generation flow, inline direction/run,
   collapsible generation controls, image-fitting card heights and compact controls,
   revision from chosen results, compact side-by-side versions with X/Escape close,
-  rendered Markdown text results/reviews with original-source copying and inputs,
+  rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,
   explicit finals/deliverables,
   paged canvas inspection and typed atomic operations with retry/undo records,
   frames/groups, Chat-owned workflows and existing multi-agent parallel generation,
