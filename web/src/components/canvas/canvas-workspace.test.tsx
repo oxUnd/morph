@@ -75,6 +75,80 @@ function setup(mobile = false, shared = false) {
 }
 
 describe("creative workspace integration", () => {
+  it("renders generated Markdown in cards and version review while preserving its source", async () => {
+    const source = [
+      "# Chapter",
+      "",
+      "**Panel:** Sunrise with `warm light`.",
+      "",
+      "- First scene",
+      "- Second scene",
+      "",
+      "| Scene | Mood |",
+      "| --- | --- |",
+      "| Meadow | Bright |",
+      "",
+      "```js",
+      "const value = 1;",
+      "```",
+      "",
+      "[Unsafe](javascript:alert(1))",
+      "<script>alert(1)</script>",
+    ].join("\n");
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          revision: "markdown",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              {
+                id: "story",
+                kind: "generation",
+                modality: "text",
+                prompt: "Write a story",
+                status: "completed",
+                x: 0,
+                y: 0,
+                width: 360,
+                height: 440,
+                versions: [
+                  {
+                    id: "previous",
+                    text: "# Earlier\n\nA previous story.",
+                    prompt: "Draft",
+                    created_at: 1,
+                  },
+                  { id: "current", text: source, prompt: "Write a story", created_at: 2 },
+                ],
+                active_version: "current",
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    const card = await screen.findByRole("region", { name: "Canvas generation: text generation" });
+    expect(within(card).getByRole("heading", { level: 1, name: "Chapter" })).toBeTruthy();
+    expect(card.querySelector("strong")?.textContent).toBe("Panel:");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(card).getByRole("table")).toBeTruthy();
+    expect(card.querySelector("pre code")?.textContent).toBe("const value = 1;");
+    expect(card.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(card.querySelector("script")).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Review text versions" }));
+    const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    expect(within(review).getByRole("heading", { level: 1, name: "Chapter" })).toBeTruthy();
+    expect(within(review).getByRole("heading", { level: 1, name: "Earlier" })).toBeTruthy();
+    const saved = stream.canvas.getSnapshot().document.items.find((item) => item.id === "story");
+    expect(saved?.kind === "generation" && saved.versions?.[1].text).toBe(source);
+    unmount();
+  });
   it("preserves named notes and generation steps returned by server operations", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({
       nodes: [

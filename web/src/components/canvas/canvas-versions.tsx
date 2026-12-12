@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Check, Columns2, Flag, X } from "lucide-react";
 import { useState } from "react";
 import { MediaPreview } from "@/components/files/media-preview";
+import { Markdown } from "@/components/markdown";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { errorMessage } from "@/lib/api";
 import type { CanvasDocument } from "@/lib/canvas";
@@ -99,9 +100,7 @@ export function CanvasVersionPreview({
       {file ? (
         <VersionMedia key={file.id} sessionId={sessionId} item={file} compact={compact} />
       ) : version?.text !== undefined ? (
-        <p className="max-h-48 overflow-auto whitespace-pre-wrap break-words p-2 text-[11px] leading-4">
-          {version.text}
-        </p>
+        <Markdown className="canvas-markdown max-h-48 overflow-auto p-2" content={version.text} />
       ) : (
         <p className="p-4 text-sm text-muted-foreground">
           This result is unavailable. Restore the referenced output or choose another version.

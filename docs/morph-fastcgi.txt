@@ -11,6 +11,20 @@ Build the optional server with -DBUILD_FASTCGI=ON and place an HTTP/FastCGI
 reverse proxy in front of it. It uses runtime request/response/event clients
 for session CRUD, history, models, execution, cancellation and human replies.
 
+MORPH_FCGI_CONFIG selects the shared model/tool/permission configuration (default
+~/.morph/config.toml). FastCGI uses the same permission presets as the CLI. To
+start with Auto, configure:
+
+	[permissions]
+	access = "workspace"
+	approval = "on_request"
+	reviewer = "model"
+
+Restart FastCGI after changing its startup configuration. Sessions without an
+explicit saved permission selection inherit this default; saved session choices
+take precedence. Auto uses an isolated client with the text model connection,
+or optional [model.approval]. Deferred decisions can still request human review.
+
 MORPH_FCGI_DB is an independent Web database (default /var/lib/morph/web.db).
 Never point it at a CLI/core database. Web users, hashed login tokens, ownership,
 quotas, Canvas and artifact metadata use ORM transactions and ORM locking.
@@ -167,6 +181,11 @@ Revise uses the selected previous result plus the original connected references;
 Generate again uses the original references. Neither action overwrites originals.
 
 Outputs are versions inside their step instead of a standalone card per artifact.
+Text results render Markdown in the step, version comparison and final-deliverable
+preview using the shared Web renderer, including headings, emphasis, lists,
+tables and fenced code. Links/content use the same sanitization as Chat. Long
+results scroll inside the card/review. Saved/copied text and downstream model
+inputs retain the original Markdown source; rendering does not rewrite results.
 Versions opens a compact review with two retained results and their source prompts.
 Images retain their proportions; long text scrolls within the review. Close it
 with X or Escape; review controls do not start canvas selection or dragging. Use this
@@ -495,6 +514,10 @@ Pending questions and approvals appear as independent cards below the elapsed-ti
 summary, outside the collapsed process. They remain actionable while the process
 is closed, and expanding/collapsing details or receiving parallel results preserves
 an entered answer. Approvals retain the operation details needed for a decision.
+Question prompts and answer-choice labels render sanitized Markdown. Formatted
+options remain choice buttons; selecting/submitting one sends its original
+Markdown text. Editing, persistence and model inputs keep Markdown source;
+rendered HTML is presentation only.
 Approval markers use readable labels such as Tool approval requested. in live,
 restored and resolved feed entries; protocol kinds are not shown as status text.
 The session's Plan panel floats immediately above the composer at the lower-right

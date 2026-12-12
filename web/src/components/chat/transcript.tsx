@@ -1,5 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { memo } from "react";
+import { Markdown } from "@/components/markdown";
 import { type ActionRequest, interactionLabel } from "@/lib/interactions";
 import { processRows } from "@/lib/process-presentation";
 import type { QuotedReply } from "@/lib/quoted-reply";
@@ -79,7 +80,7 @@ export function StreamItemView({
     case "artifact":
       return <ToolArtifacts items={[item]} separate />;
     case "interaction":
-      return <p className="text-xs text-muted-foreground">{interactionLabel(item.label)}</p>;
+      return <Markdown className="interaction-markdown" content={interactionLabel(item.label)} />;
     case "error":
       if (item.stopped)
         return (

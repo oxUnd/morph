@@ -858,6 +858,13 @@ The source `src/sapi/fastcgi/README.md` documents the full API and deployment.
 Build with `-DBUILD_FASTCGI=ON`. Set `MORPH_FCGI_CONFIG` to the model/tool config;
 credentials belong in `api_key_env` environment variables.
 
+FastCGI startup inherits `[permissions]` from that configuration. Auto is
+`access="workspace"`, `approval="on_request"`, `reviewer="model"`; restart the
+service after changing it. Sessions with no saved policy inherit this startup
+default; explicit saved session policies take precedence. The reviewer uses an
+isolated text client or optional `[model.approval]`. Deferred decisions can still
+request a human; Auto does not imply automatic approval of every operation.
+
 `MORPH_FCGI_DB` (default `/var/lib/morph/web.db`) is an independent ORM Web store,
 never the CLI/core database. `[database]` PostgreSQL settings apply to this Web
 store. Runtime owns isolated per-user SQLite stores and workspaces under
@@ -977,6 +984,10 @@ review preserves image proportions and scrolls long text; **X** or Escape closes
 it without starting canvas selection or dragging. Current selection
 invalidates downstream completed steps; later generation preserves final choices.
 **Finals** offers original-file preview/download, text copy and use-in-message.
+Text results render Markdown in creation cards, version comparisons and Finals,
+using the shared sanitized Web renderer for headings, emphasis, lists, tables and
+fenced code. Long content scrolls within previews. Copying, saved version text,
+JSON and downstream model inputs retain the original Markdown source.
 Missing files remain visibly unavailable. Shared viewers compare without edits;
 editors may choose current/final, while only owners run models in the conversation
 view where approvals are visible. Full-canvas owner views link back to chat.
@@ -1219,6 +1230,10 @@ Human input, answers and errors retain their arrival boundaries. Pending questio
 and approvals remain visible as independent cards below the elapsed-time summary,
 even while process details are collapsed. Answer drafts survive disclosure changes
 and parallel tool results; approval cards retain the requested operation details.
+Question prompts and option labels render sanitized Markdown. Clicking formatted
+option content selects the choice; submission preserves its original Markdown.
+Questions, choices, custom inputs and saved results remain Markdown source in
+storage and model input. HTML rendering happens only in the display layer.
 Approval markers use readable labels such as **Tool approval requested.** for
 live requests, snapshot recovery and resolved feed entries. Existing explanatory
 messages are preserved; protocol kinds are not displayed as status text.

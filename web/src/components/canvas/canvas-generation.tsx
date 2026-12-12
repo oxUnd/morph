@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Flag, Play, RotateCcw, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Markdown } from "@/components/markdown";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useCanvas } from "@/lib/canvas-context";
 import {
@@ -79,9 +80,10 @@ export function CanvasGeneration({
           {file ? (
             <CanvasFile sessionId={store.sessionId} item={file} fitContent={fitContent} />
           ) : (
-            <p className="whitespace-pre-wrap break-words p-2 text-[11px] leading-4">
-              {current.text ?? "The referenced result is unavailable."}
-            </p>
+            <Markdown
+              className="canvas-markdown p-2"
+              content={current.text ?? "The referenced result is unavailable."}
+            />
           )}
           {current.id === node.final_version && (
             <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-card px-2 py-1 text-[10px] text-primary">

@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Copy, Flag, Sparkles, X } from "lucide-react";
 import { useState } from "react";
+import { Markdown } from "@/components/markdown";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import {
@@ -214,9 +215,16 @@ export function CanvasFinals({
                   {file?.file.name ??
                     `${node.modality} · Version ${generationVersions(document, node).findIndex((entry) => entry.id === version.id) + 1}`}
                 </h4>
-                <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                  {version.text ?? version.prompt}
-                </p>
+                {version.text !== undefined ? (
+                  <Markdown
+                    className="canvas-markdown mt-1 max-h-24 overflow-auto text-muted-foreground"
+                    content={version.text}
+                  />
+                ) : (
+                  <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                    {version.prompt}
+                  </p>
+                )}
                 {!available && (
                   <p role="alert" className="mt-2 text-xs text-destructive">
                     The referenced file is unavailable.

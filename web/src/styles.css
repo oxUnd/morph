@@ -253,6 +253,23 @@
   color: var(--foreground);
 }
 
+.prose-morph.canvas-markdown {
+  user-select: text;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.prose-morph.choice-markdown {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.prose-morph.interaction-markdown {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
 .home-illustration {
   position: relative;
   aspect-ratio: 1216 / 492;

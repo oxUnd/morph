@@ -64,6 +64,14 @@ function feed(
 }
 
 describe("interactive cards outside collapsed execution", () => {
+  it("keeps Markdown questions rendered after resolution without changing stored labels", () => {
+    const content = "## Direction\n\nUse **warm light**?";
+    const item: StreamItem = { ...marker, label: content };
+    const view = render(feed([item], []));
+    expect(screen.getByRole("heading", { level: 2, name: "Direction" })).toBeTruthy();
+    expect(view.container.querySelector("strong")?.textContent).toBe("warm light");
+    expect(item.label).toBe(content);
+  });
   it.each([
     ["tool_approval", "approval_required", "Tool approval requested."],
     ["operation_approval", "operation_approval_required", "Operation approval requested."],

@@ -1,5 +1,6 @@
 import { Check, Clock3, Loader2, MessageCircleQuestion, Send, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { Components } from "react-markdown";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,13 @@ import type { PendingInteraction } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
 
 type AskInteraction = Extract<PendingInteraction, { kind: "ask_user" }>;
+
+const choiceComponents: Components = {
+  a: ({ children, href }) => <span title={href}>{children}</span>,
+  pre: ({ children }) => <pre className="overflow-x-auto">{children}</pre>,
+  img: ({ alt }) => <span>{alt}</span>,
+  input: ({ checked }) => <span aria-hidden="true">{checked ? "☑" : "☐"}</span>,
+};
 
 function countdownLabel(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -136,7 +144,11 @@ export function AskUserCard({
                   >
                     {active && <Check className="size-3" strokeWidth={3} />}
                   </span>
-                  <span className="min-w-0 flex-1 leading-5">{choice}</span>
+                  <Markdown
+                    className="choice-markdown min-w-0 flex-1"
+                    content={choice}
+                    components={choiceComponents}
+                  />
                   {recommended.has(index) && (
                     <Badge className="mt-0.5 shrink-0" variant="success">
                       <Sparkles className="size-2.5" />

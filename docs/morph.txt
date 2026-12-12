@@ -312,6 +312,8 @@ Chat is the only entry point for generation execution. Canvas submits creative
 intent to its owning conversation; parallel branches use Chat's existing agents.
 Canvas exposes these options, separate variants and direct image editing; see
 |morph-web-canvas| for durable workflows, recovery and media-package export.
+Canvas text results render Markdown in cards and version previews while retaining
+their original source for copying, storage and downstream inputs.
 
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.
@@ -921,6 +923,8 @@ Workspace, task, and configuration tools include:
 	tasks		Create and manage scheduled tasks and the inbox.
 	tool_create	Create or update a dynamic JavaScript tool.
 	ask_user		Ask the user a question and wait for an answer.
+			Web questions and choice labels display Markdown; stored
+			questions and submitted choices keep the original source.
 
 Collaboration tools include:
 
