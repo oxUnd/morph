@@ -7,7 +7,6 @@ extern "C" {
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "sapi/fastcgi/event_store.h"
-#include "sapi/fastcgi/presentation/session_title.h"
 #include "persistence/orm/fcgi_canvas.h"
 #include "persistence/orm/fcgi_tokens.h"
 #include "persistence/orm/fcgi_users.h"
@@ -604,14 +603,4 @@ TEST_F(FastcgiSessionStoreTest, UpgradesGenerationMetadataAndKeepsItAcrossReopen
 	session_store_close(file_store);
 	file_store = nullptr;
 	EXPECT_EQ(unlink(path), 0);
-}
-
-TEST_F(FastcgiSessionStoreTest, TitlesNormalizeWhitespaceAndRespectUtf8Boundaries)
-{
-	ASSERT_EQ(store_session_attach(store, "user", "unicode-title", 101), NB_OK);
-	ASSERT_EQ(fcgi_session_title_capture(store, "user", "unicode-title", "  中文 😀\n title  "),
-		  NB_OK);
-	char *title NB_CLEANUP(nb_charp_cleanup) = nullptr;
-	ASSERT_EQ(store_session_title_copy(store, "unicode-title", "user", &title), NB_OK);
-	EXPECT_STREQ(title, "中文 😀 title");
 }

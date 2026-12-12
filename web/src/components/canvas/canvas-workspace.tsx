@@ -264,7 +264,14 @@ export function CanvasWorkspace({
                 onUse={(items) => {
                   try {
                     const context = canvasSelectionContext(store.getSnapshot().document, items);
-                    if (!stream.addCanvasContext(context.files, context.notes, context.context)) {
+                    if (
+                      !stream.addCanvasContext(
+                        context.files,
+                        context.notes,
+                        context.context,
+                        context.taskContext,
+                      )
+                    ) {
                       setError(
                         "Selection exceeds the message limit of 16 files. Select fewer files.",
                       );

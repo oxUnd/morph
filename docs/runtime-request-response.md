@@ -197,7 +197,8 @@ explicit operation; lifecycle changes do not silently cancel them.
 | `input` | Model input text, copied at submission. |
 | `stored_user_input` | Optional original user-facing input; defaults to `input`. |
 | `turn_flags` | Optional execution and persistence flags. |
-| `generate_session_title` | Opt in to isolated title generation. |
+| `generate_session_title` | Opt an unnamed session into the shared isolated title job. |
+| `session_title_input` | Optional naming-only task intent; falls back to `stored_user_input` / `input`. Never replaces history or foreground input. |
 
 Only one primary turn can be active in a session. A second `turn.start` is
 rejected while the first is admitted or running. Different sessions execute

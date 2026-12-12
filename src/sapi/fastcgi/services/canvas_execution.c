@@ -378,6 +378,38 @@ int canvas_execution_bind(struct session_store *store, const char *session, cons
 	return NB_ERR_AGAIN;
 }
 
+static int execution_title_input(struct session_store *store, const char *session,
+				 const char *actor, const cJSON *value, nb_buf *intent)
+{
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	int rc = canvas_board_get(store, session, actor, &board);
+	if (rc)
+		return rc;
+
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
+	const cJSON *request = cJSON_GetObjectItemCaseSensitive(value, "request");
+	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
+	for (const cJSON *target = targets ? targets->child : NULL; target; target = target->next) {
+		const char *id = cJSON_GetStringValue(target);
+		const cJSON *node = id ? execution_node(document, id) : NULL;
+		if (!node || !nb_buf_printf(intent, "%s: %s\n", execution_text(node, "modality"),
+					  execution_text(node, "prompt")))
+			return node ? NB_ERR_NOMEM : NB_ERR_NOT_FOUND;
+
+		const cJSON *edits = cJSON_GetObjectItemCaseSensitive(
+			cJSON_GetObjectItemCaseSensitive(node, "settings"), "edits");
+		for (const cJSON *edit = edits ? edits->child : NULL; edit; edit = edit->next) {
+			if (!nb_buf_printf(intent, "%s\n", execution_text(edit, "label")))
+				return NB_ERR_NOMEM;
+		}
+
+		if (intent->len >= 4096)
+			break;
+	}
+
+	return nb_buf_ok(intent) ? NB_OK : NB_ERR_NOMEM;
+}
+
 int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store *store,
 				const char *session, const char *actor, const char *id, char **out)
 {
@@ -394,6 +426,11 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 	nb_buf prompt NB_CLEANUP(nb_buf_destroy) = {0};
 	nb_buf display NB_CLEANUP(nb_buf_destroy) = {0};
 	nb_buf key NB_CLEANUP(nb_buf_destroy) = {0};
+	nb_buf title_input NB_CLEANUP(nb_buf_destroy) = {0};
+	rc = execution_title_input(store, session, actor, value, &title_input);
+	if (rc)
+		return rc;
+
 	char *plan NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(value);
 	if (!plan || !nb_buf_printf(&key, "canvas:%s", id) ||
 	    !nb_buf_printf(&display, "Generate the selected Canvas workflow (%d steps).",
@@ -424,7 +461,8 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 	cJSON *accepted NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 
 	rc = fcgi_bridge_start_key(bridge, actor, session, nb_buf_cstr(&prompt),
-				   nb_buf_cstr(&display), nb_buf_cstr(&key), &accepted);
+				   nb_buf_cstr(&display), nb_buf_cstr(&title_input),
+				   nb_buf_cstr(&key), &accepted);
 	if (rc) {
 		if (rc != NB_ERR_TIMEOUT && rc != NB_ERR_CLOSED)
 			execution_complete(store, record, "failed", nb_status_str(rc));

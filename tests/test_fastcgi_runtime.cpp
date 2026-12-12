@@ -393,9 +393,28 @@ TEST_F(FastcgiRuntimeTest, LegacyNewChatNameUsesThePersistedDisplayTitle)
 	int64_t id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
 	ASSERT_EQ(store_session_attach(store, "alice", display, id), NB_OK);
 	ASSERT_EQ(store_session_title_set_once(store, display, "alice", "Initial task"), NB_OK);
-	ASSERT_EQ(fcgi_session_title_add(bridge, store, "alice", display, created), NB_OK);
+	ASSERT_EQ(fcgi_session_title_add(store, "alice", display, created), NB_OK);
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(created, "title")), "Initial task");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(created, "name")), "New chat");
+}
+
+TEST_F(FastcgiRuntimeTest, RuntimeNameOverridesLegacyWebTitle)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, &created), NB_OK);
+	const char *display = cJSON_GetStringValue(cJSON_GetObjectItem(created, "display_id"));
+	int64_t id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_EQ(store_session_attach(store, "alice", display, id), NB_OK);
+	EXPECT_TRUE(fcgi_session_title_is_automatic(created));
+	ASSERT_EQ(store_session_title_set_once(store, display, "alice", "Canvas references prefix"),
+		NB_OK);
+	cJSON_DeleteItemFromObjectCaseSensitive(created, "name");
+	cJSON_AddStringToObject(created, "name", "Model task summary");
+	EXPECT_FALSE(fcgi_session_title_is_automatic(created));
+	ASSERT_EQ(fcgi_session_title_add(store, "alice", display, created), NB_OK);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(created, "title")),
+		"Model task summary");
 }
 
 TEST_F(FastcgiRuntimeTest, FileLinksKeepOriginalMarkdownWithoutRegisteringReferencedFiles)
@@ -607,14 +626,14 @@ TEST_F(FastcgiRuntimeTest, IdempotentCanvasTurnLookupNeverChargesQuotaTwice)
 	ASSERT_EQ(store_session_attach(store, user, "canvas-quota-session", runtime_id), NB_OK);
 	cJSON *accepted NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
 	ASSERT_EQ(fcgi_bridge_start_key(bridge, user, "canvas-quota-session", "Generate a brief",
-					"Generate a brief", "stable-canvas-operation", &accepted),
+					"Generate a brief", nullptr, "stable-canvas-operation", &accepted),
 		  NB_OK);
 	std::string turn = cJSON_GetStringValue(cJSON_GetObjectItem(accepted, "turn_id"));
 	for (int attempt = 0; attempt < 3; attempt++) {
 		cJSON *replayed NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
 		ASSERT_EQ(fcgi_bridge_start_key(bridge, user, "canvas-quota-session",
 						"Generate a brief", "Generate a brief",
-						"stable-canvas-operation", &replayed),
+						nullptr, "stable-canvas-operation", &replayed),
 			  NB_OK);
 		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(replayed, "turn_id")),
 			     turn.c_str());

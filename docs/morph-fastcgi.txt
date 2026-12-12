@@ -106,11 +106,16 @@ authorizes signup. No user wallet, recharge or billing enforcement is enabled.
 
 The Web New chat action omits the session name so runtime generates a unique
 name; the interface initially displays these conversations as New chat.
-The first accepted prompt supplies a fixed display title (up to 60 Unicode
-characters), stored through ORM in the independent Web store. Session list/get
-responses include that title, so refresh and sign-in preserve it without opening
-each conversation. Existing untitled chats are backfilled from runtime history
-through the public protocol, including legacy chats internally named New chat.
+The first accepted task in an automatically named conversation opts into the
+runtime's existing background model-summary title job. Runtime owns the model
+call, deadline, billing, cancellation and persistent session name; FastCGI does
+not truncate prompts or maintain a separate naming engine. Titles use the task's
+language and the shared 36-character limit. Canvas supplies the creative task
+intent separately from reference IDs and execution instructions. The original
+message and references remain unchanged in history. The sidebar refreshes when
+runtime emits session.title completion, even after the foreground turn finishes.
+Legacy Web titles remain readable until runtime names the session on its next
+task. If naming fails, the current title remains and a later task may retry.
 Other explicit session names retain their chosen titles. Multiple sessions
 keep separate histories and can run concurrently within the user's turn quota.
 An explicit name in POST /api/sessions must be unique; duplicates return 409.

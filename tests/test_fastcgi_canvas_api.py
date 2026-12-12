@@ -335,6 +335,8 @@ def verify_canvas_runs(call, endpoint, auth, owner):
     request = {'request_id': 'durable-branches', 'revision': revision, 'node_ids': ['combined']}
     status, _, raw = call(endpoint, 'POST', route + '/plan', request, extra=auth)
     assert status == 200 and json.loads(raw)['total'] == 3, (status, raw)
+    while not harness.Model.title_requests.empty():
+        harness.Model.title_requests.get_nowait()
     status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
     assert status == 200, (status, raw)
     run = json.loads(raw)
@@ -348,6 +350,8 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         held.append(release)
         assert body['model'] == 'api-test', body
         assert 'Chat is the only generation executor' in json.dumps(body['messages']), body
+        title_body, _ = harness.Model.title_requests.get(timeout=8)
+        assert title_body['messages'][-1]['content'] == 'text: Workflow combined\n', title_body
         turn = run['value']['turn_id']
         stream = harness.EventStream(endpoint, session, owner)
         _, snapshot = stream.wait('snapshot')

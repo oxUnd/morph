@@ -62,9 +62,23 @@ function fixture() {
       );
     }),
   );
-  const registry = new SessionStreams(vi.fn());
-  return { registry, signals };
+  const refresh = vi.fn();
+  const registry = new SessionStreams(refresh);
+  return { registry, signals, refresh };
 }
+
+it("refreshes the owning session when background naming finishes after its turn", () => {
+  const { registry, refresh } = fixture();
+  const stream = registry.get("named");
+  stream.receive(event("runtime_event", { event: { name: "session.title", phase: "begin" } }));
+  stream.receive(event("turn_start", { turn_id: "foreground" }));
+  stream.receive(event("turn_end", { turn_id: "foreground", status: "completed" }));
+  refresh.mockClear();
+  stream.receive(event("runtime_event", { event: { name: "session.title", phase: "end" } }));
+  expect(refresh).toHaveBeenCalledExactlyOnceWith("named");
+  expect(stream.getSnapshot().state.turnId).toBeNull();
+  registry.dispose();
+});
 
 describe("canvas selection context", () => {
   const file: ManagedFile = {
@@ -76,6 +90,25 @@ describe("canvas selection context", () => {
     size_bytes: 10,
     modified_at: 1,
   };
+
+  it("passes real task intent to runtime naming without removing stored canvas context", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("canvas");
+    const context = 'Canvas references: {"node_id":"selected"}';
+    stream.addCanvasContext([], "A retained story", context, "A rabbit story");
+    stream.setDraft(`${stream.getSnapshot().draft}\n\nMake the background blue`);
+    const prompt = stream.getSnapshot().draft;
+    vi.mocked(api.sendTurn).mockResolvedValue({ turn_id: "named", status: "running" });
+    await stream.sendPrompt(prompt);
+    expect(api.sendTurn).toHaveBeenCalledWith(
+      "canvas",
+      prompt,
+      [],
+      "Make the background blue\n\nA rabbit story",
+    );
+    expect(stream.getSnapshot().draft).toBe("");
+    registry.dispose();
+  });
 
   it("starts a canvas turn without consuming the message draft, quote or existing attachments", async () => {
     const { registry } = fixture();

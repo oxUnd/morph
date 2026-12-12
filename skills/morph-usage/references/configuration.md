@@ -945,12 +945,17 @@ Outputs live in `MORPH_FCGI_OUTPUT_DIR/<user-id>/`, with parent default
 FastCGI uses public runtime clients for sessions, history, model selection,
 turns and interactions. The Web New chat action lets runtime generate a unique
 session name and initially displays it as New chat, so repeated creation supports
-multiple conversations. The first accepted prompt supplies a fixed title (up to 60 Unicode characters),
-persisted through ORM in the independent Web store and returned by session list/get.
-Refresh and sign-in preserve titles without visiting each conversation. Existing
-untitled sessions are backfilled through public runtime history requests; explicit
-names remain unchanged, except the legacy `New chat` placeholder. Their histories remain separate; turns in different sessions can
-run concurrently within the user's quota. Explicit API session names must be
+multiple conversations. Automatically named Web sessions reuse the runtime's existing
+background model-summary title job on the first accepted task. Runtime owns the
+configured text-model call, deadline, billing, cancellation and persistent name;
+FastCGI does not truncate messages or run another naming engine. Titles use the
+user's language and shared 36-character limit. Canvas passes creative intent
+separately from reference IDs and execution instructions; history retains the
+original message. Metadata refreshes on runtime naming completion. Existing Web
+titles remain readable until the next task supplies a core model title. Failed
+naming leaves the current display intact and may retry on a later task. Explicit
+and already generated names remain unchanged. Histories stay separate; turns in
+different sessions run concurrently within quota. Explicit API names must be
 unique; duplicate names return 409.
 The header pencil renames a conversation through the existing session update API;
 failed saves keep the proposed name for retry.

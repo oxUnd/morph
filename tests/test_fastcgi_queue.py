@@ -114,7 +114,7 @@ retry_count = 0
                 assert status == 200, (status, first_history)
                 assert all(item['content'] != 'independent chat done' for item in first_history['items'])
                 status, other_metadata = call('GET', other_base)
-                assert status == 200 and other_metadata['title'] == 'independent chat', other_metadata
+                assert status == 200 and other_metadata['title'].startswith('Question regression'), other_metadata
                 first_title = other_metadata['title']
                 # Feedback joins the existing runtime input queue while both
                 # sessions are active; acceptance is distinct from consumption.

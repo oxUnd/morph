@@ -277,6 +277,12 @@ changing providers requires a complete model configuration.
 
 Inside Morph, type /help to list commands and /quit to exit.
 
+Automatically named Web conversations reuse the runtime background model-title
+job, with the configured text model and shared 36-character summary limit.
+Canvas provides task intent without execution/reference metadata. Naming does
+not replace stored messages or delay the foreground task. Manual names win;
+failed naming keeps the current display and may retry on a later task.
+
 ==============================================================================
 CONFIGURATION						*morph-config*
 

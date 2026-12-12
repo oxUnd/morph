@@ -37,6 +37,7 @@ export function canvasSelectionContext(document: CanvasDocument, selected: Canva
   const files: ManagedFile[] = [];
   const text: string[] = [];
   const references: Record<string, unknown>[] = [];
+  const taskContext: string[] = [];
   for (const item of items.values()) {
     if (item.kind === "frame") continue;
     const reference: Record<string, unknown> = {
@@ -98,12 +99,14 @@ export function canvasSelectionContext(document: CanvasDocument, selected: Canva
       );
     }
     references.push(reference);
+    taskContext.push(content?.trim() || String(reference.name));
   }
   if (!references.length && selected.length)
     throw new Error("This selection has no notes, files or available results to use in a message.");
   return {
     files,
     notes: text.join("\n\n"),
+    taskContext: taskContext.join("\n\n"),
     context: references.length
       ? `Canvas references (reference inputs only; change these cards only when explicitly requested):\n${JSON.stringify(references, null, 2)}`
       : "",

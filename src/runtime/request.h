@@ -17,6 +17,8 @@ struct runtime_request {
 	const char *turn_id;
 	const char *model_input;
 	const char *stored_user_input;
+	/* Optional task intent for naming, without execution/attachment metadata. */
+	const char *session_title_input;
 	const struct memory_options *memory_options;
 	agent_turn_render_fn render_assistant;
 	void *render_user_data;

@@ -113,7 +113,7 @@ void handle_list_sessions(request_t *request)
 			return;
 		}
 
-		rc = fcgi_session_title_add(request->bridge, request->store, request->user_id,
+		rc = fcgi_session_title_add(request->store, request->user_id,
 					    session, metadata);
 		if (rc) {
 			cJSON_Delete(metadata);
@@ -142,7 +142,7 @@ void handle_get_session(request_t *request)
 		return;
 	}
 
-	rc = fcgi_session_title_add(request->bridge, request->store, request->user_id,
+	rc = fcgi_session_title_add(request->store, request->user_id,
 				    path_param_borrow(request, "id"), result);
 	if (rc) {
 		reply_runtime_error(request, rc);
@@ -171,7 +171,7 @@ void handle_update_session(request_t *request)
 		return;
 	}
 
-	rc = fcgi_session_title_add(request->bridge, request->store, request->user_id,
+	rc = fcgi_session_title_add(request->store, request->user_id,
 				    path_param_borrow(request, "id"), result);
 	if (rc) {
 		reply_runtime_error(request, rc);

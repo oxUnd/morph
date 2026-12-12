@@ -187,6 +187,29 @@ TEST_F(SessionTitleTest, ForegroundTurnFinishesWhileTitleResponseIsBlocked)
 	EXPECT_STREQ(runtime_session_current_name_borrow(instance), "Fix session naming");
 }
 
+TEST_F(SessionTitleTest, SeparateTaskIntentDoesNotReplaceTheStoredUserMessage)
+{
+	Start();
+	instance->context.llm->chat_with_tools = foreground_reply;
+	instance->context.llm->chat_with_tools_stream = nullptr;
+	struct runtime_request request{};
+	request.model_input = "Internal Canvas execution instructions and metadata";
+	request.stored_user_input = "Generate the selected Canvas workflow (1 steps).";
+	request.session_title_input = "Illustrate a rabbit story";
+	request.generate_session_title = 1;
+	struct runtime_result result{};
+	ASSERT_EQ(runtime_execute_turn(instance, &request, &result), NB_OK);
+	ASSERT_TRUE(WaitRequest());
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(request_body.c_str());
+	ASSERT_NE(body, nullptr);
+	const cJSON *messages = cJSON_GetObjectItemCaseSensitive(body, "messages");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+		cJSON_GetArrayItem(messages, 1), "content")), "Illustrate a rabbit story");
+	Release();
+	ASSERT_TRUE(WaitName(instance->context.current_session.id, "Fix session naming"));
+	EXPECT_EQ(message_count(&instance->context.database, instance->context.current_session.id), 2);
+}
+
 TEST_F(SessionTitleTest, ExplicitlyNamedTurnsDoNotScheduleTitles)
 {
 	Start();

@@ -23,6 +23,12 @@ void handle_post_turn(request_t *request)
 
 	const char *prompt =
 		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(input, "prompt"));
+	const cJSON *title_value = cJSON_GetObjectItemCaseSensitive(input, "title_input");
+	if (title_value && !cJSON_IsString(title_value)) {
+		reply_400(request, "title_input must be a string");
+		return;
+	}
+
 	if (!prompt || !*prompt) {
 		reply_400(request, "prompt must be a nonempty string");
 		return;
@@ -37,8 +43,8 @@ void handle_post_turn(request_t *request)
 		return;
 	}
 
-	rc = fcgi_bridge_start_inputs(request->bridge, request->user_id, session, model_input,
-				      prompt, &result);
+	rc = fcgi_bridge_start_key(request->bridge, request->user_id, session, model_input,
+				   prompt, cJSON_GetStringValue(title_value), NULL, &result);
 	if (rc == NB_ERR_NO_SPACE || rc == NB_ERR_AGAIN) {
 		reply_json(request, 429, "{\"error\":\"quota_exceeded\"}");
 		return;

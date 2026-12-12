@@ -172,6 +172,7 @@ void runtime_client_turn_destroy(struct runtime_client_turn *turn)
 	free(turn->idempotency_key);
 	free(turn->input);
 	free(turn->stored_input);
+	free(turn->title_input);
 	free(turn->user_id);
 	free(turn->status);
 	free(turn->final_text);
@@ -651,6 +652,7 @@ static void lane_run_turn(struct runtime_client_lane *lane)
 			.turn_id = turn->id,
 			.model_input = turn->input,
 			.stored_user_input = turn->stored_input,
+			.session_title_input = turn->title_input,
 			.user_id = turn->user_id,
 			.generate_session_title = turn->generate_title,
 			.turn_flags = turn->flags,
@@ -890,6 +892,8 @@ static struct runtime_client_turn *turn_create_locked(struct runtime_client_lane
 	turn->input = strdup(input);
 	turn->stored_input = strdup(turn->flags & AGENT_TURN_NOTIFICATION ? "" :
 		stored[0] ? stored : input);
+	turn->title_input = strdup(runtime_client_json_string(request->params,
+		"session_title_input"));
 	turn->user_id = strdup(request->client->user_id);
 	turn->idempotency_key =
 		strdup(runtime_client_json_string(request->params, "idempotency_key"));
@@ -900,7 +904,7 @@ static struct runtime_client_turn *turn_create_locked(struct runtime_client_lane
 	lane->interaction_controller = request->client;
 	turn->active = 1;
 	turn->generate_title = runtime_client_json_bool(request->params, "generate_session_title");
-	if (!turn->id || !turn->input || !turn->stored_input || !turn->user_id ||
+	if (!turn->id || !turn->input || !turn->stored_input || !turn->title_input || !turn->user_id ||
 	    !turn->idempotency_key || !turn->status) {
 		runtime_client_turn_destroy(turn);
 		return NULL;
@@ -912,7 +916,7 @@ static struct runtime_client_turn *turn_create_locked(struct runtime_client_lane
 static int turn_parameters_valid(const cJSON *params)
 {
 	const char *strings[] = {"input", "model_input", "stored_user_input",
-		"idempotency_key", "turn_id", "display_text"};
+		"session_title_input", "idempotency_key", "turn_id", "display_text"};
 	const char *booleans[] = {"generate_session_title", "preserve_processes", "expedite"};
 
 	for (size_t i = 0; i < sizeof(strings) / sizeof(strings[0]); i++) {

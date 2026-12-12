@@ -209,8 +209,9 @@ int runtime_title_start(struct runtime *runtime, const struct runtime_request *r
 	struct runtime_context *ctx = &runtime->context;
 	struct runtime_title_job *job;
 	const struct model *source = ctx->llm;
-	const char *input =
-		request->stored_user_input ? request->stored_user_input : request->model_input;
+	const char *input = request->session_title_input && *request->session_title_input
+		? request->session_title_input
+		: request->stored_user_input ? request->stored_user_input : request->model_input;
 	int slot = -1;
 	int rc;
 

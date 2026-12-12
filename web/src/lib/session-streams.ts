@@ -41,6 +41,8 @@ export class SessionStream {
   readonly canvas: CanvasStore;
   readonly canvasWorkflow: CanvasWorkflow;
   private agents = new Map<string, AgentStream>();
+  private canvasDraftContext = new Map<string, string>();
+  private naming = false;
   getAgent = (id: string) => {
     let stream = this.agents.get(id);
     if (!stream) {
@@ -128,7 +130,12 @@ export class SessionStream {
   };
   clearError = () => this.update({ error: null });
 
-  addCanvasContext = (files: ManagedFile[], notes: string, context = ""): boolean => {
+  addCanvasContext = (
+    files: ManagedFile[],
+    notes: string,
+    context = "",
+    taskContext = notes,
+  ): boolean => {
     const selected = new Map(this.view.files.map((item) => [fileKey(item.file), item]));
     for (const file of files) {
       if (
@@ -141,11 +148,11 @@ export class SessionStream {
       this.update({ error: "You can attach up to 16 files to a message." });
       return false;
     }
+    const block = [context, notes ? `Canvas notes:\n${notes}` : ""].filter(Boolean).join("\n\n");
+    if (block) this.canvasDraftContext.set(block, taskContext);
     this.update({
       files: [...selected.values()],
-      draft: [this.view.draft, context, notes ? `Canvas notes:\n${notes}` : ""]
-        .filter(Boolean)
-        .join("\n\n"),
+      draft: [this.view.draft, block].filter(Boolean).join("\n\n"),
       focusVersion: this.view.focusVersion + 1,
     });
     this.refreshFiles(this.id);
@@ -196,7 +203,8 @@ export class SessionStream {
   };
 
   private closeIfIdle() {
-    if (!this.viewers && !this.view.state.turnId && !this.view.sending) this.disconnect();
+    if (!this.viewers && !this.view.state.turnId && !this.view.sending && !this.naming)
+      this.disconnect();
   }
   destroy = () => {
     this.disposed = true;
@@ -262,7 +270,7 @@ export class SessionStream {
     }
     if (controller.signal.aborted) return;
     this.controller = null;
-    if (!this.viewers && !this.view.state.turnId && !this.view.sending) return;
+    if (!this.viewers && !this.view.state.turnId && !this.view.sending && !this.naming) return;
     this.dispatch({ type: "connection", connection: "reconnecting" });
     const delay = Math.min(8000, 500 * 2 ** this.attempt++) + Math.random() * 250;
     this.reconnectTimer = setTimeout(() => {
@@ -285,7 +293,7 @@ export class SessionStream {
       resume_from?: number;
       turn_id?: string;
       status?: string;
-      event?: { name?: string };
+      event?: { name?: string; phase?: string };
     } | null;
     if (frame.event === "snapshot") {
       for (const stream of this.agents.values()) stream.recover();
@@ -334,6 +342,13 @@ export class SessionStream {
       ["react.user.steer", "react.agent.mail"].includes(record?.event?.name ?? "")
     )
       this.refresh(this.id);
+    if (frame.event === "runtime_event" && record?.event?.name === "session.title") {
+      this.naming = record.event.phase === "begin";
+      if (!this.naming) {
+        this.refresh(this.id);
+        this.closeIfIdle();
+      }
+    }
     if (frame.event === "turn_end") this.closeIfIdle();
   }
 
@@ -422,9 +437,21 @@ export class SessionStream {
           finished: this.ended.has(turnId),
         });
       } else {
-        const accepted = attachments.length
-          ? await api.sendTurn(this.id, prompt, attachments)
-          : await api.sendTurn(this.id, prompt);
+        let titleInput = text;
+        const taskContext: string[] = [];
+        if (useDraft) {
+          for (const [block, intent] of this.canvasDraftContext) {
+            if (!titleInput.includes(block)) continue;
+            titleInput = titleInput.replaceAll(block, "");
+            taskContext.push(intent);
+          }
+        }
+        titleInput = [titleInput.trim(), ...taskContext].filter(Boolean).join("\n\n");
+        const accepted = taskContext.length
+          ? await api.sendTurn(this.id, prompt, attachments, titleInput)
+          : attachments.length
+            ? await api.sendTurn(this.id, prompt, attachments)
+            : await api.sendTurn(this.id, prompt);
         acceptedTurnId = accepted.turn_id;
         this.dispatch({ type: "accepted", id, turnId: accepted.turn_id, feedback: false });
         if (!this.ended.has(accepted.turn_id) && !this.view.state.turnId) {
@@ -439,6 +466,7 @@ export class SessionStream {
       if (useDraft && this.view.quote === quote) this.update({ quote: null });
       // Clear only the submitted draft; preserve any edits made during the request.
       if (useDraft && this.view.draft.trim() === text.trim()) {
+        this.canvasDraftContext.clear();
         const submitted = new Set(selected.map((item) => item.id));
         this.update({
           draft: "",

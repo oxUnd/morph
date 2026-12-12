@@ -19,6 +19,7 @@ import urllib.parse
 
 import test_fastcgi_ask_user as harness
 from test_fastcgi_canvas_api import verify_canvas_workspace, verify_canvas_tools, verify_canvas_runs
+from test_fastcgi_session_titles import verify_session_titles
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -785,6 +786,7 @@ api_key = "audio-controls-test-key"
 
                 admin_auth = login('apitest', 'test-password-123')
                 other_auth = login('other-user', 'other-password')
+                verify_session_titles(call, endpoint, user, admin_auth)
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
                 verify_canvas_tools(call, endpoint, user, admin_auth)
                 verify_canvas_runs(call, endpoint, admin_auth, user)

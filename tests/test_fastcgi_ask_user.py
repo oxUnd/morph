@@ -16,6 +16,8 @@ import time
 
 class Model(http.server.BaseHTTPRequestHandler):
     requests = queue.Queue()
+    title_requests = queue.Queue()
+    gate_titles = False
 
     def log_message(self, *args):
         pass
@@ -27,7 +29,9 @@ class Model(http.server.BaseHTTPRequestHandler):
                m.get('content', '').startswith("Summarize the user's underlying task")
                for m in body.get('messages', [])):
             release.delta = {'content': '{"title":"Question regression"}'}
-            release.set()
+            self.title_requests.put((body, release))
+            if not self.gate_titles:
+                release.set()
         else:
             self.requests.put((body, release))
         self.send_response(200)

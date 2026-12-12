@@ -19,7 +19,8 @@ int fcgi_bridge_start(struct fcgi_bridge *bridge, const char *user, const char *
 int fcgi_bridge_start_inputs(struct fcgi_bridge *bridge, const char *user, const char *session,
 			     const char *input, const char *display, cJSON **out);
 int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const char *session,
-			  const char *input, const char *display, const char *key, cJSON **out);
+			  const char *input, const char *display, const char *title_input,
+			  const char *key, cJSON **out);
 int fcgi_bridge_canvas_clear(struct fcgi_bridge *bridge, const char *user, const char *session);
 int fcgi_bridge_action(struct fcgi_bridge *bridge, const char *user, const char *session,
 		       const char *type, const cJSON *payload);

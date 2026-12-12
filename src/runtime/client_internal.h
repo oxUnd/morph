@@ -65,6 +65,7 @@ struct runtime_client_turn {
 	uint64_t order;
 	char *input;
 	char *stored_input;
+	char *title_input;
 	char *user_id;
 	unsigned flags;
 	int generate_title;

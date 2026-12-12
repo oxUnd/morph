@@ -919,14 +919,23 @@ activity indicators live only in the current browser tab's memory; after reload,
 opening a session reconnects and restores its runtime snapshot. No new storage or
 frontend action queue is introduced.
 
-Session list/get responses expose a persistent `title`. The first accepted prompt
-sets it once (up to 60 Unicode characters with whitespace normalized) through
-ORM in the independent Web store. Concurrent later prompts cannot replace it.
-Explicit runtime session names take precedence, except the legacy New chat placeholder. Existing stores receive a
-nullable title column through an ORM schema upgrade; missing titles are
-backfilled from the oldest user message through paginated public runtime history
-requests. Empty conversations keep the New chat placeholder until a prompt is
-accepted. The browser does not derive titles from a transcript cache.
+Session list/get responses project the runtime session name as `title`. Automatically
+named sessions opt into the existing runtime `generate_session_title` job on turn
+submission. This reuses the configured text model, 36-character model summary,
+isolated billing, bounded request, cancellation and rename-race protection. No
+FastCGI model call or prompt-truncation fallback exists. Optional POST `/turns`
+`title_input` becomes runtime `session_title_input`: naming-only task intent,
+without replacing model input or stored history. Canvas uses selected creative
+prompts and region instructions; selected reference metadata stays out of the
+naming input. The browser refreshes metadata on `session.title` completion and
+retains an unobserved stream until an observed naming job finishes.
+
+Explicit names and completed model names are not automatically renamed. Existing
+Web-store titles are read-only compatibility fallbacks while the core name is
+still automatic (`session_<16 hex>` or legacy `New chat`). The next accepted task
+can supply the core model title; it then takes precedence. Naming failures leave
+the current display unchanged and can retry on a later task. Reading a session
+never generates a title or scans history to invent one.
 
 Agent mailbox deliveries are a separate Web transcript category. History
 `payload_json.source=agent_mail` and live `react.agent.mail` events produce

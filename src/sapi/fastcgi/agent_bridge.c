@@ -660,11 +660,12 @@ int fcgi_bridge_start(struct fcgi_bridge *bridge, const char *user, const char *
 int fcgi_bridge_start_inputs(struct fcgi_bridge *bridge, const char *user, const char *session,
 			     const char *input, const char *display, cJSON **out)
 {
-	return fcgi_bridge_start_key(bridge, user, session, input, display, NULL, out);
+	return fcgi_bridge_start_key(bridge, user, session, input, display, NULL, NULL, out);
 }
 
 int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const char *session,
-			  const char *input, const char *display, const char *key, cJSON **out)
+			  const char *input, const char *display, const char *title_input,
+			  const char *key, cJSON **out)
 {
 	if (!bridge || !user || !session || !input || !*input)
 		return NB_ERR_INVAL;
@@ -680,6 +681,7 @@ int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const ch
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	if (!params || !cJSON_AddStringToObject(params, "input", input) ||
 	    !cJSON_AddStringToObject(params, "stored_user_input", display) ||
+	    (title_input && !cJSON_AddStringToObject(params, "session_title_input", title_input)) ||
 	    (key && !cJSON_AddStringToObject(params, "idempotency_key", key)) ||
 	    !cJSON_AddNumberToObject(params, "session_id", (double)channel->runtime_id))
 		return NB_ERR_NOMEM;
@@ -700,9 +702,13 @@ int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const ch
 		return NB_ERR_BUSY;
 	}
 
-	char *previous_title NB_CLEANUP(nb_charp_cleanup) = NULL;
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	nb_mutex_unlock(channel->lock);
-	rc = fcgi_session_title_restore_copy(bridge, bridge->store, user, session, &previous_title);
+	rc = channel_call(channel, "session.get", params, &metadata);
+	if (!rc && !cJSON_AddBoolToObject(params, "generate_session_title",
+					fcgi_session_title_is_automatic(metadata)))
+		rc = NB_ERR_NOMEM;
+
 	nb_mutex_lock(channel->lock);
 	if (!rc)
 		rc = store_quota_begin_turn(bridge->store, user, session, channel->reservation);
@@ -711,14 +717,6 @@ int fcgi_bridge_start_key(struct fcgi_bridge *bridge, const char *user, const ch
 	nb_mutex_unlock(channel->lock);
 	if (!rc) {
 		rc = channel_call(channel, "turn.start", params, out);
-		if (!rc && !previous_title) {
-			int title_rc =
-				fcgi_session_title_capture(bridge->store, user, session, display);
-			if (title_rc)
-				nb_log_write(bridge->logger, NB_LOG_DEBUG,
-					     "Web session title capture failed: %d", title_rc);
-		}
-
 		if (rc && rc != NB_ERR_TIMEOUT && rc != NB_ERR_CLOSED) {
 			nb_mutex_lock(channel->lock);
 			store_quota_abort_turn(bridge->store, channel->reservation);

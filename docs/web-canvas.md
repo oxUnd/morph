@@ -597,3 +597,13 @@ recovery under offline/account/storage failures, bounded IndexedDB retention,
 rebased undo and delayed server acceptance. The opt-in fixture also accepts
 `?upgrade=1` for local resource/edit/export controls with no backend/model calls.
 Browser visual acceptance still requires a working computer/browser surface.
+
+## Conversation naming
+
+New Canvas tasks use the owning Chat conversation and the shared runtime model-title
+job. Naming receives the selected creative prompts (including region instructions)
+or the user's composer text before appended Canvas reference metadata. It does
+not use `Canvas references` or the workflow execution instruction as a title.
+The original message, node/version identities and references stay intact in history.
+The title is persisted as the core session name; explicit/manual names take priority.
+Existing legacy Web titles stay readable until the next task names the core session.
