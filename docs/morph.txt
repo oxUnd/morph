@@ -424,6 +424,11 @@ call. These calls own independent clients under normal permissions and quotas,
 without changing session selections. Raw model overrides and the CLI /model
 command retain their current-provider semantics. The Web Canvas selector retains
 only configured choices, read from model.get's credential-free model_catalog.
+Creation/settings selectors open a page-owned list below the field, aligned to
+its left edge and width. Long lists scroll within the available space below.
+Arrow keys, Home/End, typeahead and Escape support keyboard selection.
+Choices show configured aliases or Default model; the exact model ID and provider
+appear beneath the field. The creation panel scrolls as one bounded surface.
 Each step saves model_key and switches its complete type-specific connection.
 Old raw model values and removed keys require an explicit new choice before a
 workflow can run. A missing catalog disables selection and offers Retry.

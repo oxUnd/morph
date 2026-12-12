@@ -14,6 +14,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasSelect } from "./canvas-select";
 import { CanvasCreativeSettings } from "./canvas-settings";
 
 export function CanvasCreation({
@@ -58,7 +59,7 @@ export function CanvasCreation({
     <form
       aria-label="Create with Morph"
       data-canvas-control
-      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-w-lg rounded border border-border bg-card p-2 shadow-md"
+      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-h-[calc(100%-6rem)] max-w-lg overflow-y-auto rounded-lg border border-border bg-card p-3 shadow-md"
       onSubmit={(event) => {
         event.preventDefault();
         if (direction.trim()) create();
@@ -107,12 +108,12 @@ export function CanvasCreation({
           }
         }}
       />
-      <div className="mt-2 flex items-center gap-1.5">
-        <select
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <CanvasSelect
           aria-label="Creation output type"
           value={modality}
-          onChange={(event) => {
-            setModality(event.target.value as CanvasGeneration["modality"]);
+          onValueChange={(value) => {
+            setModality(value as CanvasGeneration["modality"]);
             setSettings((current) => ({
               ...current,
               model: undefined,
@@ -121,31 +122,29 @@ export function CanvasCreation({
               duration: undefined,
             }));
           }}
-          className="h-7 rounded border border-input bg-background px-2 text-[11px]"
-        >
-          {["image", "text", "video", "audio"].map((type) => (
-            <option key={type} value={type}>
-              {type[0].toUpperCase() + type.slice(1)}
-            </option>
-          ))}
-        </select>
-        <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">
-          Uses configured models and normal approvals.
-        </p>
-        <Button size="sm" type="submit" disabled={!direction.trim()}>
+          className="w-24 shrink-0"
+          options={["image", "text", "video", "audio"].map((type) => ({
+            value: type,
+            label: type[0].toUpperCase() + type.slice(1),
+          }))}
+        />
+        <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">Choose what to create.</p>
+        <Button className="h-8 px-2.5" size="sm" type="submit" disabled={!direction.trim()}>
           <Sparkles />
           Generate
         </Button>
       </div>
-      <details className="mt-2 max-h-48 overflow-auto text-[11px]">
+      <details className="mt-3 border-t border-border pt-2 text-[11px]">
         <summary className="cursor-pointer text-muted-foreground">Creative settings</summary>
-        <CanvasCreativeSettings
-          sessionId={store.sessionId}
-          modality={modality}
-          settings={settings}
-          onChange={setSettings}
-          server={store.getSnapshot().serverRuns}
-        />
+        <div className="pt-3">
+          <CanvasCreativeSettings
+            sessionId={store.sessionId}
+            modality={modality}
+            settings={settings}
+            onChange={setSettings}
+            server={store.getSnapshot().serverRuns}
+          />
+        </div>
       </details>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive">

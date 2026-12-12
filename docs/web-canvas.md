@@ -231,6 +231,12 @@ Create, Finals and Close stay on the single-row top bar.
   does not stop Chat work. Request idempotency avoids duplicate turns; restart
   never launches pending Canvas steps independently. Interrupted Chat work needs
   an explicit retry. Explicit final choices survive new runs.
+- Creation and creative-settings selects share an inset chevron and consistent
+  spacing. Their page-owned lists open below the field with matching width and
+  left alignment; long lists scroll within the space below. Arrow keys, Home/End,
+  type-to-select and Escape provide keyboard access. Model choices show the
+  configured alias (or Default model); the exact model ID and provider appear
+  below the select. The creation panel scrolls as one surface when needed.
 - Creative settings select configured models and model-specific presets rather
   than free-text size or numeric duration fields. Images offer recognizable
   square/landscape/mobile formats; video quality and whole-second length choices

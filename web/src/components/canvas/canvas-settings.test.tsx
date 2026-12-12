@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
@@ -88,27 +89,36 @@ function catalog() {
   });
 }
 
+async function openChoices(name: string) {
+  const trigger = (await screen.findByRole("combobox", { name })) as HTMLButtonElement;
+  await waitFor(() => expect(trigger.disabled).toBe(false));
+  await userEvent.click(trigger);
+}
+
+async function choose(name: string, option: string) {
+  await openChoices(name);
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
 describe("configured canvas model choices", () => {
   it("offers only configured options for the active modality and stores the alias", async () => {
     catalog();
     const change = setup();
-    await screen.findByRole("option", { name: "pro · org/image.v2" });
+    await openChoices("Generation model");
+    await screen.findByRole("option", { name: "pro" });
     expect(screen.queryByRole("textbox", { name: "Generation model" })).toBeNull();
     expect(screen.queryByRole("option", { name: /reasoning-text/ })).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Generation model" }), {
-      target: { value: "pro" },
-    });
+    await userEvent.click(screen.getByRole("option", { name: "pro" }));
     expect(change).toHaveBeenCalledWith({ model_key: "pro" });
   });
 
   it("requires an explicit configured choice for legacy raw names", async () => {
     catalog();
     const change = setup({ model: "unlisted-upstream", style: "Ink" });
-    await screen.findByRole("option", { name: "pro · org/image.v2" });
     expect(screen.getByRole("status").textContent).toContain("Choose a model before running");
-    fireEvent.change(screen.getByRole("combobox", { name: "Generation model" }), {
-      target: { value: "pro" },
-    });
+    await openChoices("Generation model");
+    await screen.findByRole("option", { name: "pro" });
+    await userEvent.click(screen.getByRole("option", { name: "pro" }));
     expect(change).toHaveBeenCalledWith({ model_key: "pro", style: "Ink" });
   });
 
@@ -116,8 +126,8 @@ describe("configured canvas model choices", () => {
     catalog();
     setup({ model_key: "removed" });
     await screen.findByText(/saved model is no longer a configured option/);
-    expect((screen.getByLabelText("Generation model") as HTMLSelectElement).value).toBe(
-      "__unavailable__",
+    expect(screen.getByRole("combobox", { name: "Generation model" }).textContent).toBe(
+      "Choose a configured model",
     );
   });
 
@@ -125,7 +135,7 @@ describe("configured canvas model choices", () => {
     const request = vi.spyOn(api, "canvasModels").mockRejectedValue(new Error("offline"));
     setup();
     await screen.findByText(/Model options could not be loaded/);
-    expect((screen.getByLabelText("Generation model") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Generation model") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("textbox", { name: "Generation model" })).toBeNull();
@@ -134,30 +144,34 @@ describe("configured canvas model choices", () => {
   it("offers recognizable image formats and a result-count select instead of numeric inputs", async () => {
     catalog();
     const change = setup();
+    await openChoices("Generation size");
     await screen.findByRole("option", { name: /Mobile portrait/ });
     expect(screen.queryByRole("textbox", { name: "Generation size" })).toBeNull();
     expect(screen.queryByLabelText("Generation duration")).toBeNull();
     expect(screen.queryByRole("spinbutton", { name: "Generation variant count" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Generation size"), { target: { value: "1584x2816" } });
+    await userEvent.click(screen.getByRole("option", { name: /Mobile portrait/ }));
     expect(change).toHaveBeenCalledWith({ size: "1584x2816" });
-    fireEvent.change(screen.getByLabelText("Generation variant count"), { target: { value: "4" } });
+    await choose("Generation variant count", "4 alternative results");
     expect(change).toHaveBeenCalledWith({ count: 4 });
   });
 
   it("restricts video quality and duration to the selected model with an explicit recommendation", async () => {
     catalog();
     const change = setup({}, "video");
+    await openChoices("Generation size");
     await screen.findByRole("option", { name: "720p - recommended" });
     expect(screen.queryByRole("option", { name: /1080p/ })).toBeNull();
     expect(screen.queryByRole("option", { name: "30 seconds" })).toBeNull();
     expect(screen.getByText("This model supports 4-15 seconds.")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Generation duration"), { target: { value: "10" } });
+    await userEvent.keyboard("{Escape}");
+    await choose("Generation duration", "10 seconds");
     expect(change).toHaveBeenCalledWith({ duration: 10 });
   });
 
   it("hides picture size for audio and describes its approximate target length", async () => {
     catalog();
     setup({}, "audio");
+    await openChoices("Generation duration");
     await screen.findByRole("option", { name: "6 minutes" });
     expect(screen.queryByLabelText("Generation size")).toBeNull();
     expect(screen.getByText(/Final length may vary/)).toBeTruthy();
@@ -168,10 +182,9 @@ describe("configured canvas model choices", () => {
     catalog();
     const change = setup({ size: "4k", duration: 120, count: 2 });
     await screen.findByText(/Saved settings are not supported/);
-    await screen.findByRole("option", { name: "pro · org/image.v2" });
     fireEvent.click(screen.getByRole("button", { name: "Use recommended settings" }));
     expect(change).toHaveBeenCalledWith({ size: undefined, duration: undefined, count: 2 });
-    fireEvent.change(screen.getByLabelText("Generation model"), { target: { value: "pro" } });
+    await choose("Generation model", "pro");
     expect(change).toHaveBeenCalledWith({ model_key: "pro", count: 2 });
   });
 });

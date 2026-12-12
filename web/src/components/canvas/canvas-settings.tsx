@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
+import { CanvasSelect } from "./canvas-select";
 
 export function CanvasCreativeSettings({
   sessionId,
@@ -17,6 +19,7 @@ export function CanvasCreativeSettings({
   disabled?: boolean;
   server?: boolean;
 }) {
+  const fieldId = useId();
   const models = useQuery({
     queryKey: ["canvas-models", sessionId],
     queryFn: () => api.canvasModels(sessionId),
@@ -65,14 +68,16 @@ export function CanvasCreativeSettings({
       : undefined;
   const field = "mt-1 h-7 w-full rounded border border-input bg-background px-2 text-foreground";
   return (
-    <fieldset disabled={disabled} className="space-y-2 text-[11px]">
-      <label className="block text-muted-foreground">
+    <fieldset disabled={disabled} className="min-w-0 space-y-3 text-[11px]">
+      <label htmlFor={`${fieldId}-model`} className="block text-muted-foreground">
         Model
-        <select
+        <CanvasSelect
+          id={`${fieldId}-model`}
           aria-label="Generation model"
+          aria-describedby={model ? `${fieldId}-model-detail` : undefined}
           value={unavailable ? "__unavailable__" : selectedKey}
           disabled={disabled || !server || models.isPending || models.isError}
-          onChange={(event) => {
+          onValueChange={(value) => {
             const {
               model: _legacy,
               model_key: _key,
@@ -80,29 +85,36 @@ export function CanvasCreativeSettings({
               duration: _duration,
               ...rest
             } = settings ?? {};
-            onChange({ ...rest, model_key: event.target.value || undefined });
+            onChange({ ...rest, model_key: value || undefined });
           }}
-          className={field}
-        >
-          {!choices.length && <option value="">Configured default</option>}
-          {unavailable && (
-            <option value="__unavailable__" disabled>
-              Choose a configured model
-            </option>
-          )}
-          {choices.map((choice) => (
-            <option key={choice.key} value={choice.key} disabled={!choice.configured}>
-              {choice.key || "Configured default"} · {choice.model || "Not configured"}
-            </option>
-          ))}
-        </select>
+          className="mt-1"
+          title={model?.model}
+          options={[
+            ...(!choices.length ? [{ value: "", label: "Configured default" }] : []),
+            ...(unavailable
+              ? [{ value: "__unavailable__", label: "Choose a configured model", disabled: true }]
+              : []),
+            ...choices.map((choice) => ({
+              value: choice.key,
+              label: `${choice.key || "Default model"}${!choice.configured ? " (not configured)" : ""}`,
+              disabled: !choice.configured,
+            })),
+          ]}
+        />
+        {model && (
+          <span
+            id={`${fieldId}-model-detail`}
+            className="mt-1 block text-[10px] [overflow-wrap:anywhere]"
+          >
+            {model.model} · {model.provider}
+          </span>
+        )}
       </label>
       {unavailable && (
         <p role="status" className="text-destructive">
           The saved model is no longer a configured option. Choose a model before running.
         </p>
       )}
-      {model && <p className="text-muted-foreground">{model.provider}</p>}
       {(invalidSize || invalidDuration) && (
         <p role="status" className="text-destructive">
           Saved settings are not supported by this model.{" "}
@@ -116,26 +128,23 @@ export function CanvasCreativeSettings({
         </p>
       )}
       {(modality === "image" || modality === "video") && sizes.length > 0 && (
-        <label className="block text-muted-foreground">
+        <label htmlFor={`${fieldId}-size`} className="block text-muted-foreground">
           {modality === "image" ? "Image format" : "Video quality"}
-          <select
+          <CanvasSelect
+            id={`${fieldId}-size`}
             aria-label="Generation size"
             value={invalidSize ? "__unavailable__" : defaultSizeAlias ? "" : (settings?.size ?? "")}
-            onChange={(event) => onChange({ ...settings, size: event.target.value || undefined })}
-            className={field}
-          >
-            <option value="">Recommended: {defaultFormat?.label || "model default"}</option>
-            {invalidSize && (
-              <option value="__unavailable__" disabled>
-                Choose a supported format
-              </option>
-            )}
-            {sizes.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+            disabled={disabled}
+            onValueChange={(value) => onChange({ ...settings, size: value || undefined })}
+            className="mt-1"
+            options={[
+              { value: "", label: `Recommended: ${defaultFormat?.label || "model default"}` },
+              ...(invalidSize
+                ? [{ value: "__unavailable__", label: "Choose a supported format", disabled: true }]
+                : []),
+              ...sizes,
+            ]}
+          />
           {modality === "image" && (
             <span className="mt-1 block">
               Square for posts, wide for screens, portrait for mobile.
@@ -199,61 +208,69 @@ export function CanvasCreativeSettings({
           </div>
         </details>
       )}
-      <label className="block text-muted-foreground">
+      <label htmlFor={`${fieldId}-count`} className="block text-muted-foreground">
         Number of results
-        <select
+        <CanvasSelect
+          id={`${fieldId}-count`}
           aria-label="Generation variant count"
           value={settings?.count ?? 1}
-          onChange={(event) =>
+          disabled={disabled}
+          onValueChange={(value) =>
             onChange({
               ...settings,
-              count: Math.max(1, Math.min(8, Math.trunc(Number(event.target.value) || 1))),
+              count: Math.max(1, Math.min(8, Math.trunc(Number(value) || 1))),
             })
           }
-          className={field}
-        >
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
-            <option key={count} value={count}>
-              {count === 1 ? "1 result (recommended)" : `${count} alternative results`}
-            </option>
-          ))}
-        </select>
+          className="mt-1"
+          options={[1, 2, 3, 4, 5, 6, 7, 8].map((count) => ({
+            value: String(count),
+            label: count === 1 ? "1 result (recommended)" : `${count} alternative results`,
+          }))}
+        />
       </label>
       {(modality === "video" || modality === "audio") && durations.length > 0 && (
-        <label className="block text-muted-foreground">
+        <label htmlFor={`${fieldId}-duration`} className="block text-muted-foreground">
           {controls?.duration_mode === "target" ? "Target length" : "Video length"}
-          <select
+          <CanvasSelect
+            id={`${fieldId}-duration`}
             aria-label="Generation duration"
             value={invalidDuration ? "__unavailable__" : (settings?.duration ?? "")}
-            onChange={(event) =>
+            disabled={disabled}
+            onValueChange={(value) =>
               onChange({
                 ...settings,
-                duration: event.target.value ? Number(event.target.value) : undefined,
+                duration: value ? Number(value) : undefined,
               })
             }
-            className={field}
-          >
-            <option value="">
-              {controls?.duration_mode === "target"
-                ? "Automatic - follow the script"
-                : `Recommended: ${controls?.default_duration} seconds`}
-            </option>
-            {invalidDuration && (
-              <option value="__unavailable__" disabled>
-                Choose a supported length
-              </option>
-            )}
-            {!invalidDuration && settings?.duration && !durations.includes(settings.duration) && (
-              <option value={settings.duration}>{settings.duration} seconds (saved)</option>
-            )}
-            {durations.map((seconds) => (
-              <option key={seconds} value={seconds}>
-                {seconds < 60
-                  ? `${seconds} seconds`
-                  : `${seconds / 60} minute${seconds > 60 ? "s" : ""}`}
-              </option>
-            ))}
-          </select>
+            className="mt-1"
+            options={[
+              {
+                value: "",
+                label:
+                  controls?.duration_mode === "target"
+                    ? "Automatic - follow the script"
+                    : `Recommended: ${controls?.default_duration} seconds`,
+              },
+              ...(invalidDuration
+                ? [{ value: "__unavailable__", label: "Choose a supported length", disabled: true }]
+                : []),
+              ...(!invalidDuration && settings?.duration && !durations.includes(settings.duration)
+                ? [
+                    {
+                      value: String(settings.duration),
+                      label: `${settings.duration} seconds (saved)`,
+                    },
+                  ]
+                : []),
+              ...durations.map((seconds) => ({
+                value: String(seconds),
+                label:
+                  seconds < 60
+                    ? `${seconds} seconds`
+                    : `${seconds / 60} minute${seconds > 60 ? "s" : ""}`,
+              })),
+            ]}
+          />
           <span className="mt-1 block">
             {controls?.duration_mode === "target"
               ? "Approximate length, guided by the script. Final length may vary."

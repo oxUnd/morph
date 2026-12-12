@@ -1057,6 +1057,11 @@ uploading and rebinding files (64 MiB/file, 128 MiB media). JSON/templates grant
 no access. Twenty browser templates coexist with synced personal templates across
 boards/devices and templates shared with board members.
 
+Creation/settings selectors open page-owned lists below the field, aligned
+to its left edge and width. Long lists scroll within the available space below;
+arrow keys, Home/End, typeahead and Escape provide keyboard access. Model choices show configured aliases or Default model; the exact
+model ID and provider appear below the field. The creation panel scrolls as one
+surface when needed.
 Creative settings select a configured model, recognizable image format or
 supported video quality/length presets, and 1–8 results (one recommended).
 Audio has no picture size and labels its length as an approximate target, up to

@@ -304,6 +304,10 @@ settings require a new configured choice. Canvas never starts a separate LLM loo
 or hidden conversation. Model metadata excludes credentials
 and endpoints. Catalog failures disable the select and offer Retry.
 
+Creation/settings selectors open a page-owned list directly below the field,
+with matching width and left alignment; long lists scroll in the available
+space below. Arrow keys, Home/End, typeahead and Escape remain available. Model options show aliases or Default model, with the exact model ID
+and provider beneath the field. The creation panel uses one scroll area.
 Creative settings use the selected model's controls metadata: image formats
 with recognizable square/landscape/mobile labels, supported video resolutions,
 and length presets with a recommended default. Number of results is a 1-8 select,
