@@ -107,6 +107,8 @@ void agent_control_destroy(struct agent_control *control);
 void agent_control_cancel(struct agent_control *control);
 /* Runtime owner calls only while all agents are idle. */
 void agent_control_set_proactive(struct agent_control *control, int proactive);
+/* Runtime calls while idle, after replacing the stable tokenizer/model contents. */
+void agent_control_set_context_limit(struct agent_control *control, int context_limit);
 /* Drain before request-scoped callbacks or runtime bindings are released. */
 void agent_control_join(struct agent_control *control);
 int agent_control_set_parent_session(struct agent_control *control, int64_t session_id);

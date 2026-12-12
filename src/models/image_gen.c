@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <time.h>
 #include <limits.h>
+#include <math.h>
 
 #include "stb_image.h"
 
@@ -410,6 +411,15 @@ int image_gen_create(struct model *self, const char *prompt, const char *style, 
 		     const char **image_paths, int image_count, const char *output_dir,
 		     struct image_result *result)
 {
+	return image_gen_create_masked(self, prompt, style, size, image_paths, image_count, NULL,
+				       output_dir, result);
+}
+
+int image_gen_create_masked(struct model *self, const char *prompt, const char *style,
+			    const char *size, const char **image_paths, int image_count,
+			    const char *mask_path, const char *output_dir,
+			    struct image_result *result)
+{
 	const struct image_provider_ops *ops;
 	struct image_capabilities caps;
 	struct image_payload payload NB_CLEANUP(image_payload_cleanup) = {0};
@@ -441,6 +451,14 @@ int image_gen_create(struct model *self, const char *prompt, const char *style, 
 	rc = ops->capabilities(self, &caps);
 	if (rc != 0)
 		return rc;
+
+	if (mask_path && (!caps.supports_mask || image_count != 1)) {
+		snprintf(self->last_error, sizeof(self->last_error),
+			 "Pixel masks require a supported image adapter and exactly one source "
+			 "image");
+		return NB_ERR_UNSUPPORTED;
+	}
+
 	if (image_count > 1 && !caps.supports_multi_reference) {
 		snprintf(self->last_error, sizeof(self->last_error),
 			 "image adapter '%s' does not support multiple reference "
@@ -458,7 +476,12 @@ int image_gen_create(struct model *self, const char *prompt, const char *style, 
 	if ((nb_buf_init(&prompt_buf),
 	     nb_buf_reserve(&prompt_buf, strlen(prompt) + 64) ? 0 : NB_ERR_NOMEM) != 0)
 		return NB_ERR_NOMEM;
-	rc = (nb_buf_append_cstr(&prompt_buf, style_prefix(style)) ? 0 : NB_ERR_NOMEM);
+	const char *prefix = style_prefix(style);
+	if (style && *style && !*prefix)
+		rc = nb_buf_printf(&prompt_buf, "Style: %s\n", style) ? NB_OK : NB_ERR_NOMEM;
+	else
+		rc = nb_buf_append_cstr(&prompt_buf, prefix) ? NB_OK : NB_ERR_NOMEM;
+
 	if (rc == 0)
 		rc = (nb_buf_append_cstr(&prompt_buf, prompt) ? 0 : NB_ERR_NOMEM);
 	if (rc != 0) {
@@ -470,6 +493,38 @@ int image_gen_create(struct model *self, const char *prompt, const char *style, 
 	request.size = normalized_size;
 	request.reference_images = image_paths;
 	request.reference_image_count = image_count;
+	request.mask_path = mask_path;
+	cJSON *extra NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(self->extra_body_json);
+	const char *background =
+		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(extra, "background"));
+	if (background && strcmp(background, "auto")) {
+		if (!caps.supports_background) {
+			snprintf(self->last_error, sizeof(self->last_error),
+				 "Background transparency is unsupported by the selected image "
+				 "adapter");
+			return NB_ERR_UNSUPPORTED;
+		}
+
+		request.background = background;
+	}
+
+	const cJSON *seed = cJSON_GetObjectItemCaseSensitive(extra, "seed");
+	if (seed) {
+		double number = cJSON_GetNumberValue(seed);
+		if (!cJSON_IsNumber(seed) || !isfinite(number) || number < 0 || number > INT_MAX ||
+		    floor(number) != number)
+			return NB_ERR_INVAL;
+
+		if (strcmp(ops->name, "volcengine-images")) {
+			snprintf(self->last_error, sizeof(self->last_error),
+				 "Seed is unsupported by the selected image adapter");
+			return NB_ERR_UNSUPPORTED;
+		}
+
+		request.has_seed = 1;
+		request.seed = (int)number;
+	}
+
 	rc = ops->execute(self, &request, &payload);
 	nb_buf_cleanup(&prompt_buf);
 	if (rc != 0) {

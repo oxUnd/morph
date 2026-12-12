@@ -3,6 +3,7 @@
 #include <nb/cleanup.h>
 #include "annotation.h"
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "models/llm.h"
 #include "agent/tool_context.h"
 #include "models/image_gen.h"
@@ -142,13 +143,10 @@ static void draft_png_append(void *opaque, void *data, int size)
 static int img_compose_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct img_compose_context local = {0};
-	struct model request_model;
+	struct tool_model_request model_request NB_CLEANUP(tool_model_request_cleanup) = {0};
 
 	if (user_data)
 		local = *(struct img_compose_context *)user_data;
-	local.image_llm = model_request_view_init(
-		local.image_llm, result && result->runtime ? &result->runtime->http : NULL,
-		&request_model);
 	struct img_compose_context *ctx = user_data ? &local : NULL;
 	struct tool_context *tctx = ctx ? ctx->tctx : NULL;
 
@@ -156,6 +154,15 @@ static int img_compose_exec(const char *args_json, struct tool_result *result, v
 		return NB_ERR_INVAL;
 
 	cJSON *root = cJSON_Parse(args_json);
+	int selection_rc = tool_model_request_init(&model_request, "image", root,
+		result->runtime, local.image_llm);
+	if (selection_rc != NB_OK) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_model_key", "Unknown or invalid image model key");
+		return selection_rc;
+	}
+
+	local.image_llm = model_request.model;
 	if (!root) {
 		(void)tool_result_success_json_text_copy(result, "{\"error\":\"invalid JSON\"}");
 		return NB_ERR_INVAL;
@@ -169,6 +176,13 @@ static int img_compose_exec(const char *args_json, struct tool_result *result, v
 	}
 
 	struct annotation annotation NB_CLEANUP(annotation_cleanup) = {0};
+	int options_rc = model_media_options_apply(ctx->image_llm, root);
+	if (options_rc) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_media_settings", nb_status_str(options_rc));
+		return options_rc;
+	}
+
 	int parse_rc = annotation_parse_copy(root, &annotation);
 
 	if (parse_rc != 0) {
@@ -466,7 +480,7 @@ int img_compose_init(struct tool_registry *reg, struct model *image_llm, struct 
 			       "each arrow's destination (using the source bbox the arrow "
 			       "starts from), then harmonizes the result via the image model. "
 			       "Use img_inpaint instead for bbox-only region generation.",
-		.input_schema = "{\"type\":\"object\",\"properties\":{"
+		.input_schema = "{\"type\":\"object\",\"properties\":{" MODEL_IMAGE_OPTIONS_SCHEMA
 				"\"annotation\":{\"type\":\"object\",\"description\":\"The full "
 				"JSON returned by img_annotate, containing images[] (path, "
 				"width, height), bboxes[] and arrows[] (from/to with "

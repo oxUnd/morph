@@ -38,6 +38,10 @@ Do not assume an older installed binary supports unreleased source changes.
 - First run, onboarding, and the macOS Finder/Dock launcher (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
+- Named text/image/video/audio options (`models` keys, per-key tables,
+  inheritance, complete connection selection and saved runtime model_key):
+  `*morph-model-options*` and [named model options](references/configuration.md#named-model-options).
+  Canvas model choices come from these configured options; no raw model entry.
 - Audio generation with `audio_gen` and `[model.audio]`: `*morph-model-audio*`.
   Use the Ark Seed Audio 1.5 adapter; see the configuration reference for supported
   inputs and the separate legacy OpenSpeech protocol.
@@ -106,8 +110,10 @@ Do not assume an older installed binary supports unreleased source changes.
   revision from chosen results, compact side-by-side versions with X/Escape close,
   explicit finals/deliverables,
   paged canvas inspection and typed atomic operations with retry/undo records,
-  frames/groups, typed workflows, variants, templates,
-  import/export, atomic revisions, sharing/comments, canvas_inspect/canvas_apply,
+  frames/groups, durable parallel workflows, seeded variants, synced personal/board templates,
+  local image edits/masks, synchronized comparisons, SVG/multipage PDF/media ZIP,
+  offline drafts/history/presence, atomic revisions, sharing/comments,
+  canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
   unified panel headers and card frames, right-side file-manager previews, compact Add menu,
   contextual selection/properties, right-click actions, draft context, autosave, retry
   editable zoom percentages, fixed magnification steps,

@@ -115,6 +115,7 @@ static int openai_capabilities(const struct model *model,
 	if (openai_is_gpt_image(model)) {
 		caps->supports_edit = 1;
 		caps->supports_mask = 1;
+		caps->supports_background = 1;
 		caps->supports_multi_reference = 1;
 	}
 	return 0;
@@ -135,6 +136,12 @@ static int openai_post_json(struct model *model,
 	cJSON_AddStringToObject(body, "prompt", request->prompt);
 	cJSON_AddNumberToObject(body, "n", 1);
 	cJSON_AddStringToObject(body, "size", request->size);
+	if (request->background) {
+		cJSON_AddStringToObject(body, "background", request->background);
+		if (!strcmp(request->background, "transparent"))
+			cJSON_AddStringToObject(body, "output_format", "png");
+	}
+
 	if (!openai_is_gpt_image(model))
 		cJSON_AddStringToObject(body, "response_format", "url");
 	body_text = cJSON_PrintUnformatted(body);
@@ -174,8 +181,8 @@ static int openai_post_edit(struct model *model,
 	int idx = 0;
 	int rc = 0;
 
-	part_count = 3 + request->reference_image_count +
-		(request->mask_path ? 1 : 0);
+	part_count = 3 + request->reference_image_count + (request->mask_path ? 1 : 0) +
+		     (request->background ? 2 : 0);
 	nb_vec_init(&part_storage, sizeof(*parts));
 	parts = nb_vec_push_n(&part_storage, (size_t)part_count);
 	if (!parts)
@@ -183,6 +190,12 @@ static int openai_post_edit(struct model *model,
 	parts[idx++] = (nb_http_part){.name = "model", .data = nb_str_from_cstr(model->model_id)};
 	parts[idx++] = (nb_http_part){.name = "prompt", .data = nb_str_from_cstr(request->prompt)};
 	parts[idx++] = (nb_http_part){.name = "size", .data = nb_str_from_cstr(request->size)};
+	if (request->background) {
+		parts[idx++] = (nb_http_part){.name = "background",
+					      .data = nb_str_from_cstr(request->background)};
+		parts[idx++] = (nb_http_part){.name = "output_format", .data = NB_STR_LIT("png")};
+	}
+
 	for (int i = 0; i < request->reference_image_count; i++) {
 		parts[idx++] = (nb_http_part){
 			.name = "image[]",

@@ -18,6 +18,7 @@ set(TEST_SOURCES
 	test_cli_setup.cpp
 	test_prompt_template.cpp
 	test_config.cpp
+	test_model_aliases.cpp
 	test_permission.cpp
 	test_config_validate.cpp
 	test_credits.cpp

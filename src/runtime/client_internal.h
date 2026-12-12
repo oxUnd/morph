@@ -3,6 +3,7 @@
 
 #include "runtime/client.h"
 #include "runtime/runtime.h"
+#include "config/models.h"
 #include <nb/buf.h>
 #include <nb/cancel.h>
 #include <nb/map.h>
@@ -107,6 +108,7 @@ struct runtime_client_lane {
 	struct runtime_client_service *service;
 	struct session session;
 	char model_override[128];
+	char model_keys[CONFIG_MODEL_KIND_COUNT][CONFIG_MODEL_KEY_MAX];
 	struct runtime *actor;
 	nb_queue prompts;
 	nb_queue replay;

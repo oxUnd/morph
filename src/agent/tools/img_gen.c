@@ -2,6 +2,7 @@
 #include "cJSON.h"
 #include <nb/cleanup.h>
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "models/llm.h"
 #include "agent/tool_context.h"
 #include "models/image_gen.h"
@@ -39,13 +40,10 @@ static int img_gen_validate_public_size(const struct model *image_llm,
 static int img_gen_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct img_gen_context local = {0};
-	struct model request_model;
+	struct tool_model_request model_request NB_CLEANUP(tool_model_request_cleanup) = {0};
 
 	if (user_data)
 		local = *(struct img_gen_context *)user_data;
-	local.image_llm = model_request_view_init(
-		local.image_llm, result && result->runtime ? &result->runtime->http : NULL,
-		&request_model);
 	struct img_gen_context *ctx = user_data ? &local : NULL;
 	struct tool_context *tctx = ctx ? ctx->tctx : NULL;
 
@@ -53,6 +51,22 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		return NB_ERR_INVAL;
 
 	cJSON *root = cJSON_Parse(args_json);
+	int selection_rc = tool_model_request_init(&model_request, "image", root,
+		result->runtime, local.image_llm);
+	if (selection_rc != NB_OK) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_model_key", "Unknown or invalid image model key");
+		return selection_rc;
+	}
+
+	local.image_llm = model_request.model;
+	int options_rc = model_media_options_apply(ctx ? ctx->image_llm : NULL, root);
+	if (options_rc) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_media_settings", nb_status_str(options_rc));
+		return options_rc;
+	}
+
 	const char *prompt = NULL;
 	const char *style = NULL;
 	const char *size = "2k";
@@ -154,11 +168,28 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	}
 
 	struct image_result img_res = {0};
-	int rc = image_gen_create(ctx ? ctx->image_llm : NULL,
-				  prompt, style, size,
-				  reference_count > 0 ? references_to_send : NULL,
-				  reference_count,
-				  output_dir, &img_res);
+	const cJSON *mask_value = cJSON_GetObjectItemCaseSensitive(root, "mask");
+	const char *mask = cJSON_GetStringValue(mask_value);
+	char mask_path[PATH_MAX];
+	if (mask_value && (!mask || !*mask)) {
+		cJSON_Delete(root);
+		return NB_ERR_INVAL;
+	}
+
+	if (mask && tctx) {
+		int rc = tool_context_authorize_path(tctx, TOOL_PATH_READ, mask, mask_path,
+						     sizeof(mask_path));
+		if (rc) {
+			cJSON_Delete(root);
+			return rc;
+		}
+
+		mask = mask_path;
+	}
+
+	int rc = image_gen_create_masked(ctx ? ctx->image_llm : NULL, prompt, style, size,
+					 reference_count > 0 ? references_to_send : NULL,
+					 reference_count, mask, output_dir, &img_res);
 	cJSON_Delete(root);
 
 	if (rc < 0) {
@@ -203,26 +234,30 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 			       "size as 2k, 4k, WIDTHxHEIGHT, or auto when supported by "
 			       "the configured model. The adapter validates dimensions. Size "
 			       "defaults to 2k.",
-		.input_schema = "{\"type\":\"object\",\"properties\":{"
-				"\"prompt\":{\"type\":\"string\",\"description\":"
-				"\"Text description of the image to generate\"},"
-				"\"style\":{\"type\":\"string\",\"description\":"
-				"\"Image style (e.g. realistic, anime, oil_painting)\"},"
-				"\"size\":{\"type\":\"string\",\"description\":"
-				"\"Image size supported by the configured model: 2k, 4k, "
-				"WIDTHxHEIGHT, or auto when supported. Dimensions are validated "
-				"by the configured adapter. "
-				"Defaults to 2k\",\"default\":\"2k\"},"
-				"\"reference_image\":{\"type\":\"string\","
-				"\"description\":\"Legacy single reference image path. "
-				"Do not combine with reference_images\"},"
-				"\"reference_images\":{\"type\":\"array\","
-				"\"items\":{\"type\":\"string\"},\"maxItems\":10,"
-				"\"description\":\"Ordered reference image paths for "
-				"editing or composition. Pass all references in one call; "
-				"the prompt may identify them as image#1, image#2, etc. "
-				"Do not combine with reference_image\"}},"
-				"\"required\":[\"prompt\"]}",
+		.input_schema =
+			"{\"type\":\"object\",\"properties\":{" MODEL_IMAGE_OPTIONS_SCHEMA
+			"\"mask\":{\"type\":\"string\",\"description\":\"PNG alpha mask: "
+			"transparent pixels are edited, opaque pixels retained. Requires one "
+			"reference image and an adapter supporting masks.\"},"
+			"\"prompt\":{\"type\":\"string\",\"description\":"
+			"\"Text description of the image to generate\"},"
+			"\"style\":{\"type\":\"string\",\"description\":"
+			"\"Image style (e.g. realistic, anime, oil_painting)\"},"
+			"\"size\":{\"type\":\"string\",\"description\":"
+			"\"Image size supported by the configured model: 2k, 4k, "
+			"WIDTHxHEIGHT, or auto when supported. Dimensions are validated "
+			"by the configured adapter. "
+			"Defaults to 2k\",\"default\":\"2k\"},"
+			"\"reference_image\":{\"type\":\"string\","
+			"\"description\":\"Legacy single reference image path. "
+			"Do not combine with reference_images\"},"
+			"\"reference_images\":{\"type\":\"array\","
+			"\"items\":{\"type\":\"string\"},\"maxItems\":10,"
+			"\"description\":\"Ordered reference image paths for "
+			"editing or composition. Pass all references in one call; "
+			"the prompt may identify them as image#1, image#2, etc. "
+			"Do not combine with reference_image\"}},"
+			"\"required\":[\"prompt\"]}",
 		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 		.exec = img_gen_exec,
 		.user_data_destroy = img_gen_context_destroy,

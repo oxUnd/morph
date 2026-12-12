@@ -2,6 +2,7 @@
 
 #include "runtime/runtime_internal.h"
 #include "runtime/protocol_dispatch.h"
+#include "runtime/model.h"
 #include "persistence/orm/runtime_store.h"
 #include "permission/context.h"
 #include "agent/tools/exec_jobs.h"
@@ -76,6 +77,13 @@ int runtime_client_lane_settings_store(struct runtime_client_lane *lane)
 static void lane_settings_load(struct runtime_client_lane *lane)
 {
 	struct runtime_store_session_settings settings = {0};
+	for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+		int rc = runtime_store_model_key_copy(&lane->service->owner->context.database,
+			lane->session.id, config_model_type_name(i), lane->model_keys[i],
+			sizeof(lane->model_keys[i]));
+		if (rc != NB_OK)
+			lane->model_keys[i][0] = '\0';
+	}
 
 	if (runtime_store_session_settings_get(&lane->service->owner->context.database,
 	    lane->session.id, &settings) != 0)
@@ -477,6 +485,11 @@ int runtime_client_lane_ensure_actor(struct runtime_client_lane *lane)
 	/* Historical model names do not identify a provider connection. Only an
 	 * explicit selection in this runtime may override the configured model. */
 	if (rc == 0) {
+		rc = runtime_model_restore_keys(actor);
+	}
+
+	if (rc == 0 && !actor->context.model_keys[CONFIG_MODEL_TEXT][0] &&
+	    !(actor->context.unavailable_model_keys & (1u << CONFIG_MODEL_TEXT))) {
 		char model[sizeof(actor->context.config.models.text.model)];
 		snprintf(model, sizeof(model), "%s", lane->model_override[0] ?
 			lane->model_override : actor->context.config.models.text.model);
@@ -1078,7 +1091,10 @@ int runtime_client_turn_command(struct runtime_client_request_node *request,
 	else if (!strcmp(request->method, "turn.start"))
 		rc = turn_start_locked(request, lane, &result);
 	else if (!strcmp(request->method, "turn.get")) {
-		if (lane->turn && (!turn_id[0] || !strcmp(turn_id, lane->turn->id)))
+		const char *key = runtime_client_json_string(request->params, "idempotency_key");
+		if (key[0])
+			result = turn_idempotency_copy(lane, request->client->user_id, key);
+		else if (lane->turn && (!turn_id[0] || !strcmp(turn_id, lane->turn->id)))
 			result = turn_snapshot_locked(lane);
 		else
 			result = runtime_client_turn_read(service, lane->session.id, turn_id);

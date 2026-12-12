@@ -1,6 +1,7 @@
 #include "runtime/services.h"
 #include "persistence/orm/business_store.h"
 #include "runtime/session.h"
+#include "persistence/orm/runtime_store.h"
 #include <nb/err.h>
 
 #include "agent/memory.h"
@@ -339,10 +340,16 @@ int runtime_session_set_model(struct runtime *runtime, const char *model)
 	if (!ctx || !model || !model[0])
 		return NB_ERR_INVAL;
 	if (ctx->current_session.id > 0) {
-		rc = session_update_model(&ctx->database, ctx->current_session.id, model);
+		rc = ctx->model_keys[CONFIG_MODEL_TEXT][0] ?
+			runtime_store_model_key_put(&ctx->database, ctx->current_session.id,
+				"text", "", model) :
+			session_update_model(&ctx->database, ctx->current_session.id, model);
 		if (rc != 0)
 			return rc;
 	}
+	ctx->model_keys[CONFIG_MODEL_TEXT][0] = '\0';
+	ctx->unavailable_model_keys &= ~(1u << CONFIG_MODEL_TEXT);
+
 	strncpy(ctx->current_session.model, model, sizeof(ctx->current_session.model) - 1);
 	ctx->current_session.model[sizeof(ctx->current_session.model) - 1] = '\0';
 	strncpy(ctx->config.models.text.model, model, sizeof(ctx->config.models.text.model) - 1);

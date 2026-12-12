@@ -1,5 +1,6 @@
 #include "config.h"
 #include "settings.h"
+#include "config/models.h"
 #include <nb/buf.h>
 #include <nb/cleanup.h>
 #include "errors.h"
@@ -122,6 +123,10 @@ static const struct schema_entry schema[] = {
 	MODEL_FIELDS("video"),
 	MODEL_FIELDS("audio"),
 	MODEL_FIELDS("approval"),
+	STRINGS("model.text.models", CONFIG_MODEL_ALIASES_MAX, CONFIG_MODEL_KEY_MAX - 1),
+	STRINGS("model.image.models", CONFIG_MODEL_ALIASES_MAX, CONFIG_MODEL_KEY_MAX - 1),
+	STRINGS("model.video.models", CONFIG_MODEL_ALIASES_MAX, CONFIG_MODEL_KEY_MAX - 1),
+	STRINGS("model.audio.models", CONFIG_MODEL_ALIASES_MAX, CONFIG_MODEL_KEY_MAX - 1),
 	TABLE("permissions"),
 	ENUM("permissions.access", 31, "read_only|workspace|full"),
 	ENUM("permissions.approval", 31, "on_request|never"),
@@ -501,10 +506,19 @@ static int validate_ext_plugins(const nb_toml_value *plugins,
 	return NB_OK;
 }
 
+static int validate_model_options(const nb_toml_value *table, const char *type,
+				 struct config_validation_error *error,
+				 config_validation_warning_fn warning_fn, void *warning_user_data);
+
 static int validate_table(const nb_toml_value *table, nb_buf *path,
 			  struct config_validation_error *error,
 			  config_validation_warning_fn warning_fn, void *warning_user_data)
 {
+	if (!strncmp(nb_buf_cstr(path), "model.", 6) &&
+	    config_model_type_supported(nb_buf_cstr(path) + 6))
+		return validate_model_options(table, nb_buf_cstr(path) + 6, error,
+					      warning_fn, warning_user_data);
+
 	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
 		const nb_toml_value *value = nb_toml_table_value_at(table, (size_t)(i));
 		const struct schema_entry *entry;
@@ -776,7 +790,7 @@ static int validate_model_extra_body(const nb_toml_value *model, const char *nam
 	cJSON_ArrayForEach(item, extra) {
 		if (item->string &&
 		    (llm_option_key_is_reserved(item->string) ||
-		     (!strcmp(name, "audio") &&
+		     ((!strcmp(name, "audio") || !strncmp(name, "audio.", 6)) &&
 		      (!strcmp(item->string, "content") || !strcmp(item->string, "include") ||
 		       !strcmp(item->string, "dubbing_config"))))) {
 			char key[CONFIG_MAX_KEY_LEN];
@@ -790,6 +804,163 @@ static int validate_model_extra_body(const nb_toml_value *model, const char *nam
 	}
 	cJSON_Delete(extra);
 	return 0;
+}
+
+static int model_option_listed(const nb_toml_value *list, nb_str key)
+{
+	for (size_t i = 0; i < nb_toml_array_size(list); i++) {
+		if (nb_str_eq(nb_toml_string(nb_toml_array_get(list, i)), key))
+			return 1;
+	}
+
+	return 0;
+}
+
+static int validate_model_option_fields(const nb_toml_value *table, const char *type,
+	const char *key, struct config_validation_error *error)
+{
+	char path[CONFIG_MAX_KEY_LEN];
+	char schema_path[CONFIG_MAX_KEY_LEN];
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		nb_str name = nb_toml_table_key_at(table, i);
+		const nb_toml_value *value = nb_toml_table_value_at(table, i);
+		snprintf(path, sizeof(path), "model.%s.%s.%s", type, key, name.ptr);
+		snprintf(schema_path, sizeof(schema_path), "model.%s.%s", type, name.ptr);
+		const struct schema_entry *field = schema_find(schema_path);
+		if (!field || !strcmp(name.ptr, "models"))
+			return set_error(error, CONFIG_VALIDATION_UNKNOWN_KEY, value, path,
+					 "unknown model option field: %s", path);
+
+		int rc = validate_value(field, value, path, error);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
+static int validate_model_options(const nb_toml_value *table, const char *type,
+	struct config_validation_error *error, config_validation_warning_fn warning_fn,
+	void *warning_user_data)
+{
+	char path[CONFIG_MAX_KEY_LEN];
+	const nb_toml_value *list = table_get(table, "models");
+	if (list) {
+		snprintf(path, sizeof(path), "model.%s.models", type);
+		int rc = validate_value(schema_find(path), list, path, error);
+		if (rc != NB_OK)
+			return rc;
+
+		for (size_t i = 0; i < nb_toml_array_size(list); i++) {
+			const nb_toml_value *value = nb_toml_array_get(list, i);
+			nb_str key = nb_toml_string(value);
+			if (!config_model_key_valid(key.ptr))
+				return set_error(error, CONFIG_VALIDATION_VALUE, value, path,
+					"model keys must start with an ASCII letter, use letters, "
+					"digits, '_' or '-', and avoid configuration field names");
+
+			for (size_t j = 0; j < i; j++) {
+				if (nb_str_eq(key, nb_toml_string(nb_toml_array_get(list, j))))
+					return set_error(error, CONFIG_VALIDATION_CONFLICT,
+						value, path, "duplicate model key: %s", key.ptr);
+			}
+
+			const nb_toml_value *child = table_get(table, key.ptr);
+			const nb_toml_value *model = table_get(child, "model");
+			if (!child || nb_toml_type_of(child) != NB_TOML_TABLE || !model ||
+			    nb_toml_type_of(model) != NB_TOML_STRING || !nb_toml_string(model).len)
+				return set_error(error, CONFIG_VALIDATION_REQUIRED,
+					child ? child : value, path,
+					"model key '%s' requires [model.%s.%s] "
+					"with a nonempty model",
+					key.ptr, type, key.ptr);
+		}
+	}
+
+	struct config_model_entry base = {0};
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		snprintf(path, sizeof(path), "model.%s.%s", type,
+			 nb_toml_table_key_at(table, i).ptr);
+		const struct schema_entry *field = schema_find(path);
+		if (field) {
+			int field_rc = validate_value(field, nb_toml_table_value_at(table, i),
+						      path, error);
+			if (field_rc != NB_OK)
+				return field_rc;
+		}
+	}
+
+	config_model_entry_defaults(type, &base);
+	int rc = config_model_entry_load(table, &base);
+	if (rc != NB_OK)
+		return set_error(error, CONFIG_VALIDATION_TYPE, table, "model",
+				 "invalid default model field");
+
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		nb_str key = nb_toml_table_key_at(table, i);
+		const nb_toml_value *value = nb_toml_table_value_at(table, i);
+		snprintf(path, sizeof(path), "model.%s.%s", type, key.ptr);
+		const struct schema_entry *field = schema_find(path);
+		if (field) {
+			rc = validate_value(field, value, path, error);
+			if (rc != NB_OK)
+				return rc;
+
+			continue;
+		}
+
+		if (nb_toml_type_of(value) != NB_TOML_TABLE) {
+			struct config_validation_error warning = {0};
+			set_error(&warning, CONFIG_VALIDATION_UNKNOWN_KEY, value, path,
+				  "unknown configuration key: %s", path);
+			if (warning_fn)
+				warning_fn(&warning, warning_user_data);
+
+			continue;
+		}
+
+		if (!config_model_key_valid(key.ptr) || !model_option_listed(list, key))
+			return set_error(error, CONFIG_VALIDATION_VALUE, value, path,
+					 "model option must have a valid key listed "
+					 "in model.%s.models",
+					 type);
+
+		rc = validate_model_option_fields(value, type, key.ptr, error);
+		if (rc != NB_OK)
+			return rc;
+
+		struct config_model_entry selected = base;
+		rc = config_model_entry_override(value, &selected);
+		if (rc != NB_OK)
+			return set_error(error, CONFIG_VALIDATION_VALUE, value, path,
+					 "invalid model option");
+
+		const nb_toml_value *provider = table_get(value, "provider");
+		if (provider && strcmp(selected.provider, base.provider) &&
+		    (!selected.api_base[0] ||
+		     (!table_get(value, "api_key_env") && !table_get(value, "api_key"))))
+			return set_error(error, CONFIG_VALIDATION_REQUIRED, value, path,
+				"a different provider requires its own api_base "
+				"and api_key_env or api_key");
+
+		if (!strcmp(type, "text") && selected.context_limit > 0 &&
+		    selected.max_tokens > selected.context_limit)
+			return set_error(error, CONFIG_VALIDATION_CONFLICT, value, path,
+					 "max_tokens must not exceed the selected context_limit");
+
+		if (table_get(value, "api_key_env") && table_get(value, "api_key") &&
+		    selected.api_key[0] && nb_toml_string(table_get(value, "api_key_env")).len)
+			return set_error(error, CONFIG_VALIDATION_CONFLICT, value, path,
+					 "choose api_key_env or api_key for a model option");
+
+		char name[CONFIG_MAX_KEY_LEN];
+		snprintf(name, sizeof(name), "%s.%s", type, key.ptr);
+		rc = validate_model_extra_body(value, name, error);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	return NB_OK;
 }
 
 static int validate_rollout_budget(const nb_toml_value *root, struct config_validation_error *error)
@@ -1015,6 +1186,12 @@ static int parse_error_line(const char *message)
 	return line;
 }
 
+static void model_options_owner_cleanup(struct config_models **owner)
+{
+	free(*owner);
+	*owner = NULL;
+}
+
 static int config_validate_text_internal(const char *text,
 			    struct config_validation_error *error,
 			    config_validation_warning_fn warning_fn,
@@ -1075,6 +1252,17 @@ static int config_validate_text_internal(const char *text,
 	}
 	if (rc == 0)
 		rc = validate_relations(nb_toml_root(parsed), error);
+	if (rc == NB_OK) {
+		struct config_models *options NB_CLEANUP(model_options_owner_cleanup) =
+			calloc(1, sizeof(*options));
+		if (!options)
+			return NB_ERR_NOMEM;
+
+		rc = config_model_options_load(table_get(nb_toml_root(parsed), "model"), options);
+		if (rc != NB_OK)
+			rc = set_error(error, CONFIG_VALIDATION_LIMIT, NULL, "model",
+				"model options exceed the serialized configuration limit");
+	}
 	if (rc == 0 && validate_directories)
 		rc = validate_active_permission_directories(nb_toml_root(parsed), error);
 	if (rc == 0)

@@ -34,3 +34,4 @@ memory_render.c
 memory_query.c
 memory_report.c
 memory_summary.c
+tool_model.c

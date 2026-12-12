@@ -1,0 +1,327 @@
+#include <gtest/gtest.h>
+#include "agent_http_test_support.hpp"
+
+extern "C" {
+#include "config/models.h"
+#include "agent/tool_model.h"
+#include "agent/tool_runtime.h"
+#include "agent/tools/img_gen.h"
+#include "agent/tools/vid_gen.h"
+#include "agent/tools/audio_gen.h"
+#include "permission/context.h"
+#include "models/configured.h"
+#include "models/llm.h"
+#include "errors.h"
+#include <nb/cleanup.h>
+#include <nb/file.h>
+}
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+#include <unistd.h>
+
+class ModelAliasTest : public ::testing::Test {
+protected:
+	std::string directory;
+	std::string path;
+
+	void SetUp() override
+	{
+		char pattern[] = "/tmp/morph-model-alias-XXXXXX";
+		char *created = mkdtemp(pattern);
+		ASSERT_NE(created, nullptr);
+		directory = created;
+		path = directory + "/config.toml";
+	}
+
+	void TearDown() override
+	{
+		std::error_code ignored;
+		std::filesystem::remove_all(directory, ignored);
+	}
+
+	std::unique_ptr<struct config> Load(const std::string &text)
+	{
+		auto config = std::make_unique<struct config>();
+		EXPECT_EQ(nb_file_write_all(path.c_str(), text.data(), text.size(), nullptr),
+			NB_OK);
+		EXPECT_EQ(config_load(nullptr, config.get(), path.c_str()), NB_OK);
+		return config;
+	}
+};
+
+TEST_F(ModelAliasTest, LegacyDefaultsRemainUsableWithoutOptions)
+{
+	auto config = Load("[model.text]\nmodel='legacy-model'\nmax_tokens=1000\n");
+	struct config_model_entry entry{};
+	ASSERT_EQ(config_model_resolve(config.get(), "text", nullptr, &entry), NB_OK);
+	EXPECT_STREQ(entry.model, "legacy-model");
+	EXPECT_EQ(entry.max_tokens, 1000);
+	EXPECT_EQ(config_model_resolve(config.get(), "text", "missing", &entry), NB_ERR_NOT_FOUND);
+	cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(config_model_keys_copy(config.get(), "text", &keys), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(keys), 0);
+}
+
+TEST_F(ModelAliasTest, BundledExampleOffersVerifiedVolcengineModelOptions)
+{
+	const auto example = std::filesystem::path(__FILE__).parent_path().parent_path() /
+		"config.toml.example";
+	std::ifstream input(example);
+	ASSERT_TRUE(input.good());
+	const std::string text((std::istreambuf_iterator<char>(input)),
+		std::istreambuf_iterator<char>());
+	auto config = Load(text);
+	for (const auto &choice : std::vector<std::pair<const char *, const char *>>{
+		{"text", "seed_lite"}, {"text", "seed_mini"},
+		{"image", "seedream_flash"}, {"image", "seedream_pro"},
+		{"video", "seedance_mini"}, {"video", "seedance_fast"},
+		{"video", "seedance_standard"}}) {
+		struct config_model_entry entry{};
+		ASSERT_EQ(config_model_resolve(config.get(), choice.first, choice.second, &entry),
+			NB_OK);
+		EXPECT_STREQ(entry.provider, "volcengine");
+		EXPECT_STREQ(entry.api_key_env, "VOLCENGINE_API_KEY");
+		struct model *model NB_CLEANUP(model_owner_cleanup) = nullptr;
+		EXPECT_EQ(model_configured_create(nullptr, choice.first, &entry, &model), NB_OK);
+	}
+}
+
+TEST_F(ModelAliasTest, AllFourTypesHaveIndependentAliasesAndCopiedSnapshots)
+{
+	std::string source;
+	for (const char *type : {"text", "image", "video", "audio"}) {
+		source += "[model." + std::string(type) + "]\nmodels=['fast']\n"
+			"timeout_seconds=29\n[model." + type + ".fast]\n"
+			"model='org/" + type + ".model:version@preview'\nretry_count=0\n";
+	}
+
+	auto original = Load(source);
+	auto copied = std::make_unique<struct config>(*original);
+	original.reset();
+	std::filesystem::remove(path);
+	strcpy(copied->models.text.provider, "active-provider");
+	for (const char *type : {"text", "image", "video", "audio"}) {
+		SCOPED_TRACE(type);
+		struct config_model_entry entry{};
+		ASSERT_EQ(config_model_resolve(copied.get(), type, "fast", &entry), NB_OK);
+		EXPECT_EQ(std::string(entry.model),
+			"org/" + std::string(type) + ".model:version@preview");
+		EXPECT_EQ(entry.timeout_seconds, 29);
+		EXPECT_EQ(entry.retry_count, 0);
+		if (!strcmp(type, "text"))
+			EXPECT_STREQ(entry.provider, "openai");
+
+		cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+		ASSERT_EQ(config_model_keys_copy(copied.get(), type, &keys), NB_OK);
+		ASSERT_EQ(cJSON_GetArraySize(keys), 1);
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetArrayItem(keys, 0)), "fast");
+	}
+}
+
+TEST_F(ModelAliasTest, ProviderOverrideClearsInheritedCredentialsAdapterAndBody)
+{
+	auto config = Load(
+		"[model.image]\nprovider='volcengine'\nadapter='volcengine-images'\n"
+		"api_key='old-private-key'\nextra_body_json='{\"watermark\":true}'\n"
+		"models=['edit']\n[model.image.edit]\nmodel='org/edit:model.2'\n"
+		"provider='openai'\napi_base='http://127.0.0.1:1234/v1'\n"
+		"api_key_env='MORPH_ALIAS_OPTIONAL_KEY'\n");
+	struct config_model_entry entry{};
+	ASSERT_EQ(config_model_resolve(config.get(), "image", "edit", &entry), NB_OK);
+	EXPECT_STREQ(entry.provider, "openai");
+	EXPECT_STREQ(entry.api_key, "");
+	EXPECT_STREQ(entry.api_key_env, "MORPH_ALIAS_OPTIONAL_KEY");
+	EXPECT_STREQ(entry.adapter, "");
+	EXPECT_STREQ(entry.extra_body_json, "");
+	EXPECT_STREQ(config->models.image.api_key, "old-private-key");
+	ASSERT_EQ(config_model_resolve(config.get(), "image", "", &entry), NB_OK);
+	EXPECT_STREQ(entry.provider, "volcengine");
+	EXPECT_STREQ(entry.api_key, "old-private-key");
+}
+
+TEST_F(ModelAliasTest, RejectsAmbiguousMissingAndMalformedOptions)
+{
+	for (const char *source : {
+		"[model.text]\nmodels=['fast','fast']\n[model.text.fast]\nmodel='a'\n",
+		"[model.image]\nmodels=['fast']\n",
+		"[model.video]\nmodels=['fast']\n[model.video.fast]\ntimeout_seconds=5\n",
+		"[model.audio]\nmodels=[1]\n",
+		"[model.text]\nmodels=['bad.key']\n[model.text.'bad.key']\nmodel='a'\n",
+		"[model.text]\nmodels=['model']\n",
+		"[model.image.hidden]\nmodel='a'\n",
+		"[model.text]\nmodels=['fast']\n[model.text.fast]\nmodel='a'\nmax_token=10\n",
+		"[model.text]\nmodels=['fast']\n[model.text.fast]\nmodel=''\n",
+		"[model.text]\nmodels=['fast']\n[model.text.fast]\nmodel='a'\ncontext_limit=100\n",
+		"[model.image]\nmodels=['fast']\n[model.image.fast]\nmodel='a'\nprovider='other'\n",
+		"[model.audio]\nmodels=['fast']\n[model.audio.fast]\nmodel='a'\n"
+		"extra_body_json='{\"content\":[]}'\n",
+	}) {
+		SCOPED_TRACE(source);
+		struct config_validation_error error{};
+		EXPECT_EQ(config_validate_text(source, &error), MORPH_ERR_CONFIG);
+		EXPECT_NE(error.code, CONFIG_VALIDATION_NONE);
+	}
+}
+
+TEST_F(ModelAliasTest, AliasInstancesAreIndependentAndCannotBeCombinedWithRawModelOverride)
+{
+	auto config = Load(
+		"[model.image]\nmodels=['edit']\napi_key='parent-key'\n"
+		"[model.image.edit]\nmodel='image-v2'\nadapter='openai-images'\n"
+		"api_key='selected-key'\nextra_body_json='{\"quality\":\"high\"}'\n");
+	struct model *fallback NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "image", &config->models.image,
+		&fallback), NB_OK);
+	struct tool_runtime_context runtime{};
+	runtime.config = config.get();
+	runtime.models.image = fallback;
+	cJSON *parameters NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse("{\"model_key\":\"edit\"}");
+	std::vector<std::thread> workers;
+	for (int i = 0; i < 8; i++) {
+		workers.emplace_back([&] {
+			struct tool_model_request request
+				NB_CLEANUP(tool_model_request_cleanup) = {};
+			ASSERT_EQ(tool_model_request_init(&request, "image", parameters, &runtime,
+				fallback), NB_OK);
+			ASSERT_NE(request.owned, nullptr);
+			EXPECT_STREQ(model_api_key_borrow(request.model), "selected-key");
+			EXPECT_STREQ(request.model->model_id, "image-v2");
+			strcpy(request.model->model_id, "request-local-change");
+			EXPECT_STREQ(request.owned->model_id, "image-v2");
+		});
+	}
+
+	for (auto &worker : workers)
+		worker.join();
+
+	EXPECT_STREQ(model_api_key_borrow(fallback), "parent-key");
+	EXPECT_STREQ(fallback->model_id, "dall-e-3");
+	cJSON_AddStringToObject(parameters, "model", "raw-model");
+	struct tool_model_request request NB_CLEANUP(tool_model_request_cleanup) = {};
+	EXPECT_EQ(tool_model_request_init(&request, "image", parameters, &runtime, fallback),
+		NB_ERR_INVAL);
+	EXPECT_EQ(request.owned, nullptr);
+}
+
+TEST_F(ModelAliasTest, OptionCountAndSnapshotLimitsFailWithoutTruncation)
+{
+	std::string source = "[model.image]\nmodels=[";
+	for (int i = 0; i <= CONFIG_MODEL_ALIASES_MAX; i++)
+		source += (i ? "," : "") + std::string("'choice") + std::to_string(i) + "'";
+
+	source += "]\n";
+	struct config_validation_error error{};
+	EXPECT_EQ(config_validate_text(source.c_str(), &error), MORPH_ERR_CONFIG);
+	EXPECT_EQ(error.code, CONFIG_VALIDATION_LIMIT);
+	source = "[model.image]\nmodels=[";
+	for (int i = 0; i < 10; i++)
+		source += (i ? "," : "") + std::string("'choice") + std::to_string(i) + "'";
+
+	source += "]\n";
+	for (int i = 0; i < 10; i++) {
+		source += "[model.image.choice" + std::to_string(i) + "]\nmodel='upstream'\n"
+			"extra_body_json='{\"custom_hint\":\"" + std::string(7000, 'x') + "\"}'\n";
+	}
+
+	EXPECT_EQ(config_validate_text(source.c_str(), &error), MORPH_ERR_CONFIG);
+	EXPECT_EQ(error.code, CONFIG_VALIDATION_LIMIT);
+	EXPECT_STREQ(error.path, "model");
+}
+
+static void alias_permission_owner_cleanup(struct tool_context **context)
+{
+	tool_context_destroy(*context);
+	*context = nullptr;
+}
+
+TEST_F(ModelAliasTest, MediaToolsUseSelectedConnectionAndKeepSharedPermissions)
+{
+	AgentHttpServer selected_server;
+	selected_server.respond_http = [](const std::string &) {
+		const std::string body = R"({"error":{"message":"fixture rejection"}})";
+		return "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+			"Connection: close\r\nContent-Length: " + std::to_string(body.size()) +
+			"\r\n\r\n" + body;
+	};
+	selected_server.start();
+	const std::string selected_base =
+		"http://127.0.0.1:" + std::to_string(selected_server.port);
+	std::string source;
+	for (const char *type : {"image", "video", "audio"}) {
+		source += "[model." + std::string(type) + "]\nmodels=['chosen']\n"
+			"provider='volcengine'\nmodel='default-" + type + "'\n"
+			"api_base='http://127.0.0.1:1'\napi_key='default-key'\n"
+			"[model." + type + ".chosen]\nmodel='selected-" + type + "'\n"
+			"api_base='" + selected_base + "'\napi_key='selected-" + type + "-key'\n";
+	}
+
+	auto config = Load(source);
+	struct tool_context *permissions NB_CLEANUP(alias_permission_owner_cleanup) =
+		tool_context_create(nullptr, directory.c_str(), directory.c_str());
+	ASSERT_NE(permissions, nullptr);
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	registry.permission_context = permissions;
+	struct model *image NB_CLEANUP(model_owner_cleanup) = nullptr;
+	struct model *video NB_CLEANUP(model_owner_cleanup) = nullptr;
+	struct model *audio NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "image", &config->models.image, &image), NB_OK);
+	ASSERT_EQ(model_configured_create(nullptr, "video", &config->models.video, &video), NB_OK);
+	ASSERT_EQ(model_configured_create(nullptr, "audio", &config->models.audio, &audio), NB_OK);
+	ASSERT_EQ(img_gen_init(&registry, image, permissions), NB_OK);
+	ASSERT_EQ(vid_gen_init(&registry, video, permissions), NB_OK);
+	ASSERT_EQ(audio_gen_init(&registry, audio, permissions), NB_OK);
+	struct tool_runtime_context runtime{};
+	runtime.config = config.get();
+	runtime.models.image = image;
+	runtime.models.video = video;
+	runtime.models.audio = audio;
+	struct permission_policy policy{};
+	ASSERT_EQ(permission_policy_parse("full", "never", "user", &policy), NB_OK);
+	ASSERT_EQ(tool_context_set_permission_policy(permissions, &policy), NB_OK);
+	for (const char *tool : {"img_gen", "vid_gen", "audio_gen"}) {
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		result.runtime = &runtime;
+		EXPECT_NE(tool_exec(&registry, tool,
+			R"({"model_key":"chosen","prompt":"Describe a calm scene."})", &result),
+			NB_OK);
+	}
+
+	ASSERT_EQ(selected_server.snapshot().size(), 3u);
+	const std::vector<std::string> paths = {
+		"POST /images/generations", "POST /contents/generations/tasks",
+		"POST /contents/generations"};
+	const auto requests = selected_server.raw_snapshot();
+	const std::vector<std::string> types = {"image", "video", "audio"};
+	for (size_t i = 0; i < types.size(); i++) {
+		EXPECT_NE(requests[i].find(paths[i]), std::string::npos);
+		EXPECT_NE(requests[i].find("Authorization: Bearer selected-" + types[i] + "-key"),
+			std::string::npos);
+		EXPECT_NE(requests[i].find("\"model\":\"selected-" + types[i] + "\""),
+			std::string::npos);
+		EXPECT_EQ(requests[i].find("default-key"), std::string::npos);
+	}
+
+	ASSERT_EQ(permission_policy_parse("read_only", "never", "user", &policy), NB_OK);
+	ASSERT_EQ(tool_context_set_permission_policy(permissions, &policy), NB_OK);
+	for (const char *tool : {"img_gen", "vid_gen", "audio_gen"}) {
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		result.runtime = &runtime;
+		EXPECT_EQ(tool_exec(&registry, tool,
+			R"({"model_key":"chosen","prompt":"Must remain blocked."})", &result),
+			NB_ERR_PERMISSION);
+	}
+
+	EXPECT_EQ(selected_server.snapshot().size(), 3u);
+	EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
+		std::filesystem::directory_iterator()), 1);
+	EXPECT_STREQ(image->model_id, "default-image");
+	EXPECT_STREQ(video->model_id, "default-video");
+	EXPECT_STREQ(audio->model_id, "default-audio");
+}

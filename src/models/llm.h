@@ -221,6 +221,19 @@ void model_destroy(struct model *m);
  * pointer aliases storage; never pass this view to model_destroy(). */
 struct model *model_request_view_init(const struct model *source,
 				      const struct http_control *control, struct model *storage);
+/* Applies bounded public media overrides to a request view, never its source. */
+int model_media_options_apply(struct model *view, const cJSON *parameters);
+#define MODEL_MEDIA_OPTIONS_SCHEMA                                                                 \
+	"\"model_key\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":63,"                  \
+	"\"description\":\"Configured model alias for this media type; exclusive with model\"}," \
+	"\"model\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":127,"                        \
+	"\"description\":\"Model on the configured provider; does not change defaults\"},"
+#define MODEL_IMAGE_OPTIONS_SCHEMA                                                                 \
+	MODEL_MEDIA_OPTIONS_SCHEMA                                                                 \
+	"\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":2147483647,"                     \
+	"\"description\":\"Reproducible seed; requires the Volcengine image adapter\"},"           \
+	"\"background\":{\"type\":\"string\",\"enum\":[\"auto\",\"opaque\",\"transparent\"],"      \
+	"\"description\":\"Background transparency; requires a supported GPT image model\"},"
 void model_report_usage(const struct model *model, const struct model_usage *usage);
 const char *model_api_key_borrow(const struct model *model);
 /* Empty output required; creates an independently owned complete HTTP header. */

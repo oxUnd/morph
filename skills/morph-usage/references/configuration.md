@@ -362,13 +362,78 @@ provider-specific fields into the request but cannot replace Morph-managed field
 such as `model`, `messages`, `tools`, `stream`, or output limits. See the manual for
 the selected adapter rather than copying a different provider's thinking syntax.
 
+## Named Model Options
+
+`[model.text]`, `[model.image]`, `[model.video]` and `[model.audio]` accept
+`models = ["fast", "quality"]` alongside existing defaults. Define each option
+in `[model.<type>.<key>]` with its own nonempty `model` string. The parent
+`model` retains its original upstream-ID/default meaning. For example:
+
+```toml
+[model.image]
+model = "original-image-model"
+models = ["fast", "quality"]
+
+[model.image.fast]
+model = "org/fast-model:version.2"
+
+[model.image.quality]
+model = "quality-image-model"
+timeout_seconds = 600
+```
+
+Keep provider/adapter/authentication in the parent as before. Options inherit
+those fields and other defaults, then replace explicit fields (including numeric
+zero and the entire `extra_body_json`). A different provider requires its own
+`api_base` and `api_key_env` or private `api_key`; inherited authentication,
+adapter and extra body are cleared. Changing adapter also clears extra body.
+Explicit credentials replace inherited credentials; an option cannot specify
+both nonempty `api_key_env` and `api_key`.
+
+Keys are case-sensitive ASCII identifiers beginning with a letter, followed by
+letters, digits, `_` or `-`, up to 63 bytes. Configuration field names are reserved.
+Every listed key needs a matching table and model. Duplicates, unlisted tables,
+unknown child fields and invalid effective text token budgets fail validation.
+Real model IDs remain strings, up to 127 UTF-8 bytes. Each type allows 32 options;
+model definitions with options fit within a 64 KiB serialized snapshot.
+Old configurations with no `models` field retain their existing behavior.
+
+Core `model.get` returns `model_options`, `model_keys`, `models_available` and
+`model_catalog`, with public model/provider/adapter/capability/estimate metadata
+for each configured option and the original default. No credentials or endpoints
+are included in the catalog.
+Select through `model.update` with `session_id`, `type` and `model_key`; `type`
+defaults to `text`, and an empty key restores the original configured default.
+Selections survive unload/restart. Removed saved keys block execution and remain
+visible as unavailable until explicitly replaced or reset. No credentials are
+saved with selections. Text selection switches the full connection, adapter,
+generation parameters and tokenizer/context/compression budget.
+
+Media tools accept a per-call `model_key`, exclusive with legacy raw `model`.
+Each call gets an independent client under normal access, approval and quota
+checks, without changing session selections. The Web Canvas uses configured
+options only, selected by `settings.model_key`. Each workflow step switches its
+complete connection on an isolated lane. Raw model names on old boards remain
+readable but must be replaced with a configured choice before execution. Unknown
+keys fail before a workflow starts. Catalog failures disable selection and offer
+Retry. Changing a step's output type clears its previous model selection.
+
+The example config includes Volcengine Seed text Lite/Mini, Seedream Flash/Pro,
+Seedance Mini/Fast/standard, and an optional Seed Audio 1.5 option. Text options
+disable thinking for the current compatible chat adapter, which does not replay
+Ark encrypted thinking. Model availability still depends on the account's enabled
+models. Sources: [official model catalog](https://docs.volcengine.com/docs/ark/model-list?lang=en),
+[video model guide](https://docs.volcengine.com/docs/ark/video-generation-tutorial?lang=en).
+
 ## Resuming with Another Model
 
 A session preserves conversation history and its working directory. On resume,
 Morph uses the current `[model.text]` connection as a whole: model, provider,
-API URL and credentials. A historical session model name cannot override it.
+API URL and credentials. Saved `model_key` selections instead resolve their
+configured type/key definition, including its connection. A historical session
+model name cannot override a connection.
 Use a complete configuration when switching providers, for example via `-c`.
-An explicit `/model name` (or protocol model selection) chooses a model on the
+An explicit `/model name` (or legacy protocol `model` selection) chooses a model on the
 current connection for this running runtime; it survives unloading the session
 engine, but is not restored as a model binding after restarting Morph.
 
@@ -917,8 +982,8 @@ Legacy output IDs/provenance are grouped without rewriting old boards on open;
 exact artifact/root/path aliases display once, while distinct paths are preserved.
 Ordinary chat artifacts stay in Files by default; **Follow results** must be
 explicitly enabled (`autoCollect: true`). Workflow outputs always become versions.
-There is no new TOML setting. The existing 300-item/3-MiB limits and 300 versions
-per step apply; rejected layout changes leave completed files in the conversation.
+There is no new TOML setting. Limits are 300 visible objects, 3,000 file records, 8 MiB JSON and 300 versions
+per step; rejected layout changes leave completed files in the conversation.
 
 After upgrading, refresh existing browser tabs before editing versioned steps.
 The server rejects outdated clients that omit retained version arrays, preventing
@@ -957,33 +1022,64 @@ Control/Command-scroll remain available.
 Session files, uploads/drop/paste and file actions add references. **Use in
 message** appends context without sending (16 deduplicated files); **Follow
 results** collects new artifacts with available prompt/parent/turn provenance.
-**Create variant step** retains earlier files. Import merges JSON with new IDs;
-export offers JSON/PNG/raster PDF. Templates holds up to 20 workflows in this
-browser per account name. JSON/templates grant no file access or media package.
+**Create variant step** retains earlier files. JSON import merges fresh IDs;
+PNG/SVG/PDF share measured card/connection geometry with selection export.
+Raster output supports 1×/2×/4× within 8192 px/32 megapixels; PDF can use one page
+per frame (300 pages/128 MiB). ZIP includes actual media and imports by validating,
+uploading and rebinding files (64 MiB/file, 128 MiB media). JSON/templates grant
+no access. Twenty browser templates coexist with synced personal templates across
+boards/devices and templates shared with board members.
 
-Typed text/image/video/audio graphs execute selected dependencies or all nodes
-through normal configured models, approvals and quotas. Fingerprints reuse
-unchanged completed dependencies; content/results invalidate downstream nodes.
-Only owners run. Stop targets the owning turn; each step has a 15-minute deadline;
-failures stop downstream steps. Reload does not resume a browser pipeline: check
-chat/saved running status before retrying after the active turn finishes.
+Creative settings request model on the configured provider, size, style, seed,
+1–8 variants and duration. Each variant is its own turn; seeds increment and
+require the Volcengine image adapter. Reference roles/strengths encode intent.
+Configured media pricing and explicit size/duration enable a media-only cost
+estimate, excluding reasoning, retries and provider adjustments. Unsupported
+hard parameters fail. Edit selected image offers rectangle/brush inpaint, local
+crop, expansion with exact padding masks and background removal. Masks require a
+supported GPT image adapter; transparency requires supported PNG output. Sources
+remain. Image tools accept `model`, `seed` and `background` overrides; `img_gen`
+accepts a `mask` PNG path, with transparent pixels edited. Video/audio tools accept
+`model` on their configured provider. Overrides preserve credentials/defaults.
+Brush/expansion supports 32 megapixels; local crop supports 4096 px.
+Review includes synchronized image zoom/pan, a before/after slider, synchronized
+video/audio playback and recorded settings/actual tool parameters.
+It initially pairs the current version with another available version and uses
+one shared preview area.
 
-Saves debounce 500 ms; open boards sync every 1.5 seconds and on focus. Atomic
-If-Match writes return 409 for stale versions, 428 without a revision. Independent
-fields merge; conflicting edits require explicit resolution before saves/runs.
-Errors retain local edits. Remote merges clear undo; reload restores saved data
-only. Limits: 300 items, 3 MiB JSON, 20,000 characters per note, 64 MiB uploads,
-64 invited accounts, 500 comments. There is no durable offline recovery.
+Server workflows survive browser close/reload with three independent branches
+under normal account quotas and dependency reuse. Each step has a 15-minute total
+deadline including queueing, submission, variants and collection. Stop targets
+all owning lanes; completed effects remain. Lost acceptances use persistent
+idempotency lookup. Server restart resumes pending/collection work, but abandoned
+active model turns require an explicit retry. Missing/failed/stale results stop
+remaining execution. Only owners run models.
+
+Saves debounce 500 ms and sync every 1.5 seconds/on focus. If-Match conflicts
+return 409, missing revisions 428. Independent changes merge and undo history is
+rebased; conflicts require resolution. IndexedDB recovers unsaved account/session/
+tab drafts (10 per account/board) for up to 30 days, including offline initial load; reconnect merges
+before saving. Storage failures are visible. Project history retains 20 snapshots.
+Presence shows authenticated cursors/selections and expires at 30 seconds; this
+is not keystroke CRDT collaboration. Undo (50), selection and viewport remain
+tab-local. Limits: 300 visible objects, 3,000 retained files, 8 MiB JSON,
+300 versions/step, 20,000 characters/note, 64 invited accounts, 500 comments.
+Resources use revision-checked `/api/canvas/:session/resources/{template,history,presence}`;
+owner-only `/plan`, `/models` and `/runs` expose previews/capabilities/runs, with
+`/runs/:run/cancel`. Retention is 32 recent runs, 64 templates per queried scope,
+128 live presences and 192 MiB per resource scope. Private templates survive
+originating conversation deletion. Editor templates cannot introduce owner file
+references; reuse under another owner clears file inputs/results for rebinding.
 
 Share & discuss grants existing accounts viewer/editor access to the board and
 exact referenced files at /canvases/:session, without chat or file browsing.
 Editors change definitions but only owners add new file references, manage
 members or execute models. Viewers export/comment. Revocation is checked on each
 request and clears the board at next sync; comments use server authors.
-Only FastCGI registers `canvas_inspect` and `canvas_apply`; other frontends omit
+Only FastCGI registers `canvas_inspect`, `canvas_apply`, `canvas_plan`, `canvas_run` and `canvas_result`; other frontends omit
 these tools, and no legacy aliases are registered. They use the authenticated
 Web mapping for the runtime/root conversation, with no caller-selected actor or
-session. `canvas_inspect` pages `items`, `connections`, `assets` or `versions`
+session. `canvas_inspect` pages `items`, `connections`, `runs`, `assets` or `versions`
 using `offset`/`limit` (default 10, maximum 20). Versions requires `node_id`; items
 can filter by `node_id`. The result contains the revision and bounded previews,
 never an editable internal document. `assets` supplies resource IDs for this
@@ -991,7 +1087,7 @@ conversation's registered generated files. Reduce the page limit if truncated.
 
 `canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
 `operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
-`resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
+`resize`, `set_text`, `set_prompt`, `configure`, `set_group`, `set_reference`, `connect`, `disconnect`, `remove`,
 `select_version`, `mark_final`, or a standalone `undo`. Each action has a closed
 schema. Creation accepts optional `name` (required for frames), `ref`, `x` and `y`;
 notes require `text`, generation requires `modality`/`prompt`, and files require
@@ -1000,6 +1096,12 @@ and layout, reusing existing files/connections. Subsequent actions can refer to
 new nodes as `@ref`. Names appear on notes/generation steps as well as files and
 frames, including raster export. Renaming a file does not change its path/bytes.
 
+`configure` replaces generation settings; `set_group` assigns a frame ID/`@ref`
+or null, and `set_reference` sets connection role/strength. `canvas_plan` previews
+node_ids at the inspected revision with request_id. `canvas_run` submits that
+request (identical ID retries replay) or cancels via cancel_run. Optional
+revision_node/revision_version revise a chosen output. `canvas_result` chooses
+only a ready asset generated by the calling workflow turn, without marking final.
 Raw documents, arbitrary patches and fabricated file metadata are not accepted.
 Batches commit atomically using the inspected revision, retaining unrelated
 items/fields, connections and version/final choices. Prompt/text/input/current
@@ -1403,7 +1505,8 @@ Names allow 240 UTF-8 bytes without paths/control characters. Symlinks and
 cross-user sessions are rejected; incomplete files are cleaned up and duplicate
 names get separate directories. The bundled nginx config sets
 `client_max_body_size 64m`; custom proxies must permit the same size. JSON APIs
-retain their 4 MiB limit. No additional Morph configuration keys are needed.
+retain their 4 MiB limit; `/api/canvas/` accepts 9 MiB envelopes for boards
+limited to 8 MiB. No additional Morph configuration keys are needed.
 Each original/crop/video clip/frame uses one of the 16 attachment slots. Sending waits for
 uploads; failed uploads retain completed attachments and the selection for
 retry. Partial frame retries upload only remaining frames. Removing a draft

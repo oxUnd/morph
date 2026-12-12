@@ -6,6 +6,7 @@
 #include "agent/agent_control.h"
 #include "agent/tool_context.h"
 #include "config/config.h"
+#include "config/models.h"
 #include "persistence/orm/database.h"
 #include "mcp/mcp.h"
 #include "models/llm.h"
@@ -58,6 +59,10 @@ struct runtime_context {
 	struct model *img_llm;
 	struct model *vid_llm;
 	struct model *audio_llm;
+	char model_keys[CONFIG_MODEL_KIND_COUNT][CONFIG_MODEL_KEY_MAX];
+	unsigned unavailable_model_keys;
+	int64_t model_keys_session;
+	int model_choices_ready;
 	struct mcp_registry mcp;
 	struct tool_context *tctx;
 	struct agent_control *agents;

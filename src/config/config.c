@@ -1,5 +1,6 @@
 #include "config.h"
 #include "settings.h"
+#include "config/models.h"
 #include "persistence/orm/database.h"
 #include <nb/cleanup.h>
 #include <nb/log.h>
@@ -301,45 +302,12 @@ void config_set_defaults(struct nb_log *logger, struct config *cfg)
 	strncpy(cfg->general.log_file, "~/.morph/log/agent.log",
 		sizeof(cfg->general.log_file) - 1);
 
-	strncpy(cfg->models.text.provider, "openai",
-		sizeof(cfg->models.text.provider) - 1);
-	strncpy(cfg->models.text.model, "gpt-4o",
-		sizeof(cfg->models.text.model) - 1);
-	strncpy(cfg->models.text.api_base, "https://api.openai.com/v1",
-		sizeof(cfg->models.text.api_base) - 1);
-	strncpy(cfg->models.text.api_key_env, "OPENAI_API_KEY",
-		sizeof(cfg->models.text.api_key_env) - 1);
-	cfg->models.text.context_limit = 128000;
-	cfg->models.text.max_tokens = 4096;
-	cfg->models.text.timeout_seconds = 300;
-	cfg->models.text.retry_count = 3;
-
-	/* [model.vision] is optional and intentionally has no fallback. */
-	cfg->models.vision.timeout_seconds = 300;
-	cfg->models.vision.retry_count = 3;
-
-	strncpy(cfg->models.image.provider, "openai",
-		sizeof(cfg->models.image.provider) - 1);
-	strncpy(cfg->models.image.model, "dall-e-3",
-		sizeof(cfg->models.image.model) - 1);
-	strncpy(cfg->models.image.api_base, "https://api.openai.com/v1",
-		sizeof(cfg->models.image.api_base) - 1);
-	strncpy(cfg->models.image.api_key_env, "OPENAI_API_KEY",
-		sizeof(cfg->models.image.api_key_env) - 1);
-	cfg->models.image.timeout_seconds = 290;
-
-	strncpy(cfg->models.video.provider, "volcengine",
-		sizeof(cfg->models.video.provider) - 1);
-	strncpy(cfg->models.video.model, "doubao-seedance-2-0-260128",
-		sizeof(cfg->models.video.model) - 1);
-	strncpy(cfg->models.video.api_base, "https://ark.cn-beijing.volces.com/api/v3",
-		sizeof(cfg->models.video.api_base) - 1);
-	strncpy(cfg->models.video.api_key_env, "VOLCENGINE_API_KEY",
-		sizeof(cfg->models.video.api_key_env) - 1);
-	cfg->models.video.poll_interval_seconds = 5;
-	cfg->models.video.poll_timeout_seconds = 600;
-	/* Audio generation is opt-in and has no fallback to another model role. */
-	cfg->models.audio.timeout_seconds = 600;
+	config_model_entry_defaults("text", &cfg->models.text);
+	config_model_entry_defaults("image", &cfg->models.image);
+	config_model_entry_defaults("video", &cfg->models.video);
+	config_model_entry_defaults("audio", &cfg->models.audio);
+	/* Vision remains optional and independent from text/image generation. */
+	config_model_entry_defaults("vision", &cfg->models.vision);
 
 	cfg->credits.daily_limit = -1;
 	strncpy(cfg->credits.currency, "USD",
@@ -795,6 +763,10 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 	load_model_entry(model_tbl, "video", &cfg->models.video);
 	load_model_entry(model_tbl, "audio", &cfg->models.audio);
 	load_model_entry(model_tbl, "approval", &cfg->models.approval);
+	int models_rc = config_model_options_load(model_tbl, &cfg->models);
+	if (models_rc != NB_OK)
+		return models_rc;
+
 	load_credits_config(tbl, &cfg->credits);
 
 	const nb_toml_value *exec = table_path(tbl, "exec");

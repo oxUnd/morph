@@ -14,3 +14,4 @@ video_gen.c
 video_volcengine.c
 audio_gen.c
 audio_volcengine.c
+configured.c

@@ -395,7 +395,7 @@ static void test_native_context(int *failures)
 		"native entrypoint returns operation diagnostics when host denies a path");
 	cJSON *denied NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(output);
 	expect_true(failures, cJSON_GetNumberValue(cJSON_GetObjectItem(denied, "code")) ==
-		NB_ERR_PERMISSION && !nb_file_exists("/tmp/morph_fw_out/denied"),
+		(double)NB_ERR_PERMISSION && !nb_file_exists("/tmp/morph_fw_out/denied"),
 		"denied native operation leaves filesystem unchanged");
 	free(output);
 	output = NULL;

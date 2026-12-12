@@ -63,6 +63,8 @@ int image_volcengine_request_body_create(const struct model *model,
 	cJSON_AddStringToObject(body, "size", request->size);
 	cJSON_AddStringToObject(body, "response_format", "url");
 	cJSON_AddBoolToObject(body, "watermark", 0);
+	if (request->has_seed)
+		cJSON_AddNumberToObject(body, "seed", request->seed);
 	if (request->reference_image_count > 0) {
 		cJSON *images = cJSON_CreateArray();
 

@@ -2155,3 +2155,58 @@ TEST(ImageEncode, SharedInputOwnerRejectsReplacementAndClearsAfterRelease)
 	EXPECT_EQ(image.pixels, nullptr);
 	EXPECT_EQ(image.width, 0);
 }
+
+TEST(ImageGen, SeedsAndMasksRejectUnsupportedAdaptersBeforeNetworkRequests)
+{
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::strcpy(image_model.extra_body_json, "{\"seed\":42}");
+	struct image_result result = {};
+	EXPECT_EQ(image_gen_create(&image_model, "Poster", "", "1024x1024", nullptr, 0, "/tmp",
+				   &result),
+		  NB_ERR_UNSUPPORTED);
+	std::strcpy(image_model.provider, "volcengine");
+	std::strcpy(image_model.adapter, "volcengine-images");
+	std::strcpy(image_model.model_id, "doubao-seedream-5-0-flash-260915");
+	const char *reference = "/tmp/fixture-source.png";
+	EXPECT_EQ(image_gen_create_masked(&image_model, "Edit", "", "2k", &reference, 1,
+					  "/tmp/fixture-mask.png", "/tmp", &result),
+		  NB_ERR_UNSUPPORTED);
+	struct image_request request = {};
+	request.prompt = "Poster";
+	request.size = "2k";
+	request.has_seed = 1;
+	request.seed = 42;
+	char *body NB_CLEANUP(cJSON_FreeTextOwner) = nullptr;
+	ASSERT_EQ(image_volcengine_request_body_create(&image_model, &request, &body), NB_OK);
+	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(body);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "seed")), 42);
+}
+
+TEST(ImageGen, EmitsFreeformStyleAndTransparentPngOptionsInTheProviderRequest)
+{
+	AgentHttpServer server;
+	server.start();
+	struct model image_model = {};
+	std::strcpy(image_model.provider, "openai");
+	std::strcpy(image_model.model_id, "gpt-image-2");
+	std::strcpy(image_model.api_key, "fixture-not-a-real-key");
+	std::strcpy(image_model.extra_body_json, "{\"background\":\"transparent\"}");
+	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	ASSERT_LT(base.size(), sizeof(image_model.api_base));
+	std::memcpy(image_model.api_base, base.c_str(), base.size() + 1);
+	struct image_result result = {};
+	EXPECT_NE(image_gen_create(&image_model, "A product", "Soft editorial lighting",
+				   "1024x1024", nullptr, 0, "/tmp", &result),
+		  NB_OK);
+	const auto requests = server.snapshot();
+	ASSERT_EQ(requests.size(), 1U);
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(requests[0].c_str());
+	ASSERT_NE(body, nullptr);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(body, "prompt")),
+		     "Style: Soft editorial lighting\nA product");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(body, "background")), "transparent");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(body, "output_format")), "png");
+}

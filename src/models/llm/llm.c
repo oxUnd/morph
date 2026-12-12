@@ -6,6 +6,7 @@
 #include "agent/tool.h"
 #include <nb/log.h>
 #include <nb/file.h>
+#include <nb/str.h>
 #include <nb/utf8.h>
 #include <nb/cleanup.h>
 #include "cJSON.h"
@@ -23,6 +24,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
+#include <math.h>
 
 const char *model_api_key_borrow(const struct model *model)
 {
@@ -57,6 +59,67 @@ struct model *model_request_view_init(const struct model *source,
 	if (control)
 		storage->http = *control;
 	return storage;
+}
+
+int model_media_options_apply(struct model *view, const cJSON *parameters)
+{
+	const cJSON *model = cJSON_GetObjectItemCaseSensitive(parameters, "model");
+	const cJSON *seed = cJSON_GetObjectItemCaseSensitive(parameters, "seed");
+	const cJSON *background = cJSON_GetObjectItemCaseSensitive(parameters, "background");
+	if (!model && !seed && !background)
+		return NB_OK;
+
+	if (!view)
+		return MORPH_ERR_NOT_CONFIGURED;
+
+	if (model) {
+		const char *name = cJSON_GetStringValue(model);
+		if (!name || !*name || strlen(name) >= sizeof(view->model_id) ||
+		    strpbrk(name, "\r\n\t"))
+			return NB_ERR_INVAL;
+
+		int rc = nb_str_copy_to(nb_str_from_cstr(name), view->model_id,
+					sizeof(view->model_id));
+		if (rc)
+			return rc;
+	}
+
+	if (seed || background) {
+		double number = cJSON_GetNumberValue(seed);
+		if (seed && (!cJSON_IsNumber(seed) || !isfinite(number) || number < 0 ||
+			     number > INT_MAX || floor(number) != number))
+			return NB_ERR_INVAL;
+
+		cJSON *extra NB_CLEANUP(cJSON_DeleteOwner) =
+			view->extra_body_json[0] ? cJSON_Parse(view->extra_body_json)
+						 : cJSON_CreateObject();
+		if (!cJSON_IsObject(extra))
+			return NB_ERR_INVAL;
+
+		if (seed) {
+			cJSON_DeleteItemFromObjectCaseSensitive(extra, "seed");
+			if (!cJSON_AddNumberToObject(extra, "seed", number))
+				return NB_ERR_NOMEM;
+		}
+
+		if (background) {
+			const char *name = cJSON_GetStringValue(background);
+			if (!name || (strcmp(name, "transparent") && strcmp(name, "opaque") &&
+				      strcmp(name, "auto")))
+				return NB_ERR_INVAL;
+
+			cJSON_DeleteItemFromObjectCaseSensitive(extra, "background");
+			if (!cJSON_AddStringToObject(extra, "background", name))
+				return NB_ERR_NOMEM;
+		}
+
+		char *text NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(extra);
+		return !text ? NB_ERR_NOMEM
+			     : nb_str_copy_to(nb_str_from_cstr(text), view->extra_body_json,
+					      sizeof(view->extra_body_json));
+	}
+
+	return NB_OK;
 }
 
 void model_report_usage(const struct model *model, const struct model_usage *usage)

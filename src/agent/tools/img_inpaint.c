@@ -5,6 +5,7 @@
 #include <nb/cleanup.h>
 #include "annotation.h"
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "models/llm.h"
 #include "agent/tool_context.h"
 #include "models/image_gen.h"
@@ -62,13 +63,10 @@ static struct inpaint_img *img_state_for(nb_vec *arr, int idx)
 static int img_inpaint_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct img_inpaint_context local = {0};
-	struct model request_model;
+	struct tool_model_request model_request NB_CLEANUP(tool_model_request_cleanup) = {0};
 
 	if (user_data)
 		local = *(struct img_inpaint_context *)user_data;
-	local.image_llm = model_request_view_init(
-		local.image_llm, result && result->runtime ? &result->runtime->http : NULL,
-		&request_model);
 	struct img_inpaint_context *ctx = user_data ? &local : NULL;
 	struct tool_context *tctx = ctx ? ctx->tctx : NULL;
 
@@ -76,6 +74,15 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 		return NB_ERR_INVAL;
 
 	cJSON *root = cJSON_Parse(args_json);
+	int selection_rc = tool_model_request_init(&model_request, "image", root,
+		result->runtime, local.image_llm);
+	if (selection_rc != NB_OK) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_model_key", "Unknown or invalid image model key");
+		return selection_rc;
+	}
+
+	local.image_llm = model_request.model;
 	if (!root) {
 		(void)tool_result_success_json_text_copy(result, "{\"error\":\"invalid JSON\"}");
 		return NB_ERR_INVAL;
@@ -89,6 +96,13 @@ static int img_inpaint_exec(const char *args_json, struct tool_result *result, v
 	}
 
 	struct annotation annotation NB_CLEANUP(annotation_cleanup) = {0};
+	int options_rc = model_media_options_apply(ctx->image_llm, root);
+	if (options_rc) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_media_settings", nb_status_str(options_rc));
+		return options_rc;
+	}
+
 	int parse_rc = annotation_parse_copy(root, &annotation);
 
 	if (parse_rc != 0) {
@@ -315,7 +329,7 @@ int img_inpaint_init(struct tool_registry *reg, struct model *image_llm, struct 
 			       "instruction and edits the image via the image model, keeping "
 			       "the rest unchanged. Use img_compose instead when the annotation "
 			       "has arrows (cross-image fusion).",
-		.input_schema = "{\"type\":\"object\",\"properties\":{"
+		.input_schema = "{\"type\":\"object\",\"properties\":{" MODEL_IMAGE_OPTIONS_SCHEMA
 				"\"annotation\":{\"type\":\"object\",\"description\":\"The full "
 				"JSON returned by img_annotate, containing images[] (with path, "
 				"width, height) and bboxes[] (with image_index, x, y, w, h, "

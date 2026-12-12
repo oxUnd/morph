@@ -32,6 +32,7 @@ log_file = "~/.morph/log/agent.log"
 # Text chat model
 # ──────────────────────────────────────────────
 [model.text]
+models = ["seed_lite", "seed_mini"]
 # Used by the ReAct loop and text Q&A. [model.image] is only for image
 # generation; configure [model.vision] separately to enable img_qa.
 provider    = "openai"
@@ -118,6 +119,7 @@ retry_count      = 3
 # Image generation model
 # ──────────────────────────────────────────────
 [model.image]
+models = ["seedream_flash", "seedream_pro"]
 # Optional wire-protocol adapter. When omitted, inferred from provider.
 # Supported: openai-images, volcengine-images
 # adapter     = "openai-images"
@@ -139,6 +141,7 @@ timeout_seconds = 300
 # Video generation model
 # ──────────────────────────────────────────────
 [model.video]
+models = ["seedance_mini", "seedance_fast", "seedance_standard"]
 # Optional wire-protocol adapter. When omitted, inferred from provider.
 # Supported: volcengine-videos
 # adapter           = "volcengine-videos"
@@ -158,6 +161,7 @@ poll_timeout_seconds  = 1800
 # Uncomment the complete section to enable audio_gen; no other role is used
 # as a fallback. The legacy Seed Audio 1.0 OpenSpeech API is not this adapter.
 # [model.audio]
+# models = ["seed_audio"]
 # provider = "volcengine"
 # adapter = "volcengine-audio"  # Optional when provider is volcengine.
 # model = "doubao-seed-audio-1-5-261128"
@@ -165,6 +169,63 @@ poll_timeout_seconds  = 1800
 # api_key_env = "VOLCENGINE_API_KEY"
 # timeout_seconds = 600
 # extra_body_json = '{"watermark":true,"audio_config":{"speech_rate":0}}'
+
+# [model.audio.seed_audio]
+# model = "doubao-seed-audio-1-5-261128"
+
+# Named model options are supported for text, image, video and audio.
+# Keep each section's model/provider/connection as its original default.
+# Add models = ["fast", "quality"] INSIDE the corresponding [model.<type>]
+# section, then add its named tables, for example:
+# [model.image.fast]
+# model = "your-fast-image-model-id"
+# [model.image.quality]
+# model = "your-quality-image-model-id"
+# timeout_seconds = 600
+# Every listed key requires a table and its own model. Keys start with an ASCII
+# letter, followed by letters/digits/_/-, up to 63 bytes; field names are reserved.
+# Other fields inherit the original type defaults. A different provider requires
+# its own api_base and api_key_env (or private api_key); adapter/extra_body_json
+# reset when changing provider, and extra_body_json resets on adapter changes.
+# An explicit credential field replaces inherited credentials.
+# Media tools select model_key, exclusive with legacy raw model.
+# Runtime model.get lists model_options; model.update selects model_key by type.
+
+# Volcengine model options verified against the official model catalog (2026-12-12).
+[model.text.seed_lite]
+provider = "volcengine"
+adapter = "openai-chat-compatible"
+model = "doubao-seed-2-0-lite-260428"
+api_base = "https://ark.cn-beijing.volces.com/api/v3"
+api_key_env = "VOLCENGINE_API_KEY"
+context_limit = 262144
+max_tokens = 16384
+extra_body_json = '{"thinking":{"type":"disabled"}}'
+
+[model.text.seed_mini]
+provider = "volcengine"
+adapter = "openai-chat-compatible"
+model = "doubao-seed-2-0-mini-260428"
+api_base = "https://ark.cn-beijing.volces.com/api/v3"
+api_key_env = "VOLCENGINE_API_KEY"
+context_limit = 262144
+max_tokens = 16384
+extra_body_json = '{"thinking":{"type":"disabled"}}'
+
+[model.image.seedream_flash]
+model = "doubao-seedream-5-0-flash-260915"
+
+[model.image.seedream_pro]
+model = "doubao-seedream-5-0-pro-260628"
+
+[model.video.seedance_mini]
+model = "doubao-seedance-2-0-mini-260615"
+
+[model.video.seedance_fast]
+model = "doubao-seedance-2-0-fast-260128"
+
+[model.video.seedance_standard]
+model = "doubao-seedance-2-0-260128"
 
 [credits]
 # Daily credit warning threshold. -1 disables warnings.

@@ -26,7 +26,9 @@ class AgentHttpServer
 	std::mutex mutex;
 	std::condition_variable changed;
 	std::vector<std::string> requests;
+	std::vector<std::string> raw_requests;
 	std::function<std::string(const std::string &)> respond;
+	std::function<std::string(const std::string &)> respond_http;
 
 	void start()
 	{
@@ -79,6 +81,7 @@ class AgentHttpServer
 				{
 					std::lock_guard<std::mutex> lock(mutex);
 					requests.push_back(body);
+					raw_requests.push_back(request);
 					changed.notify_all();
 				}
 				std::string delta =
@@ -98,6 +101,9 @@ class AgentHttpServer
 					"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
 					"Connection: close\r\nContent-Length: " +
 					std::to_string(payload.size()) + "\r\n\r\n" + payload;
+				if (respond_http)
+					response = respond_http(request);
+
 				size_t offset = 0;
 				while (offset < response.size()) {
 					ssize_t n = send(client, response.data() + offset,
@@ -115,6 +121,12 @@ class AgentHttpServer
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		return requests;
+	}
+
+	std::vector<std::string> raw_snapshot()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return raw_requests;
 	}
 
 	bool await_requests(size_t count)

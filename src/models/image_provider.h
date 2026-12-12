@@ -22,6 +22,9 @@ struct image_request {
 	const char **reference_images;
 	int reference_image_count;
 	const char *mask_path;
+	const char *background;
+	int seed;
+	int has_seed;
 };
 
 struct image_payload {
@@ -36,6 +39,7 @@ struct image_capabilities {
 	int supports_generate;
 	int supports_edit;
 	int supports_mask;
+	int supports_background;
 	int supports_multi_reference;
 };
 

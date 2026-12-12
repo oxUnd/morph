@@ -82,6 +82,12 @@ int runtime_store_session_settings_get(struct db *db, int64_t session_id,
 	struct runtime_store_session_settings *out);
 int runtime_store_session_settings_put(struct db *db,
 	const struct runtime_store_session_settings *settings);
+/* Type/key are configuration selectors, never credentials. Empty key selects default.
+ * A text selection updates historical model metadata in the same transaction. */
+int runtime_store_model_key_put(struct db *db, int64_t session_id,
+	const char *type, const char *key, const char *text_model);
+int runtime_store_model_key_copy(struct db *db, int64_t session_id,
+	const char *type, char *key, size_t capacity);
 
 /* Input strings are borrowed through the call. Returned records own their
  * strings and require an empty output; failures leave outputs empty. A NULL or

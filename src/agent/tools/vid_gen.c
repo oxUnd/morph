@@ -2,6 +2,7 @@
 #include "cJSON.h"
 #include <nb/cleanup.h>
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "models/llm.h"
 #include "agent/tool_context.h"
 #include "models/video_gen.h"
@@ -46,13 +47,10 @@ static int is_supported_audio_path(const char *path)
 static int vid_gen_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct vid_gen_context local = {0};
-	struct model request_model;
+	struct tool_model_request model_request NB_CLEANUP(tool_model_request_cleanup) = {0};
 
 	if (user_data)
 		local = *(struct vid_gen_context *)user_data;
-	local.video_llm = model_request_view_init(
-		local.video_llm, result && result->runtime ? &result->runtime->http : NULL,
-		&request_model);
 	struct vid_gen_context *ctx = user_data ? &local : NULL;
 	struct tool_context *tctx = ctx ? ctx->tctx : NULL;
 
@@ -60,6 +58,22 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		return NB_ERR_INVAL;
 
 	cJSON *root = cJSON_Parse(args_json);
+	int selection_rc = tool_model_request_init(&model_request, "video", root,
+		result->runtime, local.video_llm);
+	if (selection_rc != NB_OK) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_model_key", "Unknown or invalid video model key");
+		return selection_rc;
+	}
+
+	local.video_llm = model_request.model;
+	int options_rc = model_media_options_apply(ctx ? ctx->video_llm : NULL, root);
+	if (options_rc) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_media_settings", nb_status_str(options_rc));
+		return options_rc;
+	}
+
 	const char *prompt = NULL;
 	const char *image_paths[VIDEO_GEN_MAX_REFERENCE_IMAGES];
 	int num_images = 0;
@@ -305,7 +319,7 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"in order. Use these labels in the prompt to reference specific "
 		"assets. Reference videos and audios require Seedance 2.0+.";
 	const char *input_schema =
-		"{\"type\":\"object\",\"properties\":{"
+		"{\"type\":\"object\",\"properties\":{" MODEL_MEDIA_OPTIONS_SCHEMA
 		"\"prompt\":{\"type\":\"string\",\"description\":\"Text description "
 		"of the video. Use image#1, video#1, audio#1, etc. to reference "
 		"assets\"},"

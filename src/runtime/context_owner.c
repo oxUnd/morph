@@ -1,4 +1,5 @@
 #include "runtime/context_owner.h"
+#include "runtime/model.h"
 #include <nb/cleanup.h>
 #include "errors.h"
 #include <nb/log.h>
@@ -106,6 +107,7 @@ void runtime_context_update_models(struct runtime_context *ctx, const struct run
 	ctx->audio_llm = models->audio;
 	if (ctx->react) {
 		ctx->react->tool_models = (struct tool_runtime_models){
+			.text = models->text,
 			.vision = models->vision,
 			.image = models->image,
 			.video = models->video,
@@ -140,6 +142,10 @@ int runtime_context_update_tool_runtime_context(struct runtime_context *ctx, int
 
 	if (!ctx || !ctx->react)
 		return NB_ERR_INVAL;
+	int model_rc = runtime_model_restore_context(ctx);
+	if (model_rc != NB_OK)
+		return model_rc;
+
 	if (ctx->agents && session_id > 0) {
 		rc = agent_control_set_parent_session(ctx->agents, session_id);
 		if (rc != 0)
@@ -193,6 +199,13 @@ int runtime_context_prepare_turn(struct runtime_context *ctx, const struct runti
 
 	if (!ctx || !request || request->session_id <= 0)
 		return NB_ERR_INVAL;
+	int model_rc = runtime_model_restore_context(ctx);
+	if (model_rc != NB_OK)
+		return model_rc;
+
+	if (ctx->unavailable_model_keys)
+		return NB_ERR_NOT_FOUND;
+
 	const char *objective =
 		request->stored_user_input ? request->stored_user_input : request->model_input;
 	char *objective_copy NB_CLEANUP(nb_charp_cleanup) = strdup(objective ? objective : "");

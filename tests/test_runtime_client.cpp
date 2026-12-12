@@ -153,6 +153,12 @@ public:
 		return requests;
 	}
 
+	std::vector<std::string> RawSnapshot()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return raw_requests;
+	}
+
 	~RuntimeClientHttpServer()
 	{
 		Release();
@@ -177,6 +183,7 @@ private:
 	std::mutex mutex;
 	std::condition_variable changed;
 	std::vector<std::string> requests;
+	std::vector<std::string> raw_requests;
 	bool released = false;
 
 	void Serve(int client)
@@ -215,6 +222,7 @@ private:
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			requests.push_back(body);
+			raw_requests.push_back(request);
 			changed.notify_all();
 		}
 
@@ -260,7 +268,8 @@ protected:
 	unsigned request_sequence = 0;
 
 	void Start(const std::string &permissions = "", size_t event_capacity = 0,
-		bool patches = false, bool agents = false, bool commands = false)
+		bool patches = false, bool agents = false, bool commands = false,
+		const std::string &model_options = "")
 	{
 		server.respond = [this](const std::string &body) {
 			if (body.find("CLIENT_PATCH") != std::string::npos &&
@@ -312,7 +321,7 @@ protected:
 			"[model.text]\nprovider=\"openai\"\nmodel=\"test-model\"\n"
 			"api_base=\"http://127.0.0.1:" + std::to_string(server.port) +
 			"/v1\"\napi_key_env=\"MORPH_RUNTIME_CLIENT_TEST_KEY\"\nretry_count=0\n" +
-			permissions);
+			model_options + permissions);
 		struct runtime_options options{};
 		options.config_path = config_path.c_str();
 		options.enable_apply_patch = patches;
@@ -357,6 +366,29 @@ protected:
 		struct runtime_client_options client_options{};
 		client_options.event_capacity = event_capacity;
 		ASSERT_EQ(runtime_client_open(instance, &client_options, &client), 0);
+	}
+
+	void Reopen()
+	{
+		runtime_client_close(client);
+		client = nullptr;
+		pending.clear();
+		runtime_close(instance);
+		instance = nullptr;
+		struct runtime_options options{};
+		options.config_path = config_path.c_str();
+		Open(&options);
+		struct runtime_client_options client_options{};
+		ASSERT_EQ(runtime_client_open(instance, &client_options, &client), NB_OK);
+	}
+
+	RuntimeClientMessage SelectKey(int64_t session_id, const char *type, const char *key)
+	{
+		auto parameters = runtime_client_test_json();
+		cJSON_AddNumberToObject(parameters.get(), "session_id", static_cast<double>(session_id));
+		cJSON_AddStringToObject(parameters.get(), "type", type);
+		cJSON_AddStringToObject(parameters.get(), "model_key", key);
+		return Call("model.update", parameters.get());
 	}
 
 	void TearDown() override
@@ -887,6 +919,209 @@ TEST_F(RuntimeClientTest, ResumingOldModelUsesConfiguredConnectionAndKeepsHistor
 		EXPECT_EQ(runtime_client_test_text(parsed.get(), "model"),
 			"explicit-current-provider-model");
 	}
+}
+
+TEST_F(RuntimeClientTest, ModelAliasesSwitchCompleteConnectionAndIsolateConcurrentSessions)
+{
+	RuntimeClientHttpServer alternate;
+	alternate.respond = [&](const std::string &body) {
+		if (body.find("ALIAS_HOLD") != std::string::npos)
+			alternate.Hold();
+
+		return runtime_client_test_delta("Alternate provider completed");
+	};
+	alternate.Start();
+	Start("", 0, false, false, false,
+		"models=['alternate']\n[model.text.alternate]\n"
+		"provider='deepseek'\nadapter='deepseek'\nmodel='org/chat.2:preview'\n"
+		"api_base='http://127.0.0.1:" + std::to_string(alternate.port) + "/v1'\n"
+		"api_key='alternate-private-key'\ncontext_limit=64000\nmax_tokens=256\n"
+		"extra_body_json='{\"temperature\":0.25}'\n");
+	int64_t selected_session = Create("Alias-selected session");
+	int64_t default_session = Create("Default connection session");
+	auto selected = SelectKey(selected_session, "text", "alternate");
+	ASSERT_NE(selected, nullptr);
+	ASSERT_EQ(selected->error_code, NB_OK);
+	EXPECT_EQ(runtime_client_test_text(selected->data, "model"), "org/chat.2:preview");
+	auto context = Request("context.get", selected_session);
+	ASSERT_NE(context, nullptr);
+	ASSERT_EQ(context->error_code, NB_OK);
+	EXPECT_EQ(cJSON_GetNumberValue(
+		cJSON_GetObjectItemCaseSensitive(context->data, "limit")), 64000);
+	ASSERT_FALSE(StartTurn(selected_session, "ALIAS_HOLD").empty());
+	ASSERT_TRUE(alternate.Await("ALIAS_HOLD"));
+	auto live = Request("model.get", selected_session);
+	ASSERT_NE(live, nullptr);
+	ASSERT_EQ(live->error_code, NB_OK);
+	EXPECT_EQ(runtime_client_test_text(live->data, "model"), "org/chat.2:preview");
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetObjectItemCaseSensitive(live->data,
+		"model_keys"), "text"), "alternate");
+	ASSERT_FALSE(StartTurn(default_session, "ALIAS_DEFAULT").empty());
+	ASSERT_NE(Completed(default_session), nullptr);
+	alternate.Release();
+	ASSERT_NE(Completed(selected_session), nullptr);
+	ASSERT_FALSE(alternate.RawSnapshot().empty());
+	const auto actual = alternate.RawSnapshot().front();
+	EXPECT_NE(actual.find("Authorization: Bearer alternate-private-key"), std::string::npos);
+	EXPECT_NE(actual.find("POST /v1/chat/completions"), std::string::npos);
+	EXPECT_EQ(actual.find("test-key"), std::string::npos);
+	for (const auto &body : alternate.Snapshot()) {
+		RuntimeClientJson json(cJSON_Parse(body.c_str()), cJSON_Delete);
+		ASSERT_NE(json, nullptr);
+		EXPECT_EQ(runtime_client_test_text(json.get(), "model"), "org/chat.2:preview");
+		EXPECT_EQ(cJSON_GetNumberValue(
+			cJSON_GetObjectItemCaseSensitive(json.get(), "max_tokens")), 256);
+		EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(
+			cJSON_GetObjectItemCaseSensitive(json.get(), "temperature")), 0.25);
+	}
+
+	for (const auto &request : server.RawSnapshot()) {
+		EXPECT_NE(request.find("Authorization: Bearer test-key"), std::string::npos);
+		EXPECT_EQ(request.find("alternate-private-key"), std::string::npos);
+	}
+
+	auto unloaded = Request("session.unload", selected_session);
+	ASSERT_NE(unloaded, nullptr);
+	ASSERT_EQ(unloaded->error_code, NB_OK);
+	ASSERT_FALSE(StartTurn(selected_session, "ALIAS_AFTER_UNLOAD").empty());
+	ASSERT_NE(Completed(selected_session), nullptr);
+	Reopen();
+	live = Request("model.get", selected_session);
+	ASSERT_NE(live, nullptr);
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetObjectItemCaseSensitive(live->data,
+		"model_keys"), "text"), "alternate");
+	ASSERT_FALSE(StartTurn(selected_session, "ALIAS_AFTER_RESTART").empty());
+	ASSERT_NE(Completed(selected_session), nullptr);
+	ASSERT_TRUE(alternate.Await("ALIAS_AFTER_RESTART"));
+}
+
+TEST_F(RuntimeClientTest, MediaAliasSelectionsPersistAndStayTypeScoped)
+{
+	Start("", 0, false, false, false,
+		"[model.image]\nmodels=['edit']\n[model.image.edit]\n"
+		"model='gpt-image-2'\nadapter='openai-images'\n"
+		"[model.video]\nmodels=['fast']\n[model.video.fast]\n"
+		"model='video/actual.2:preview'\npoll_timeout_seconds=30\n"
+		"[model.audio]\nmodels=['voice']\n[model.audio.voice]\n"
+		"provider='volcengine'\nadapter='volcengine-audio'\nmodel='speech/actual.1'\n"
+		"api_base='http://127.0.0.1:1234'\napi_key='voice-test-key'\n"
+		"[[credits.prices]]\nprovider='openai'\nmodel='gpt-image-2'\n"
+		"kind='image'\nimage_unit_per_million=1\n");
+	int64_t session_id = Create("Media model aliases");
+	for (const auto &choice : std::vector<std::pair<const char *, const char *>>{
+		{"image", "edit"}, {"video", "fast"}, {"audio", "voice"}}) {
+		auto selected = SelectKey(session_id, choice.first, choice.second);
+		ASSERT_NE(selected, nullptr);
+		ASSERT_EQ(selected->error_code, NB_OK);
+	}
+
+	Reopen();
+	auto settings = Request("model.get", session_id);
+	ASSERT_NE(settings, nullptr);
+	ASSERT_EQ(settings->error_code, NB_OK);
+	const auto *keys = cJSON_GetObjectItemCaseSensitive(settings->data, "model_keys");
+	EXPECT_EQ(runtime_client_test_text(keys, "image"), "edit");
+	EXPECT_EQ(runtime_client_test_text(keys, "video"), "fast");
+	EXPECT_EQ(runtime_client_test_text(keys, "audio"), "voice");
+	const auto *catalog = cJSON_GetObjectItemCaseSensitive(settings->data, "model_catalog");
+	const auto *image_options = cJSON_GetObjectItemCaseSensitive(catalog, "image");
+	ASSERT_EQ(cJSON_GetArraySize(image_options), 2);
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetArrayItem(image_options, 0), "key"), "");
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetArrayItem(image_options, 1), "key"), "edit");
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetArrayItem(image_options, 1), "model"),
+		"gpt-image-2");
+	const cJSON *media = cJSON_GetObjectItemCaseSensitive(settings->data, "media");
+	const cJSON *image = cJSON_GetArrayItem(media, CONFIG_MODEL_IMAGE);
+	EXPECT_TRUE(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(image, "estimated_cost")));
+	char *encoded NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(settings->data);
+	ASSERT_NE(encoded, nullptr);
+	EXPECT_EQ(std::string(encoded).find("voice-test-key"), std::string::npos);
+	auto invalid = SelectKey(session_id, "image", "voice");
+	ASSERT_NE(invalid, nullptr);
+	EXPECT_EQ(invalid->error_code, NB_ERR_NOT_FOUND);
+	ASSERT_FALSE(StartTurn(session_id, "ALIAS_MEDIA_SELECTIONS_RESTORED").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	for (const char *type : {"image", "video", "audio"}) {
+		auto reset = SelectKey(session_id, type, "");
+		ASSERT_NE(reset, nullptr);
+		ASSERT_EQ(reset->error_code, NB_OK);
+	}
+
+	Reopen();
+	settings = Request("model.get", session_id);
+	ASSERT_NE(settings, nullptr);
+	keys = cJSON_GetObjectItemCaseSensitive(settings->data, "model_keys");
+	EXPECT_EQ(runtime_client_test_text(keys, "image"), "");
+	EXPECT_EQ(runtime_client_test_text(keys, "video"), "");
+	EXPECT_EQ(runtime_client_test_text(keys, "audio"), "");
+}
+
+TEST_F(RuntimeClientTest, RemovedModelAliasBlocksExecutionUntilAnExplicitNewSelection)
+{
+	Start("", 0, false, false, false,
+		"models=['chosen']\n[model.text.chosen]\nmodel='chosen-upstream'\n");
+	int64_t session_id = Create("Unavailable model selection");
+	auto selected = SelectKey(session_id, "text", "chosen");
+	ASSERT_NE(selected, nullptr);
+	ASSERT_EQ(selected->error_code, NB_OK);
+	std::ifstream input(config_path);
+	std::string source((std::istreambuf_iterator<char>(input)),
+		std::istreambuf_iterator<char>());
+	size_t choices = source.find("models=['chosen']");
+	ASSERT_NE(choices, std::string::npos);
+	source.replace(choices, strlen("models=['chosen']"), "models=[]");
+	size_t definition = source.find("[model.text.chosen]");
+	ASSERT_NE(definition, std::string::npos);
+	source.erase(definition);
+	WriteConfig(source);
+	Reopen();
+	auto settings = Request("model.get", session_id);
+	ASSERT_NE(settings, nullptr);
+	ASSERT_EQ(settings->error_code, NB_OK);
+	EXPECT_FALSE(cJSON_IsTrue(
+		cJSON_GetObjectItemCaseSensitive(settings->data, "models_available")));
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetObjectItemCaseSensitive(settings->data,
+		"model_keys"), "text"), "chosen");
+	ASSERT_FALSE(StartTurn(session_id, "BLOCK_UNAVAILABLE_ALIAS").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	auto turn = Request("turn.get", session_id);
+	ASSERT_NE(turn, nullptr);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(turn->data,
+		"execution_rc")), NB_ERR_NOT_FOUND);
+	EXPECT_TRUE(server.Snapshot().empty());
+	selected = SelectKey(session_id, "text", "");
+	ASSERT_NE(selected, nullptr);
+	ASSERT_EQ(selected->error_code, NB_OK);
+	ASSERT_FALSE(StartTurn(session_id, "RECOVER_AFTER_ALIAS_REMOVAL").empty());
+	ASSERT_NE(Completed(session_id), nullptr);
+	EXPECT_TRUE(server.Await("RECOVER_AFTER_ALIAS_REMOVAL"));
+}
+
+TEST_F(RuntimeClientTest, ModelAliasesFollowSynchronousSessionNavigationWithoutChangingDefaults)
+{
+	Start("", 0, false, false, false,
+		"models=['chosen']\n[model.text.chosen]\nmodel='chosen-upstream'\n"
+		"context_limit=64000\nmax_tokens=256\n");
+	int64_t selected_session = Create("Synchronous selected alias");
+	Create("Synchronous original default");
+	auto selected = SelectKey(selected_session, "text", "chosen");
+	ASSERT_NE(selected, nullptr);
+	ASSERT_EQ(selected->error_code, NB_OK);
+	struct session session{};
+	ASSERT_EQ(runtime_session_select(instance, "Synchronous selected alias", &session,
+		nullptr), NB_OK);
+	EXPECT_STREQ(runtime_config_borrow(instance)->models.text.model, "chosen-upstream");
+	int messages = 0, tokens = 0, limit = 0;
+	ASSERT_EQ(runtime_session_context_stats(instance, &messages, &tokens, &limit), NB_OK);
+	EXPECT_EQ(limit, 64000);
+	ASSERT_EQ(runtime_session_select(instance, "Synchronous original default", &session,
+		nullptr), NB_OK);
+	EXPECT_STREQ(runtime_config_borrow(instance)->models.text.model, "test-model");
+	ASSERT_EQ(runtime_session_context_stats(instance, &messages, &tokens, &limit), NB_OK);
+	EXPECT_EQ(limit, 128000);
+	ASSERT_EQ(runtime_session_select(instance, "Synchronous selected alias", &session,
+		nullptr), NB_OK);
+	EXPECT_STREQ(runtime_config_borrow(instance)->models.text.model, "chosen-upstream");
 }
 
 TEST_F(RuntimeClientTest, SessionSettingsSelectActualModelAndWorkingDirectory)
@@ -1879,6 +2114,10 @@ TEST_F(RuntimeClientTest, IdempotentTurnStartReusesPersistedResultAfterRestart)
 	ASSERT_FALSE(turn_id.empty());
 	ASSERT_NE(Completed(session_id), nullptr);
 	size_t requests_before = server.Snapshot().size();
+	auto lookup = Call("turn.get", params.get());
+	ASSERT_NE(lookup, nullptr);
+	ASSERT_EQ(lookup->error_code, 0);
+	EXPECT_EQ(runtime_client_test_text(lookup->data, "turn_id"), turn_id);
 	auto duplicate = Call("turn.start", params.get());
 	ASSERT_NE(duplicate, nullptr);
 	ASSERT_EQ(duplicate->error_code, 0);
@@ -1898,6 +2137,10 @@ TEST_F(RuntimeClientTest, IdempotentTurnStartReusesPersistedResultAfterRestart)
 	ASSERT_EQ(duplicate->error_code, 0);
 	EXPECT_EQ(runtime_client_test_text(duplicate->data, "turn_id"), turn_id);
 	EXPECT_EQ(runtime_client_test_text(duplicate->data, "status"), "completed");
+	lookup = Call("turn.get", params.get());
+	ASSERT_NE(lookup, nullptr);
+	ASSERT_EQ(lookup->error_code, 0);
+	EXPECT_EQ(runtime_client_test_text(lookup->data, "turn_id"), turn_id);
 	EXPECT_EQ(server.Snapshot().size(), requests_before);
 }
 

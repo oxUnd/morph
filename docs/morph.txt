@@ -16,6 +16,7 @@ CONTENTS						*morph-contents*
 	*morph-quickstart*	First run
 	*morph-config*		Configuration file
 	*morph-models*		Text, vision, image, video, and audio models
+	|morph-model-options|	Named text/image/video/audio options
 	*morph-cli*		Interactive CLI commands
 	*morph-tools*		Built-in tools and permissions
 	*morph-checkpoints*	Checkpoints and rewind
@@ -268,7 +269,9 @@ Use "morph resume [name|id]" to resume from the shell; without an argument,
 it opens the session list. Use "morph --help" for all startup options.
 Resuming keeps the conversation and working directory, and uses the current
 [model.text] connection, including its model, provider, API URL and credentials.
-The previously recorded model name does not override that connection. An explicit
+The previously recorded model name does not override that connection. A saved
+configured model_key selects its complete type-specific configuration on resume;
+see |morph-model-options|. An explicit
 /model name selects a model on the current connection for this runtime only;
 changing providers requires a complete model configuration.
 
@@ -295,6 +298,19 @@ Important sections:
 	[model.image]	Image generation/editing model.
 	[model.video]	Video generation model.
 	[model.audio]	Optional audio generation model.
+
+Named text/image/video/audio options are described in |morph-model-options|.
+Media tools accept model_key for a complete configured option, or a legacy
+model on the already configured provider; these fields are exclusive. Request
+views do not change saved defaults, endpoints or credentials. Image tools also
+accept a preset or freeform style, seed (0..2147483647, Volcengine image adapter),
+and background
+(auto/opaque/transparent, supported GPT image adapters). img_gen accepts a PNG
+alpha mask with one reference image: transparent pixels are edited and opaque
+pixels retained. Unsupported masks, seeds and transparency fail explicitly.
+Canvas exposes these options, separate variants and direct image editing; see
+|morph-web-canvas| for durable workflows, recovery and media-package export.
+
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.
 	[permissions]	Access boundary, approval policy and reviewer.
@@ -348,6 +364,56 @@ reference, "Storage and Memory Budgets", for TLS and deployment details.
 
 ==============================================================================
 MODELS							*morph-models*
+
+NAMED MODEL OPTIONS					*morph-model-options*
+
+Each of [model.text], [model.image], [model.video] and [model.audio] accepts a
+models array of local keys. The original model/provider/connection fields remain
+the default; model always contains the real upstream model ID. For example:
+>
+	[model.image]
+	model = "original-image-model"
+	models = ["fast", "quality"]
+
+	[model.image.fast]
+	model = "org/fast-model:version.2"
+
+	[model.image.quality]
+	model = "quality-image-model"
+	timeout_seconds = 600
+<
+Keep the original provider, adapter and authentication fields in [model.image].
+Each listed key needs a matching table with a nonempty model. Keys are
+case-sensitive, start with an ASCII letter and contain only letters, digits,
+underscore or hyphen, up to 63 bytes. Existing configuration field names are
+reserved. Duplicate keys, unlisted model tables and unknown option fields fail
+validation. Real model IDs remain strings, up to 127 UTF-8 bytes, and may contain
+'/', '.', ':' and '@'. Each type permits 32 options; a configuration with options
+has a 64 KiB serialized model snapshot limit.
+
+Options inherit the original type configuration and replace explicitly supplied
+fields, including numeric zero and the complete extra_body_json string.
+Changing provider requires its own api_base and api_key_env or api_key; inherited
+credentials, adapter and extra_body_json are cleared. Changing adapter clears
+extra_body_json. Explicit credentials replace inherited credentials; two nonempty
+credential sources in one option are rejected.
+
+Runtime model.get returns model_options and model_keys for all four types, plus
+models_available. model.update accepts type and model_key for a session; omitted
+type means text, and an empty key restores the original configured default.
+Selections survive unload/restart. Removed saved keys remain unavailable and
+block execution until explicitly replaced or reset. Credentials resolve from
+current configuration/environment and are not saved with selections. Text
+selection also updates tokenizer/context limits and compression budgets.
+
+img_gen, img_inpaint, img_compose, vid_gen and audio_gen accept model_key for one
+call. These calls own independent clients under normal permissions and quotas,
+without changing session selections. Raw model overrides and the CLI /model
+command retain their current-provider semantics. The Web Canvas selector retains
+only configured choices, read from model.get's credential-free model_catalog.
+Each step saves model_key and switches its complete type-specific connection.
+Old raw model values and removed keys require an explicit new choice before a
+workflow can run. A missing catalog disables selection and offers Retry.
 
 Morph uses separate configuration roles for each model workload:
 

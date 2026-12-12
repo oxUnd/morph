@@ -1,4 +1,6 @@
 #include "runtime/bootstrap.h"
+#include "config/models.h"
+#include "models/configured.h"
 #include <nb/str.h>
 #include <nb/utf8.h>
 
@@ -100,6 +102,21 @@ static void runtime_history_load_secrets(struct react_context *react, const stru
 
 	for (size_t i = 0; i < sizeof(models) / sizeof(models[0]); i++)
 		runtime_history_add_secret(react, runtime_api_key(models[i]));
+
+	for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+		const char *type = config_model_type_name(i);
+		cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		if (config_model_keys_copy(config, type, &keys) != NB_OK)
+			continue;
+
+		const cJSON *key;
+		cJSON_ArrayForEach(key, keys) {
+			struct config_model_entry entry = {0};
+			if (config_model_resolve(config, type, cJSON_GetStringValue(key),
+				&entry) == NB_OK)
+				runtime_history_add_secret(react, runtime_api_key(&entry));
+		}
+	}
 
 	if (config->database.url_env[0])
 		runtime_history_add_secret(react, getenv(config->database.url_env));
@@ -298,6 +315,28 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 		return NB_ERR_INVAL;
 	config = profile->config;
 	models = profile->models;
+	for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+		const char *type = config_model_type_name(i);
+		cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		int options_rc = config_model_keys_copy(config, type, &keys);
+		if (options_rc != NB_OK)
+			return options_rc;
+
+		const cJSON *key;
+		cJSON_ArrayForEach(key, keys) {
+			struct config_model_entry entry = {0};
+			struct model *candidate NB_CLEANUP(model_owner_cleanup) = NULL;
+			options_rc = config_model_resolve(config, type,
+				cJSON_GetStringValue(key), &entry);
+			if (options_rc == NB_OK)
+				options_rc = model_configured_create(profile->logger,
+					type, &entry, &candidate);
+
+			if (options_rc != NB_OK)
+				return options_rc;
+		}
+	}
+
 	if (config->models.image.model[0] &&
 	    !image_gen_adapter_supported(config->models.image.provider,
 					 config->models.image.adapter)) {
@@ -414,11 +453,26 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 	models->image = runtime_create_model(profile->logger, &config->models.image, 1);
 	models->video = runtime_create_model(profile->logger, &config->models.video, 1);
 	models->audio = runtime_create_model(profile->logger, &config->models.audio, 0);
+	if (!models->audio) {
+		cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		int options_rc = config_model_keys_copy(config, "audio", &keys);
+		if (options_rc != NB_OK)
+			return options_rc;
+
+		if (cJSON_GetArraySize(keys)) {
+			options_rc = model_configured_create(profile->logger, "audio",
+				&config->models.audio, &models->audio);
+			if (options_rc != NB_OK)
+				return options_rc;
+		}
+	}
+
 	runtime_configure_audio_model(models->audio, &config->models.audio);
 	if (config->models.audio.model[0] && !models->audio)
 		return NB_ERR_NOMEM;
 
 	models->react->tool_models = (struct tool_runtime_models){
+		.text = models->text,
 		.vision = models->vision,
 		.image = models->image,
 		.video = models->video,

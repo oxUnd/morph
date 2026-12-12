@@ -2,6 +2,7 @@ add_subdirectory(persistence/orm)
 
 add_library(morph-config STATIC
 	config/config.c
+	config/models.c
 	config/edit.c
 	config/schema.c
 	config/settings.c

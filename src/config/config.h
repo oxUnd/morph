@@ -14,6 +14,9 @@ extern "C" {
 
 #define CONFIG_MAX_KEY_LEN 256
 #define CONFIG_MAX_VAL_LEN 2048
+#define CONFIG_MODEL_ALIASES_MAX 32
+#define CONFIG_MODEL_KEY_MAX 64
+#define CONFIG_MODEL_OPTIONS_TOML_MAX 65536
 #ifndef MORPH_MODEL_EXTRA_BODY_MAX
 #define MORPH_MODEL_EXTRA_BODY_MAX 8192
 #endif
@@ -64,6 +67,8 @@ struct config_models {
 	struct config_model_entry image;
 	struct config_model_entry video;
 	struct config_model_entry audio;
+	/* Owned inline snapshot preserves ordinary config value-copy semantics. */
+	char options_toml[CONFIG_MODEL_OPTIONS_TOML_MAX];
 };
 
 #define CREDIT_PRICE_MAX 32

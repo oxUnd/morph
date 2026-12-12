@@ -410,3 +410,30 @@ TEST(TestModelOwnership, CloneDoesNotInheritRequestRetryObserver)
 	EXPECT_EQ(clone->retry_observer, nullptr);
 	EXPECT_EQ(source->retry_observer, &observer);
 }
+
+TEST(TestModelOwnership, MediaOverridesAreBoundedAndKeepProviderCredentialsInTheSource)
+{
+	struct model source{};
+	std::strcpy(source.model_id, "default-image");
+	std::strcpy(source.provider, "configured-provider");
+	std::strcpy(source.extra_body_json, "{\"safety\":true}");
+	struct model view{};
+	ASSERT_EQ(model_request_view_init(&source, nullptr, &view), &view);
+	cJSON *parameters NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		"{\"model\":\"selected-image\",\"seed\":42,\"background\":\"transparent\"}");
+	ASSERT_EQ(model_media_options_apply(&view, parameters), NB_OK);
+	EXPECT_STREQ(source.model_id, "default-image");
+	EXPECT_STREQ(source.extra_body_json, "{\"safety\":true}");
+	EXPECT_STREQ(view.provider, source.provider);
+	EXPECT_STREQ(view.model_id, "selected-image");
+	cJSON *extra NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(view.extra_body_json);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(extra, "seed")), 42);
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(extra, "safety")));
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(extra, "background")), "transparent");
+	for (const char *invalid :
+	     {"{\"seed\":-1}", "{\"seed\":0.5}", "{\"seed\":2147483648}",
+	      "{\"model\":\"bad\\nmodel\"}", "{\"background\":\"invented\"}"}) {
+		cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(invalid);
+		EXPECT_EQ(model_media_options_apply(&view, value), NB_ERR_INVAL);
+	}
+}

@@ -156,6 +156,30 @@ opened in a new runtime uses the current configured text connection. Explicit
 its model ID within that connection for this service lifetime, including actor
 eviction or unload/reload. Restarting the service restores the current configured
 connection instead of replaying a historical model ID onto another provider.
+
+Configured aliases use a separate `model_key` field. `model.get` returns
+`model_options` (type-scoped arrays of keys), `model_keys` (current selections)
+and `models_available`. For example:
+
+```json
+{"method":"model.update","params":{"session_id":1,"type":"image","model_key":"fast"}}
+```
+
+Type is text/image/video/audio; omitted type means text. `model_key: ""` restores
+the original type default. Raw `model` and `model_key` are exclusive. Alias
+selection replaces the complete resolved configuration and saves only the
+type/key binding, surviving actor eviction and service restart. Text also updates
+tokenizer/context and compression limits. Missing saved aliases remain visible
+with `models_available: false` and block execution until another key or the
+default is selected. Model reads while busy remain bounded metadata reads.
+Model keys are session selections; defaults scopes do not accept them.
+Media tools also accept a per-call model_key without changing the session.
+`model_catalog` adds type-scoped arrays of public options, including `key: ""`
+for the original default. Entries include model, provider, adapter, configured,
+seed support and optional configured price estimates. Credentials and endpoints
+are excluded. Canvas reads this catalog and stores only a configured model_key;
+each step selects its complete type-specific connection on its runtime lane.
+
 Updating, deleting or unloading a session with live execution, child follow-up
 work or background processes returns `NB_ERR_BUSY`. Stopping those tasks is an
 explicit operation; lifecycle changes do not silently cancel them.
@@ -186,6 +210,10 @@ It contributes to the named execution rather than creating another turn.
 affect its replacement. A mismatched turn returns an error. Queries and
 interaction replies remain available while the model or a tool is waiting.
 
+`turn.get` accepts a `turn_id` or an `idempotency_key`. A key looks up only the
+trusted user's turn in the specified session; it never launches execution or
+consumes a quota reservation. A missing key returns not found. This permits
+safe recovery of a submission whose acceptance response was lost.
 `turn.get` returns a copied snapshot, including the turn identity, status,
 `final_text`, `execution_rc` and `persistence_rc`. Model completion and successful
 persistence are separate facts. Consumers must not infer success from an

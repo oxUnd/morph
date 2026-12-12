@@ -2,6 +2,7 @@
 
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "models/audio_gen.h"
 #include "models/llm.h"
 #include "errors.h"
@@ -135,10 +136,17 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 				       "Cannot read reference image: access denied "
 				       "or file unavailable");
 
-	struct model view;
-	struct model *model = model_request_view_init(
-		context->model, result->runtime ? &result->runtime->http : NULL, &view);
+	struct tool_model_request selected NB_CLEANUP(tool_model_request_cleanup) = {0};
+	rc = tool_model_request_init(&selected, "audio", root, result->runtime, context->model);
+	if (rc != NB_OK)
+		return audio_gen_error(result, rc, "Unknown or invalid audio model key");
+
+	struct model *model = selected.model;
 	struct audio_result generated = {0};
+	rc = model_media_options_apply(model, root);
+	if (rc)
+		return audio_gen_error(result, rc, "Invalid media model selection");
+
 	rc = audio_gen_create(model, &request, tool_context_output_dir_borrow(context->permissions),
 			      &generated);
 	if (rc != 0)
@@ -200,7 +208,7 @@ int audio_gen_init(struct tool_registry *registry, struct model *model,
 			"Images cannot accompany audio/video references. "
 			"Returns a saved local audio file. This tool does not transcribe audio.",
 		.input_schema =
-			"{\"type\":\"object\",\"properties\":{"
+			"{\"type\":\"object\",\"properties\":{" MODEL_MEDIA_OPTIONS_SCHEMA
 			"\"prompt\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":10000},"
 			"\"reference_audios\":{\"type\":\"array\",\"maxItems\":6,\"items\":{"
 			"\"type\":\"string\"},\"description\":\"Ordered MP3/WAV paths or HTTP(S) "

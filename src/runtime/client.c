@@ -4,6 +4,7 @@
 #include "runtime/protocol_dispatch.h"
 #include "runtime/runtime_internal.h"
 #include "permission/context.h"
+#include "credits.h"
 #include "agent/tools/exec_jobs.h"
 #include <nb/cleanup.h>
 #include <nb/random.h>
@@ -506,6 +507,7 @@ static int lane_settings_read(struct runtime_client_lane *lane,
 	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	struct permission_policy policy = {0};
 	char model[sizeof(lane->model_override)] = {0};
+	char model_keys[CONFIG_MODEL_KIND_COUNT][CONFIG_MODEL_KEY_MAX] = {{0}};
 	int has_permission;
 	int has_ultra;
 	int ultra;
@@ -513,6 +515,7 @@ static int lane_settings_read(struct runtime_client_lane *lane,
 	nb_mutex_lock(lane->service->lock);
 	policy = lane->permission;
 	memcpy(model, lane->model_override, sizeof(model));
+	memcpy(model_keys, lane->model_keys, sizeof(model_keys));
 	has_permission = lane->has_permission;
 	has_ultra = lane->has_ultra;
 	ultra = lane->ultra;
@@ -536,6 +539,79 @@ static int lane_settings_read(struct runtime_client_lane *lane,
 	}
 
 	if (!strcmp(request->method, "model.get")) {
+		cJSON *keys = cJSON_GetObjectItemCaseSensitive(json, "model_keys");
+		int available = 1;
+		for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+			const char *type = config_model_type_name(i);
+			if (!cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(keys, type),
+				model_keys[i]))
+				return NB_ERR_NOMEM;
+
+			if (!model_keys[i][0])
+				continue;
+
+			struct config_model_entry entry = {0};
+			int selected_rc = config_model_resolve(
+				&lane->service->owner->context.config, type, model_keys[i], &entry);
+			if (selected_rc != NB_OK) {
+				available = 0;
+				continue;
+			}
+
+			if (i == CONFIG_MODEL_TEXT && !cJSON_SetValuestring(
+			    cJSON_GetObjectItemCaseSensitive(json, "model"), entry.model))
+				return NB_ERR_NOMEM;
+
+			cJSON *media = cJSON_GetObjectItemCaseSensitive(json, "media");
+			cJSON *item;
+			cJSON_ArrayForEach(item, media) {
+				if (strcmp(runtime_client_json_string(item, "modality"), type))
+					continue;
+
+				if (!cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(item,
+				    "model"), entry.model) ||
+				    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(item,
+				    "provider"), entry.provider) ||
+				    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(item,
+				    "adapter"), entry.adapter))
+					return NB_ERR_NOMEM;
+
+				cJSON_DeleteItemFromObjectCaseSensitive(item, "seed");
+				int seed = i == CONFIG_MODEL_IMAGE &&
+					(!strcmp(entry.adapter, "volcengine-images") ||
+					 (!entry.adapter[0] &&
+					  !strcmp(entry.provider, "volcengine")));
+				if (!cJSON_AddBoolToObject(item, "seed", seed))
+					return NB_ERR_NOMEM;
+
+				struct credit_event usage = {
+					.kind = type, .provider = entry.provider,
+					.model = entry.model,
+					.image_units = i == CONFIG_MODEL_IMAGE ? 1 : 0,
+					.video_seconds = i == CONFIG_MODEL_VIDEO ? 1 : 0,
+				};
+				struct credit_charge charge = {0};
+				int estimate_rc = credit_calculate(
+					&lane->service->owner->context.config.credits,
+					&usage, &charge);
+				int quoted = estimate_rc == NB_OK && charge.price_configured &&
+					(i == CONFIG_MODEL_IMAGE || i == CONFIG_MODEL_VIDEO);
+				cJSON_DeleteItemFromObjectCaseSensitive(item, "estimated_cost");
+				cJSON_DeleteItemFromObjectCaseSensitive(item, "estimated_credits");
+				if (!(quoted ? cJSON_AddNumberToObject(item,
+				    "estimated_cost", charge.estimated_cost) :
+				    cJSON_AddNullToObject(item, "estimated_cost")) ||
+				    !(quoted ? cJSON_AddNumberToObject(item,
+				    "estimated_credits", (double)charge.credits) :
+				    cJSON_AddNullToObject(item, "estimated_credits")))
+					return NB_ERR_NOMEM;
+			}
+		}
+
+		cJSON_DeleteItemFromObjectCaseSensitive(json, "models_available");
+		if (!cJSON_AddBoolToObject(json, "models_available", available))
+			return NB_ERR_NOMEM;
+
 		if (model[0] && !cJSON_SetValuestring(
 		    cJSON_GetObjectItemCaseSensitive(json, "model"), model))
 			return NB_ERR_NOMEM;
@@ -720,6 +796,19 @@ static void dispatch_request(struct runtime_client_request_node *request)
 
 	if (rc == 0 && lane && (!strcmp(request->method, "permission.update") ||
 	    !strcmp(request->method, "model.update"))) {
+		if (!strcmp(request->method, "model.update")) {
+			const cJSON *key =
+				cJSON_GetObjectItemCaseSensitive(request->params, "model_key");
+			nb_mutex_lock(service->lock);
+			memcpy(lane->model_keys, lane->actor->context.model_keys,
+				sizeof(lane->model_keys));
+			if (key && (!runtime_client_json_string(request->params, "type")[0] ||
+			    !strcmp(runtime_client_json_string(request->params, "type"), "text")))
+				lane->model_override[0] = '\0';
+
+			nb_mutex_unlock(service->lock);
+		}
+
 		if (!strcmp(request->method, "permission.update")) {
 			struct permission_policy policy = {0};
 			rc = tool_context_get_permission_policy(lane->actor->context.tctx,

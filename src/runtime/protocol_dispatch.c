@@ -12,6 +12,7 @@
 #include "persistence/orm/history_store.h"
 #include "persistence/orm/preferences.h"
 #include "errors.h"
+#include "credits.h"
 #include <nb/cleanup.h>
 #include <nb/file.h>
 #include <nb/random.h>
@@ -535,19 +536,25 @@ static int protocol_model(struct runtime *runtime, const char *method, const cJS
 
 	if (!strcmp(method, "model.update")) {
 		const char *model = protocol_string(params, "model");
+		const cJSON *key_field = cJSON_GetObjectItemCaseSensitive(params, "model_key");
+		const char *key = cJSON_GetStringValue(key_field);
+		const char *type = protocol_string(params, "type");
 		const char *scope = protocol_string(params, "scope");
 		const cJSON *mode = cJSON_GetObjectItemCaseSensitive(params, "ultra");
 		if (!protocol_optional_string(params, "scope") ||
-		    !protocol_optional_string(params, "model"))
+		    !protocol_optional_string(params, "model") ||
+		    !protocol_optional_string(params, "type") ||
+		    (key_field && (!key || (key[0] && !config_model_key_valid(key)))) ||
+		    (key_field && model) || (type && (!key_field || !config_model_type_supported(type))))
 			return NB_ERR_INVAL;
 
-		if ((!model && !mode) || (mode && !cJSON_IsBool(mode)) ||
+		if ((!model && !mode && !key_field) || (mode && !cJSON_IsBool(mode)) ||
 		    (model &&
 		     !protocol_name_valid(model, sizeof(runtime->context.current_session.model))))
 			return NB_ERR_INVAL;
 
 		if (scope && !strcmp(scope, "defaults")) {
-			if (model || !mode)
+			if (model || key_field || !mode)
 				return NB_ERR_INVAL;
 
 			rc = runtime_model_set_ultra(runtime, cJSON_IsTrue(mode));
@@ -565,7 +572,7 @@ static int protocol_model(struct runtime *runtime, const char *method, const cJS
 				rc = NB_ERR_UNSUPPORTED;
 
 			if (rc == 0 && scope && !strcmp(scope, "session_and_defaults")) {
-				if (model || !mode || !runtime->client_parent)
+				if (model || key_field || !mode || !runtime->client_parent)
 					rc = NB_ERR_INVAL;
 				else
 					rc = runtime_model_set_ultra(runtime->client_parent,
@@ -574,6 +581,8 @@ static int protocol_model(struct runtime *runtime, const char *method, const cJS
 
 			if (rc == 0 && model)
 				rc = runtime_session_set_model(runtime, model);
+			if (rc == NB_OK && key_field)
+				rc = runtime_model_select_key(runtime, type ? type : "text", key);
 
 			if (rc == 0 && mode) {
 				int enabled = cJSON_IsTrue(mode);
@@ -609,6 +618,93 @@ static int protocol_model(struct runtime *runtime, const char *method, const cJS
 	if (!cJSON_AddBoolToObject(json, "ultra", ultra) ||
 	    !cJSON_AddStringToObject(json, "model", runtime->context.config.models.text.model))
 		return NB_ERR_NOMEM;
+
+	cJSON *keys = cJSON_AddObjectToObject(json, "model_keys");
+	cJSON *options = cJSON_AddObjectToObject(json, "model_options");
+	if (!keys || !options)
+		return NB_ERR_NOMEM;
+
+	for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+		const char *type = config_model_type_name(i);
+		cJSON *list NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		rc = config_model_keys_copy(&runtime->context.config, type, &list);
+		if (rc != NB_OK)
+			return rc;
+
+		if (!cJSON_AddStringToObject(keys, type, runtime->context.model_keys[i]) ||
+		    !cJSON_AddItemToObject(options, type, list))
+			return NB_ERR_NOMEM;
+
+		list = NULL;
+	}
+
+	if (!cJSON_AddBoolToObject(json, "models_available", !runtime->context.unavailable_model_keys))
+		return NB_ERR_NOMEM;
+
+	cJSON *catalog NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	rc = runtime_model_catalog_copy(&runtime->context.config, &catalog);
+	if (rc != NB_OK)
+		return rc;
+
+	if (!cJSON_AddItemToObject(json, "model_catalog", catalog))
+		return NB_ERR_NOMEM;
+
+	catalog = NULL;
+	cJSON *media = cJSON_AddArrayToObject(json, "media");
+	const struct config_models *models = &runtime->context.config.models;
+	const struct config_model_entry *const entries[] = {
+		&models->text,
+		&models->image,
+		&models->video,
+		&models->audio,
+	};
+	const char *const kinds[] = {"text", "image", "video", "audio"};
+	if (!media)
+		return NB_ERR_NOMEM;
+
+	for (size_t index = 0; index < NB_ARRAY_SIZE(entries); index++) {
+		const struct config_model_entry *entry = entries[index];
+		cJSON *item = cJSON_CreateObject();
+		if (!item || !cJSON_AddItemToArray(media, item)) {
+			cJSON_Delete(item);
+			return NB_ERR_NOMEM;
+		}
+
+		struct credit_event usage = {
+			.kind = kinds[index],
+			.provider = entry->provider,
+			.model = entry->model,
+			.image_units = index == 1 ? 1 : 0,
+			.video_seconds = index == 2 ? 1 : 0,
+		};
+		struct credit_charge estimate = {0};
+		int estimate_rc =
+			credit_calculate(&runtime->context.config.credits, &usage, &estimate);
+		bool quoted =
+			!estimate_rc && estimate.price_configured && (index == 1 || index == 2);
+		if (!cJSON_AddStringToObject(item, "estimate_unit",
+					     index == 1	  ? "megapixel"
+					     : index == 2 ? "second"
+							  : "unavailable") ||
+		    !(quoted ? cJSON_AddNumberToObject(item, "estimated_cost",
+						       estimate.estimated_cost)
+			     : cJSON_AddNullToObject(item, "estimated_cost")) ||
+		    !(quoted ? cJSON_AddNumberToObject(item, "estimated_credits",
+						       (double)estimate.credits)
+			     : cJSON_AddNullToObject(item, "estimated_credits")))
+			return NB_ERR_NOMEM;
+
+		if (!cJSON_AddStringToObject(item, "modality", kinds[index]) ||
+		    !cJSON_AddStringToObject(item, "provider", entry->provider) ||
+		    !cJSON_AddStringToObject(item, "model", entry->model) ||
+		    !cJSON_AddStringToObject(item, "adapter", entry->adapter) ||
+		    !cJSON_AddBoolToObject(item, "seed",
+					   index == 1 &&
+						   (!strcmp(entry->adapter, "volcengine-images") ||
+						    (!entry->adapter[0] &&
+						     !strcmp(entry->provider, "volcengine")))))
+			return NB_ERR_NOMEM;
+	}
 
 	return protocol_commit(out, &json);
 }

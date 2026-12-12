@@ -63,7 +63,7 @@ struct model_history_item;
 #define HITL_TOOLS_MAX 32
 #define HITL_TOOL_NAME_MAX 64
 #define HITL_AUTO_APPROVED_MAX 32
-#define HISTORY_SECRET_MAX 32
+#define HISTORY_SECRET_MAX 256
 
 enum hitl_verdict {
 	HITL_APPROVE,

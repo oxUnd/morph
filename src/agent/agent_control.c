@@ -3223,3 +3223,13 @@ void agent_control_set_proactive(struct agent_control *control, int proactive)
 	strcpy(control->config.multi_agent_mode, proactive ? "proactive" : "explicit");
 	nb_mutex_unlock(control->mutex);
 }
+
+void agent_control_set_context_limit(struct agent_control *control, int context_limit)
+{
+	if (!control)
+		return;
+
+	nb_mutex_lock(control->mutex);
+	control->compress.max_context_tokens = context_limit;
+	nb_mutex_unlock(control->mutex);
+}

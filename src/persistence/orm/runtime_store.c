@@ -118,6 +118,37 @@ static const struct norm_model runtime_settings_model =
 	NORM_MODEL_WITH(struct runtime_settings_row, "runtime_session_settings",
 			runtime_settings_fields, NORM_FOREIGN_KEYS(runtime_settings_foreign_keys));
 
+enum runtime_model_choice_field {
+	RUNTIME_MODEL_CHOICE_SESSION,
+	RUNTIME_MODEL_CHOICE_TYPE,
+	RUNTIME_MODEL_CHOICE_KEY
+};
+
+struct runtime_model_choice_row {
+	int64_t session_id;
+	nb_str type;
+	nb_str key;
+};
+
+static const struct norm_field runtime_model_choice_fields[] = {
+	NORM_FIELD(struct runtime_model_choice_row, session_id, NORM_TYPE_I64,
+		   NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct runtime_model_choice_row, type, 16, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct runtime_model_choice_row, key, 0, 0),
+};
+static const size_t runtime_model_choice_session = RUNTIME_MODEL_CHOICE_SESSION;
+static const struct norm_foreign_key runtime_model_choice_foreign_keys[] = {
+	{.name = NB_STR_LIT("runtime_model_choice_session_fk"),
+	 .fields = &runtime_model_choice_session,
+	 .field_count = 1,
+	 .references = &session_model,
+	 .reference_fields = &runtime_session_id,
+	 .on_delete = NORM_FK_CASCADE},
+};
+static const struct norm_model runtime_model_choice_model =
+	NORM_MODEL_WITH(struct runtime_model_choice_row, "runtime_model_choices",
+		runtime_model_choice_fields, NORM_FOREIGN_KEYS(runtime_model_choice_foreign_keys));
+
 struct runtime_turn_row {
 	nb_str turn_id;
 	bool turn_id_missing;
@@ -287,7 +318,7 @@ int runtime_store_init(struct db *db)
 	const struct norm_schema_options options = {.if_not_exists = true};
 	const struct norm_model *const models[] = {
 		&runtime_turn_model, &runtime_instance_model, &runtime_settings_model,
-		&runtime_turn_order_model};
+		&runtime_turn_order_model, &runtime_model_choice_model};
 	int rc = orm_scope_begin(db, &scope);
 
 	if (rc != NB_OK)
@@ -580,6 +611,84 @@ int runtime_store_session_settings_put(struct db *db,
 			       norm_insert(scope.connection, &runtime_settings_model, &row,
 					   &options, orm_scope_call(&scope), NULL, &error),
 			       &error);
+}
+
+int runtime_store_model_key_copy(struct db *db, int64_t session_id,
+	const char *type, char *key, size_t capacity)
+{
+	if (!type || !key || !capacity || session_id <= 0)
+		return NB_ERR_INVAL;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	struct norm_error error = {0};
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_col(&runtime_model_choice_model, RUNTIME_MODEL_CHOICE_SESSION),
+			norm_i64(session_id)),
+		norm_eq(norm_col(&runtime_model_choice_model, RUNTIME_MODEL_CHOICE_TYPE),
+			orm_string(type)),
+	};
+	const struct norm_select_query query = {
+		.where = norm_and(conditions, NB_ARRAY_SIZE(conditions)),
+		.max_rows = 1, .max_bytes = SIZE_MAX,
+	};
+	int rc = orm_scope_begin(db, &scope);
+	if (rc == NB_OK)
+		rc = orm_status(db, norm_select(scope.connection, &runtime_model_choice_model,
+			&query, orm_scope_call(&scope), &rows, &error), &error);
+
+	if (rc != NB_OK)
+		return rc;
+
+	if (!norm_rows_count(rows))
+		return NB_ERR_NO_DATA;
+
+	const struct runtime_model_choice_row *row = norm_rows_at(rows, 0);
+	return nb_str_copy_to(row->key, key, capacity);
+}
+
+int runtime_store_model_key_put(struct db *db, int64_t session_id,
+	const char *type, const char *key, const char *text_model)
+{
+	if (session_id <= 0 || !type || !key)
+		return NB_ERR_INVAL;
+
+	int rc = runtime_store_init(db);
+	if (rc != NB_OK)
+		return rc;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	const struct runtime_model_choice_row row = {
+		.session_id = session_id, .type = nb_str_from_cstr(type),
+		.key = nb_str_from_cstr(key),
+	};
+	const size_t fields[] = {RUNTIME_MODEL_CHOICE_SESSION, RUNTIME_MODEL_CHOICE_TYPE};
+	const struct norm_term excluded = norm_term_excluded(
+		norm_col(&runtime_model_choice_model, RUNTIME_MODEL_CHOICE_KEY));
+	const struct norm_assignment change = {
+		.column = norm_col(&runtime_model_choice_model, RUNTIME_MODEL_CHOICE_KEY),
+		.expression = &excluded,
+	};
+	const struct norm_conflict conflict = {
+		.action = NORM_CONFLICT_UPDATE, .fields = fields,
+		.field_count = NB_ARRAY_SIZE(fields),
+		.set = &change, .set_count = 1,
+	};
+	const struct norm_insert_options options = {.conflict = &conflict};
+	rc = orm_scope_begin(db, &scope);
+	if (rc == NB_OK)
+		rc = orm_savepoint_begin(&scope, "runtime_model_choice");
+
+	if (rc != NB_OK)
+		return rc;
+
+	rc = orm_status(db, norm_insert(scope.connection, &runtime_model_choice_model,
+		&row, &options, orm_scope_call(&scope), NULL, &error), &error);
+	if (rc == NB_OK && text_model)
+		rc = session_update_model(db, session_id, text_model);
+
+	return orm_savepoint_finish(&scope, "runtime_model_choice", rc);
 }
 
 int runtime_store_turn_put(struct db *db, const struct runtime_store_turn_input *turn)

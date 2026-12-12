@@ -1,4 +1,5 @@
 #include "runtime/output.h"
+#include "config/models.h"
 #include "agent/tool_artifact.h"
 #include <nb/err.h>
 #include "persistence/orm/output_store.h"
@@ -153,6 +154,16 @@ static int insert_output(const struct runtime_output_context *context,
 	} else {
 		return 0;
 	}
+	struct config_model_entry selected = {0};
+	const char *model_key = json_string(arguments, "model_key");
+	if (context->config && model_key && *model_key) {
+		int rc = config_model_resolve(context->config, record.kind, model_key, &selected);
+		if (rc != NB_OK)
+			return rc;
+
+		model = &selected;
+	}
+
 	record.session_id = context->session_id;
 	record.path = artifact->path;
 	record.prompt = prompt && prompt[0] ? prompt : context->request_prompt;

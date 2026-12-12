@@ -35,6 +35,10 @@ int image_gen_create(struct model *self, const char *prompt, const char *style,
 		    int image_count,
 		    const char *output_dir,
 		    struct image_result *result);
+int image_gen_create_masked(struct model *self, const char *prompt, const char *style,
+			    const char *size, const char **image_paths, int image_count,
+			    const char *mask_path, const char *output_dir,
+			    struct image_result *result);
 
 #ifdef __cplusplus
 }
