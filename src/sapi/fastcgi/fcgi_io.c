@@ -23,7 +23,9 @@ int fcgi_read_body(request_t *r, char **out, size_t *len)
 		*len = 0;
 		return 0;
 	}
-	if (r->content_length > FCGI_MAX_BODY_BYTES)
+	int limit = r->path && !strncmp(r->path, "/api/canvas/", 12) ? FCGI_CANVAS_MAX_BODY_BYTES
+								     : FCGI_MAX_BODY_BYTES;
+	if (r->content_length > limit)
 		return NB_ERR_TOO_BIG;
 	if (!r->fcgx || !r->fcgx->in)
 		return NB_ERR_INVAL;

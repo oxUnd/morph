@@ -89,7 +89,7 @@ describe("canvas geometry and persisted data", () => {
   });
 
   it("bounds the UTF-8 JSON body below the server request limit", () => {
-    const items = Array.from({ length: 60 }, (_, index) => ({
+    const items = Array.from({ length: 150 }, (_, index) => ({
       id: `note-${index}`,
       kind: "note",
       text: "界".repeat(20_000),
@@ -100,7 +100,7 @@ describe("canvas geometry and persisted data", () => {
     }));
     const parsed = canvasSchema.safeParse({ ...emptyCanvas(), items });
     expect(parsed.success).toBe(false);
-    if (!parsed.success) expect(parsed.error.issues[0].message).toContain("3 MiB");
+    if (!parsed.success) expect(parsed.error.issues[0].message).toContain("8 MiB");
   });
 
   it("persists provenance without expiring stream URLs", () => {

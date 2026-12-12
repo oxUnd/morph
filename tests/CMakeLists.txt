@@ -136,8 +136,12 @@ set(TEST_SOURCES
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/event_store.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_board.c
+	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_resources.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_tools.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_actions.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_run_document.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution_tools.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_tokens.c
 )
 
@@ -554,7 +558,7 @@ if(Python3_Interpreter_FOUND AND UNIX)
 			COMMAND ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_api.py
 				$<TARGET_FILE:morph-fastcgi>)
-		set_tests_properties(fastcgi_api_integration PROPERTIES TIMEOUT 45)
+		set_tests_properties(fastcgi_api_integration PROPERTIES TIMEOUT 90)
 	endif()
 	add_test(NAME cli_snapshot
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_snapshot.py)

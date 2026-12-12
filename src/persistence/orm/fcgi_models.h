@@ -57,6 +57,26 @@ struct orm_fcgi_canvas_command_row {
 };
 extern const struct norm_model orm_fcgi_canvas_command;
 
+struct orm_fcgi_canvas_resource_row {
+	nb_str id;
+	nb_str session_id;
+	nb_str actor_id;
+	nb_str kind;
+	nb_str value_json;
+	nb_str revision;
+	int64_t created_at;
+	int64_t updated_at;
+};
+extern const struct norm_model orm_fcgi_canvas_resource;
+
+struct orm_fcgi_canvas_lane_row {
+	nb_str id;
+	nb_str session_id;
+	nb_str actor_id;
+	int64_t runtime_id;
+};
+extern const struct norm_model orm_fcgi_canvas_lane;
+
 struct orm_fcgi_quota_profiles_row {
 	nb_str name;
 	int64_t daily_turns;

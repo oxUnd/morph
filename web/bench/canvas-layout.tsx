@@ -31,7 +31,7 @@ const file = (id: string, path: string) => ({
 const wide = file("wide-result", "canvas-wide.svg");
 const portrait = file("portrait-result", "canvas-portrait.svg");
 const result = file("target-result", "canvas-wide.svg");
-const board: CanvasDocument = {
+let board: CanvasDocument = {
   ...emptyCanvas(),
   items: [
     {
@@ -69,16 +69,39 @@ const board: CanvasDocument = {
   ],
   edges: [{ id: "connection", source: "wide", target: "target", type: "image" }],
 };
+const upgrade = new URLSearchParams(location.search).has("upgrade");
+let revision = "fixture";
+const uploads = new Map<string, File>();
+const history: { id: string; revision: string; updated_at: number; document: CanvasDocument }[] = [];
 api.listCanvas = async () => ({
+  ...(upgrade ? { workflow_api: true } : {}),
   role: "owner",
-  nodes: [{ id: "board", revision: "fixture", updated_at: 1, meta: board }],
+  nodes: [{ id: "board", revision, updated_at: 1, meta: board }],
 });
 api.fileMeta = async (_session, reference) => {
   const match = [wide, portrait, result].find((item) => item.file.path === reference.path);
-  if (!match) throw new Error(`Unknown fixture file: ${reference.path}`);
+  if (!match) {
+    const uploaded = uploads.get(reference.path);
+    if (uploaded) return { root: "workspace", path: reference.path, name: uploaded.name, type: "file", mime: uploaded.type, size_bytes: uploaded.size, modified_at: 1 };
+    throw new Error(`Unknown fixture file: ${reference.path}`);
+  }
   return { ...match.file };
 };
-api.saveCanvas = async () => ({ id: "board", revision: "fixture" });
+api.saveCanvas = async (_session, _id, document) => {
+  if (upgrade) { history.unshift({ id: revision, revision, updated_at: Date.now(), document: structuredClone(board) }); board = structuredClone(document); revision = crypto.randomUUID(); }
+  return { id: "board", revision };
+};
+api.canvasRuns = async () => ({ items: [] });
+api.canvasModels = async () => ({ media: [{ modality: "image", model: "gpt-image-2", provider: "openai", adapter: "openai-images", seed: false, estimated_cost: 0.2, estimated_credits: 200, estimate_unit: "megapixel" }] });
+api.runCanvas = async () => { throw new Error("Model execution is disabled in this isolated fixture."); };
+const resources = new Map<string, { id: string; session_id: string; author: string; revision: string; updated_at: number; name?: string; value: unknown; kind: string }>();
+api.canvasResources = async (_session, kind) => ({ items: kind === "history" ? history.map((entry) => ({ ...entry, session_id: "fixture", author: "fixture", value: { document: entry.document } })) : [...resources.values()].filter((entry) => entry.kind === kind) }) as never;
+api.canvasResource = async (_session, kind, id) => (kind === "history" ? { ...history.find((entry) => entry.id === id), value: { document: history.find((entry) => entry.id === id)?.document } } : resources.get(id)) as never;
+api.putCanvasResource = async (_session, kind, id, _revision, value) => { const resource = { id, kind, session_id: "fixture", author: "fixture", revision: crypto.randomUUID(), updated_at: Date.now(), name: (value as { name?: string }).name, value }; resources.set(id, resource); return resource as never; };
+api.removeCanvasResource = async (_session, _kind, id) => { resources.delete(id); };
+api.canvasFile = async (_session, id) => { const item = session.canvas.getSnapshot().document.items.find((item) => item.id === id); if (item?.kind !== "file") throw new Error("Unknown fixture media"); return uploads.get(item.file.path) ?? (await fetch(`/bench/${item.file.path}`)).blob(); };
+api.fileContent = async (_session, reference) => uploads.get(reference.path) ?? (await fetch(`/bench/${reference.path}`)).blob();
+api.uploadFile = async (_session, file) => { const path = `uploads/${crypto.randomUUID()}-${file.name}`; uploads.set(path, file); return { root: "workspace", path, name: file.name, type: "file", mime: file.type, size_bytes: file.size, modified_at: Date.now() / 1000 }; };
 api.createCanvas = async () => ({ id: "board", revision: "fixture" });
 const streams = new SessionStreams(() => {});
 const session = streams.get("fixture");

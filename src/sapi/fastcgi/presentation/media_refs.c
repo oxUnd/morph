@@ -205,6 +205,22 @@ int fcgi_media_track_event(struct fcgi_turn_job *job, const char *name, const ch
 				return NB_ERR_NOMEM;
 
 			generation = NULL;
+			cJSON *parameters = cJSON_AddObjectToObject(
+				cJSON_GetObjectItemCaseSensitive(job->generations, agent),
+				"parameters");
+			if (!parameters)
+				return NB_ERR_NOMEM;
+
+			const char *const names[] = {"model", "size",	  "seed",
+						     "style", "duration", "background"};
+			for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
+				const cJSON *value =
+					cJSON_GetObjectItemCaseSensitive(args, names[index]);
+				if (value && (!parameters ||
+					      !cJSON_AddItemToObject(parameters, names[index],
+								     cJSON_Duplicate(value, true))))
+					return NB_ERR_NOMEM;
+			}
 		}
 	}
 

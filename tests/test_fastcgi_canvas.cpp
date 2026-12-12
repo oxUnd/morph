@@ -10,6 +10,9 @@ extern "C" {
 #include "agent/tool_runtime.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_canvas_board.h"
+#include "persistence/orm/fcgi_canvas_resources.h"
+#include "sapi/fastcgi/services/canvas_execution.h"
+#include "sapi/fastcgi/services/canvas_run_document.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_users.h"
 #include "sapi/fastcgi/services/canvas_tools.h"
@@ -631,4 +634,148 @@ TEST_F(FastcgiCanvasTest, CommandReplayAndUndoSurviveStoreReopen)
 	EXPECT_EQ(forgotten, nullptr);
 	canvas_file_store_cleanup(&file_store);
 	EXPECT_EQ(unlink(path), 0);
+}
+
+TEST_F(FastcgiCanvasToolTest, CreativeSettingsGroupsAndReferenceIntentAreAtomic)
+{
+	ASSERT_EQ(
+		Apply("setup-creative", "0", R"([{"op":"add_frame","name":"Campaign","ref":"frame"},
+{"op":"add_note","text":"Brief","ref":"brief"},
+{"op":"add_generation","modality":"image","prompt":"Poster","ref":"poster"},
+{"op":"set_group","node_id":"@poster","group_id":"@frame"},
+{"op":"configure","node_id":"@poster","settings":{"model":"image-model","seed":42,"count":3}},
+{"op":"connect","source":"@brief","target":"@poster"}])"),
+		NB_OK);
+	cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
+	cJSON *items = cJSON_GetObjectItem(saved, "items");
+	const char *frame =
+		cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(items, 0), "id"));
+	cJSON *poster = cJSON_GetArrayItem(items, 2);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(poster, "group")), frame);
+	cJSON *edge = cJSON_GetArrayItem(cJSON_GetObjectItem(saved, "edges"), 0);
+	std::string edge_id = cJSON_GetStringValue(cJSON_GetObjectItem(edge, "id"));
+	ASSERT_EQ(Apply("reference-role", Revision(),
+			"[{\"op\":\"set_reference\",\"connection_id\":\"" + edge_id +
+				"\",\"role\":\"style\",\"strength\":0.4}]"),
+		  NB_OK);
+	std::string before = Document();
+	EXPECT_NE(Apply("invalid-role", Revision(),
+			"[{\"op\":\"set_reference\",\"connection_id\":\"" + edge_id +
+				"\",\"role\":\"invented\",\"strength\":0.4}]"),
+		  NB_OK);
+	EXPECT_EQ(Document(), before);
+}
+
+TEST_F(FastcgiCanvasTest, SyncedTemplatesRespectPrivacyAcrossBoardsAndResourceRevisions)
+{
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", note, &board), NB_OK);
+	ASSERT_EQ(canvas_board_members(store, "canvas-session", owner, "editor", "editor"), NB_OK);
+	ASSERT_EQ(store_session_attach(store, owner, "other-board", 2), NB_OK);
+	cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"name":"Private template","visibility":"personal","document":{"format":"morph.canvas","version":1,"items":[]}})");
+	char *created NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", editor, "template", "private", "0",
+				      value, &created),
+		  NB_OK);
+	cJSON *resource NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(created);
+	std::string revision = cJSON_GetStringValue(cJSON_GetObjectItem(resource, "revision"));
+	char *read NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(canvas_resource_get(store, "canvas-session", owner, "template", "private", &read),
+		  NB_ERR_NOT_FOUND);
+	EXPECT_NE(canvas_resource_remove(store, "canvas-session", owner, "template", "private",
+					 revision.c_str()),
+		  NB_OK);
+	EXPECT_EQ(canvas_resource_put(store, "canvas-session", editor, "template", "private", "0",
+				      value, nullptr),
+		  NB_ERR_AGAIN);
+	cJSON_ReplaceItemInObject(value, "visibility", cJSON_CreateString("board"));
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", editor, "template", "shared", "0",
+				      value, nullptr),
+		  NB_OK);
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "template", "shared", &read),
+		  NB_OK);
+	char *personal NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	cJSON_ReplaceItemInObject(value, "visibility", cJSON_CreateString("personal"));
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "template", "owner-private",
+				      "0", value, nullptr),
+		  NB_OK);
+	ASSERT_EQ(canvas_resource_get(store, "other-board", owner, "template", "owner-private",
+				      &personal),
+		  NB_OK);
+	char *history NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	struct fcgi_canvas_board next NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, board.revision, empty, &next),
+		  NB_OK);
+	ASSERT_EQ(canvas_resource_list(store, "canvas-session", owner, "history", &history), NB_OK);
+	cJSON *snapshots NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(history);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(snapshots, "items")), 1);
+	ASSERT_EQ(canvas_lane_attach(store, "canvas-session", owner, 1, 99), NB_OK);
+	int64_t lane = 0;
+	ASSERT_EQ(canvas_lane_get(store, "canvas-session", owner, 1, &lane), NB_OK);
+	EXPECT_EQ(lane, 99);
+	EXPECT_EQ(canvas_lane_get(store, "canvas-session", editor, 1, &lane), NB_ERR_NOT_PERMITTED);
+	char root[64] = {};
+	ASSERT_EQ(canvas_lane_root(store, owner, 99, root, sizeof(root)), NB_OK);
+	EXPECT_STREQ(root, "canvas-session");
+}
+
+TEST_F(FastcgiCanvasTest, DurablePlanAndResultSelectionRetainTheChosenTurnAsset)
+{
+	const char *document = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"image","kind":"generation","modality":"image","prompt":"Poster","x":0,"y":0,"width":360,"height":440,"settings":{"seed":42}},
+{"id":"next","kind":"generation","modality":"text","prompt":"Describe it","x":400,"y":0,"width":360,"height":440}],
+"edges":[{"id":"edge","source":"image","target":"next","role":"subject","strength":1}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", document, &board), NB_OK);
+	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"node_ids":["next"]})");
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_plan(parsed, request, &plan), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(plan, "steps")), 2);
+	char fingerprint[65];
+	ASSERT_EQ(canvas_run_fingerprint(parsed, "image", fingerprint), NB_OK);
+	char first[64] = {}, second[64] = {};
+	std::string prefix = std::string(owner) + "/";
+	ASSERT_EQ(store_artifact_register_generated(
+			  store, owner, "canvas-session", "image", "image/png", "first.png",
+			  (prefix + "first.png").c_str(), 5,
+			  R"({"turn_id":"owned-turn","tool":"img_gen"})", first),
+		  NB_OK);
+	ASSERT_EQ(store_artifact_register_generated(
+			  store, owner, "canvas-session", "image", "image/png", "second.png",
+			  (prefix + "second.png").c_str(), 5,
+			  R"({"turn_id":"owned-turn","tool":"img_gen"})", second),
+		  NB_OK);
+	ASSERT_EQ(canvas_run_record(store, "canvas-session", owner, "image", "owned-turn", "Done",
+				    fingerprint, first, nullptr),
+		  NB_OK);
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &saved), NB_OK);
+	cJSON *after NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved.document);
+	cJSON *image = cJSON_GetArrayItem(cJSON_GetObjectItem(after, "items"), 0);
+	cJSON *versions = cJSON_GetObjectItem(image, "versions");
+	ASSERT_EQ(cJSON_GetArraySize(versions), 2);
+	std::string active = cJSON_GetStringValue(cJSON_GetObjectItem(image, "active_version"));
+	const char *file_id = nullptr;
+	for (cJSON *version = versions->child; version; version = version->next) {
+		if (active == cJSON_GetStringValue(cJSON_GetObjectItem(version, "id")))
+			file_id = cJSON_GetStringValue(cJSON_GetObjectItem(version, "file_id"));
+	}
+
+	ASSERT_NE(file_id, nullptr);
+	for (cJSON *item = cJSON_GetObjectItem(after, "items")->child; item; item = item->next) {
+		if (!strcmp(file_id, cJSON_GetStringValue(cJSON_GetObjectItem(item, "id"))))
+			EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
+					     cJSON_GetObjectItem(item, "file"), "artifact")),
+				     first);
+	}
+
+	EXPECT_EQ(canvas_document_object_count(cJSON_GetObjectItem(after, "items")), 2);
+	ASSERT_EQ(canvas_run_record(store, "canvas-session", owner, "image", "owned-turn", "Done",
+				    fingerprint, first, nullptr),
+		  NB_OK);
+	struct fcgi_canvas_board replay NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, "canvas-session", owner, &replay), NB_OK);
+	EXPECT_STREQ(saved.document, replay.document);
 }

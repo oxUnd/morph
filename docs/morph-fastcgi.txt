@@ -184,7 +184,7 @@ artifact or root/path aliases are shown once; distinct files with unknown conten
 identity are preserved. File items remain in saved JSON for access checks/history,
 while the board and PNG/PDF show grouped creation steps. JSON still includes no
 media bytes. Each step retains up to 300 versions within the board's existing
-300-item/3-MiB limits. On limit failure, generated files remain in the conversation.
+300-object/3,000-file/8-MiB limits. On limit failure, generated files remain in the conversation.
 
 After upgrading, refresh existing browser tabs before editing versioned steps.
 The server rejects outdated clients that omit retained version arrays, preventing
@@ -248,28 +248,76 @@ it explicitly to collect ordinary chat artifacts while open. Workflow results
 are collected as versions of their owning step instead. Source prompts and workflow parent/turn IDs are retained where available.
 Create variant step connects a result to a new node; earlier files remain.
 Frames/grouping, locks, alignment, 16-pixel Snap and a clickable minimap organize
-the board. Import merges JSON with new IDs; export offers JSON, PNG and raster
-PDF. JSON contains references without media/access grants; image export resolves
-authenticated images and fails visibly if one cannot load. Other media are cards.
-Templates saves up to 20 named workflows in this browser by account name.
+boards. Off-screen media cards are culled; selected/editing cards remain mounted.
+Import merges JSON (8 MiB) with fresh IDs. Export offers JSON, PNG, SVG, PDF and
+ZIP with actual media. PNG/SVG/PDF share measured bounds and curved connections.
+Raster resolution is 1x/2x/4x within 8192 px and 32 megapixels. Export a selection
+or one PDF page per frame (top-to-bottom, then left-to-right). PDF is limited to
+300 pages/128 MiB. ZIP validates paths/manifest/sizes and imports by uploading and
+rebinding media: 64 MiB/file, 128 MiB total media. Partial uploads stay in Files.
+JSON and templates grant no file access. Image failures abort export visibly.
+Templates keeps 20 browser workflows and offers synced personal templates across
+boards/devices and board templates for invited members. Personal templates
+survive originating conversation deletion; references still require access.
+Editor templates cannot introduce owner files. Cross-owner reuse clears media
+references/results and asks the new owner to bind their own inputs.
 
-Typed text/image/video/audio nodes support selected/all execution. Dependencies
-run first, reusing matching completed fingerprints. Content/result changes mark
-dependent results stale; moving cards does not. Size/duration are agent requests
-subject to provider/tool support. Only owners run models, through normal runtime
-turns with configured models, approvals and quotas. Steps run sequentially with
-a 15-minute deadline. Stop cancels the owning turn and retains completed effects.
-Failures/missing outputs stop downstream execution. In-app navigation retains
-runs; reload/closing does not resume remaining browser-controlled steps. Inspect
-chat and saved running notices before retrying after an active turn finishes.
+The core supports named text/image/video/audio options through models arrays and
+[model.<type>.<key>] tables; see |morph-model-options| in morph.txt. Media tool calls
+can select model_key. Canvas /models returns the public model_catalog; the model
+select offers the original default and configured aliases for the step's output
+type. It has no free-text model input. Steps save settings.model_key; execution
+validates every selected option before admitting a run, then selects its complete
+connection on an isolated runtime lane. Unknown/removed keys and old raw-model
+settings require a new configured choice. Model metadata excludes credentials
+and endpoints. Catalog failures disable the select and offer Retry.
 
-Saves debounce 500 ms; open boards synchronize every 1.5 seconds and on focus.
-The server checks revisions atomically: stale writes return 409, missing If-Match
-returns 428. Independent fields merge; conflicts require Keep my conflicting
-changes or Use saved board and block saves/runs. Errors retain local changes for
-retry. Remote merges clear undo. Reload restores saved data only; no durable
-offline recovery. Limits: 300 items, 3 MiB JSON, 20,000 characters per note,
-64 MiB per upload, 64 invited accounts and 500 comments per board.
+Creative settings include configured model choice, size, style, seed,
+1-8 variants and duration. Image seeds require Volcengine; each variant gets a
+separate turn with an incremented seed. Reference roles and 0-1 strengths express
+intent: reference/style/composition/subject/mask/first_frame/last_frame. Hard
+parameters are validated by the media adapter. With configured pricing and an
+explicit pixel size/video duration, settings show a media-only cost estimate;
+reasoning, retries and provider adjustments are excluded. Missing prices are
+shown as unavailable. Actual tool parameters are retained with generated assets.
+Edit selected image offers rectangle/brush inpaint, crop, expand and background
+removal. Crop saves a new copy. Expand adds 25% padding per side and a precise
+alpha mask. Pixel masks require one source and a supported GPT image adapter;
+background removal requires supported transparent PNG output. Unsupported options
+fail visibly. Brush/expansion preparation is limited to 32 megapixels; crop
+retains the 4096 px capture limit. Originals remain available.
+Version review offers synchronized image zoom/pan, a before/after slider and
+synchronized video/audio playback, with history/settings and original prompts.
+It initially pairs the current version with another available version in one
+shared preview area.
+
+Durable workflows persist on the server. Up to three independent branches run
+concurrently under account quotas; dependent steps wait. Matching completed
+fingerprints reuse inputs. Changes invalidate downstream results; layout edits
+do not. Only owners execute. Browser close/reload does not stop server work.
+Each step has a 15-minute total deadline across queueing, submission, variants
+and collection. Stop records cancellation for its owning lanes and retains
+completed effects. Failed/missing/stale results stop downstream execution.
+Idempotent request/turn lookup prevents duplicate execution after lost responses.
+After a server restart, pending work and collection resume; an abandoned active
+model turn is reported interrupted and requires an explicit retry.
+
+Saves debounce 500 ms; boards synchronize every 1.5 seconds and on focus. Atomic
+If-Match rejects stale writes (409) and missing revisions (428). Independent
+fields merge, with undo/redo rebased onto remote changes. Conflicts require an
+explicit choice before saves/runs. IndexedDB retains unsaved per-account/session/
+tab drafts (10 per account/board) for up to 30 days, including recovery after an offline initial load.
+Reconnect reconciles before saving. Storage errors are visible. Project history
+retains 20 previous snapshots; restore is a normal undoable revision-checked edit.
+Presence shows authenticated cursor/selection updates and expires after 30 seconds.
+Undo history (50), selection and viewport remain tab-local; presence is not a
+keystroke CRDT. Limits: 300 visible objects plus 3,000 file records, 8 MiB JSON,
+300 versions/step, 20,000 characters/note, 64 invited accounts, 500 comments.
+Synced resources use /api/canvas/:session/resources/{template,history,presence}
+and /:resource with If-Match writes; history is server-written, not viewer-readable.
+Owner-only /plan, /models and /runs expose preview, capabilities and durable runs;
+/runs/:run/cancel targets one run. Retention: 32 recent runs, 64 templates in the
+personal/board query scope, 128 live presences and 192 MiB/resource scope.
 
 Share & discuss invites existing accounts as viewer/editor. Boards appear in
 workspace and /canvases/:session. Viewers view/export/comment; editors also edit
@@ -279,14 +327,14 @@ chat/other-file access. Every request checks authority; revocation clears cached
 board data on next sync. Already downloaded bytes cannot be recalled. Comments
 record server-verified authors. No anonymous sharing.
 
-Only FastCGI registers canvas_inspect and canvas_apply through its runtime
+Only FastCGI registers canvas_inspect, canvas_apply, canvas_plan, canvas_run and canvas_result through its runtime
 platform callback. CLI and other frontends omit them. There are no legacy tool
-aliases. Both tools resolve the authenticated runtime/root conversation through
+aliases. These tools resolve the authenticated runtime/root conversation through
 the independent Web-session mapping; callers cannot supply a session or actor.
 Database access, atomic commits and durable command records remain in ORM models.
 
 canvas_inspect returns bounded previews with revision, item_count, offset,
-has_more and next_offset. Choose view=items (default), connections, assets or
+has_more and next_offset. Choose view=items (default), connections, runs, assets or
 versions. node_id selects one item; versions requires a generation node_id.
 Assets lists this conversation's registered generated files and their resource
 IDs. Pages default to 10 entries, at most 20; follow next_offset while has_more.
@@ -304,6 +352,9 @@ Each operation accepts only its declared fields:
   resize         node_id, width, height
   set_text       node_id, text (notes only)
   set_prompt     node_id, prompt (generation steps only)
+  configure      node_id, settings (replaces generation settings)
+  set_group      node_id, group_id (frame ID/@ref or null)
+  set_reference  connection_id, role, strength (0-1)
   connect        source, target (target must be a generation step)
   disconnect     connection_id
   remove         node_id
@@ -317,6 +368,13 @@ ready asset from the current owner/conversation, supplying its real recorded
 metadata; metadata and file paths cannot be forged through operation parameters.
 An already-retained file/connection is reused. Use rename to change its name.
 Names apply to file cards, notes, frames and generation steps, including exports.
+
+canvas_plan previews dependencies with node_ids, revision and request_id.
+canvas_run starts the durable run using those fields; identical retries replay it.
+Use cancel_run to stop a named run. Optional revision_node/revision_version choose
+a retained result to revise. canvas_result({asset_id:...}) selects a ready asset
+from the calling workflow turn; it never marks a final deliverable or permits
+choosing another turn's output. Normal Full/Read Only/Ask/Auto policies apply.
 
 Example: canvas_apply({request_id:"prepare-scene", revision:"<inspected>",
   operations:[{op:"add_file", asset_id:"<asset ID>", name:"Fight scene", ref:"clip"},
@@ -691,7 +749,8 @@ names. Interrupted transfers are cleaned up. Removing a draft attachment does
 not delete its uploaded file. Uploaded files survive reload/restart and remain
 available through Files; local selections before upload clear on navigation or
 reload. The nginx example permits 64 MiB request bodies; custom proxies must
-also allow uploads of that size. JSON requests retain the 4 MiB limit.
+also allow uploads of that size. General JSON requests retain the 4 MiB limit; /api/canvas/ accepts 9 MiB
+request envelopes with an 8 MiB serialized board limit.
 
 File references use the authenticated file manager protocol. At submission the
 server resolves and checks each file inside the user's mounts, then gives runtime

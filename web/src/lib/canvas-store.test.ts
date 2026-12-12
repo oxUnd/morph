@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { getToken } from "./auth";
 import { type CanvasDocument, type CanvasItem, type CanvasRecord, emptyCanvas } from "./canvas";
+import { CanvasRecovery } from "./canvas-recovery";
 import { CanvasStore } from "./canvas-store";
 
 vi.mock("./api", () => ({
@@ -9,7 +10,10 @@ vi.mock("./api", () => ({
   errorMessage: (error: Error) => error.message,
   isApiError: (error: { status?: number }) => typeof error.status === "number",
 }));
-vi.mock("./auth", () => ({ getToken: vi.fn(() => "owner") }));
+vi.mock("./auth", () => ({
+  getToken: vi.fn(() => "owner"),
+  getAuthSnapshot: () => ({ username: "owner" }),
+}));
 const note: CanvasItem = {
   id: "note",
   kind: "note",
@@ -220,4 +224,116 @@ describe("session canvas persistence", () => {
     await store.flush();
     expect(api.saveCanvas).not.toHaveBeenCalled();
   });
+});
+
+describe("canvas recovery and collaboration history", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("opens an offline unsaved draft and reconciles independent changes before saving", async () => {
+    const base = { ...emptyCanvas(), items: [note] };
+    vi.spyOn(CanvasRecovery.prototype, "read").mockResolvedValue({
+      key: "draft",
+      account: "owner",
+      session: "session",
+      base,
+      document: { ...base, items: [{ ...note, text: "Offline direction" }] },
+      updated_at: Date.now(),
+    });
+    vi.mocked(api.listCanvas).mockRejectedValueOnce(new Error("Offline"));
+    const store = new CanvasStore("session");
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({
+      ready: true,
+      offline: true,
+      recovered: true,
+      dirty: true,
+    });
+    store.edit([{ ...note, text: "Offline direction", y: 40 }]);
+    remote = [
+      {
+        id: "board",
+        revision: "remote",
+        updated_at: 1,
+        meta: { ...base, items: [{ ...note, x: 400 }] },
+      },
+    ];
+    await store.flush();
+    expect(store.getSnapshot().offline).toBe(false);
+    expect(store.getSnapshot().document.items[0]).toMatchObject({
+      text: "Offline direction",
+      x: 400,
+      y: 40,
+    });
+    expect(api.saveCanvas).toHaveBeenCalledOnce();
+  });
+  it("undoes local text while preserving an independent remote position", async () => {
+    const base = { ...emptyCanvas(), items: [note] };
+    remote = [{ id: "board", revision: "base", updated_at: 1, meta: base }];
+    const store = new CanvasStore("session");
+    await store.load();
+    store.edit([{ ...note, text: "My change" }]);
+    remote = [
+      {
+        id: "board",
+        revision: "next",
+        updated_at: 2,
+        meta: { ...base, items: [{ ...note, x: 500 }] },
+      },
+    ];
+    await store.sync();
+    store.undo();
+    expect(store.getSnapshot().document.items[0]).toMatchObject({ text: note.text, x: 500 });
+  });
+});
+
+it("accepts a complete server dependency chain without marking its new results stale", async () => {
+  const first: CanvasItem = {
+    id: "first",
+    kind: "generation",
+    modality: "text",
+    prompt: "Brief",
+    x: 0,
+    y: 0,
+    width: 360,
+    height: 440,
+    status: "idle",
+  };
+  const next: CanvasItem = { ...first, id: "next", x: 400, prompt: "Rewrite" };
+  const base = {
+    ...emptyCanvas(),
+    items: [first, next],
+    edges: [{ id: "input", source: first.id, target: next.id }],
+  };
+  remote = [{ id: "board", revision: "base", updated_at: 1, meta: base }];
+  const store = new CanvasStore("session");
+  await store.load();
+  remote = [
+    {
+      id: "board",
+      revision: "completed",
+      updated_at: 2,
+      meta: {
+        ...base,
+        items: [first, next].map((item) => ({
+          ...item,
+          status: "completed",
+          output_text: `Completed ${item.id}`,
+          versions: [
+            {
+              id: `v-${item.id}`,
+              text: `Completed ${item.id}`,
+              prompt: item.prompt,
+              created_at: 1,
+            },
+          ],
+          active_version: `v-${item.id}`,
+          fingerprint: "native-fingerprint",
+        })),
+      },
+    },
+  ];
+  await store.sync();
+  expect(
+    store.getSnapshot().document.items.map((item) => item.kind === "generation" && item.status),
+  ).toEqual(["completed", "completed"]);
+  expect(store.getSnapshot().dirty).toBe(false);
 });

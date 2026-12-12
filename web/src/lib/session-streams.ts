@@ -446,7 +446,11 @@ export class SessionStream {
   respond = async (interactionId: string, action: ActionRequest) => {
     this.update({ actionBusy: interactionId, error: null });
     try {
-      await api.postAction(this.id, action.type, action.payload);
+      const pending = this.view.state.pending.find((item) => item.id === interactionId);
+      await api.postAction(this.id, action.type, {
+        ...action.payload,
+        ...(pending?.turnId ? { turn_id: pending.turnId } : {}),
+      });
       this.dispatch({ type: "resolve", id: interactionId });
     } catch (error) {
       this.update({ error: errorMessage(error) });

@@ -175,8 +175,8 @@ poll_timeout_seconds  = 1800
 
 # Named model options are supported for text, image, video and audio.
 # Keep each section's model/provider/connection as its original default.
-# Add models = ["fast", "quality"] INSIDE the corresponding [model.<type>]
-# section, then add its named tables, for example:
+# To customize, replace the existing models array in [model.<type>] with
+# models = ["fast", "quality"], then add its named tables, for example:
 # [model.image.fast]
 # model = "your-fast-image-model-id"
 # [model.image.quality]

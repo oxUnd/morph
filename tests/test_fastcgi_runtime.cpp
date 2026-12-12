@@ -5,7 +5,14 @@ extern "C" {
 #include "sapi/fastcgi/presentation/media_refs.h"
 #include "sapi/fastcgi/services/turn_job_internal.h"
 #include "sapi/fastcgi/session_store.h"
+#include "sapi/fastcgi/services/canvas_tools.h"
+#include "sapi/fastcgi/services/canvas_execution.h"
+#include "agent/tool_context.h"
+#include "agent/tool_runtime.h"
 #include "persistence/orm/fcgi_sessions.h"
+#include "persistence/orm/fcgi_quota.h"
+#include "persistence/orm/fcgi_users.h"
+#include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/database.h"
 #include "persistence/orm/session.h"
@@ -17,6 +24,7 @@ extern "C" {
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 class FastcgiRuntimeTest : public testing::Test
@@ -95,6 +103,129 @@ TEST_F(FastcgiRuntimeTest, RejectsInvalidPrincipalsAndStoppedRequests)
 	fcgi_bridge_stop(bridge);
 	EXPECT_EQ(fcgi_bridge_request(bridge, "alice", "session.create", params, nullptr),
 		  NB_ERR_CLOSED);
+}
+
+TEST_F(FastcgiRuntimeTest, CanvasLanesCopyCompleteTypeScopedModelChoices)
+{
+	fcgi_bridge_shutdown(bridge);
+	bridge = nullptr;
+	std::ofstream config(root + "/config.toml", std::ios::app);
+	config << "models=['alternate']\n[model.text.alternate]\n"
+		"provider='deepseek'\nadapter='deepseek'\nmodel='chosen-text'\n"
+		"api_base='http://127.0.0.1:1/v1'\napi_key='private-text-key'\n"
+		"[model.image]\nmodels=['poster']\n[model.image.poster]\n"
+		"model='chosen-image'\n"
+		"[model.video]\nmodels=['clip']\n[model.video.clip]\nmodel='chosen-video'\n"
+		"[model.audio]\nmodels=['voice']\n[model.audio.voice]\n"
+		"model='chosen-audio'\nprovider='volcengine'\n"
+		"api_base='http://127.0.0.1:1/v1'\napi_key='private-audio-key'\n";
+	config.close();
+	ASSERT_EQ(fcgi_bridge_init(&bridge, store, (root + "/web.db").c_str()), NB_OK);
+	char actor[64] = {0};
+	ASSERT_EQ(store_install_user(store, "alias-owner", "model-alias-test-password", actor),
+		NB_OK);
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_request(bridge, actor, "session.create", nullptr, &created), NB_OK);
+	const char *display = cJSON_GetStringValue(cJSON_GetObjectItem(created, "display_id"));
+	int64_t id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_EQ(store_session_attach(store, actor, display, id), NB_OK);
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, display, actor, "0",
+		"{\"format\":\"morph.canvas\",\"version\":1,\"items\":[]}", &board), NB_OK);
+	const char *const types[] = {"text", "image", "video", "audio"};
+	const char *const keys[] = {"alternate", "poster", "clip", "voice"};
+	for (size_t i = 0; i < 4; i++) {
+		cJSON *choice NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		cJSON_AddStringToObject(choice, "type", types[i]);
+		cJSON_AddStringToObject(choice, "model_key", keys[i]);
+		ASSERT_EQ(fcgi_bridge_session_request(bridge, actor, display,
+			"model.update", choice, nullptr), NB_OK);
+	}
+
+	ASSERT_EQ(fcgi_bridge_canvas_prepare(bridge, actor, display, 1), NB_OK);
+	cJSON *lane NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_canvas_request(bridge, actor, display, 1,
+		"model.get", nullptr, &lane), NB_OK);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(lane, "model")), "chosen-text");
+	cJSON *selected = cJSON_GetObjectItem(lane, "model_keys");
+	for (size_t i = 0; i < 4; i++) {
+		const char *key = cJSON_GetStringValue(cJSON_GetObjectItem(selected, types[i]));
+		EXPECT_STREQ(key, keys[i]);
+	}
+
+	char *encoded NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(lane);
+	ASSERT_NE(encoded, nullptr);
+	EXPECT_EQ(std::string(encoded).find("private-text-key"), std::string::npos);
+	EXPECT_EQ(std::string(encoded).find("private-audio-key"), std::string::npos);
+	EXPECT_EQ(std::string(encoded).find("127.0.0.1"), std::string::npos);
+}
+
+static void runtime_test_tool_context_cleanup(struct tool_context **context)
+{
+	tool_context_destroy(*context);
+	*context = nullptr;
+}
+
+TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReviewerSemantics)
+{
+	fcgi_bridge_shutdown(bridge);
+	bridge = nullptr;
+	std::ofstream config(root + "/config.toml", std::ios::app);
+	config << "api_base='http://127.0.0.1:1/v1'\nretry_count=0\n";
+	config.close();
+	ASSERT_EQ(fcgi_bridge_init(&bridge, store, (root + "/web.db").c_str()), NB_OK);
+	char actor[64] = {0};
+	ASSERT_EQ(store_install_user(store, "policy-owner", "canvas-policy-test-password", actor),
+		NB_OK);
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_request(bridge, actor, "session.create", nullptr, &created), NB_OK);
+	const char *display = cJSON_GetStringValue(cJSON_GetObjectItem(created, "display_id"));
+	int64_t id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_EQ(store_session_attach(store, actor, display, id), NB_OK);
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, display, actor, "0",
+		R"({"format":"morph.canvas","version":1,"items":[{"id":"brief","kind":"generation",
+"modality":"text","prompt":"Brief","x":0,"y":0,"width":360,"height":440}]})", &board), NB_OK);
+	struct tool_context *context NB_CLEANUP(runtime_test_tool_context_cleanup) =
+		tool_context_create(nullptr, root.c_str(), (root + "/output").c_str());
+	ASSERT_NE(context, nullptr);
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	registry.permission_context = context;
+	ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, store), NB_OK);
+	ASSERT_EQ(canvas_execution_tools_register(&registry, context, bridge, store), NB_OK);
+	struct tool_runtime_context runtime{};
+	runtime.user_id = actor;
+	runtime.memory_session_id = id;
+	runtime.credit_session_id = display;
+	runtime.permission_context = context;
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	result.runtime = &runtime;
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON_AddStringToObject(request, "request_id", "durable");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	cJSON_AddItemToArray(cJSON_AddArrayToObject(request, "node_ids"),
+		cJSON_CreateString("brief"));
+	char *input NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(request);
+	ASSERT_NE(input, nullptr);
+	for (const permission_policy &policy : std::vector<permission_policy>{
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL}}) {
+		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+		EXPECT_EQ(tool_exec(&registry, "canvas_plan", input, &result), NB_OK);
+		EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_ERR_NOT_PERMITTED);
+		EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"runs\"}", &result),
+			NB_OK);
+		EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 0);
+	}
+
+	const permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
+	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"runs\"}", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 1);
 }
 
 TEST_F(FastcgiRuntimeTest, SharingBoundsMemoryHeavyRequestsAndReleasesAdmission)
@@ -339,4 +470,36 @@ TEST_F(FastcgiRuntimeTest, HistoryOwnsArtifactPlacementAndRecoversLegacyIdentity
 	EXPECT_EQ(cJSON_GetArraySize(
 			  cJSON_GetObjectItem(cJSON_GetArrayItem(page_items, 0), "artifacts")),
 		  1);
+}
+
+TEST_F(FastcgiRuntimeTest, IdempotentCanvasTurnLookupNeverChargesQuotaTwice)
+{
+	char user[64] = {};
+	ASSERT_EQ(store_install_user(store, "canvas-owner", "canvas-test-password", user), NB_OK);
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_request(bridge, user, "session.create", params, &created), NB_OK);
+	int64_t runtime_id =
+		static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_EQ(store_session_attach(store, user, "canvas-quota-session", runtime_id), NB_OK);
+	cJSON *accepted NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_start_key(bridge, user, "canvas-quota-session", "Generate a brief",
+					"Generate a brief", "stable-canvas-operation", &accepted),
+		  NB_OK);
+	std::string turn = cJSON_GetStringValue(cJSON_GetObjectItem(accepted, "turn_id"));
+	for (int attempt = 0; attempt < 3; attempt++) {
+		cJSON *replayed NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+		ASSERT_EQ(fcgi_bridge_start_key(bridge, user, "canvas-quota-session",
+						"Generate a brief", "Generate a brief",
+						"stable-canvas-operation", &replayed),
+			  NB_OK);
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(replayed, "turn_id")),
+			     turn.c_str());
+	}
+
+	char *quota NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(store_user_quota_json(store, user, &quota), NB_OK);
+	cJSON *snapshot NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(quota);
+	cJSON *turns = cJSON_GetObjectItem(cJSON_GetObjectItem(snapshot, "daily"), "turns");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(turns, "used")), 1);
 }

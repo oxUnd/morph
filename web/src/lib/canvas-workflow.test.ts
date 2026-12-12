@@ -16,6 +16,9 @@ vi.mock("./api", () => ({
     postAction: vi.fn(),
     listArtifacts: vi.fn(),
     fileMeta: vi.fn(),
+    runCanvas: vi.fn(),
+    canvasRuns: vi.fn(),
+    cancelCanvasRun: vi.fn(),
   },
   errorMessage: (error: Error) => error.message,
   isApiError: () => false,
@@ -263,10 +266,10 @@ describe("executable canvas workflows", () => {
     const running = runner.run(["text"]);
     await vi.advanceTimersByTimeAsync(0);
     await runner.cancel();
-    saved();
     await running;
     expect(submit).not.toHaveBeenCalled();
     expect(runner.getSnapshot().running).toBe(false);
+    saved();
   });
 
   it("fails missing media outputs and does not continue to a dependent node", async () => {
@@ -301,5 +304,86 @@ describe("executable canvas workflows", () => {
     expect(await workflowFingerprint(stream.canvas.getSnapshot().document, "image")).not.toBe(
       fingerprint,
     );
+  });
+});
+
+describe("durable server workflow client", () => {
+  it("recovers simultaneous active steps from the server and ignores overlapping polls", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { runner } = await setup();
+    const record = {
+      id: "run",
+      session_id: "session",
+      author: "owner",
+      revision: "r",
+      updated_at: 1,
+      value: {
+        status: "running" as const,
+        completed: 0,
+        total: 2,
+        request: { request_id: "run", revision: "0", node_ids: ["a", "b"] },
+        steps: [
+          { node_id: "a", status: "running" },
+          { node_id: "b", status: "running" },
+        ],
+      },
+    };
+    let resolve: (value: { items: (typeof record)[] }) => void = () => {};
+    vi.mocked(api.canvasRuns).mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const sync = runner.syncRemote();
+    await runner.syncRemote();
+    expect(api.canvasRuns).toHaveBeenCalledOnce();
+    resolve({ items: [record] });
+    await sync;
+    expect(runner.getSnapshot()).toMatchObject({ running: true, active: ["a", "b"], total: 2 });
+    vi.mocked(api.cancelCanvasRun).mockResolvedValue({
+      ...record,
+      value: { ...record.value, status: "cancelled" },
+    });
+    await runner.cancel();
+    expect(runner.getSnapshot().running).toBe(false);
+  });
+  it("cancels the exact late accepted run after cancellation during submission", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { runner } = await setup();
+    const record = {
+      id: "late",
+      session_id: "session",
+      author: "owner",
+      revision: "r",
+      updated_at: 1,
+      value: {
+        status: "queued" as const,
+        completed: 0,
+        total: 1,
+        request: { request_id: "late", revision: "0", node_ids: ["a"] },
+        steps: [{ node_id: "a", status: "pending" }],
+      },
+    };
+    let accept: (value: typeof record) => void = () => {};
+    vi.mocked(api.runCanvas).mockImplementation(
+      () =>
+        new Promise((done) => {
+          accept = done;
+        }),
+    );
+    vi.mocked(api.cancelCanvasRun).mockResolvedValue({
+      ...record,
+      value: { ...record.value, status: "cancelled" },
+    });
+    const running = runner.run(["a"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.runCanvas).toHaveBeenCalledOnce();
+    await runner.cancel();
+    await running;
+    accept(record);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.cancelCanvasRun).toHaveBeenCalledWith("session", "late");
+    expect(runner.getSnapshot().running).toBe(false);
   });
 });

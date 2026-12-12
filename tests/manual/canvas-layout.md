@@ -38,3 +38,14 @@ version comparison. It closes version review with a real pointer click on X,
 checks selection retention, and switches from a landscape to a portrait result.
 Screenshots and measurements are saved under `build/canvas-layout-browser/`.
 Ctrl+C stops the fixture server after the runner finishes.
+
+
+For manual upgrade checks, open
+`http://127.0.0.1:5185/bench/canvas-layout.html?upgrade=1`.
+This enables synthetic server resources, creative settings, local crop uploads,
+comparison controls and media exports. It keeps files/resources in memory and
+explicitly rejects model execution. Test SVG/PNG/PDF/ZIP downloads, ZIP import,
+brush/crop/expand selection and synced templates/history separately. This fixture
+is for UI checks; real permissions and durable execution are covered by the
+FastCGI integration suite. A missing browser surface is a validation gap, not a
+passing visual regression.

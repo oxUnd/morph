@@ -1,0 +1,79 @@
+#include "sapi/fastcgi/handlers/handlers.h"
+#include "sapi/fastcgi/services/canvas_execution.h"
+#include "sapi/fastcgi/agent_bridge.h"
+#include "persistence/orm/fcgi_canvas_resources.h"
+#include <nb/cleanup.h>
+#include <string.h>
+#include <stdlib.h>
+
+void handle_canvas_runs(request_t *request)
+{
+	const char *session = path_param_borrow(request, "id");
+	const char *id = path_param_borrow(request, "run");
+	char *result NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc;
+	if (strstr(request->path, "/models")) {
+		cJSON *models NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		rc = fcgi_bridge_session_request(request->bridge, request->user_id, session,
+						 "model.get", NULL, &models);
+		if (!rc) {
+			result = cJSON_PrintUnformatted(models);
+			if (!result)
+				rc = NB_ERR_NOMEM;
+		}
+	} else if (!strcmp(request->method, "GET")) {
+		rc = id ? canvas_resource_get(request->store, session, request->user_id, "run", id,
+					      &result)
+			: canvas_resource_list(request->store, session, request->user_id, "run",
+					       &result);
+	} else if (id) {
+		rc = canvas_execution_cancel(request->bridge, request->store, session,
+					     request->user_id, id, &result);
+	} else {
+		cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		rc = fcgi_request_object(request, &value);
+		if (!rc)
+			rc = canvas_execution_submit(request->bridge, request->store,
+				session, request->user_id,
+						     value, strstr(request->path, "/plan") != NULL,
+						     &result);
+	}
+
+	if (!rc && !strcmp(request->method, "GET") && !id && !strstr(request->path, "/models")) {
+		cJSON *list NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result);
+		cJSON *items = cJSON_GetObjectItemCaseSensitive(list, "items");
+		for (cJSON *item = items ? items->child : NULL; item; item = item->next) {
+			cJSON *steps = cJSON_GetObjectItemCaseSensitive(
+				cJSON_GetObjectItemCaseSensitive(item, "value"), "steps");
+			for (cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
+				const char *const fields[] = {"input", "prompt", "settings"};
+				for (size_t index = 0; index < NB_ARRAY_SIZE(fields); index++)
+					cJSON_DeleteItemFromObjectCaseSensitive(step,
+										fields[index]);
+			}
+		}
+
+		char *compact NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(list);
+		if (compact) {
+			free(result);
+			result = compact;
+			compact = NULL;
+		} else {
+			rc = NB_ERR_NOMEM;
+		}
+	}
+
+	if (!rc)
+		reply_200_json(request, result);
+	else if (rc == NB_ERR_INVAL || rc == NB_ERR_NOT_FOUND)
+		reply_json(request, rc == NB_ERR_NOT_FOUND ? 404 : 400,
+			"{\"error\":\"Canvas input or configured model option is unavailable. "
+			"Choose a model from the configured options before running.\"}");
+	else if (rc == NB_ERR_BUSY || rc == NB_ERR_EXISTS || rc == NB_ERR_AGAIN)
+		reply_json(request, 409,
+			   "{\"error\":\"Canvas changed, a workflow is already running, "
+			   "or request_id was reused with different arguments. Refresh before "
+			   "retrying.\"}");
+	else
+		reply_runtime_error(request, rc);
+}

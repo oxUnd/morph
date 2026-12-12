@@ -1,0 +1,26 @@
+#ifndef MORPH_FCGI_CANVAS_EXECUTION_H
+#define MORPH_FCGI_CANVAS_EXECUTION_H
+
+#include "cJSON.h"
+#include <stdbool.h>
+
+struct fcgi_bridge;
+struct session_store;
+struct canvas_execution;
+struct tool_context;
+struct tool_registry;
+
+int canvas_execution_open(struct fcgi_bridge *bridge, struct session_store *store,
+			  struct canvas_execution **out);
+void canvas_execution_stop(struct canvas_execution *service);
+void canvas_execution_close(struct canvas_execution *service);
+int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
+	const char *session, const char *actor, const cJSON *request, bool preview, char **out);
+int canvas_execution_cancel(struct fcgi_bridge *bridge, struct session_store *store,
+			    const char *session, const char *actor, const char *id, char **out);
+int canvas_execution_result(struct session_store *store, const char *session, const char *actor,
+			    const char *turn_id, const char *asset_id);
+int canvas_execution_tools_register(struct tool_registry *tools, struct tool_context *context,
+				    struct fcgi_bridge *bridge, struct session_store *store);
+
+#endif

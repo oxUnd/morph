@@ -14,11 +14,12 @@ import {
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { useSessionStreams } from "@/hooks/use-session-stream";
-import { CANVAS_LIMIT, type CanvasItem, canvasOutputType } from "@/lib/canvas";
+import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
+import { CanvasCreativeSettings } from "./canvas-settings";
 
 function useWorkflow(store: CanvasStore) {
   const runner = useSessionStreams().get(store.sessionId).canvasWorkflow;
@@ -107,7 +108,9 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
       className={`shrink-0 border-b border-border px-4 py-2 text-xs ${progress.error ? "text-destructive" : "text-muted-foreground"}`}
     >
       {progress.error ??
-        `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`}
+        (store.getSnapshot().serverRuns
+          ? `Completed ${progress.completed} of ${progress.total} · ${progress.active.length} active branches. Approvals appear in the conversation; results stay in their steps.`
+          : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
     </p>
   );
 }
@@ -272,7 +275,7 @@ export function CanvasWorkflowPanel({
                     return (
                       <li
                         key={edge.id}
-                        className="flex items-center gap-2 rounded-md bg-muted px-2 py-1"
+                        className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-2 py-1"
                       >
                         <InputIcon className="size-3.5 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{label(input)}</span>
@@ -289,6 +292,61 @@ export function CanvasWorkflowPanel({
                         >
                           <Unplug />
                         </Button>
+                        <label className="flex w-full items-center gap-2 text-muted-foreground">
+                          Role
+                          <select
+                            aria-label={`Reference role for ${label(input)}`}
+                            value={edge.role ?? "reference"}
+                            onChange={(event) =>
+                              store.change({
+                                ...document,
+                                edges: document.edges?.map((current) =>
+                                  current.id === edge.id
+                                    ? { ...current, role: event.target.value as typeof edge.role }
+                                    : current,
+                                ),
+                              })
+                            }
+                            className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-1"
+                          >
+                            {[
+                              "reference",
+                              "style",
+                              "composition",
+                              "subject",
+                              "mask",
+                              "first_frame",
+                              "last_frame",
+                            ].map((role) => (
+                              <option key={role} value={role}>
+                                {role.replaceAll("_", " ")}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex w-full items-center gap-2 text-muted-foreground">
+                          Strength
+                          <input
+                            aria-label={`Reference strength for ${label(input)}`}
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={edge.strength ?? 1}
+                            onChange={(event) =>
+                              store.change({
+                                ...document,
+                                edges: document.edges?.map((current) =>
+                                  current.id === edge.id
+                                    ? { ...current, strength: Number(event.target.value) }
+                                    : current,
+                                ),
+                              })
+                            }
+                            className="min-w-0 flex-1"
+                          />
+                          <span>{Math.round((edge.strength ?? 1) * 100)}%</span>
+                        </label>
                       </li>
                     );
                   })}
@@ -297,6 +355,15 @@ export function CanvasWorkflowPanel({
               <details className="border-t border-border pt-3">
                 <summary className="cursor-pointer font-medium">Settings</summary>
                 <div className="mt-3 space-y-3">
+                  <CanvasCreativeSettings
+                    sessionId={store.sessionId}
+                    modality={node.modality}
+                    settings={node.settings}
+                    onChange={(settings) => patch({ settings })}
+                    disabled={readonly}
+                    server={state.serverRuns && state.role === "owner"}
+                    basic={false}
+                  />
                   <label className="block text-muted-foreground">
                     Output
                     <select
@@ -305,6 +372,7 @@ export function CanvasWorkflowPanel({
                       onChange={(event) =>
                         patch({
                           modality: event.target.value as "text" | "image" | "video" | "audio",
+                          settings: { ...node.settings, model: undefined, model_key: undefined },
                         })
                       }
                       className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
@@ -363,8 +431,9 @@ export function CanvasWorkflowPanel({
             </p>
             {node.status === "running" && !progress.running && (
               <p role="status" className="mt-3 text-muted-foreground">
-                This saved step was running in another page. Check chat before retrying; reloading
-                does not resume the remaining workflow.
+                {state.serverRuns
+                  ? "Refresh the server workflow status before retrying this saved step. Completed files remain available."
+                  : "This saved step was running in another page. Check chat before retrying; reloading does not resume the remaining workflow."}
               </p>
             )}
           </>
@@ -390,7 +459,7 @@ export function CanvasWorkflowPanel({
               size="sm"
               variant="secondary"
               className="mt-4 w-full"
-              disabled={readonly || items.length >= CANVAS_LIMIT}
+              disabled={readonly || canvasObjectCount(items) >= CANVAS_LIMIT}
               onClick={() => {
                 const type = canvasOutputType(node);
                 const id = crypto.randomUUID();

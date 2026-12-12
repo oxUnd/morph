@@ -14,7 +14,14 @@ export interface ManagedFile extends FileReference {
   modified_at: number;
   version?: string;
   stream_url?: string;
-  generation?: { prompt?: string; tool?: string; artifact_id?: string; session_id?: string };
+  generation?: {
+    prompt?: string;
+    tool?: string;
+    artifact_id?: string;
+    session_id?: string;
+    turn_id?: string;
+    parameters?: Record<string, unknown>;
+  };
 }
 export interface CanvasFileSource {
   itemId: string;

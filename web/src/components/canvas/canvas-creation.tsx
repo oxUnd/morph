@@ -12,6 +12,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasCreativeSettings } from "./canvas-settings";
 
 export function CanvasCreation({
   store,
@@ -27,6 +28,7 @@ export function CanvasCreation({
   const [direction, setDirection] = useState("");
   const [modality, setModality] = useState<CanvasGeneration["modality"]>("image");
   const [error, setError] = useState("");
+  const [settings, setSettings] = useState<CanvasGeneration["settings"]>();
   const inputs = store
     .getSnapshot()
     .document.items.filter((item) => references.includes(item.id) && item.kind !== "frame");
@@ -38,7 +40,12 @@ export function CanvasCreation({
         modality,
         direction.trim(),
       );
-      store.change(next.document);
+      store.change({
+        ...next.document,
+        items: next.document.items.map((item) =>
+          item.id === next.id ? { ...item, settings } : item,
+        ),
+      });
       if (store.getSnapshot().error) throw new Error(store.getSnapshot().error as string);
       onCreated(next.id);
     } catch (failure) {
@@ -109,7 +116,10 @@ export function CanvasCreation({
         <select
           aria-label="Creation output type"
           value={modality}
-          onChange={(event) => setModality(event.target.value as CanvasGeneration["modality"])}
+          onChange={(event) => {
+            setModality(event.target.value as CanvasGeneration["modality"]);
+            setSettings((current) => ({ ...current, model: undefined, model_key: undefined }));
+          }}
           className="h-7 rounded border border-input bg-background px-2 text-[11px]"
         >
           {["image", "text", "video", "audio"].map((type) => (
@@ -126,6 +136,16 @@ export function CanvasCreation({
           Generate
         </Button>
       </div>
+      <details className="mt-2 max-h-48 overflow-auto text-[11px]">
+        <summary className="cursor-pointer text-muted-foreground">Creative settings</summary>
+        <CanvasCreativeSettings
+          sessionId={store.sessionId}
+          modality={modality}
+          settings={settings}
+          onChange={setSettings}
+          server={store.getSnapshot().serverRuns}
+        />
+      </details>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive">
           {error}

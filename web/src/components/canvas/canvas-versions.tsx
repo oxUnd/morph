@@ -17,6 +17,7 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { isHeif, PREVIEW_MAX_BYTES } from "@/lib/files";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasComparison } from "./canvas-comparison";
 
 function VersionMedia({
   sessionId,
@@ -114,10 +115,12 @@ export function CanvasVersionReview({
   store,
   node,
   compact = false,
+  busy = false,
 }: {
   store: CanvasStore;
   node: CanvasGeneration;
   compact?: boolean;
+  busy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const document = store.getSnapshot().document;
@@ -125,9 +128,19 @@ export function CanvasVersionReview({
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
   const [error, setError] = useState("");
+  const leftVersion = versions.find((version) => version.id === left);
+  const rightVersion = versions.find((version) => version.id === right);
+  const leftFile = versionFile(document, leftVersion);
+  const rightFile = versionFile(document, rightVersion);
+  const synchronized =
+    !!leftFile &&
+    !!rightFile &&
+    ((leftFile.file.mime.startsWith("image/") && rightFile.file.mime.startsWith("image/")) ||
+      (/^(video|audio)\//.test(leftFile.file.mime) &&
+        leftFile.file.mime.split("/")[0] === rightFile.file.mime.split("/")[0]));
   const manager = useFileManager();
   const readonly =
-    store.getSnapshot().role === "viewer" || node.locked || node.status === "running";
+    busy || store.getSnapshot().role === "viewer" || node.locked || node.status === "running";
   function select(id: string, final = false) {
     try {
       store.change(chooseVersion(document, node.id, id, final));
@@ -142,8 +155,16 @@ export function CanvasVersionReview({
       open={open}
       onOpenChange={(value) => {
         if (value) {
-          setLeft(versions.at(-2)?.id ?? versions[0]?.id ?? "");
-          setRight(node.active_version ?? versions.at(-1)?.id ?? "");
+          const current = versions.findIndex((version) => version.id === node.active_version);
+          setLeft(
+            (current > 0
+              ? versions[current - 1]
+              : current === 0
+                ? versions.at(-1)
+                : (versions.at(-2) ?? versions.at(-1))
+            )?.id ?? "",
+          );
+          setRight(versions[current]?.id ?? versions.at(-1)?.id ?? "");
         }
         setOpen(value);
       }}
@@ -179,6 +200,32 @@ export function CanvasVersionReview({
               <X />
             </Button>
           </header>
+          <fieldset
+            aria-label="Version history"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-border p-1"
+          >
+            {versions.map((version, index) => (
+              <button
+                type="button"
+                key={version.id}
+                onClick={() => setRight(version.id)}
+                aria-pressed={right === version.id}
+                title={`${new Date(version.created_at).toLocaleString()} · ${version.prompt}`}
+                className="shrink-0 rounded border border-border px-2 py-1 text-[10px] aria-pressed:bg-accent"
+              >
+                V{index + 1}
+                {version.id === node.final_version ? " · Final" : ""}
+              </button>
+            ))}
+          </fieldset>
+          {synchronized && leftFile && rightFile && (
+            <CanvasComparison
+              key={`${leftFile.id}:${rightFile.id}`}
+              sessionId={store.sessionId}
+              left={leftFile}
+              right={rightFile}
+            />
+          )}
           <div className="grid min-h-0 gap-px overflow-auto bg-border sm:grid-cols-2">
             {[
               { side: "Left", id: left, change: setLeft },
@@ -207,14 +254,38 @@ export function CanvasVersionReview({
                       </option>
                     ))}
                   </select>
-                  <div className="flex min-h-20 shrink-0 flex-col">
-                    <CanvasVersionPreview
-                      sessionId={store.sessionId}
-                      document={document}
-                      version={version}
-                      compact
-                    />
-                  </div>
+                  {!synchronized && (
+                    <div className="flex min-h-20 shrink-0 flex-col">
+                      <CanvasVersionPreview
+                        sessionId={store.sessionId}
+                        document={document}
+                        version={version}
+                        compact
+                      />
+                    </div>
+                  )}
+                  {version && (
+                    <p className="px-2 text-[10px] text-muted-foreground">
+                      {new Date(version.created_at).toLocaleString()} ·{" "}
+                      {version.turn_id ?? "Imported result"}
+                    </p>
+                  )}
+                  {version?.settings && (
+                    <details className="px-2 text-[10px]">
+                      <summary>Generation settings</summary>
+                      <pre className="max-h-24 overflow-auto whitespace-pre-wrap">
+                        {JSON.stringify(version.settings, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                  {file?.file.generation?.parameters && (
+                    <details className="px-2 text-[10px]">
+                      <summary>Actual tool parameters</summary>
+                      <pre className="max-h-24 overflow-auto whitespace-pre-wrap">
+                        {JSON.stringify(file.file.generation.parameters, null, 2)}
+                      </pre>
+                    </details>
+                  )}
                   <p className="max-h-12 overflow-auto whitespace-pre-wrap break-words px-2 py-1.5 text-[11px] leading-4 text-muted-foreground">
                     {version?.prompt}
                   </p>

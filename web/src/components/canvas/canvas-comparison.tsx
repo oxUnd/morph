@@ -1,0 +1,259 @@
+import { Pause, Play, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { useRef, useState } from "react";
+import { useManagedFile } from "@/hooks/use-managed-file";
+import type { CanvasFileItem } from "@/lib/canvas-creative";
+import { useFileManager } from "@/lib/file-context";
+import { CanvasButton as Button } from "./canvas-button";
+
+export function CanvasComparison({
+  sessionId,
+  left,
+  right,
+}: {
+  sessionId: string;
+  left: CanvasFileItem;
+  right: CanvasFileItem;
+}) {
+  const manager = useFileManager();
+  const first = useManagedFile(sessionId, left.file, {
+    canvasFile: manager?.canvasOnly ? { itemId: left.id, file: left.file } : undefined,
+  });
+  const second = useManagedFile(sessionId, right.file, {
+    canvasFile: manager?.canvasOnly ? { itemId: right.id, file: right.file } : undefined,
+  });
+  const urls = [first.streamUrl || first.objectUrl, second.streamUrl || second.objectUrl];
+  const images = left.file.mime.startsWith("image/") && right.file.mime.startsWith("image/");
+  const media =
+    /^(video|audio)\//.test(left.file.mime) &&
+    left.file.mime.split("/")[0] === right.file.mime.split("/")[0];
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+  const [mode, setMode] = useState<"side" | "slider">("side");
+  const [split, setSplit] = useState(50);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [error, setError] = useState("");
+  const players = useRef<(HTMLMediaElement | null)[]>([]);
+  const drag = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+  if (!images && !media) return null;
+  const zoom = (factor: number) =>
+    setView((view) => ({ ...view, zoom: Math.max(1, Math.min(8, view.zoom * factor)) }));
+  async function play() {
+    try {
+      if (playing)
+        players.current.forEach((player) => {
+          player?.pause();
+        });
+      else await Promise.all(players.current.map((player) => player?.play()));
+      setPlaying(!playing);
+      setError("");
+    } catch {
+      players.current.forEach((player) => {
+        player?.pause();
+      });
+      setPlaying(false);
+      setError("Playback failed. Check browser format support and file access.");
+    }
+  }
+  const preview = (index: number) =>
+    images ? (
+      <img
+        src={urls[index]}
+        alt={`${index ? "Right" : "Left"} comparison: ${index ? right.file.name : left.file.name}`}
+        draggable={false}
+        className="h-full w-full object-contain"
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+        onError={() => setError("Could not display comparison media.")}
+      />
+    ) : (
+      (() => {
+        const Component = left.file.mime.startsWith("video/") ? "video" : "audio";
+        return (
+          <Component
+            ref={(element) => {
+              players.current[index] = element;
+            }}
+            src={urls[index]}
+            aria-label={`${index ? "Right" : "Left"} synchronized playback`}
+            className="h-full w-full object-contain"
+            preload="metadata"
+            onLoadedMetadata={() => {
+              const lengths = players.current.map((player) => player?.duration ?? 0);
+              setDuration(
+                lengths.every((length) => Number.isFinite(length) && length > 0)
+                  ? Math.min(...lengths)
+                  : 0,
+              );
+            }}
+            onTimeUpdate={
+              index
+                ? undefined
+                : () => {
+                    const first = players.current[0],
+                      other = players.current[1];
+                    if (!first) return;
+                    setTime(first.currentTime);
+                    if (other && Math.abs(other.currentTime - first.currentTime) > 0.2)
+                      other.currentTime = first.currentTime;
+                  }
+            }
+            onEnded={() => {
+              players.current.forEach((player) => {
+                player?.pause();
+              });
+              setPlaying(false);
+            }}
+            onError={() => setError("This browser cannot play one of these results.")}
+          />
+        );
+      })()
+    );
+  return (
+    <section aria-label="Synchronized comparison" className="shrink-0 border-b border-border">
+      <div className="flex flex-wrap items-center gap-1 px-2 py-1">
+        {images ? (
+          <>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Zoom out comparison"
+              onClick={() => zoom(1 / 1.25)}
+            >
+              <ZoomOut />
+            </Button>
+            <span className="text-[10px]">{Math.round(view.zoom * 100)}%</span>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Zoom in comparison"
+              onClick={() => zoom(1.25)}
+            >
+              <ZoomIn />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Reset comparison view"
+              onClick={() => setView({ zoom: 1, x: 0, y: 0 })}
+            >
+              <RotateCcw />
+            </Button>
+            <label className="ml-auto text-xs">
+              Compare{" "}
+              <select
+                aria-label="Image comparison mode"
+                value={mode}
+                onChange={(event) => setMode(event.target.value as typeof mode)}
+                className="rounded border bg-background p-1"
+              >
+                <option value="side">Side by side</option>
+                <option value="slider">Before / after slider</option>
+              </select>
+            </label>
+          </>
+        ) : (
+          <>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={playing ? "Pause both versions" : "Play both versions"}
+              disabled={urls.some((url) => !url)}
+              onClick={() => void play()}
+            >
+              {playing ? <Pause /> : <Play />}
+            </Button>
+            <input
+              type="range"
+              aria-label="Synchronized playback position"
+              min={0}
+              max={duration || 1}
+              step={0.01}
+              value={Math.min(time, duration || 1)}
+              disabled={!duration}
+              onChange={(event) => {
+                const time = Number(event.target.value);
+                players.current.forEach((player) => {
+                  if (player) player.currentTime = time;
+                });
+                setTime(time);
+              }}
+              className="min-w-0 flex-1"
+            />
+            <span className="text-[10px]">
+              {time.toFixed(1)} / {duration.toFixed(1)} s
+            </span>
+          </>
+        )}
+      </div>
+      <div
+        className={`relative h-52 touch-none overflow-hidden bg-muted/30 ${mode === "side" || !images ? "grid grid-cols-2 gap-px" : ""}`}
+        onPointerDown={(event) => {
+          if (!images || view.zoom === 1) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { x: event.clientX, y: event.clientY, startX: view.x, startY: view.y };
+        }}
+        onPointerMove={(event) => {
+          const current = drag.current;
+          if (current)
+            setView((view) => ({
+              ...view,
+              x: Math.max(-2000, Math.min(2000, current.startX + event.clientX - current.x)),
+              y: Math.max(-2000, Math.min(2000, current.startY + event.clientY - current.y)),
+            }));
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+      >
+        {[0, 1].map((index) => (
+          <div
+            key={index}
+            className={`${mode === "slider" && images ? "absolute inset-0" : "relative"} min-w-0 overflow-hidden`}
+            style={
+              mode === "slider" && images && index === 1
+                ? { clipPath: `inset(0 0 0 ${split}%)` }
+                : undefined
+            }
+          >
+            {urls[index] ? (
+              preview(index)
+            ) : (
+              <p role="status" className="p-4 text-xs">
+                Loading comparison…
+              </p>
+            )}
+          </div>
+        ))}
+        {mode === "slider" && images && (
+          <div
+            className="pointer-events-none absolute inset-y-0 w-px bg-primary"
+            style={{ left: `${split}%` }}
+          />
+        )}
+      </div>
+      {images && mode === "slider" && (
+        <input
+          type="range"
+          aria-label="Before after split"
+          min={0}
+          max={100}
+          value={split}
+          onChange={(event) => setSplit(Number(event.target.value))}
+          className="block w-full"
+        />
+      )}
+      {error ||
+      first.metadata.error ||
+      first.content.error ||
+      second.metadata.error ||
+      second.content.error ? (
+        <p role="alert" className="p-2 text-xs text-destructive">
+          {error || "Comparison files could not be loaded. Restore file access and retry."}
+        </p>
+      ) : null}
+    </section>
+  );
+}

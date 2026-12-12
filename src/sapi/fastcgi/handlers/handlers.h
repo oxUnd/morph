@@ -45,6 +45,8 @@ void handle_post_turn(request_t *r);
 
 /* canvas */
 void handle_canvas_workspace(request_t *r);
+void handle_canvas_resources(request_t *r);
+void handle_canvas_runs(request_t *r);
 void handle_canvas_members(request_t *r);
 void handle_canvas_comments(request_t *r);
 void handle_shared_canvases(request_t *r);

@@ -1,10 +1,13 @@
 import {
   bounds,
+  CANVAS_ASSET_LIMIT,
   CANVAS_LIMIT,
   type CanvasDocument,
   type CanvasItem,
   canvasFile,
+  canvasObjectCount,
   canvasOutputType,
+  type Rect,
 } from "./canvas";
 import type { ManagedFile } from "./files";
 
@@ -78,21 +81,78 @@ export function versionFile(
 }
 
 export function canvasBoardItems(document: CanvasDocument): CanvasItem[] {
-  const outputs = document.items.flatMap((item) =>
-    item.kind === "generation"
-      ? generationVersions(document, item).flatMap((version) => {
-          const file = versionFile(document, version);
-          return file ? [file.file] : [];
-        })
-      : [],
+  const generators = new Set(
+    document.items.filter((item) => item.kind === "generation").map((item) => item.id),
   );
-  const seen: ManagedFile[] = [];
+  const outputs = new Set(
+    document.items.flatMap((item) =>
+      item.kind === "generation"
+        ? [
+            ...(item.output_ids ?? []),
+            ...(item.versions ?? []).flatMap((version) => version.file_id ?? []),
+          ]
+        : [],
+    ),
+  );
+  const outputPaths = new Set<string>(),
+    outputAssets = new Set<string>();
+  for (const item of document.items)
+    if (
+      item.kind === "file" &&
+      (outputs.has(item.id) || generators.has(item.provenance?.parent_id ?? ""))
+    ) {
+      outputPaths.add(JSON.stringify([item.file.root, item.file.path]));
+      if (item.file.artifact) outputAssets.add(item.file.artifact);
+    }
+  const seenPaths = new Set<string>(),
+    seenAssets = new Set<string>();
   return document.items.filter((item) => {
     if (item.kind !== "file") return true;
-    if (!item.pinned && outputs.some((file) => sameCanvasFile(file, item.file))) return false;
-    if (!item.pinned && seen.some((file) => sameCanvasFile(file, item.file))) return false;
-    seen.push(item.file);
+    const path = JSON.stringify([item.file.root, item.file.path]);
+    if (
+      !item.pinned &&
+      (outputPaths.has(path) || (item.file.artifact && outputAssets.has(item.file.artifact)))
+    )
+      return false;
+    if (
+      !item.pinned &&
+      (seenPaths.has(path) || (item.file.artifact && seenAssets.has(item.file.artifact)))
+    )
+      return false;
+    seenPaths.add(path);
+    if (item.file.artifact) seenAssets.add(item.file.artifact);
     return true;
+  });
+}
+
+export function canvasLayoutConnections(
+  document: CanvasDocument,
+  displayed: (CanvasItem & Rect)[],
+) {
+  const visible = new Map(displayed.map((item) => [item.id, item]));
+  const owners = new Map<string, string>();
+  for (const node of document.items) {
+    if (node.kind !== "generation") continue;
+    for (const version of generationVersions(document, node)) {
+      if (version.file_id) owners.set(version.file_id, node.id);
+    }
+  }
+  return (document.edges ?? []).flatMap((edge) => {
+    const source = visible.get(edge.source) ?? visible.get(owners.get(edge.source) ?? "");
+    const target = visible.get(edge.target);
+    return source && target
+      ? [
+          {
+            id: edge.id,
+            source,
+            target,
+            x: source.x + source.width,
+            y: source.y + source.height / 2,
+            endX: target.x,
+            endY: target.y + target.height / 2,
+          },
+        ]
+      : [];
   });
 }
 
@@ -102,7 +162,7 @@ export function creativeStep(
   modality: CanvasGeneration["modality"],
   prompt: string,
 ): { document: CanvasDocument; id: string } {
-  if (document.items.length >= CANVAS_LIMIT)
+  if (canvasObjectCount(document.items) >= CANVAS_LIMIT)
     throw new Error("Canvas item limit reached. Remove a step or start another board.");
   const inputs = document.items.filter(
     (item) => references.includes(item.id) && item.kind !== "frame",
@@ -185,6 +245,7 @@ export function recordVersions(
   text: string,
   turnId: string,
   prompt: string,
+  preferredArtifact?: string,
 ): CanvasDocument {
   const node = document.items.find((item) => item.id === nodeId);
   if (node?.kind !== "generation")
@@ -200,7 +261,7 @@ export function recordVersions(
     );
   const items = [...document.items];
   const added: CanvasVersion[] = [];
-  for (const file of unique) {
+  for (const file of [...unique].reverse()) {
     let item = items.find((item) => item.kind === "file" && sameCanvasFile(item.file, file));
     if (!item) {
       item = {
@@ -222,6 +283,7 @@ export function recordVersions(
         prompt,
         turn_id: turnId,
         created_at: Date.now(),
+        settings: node.settings,
       });
   }
   if (node.modality === "text")
@@ -234,11 +296,20 @@ export function recordVersions(
     });
   if (!added.length)
     throw new Error("No matching result was produced. Check the conversation and retry.");
-  if (items.length > CANVAS_LIMIT)
+  if (items.filter((item) => item.kind === "file").length > CANVAS_ASSET_LIMIT)
     throw new Error(
       "Canvas item limit reached. Generated files remain available in the conversation.",
     );
-  const current = added.at(-1) as CanvasVersion;
+  /* Artifact pages arrive newest first; an explicit choice takes precedence. */
+  const preferred = preferredArtifact
+    ? unique.find((file) => file.artifact === preferredArtifact)
+    : undefined;
+  const preferredItem = preferred
+    ? items.find((item) => item.kind === "file" && sameCanvasFile(item.file, preferred))
+    : undefined;
+  const current =
+    added.find((version) => version.file_id === preferredItem?.id) ??
+    (added.at(-1) as CanvasVersion);
   return {
     ...document,
     items: items.map((item) =>

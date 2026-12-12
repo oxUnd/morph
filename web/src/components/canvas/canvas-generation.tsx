@@ -42,10 +42,11 @@ export function CanvasGeneration({
   const controlsId = useId();
   const [detailsOpen, setDetailsOpen] = useState<boolean | null>(null);
   const expanded = detailsOpen ?? !current;
-  const running = progress.running && progress.current === node.id;
+  const running =
+    progress.running && (progress.current === node.id || progress.active.includes(node.id));
   const status = node.error
     ? "Generation failed"
-    : node.status === "running"
+    : running || node.status === "running"
       ? "Generating…"
       : node.status === "stale"
         ? "Direction changed"
@@ -91,7 +92,7 @@ export function CanvasGeneration({
         </div>
       ) : (
         <div className="flex min-h-12 flex-1 items-center justify-center p-2 text-[11px] text-muted-foreground">
-          {node.status === "running"
+          {running || node.status === "running"
             ? "Creating your result…"
             : "Describe a direction, then generate."}
         </div>
@@ -115,7 +116,9 @@ export function CanvasGeneration({
             {status}
           </span>
         </button>
-        {versions.length > 0 && <CanvasVersionReview store={store} node={node} compact />}
+        {versions.length > 0 && (
+          <CanvasVersionReview store={store} node={node} compact busy={progress.running} />
+        )}
         {running ? (
           <Button
             size={expanded ? "sm" : "icon-sm"}

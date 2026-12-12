@@ -22,71 +22,26 @@ import {
   Video,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import { errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
 import {
   bounds,
   CANVAS_LIMIT,
   type CanvasDocument,
   type CanvasItem,
+  canvasObjectCount,
   canvasSchema,
   canvasSelection,
 } from "@/lib/canvas";
+import type { CanvasExportFormat, CanvasExportOptions } from "@/lib/canvas-export";
+import { importCanvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { appendCanvas } from "@/lib/canvas-template";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasCloudTemplates } from "./canvas-library";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 
-export function appendCanvas(
-  current: CanvasDocument,
-  source: CanvasDocument,
-  template = false,
-): CanvasDocument {
-  const ids = new Map<string, string>(source.items.map((item) => [item.id, crypto.randomUUID()]));
-  const rect = bounds(current.items);
-  const origin = bounds(source.items);
-  const dx = rect ? rect.x + rect.width + 48 - (origin?.x ?? 0) : 0;
-  const items = source.items.map((item) => ({
-    ...item,
-    id: ids.get(item.id) as string,
-    x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
-    group: item.group ? ids.get(item.group) : undefined,
-    provenance: item.provenance
-      ? { ...item.provenance, parent_id: ids.get(item.provenance.parent_id ?? "") }
-      : undefined,
-    ...(item.kind === "generation"
-      ? {
-          status: template || item.status === "running" ? ("stale" as const) : item.status,
-          run_turn_id: undefined,
-          fingerprint: undefined,
-          output_ids: item.output_ids?.map((id) => ids.get(id)).filter((id): id is string => !!id),
-          versions: template
-            ? undefined
-            : item.versions?.map((version) => ({
-                ...version,
-                file_id: version.file_id
-                  ? (ids.get(version.file_id) ?? crypto.randomUUID())
-                  : undefined,
-              })),
-          active_version: template ? undefined : item.active_version,
-          final_version: template ? undefined : item.final_version,
-          output_text: template ? undefined : item.output_text,
-        }
-      : {}),
-  }));
-  return canvasSchema.parse({
-    ...current,
-    items: [...current.items, ...items],
-    edges: [
-      ...(current.edges ?? []),
-      ...(source.edges ?? []).map((edge) => ({
-        ...edge,
-        id: crypto.randomUUID(),
-        source: ids.get(edge.source),
-        target: ids.get(edge.target),
-      })),
-    ],
-  });
-}
+export { appendCanvas } from "@/lib/canvas-template";
 
 type InsertKind = "note" | "frame" | "text" | "image" | "video" | "audio";
 interface StudioProps {
@@ -99,7 +54,7 @@ interface StudioProps {
 
 function addItem(store: CanvasStore, kind: InsertKind, selected: string[] = [], group = false) {
   const items = store.getSnapshot().document.items;
-  if (items.length >= CANVAS_LIMIT)
+  if (canvasObjectCount(items) >= CANVAS_LIMIT)
     throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
   const rect = bounds(group ? items.filter((item) => selected.includes(item.id)) : items);
   if (group && rect && (rect.width > 2352 || rect.height > 2328))
@@ -275,6 +230,14 @@ export function CanvasStudio({
         </>
       ) : (
         <section aria-label="Workflow templates" className="px-2 py-1">
+          {state.serverRuns && (
+            <CanvasCloudTemplates
+              store={store}
+              selected={selected}
+              onSelect={onSelect}
+              onError={onError}
+            />
+          )}
           <p className="mb-3 text-xs leading-5 text-muted-foreground">
             Reuse connected steps and references saved in this browser.
           </p>
@@ -512,6 +475,7 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
 
 export function CanvasBoardMenu({
   store,
+  selected,
   onSelect,
   onFit,
   onError,
@@ -525,13 +489,16 @@ export function CanvasBoardMenu({
 }: StudioProps & {
   minimap: boolean;
   onMinimap: () => void;
-  onExport: (format: "json" | "png" | "pdf") => void;
+  onExport: (format: CanvasExportFormat, options: CanvasExportOptions) => void;
   exporting: boolean;
   allowCollect: boolean;
   onArrange: () => void;
   extraActions?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const [exportScope, setExportScope] = useState<"board" | "selection" | "frames">("board");
+  const [exportScale, setExportScale] = useState(2);
+  const [importing, setImporting] = useState(false);
   const state = store.getSnapshot();
   const readonly = !state.ready || state.role === "viewer";
   return (
@@ -617,46 +584,94 @@ export function CanvasBoardMenu({
         <div className="my-1 border-t border-border" />
         <CanvasMenuAction
           icon={FileInput}
-          disabled={readonly}
+          disabled={readonly || importing || state.role !== "owner"}
           onClick={() => input.current?.click()}
         >
-          Import JSON layout
+          {importing ? "Importing media…" : "Import layout or media package"}
         </CanvasMenuAction>
         <CanvasMenuHeading>Export board</CanvasMenuHeading>
-        {(["png", "pdf", "json"] as const).map((format) => (
+        <label className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
+          Area
+          <select
+            aria-label="Export area"
+            value={exportScope}
+            onChange={(event) => setExportScope(event.target.value as typeof exportScope)}
+            className="rounded border bg-background p-1"
+          >
+            <option value="board">Whole board</option>
+            <option value="selection" disabled={!selected.length}>
+              Selection
+            </option>
+            <option value="frames">PDF page per frame</option>
+          </select>
+        </label>
+        <label className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
+          Resolution
+          <select
+            aria-label="Export resolution"
+            value={exportScale}
+            onChange={(event) => setExportScale(Number(event.target.value))}
+            className="rounded border bg-background p-1"
+          >
+            <option value={1}>1×</option>
+            <option value={2}>2×</option>
+            <option value={4}>4×</option>
+          </select>
+        </label>
+        <p className="px-3 py-1 text-[10px] text-muted-foreground">
+          Raster exports fit within 8192 px / 32 megapixels. JSON and ZIP contain the whole project.
+        </p>
+        {(["png", "svg", "pdf", "json", "zip"] as const).map((format) => (
           <CanvasMenuAction
             key={format}
             icon={format === "png" ? ImageIcon : format === "pdf" ? Layers : FileInput}
-            disabled={!state.ready || exporting}
-            onClick={() => onExport(format)}
+            disabled={
+              !state.ready ||
+              exporting ||
+              (exportScope === "frames" && (format === "png" || format === "svg"))
+            }
+            onClick={() => onExport(format, { scope: exportScope, scale: exportScale })}
             label={`Export canvas as ${format.toUpperCase()}`}
           >
-            {format === "png" ? "PNG image" : format === "pdf" ? "PDF document" : "JSON layout"}
+            {format === "png"
+              ? "PNG image"
+              : format === "svg"
+                ? "SVG image"
+                : format === "pdf"
+                  ? "PDF document"
+                  : format === "zip"
+                    ? "ZIP with media"
+                    : "JSON layout"}
           </CanvasMenuAction>
         ))}
       </CanvasMenu>
       <input
         ref={input}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,application/zip,.zip"
         aria-label="Import canvas layout"
         className="hidden"
         onChange={async (event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (!file) return;
+          setImporting(true);
           try {
-            if (file.size > 3 * 1024 * 1024)
-              throw new Error("Canvas imports are limited to 3 MiB.");
+            if (!file.name.toLowerCase().endsWith(".zip") && file.size > 8 * 1024 * 1024)
+              throw new Error("Canvas JSON imports are limited to 8 MiB.");
             const next = appendCanvas(
               state.document,
-              canvasSchema.parse(JSON.parse(await file.text())),
+              file.name.toLowerCase().endsWith(".zip")
+                ? await importCanvasPackage(file, (media) => api.uploadFile(store.sessionId, media))
+                : canvasSchema.parse(JSON.parse(await file.text())),
             );
             store.change(next);
             onSelect(next.items.slice(state.document.items.length).map((item) => item.id));
             onFit();
           } catch (error) {
             onError(errorMessage(error));
+          } finally {
+            setImporting(false);
           }
         }}
       />

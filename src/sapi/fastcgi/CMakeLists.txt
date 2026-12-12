@@ -50,6 +50,7 @@ set(FCGI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/event_store.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_board.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_resources.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_tokens.c
     auth.c
     router.c
@@ -72,8 +73,13 @@ set(FCGI_SOURCES
     services/video_clip.c
     services/canvas_tools.c
     services/canvas_actions.c
+    services/canvas_run_document.c
+    services/canvas_execution.c
+    services/canvas_execution_tools.c
     handlers/canvas.c
     handlers/canvas_workspace.c
+    handlers/canvas_resources.c
+    handlers/canvas_runs.c
     handlers/actions.c
     handlers/files.c
     handlers/artifacts.c

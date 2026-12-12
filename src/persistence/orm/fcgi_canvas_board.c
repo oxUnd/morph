@@ -1,5 +1,6 @@
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_canvas.h"
+#include "persistence/orm/fcgi_canvas_resources.h"
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/fcgi_store.h"
 #include "persistence/orm/fcgi_users.h"
@@ -330,8 +331,8 @@ static int canvas_graph_validate(const cJSON *document, const cJSON *items)
 	if (edges && (!cJSON_IsArray(edges) || cJSON_GetArraySize(edges) > 900))
 		return NB_ERR_INVAL;
 
-	int incoming[300] = {0};
-	bool processed[300] = {0};
+	int incoming[FCGI_CANVAS_ITEM_LIMIT] = {0};
+	bool processed[FCGI_CANVAS_ITEM_LIMIT] = {0};
 	int count = cJSON_GetArraySize(items);
 	for (const cJSON *edge = edges ? edges->child : NULL; edge; edge = edge->next) {
 		const char *id = json_text(edge, "id");
@@ -344,6 +345,25 @@ static int canvas_graph_validate(const cJSON *document, const cJSON *items)
 		const char *kind = json_text(target_item, "kind");
 		const char *source_kind = json_text(source_item, "kind");
 		const cJSON *type = cJSON_GetObjectItemCaseSensitive(edge, "type");
+		const char *role = json_text(edge, "role");
+		const cJSON *strength = cJSON_GetObjectItemCaseSensitive(edge, "strength");
+		if (cJSON_GetObjectItemCaseSensitive(edge, "role")) {
+			const char *const roles[] = {"reference", "style", "composition",
+						     "subject",	  "mask",  "first_frame",
+						     "last_frame"};
+			bool known = false;
+			for (size_t index = 0; index < NB_ARRAY_SIZE(roles); index++) {
+				if (role && !strcmp(role, roles[index]))
+					known = true;
+			}
+
+			if (!known)
+				return NB_ERR_INVAL;
+		}
+
+		if (strength && !canvas_number(edge, "strength", 0, 1))
+			return NB_ERR_INVAL;
+
 		if (!id || !*id || strlen(id) > 200 || source_index < 0 || target_index < 0 ||
 		    source_index == target_index || !kind || strcmp(kind, "generation") ||
 		    !source_kind || !strcmp(source_kind, "frame") ||
@@ -397,18 +417,140 @@ static int canvas_graph_validate(const cJSON *document, const cJSON *items)
 	return NB_OK;
 }
 
-static int canvas_validate(const cJSON *document)
+int canvas_document_object_count(const cJSON *items)
+{
+	int count = 0;
+	for (const cJSON *item = items ? items->child : NULL; item; item = item->next) {
+		bool retained = false;
+		const char *kind = json_text(item, "kind");
+		const char *id = json_text(item, "id");
+		if (kind && !strcmp(kind, "file") &&
+		    !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "pinned"))) {
+			const char *parent = json_text(
+				cJSON_GetObjectItemCaseSensitive(item, "provenance"), "parent_id");
+			for (const cJSON *node = items->child; node; node = node->next) {
+				const char *node_kind = json_text(node, "kind");
+				if (!node_kind || strcmp(node_kind, "generation"))
+					continue;
+
+				const char *node_id = json_text(node, "id");
+				if (parent && node_id && !strcmp(parent, node_id))
+					retained = true;
+
+				const cJSON *versions =
+					cJSON_GetObjectItemCaseSensitive(node, "versions");
+				for (const cJSON *version = versions ? versions->child : NULL;
+				     version; version = version->next) {
+					const char *file = json_text(version, "file_id");
+					if (file && id && !strcmp(file, id))
+						retained = true;
+				}
+
+				const cJSON *outputs =
+					cJSON_GetObjectItemCaseSensitive(node, "output_ids");
+				for (const cJSON *output = outputs ? outputs->child : NULL; output;
+				     output = output->next) {
+					const char *file = cJSON_GetStringValue(output);
+					if (file && id && !strcmp(file, id))
+						retained = true;
+				}
+			}
+		}
+
+		if (!retained)
+			count++;
+	}
+
+	return count;
+}
+
+static bool canvas_creative_settings(const cJSON *settings)
+{
+	if (!settings)
+		return true;
+
+	if (!cJSON_IsObject(settings) || !canvas_text_field(settings, "size", 80, false) ||
+	    !canvas_text_field(settings, "model", 127, false) ||
+	    !canvas_text_field(settings, "model_key", 63, false) ||
+	    !canvas_text_field(settings, "style", 2000, false))
+		return false;
+
+	if (cJSON_GetObjectItemCaseSensitive(settings, "model") &&
+	    cJSON_GetObjectItemCaseSensitive(settings, "model_key"))
+		return false;
+
+	const char *const allowed[] = {"size",	       "duration",     "model",	    "style",
+				       "model_key",
+				       "count",	       "seed",	       "operation", "region",
+				       "source_width", "source_height"};
+	for (const cJSON *value = settings->child; value; value = value->next) {
+		bool known = false;
+		for (size_t index = 0; index < NB_ARRAY_SIZE(allowed); index++) {
+			if (value->string && !strcmp(value->string, allowed[index]))
+				known = true;
+		}
+
+		if (!known)
+			return false;
+
+		for (const cJSON *prior = settings->child; prior != value; prior = prior->next) {
+			if (!strcmp(prior->string, value->string))
+				return false;
+		}
+	}
+
+	const char *const names[] = {"duration", "count", "seed", "source_width", "source_height"};
+	const double minimum[] = {1, 1, 0, 1, 1};
+	const double maximum[] = {120, 8, 2147483647, 65536, 65536};
+	for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
+		const cJSON *value = cJSON_GetObjectItemCaseSensitive(settings, names[index]);
+		if (value &&
+		    (!canvas_number(settings, names[index], minimum[index], maximum[index]) ||
+		     (index && floor(value->valuedouble) != value->valuedouble)))
+			return false;
+	}
+
+	const char *operation = json_text(settings, "operation");
+	if (cJSON_GetObjectItemCaseSensitive(settings, "operation") &&
+	    (!operation || (strcmp(operation, "generate") && strcmp(operation, "inpaint") &&
+			    strcmp(operation, "expand") && strcmp(operation, "remove_background") &&
+			    strcmp(operation, "crop"))))
+		return false;
+
+	const cJSON *region = cJSON_GetObjectItemCaseSensitive(settings, "region");
+	if (region) {
+		if (!canvas_number(region, "x", 0, 100) || !canvas_number(region, "y", 0, 100) ||
+		    !canvas_number(region, "width", 0.001, 100) ||
+		    !canvas_number(region, "height", 0.001, 100))
+			return false;
+
+		double right =
+			cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "x")) +
+			cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "width"));
+		double bottom =
+			cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "y")) +
+			cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(region, "height"));
+		if (right > 100.001 || bottom > 100.001)
+			return false;
+	}
+
+	return true;
+}
+
+int canvas_document_validate(const cJSON *document)
 {
 	const char *format = json_text(document, "format");
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
 	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(document, "settings");
 	if (!format || strcmp(format, "morph.canvas") ||
 	    !canvas_number(document, "version", 1, 1) || !cJSON_IsArray(items) ||
-	    cJSON_GetArraySize(items) > 300 ||
+	    cJSON_GetArraySize(items) > FCGI_CANVAS_ITEM_LIMIT ||
+	    canvas_document_object_count(items) > FCGI_CANVAS_OBJECT_LIMIT ||
 	    (settings && (!cJSON_IsObject(settings) || !canvas_optional_bool(settings, "snap") ||
 			  !canvas_optional_bool(settings, "autoCollect"))))
 		return NB_ERR_INVAL;
 
+	int assets = 0;
 	for (const cJSON *item = items->child; item; item = item->next) {
 		const char *id = json_text(item, "id");
 		const char *kind = json_text(item, "kind");
@@ -430,6 +572,9 @@ static int canvas_validate(const cJSON *document)
 			return NB_ERR_INVAL;
 
 		if (!strcmp(kind, "file")) {
+			if (++assets > FCGI_CANVAS_ASSET_LIMIT)
+				return NB_ERR_RANGE;
+
 			const cJSON *file = cJSON_GetObjectItemCaseSensitive(item, "file");
 			const char *root = json_text(file, "root");
 			const char *path = json_text(file, "path");
@@ -474,11 +619,7 @@ static int canvas_validate(const cJSON *document)
 
 			const cJSON *parameters =
 				cJSON_GetObjectItemCaseSensitive(item, "settings");
-			const cJSON *duration =
-				cJSON_GetObjectItemCaseSensitive(parameters, "duration");
-			if ((parameters && !cJSON_IsObject(parameters)) ||
-			    !canvas_text_field(parameters, "size", 80, false) ||
-			    (duration && !canvas_number(parameters, "duration", 1, 120)))
+			if (!canvas_creative_settings(parameters))
 				return NB_ERR_INVAL;
 		}
 	}
@@ -486,7 +627,7 @@ static int canvas_validate(const cJSON *document)
 	return canvas_graph_validate(document, items);
 }
 
-static bool canvas_references_retained(const cJSON *before, const cJSON *after)
+bool canvas_document_references_retained(const cJSON *before, const cJSON *after)
 {
 	const cJSON *original = cJSON_GetObjectItemCaseSensitive(before, "items");
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(after, "items");
@@ -536,7 +677,7 @@ static int canvas_write(struct session_store *store, const char *session, const 
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_ParseWithOpts(text, NULL, 1);
-	int rc = canvas_validate(document);
+	int rc = canvas_document_validate(document);
 	if (!rc)
 		rc = canvas_board_get(store, session, actor, &board);
 
@@ -557,11 +698,14 @@ static int canvas_write(struct session_store *store, const char *session, const 
 		return NB_ERR_STALE;
 
 	if (strcmp(board.role, "owner")) {
-		if (!canvas_references_retained(before, document))
+		if (!canvas_document_references_retained(before, document))
 			return NB_ERR_NOT_PERMITTED;
 	}
 
-	rc = orm_scope_begin(&store->db, &scope);
+	rc = canvas_history_record(store, session, actor, board.revision, board.document);
+	if (!rc)
+		rc = orm_scope_begin(&store->db, &scope);
+
 	if (rc)
 		return rc;
 
@@ -603,7 +747,7 @@ int canvas_board_put(struct session_store *store, const char *session, const cha
 {
 	struct fcgi_canvas_board result NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
 	if (!store || !session || !actor || !document || !out || out->document ||
-	    strlen(document) > 3U * 1024U * 1024U)
+	    strlen(document) > FCGI_CANVAS_BYTES_LIMIT)
 		return NB_ERR_INVAL;
 
 	int rc = fcgi_store_transaction_begin(store);
@@ -672,6 +816,7 @@ int canvas_board_snapshot(struct session_store *store, const char *session, cons
 	cJSON *members NB_CLEANUP(cJSON_DeleteOwner) = canvas_auxiliary(rows, "canvas_member");
 	cJSON *comments NB_CLEANUP(cJSON_DeleteOwner) = canvas_auxiliary(rows, "canvas_comment");
 	if (!node || !cJSON_AddStringToObject(node, "id", board.id) ||
+	    !cJSON_AddBoolToObject(json, "workflow_api", true) ||
 	    !cJSON_AddStringToObject(node, "revision", board.revision) ||
 	    !canvas_json_attach(node, "meta", &document) ||
 	    !canvas_json_attach(nodes, NULL, &node) ||
@@ -1144,7 +1289,7 @@ int canvas_command_commit(struct session_store *store, const char *session, cons
 			  const char *document, const cJSON *changes, char **out)
 {
 	char *response NB_CLEANUP(nb_charp_cleanup) = NULL;
-	if (!store || !out || *out || !document || strlen(document) > 3U * 1024U * 1024U ||
+	if (!store || !out || *out || !document || strlen(document) > FCGI_CANVAS_BYTES_LIMIT ||
 	    !cJSON_IsArray(changes))
 		return NB_ERR_INVAL;
 

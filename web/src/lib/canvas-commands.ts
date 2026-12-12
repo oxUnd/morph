@@ -3,6 +3,7 @@ import {
   CANVAS_LIMIT,
   type CanvasDocument,
   type CanvasItem,
+  canvasObjectCount,
   canvasSchema,
   canvasSelection,
   type Point,
@@ -11,7 +12,7 @@ import {
 export function duplicateCanvasItems(document: CanvasDocument, selected: string[]): CanvasDocument {
   const ids = canvasSelection(document.items, selected);
   const source = document.items.filter((item) => ids.has(item.id));
-  if (document.items.length + source.length > CANVAS_LIMIT)
+  if (canvasObjectCount(document.items) + source.length > CANVAS_LIMIT)
     throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
   const replacements = new Map(source.map((item) => [item.id, crypto.randomUUID()]));
   const copies = source.map((item) => ({

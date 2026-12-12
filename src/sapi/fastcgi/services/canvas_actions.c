@@ -1,4 +1,5 @@
 #include "sapi/fastcgi/services/canvas_actions.h"
+#include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include <math.h>
 #include <nb/buf.h>
@@ -43,20 +44,23 @@ struct action_spec {
 	const char *required;
 };
 static const struct action_spec specs[] = {
-    {"add_file", "asset_id,name,ref,x,y", "asset_id"},
-    {"add_note", "text,name,ref,x,y", "text"},
-    {"add_frame", "name,ref,x,y", "name"},
-    {"add_generation", "modality,prompt,name,ref,x,y", "modality,prompt"},
-    {"rename", "node_id,name", "node_id,name"},
-    {"move", "node_id,x,y", "node_id,x,y"},
-    {"resize", "node_id,width,height", "node_id,width,height"},
-    {"set_text", "node_id,text", "node_id,text"},
-    {"set_prompt", "node_id,prompt", "node_id,prompt"},
-    {"connect", "source,target", "source,target"},
-    {"disconnect", "connection_id", "connection_id"},
-    {"remove", "node_id", "node_id"},
-    {"select_version", "node_id,version_id", "node_id,version_id"},
-    {"mark_final", "node_id,version_id", "node_id,version_id"},
+	{"add_file", "asset_id,name,ref,x,y", "asset_id"},
+	{"add_note", "text,name,ref,x,y", "text"},
+	{"add_frame", "name,ref,x,y", "name"},
+	{"add_generation", "modality,prompt,name,ref,x,y", "modality,prompt"},
+	{"rename", "node_id,name", "node_id,name"},
+	{"move", "node_id,x,y", "node_id,x,y"},
+	{"resize", "node_id,width,height", "node_id,width,height"},
+	{"set_text", "node_id,text", "node_id,text"},
+	{"set_prompt", "node_id,prompt", "node_id,prompt"},
+	{"configure", "node_id,settings", "node_id,settings"},
+	{"set_group", "node_id,group_id", "node_id,group_id"},
+	{"set_reference", "connection_id,role,strength", "connection_id,role,strength"},
+	{"connect", "source,target", "source,target"},
+	{"disconnect", "connection_id", "connection_id"},
+	{"remove", "node_id", "node_id"},
+	{"select_version", "node_id,version_id", "node_id,version_id"},
+	{"mark_final", "node_id,version_id", "node_id,version_id"},
 };
 
 static int validate_action(const cJSON *action)
@@ -83,7 +87,18 @@ static int validate_action(const cJSON *action)
 				return NB_ERR_INVAL;
 		}
 
-		if (listed("x,y,width,height", value->string)) {
+		if (same(value->string, "settings")) {
+			if (!cJSON_IsObject(value))
+				return NB_ERR_INVAL;
+
+		} else if (same(value->string, "group_id") && cJSON_IsNull(value)) {
+			continue;
+		} else if (same(value->string, "strength")) {
+			if (!cJSON_IsNumber(value) || !isfinite(value->valuedouble) ||
+			    value->valuedouble < 0 || value->valuedouble > 1)
+				return NB_ERR_INVAL;
+
+		} else if (listed("x,y,width,height", value->string)) {
 			double minimum = listed("width,height", value->string)
 					     ? (same(value->string, "width") ? 160 : 120)
 					     : -100000;
@@ -104,9 +119,11 @@ static int validate_action(const cJSON *action)
 		}
 	}
 
-	const char *const names[] = {
-	    "asset_id", "name",	 "modality", "prompt", "text",	 "node_id",	  "x",
-	    "y",	"width", "height",   "source", "target", "connection_id", "version_id"};
+	const char *const names[] = {"asset_id",      "name",	    "modality", "prompt",
+				     "text",	      "node_id",    "x",	"y",
+				     "width",	      "height",	    "source",	"target",
+				     "connection_id", "version_id", "settings", "group_id",
+				     "role",	      "strength"};
 	for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
 		if (listed(spec->required, names[index]) && !field(action, names[index]))
 			return NB_ERR_INVAL;
@@ -212,6 +229,11 @@ static int invalidate(cJSON *document, const char *id, bool self)
 	return NB_OK;
 }
 
+int canvas_actions_invalidate(cJSON *document, const char *id, bool self)
+{
+	return invalidate(document, id, self);
+}
+
 static int artifact_file(struct session_store *store, const char *session, const char *actor,
 			 const char *asset, cJSON *item)
 {
@@ -239,6 +261,23 @@ static int artifact_file(struct session_store *store, const char *session, const
 	    !cJSON_AddNumberToObject(file, "modified_at", (double)record.created_at))
 		return NB_ERR_NOMEM;
 
+	char *metadata NB_CLEANUP(nb_charp_cleanup) = NULL;
+	rc = store_artifact_generation_copy(store, actor, record.relative_path, &metadata);
+	if (rc)
+		return rc;
+
+	cJSON *generation NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(metadata);
+	cJSON *retained = cJSON_AddObjectToObject(file, "generation");
+	if (!generation || !retained)
+		return NB_ERR_NOMEM;
+
+	const char *const fields[] = {"prompt", "tool", "turn_id", "parameters"};
+	for (size_t index = 0; index < NB_ARRAY_SIZE(fields); index++) {
+		const cJSON *value = field(generation, fields[index]);
+		if (value &&
+		    !cJSON_AddItemToObject(retained, fields[index], cJSON_Duplicate(value, true)))
+			return NB_ERR_NOMEM;
+	}
 	return NB_OK;
 }
 
@@ -293,7 +332,9 @@ static int create_item(struct session_store *store, const char *session, const c
 	if (field(action, "x"))
 		x = cJSON_GetNumberValue(field(action, "x"));
 
-	if (x > 100000 || cJSON_GetArraySize(items) >= 300)
+	if (x > 100000 || cJSON_GetArraySize(items) >= FCGI_CANVAS_ITEM_LIMIT ||
+	    (!same(kind, "file") &&
+	     canvas_document_object_count(items) >= FCGI_CANVAS_OBJECT_LIMIT))
 		return NB_ERR_RANGE;
 
 	rc = fresh_id(item, "id");
@@ -438,6 +479,25 @@ static int change_item(cJSON *document, const cJSON *action, cJSON *refs, cJSON 
 	if (same(op, "connect"))
 		return connect_items(document, action, refs, results);
 
+	if (same(op, "set_reference")) {
+		const char *id = text(action, "connection_id");
+		cJSON *edge = find_item(edges, id);
+		if (!edge)
+			return NB_ERR_NOT_FOUND;
+
+		if (!editable(find_item(items, text(edge, "target"))))
+			return NB_ERR_NOT_PERMITTED;
+
+		int rc = set_value(edge, "role", field(action, "role"));
+		if (!rc)
+			rc = set_value(edge, "strength", field(action, "strength"));
+
+		if (!rc)
+			rc = invalidate(document, text(edge, "target"), true);
+
+		return rc ? rc : result_add(results, op, "connection_id", id, "updated");
+	}
+
 	if (same(op, "disconnect")) {
 		const char *id = text(action, "connection_id");
 		cJSON *edge = find_item(edges, id);
@@ -489,6 +549,25 @@ static int change_item(cJSON *document, const cJSON *action, cJSON *refs, cJSON 
 			rc = set_text(item, key, text(action, key));
 			if (!rc)
 				rc = invalidate(document, id, true);
+		}
+	} else if (same(op, "configure")) {
+		if (!same(text(item, "kind"), "generation"))
+			return NB_ERR_INVAL;
+
+		rc = set_value(item, "settings", field(action, "settings"));
+		if (!rc)
+			rc = invalidate(document, id, true);
+
+	} else if (same(op, "set_group")) {
+		const char *group = resolve(refs, text(action, "group_id"));
+		if (group) {
+			const cJSON *frame = find_item(items, group);
+			if (!same(text(frame, "kind"), "frame") || same(id, group))
+				return NB_ERR_INVAL;
+
+			rc = set_text(item, "group", group);
+		} else {
+			cJSON_DeleteItemFromObjectCaseSensitive(item, "group");
 		}
 	} else if (same(op, "select_version") || same(op, "mark_final")) {
 		rc = choose_version(document, item, action);
@@ -568,88 +647,116 @@ int canvas_actions_prepare(struct session_store *store, const char *session, con
 }
 
 static const char *const operation_schemas[] = {
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"add_file\"]},\"asset_id\":{\"type\":\"string\",\"minLength\":1,\"max"
-    "Length\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
-    "h\":200},\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200"
-    "},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000},\""
-    "y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},\"re"
-    "quired\":[\"op\",\"asset_id\"],\"additionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"add_note\"]},\"text\":{\"type\":\"string\",\"maxLength\":20000},\"na"
-    "me\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},\"ref\":{\""
-    "type\":\"string\",\"minLength\":1,\"maxLength\":200},\"x\":{\"type\":\"n"
-    "umber\",\"minimum\":-100000,\"maximum\":100000},\"y\":{\"type\":\"numb"
-    "er\",\"minimum\":-100000,\"maximum\":100000}},\"required\":[\"op\",\"t"
-    "ext\"],\"additionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"add_frame\"]},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
-    "gth\":200},\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":2"
-    "00},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}"
-    ",\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},\""
-    "required\":[\"op\",\"name\"],\"additionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"add_generation\"]},\"modality\":{\"type\":\"string\",\"enum\":[\"tex"
-    "t\",\"image\",\"video\",\"audio\"]},\"prompt\":{\"type\":\"string\",\"maxL"
-    "ength\":20000},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLeng"
-    "th\":200},\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20"
-    "0},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000},"
-    "\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},\"r"
-    "equired\":[\"op\",\"modality\",\"prompt\"],\"additionalProperties\":f"
-    "alse}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"rename\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
-    "gth\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":"
-    "200}},\"required\":[\"op\",\"node_id\",\"name\"],\"additionalProperti"
-    "es\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"move\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
-    "h\":200},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100"
-    "000},\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000"
-    "}},\"required\":[\"op\",\"node_id\",\"x\",\"y\"],\"additionalProperties"
-    "\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"resize\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
-    "gth\":200},\"width\":{\"type\":\"number\",\"minimum\":160,\"maximum\":2"
-    "400},\"height\":{\"type\":\"number\",\"minimum\":120,\"maximum\":2400}"
-    "},\"required\":[\"op\",\"node_id\",\"width\",\"height\"],\"additionalPr"
-    "operties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"set_text\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxL"
-    "ength\":200},\"text\":{\"type\":\"string\",\"maxLength\":20000}},\"req"
-    "uired\":[\"op\",\"node_id\",\"text\"],\"additionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"set_prompt\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"ma"
-    "xLength\":200},\"prompt\":{\"type\":\"string\",\"maxLength\":20000}},"
-    "\"required\":[\"op\",\"node_id\",\"prompt\"],\"additionalProperties\":"
-    "false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"connect\"]},\"source\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
-    "gth\":200},\"target\":{\"type\":\"string\",\"minLength\":1,\"maxLength"
-    "\":200}},\"required\":[\"op\",\"source\",\"target\"],\"additionalPrope"
-    "rties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"disconnect\"]},\"connection_id\":{\"type\":\"string\",\"minLength\""
-    ":1,\"maxLength\":200}},\"required\":[\"op\",\"connection_id\"],\"addi"
-    "tionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"remove\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
-    "gth\":200}},\"required\":[\"op\",\"node_id\"],\"additionalProperties"
-    "\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"select_version\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1"
-    ",\"maxLength\":200},\"version_id\":{\"type\":\"string\",\"minLength\":"
-    "1,\"maxLength\":200}},\"required\":[\"op\",\"node_id\",\"version_id\"]"
-    ",\"additionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"mark_final\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"ma"
-    "xLength\":200},\"version_id\":{\"type\":\"string\",\"minLength\":1,\"m"
-    "axLength\":200}},\"required\":[\"op\",\"node_id\",\"version_id\"],\"ad"
-    "ditionalProperties\":false}",
-    "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-    "[\"undo\"]},\"request_id\":{\"type\":\"string\",\"minLength\":1,\"maxLe"
-    "ngth\":100}},\"required\":[\"op\",\"request_id\"],\"additionalProper"
-    "ties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"add_file\"]},\"asset_id\":{\"type\":\"string\",\"minLength\":1,\"max"
+	"Length\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
+	"h\":200},\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200"
+	"},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000},\""
+	"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},\"re"
+	"quired\":[\"op\",\"asset_id\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"add_note\"]},\"text\":{\"type\":\"string\",\"maxLength\":20000},\"na"
+	"me\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},\"ref\":{\""
+	"type\":\"string\",\"minLength\":1,\"maxLength\":200},\"x\":{\"type\":\"n"
+	"umber\",\"minimum\":-100000,\"maximum\":100000},\"y\":{\"type\":\"numb"
+	"er\",\"minimum\":-100000,\"maximum\":100000}},\"required\":[\"op\",\"t"
+	"ext\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"add_frame\"]},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
+	"gth\":200},\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":2"
+	"00},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}"
+	",\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},\""
+	"required\":[\"op\",\"name\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"add_generation\"]},\"modality\":{\"type\":\"string\",\"enum\":[\"tex"
+	"t\",\"image\",\"video\",\"audio\"]},\"prompt\":{\"type\":\"string\",\"maxL"
+	"ength\":20000},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLeng"
+	"th\":200},\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20"
+	"0},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000},"
+	"\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},\"r"
+	"equired\":[\"op\",\"modality\",\"prompt\"],\"additionalProperties\":f"
+	"alse}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"rename\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
+	"gth\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":"
+	"200}},\"required\":[\"op\",\"node_id\",\"name\"],\"additionalProperti"
+	"es\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"move\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
+	"h\":200},\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100"
+	"000},\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000"
+	"}},\"required\":[\"op\",\"node_id\",\"x\",\"y\"],\"additionalProperties"
+	"\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"resize\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
+	"gth\":200},\"width\":{\"type\":\"number\",\"minimum\":160,\"maximum\":2"
+	"400},\"height\":{\"type\":\"number\",\"minimum\":120,\"maximum\":2400}"
+	"},\"required\":[\"op\",\"node_id\",\"width\",\"height\"],\"additionalPr"
+	"operties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"set_text\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxL"
+	"ength\":200},\"text\":{\"type\":\"string\",\"maxLength\":20000}},\"req"
+	"uired\":[\"op\",\"node_id\",\"text\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"set_prompt\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"ma"
+	"xLength\":200},\"prompt\":{\"type\":\"string\",\"maxLength\":20000}},"
+	"\"required\":[\"op\",\"node_id\",\"prompt\"],\"additionalProperties\":"
+	"false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"connect\"]},\"source\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
+	"gth\":200},\"target\":{\"type\":\"string\",\"minLength\":1,\"maxLength"
+	"\":200}},\"required\":[\"op\",\"source\",\"target\"],\"additionalPrope"
+	"rties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"disconnect\"]},\"connection_id\":{\"type\":\"string\",\"minLength\""
+	":1,\"maxLength\":200}},\"required\":[\"op\",\"connection_id\"],\"addi"
+	"tionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"remove\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
+	"gth\":200}},\"required\":[\"op\",\"node_id\"],\"additionalProperties"
+	"\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"select_version\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1"
+	",\"maxLength\":200},\"version_id\":{\"type\":\"string\",\"minLength\":"
+	"1,\"maxLength\":200}},\"required\":[\"op\",\"node_id\",\"version_id\"]"
+	",\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"mark_final\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"ma"
+	"xLength\":200},\"version_id\":{\"type\":\"string\",\"minLength\":1,\"m"
+	"axLength\":200}},\"required\":[\"op\",\"node_id\",\"version_id\"],\"ad"
+	"ditionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"undo\"]},\"request_id\":{\"type\":\"string\",\"minLength\":1,\"maxLe"
+	"ngth\":100}},\"required\":[\"op\",\"request_id\"],\"additionalProper"
+	"ties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"con"
+	"figure\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20"
+	"0},\"settings\":{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"stri"
+	"ng\",\"maxLength\":80},\"model_key\":{\"type\":\"string\",\"maxLength\":63},\"st"
+	"yle\":{\"type\":\"string\",\"maxLength\":2000},\"duration\":{\"type\":\"numbe"
+	"r\",\"minimum\":1,\"maximum\":120},\"count\":{\"type\":\"integer\",\"minimum\""
+	":1,\"maximum\":8},\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":21"
+	"47483647},\"source_width\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":"
+	"65536},\"source_height\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":65"
+	"536},\"operation\":{\"type\":\"string\",\"enum\":[\"generate\",\"inpaint\",\"e"
+	"xpand\",\"remove_background\",\"crop\"]},\"region\":{\"type\":\"object\",\"pr"
+	"operties\":{\"x\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"y\":{\""
+	"type\":\"number\",\"minimum\":0,\"maximum\":100},\"width\":{\"type\":\"number"
+	"\",\"minimum\":0.001,\"maximum\":100},\"height\":{\"type\":\"number\",\"minim"
+	"um\":0.001,\"maximum\":100}},\"required\":[\"x\",\"y\",\"width\",\"height\"],\""
+	"additionalProperties\":false}},\"additionalProperties\":false}},\"req"
+	"uired\":[\"op\",\"node_id\",\"settings\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"set_grou"
+	"p\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},\"group_"
+	"id\":{\"type\":[\"string\",\"null\"],\"maxLength\":200}},\"required\":[\"op\",\"node"
+	"_id\",\"group_id\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"set_refe"
+	"rence\"]},\"connection_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20"
+	"0},\"role\":{\"type\":\"string\",\"enum\":[\"reference\",\"style\",\"composition\",\""
+	"subject\",\"mask\",\"first_frame\",\"last_frame\"]},\"strength\":{\"type\":\"numbe"
+	"r\",\"minimum\":0,\"maximum\":1}},\"required\":[\"op\",\"connection_id\",\"role\",\""
+	"strength\"],\"additionalProperties\":false}",
+
 };
 
 int canvas_actions_schema_copy(char **out)

@@ -16,7 +16,7 @@ import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
-import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile } from "@/lib/canvas";
+import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile, canvasObjectCount } from "@/lib/canvas";
 import { CanvasContext, useCanvas } from "@/lib/canvas-context";
 import { sameCanvasFile } from "@/lib/canvas-creative";
 import type { ManagedFile } from "@/lib/files";
@@ -63,15 +63,22 @@ export function CanvasWorkspace({
   useEffect(() => {
     if (!visible || !state.ready) return;
     const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") void store.sync();
+      if (document.visibilityState !== "hidden") {
+        void store.sync();
+        void stream.canvasWorkflow.syncRemote();
+      }
     }, 1500);
-    const synchronize = () => void store.sync();
+    const synchronize = () => {
+      void store.sync();
+      void stream.canvasWorkflow.syncRemote();
+    };
+    void stream.canvasWorkflow.syncRemote();
     window.addEventListener("focus", synchronize);
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", synchronize);
     };
-  }, [visible, state.ready, store]);
+  }, [visible, state.ready, store, stream]);
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -99,7 +106,7 @@ export function CanvasWorkspace({
           file.type === "file" && files.findIndex((other) => sameCanvasFile(file, other)) === index,
       );
       if (
-        items.length +
+        canvasObjectCount(items) +
           additions.filter(
             (file) =>
               !items.some((item) => item.kind === "file" && sameCanvasFile(item.file, file)),

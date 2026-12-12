@@ -130,6 +130,13 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     assert status == 201, (status, raw)
     session = json.loads(raw)['id']
     route = f'/api/canvas/{session}'
+    status, _, raw = call(endpoint, 'GET', route + '/models', extra=owner_auth)
+    assert status == 200, (status, raw)
+    models = json.loads(raw)
+    choices = models['model_catalog']['text']
+    assert [item['key'] for item in choices] == ['', 'alternate'], choices
+    assert choices[1]['model'] == 'canvas-alternate-text', choices
+    assert 'canvas-alternate-test-key' not in raw and 'api_base' not in raw, raw
     board = {'format': 'morph.canvas', 'version': 1, 'items': [
         {'id': 'brief', 'kind': 'note', 'text': 'Canvas brief',
          'x': 0, 'y': 0, 'width': 280, 'height': 220},
@@ -227,3 +234,119 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
         assert status == 403, (path, status)
     status, _, _ = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=owner_auth)
     assert status == 204, status
+
+
+def verify_canvas_runs(call, endpoint, auth):
+    """Execute independent branches without a browser or an SSE subscriber."""
+    import time
+    status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=auth)
+    assert status == 201, (status, raw)
+    session = json.loads(raw)['id']
+    route = f'/api/canvas/{session}'
+    board = {'format': 'morph.canvas', 'version': 1, 'items': [
+        {'id': name, 'kind': 'generation', 'modality': 'text', 'prompt': f'Workflow {name}',
+         'x': index * 400, 'y': 0, 'width': 360, 'height': 440, 'status': 'idle',
+         'settings': {'count': 2} if name == 'combined' else (
+             {'model_key': 'alternate'} if name == 'first' else {})}
+        for index, name in enumerate(['first', 'second', 'combined'])],
+        'edges': [{'id': name, 'source': name, 'target': 'combined', 'type': 'text',
+                   'role': 'reference', 'strength': 1} for name in ['first', 'second']]}
+    status, _, raw = call(endpoint, 'PUT', route, board, extra={**auth, 'HTTP_IF_MATCH': '0'})
+    assert status == 200, (status, raw)
+    revision = json.loads(raw)['revision']
+    for settings, expected in [({'model_key': 'not-configured'}, 404),
+                               ({'model': 'arbitrary-upstream-model'}, 400)]:
+        board['items'][0]['settings'] = settings
+        status, _, raw = call(endpoint, 'PUT', route, board,
+                              extra={**auth, 'HTTP_IF_MATCH': revision})
+        assert status == 200, (status, raw)
+        revision = json.loads(raw)['revision']
+        invalid = {'request_id': 'invalid-model', 'revision': revision,
+                   'node_ids': ['combined']}
+        for action in ['plan', 'runs']:
+            status, _, raw = call(endpoint, 'POST', route + '/' + action, invalid, extra=auth)
+            assert status == expected, (action, status, raw)
+        assert harness.Model.requests.empty(), 'Invalid selection reached a provider'
+    board['items'][0]['settings'] = {'model_key': 'alternate'}
+    status, _, raw = call(endpoint, 'PUT', route, board,
+                          extra={**auth, 'HTTP_IF_MATCH': revision})
+    assert status == 200, (status, raw)
+    revision = json.loads(raw)['revision']
+    request = {'request_id': 'durable-branches', 'revision': revision, 'node_ids': ['combined']}
+    status, _, raw = call(endpoint, 'POST', route + '/plan', request, extra=auth)
+    assert status == 200 and json.loads(raw)['total'] == 3, (status, raw)
+    status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
+    assert status == 200, (status, raw)
+    run = json.loads(raw)
+    status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
+    assert status == 200 and json.loads(raw)['id'] == run['id'], (status, raw)
+    held = []
+    try:
+        # Neither branch has replied when the second model request arrives.
+        for _ in range(2):
+            try:
+                body, release = harness.Model.requests.get(timeout=8)
+            except Exception as error:
+                _, _, state = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
+                raise AssertionError(f'Expected two concurrent branches, received {len(held)}: {state}') from error
+            held.append(release)
+            messages = json.dumps(body['messages'])
+            assert 'Workflow first' in messages or 'Workflow second' in messages, messages
+            assert body['model'] == ('canvas-alternate-text' if 'Workflow first' in messages
+                                     else 'api-test'), body
+            release.delta = {'content': 'Branch first output' if 'Workflow first' in messages else 'Branch second output'}
+        for release in held:
+            release.set()
+        held.clear()
+        body, release = harness.Model.requests.get(timeout=8)
+        held.append(release)
+        messages = json.dumps(body['messages'])
+        assert 'Branch first output' in messages and 'Branch second output' in messages, messages
+        status, _, raw = call(endpoint, 'POST', route + f'/runs/{run["id"]}/cancel', {}, extra=auth)
+        assert status == 200, (status, raw)
+        release.delta = {'content': 'Late cancelled result'}
+        release.set()
+        held.clear()
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            status, _, raw = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
+            value = json.loads(raw)['value']
+            if value['status'] in ['cancelled', 'failed']:
+                break
+            time.sleep(0.05)
+        assert value['status'] == 'cancelled', value
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        saved = json.loads(raw)['nodes'][0]
+        nodes = {item['id']: item for item in saved['meta']['items']}
+        assert len(nodes['first']['versions']) == len(nodes['second']['versions']) == 1, nodes
+        request = {'request_id': 'remaining-variants', 'revision': saved['revision'], 'node_ids': ['combined']}
+        status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
+        assert status == 200, (status, raw)
+        run = json.loads(raw)
+        for variant in range(2):
+            body, release = harness.Model.requests.get(timeout=8)
+            held.append(release)
+            assert 'Workflow combined' in json.dumps(body['messages']), body
+            release.delta = {'content': f'Combined variant {variant + 1}'}
+            release.set()
+            held.clear()
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            status, _, raw = call(endpoint, 'GET', route + f'/runs/{run["id"]}', extra=auth)
+            value = json.loads(raw)['value']
+            if value['status'] in ['completed', 'failed']:
+                break
+            time.sleep(0.05)
+        assert value['status'] == 'completed' and value['completed'] == 3, value
+        assert [step['status'] for step in value['steps'][:2]] == ['reused', 'reused'], value
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
+        assert len(nodes['combined']['versions']) == 2 and nodes['combined']['output_text'] == 'Combined variant 2', nodes
+        status, _, raw = call(endpoint, 'GET', route + '/resources/history', extra=auth)
+        assert status == 200 and json.loads(raw)['items'], (status, raw)
+        print('PASS: durable canvas runs execute parallel branches, reuse dependencies, cancel and collect exact variant turns without a browser')
+    finally:
+        for release in held:
+            release.delta = {'content': 'Test cleanup'}
+            release.set()
+        call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=auth)

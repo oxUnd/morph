@@ -8,6 +8,8 @@ import {
   versionFile,
 } from "./canvas-creative";
 import { workflowOrder } from "./canvas-document";
+import { canvasDeadline, canvasRequest } from "./canvas-request";
+import type { CanvasResource, CanvasRunState } from "./canvas-resources";
 import type { SessionStream } from "./session-streams";
 
 type Generation = Extract<CanvasItem, { kind: "generation" }>;
@@ -56,6 +58,7 @@ interface WorkflowSnapshot {
   completed: number;
   total: number;
   current: string | null;
+  active: string[];
   error: string | null;
 }
 
@@ -65,11 +68,18 @@ export class CanvasWorkflow {
     completed: 0,
     total: 0,
     current: null,
+    active: [],
     error: null,
   };
   private listeners = new Set<() => void>();
   private controller: AbortController | null = null;
   private turnId: string | null = null;
+  private remoteId: string | null = null;
+  private remoteTimer: ReturnType<typeof setTimeout> | null = null;
+  private remoteRelease: (() => void) | null = null;
+  private remoteSubmitting = false;
+  private remoteSyncing = false;
+  private remoteEpoch = 0;
   constructor(private stream: SessionStream) {}
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -96,6 +106,10 @@ export class CanvasWorkflow {
     );
   }
   run = async (targets: string[], revision?: { nodeId: string; versionId: string }) => {
+    if (this.stream.canvas.getSnapshot().serverRuns) {
+      await this.runRemote(targets, revision);
+      return;
+    }
     if (this.state.running) return;
     const store = this.stream.canvas;
     const session = this.stream.getSnapshot();
@@ -133,12 +147,27 @@ export class CanvasWorkflow {
     }
     this.controller = new AbortController();
     const signal = this.controller.signal;
+    let stepDeadline: ReturnType<typeof canvasDeadline> | undefined;
     const release = this.stream.retain();
     this.update({ running: true, completed: 0, total: order.length, error: null });
     try {
       for (const id of order) {
+        stepDeadline?.dispose();
+        stepDeadline = canvasDeadline(signal);
+        const stepSignal = stepDeadline.signal;
         signal.throwIfAborted();
         const node = this.node(id);
+        if (
+          node.settings?.model ||
+          node.settings?.model_key ||
+          node.settings?.style ||
+          node.settings?.seed !== undefined ||
+          (node.settings?.count ?? 1) > 1 ||
+          (node.settings?.operation && node.settings.operation !== "generate")
+        )
+          throw new Error(
+            "Update the canvas server to use structured model settings, batches and local model edits.",
+          );
         if (!node.prompt.trim())
           throw new Error("Enter a prompt before running this generation node.");
         const fingerprint = await workflowFingerprint(store.getSnapshot().document, id);
@@ -158,7 +187,7 @@ export class CanvasWorkflow {
           );
         this.update({ current: id });
         this.patch(id, { status: "running", error: undefined, run_turn_id: undefined });
-        await store.flush();
+        await canvasRequest(store.flush(), stepSignal);
         signal.throwIfAborted();
         if (store.getSnapshot().dirty || store.getSnapshot().error)
           throw new Error("Save the canvas and resolve synchronization conflicts before running.");
@@ -212,10 +241,15 @@ export class CanvasWorkflow {
         ]
           .filter(Boolean)
           .join("\n\n");
-        this.turnId = (await this.stream.submitCanvasPrompt(prompt, files)) ?? null;
+        const submitted = this.stream.submitCanvasPrompt(prompt, files).then((id) => {
+          if (id && stepSignal.aborted)
+            void api.postAction(this.stream.id, "cancel", { turn_id: id }).catch(() => {});
+          return id;
+        });
+        this.turnId = (await canvasRequest(submitted, stepSignal)) ?? null;
         if (!this.turnId) throw new Error("The workflow turn was not accepted.");
         this.patch(id, { run_turn_id: this.turnId });
-        await this.waitForTurn(this.turnId, signal);
+        await canvasRequest(this.waitForTurn(this.turnId, stepSignal), stepSignal);
         signal.throwIfAborted();
         const turnId = this.turnId;
         const final = this.stream
@@ -226,7 +260,10 @@ export class CanvasWorkflow {
           .join("\n\n");
         const results = [];
         for (let offset = 0, page = 0; page < 10; page++) {
-          const response = await api.listArtifacts(this.stream.id, offset, signal);
+          const response = await canvasRequest(
+            api.listArtifacts(this.stream.id, offset, stepSignal),
+            stepSignal,
+          );
           results.push(
             ...response.items.filter(
               (artifact) => artifact.turn_id === turnId || artifact.generation?.turn_id === turnId,
@@ -239,7 +276,10 @@ export class CanvasWorkflow {
         for (const artifact of results) {
           if (node.modality === "text" || !artifact.mime.startsWith(`${node.modality}/`)) continue;
           outputs.push(
-            await api.fileMeta(this.stream.id, { path: "", artifact: artifact.id }, signal),
+            await canvasRequest(
+              api.fileMeta(this.stream.id, { path: "", artifact: artifact.id }, stepSignal),
+              stepSignal,
+            ),
           );
         }
         if (node.modality !== "text" && !outputs.length)
@@ -261,7 +301,7 @@ export class CanvasWorkflow {
               : "stale",
           fingerprint,
         });
-        await store.flush();
+        await canvasRequest(store.flush(), stepSignal);
         this.update({ completed: this.state.completed + 1 });
         this.turnId = null;
       }
@@ -280,20 +320,145 @@ export class CanvasWorkflow {
           : errorMessage(error),
       });
       if (this.turnId && this.stream.getSnapshot().state.turnId === this.turnId)
-        await this.stream.stop();
+        void this.stream.stop().catch(() => {});
     } finally {
+      stepDeadline?.dispose();
       this.controller = null;
       this.turnId = null;
       this.update({ running: false, current: null });
       release();
-      await store.flush();
+      void store.flush();
     }
   };
   cancel = async () => {
+    this.remoteEpoch++;
     this.controller?.abort();
+    if (this.remoteId) {
+      try {
+        this.acceptRemote(await api.cancelCanvasRun(this.stream.id, this.remoteId));
+      } catch (error) {
+        this.update({ error: `Could not confirm cancellation: ${errorMessage(error)}` });
+      }
+      return;
+    }
     if (this.turnId && this.stream.getSnapshot().state.turnId === this.turnId)
-      await this.stream.stop();
+      void this.stream.stop().catch(() => {});
   };
+  private acceptRemote(record: CanvasResource<CanvasRunState>) {
+    const value = record.value;
+    const running = ["queued", "running", "cancelling"].includes(value.status);
+    this.remoteId = running ? record.id : null;
+    this.update({
+      running,
+      completed: value.completed,
+      total: value.total,
+      active: running
+        ? value.steps
+            .filter((step) => ["running", "starting"].includes(step.status))
+            .map((step) => step.node_id)
+        : [],
+      current: running
+        ? (value.steps.find((step) => ["running", "starting"].includes(step.status))?.node_id ??
+          value.steps.find((step) => !["completed", "reused"].includes(step.status))?.node_id ??
+          null)
+        : null,
+      error: value.error || null,
+    });
+    if (this.remoteTimer) clearTimeout(this.remoteTimer);
+    this.remoteTimer = null;
+    if (running) {
+      this.remoteRelease ??= this.stream.retain();
+      this.remoteTimer = setTimeout(() => void this.syncRemote(), 1500);
+    } else {
+      this.remoteRelease?.();
+      this.remoteRelease = null;
+    }
+  }
+  syncRemote = async () => {
+    const store = this.stream.canvas;
+    if (
+      !store.getSnapshot().serverRuns ||
+      store.getSnapshot().role !== "owner" ||
+      this.remoteSubmitting ||
+      this.remoteSyncing
+    )
+      return;
+    this.remoteSyncing = true;
+    const epoch = this.remoteEpoch;
+    try {
+      const result = await api.canvasRuns(this.stream.id);
+      const record =
+        result.items.find((item) =>
+          ["queued", "running", "cancelling"].includes(item.value.status),
+        ) ?? result.items[0];
+      if (record && epoch === this.remoteEpoch) this.acceptRemote(record);
+      await store.sync();
+    } catch (error) {
+      if (this.remoteId) {
+        this.update({
+          error: `Connection interrupted; the workflow remains on the server. ${errorMessage(error)}`,
+        });
+        this.remoteTimer = setTimeout(() => void this.syncRemote(), 3000);
+      }
+    } finally {
+      this.remoteSyncing = false;
+    }
+  };
+  private async runRemote(targets: string[], revision?: { nodeId: string; versionId: string }) {
+    const store = this.stream.canvas;
+    if (this.state.running || this.remoteSubmitting) return;
+    if (store.getSnapshot().role !== "owner") {
+      this.update({ error: "Only the conversation owner can execute model workflows." });
+      return;
+    }
+    this.controller = new AbortController();
+    const signal = this.controller.signal;
+    const deadline = canvasDeadline(signal, 30_000);
+    this.remoteSubmitting = true;
+    this.remoteEpoch++;
+    this.update({
+      running: true,
+      completed: 0,
+      total: targets.length,
+      current: targets[0] ?? null,
+      error: null,
+    });
+    try {
+      await canvasRequest(store.flush(), deadline.signal);
+      if (
+        store.getSnapshot().dirty ||
+        store.getSnapshot().error ||
+        store.getSnapshot().conflicts.length
+      )
+        throw new Error("Save the canvas and resolve conflicts before running.");
+      const request = api
+        .runCanvas(this.stream.id, {
+          request_id: crypto.randomUUID(),
+          revision: store.getRevision(),
+          node_ids: targets,
+          ...(revision
+            ? { revision_node: revision.nodeId, revision_version: revision.versionId }
+            : {}),
+        })
+        .then((record) => {
+          if (signal.aborted) void api.cancelCanvasRun(this.stream.id, record.id).catch(() => {});
+          return record;
+        });
+      this.acceptRemote(await canvasRequest(request, deadline.signal));
+    } catch (error) {
+      this.update({
+        running: false,
+        current: null,
+        error: signal.aborted
+          ? "Workflow stopped. A late acceptance will receive a cancellation request."
+          : errorMessage(error),
+      });
+    } finally {
+      deadline.dispose();
+      this.controller = null;
+      this.remoteSubmitting = false;
+    }
+  }
   private waitForTurn(id: string, signal: AbortSignal): Promise<void> {
     const deadline = performance.now() + 15 * 60_000;
     return new Promise((resolve, reject) => {

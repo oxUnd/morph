@@ -5,6 +5,7 @@ import {
   CornerDownLeft,
   Loader2,
   PanelsTopLeft,
+  Pencil,
   Redo2,
   SlidersHorizontal,
   Sparkles,
@@ -13,22 +14,37 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { PanelHeader } from "@/components/ui/panel-header";
+import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
-import { arrangeCanvas, CANVAS_LIMIT, type CanvasItem, canvasSelection } from "@/lib/canvas";
+import {
+  arrangeCanvas,
+  CANVAS_LIMIT,
+  type CanvasItem,
+  canvasObjectCount,
+  canvasSelection,
+} from "@/lib/canvas";
 import { duplicateCanvasItems } from "@/lib/canvas-commands";
 import { useCanvas } from "@/lib/canvas-context";
-import { canvasBoardItems } from "@/lib/canvas-creative";
-import { downloadCanvas, exportCanvas } from "@/lib/canvas-export";
+import { canvasBoardItems, currentVersion, versionFile } from "@/lib/canvas-creative";
+import {
+  type CanvasExportFormat,
+  type CanvasExportOptions,
+  downloadCanvas,
+  exportCanvas,
+} from "@/lib/canvas-export";
+import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey, type ManagedFile } from "@/lib/files";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
+import { CanvasImageEdit } from "./canvas-image-edit";
+import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { CanvasViewport } from "./canvas-viewport";
@@ -163,14 +179,25 @@ export function CanvasPanel({
 }) {
   const client = useQueryClient();
   const runner = useSessionStreams().get(sessionId).canvasWorkflow;
+  const run = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const [creating, setCreating] = useState(false);
   const [starterDismissed, setStarterDismissed] = useState(false);
   const [focusId, setFocusId] = useState<string>();
   const [gallery, setGallery] = useState(false);
   const [minimap, setMinimap] = useState(false);
+  const exportLayout = useRef<CanvasItem[]>([]);
+  const onLayout = useCallback((items: CanvasItem[]) => {
+    exportLayout.current = items;
+  }, []);
   const [exporting, setExporting] = useState(false);
+  const [editingImage, setEditingImage] = useState(false);
   const shared = useCanvas()?.shared;
   const readonly = state.role === "viewer" || !state.ready;
+  const presence = useCanvasPresence(
+    sessionId,
+    visible && state.ready && state.serverRuns,
+    selected,
+  );
   const [fit, setFit] = useState(0);
   const [uploading, setUploading] = useState(false);
   const uploadLock = useRef(false);
@@ -181,6 +208,12 @@ export function CanvasPanel({
   const [dismissed, setDismissed] = useState<string | null>(null);
   const inspected = selection.length === 1 && selection[0].kind !== "note" ? selection[0] : null;
   const properties = !creating && !!inspected && dismissed !== inspected.id;
+  const editSource =
+    inspected?.kind === "file"
+      ? inspected
+      : inspected?.kind === "generation"
+        ? versionFile(state.document, currentVersion(state.document, inspected))
+        : undefined;
   const select = (ids: string[]) => {
     onSelect(ids);
     setDismissed(null);
@@ -196,14 +229,20 @@ export function CanvasPanel({
       onError(errorMessage(error));
     }
   }
-  async function exportBoard(format: "json" | "png" | "pdf") {
+  async function exportBoard(format: CanvasExportFormat, options: CanvasExportOptions = {}) {
     if (exporting) return;
     setExporting(true);
     try {
       const blob =
         format === "json"
           ? new Blob([JSON.stringify(state.document, null, 2)], { type: "application/json" })
-          : await exportCanvas(state.document, format, (id) => api.canvasFile(sessionId, id));
+          : format === "zip"
+            ? await canvasPackage(state.document, (id) => api.canvasFile(sessionId, id))
+            : await exportCanvas(state.document, format, (id) => api.canvasFile(sessionId, id), {
+                ...options,
+                selected,
+                layout: exportLayout.current,
+              });
       downloadCanvas(blob, `morph-canvas-${sessionId}.${format}`);
     } catch (error) {
       onError(errorMessage(error));
@@ -214,7 +253,7 @@ export function CanvasPanel({
   async function upload(files: File[]) {
     if (uploadLock.current || !files.length || !state.ready || state.role !== "owner" || shared)
       return;
-    if (items.length + files.length > CANVAS_LIMIT) {
+    if (canvasObjectCount(items) + files.length > CANVAS_LIMIT) {
       onError(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
       return;
     }
@@ -365,6 +404,7 @@ export function CanvasPanel({
           <CanvasRunControls store={store} selected={selected} />
         </div>
         <CanvasFinals store={store} onUse={!shared && state.role === "owner" ? onUse : undefined} />
+        <CanvasProjectHistory store={store} onError={onError} />
         <div className="hidden @min-[600px]/canvas:block">{collaboration}</div>
         <CanvasBoardMenu
           extraActions={
@@ -381,7 +421,7 @@ export function CanvasPanel({
           minimap={minimap}
           onMinimap={() => setMinimap((value) => !value)}
           exporting={exporting}
-          onExport={(format) => void exportBoard(format)}
+          onExport={(format, options) => void exportBoard(format, options)}
           allowCollect={!shared && state.role === "owner"}
           onArrange={() => {
             store.edit(arrangeCanvas(items, selected));
@@ -459,10 +499,32 @@ export function CanvasPanel({
         </div>
       )}
       <CanvasWorkflowNotice store={store} />
+      {!!presence.peers.length && (
+        <p
+          role="status"
+          className="border-b border-border px-3 py-1 text-[11px] text-muted-foreground"
+        >
+          On this board:{" "}
+          {presence.peers.map((peer) => peer.value.username || "Collaborator").join(", ")}
+        </p>
+      )}
+      {state.recovered && state.dirty && (
+        <p role="status" className="border-b border-border px-3 py-2 text-xs">
+          Recovered an unsaved local draft. Review it before continuing.
+        </p>
+      )}
+      {state.recoveryError && (
+        <p role="status" className="border-b border-border px-3 py-2 text-xs text-destructive">
+          {state.recoveryError}
+        </p>
+      )}
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">
           {state.ready ? (
             <CanvasViewport
+              onLayout={onLayout}
+              peers={presence.peers}
+              onCursor={presence.onCursor}
               sessionId={sessionId}
               store={store}
               items={items}
@@ -554,6 +616,21 @@ export function CanvasPanel({
                   <span className="hidden @min-[760px]/canvas:inline">Properties</span>
                 </Button>
               )}
+              {!shared &&
+                state.role === "owner" &&
+                inspected &&
+                editSource?.file.mime.startsWith("image/") && (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Edit selected image"
+                    title="Edit image"
+                    disabled={readonly || inspected.locked || run.running}
+                    onClick={() => setEditingImage(true)}
+                  >
+                    <Pencil />
+                  </Button>
+                )}
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -586,6 +663,19 @@ export function CanvasPanel({
                 <Trash2 />
               </Button>
             </div>
+          )}
+          {editingImage && inspected && editSource && (
+            <CanvasImageEdit
+              store={store}
+              source={editSource}
+              referenceId={inspected.id}
+              onClose={() => setEditingImage(false)}
+              onCreated={(id) => {
+                select([id]);
+                setFocusId(id);
+                setDismissed(id);
+              }}
+            />
           )}
         </div>
         {state.ready && properties && (

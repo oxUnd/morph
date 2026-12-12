@@ -18,7 +18,7 @@ import time
 import urllib.parse
 
 import test_fastcgi_ask_user as harness
-from test_fastcgi_canvas_api import verify_canvas_workspace, verify_canvas_tools
+from test_fastcgi_canvas_api import verify_canvas_workspace, verify_canvas_tools, verify_canvas_runs
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -398,6 +398,12 @@ model = "api-test"
 api_base = "http://127.0.0.1:{model.server_port}/v1"
 api_key_env = "MORPH_API_TEST_KEY"
 retry_count = 0
+models = ["alternate"]
+[model.text.alternate]
+model = "canvas-alternate-text"
+api_key = "canvas-alternate-test-key"
+context_limit = 64000
+max_tokens = 1024
 ''')
             if os.environ.get('MORPH_FCGI_TEST_DATABASE_URL'):
                 with config.open('a') as database_config:
@@ -772,6 +778,7 @@ retry_count = 0
                 other_auth = login('other-user', 'other-password')
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
                 verify_canvas_tools(call, endpoint, user, admin_auth)
+                verify_canvas_runs(call, endpoint, admin_auth)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 # Response feedback is durable Web data, scoped to the authenticated owner.
                 messages_path = f'/api/sessions/{session}/messages'

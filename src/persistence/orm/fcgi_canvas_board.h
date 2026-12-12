@@ -2,8 +2,18 @@
 #define MORPH_FCGI_CANVAS_BOARD_H
 
 #include "cJSON.h"
+#include <stdbool.h>
 
 struct session_store;
+
+#define FCGI_CANVAS_OBJECT_LIMIT 300
+#define FCGI_CANVAS_ASSET_LIMIT 3000
+#define FCGI_CANVAS_ITEM_LIMIT 3300
+#define FCGI_CANVAS_BYTES_LIMIT (8U * 1024U * 1024U)
+
+int canvas_document_validate(const cJSON *document);
+bool canvas_document_references_retained(const cJSON *before, const cJSON *after);
+int canvas_document_object_count(const cJSON *items);
 
 struct fcgi_canvas_board {
 	char id[40];

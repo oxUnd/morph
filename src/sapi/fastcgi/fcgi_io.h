@@ -13,6 +13,7 @@
 #include "cJSON.h"
 
 #define FCGI_MAX_BODY_BYTES (4 * 1024 * 1024)
+#define FCGI_CANVAS_MAX_BODY_BYTES (9 * 1024 * 1024)
 #define FCGI_MAX_PATH_PARAMS 4
 
 typedef struct {

@@ -21,6 +21,12 @@ import type {
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
 import type { CanvasDocument, CanvasResponse } from "./canvas";
+import {
+  type CanvasResource,
+  type CanvasRunRequest,
+  type CanvasRunState,
+  canvasSignal,
+} from "./canvas-resources";
 import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
 import type { ProcessJob } from "./jobs";
 import { captureName, type VideoClip } from "./media-selection";
@@ -197,7 +203,103 @@ export const api = {
   },
 
   listCanvas(sessionId: string): Promise<CanvasResponse> {
-    return request(`/api/canvas/${encodeURIComponent(sessionId)}`);
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}`, { signal: canvasSignal() });
+  },
+
+  canvasResources<T = { name?: string; document?: CanvasDocument; references_cleared?: boolean }>(
+    sessionId: string,
+    kind: string,
+  ): Promise<{ items: CanvasResource<T>[] }> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/resources/${kind}`, {
+      signal: canvasSignal(),
+    });
+  },
+  canvasResource<T = { name?: string; document?: CanvasDocument; references_cleared?: boolean }>(
+    sessionId: string,
+    kind: string,
+    id: string,
+  ): Promise<CanvasResource<T>> {
+    return request(
+      `/api/canvas/${encodeURIComponent(sessionId)}/resources/${kind}/${encodeURIComponent(id)}`,
+      { signal: canvasSignal() },
+    );
+  },
+  putCanvasResource<T>(
+    sessionId: string,
+    kind: string,
+    id: string,
+    revision: string,
+    value: T,
+  ): Promise<CanvasResource<T>> {
+    return request(
+      `/api/canvas/${encodeURIComponent(sessionId)}/resources/${kind}/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        headers: { "If-Match": revision },
+        body: jsonBody(value),
+        signal: canvasSignal(),
+      },
+    );
+  },
+  removeCanvasResource(
+    sessionId: string,
+    kind: string,
+    id: string,
+    revision: string,
+  ): Promise<void> {
+    return request(
+      `/api/canvas/${encodeURIComponent(sessionId)}/resources/${kind}/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        headers: { "If-Match": revision },
+        signal: canvasSignal(),
+      },
+    );
+  },
+  canvasRuns(sessionId: string): Promise<{ items: CanvasResource<CanvasRunState>[] }> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs`, { signal: canvasSignal() });
+  },
+  canvasModels(sessionId: string): Promise<{
+    model_catalog: Record<
+      "text" | "image" | "video" | "audio",
+      {
+        key: string;
+        model: string;
+        provider: string;
+        adapter: string;
+        configured: boolean;
+        seed: boolean;
+        estimated_cost: number | null;
+        estimated_credits: number | null;
+      }[]
+    >;
+    media: {
+      modality: string;
+      model: string;
+      provider: string;
+      adapter: string;
+      seed: boolean;
+      estimated_cost: number | null;
+      estimated_credits: number | null;
+      estimate_unit: string;
+    }[];
+  }> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/models`, {
+      signal: canvasSignal(),
+    });
+  },
+  runCanvas(sessionId: string, value: CanvasRunRequest): Promise<CanvasResource<CanvasRunState>> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs`, {
+      method: "POST",
+      body: jsonBody(value),
+      signal: canvasSignal(),
+    });
+  },
+  cancelCanvasRun(sessionId: string, id: string): Promise<CanvasResource<CanvasRunState>> {
+    return request(
+      `/api/canvas/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(id)}/cancel`,
+      { method: "POST", signal: canvasSignal() },
+    );
   },
 
   createCanvas(
@@ -208,6 +310,7 @@ export const api = {
       method: "PUT",
       headers: { "If-Match": "0" },
       body: jsonBody(document),
+      signal: canvasSignal(),
     });
   },
 
@@ -221,6 +324,7 @@ export const api = {
       method: "PUT",
       headers: { "If-Match": revision },
       body: jsonBody(document),
+      signal: canvasSignal(),
     });
   },
 

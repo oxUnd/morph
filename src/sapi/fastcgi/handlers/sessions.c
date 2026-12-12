@@ -237,8 +237,14 @@ void handle_list_messages(request_t *request)
 void handle_delete_session(request_t *request)
 {
 	const char *session = path_param_borrow(request, "id");
-	int rc = fcgi_bridge_session_request(request->bridge, request->user_id, session,
-					     "session.delete", NULL, NULL);
+	int rc = fcgi_bridge_canvas_clear(request->bridge, request->user_id, session);
+	if (rc && rc != NB_ERR_NOT_FOUND) {
+		reply_runtime_error(request, rc);
+		return;
+	}
+
+	rc = fcgi_bridge_session_request(request->bridge, request->user_id, session,
+					 "session.delete", NULL, NULL);
 	if (rc && rc != NB_ERR_NOT_FOUND) {
 		reply_runtime_error(request, rc);
 		return;

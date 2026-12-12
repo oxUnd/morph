@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { ManagedFile } from "./files";
 
 export const CANVAS_LIMIT = 300;
+export const CANVAS_ASSET_LIMIT = 3000;
+export const CANVAS_TOTAL_LIMIT = CANVAS_LIMIT + CANVAS_ASSET_LIMIT;
 export const CANVAS_CARD_HEADER_HEIGHT = 24;
 export const CANVAS_CARD_TITLE_SIZE = 10;
 export const CANVAS_FORMAT = "morph.canvas";
@@ -22,6 +24,7 @@ const fileSchema = z.object({
       prompt: z.string().max(20_000).optional(),
       tool: z.string().optional(),
       turn_id: z.string().optional(),
+      parameters: z.record(z.string(), z.unknown()).optional(),
     })
     .optional(),
 });
@@ -38,6 +41,7 @@ const geometry = {
     .object({
       parent_id: z.string().optional(),
       turn_id: z.string().optional(),
+      parameters: z.record(z.string(), z.unknown()).optional(),
       prompt: z.string().max(20_000).optional(),
     })
     .optional(),
@@ -60,6 +64,31 @@ const itemSchema = z.discriminatedUnion("kind", [
       .object({
         size: z.string().max(80).optional(),
         duration: z.number().min(1).max(120).optional(),
+        model: z.string().max(127).optional(),
+        model_key: z
+          .string()
+          .max(63)
+          .regex(/^(?:[A-Za-z][A-Za-z0-9_-]*)?$/)
+          .optional(),
+        style: z.string().max(2000).optional(),
+        count: z.number().int().min(1).max(8).optional(),
+        seed: z.number().int().min(0).max(2147483647).optional(),
+        operation: z
+          .enum(["generate", "inpaint", "expand", "remove_background", "crop"])
+          .optional(),
+        region: z
+          .object({
+            x: z.number().min(0).max(100),
+            y: z.number().min(0).max(100),
+            width: z.number().min(0.001).max(100),
+            height: z.number().min(0.001).max(100),
+          })
+          .refine(
+            (region) => region.x + region.width <= 100.001 && region.y + region.height <= 100.001,
+          )
+          .optional(),
+        source_width: z.number().int().positive().max(65536).optional(),
+        source_height: z.number().int().positive().max(65536).optional(),
       })
       .optional(),
     status: z.enum(["idle", "running", "completed", "failed", "cancelled", "stale"]).optional(),
@@ -76,6 +105,7 @@ const itemSchema = z.discriminatedUnion("kind", [
           prompt: z.string().max(20_000),
           turn_id: z.string().max(200).optional(),
           created_at: z.number().finite().min(0).max(1e18),
+          settings: z.record(z.string(), z.unknown()).optional(),
         }),
       )
       .max(300)
@@ -89,7 +119,7 @@ export const canvasSchema = z
   .object({
     format: z.literal(CANVAS_FORMAT),
     version: z.literal(1),
-    items: z.array(itemSchema).max(CANVAS_LIMIT),
+    items: z.array(itemSchema).max(CANVAS_TOTAL_LIMIT),
     edges: z
       .array(
         z.object({
@@ -97,6 +127,18 @@ export const canvasSchema = z
           source: z.string().max(200),
           target: z.string().max(200),
           type: z.enum(["text", "image", "video", "audio", "file"]).optional(),
+          role: z
+            .enum([
+              "reference",
+              "style",
+              "composition",
+              "subject",
+              "mask",
+              "first_frame",
+              "last_frame",
+            ])
+            .optional(),
+          strength: z.number().min(0).max(1).optional(),
         }),
       )
       .max(900)
@@ -106,10 +148,18 @@ export const canvasSchema = z
       .optional(),
   })
   .refine(
-    (document) => new TextEncoder().encode(JSON.stringify(document)).byteLength <= 3 * 1024 * 1024,
-    "Canvas layouts are limited to 3 MiB. Shorten notes or remove some items.",
+    (document) => new TextEncoder().encode(JSON.stringify(document)).byteLength <= 8 * 1024 * 1024,
+    "Canvas layouts are limited to 8 MiB. Shorten notes or remove some items.",
   )
   .superRefine((document, context) => {
+    if (
+      canvasObjectCount(document.items) > CANVAS_LIMIT ||
+      document.items.filter((item) => item.kind === "file").length > CANVAS_ASSET_LIMIT
+    )
+      context.addIssue({
+        code: "custom",
+        message: "A board supports 300 placed objects and 3000 retained assets.",
+      });
     const items = new Map(document.items.map((item) => [item.id, item]));
     for (const item of document.items) {
       if (item.kind !== "generation") continue;
@@ -183,6 +233,27 @@ export const canvasSchema = z
   });
 export type CanvasDocument = z.input<typeof canvasSchema>;
 export type CanvasItem = CanvasDocument["items"][number];
+export function canvasObjectCount(items: CanvasItem[]): number {
+  const outputs = new Set(
+    items.flatMap((item) =>
+      item.kind === "generation"
+        ? [
+            ...(item.output_ids ?? []),
+            ...(item.versions ?? []).flatMap((version) =>
+              version.file_id ? [version.file_id] : [],
+            ),
+          ]
+        : [],
+    ),
+  );
+  const nodes = new Set(items.filter((item) => item.kind === "generation").map((item) => item.id));
+  return items.filter(
+    (item) =>
+      item.kind !== "file" ||
+      item.pinned ||
+      (!outputs.has(item.id) && !nodes.has(item.provenance?.parent_id ?? "")),
+  ).length;
+}
 export function canvasOutputType(
   item: CanvasItem | undefined,
 ): "text" | "image" | "video" | "audio" | "file" {
@@ -227,6 +298,7 @@ export interface CanvasResponse {
   owner_id?: string;
   members?: CanvasMember[];
   comments?: CanvasComment[];
+  workflow_api?: boolean;
 }
 export interface Point {
   x: number;

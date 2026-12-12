@@ -858,16 +858,125 @@ const struct norm_model orm_fcgi_canvas_command = {
 	.indexes = canvas_command_indexes, .index_count = NB_ARRAY_SIZE(canvas_command_indexes),
 };
 
+static const struct norm_field canvas_resource_fields[] = {
+	{.column = NB_STR_LIT("id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_resource_row, id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = NORM_FIELD_PRIMARY_KEY},
+	{.column = NB_STR_LIT("session_id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_resource_row, session_id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("actor_id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_resource_row, actor_id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("kind"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_resource_row, kind),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("value_json"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = SIZE_MAX,
+	 .offset = offsetof(struct orm_fcgi_canvas_resource_row, value_json),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("revision"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_resource_row, revision),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	NORM_FIELD(struct orm_fcgi_canvas_resource_row, created_at, NORM_TYPE_I64, 0),
+	NORM_FIELD(struct orm_fcgi_canvas_resource_row, updated_at, NORM_TYPE_I64, 0),
+};
+static const size_t canvas_resource_session_fields[] = {1, 3, 7};
+static const size_t canvas_resource_kind_fields[] = {3, 7};
+static const struct norm_index canvas_resource_indexes[] = {
+	{.name = NB_STR_LIT("idx_canvas_resource_session"),
+	 .fields = canvas_resource_session_fields,
+	 .field_count = 3},
+	{.name = NB_STR_LIT("idx_canvas_resource_kind"),
+	 .fields = canvas_resource_kind_fields,
+	 .field_count = 2},
+};
+const struct norm_model orm_fcgi_canvas_resource = {
+	.table = NB_STR_LIT("fcgi_canvas_resources"),
+	.size = sizeof(struct orm_fcgi_canvas_resource_row),
+	.alignment = _Alignof(struct orm_fcgi_canvas_resource_row),
+	.fields = canvas_resource_fields,
+	.field_count = NB_ARRAY_SIZE(canvas_resource_fields),
+	.indexes = canvas_resource_indexes,
+	.index_count = NB_ARRAY_SIZE(canvas_resource_indexes),
+};
+
+static const struct norm_field canvas_lane_fields[] = {
+	{.column = NB_STR_LIT("id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_lane_row, id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = NORM_FIELD_PRIMARY_KEY},
+	{.column = NB_STR_LIT("session_id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_lane_row, session_id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	{.column = NB_STR_LIT("actor_id"),
+	 .type = NORM_TYPE_TEXT,
+	 .max_length = 200,
+	 .offset = offsetof(struct orm_fcgi_canvas_lane_row, actor_id),
+	 .size = sizeof(nb_str),
+	 .null_offset = SIZE_MAX,
+	 .flags = 0},
+	NORM_FIELD(struct orm_fcgi_canvas_lane_row, runtime_id, NORM_TYPE_I64, 0),
+};
+static const size_t canvas_lane_runtime_fields[] = {2, 3};
+static const struct norm_index canvas_lane_indexes[] = {
+	{.name = NB_STR_LIT("idx_canvas_lane_runtime"),
+	 .fields = canvas_lane_runtime_fields,
+	 .field_count = 2,
+	 .unique = true},
+};
+const struct norm_model orm_fcgi_canvas_lane = {
+	.table = NB_STR_LIT("fcgi_canvas_lanes"),
+	.size = sizeof(struct orm_fcgi_canvas_lane_row),
+	.alignment = _Alignof(struct orm_fcgi_canvas_lane_row),
+	.fields = canvas_lane_fields,
+	.field_count = NB_ARRAY_SIZE(canvas_lane_fields),
+	.indexes = canvas_lane_indexes,
+	.index_count = NB_ARRAY_SIZE(canvas_lane_indexes),
+};
+
 int orm_fcgi_schema(struct db *db)
 {
 	static const struct norm_model *const models[] = {
-		&orm_fcgi_login_tokens,	  &orm_fcgi_artifacts,	   &orm_fcgi_canvas_nodes,
-		&orm_fcgi_quota_profiles, &orm_fcgi_running_turns, &orm_fcgi_session_owner,
-		&orm_fcgi_usage_daily,	  &orm_fcgi_usage_storage, &orm_fcgi_user_quota,
-		&orm_fcgi_users, &orm_fcgi_invitation, &orm_fcgi_invitation_use,
-		&orm_fcgi_response_feedback,
-		&orm_fcgi_share,
-		&orm_fcgi_canvas_command,
+		&orm_fcgi_login_tokens,	     &orm_fcgi_artifacts,
+		&orm_fcgi_canvas_nodes,	     &orm_fcgi_quota_profiles,
+		&orm_fcgi_running_turns,     &orm_fcgi_session_owner,
+		&orm_fcgi_usage_daily,	     &orm_fcgi_usage_storage,
+		&orm_fcgi_user_quota,	     &orm_fcgi_users,
+		&orm_fcgi_invitation,	     &orm_fcgi_invitation_use,
+		&orm_fcgi_response_feedback, &orm_fcgi_share,
+		&orm_fcgi_canvas_command,    &orm_fcgi_canvas_resource,
+		&orm_fcgi_canvas_lane,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};

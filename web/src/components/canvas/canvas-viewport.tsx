@@ -33,6 +33,7 @@ import {
   bounds,
   CANVAS_LIMIT,
   type CanvasItem,
+  canvasObjectCount,
   canvasSelection,
   fitCanvas,
   intersects,
@@ -45,10 +46,11 @@ import {
 import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
 import {
   canvasBoardItems,
+  canvasLayoutConnections,
   currentVersion,
-  generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
+import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
@@ -81,6 +83,9 @@ export function CanvasViewport({
   onProperties,
   onUpload,
   onError,
+  peers = [],
+  onCursor,
+  onLayout,
 }: {
   sessionId: string;
   store: CanvasStore;
@@ -95,9 +100,22 @@ export function CanvasViewport({
   onProperties?: () => void;
   onUpload?: () => void;
   onError?: (message: string) => void;
+  peers?: CanvasResource<CanvasPresence>[];
+  onCursor?: (point: Point) => void;
+  onLayout?: (items: CanvasItem[]) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Viewport>({ x: 48, y: 48, zoom: 1 });
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    if (!root.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry)
+        setViewportSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, []);
   const [tool, setTool] = useState<"select" | "hand">("select");
   const [space, setSpace] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -142,6 +160,20 @@ export function CanvasViewport({
     updateLayout((value) => value + 1);
   }, []);
   const displayed = layout(preview ?? items);
+  useEffect(() => {
+    onLayout?.(displayed);
+  }, [displayed, onLayout]);
+  const rendered = displayed.filter(
+    (item) =>
+      !viewportSize.width ||
+      !viewportSize.height ||
+      selected.includes(item.id) ||
+      editing === item.id ||
+      (item.x * view.zoom + view.x < viewportSize.width + 300 &&
+        (item.x + item.width) * view.zoom + view.x > -300 &&
+        item.y * view.zoom + view.y < viewportSize.height + 300 &&
+        (item.y + item.height) * view.zoom + view.y > -300),
+  );
   const readonly = store.getSnapshot().role === "viewer";
   const [context, setContext] = useState<{ point: Point; world: Point; ids: string[] } | null>(
     null,
@@ -424,7 +456,7 @@ export function CanvasViewport({
           label: "Duplicate",
           icon: Copy,
           hotkey: "duplicate",
-          disabled: readonly || items.length + included.size > CANVAS_LIMIT,
+          disabled: readonly || canvasObjectCount(items) + included.size > CANVAS_LIMIT,
           action: () => {
             const next = duplicateCanvasItems(store.getSnapshot().document, context.ids);
             store.change(next);
@@ -442,7 +474,9 @@ export function CanvasViewport({
                 label: "Group in frame",
                 icon: Group,
                 disabled:
-                  readonly || items.length >= CANVAS_LIMIT || selection.some((item) => item.locked),
+                  readonly ||
+                  canvasObjectCount(items) >= CANVAS_LIMIT ||
+                  selection.some((item) => item.locked),
                 action: () => {
                   const grouped = groupCanvasItems(store.getSnapshot().document, context.ids);
                   store.change(grouped.document);
@@ -515,7 +549,7 @@ export function CanvasViewport({
         ).map(({ kind, label, icon }) => ({
           label,
           icon,
-          disabled: readonly || items.length >= CANVAS_LIMIT,
+          disabled: readonly || canvasObjectCount(items) >= CANVAS_LIMIT,
           preserveFocus: kind !== "frame",
           action: () => {
             const item = createCanvasItem(kind, context.world);
@@ -530,7 +564,7 @@ export function CanvasViewport({
           label: "Upload files…",
           icon: Upload,
           action: onUpload,
-          disabled: readonly || items.length >= CANVAS_LIMIT,
+          disabled: readonly || canvasObjectCount(items) >= CANVAS_LIMIT,
         });
       commands.push([
         {
@@ -607,7 +641,10 @@ export function CanvasViewport({
           target.closest("[data-canvas-item]")?.getAttribute("data-canvas-item") ?? undefined,
         );
       }}
-      onPointerMove={move}
+      onPointerMove={(event) => {
+        move(event);
+        onCursor?.(toCanvas(point(event), view));
+      }}
       onPointerUp={() => finish()}
       onPointerCancel={() => finish(true)}
       onLostPointerCapture={() => finish(true)}
@@ -630,25 +667,9 @@ export function CanvasViewport({
           aria-label="Workflow connections"
         >
           <title>Workflow connections</title>
-          {(store.getSnapshot().document.edges ?? []).map((edge) => {
-            const owner = items.find(
-              (item) =>
-                item.kind === "generation" &&
-                generationVersions(store.getSnapshot().document, item).some(
-                  (version) => version.file_id === edge.source,
-                ),
-            );
-            const source =
-              displayed.find((item) => item.id === edge.source) ??
-              displayed.find((item) => item.id === owner?.id);
-            const target = displayed.find((item) => item.id === edge.target);
-            if (!source || !target) return null;
-            const x = source.x + source.width,
-              y = source.y + source.height / 2;
-            const endX = target.x,
-              endY = target.y + target.height / 2;
+          {canvasLayoutConnections(document, displayed).map(({ id, x, y, endX, endY }) => {
             return (
-              <g key={edge.id}>
+              <g key={id}>
                 <path
                   d={`M${x} ${y} C${x + 80} ${y},${endX - 80} ${endY},${endX} ${endY}`}
                   fill="none"
@@ -660,7 +681,7 @@ export function CanvasViewport({
             );
           })}
         </svg>
-        {displayed.map((item) => (
+        {rendered.map((item) => (
           <CanvasItemView
             key={item.id}
             sessionId={sessionId}
@@ -703,6 +724,41 @@ export function CanvasViewport({
             onKeyDown={(event) => keyboard(event, item.id)}
           />
         ))}
+        {peers.flatMap((peer) =>
+          displayed
+            .filter((item) => peer.value.selected.includes(item.id))
+            .map((item) => (
+              <div
+                key={`${peer.id}:${item.id}`}
+                className="pointer-events-none absolute rounded border-2 border-dashed border-teal-500"
+                style={{
+                  left: item.x - 3,
+                  top: item.y - 3,
+                  width: item.width + 6,
+                  height: item.height + 6,
+                }}
+              />
+            )),
+        )}
+        {peers.map(
+          (peer) =>
+            peer.value.cursor && (
+              <div
+                key={peer.id}
+                className="pointer-events-none absolute z-30 origin-top-left text-teal-600"
+                style={{
+                  left: peer.value.cursor.x,
+                  top: peer.value.cursor.y,
+                  transform: `scale(${1 / view.zoom})`,
+                }}
+              >
+                <MousePointer2 aria-hidden="true" className="size-4" />
+                <span className="rounded bg-card px-1 text-[11px]">
+                  {peer.value.username || "Collaborator"}
+                </span>
+              </div>
+            ),
+        )}
         {marquee && (
           <div
             className="pointer-events-none absolute border border-primary bg-primary/10"

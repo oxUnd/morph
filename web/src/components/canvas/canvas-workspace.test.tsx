@@ -323,7 +323,7 @@ describe("creative workspace integration", () => {
         turn_id: turn,
       }));
       vi.mocked(api.listArtifacts).mockResolvedValue({
-        items: outputs,
+        items: [...outputs].reverse(),
         offset: 0,
         limit: 50,
         has_more: false,
@@ -389,13 +389,23 @@ describe("creative workspace integration", () => {
       target: { value: step.versions?.[0].id },
     });
     const left = within(review).getByRole("region", { name: "Left comparison" });
-    expect(await within(left).findByRole("img", { name: "creative-1-output-1.png" })).toBeTruthy();
+    expect(
+      await within(review).findByRole("img", { name: "Left comparison: creative-1-output-1.png" }),
+    ).toBeTruthy();
     fireEvent.click(within(left).getByRole("button", { name: "Use this version" }));
     fireEvent.click(within(left).getByRole("button", { name: "Mark final" }));
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Compare creation versions" })).toBeNull(),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Review image versions" }));
+    const reopened = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    const rightVersion = within(reopened).getByLabelText("Right version") as HTMLSelectElement;
+    const leftVersion = within(reopened).getByLabelText("Left version") as HTMLSelectElement;
+    expect(rightVersion.value).toBe(step.versions?.[0].id);
+    expect(leftVersion.value).not.toBe(rightVersion.value);
+    expect(await within(reopened).findAllByRole("img")).toHaveLength(2);
+    await userEvent.keyboard("{Escape}");
     fireEvent.click(screen.getByRole("button", { name: "Final deliverables" }));
     const finals = await screen.findByRole("dialog", { name: "Final deliverables" });
     expect(within(finals).getByText("creative-1-output-1.png")).toBeTruthy();
@@ -505,7 +515,7 @@ describe("creative workspace integration", () => {
     const { stream, unmount } = setup(false, true);
     fireEvent.click(await screen.findByRole("button", { name: "Review image versions" }));
     const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
-    expect(await within(review).findAllByRole("img", { name: file.name })).toHaveLength(2);
+    expect(await within(review).findAllByRole("img", { name: /comparison:/ })).toHaveLength(2);
     for (const button of within(review).getAllByRole("button", { name: "Mark final" }))
       expect(button).toHaveProperty("disabled", true);
     expect(screen.getByLabelText("Generation node prompt")).toHaveProperty("disabled", true);
