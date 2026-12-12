@@ -118,7 +118,13 @@ export function CanvasCreation({
           value={modality}
           onChange={(event) => {
             setModality(event.target.value as CanvasGeneration["modality"]);
-            setSettings((current) => ({ ...current, model: undefined, model_key: undefined }));
+            setSettings((current) => ({
+              ...current,
+              model: undefined,
+              model_key: undefined,
+              size: undefined,
+              duration: undefined,
+            }));
           }}
           className="h-7 rounded border border-input bg-background px-2 text-[11px]"
         >

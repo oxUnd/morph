@@ -66,7 +66,8 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 	const cJSON *model = cJSON_GetObjectItemCaseSensitive(parameters, "model");
 	const cJSON *seed = cJSON_GetObjectItemCaseSensitive(parameters, "seed");
 	const cJSON *background = cJSON_GetObjectItemCaseSensitive(parameters, "background");
-	if (!model && !seed && !background)
+	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(parameters, "resolution");
+	if (!model && !seed && !background && !resolution)
 		return NB_OK;
 
 	if (!view)
@@ -84,7 +85,7 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 			return rc;
 	}
 
-	if (seed || background) {
+	if (seed || background || resolution) {
 		double number = cJSON_GetNumberValue(seed);
 		if (seed && (!cJSON_IsNumber(seed) || !isfinite(number) || number < 0 ||
 			     number > INT_MAX || floor(number) != number))
@@ -110,6 +111,17 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 
 			cJSON_DeleteItemFromObjectCaseSensitive(extra, "background");
 			if (!cJSON_AddStringToObject(extra, "background", name))
+				return NB_ERR_NOMEM;
+		}
+
+		if (resolution) {
+			const char *value = cJSON_GetStringValue(resolution);
+			if (!value || (strcmp(value, "480p") && strcmp(value, "720p") &&
+			    strcmp(value, "1080p") && strcmp(value, "4k")))
+				return NB_ERR_INVAL;
+
+			cJSON_DeleteItemFromObjectCaseSensitive(extra, "resolution");
+			if (!cJSON_AddStringToObject(extra, "resolution", value))
 				return NB_ERR_NOMEM;
 		}
 

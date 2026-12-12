@@ -138,6 +138,39 @@ static int execution_save(struct session_store *store, cJSON *record)
 	return rc;
 }
 
+static int execution_settings_validate(const cJSON *node, const cJSON *choice)
+{
+	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
+	const cJSON *controls = cJSON_GetObjectItemCaseSensitive(choice, "controls");
+	const char *size = execution_text(settings, "size");
+	if (*size) {
+		bool supported = !strcmp(execution_text(node, "modality"), "image") &&
+			!strcmp(size, "2k") &&
+			!strcmp(execution_text(controls, "default_size"), "2048x2048");
+		const cJSON *sizes = cJSON_GetObjectItemCaseSensitive(controls, "sizes");
+		for (const cJSON *item = sizes ? sizes->child : NULL; item; item = item->next) {
+			if (!strcmp(size, execution_text(item, "value")))
+				supported = true;
+		}
+
+		if (!supported)
+			return NB_ERR_INVAL;
+	}
+
+	const cJSON *duration = cJSON_GetObjectItemCaseSensitive(settings, "duration");
+	if (duration) {
+		const char *mode = execution_text(controls, "duration_mode");
+		if (!strcmp(mode, "none") || !*mode ||
+		    duration->valuedouble < execution_integer(controls, "min_duration") ||
+		    duration->valuedouble > execution_integer(controls, "max_duration") ||
+		    (!strcmp(mode, "exact") &&
+		     floor(duration->valuedouble) != duration->valuedouble))
+			return NB_ERR_INVAL;
+	}
+
+	return NB_OK;
+}
+
 static int execution_models_validate(struct fcgi_bridge *bridge, const char *session,
 	const char *actor, const cJSON *document, const cJSON *plan)
 {
@@ -167,8 +200,13 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 		for (const cJSON *choice = choices ? choices->child : NULL; choice;
 		     choice = choice->next) {
 			if (!strcmp(execution_text(choice, "key"), key) &&
-			    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, "configured")))
+			    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, "configured"))) {
+				int settings_rc = execution_settings_validate(node, choice);
+				if (settings_rc != NB_OK)
+					return settings_rc;
+
 				found = true;
+			}
 		}
 
 		if (!found)

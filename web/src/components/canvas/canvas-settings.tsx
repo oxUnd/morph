@@ -9,7 +9,6 @@ export function CanvasCreativeSettings({
   onChange,
   disabled = false,
   server = false,
-  basic = true,
 }: {
   sessionId: string;
   modality: CanvasGeneration["modality"];
@@ -17,7 +16,6 @@ export function CanvasCreativeSettings({
   onChange: (settings: NonNullable<CanvasGeneration["settings"]>) => void;
   disabled?: boolean;
   server?: boolean;
-  basic?: boolean;
 }) {
   const models = useQuery({
     queryKey: ["canvas-models", sessionId],
@@ -31,15 +29,38 @@ export function CanvasCreativeSettings({
   const legacy = settings?.model !== undefined;
   const model = legacy ? undefined : choices.find((item) => item.key === selectedKey);
   const unavailable = legacy || (!!models.data && !model?.configured);
-  const dimensions = /^(\d+)x(\d+)$/i.exec(settings?.size ?? "");
+  const controls = model?.controls;
+  const sizes = controls?.sizes ?? [];
+  const durations = controls?.durations ?? [];
+  const defaultFormat = sizes.find((item) => item.value === controls?.default_size);
+  const defaultSizeAlias = settings?.size === "2k" && controls?.default_size === "2048x2048";
+  const invalidSize =
+    !!controls &&
+    !!settings?.size &&
+    !defaultSizeAlias &&
+    !sizes.some((item) => item.value === settings.size);
+  const invalidDuration =
+    !!controls &&
+    settings?.duration !== undefined &&
+    (!controls ||
+      controls.duration_mode === "none" ||
+      settings.duration < controls.min_duration ||
+      settings.duration > controls.max_duration ||
+      (controls.duration_mode === "exact" && !Number.isInteger(settings.duration)));
+  const dimensions = /^(\d+)x(\d+)$/i.exec(settings?.size ?? controls?.default_size ?? "");
   const units =
     modality === "image" && dimensions
       ? Math.ceil((Number(dimensions[1]) * Number(dimensions[2])) / 1_000_000)
       : modality === "video"
-        ? settings?.duration
+        ? (settings?.duration ?? controls?.default_duration)
         : undefined;
   const estimated =
-    model && model.estimated_cost !== null && units && model.configured
+    model &&
+    model.estimated_cost !== null &&
+    units &&
+    model.configured &&
+    !invalidSize &&
+    !invalidDuration
       ? units * (settings?.count ?? 1)
       : undefined;
   const field = "mt-1 h-7 w-full rounded border border-input bg-background px-2 text-foreground";
@@ -52,7 +73,13 @@ export function CanvasCreativeSettings({
           value={unavailable ? "__unavailable__" : selectedKey}
           disabled={disabled || !server || models.isPending || models.isError}
           onChange={(event) => {
-            const { model: _legacy, model_key: _key, ...rest } = settings ?? {};
+            const {
+              model: _legacy,
+              model_key: _key,
+              size: _size,
+              duration: _duration,
+              ...rest
+            } = settings ?? {};
             onChange({ ...rest, model_key: event.target.value || undefined });
           }}
           className={field}
@@ -75,83 +102,107 @@ export function CanvasCreativeSettings({
           The saved model is no longer a configured option. Choose a model before running.
         </p>
       )}
-      {model && (
-        <p className="text-muted-foreground">
-          {model.provider} · {model.adapter || "Default adapter"}
+      {model && <p className="text-muted-foreground">{model.provider}</p>}
+      {(invalidSize || invalidDuration) && (
+        <p role="status" className="text-destructive">
+          Saved settings are not supported by this model.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => onChange({ ...settings, size: undefined, duration: undefined })}
+          >
+            Use recommended settings
+          </button>
         </p>
       )}
-      {basic && (
+      {(modality === "image" || modality === "video") && sizes.length > 0 && (
         <label className="block text-muted-foreground">
-          Output size
-          <input
+          {modality === "image" ? "Image format" : "Video quality"}
+          <select
             aria-label="Generation size"
-            maxLength={80}
-            value={settings?.size ?? ""}
-            placeholder="Configured default"
+            value={invalidSize ? "__unavailable__" : defaultSizeAlias ? "" : (settings?.size ?? "")}
             onChange={(event) => onChange({ ...settings, size: event.target.value || undefined })}
             className={field}
-          />
+          >
+            <option value="">Recommended: {defaultFormat?.label || "model default"}</option>
+            {invalidSize && (
+              <option value="__unavailable__" disabled>
+                Choose a supported format
+              </option>
+            )}
+            {sizes.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          {modality === "image" && (
+            <span className="mt-1 block">
+              Square for posts, wide for screens, portrait for mobile.
+            </span>
+          )}
         </label>
       )}
       {modality === "image" && (
-        <>
-          <label className="block text-muted-foreground">
-            Style direction
-            <input
-              aria-label="Generation style"
-              maxLength={2000}
-              value={settings?.style ?? ""}
-              onChange={(event) =>
-                onChange({ ...settings, style: event.target.value || undefined })
-              }
-              className={field}
-            />
-          </label>
-          <label className="block text-muted-foreground">
-            Seed
-            <input
-              aria-label="Generation seed"
-              type="number"
-              min={0}
-              max={2147483647}
-              step={1}
-              disabled={disabled || (!!model && !model.seed)}
-              value={settings?.seed ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...settings,
-                  seed: event.target.value
-                    ? Math.max(0, Math.min(2147483647, Math.trunc(Number(event.target.value))))
-                    : undefined,
-                })
-              }
-              className={field}
-            />
-          </label>
-          {model && !model.seed && (
-            <p className="text-muted-foreground">
-              The selected adapter does not support seeds.{" "}
-              {settings?.seed !== undefined && (
-                <button
-                  type="button"
-                  className="underline"
-                  onClick={() => onChange({ ...settings, seed: undefined })}
-                >
-                  Clear seed
-                </button>
-              )}
-            </p>
-          )}
-        </>
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">
+            Style and seed (optional)
+          </summary>
+          <div className="mt-2 space-y-2">
+            <label className="block text-muted-foreground">
+              Style direction
+              <input
+                aria-label="Generation style"
+                maxLength={2000}
+                value={settings?.style ?? ""}
+                onChange={(event) =>
+                  onChange({ ...settings, style: event.target.value || undefined })
+                }
+                className={field}
+              />
+            </label>
+            <label className="block text-muted-foreground">
+              Seed
+              <input
+                aria-label="Generation seed"
+                type="number"
+                min={0}
+                max={2147483647}
+                step={1}
+                disabled={disabled || (!!model && !model.seed)}
+                value={settings?.seed ?? ""}
+                onChange={(event) =>
+                  onChange({
+                    ...settings,
+                    seed: event.target.value
+                      ? Math.max(0, Math.min(2147483647, Math.trunc(Number(event.target.value))))
+                      : undefined,
+                  })
+                }
+                className={field}
+              />
+            </label>
+            {model && !model.seed && (
+              <p className="text-muted-foreground">
+                The selected adapter does not support seeds.{" "}
+                {settings?.seed !== undefined && (
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => onChange({ ...settings, seed: undefined })}
+                  >
+                    Clear seed
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
+        </details>
       )}
       <label className="block text-muted-foreground">
-        Variants
-        <input
+        Number of results
+        <select
           aria-label="Generation variant count"
-          type="number"
-          min={1}
-          max={8}
-          step={1}
           value={settings?.count ?? 1}
           onChange={(event) =>
             onChange({
@@ -160,36 +211,61 @@ export function CanvasCreativeSettings({
             })
           }
           className={field}
-        />
+        >
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
+            <option key={count} value={count}>
+              {count === 1 ? "1 result (recommended)" : `${count} alternative results`}
+            </option>
+          ))}
+        </select>
       </label>
-      {basic && (modality === "video" || modality === "audio") && (
+      {(modality === "video" || modality === "audio") && durations.length > 0 && (
         <label className="block text-muted-foreground">
-          Duration (seconds)
-          <input
+          {controls?.duration_mode === "target" ? "Target length" : "Video length"}
+          <select
             aria-label="Generation duration"
-            type="number"
-            min={1}
-            max={120}
-            value={settings?.duration ?? ""}
+            value={invalidDuration ? "__unavailable__" : (settings?.duration ?? "")}
             onChange={(event) =>
               onChange({
                 ...settings,
-                duration: event.target.value
-                  ? Math.max(1, Math.min(120, Number(event.target.value)))
-                  : undefined,
+                duration: event.target.value ? Number(event.target.value) : undefined,
               })
             }
             className={field}
-          />
+          >
+            <option value="">
+              {controls?.duration_mode === "target"
+                ? "Automatic - follow the script"
+                : `Recommended: ${controls?.default_duration} seconds`}
+            </option>
+            {invalidDuration && (
+              <option value="__unavailable__" disabled>
+                Choose a supported length
+              </option>
+            )}
+            {!invalidDuration && settings?.duration && !durations.includes(settings.duration) && (
+              <option value={settings.duration}>{settings.duration} seconds (saved)</option>
+            )}
+            {durations.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds < 60
+                  ? `${seconds} seconds`
+                  : `${seconds / 60} minute${seconds > 60 ? "s" : ""}`}
+              </option>
+            ))}
+          </select>
+          <span className="mt-1 block">
+            {controls?.duration_mode === "target"
+              ? "Approximate length, guided by the script. Final length may vary."
+              : `This model supports ${controls?.min_duration}-${controls?.max_duration} seconds.`}
+          </span>
         </label>
       )}
       <p className="text-muted-foreground">
-        {settings?.count ?? 1} requested variant{(settings?.count ?? 1) === 1 ? "" : "s"}. Provider
+        More results take longer and use more credits.{" "}
         {estimated && model
-          ? `media estimate: ${((model.estimated_cost as number) * estimated).toFixed(4)} configured cost units / about ${Math.ceil((model.estimated_credits ?? 0) * estimated)} credits.`
-          : "cost estimate needs configured pricing, the configured model, and an explicit pixel size or duration."}{" "}
-        Normal quotas and approvals apply. Estimates exclude agent reasoning, retries and provider
-        adjustments.
+          ? `Estimated media cost: ${((model.estimated_cost as number) * estimated).toFixed(4)} configured cost units / about ${Math.ceil((model.estimated_credits ?? 0) * estimated)} credits. Excludes agent reasoning and retries.`
+          : "Each result is a separate generation."}
       </p>
       {models.isError && (
         <p role="status" className="text-muted-foreground">

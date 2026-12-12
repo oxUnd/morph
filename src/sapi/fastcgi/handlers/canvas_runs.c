@@ -67,8 +67,9 @@ void handle_canvas_runs(request_t *request)
 		reply_200_json(request, result);
 	else if (rc == NB_ERR_INVAL || rc == NB_ERR_NOT_FOUND)
 		reply_json(request, rc == NB_ERR_NOT_FOUND ? 404 : 400,
-			"{\"error\":\"Canvas input or configured model option is unavailable. "
-			"Choose a model from the configured options before running.\"}");
+			"{\"error\":\"Canvas input, model choice or generation settings "
+			"are unavailable. Choose a configured model and supported settings "
+			"before running.\"}");
 	else if (rc == NB_ERR_BUSY || rc == NB_ERR_EXISTS || rc == NB_ERR_AGAIN)
 		reply_json(request, 409,
 			   "{\"error\":\"Canvas changed, a workflow is already running, "

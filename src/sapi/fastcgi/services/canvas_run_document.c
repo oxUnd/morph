@@ -273,6 +273,27 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		"\nThe server selected this step's configured model connection. "
 		"Use the active model for this modality; do not supply raw model "
 		"or model_key overrides in tool calls.\n");
+	if (!strcmp(run_text(node, "modality"), "video")) {
+		const char *resolution = run_text(settings, "size");
+		if (*resolution)
+			nb_buf_printf(&prompt,
+				"\nPass resolution=%s to vid_gen as a structured API parameter.\n",
+				resolution);
+
+		const cJSON *duration = cJSON_GetObjectItemCaseSensitive(settings, "duration");
+		if (duration)
+			nb_buf_printf(&prompt,
+				"\nPass duration=%d to vid_gen as a structured API parameter.\n",
+				duration->valueint);
+	} else if (!strcmp(run_text(node, "modality"), "audio")) {
+		const cJSON *duration = cJSON_GetObjectItemCaseSensitive(settings, "duration");
+		if (duration)
+			nb_buf_printf(&prompt,
+				"\nAsk for approximately %.0f seconds in audio_gen's prompt. "
+				"This is a target length, not an exact duration API parameter.\n",
+				duration->valuedouble);
+	}
+
 	const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
 	for (const cJSON *edge = edges ? edges->child : NULL; edge; edge = edge->next) {
 		if (strcmp(run_text(edge, "target"), run_text(node, "id")))

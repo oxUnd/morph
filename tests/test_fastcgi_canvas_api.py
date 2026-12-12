@@ -137,6 +137,10 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     assert [item['key'] for item in choices] == ['', 'alternate'], choices
     assert choices[1]['model'] == 'canvas-alternate-text', choices
     assert 'canvas-alternate-test-key' not in raw and 'api_base' not in raw, raw
+    controls = models['model_catalog']['video'][0]['controls']
+    assert [item['value'] for item in controls['sizes']] == ['480p', '720p'], controls
+    assert controls['durations'] == [5, 10, 15], controls
+    assert models['model_catalog']['audio'][0]['controls']['duration_mode'] == 'target'
     board = {'format': 'morph.canvas', 'version': 1, 'items': [
         {'id': 'brief', 'kind': 'note', 'text': 'Canvas brief',
          'x': 0, 'y': 0, 'width': 280, 'height': 220},
@@ -254,20 +258,27 @@ def verify_canvas_runs(call, endpoint, auth):
     status, _, raw = call(endpoint, 'PUT', route, board, extra={**auth, 'HTTP_IF_MATCH': '0'})
     assert status == 200, (status, raw)
     revision = json.loads(raw)['revision']
-    for settings, expected in [({'model_key': 'not-configured'}, 404),
-                               ({'model': 'arbitrary-upstream-model'}, 400)]:
+    for kind, settings, expected in [('text', {'model_key': 'not-configured'}, 404),
+                                    ('text', {'model': 'arbitrary-upstream-model'}, 400),
+                                    ('video', {'size': '1080p', 'duration': 5}, 400),
+                                    ('video', {'size': '720p', 'duration': 30}, 400),
+                                    ('audio', {'size': '2048x2048'}, 400)]:
+        board['items'][0]['modality'] = kind
+        board['edges'][0]['type'] = kind
         board['items'][0]['settings'] = settings
         status, _, raw = call(endpoint, 'PUT', route, board,
                               extra={**auth, 'HTTP_IF_MATCH': revision})
         assert status == 200, (status, raw)
         revision = json.loads(raw)['revision']
         invalid = {'request_id': 'invalid-model', 'revision': revision,
-                   'node_ids': ['combined']}
+                   'node_ids': ['first']}
         for action in ['plan', 'runs']:
             status, _, raw = call(endpoint, 'POST', route + '/' + action, invalid, extra=auth)
             assert status == expected, (action, status, raw)
         assert harness.Model.requests.empty(), 'Invalid selection reached a provider'
     board['items'][0]['settings'] = {'model_key': 'alternate'}
+    board['items'][0]['modality'] = 'text'
+    board['edges'][0]['type'] = 'text'
     status, _, raw = call(endpoint, 'PUT', route, board,
                           extra={**auth, 'HTTP_IF_MATCH': revision})
     assert status == 200, (status, raw)

@@ -404,6 +404,15 @@ model = "canvas-alternate-text"
 api_key = "canvas-alternate-test-key"
 context_limit = 64000
 max_tokens = 1024
+[model.video]
+model = "doubao-seedance-2-0-mini-260615"
+api_base = "http://127.0.0.1:{model.server_port}/v1"
+api_key = "video-controls-test-key"
+[model.audio]
+provider = "volcengine"
+model = "doubao-seed-audio-1-5-261128"
+api_base = "http://127.0.0.1:{model.server_port}/v1"
+api_key = "audio-controls-test-key"
 ''')
             if os.environ.get('MORPH_FCGI_TEST_DATABASE_URL'):
                 with config.open('a') as database_config:

@@ -6,6 +6,7 @@
 #include "config/edit.h"
 #include "config/models.h"
 #include "models/configured.h"
+#include "models/generation_controls.h"
 #include "agent/tokenizer.h"
 #include "persistence/orm/runtime_store.h"
 #include "persistence/orm/session.h"
@@ -42,6 +43,16 @@ static int model_catalog_entry(const struct config *config, const char *type,
 		(!strcmp(entry.adapter, "volcengine-images") ||
 		 (!entry.adapter[0] && !strcmp(entry.provider, "volcengine")));
 	cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *controls NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	rc = model_generation_controls_copy(type, entry.provider, entry.adapter,
+		entry.model, &controls);
+	if (rc != NB_OK)
+		return rc;
+
+	if (!item || !cJSON_AddItemToObject(item, "controls", controls))
+		return NB_ERR_NOMEM;
+
+	controls = NULL;
 	if (!item || !cJSON_AddStringToObject(item, "key", key) ||
 	    !cJSON_AddStringToObject(item, "model", entry.model) ||
 	    !cJSON_AddStringToObject(item, "provider", entry.provider) ||

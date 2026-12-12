@@ -501,7 +501,7 @@ static bool canvas_creative_settings(const cJSON *settings)
 
 	const char *const names[] = {"duration", "count", "seed", "source_width", "source_height"};
 	const double minimum[] = {1, 1, 0, 1, 1};
-	const double maximum[] = {120, 8, 2147483647, 65536, 65536};
+	const double maximum[] = {360, 8, 2147483647, 65536, 65536};
 	for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
 		const cJSON *value = cJSON_GetObjectItemCaseSensitive(settings, names[index]);
 		if (value &&

@@ -271,6 +271,15 @@ export const api = {
         seed: boolean;
         estimated_cost: number | null;
         estimated_credits: number | null;
+        controls?: {
+          sizes: { value: string; label: string }[];
+          default_size: string;
+          durations: number[];
+          duration_mode: "none" | "exact" | "target";
+          default_duration: number;
+          min_duration: number;
+          max_duration: number;
+        };
       }[]
     >;
     media: {

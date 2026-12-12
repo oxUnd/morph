@@ -42,6 +42,8 @@ Do not assume an older installed binary supports unreleased source changes.
   inheritance, complete connection selection and saved runtime model_key):
   `*morph-model-options*` and [named model options](references/configuration.md#named-model-options).
   Canvas model choices come from these configured options; no raw model entry.
+  Generation parameters use model-specific presets and recommended defaults;
+  audio target lengths are approximate, and audio has no image size control.
 - Audio generation with `audio_gen` and `[model.audio]`: `*morph-model-audio*`.
   Use the Ark Seed Audio 1.5 adapter; see the configuration reference for supported
   inputs and the separate legacy OpenSpeech protocol.

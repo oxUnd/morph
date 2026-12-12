@@ -414,6 +414,13 @@ only configured choices, read from model.get's credential-free model_catalog.
 Each step saves model_key and switches its complete type-specific connection.
 Old raw model values and removed keys require an explicit new choice before a
 workflow can run. A missing catalog disables selection and offers Retry.
+The catalog also supplies model-specific generation controls. Canvas presents
+recognizable image formats, supported video quality and length choices, and a
+1-8 result-count select with a recommended single result. Audio has no picture
+size control; its target length is approximate and follows the spoken script.
+Unknown models use defaults rather than invented presets. Changing models or
+output types clears previous size/length choices; unsupported saved settings
+offer Use recommended settings and are rejected before starting a workflow.
 
 Morph uses separate configuration roles for each model workload:
 
@@ -589,6 +596,11 @@ HTTP(S) URLs, requires at least one image or video reference, and enables
 generate_audio. Models that support audio generation default to
 generate_audio = true; callers can explicitly disable it when no reference
 audio is supplied.
+Its optional resolution is 480p, 720p, 1080p or 4k, limited to the selected model.
+Seedance 2.0 Mini/Fast offer 480p/720p and 4-15 whole seconds; standard 2.0 also
+offers 1080p/4k. Recognized 2.5 models allow 4-30 seconds. Invalid durations and
+resolutions fail before a provider request. Resolution is sent as a structured
+video API field rather than left only in the text prompt.
 
 The Volcengine video adapter sends local PNG/JPEG reference images as Base64
 of their original file bytes, retaining dimensions and embedded metadata rather

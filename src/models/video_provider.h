@@ -8,6 +8,11 @@ extern "C" {
 struct model;
 struct video_result;
 
+#define VIDEO_RESOLUTION_480P (1u << 0)
+#define VIDEO_RESOLUTION_720P (1u << 1)
+#define VIDEO_RESOLUTION_1080P (1u << 2)
+#define VIDEO_RESOLUTION_4K (1u << 3)
+
 struct video_capabilities {
 	int supports_generate;
 	int supports_reference_images;
@@ -15,6 +20,9 @@ struct video_capabilities {
 	int supports_generate_audio;
 	int supports_reference_videos;
 	int supports_reference_audios;
+	int min_duration;
+	int max_duration;
+	unsigned resolutions;
 };
 
 struct video_provider_ops {

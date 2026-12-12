@@ -10,6 +10,9 @@ extern "C" {
 #include "agent/tools/audio_gen.h"
 #include "permission/context.h"
 #include "models/configured.h"
+#include "models/generation_controls.h"
+#include "models/image_gen.h"
+#include "models/video_gen.h"
 #include "models/llm.h"
 #include "errors.h"
 #include <nb/cleanup.h>
@@ -66,6 +69,53 @@ TEST_F(ModelAliasTest, LegacyDefaultsRemainUsableWithoutOptions)
 	cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
 	ASSERT_EQ(config_model_keys_copy(config.get(), "text", &keys), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(keys), 0);
+}
+
+TEST_F(ModelAliasTest, GenerationControlsOfferValidImageFormatsAndConservativeUnknownDefaults)
+{
+	for (const auto &choice : std::vector<std::pair<const char *, const char *>>{
+		{"volcengine", "doubao-seedream-5-0-flash-260915"},
+		{"openai", "gpt-image-2"}, {"openai", "dall-e-3"}, {"openai", "dall-e-2"}}) {
+		cJSON *controls NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+		ASSERT_EQ(model_generation_controls_copy("image", choice.first, "",
+			choice.second, &controls), NB_OK);
+		const cJSON *sizes = cJSON_GetObjectItem(controls, "sizes");
+		ASSERT_GT(cJSON_GetArraySize(sizes), 0);
+		struct model *model NB_CLEANUP(model_owner_cleanup) =
+			model_llm_create(nullptr, choice.first, choice.second, nullptr, "test-key");
+		ASSERT_NE(model, nullptr);
+		model->adapter[0] = '\0';
+		const cJSON *size;
+		cJSON_ArrayForEach(size, sizes) {
+			const char *value =
+				cJSON_GetStringValue(cJSON_GetObjectItem(size, "value"));
+			EXPECT_EQ(image_gen_validate_size_for_model(model, value), NB_OK) << value;
+		}
+	}
+
+	cJSON *unknown NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(model_generation_controls_copy("image", "volcengine", "", "custom-id",
+		&unknown), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(unknown, "sizes")), 0);
+}
+
+TEST_F(ModelAliasTest, VideoAndAudioControlsRespectDifferentModelsAndTimingModes)
+{
+	cJSON *mini NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	cJSON *standard NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	cJSON *audio NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(model_generation_controls_copy("video", "volcengine", "",
+		"doubao-seedance-2-0-mini-260615", &mini), NB_OK);
+	ASSERT_EQ(model_generation_controls_copy("video", "volcengine", "",
+		"doubao-seedance-2-0-260128", &standard), NB_OK);
+	ASSERT_EQ(model_generation_controls_copy("audio", "volcengine", "",
+		"doubao-seed-audio-1-5-261128", &audio), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(mini, "sizes")), 2);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(standard, "sizes")), 4);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(mini, "max_duration")), 15);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(audio, "max_duration")), 360);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(audio, "duration_mode")), "target");
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(audio, "sizes")), 0);
 }
 
 TEST_F(ModelAliasTest, BundledExampleOffersVerifiedVolcengineModelOptions)
@@ -324,4 +374,44 @@ TEST_F(ModelAliasTest, MediaToolsUseSelectedConnectionAndKeepSharedPermissions)
 	EXPECT_STREQ(image->model_id, "default-image");
 	EXPECT_STREQ(video->model_id, "default-video");
 	EXPECT_STREQ(audio->model_id, "default-audio");
+}
+
+TEST_F(ModelAliasTest, VideoControlsReachTheProviderAndRejectUnsupportedValuesBeforeRequests)
+{
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		return std::string("HTTP/1.1 400 Bad Request\r\n") +
+			"Content-Type: application/json\r\n" +
+			"Connection: close\r\nContent-Length: 2\r\n\r\n{}";
+	};
+	server.start();
+	auto config = Load("[model.video]\nmodel='doubao-seedance-2-0-mini-260615'\n"
+		"api_base='http://127.0.0.1:" + std::to_string(server.port) +
+		"'\napi_key='test-key'\n");
+	struct model *model NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "video", &config->models.video, &model), NB_OK);
+	struct tool_context *context NB_CLEANUP(alias_permission_owner_cleanup) =
+		tool_context_create(nullptr, directory.c_str(), directory.c_str());
+	ASSERT_NE(context, nullptr);
+	const permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	struct tool_registry tools NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &tools);
+	tools.permission_context = context;
+	ASSERT_EQ(vid_gen_init(&tools, model, context), NB_OK);
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	EXPECT_NE(tool_exec(&tools, "vid_gen",
+		R"({"prompt":"A calm scene","resolution":"720p","duration":10})", &result), NB_OK);
+	ASSERT_EQ(server.snapshot().size(), 1u);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(server.snapshot()[0].c_str());
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(request, "resolution")), "720p");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(request, "duration")), 10);
+	for (const char *arguments : {
+		R"({"prompt":"Must fail","resolution":"1080p","duration":5})",
+		R"({"prompt":"Must fail","resolution":"720p","duration":30})",
+		R"({"prompt":"Must fail","resolution":"720p","duration":5.5})"})
+		EXPECT_EQ(tool_exec(&tools, "vid_gen", arguments, &result), NB_ERR_INVAL);
+
+	EXPECT_EQ(server.snapshot().size(), 1u);
+	EXPECT_EQ(model->extra_body_json[0], '\0');
 }

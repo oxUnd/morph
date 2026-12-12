@@ -16,11 +16,19 @@
 #include <strings.h>
 #include <stdio.h>
 #include <limits.h>
+#include <math.h>
 
 struct vid_gen_context {
 	struct model *video_llm;
 	struct tool_context *tctx;
 };
+
+static int vid_gen_setting_error(struct tool_result *result, const char *code,
+	const char *message)
+{
+	int rc = tool_result_error_copy(result, code, message);
+	return rc != NB_OK ? rc : NB_ERR_INVAL;
+}
 
 static void vid_gen_context_destroy(void *user_data)
 {
@@ -72,6 +80,13 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		cJSON_Delete(root);
 		tool_result_error_copy(result, "invalid_media_settings", nb_status_str(options_rc));
 		return options_rc;
+	}
+	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(root, "resolution");
+	if (resolution && video_gen_validate_resolution(local.video_llm,
+		cJSON_GetStringValue(resolution)) != NB_OK) {
+		cJSON_Delete(root);
+		return vid_gen_setting_error(result, "invalid_resolution",
+			"The selected video model does not support this resolution");
 	}
 
 	const char *prompt = NULL;
@@ -156,7 +171,18 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 			generate_audio = cJSON_IsTrue(ga) ? 1 : 0;
 
 		cJSON *d = cJSON_GetObjectItem(root, "duration");
-		if (cJSON_IsNumber(d)) duration = (int)d->valuedouble;
+		if (d) {
+			if (!cJSON_IsNumber(d) || !isfinite(d->valuedouble) ||
+			    d->valuedouble < -1 || d->valuedouble > INT_MAX ||
+			    floor(d->valuedouble) != d->valuedouble) {
+				cJSON_Delete(root);
+				return vid_gen_setting_error(result, "invalid_duration",
+					"Video duration must be a supported whole number "
+					"of seconds");
+			}
+
+			duration = (int)d->valuedouble;
+		}
 	}
 
 	if (!prompt) {
@@ -335,7 +361,10 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"synchronized audio; defaults true when supported and is required "
 		"with reference_audios\"},"
 		"\"duration\":{\"type\":\"integer\",\"description\":\"Video duration "
-		"in seconds\"}},\"required\":[\"prompt\"]}";
+		"in seconds\"},\"resolution\":{\"type\":\"string\",\"enum\":[\"480p\","
+		"\"720p\",\"1080p\",\"4k\"],\"description\":\"Output resolution; only "
+		"values supported by the selected model are accepted\"}},"
+		"\"required\":[\"prompt\"]}";
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
 		.flags = TOOL_FLAG_MEDIA,

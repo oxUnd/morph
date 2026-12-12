@@ -15,3 +15,4 @@ video_volcengine.c
 audio_gen.c
 audio_volcengine.c
 configured.c
+generation_controls.c

@@ -138,6 +138,15 @@ static int volcengine_video_capabilities(const struct model *model, struct video
 		caps->supports_reference_videos = 1;
 		caps->supports_reference_audios = 1;
 	}
+	if (major == 2 && (minor == 0 || minor == 5)) {
+		caps->min_duration = 4;
+		caps->max_duration = minor == 0 ? 15 : 30;
+		caps->resolutions = VIDEO_RESOLUTION_480P | VIDEO_RESOLUTION_720P;
+		if (!strstr(model_id, "-fast-") && !strstr(model_id, "-mini-") &&
+		    !strstr(model_id, "-flash-"))
+			caps->resolutions |= VIDEO_RESOLUTION_1080P | VIDEO_RESOLUTION_4K;
+	}
+
 	return 0;
 }
 
@@ -418,6 +427,20 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 
 	if (duration > 0)
 		cJSON_AddNumberToObject(body_json, "duration", duration);
+	cJSON *extra NB_CLEANUP(cJSON_DeleteOwner) =
+		self->extra_body_json[0] ? cJSON_Parse(self->extra_body_json) : NULL;
+	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(extra, "resolution");
+	if (resolution) {
+		const char *value = cJSON_GetStringValue(resolution);
+		int resolution_rc = value ? video_gen_validate_resolution(self, value) :
+			NB_ERR_INVAL;
+		if (resolution_rc != NB_OK ||
+		    !cJSON_AddStringToObject(body_json, "resolution", value)) {
+			cJSON_Delete(body_json);
+			return resolution_rc != NB_OK ? resolution_rc : NB_ERR_NOMEM;
+		}
+	}
+
 	if (generate_audio >= 0)
 		cJSON_AddBoolToObject(body_json, "generate_audio", generate_audio != 0);
 

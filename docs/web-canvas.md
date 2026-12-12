@@ -209,8 +209,14 @@ Create, Finals and Close stay on the single-row top bar.
   grace period accommodates artifact-event registration. Latest artifacts are
   selected by newest-first API order unless `canvas_result` names an exact ready
   asset from the same turn. Explicit final choices survive new runs.
-- Creative settings include a model on the configured provider, size, style,
-  1–8 variants, duration and an optional seed. Each variant is a separate turn;
+- Creative settings select configured models and model-specific presets rather
+  than free-text size or numeric duration fields. Images offer recognizable
+  square/landscape/mobile formats; video quality and whole-second length choices
+  follow the selected model's limits. One result is recommended in a 1–8 result
+  select. Audio has no picture size and explicitly labels its prompt-guided
+  target length as approximate. Model/type changes clear size/length choices;
+  incompatible saved values offer a reset and are rejected before execution.
+  Style and seed are optional advanced settings. Each variant is a separate turn;
   seeded variants increment the seed. Seeds require the Volcengine image adapter.
   Roles (`reference`, `style`, `composition`, `subject`, `mask`, `first_frame`,
   `last_frame`) and strengths express reference intent. Provider/tool validation

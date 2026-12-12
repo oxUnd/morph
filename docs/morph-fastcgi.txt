@@ -272,8 +272,16 @@ connection on an isolated runtime lane. Unknown/removed keys and old raw-model
 settings require a new configured choice. Model metadata excludes credentials
 and endpoints. Catalog failures disable the select and offer Retry.
 
-Creative settings include configured model choice, size, style, seed,
-1-8 variants and duration. Image seeds require Volcengine; each variant gets a
+Creative settings use the selected model's controls metadata: image formats
+with recognizable square/landscape/mobile labels, supported video resolutions,
+and length presets with a recommended default. Number of results is a 1-8 select,
+with one recommended; each result is a separate generation and consumes usage.
+Audio has no image size control. Seed Audio 1.5 target lengths range up to six
+minutes and are prompt-guided, not an exact duration guarantee. Unknown models
+offer defaults only. Style and seed are optional advanced image settings.
+Changing models/output types clears size/length choices; incompatible saved
+values offer Use recommended settings. The server rejects unsupported settings
+before admitting a run. Image seeds require Volcengine; each variant gets a
 separate turn with an incremented seed. Reference roles and 0-1 strengths express
 intent: reference/style/composition/subject/mask/first_frame/last_frame. Hard
 parameters are validated by the media adapter. With configured pricing and an

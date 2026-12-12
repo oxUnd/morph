@@ -362,7 +362,6 @@ export function CanvasWorkflowPanel({
                     onChange={(settings) => patch({ settings })}
                     disabled={readonly}
                     server={state.serverRuns && state.role === "owner"}
-                    basic={false}
                   />
                   <label className="block text-muted-foreground">
                     Output
@@ -372,7 +371,13 @@ export function CanvasWorkflowPanel({
                       onChange={(event) =>
                         patch({
                           modality: event.target.value as "text" | "image" | "video" | "audio",
-                          settings: { ...node.settings, model: undefined, model_key: undefined },
+                          settings: {
+                            ...node.settings,
+                            model: undefined,
+                            model_key: undefined,
+                            size: undefined,
+                            duration: undefined,
+                          },
                         })
                       }
                       className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
@@ -384,44 +389,6 @@ export function CanvasWorkflowPanel({
                       ))}
                     </select>
                   </label>
-                  <label className="block text-muted-foreground">
-                    Size
-                    <input
-                      aria-label="Generation size"
-                      value={node.settings?.size ?? ""}
-                      maxLength={80}
-                      placeholder="Configured default"
-                      onChange={(event) =>
-                        patch({
-                          settings: { ...node.settings, size: event.target.value || undefined },
-                        })
-                      }
-                      className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
-                    />
-                  </label>
-                  {(node.modality === "audio" || node.modality === "video") && (
-                    <label className="block text-muted-foreground">
-                      Duration (seconds)
-                      <input
-                        aria-label="Generation duration"
-                        type="number"
-                        min={1}
-                        max={120}
-                        value={node.settings?.duration ?? ""}
-                        onChange={(event) =>
-                          patch({
-                            settings: {
-                              ...node.settings,
-                              duration: event.target.value
-                                ? Math.min(120, Math.max(1, Number(event.target.value)))
-                                : undefined,
-                            },
-                          })
-                        }
-                        className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
-                      />
-                    </label>
-                  )}
                 </div>
               </details>
             </fieldset>

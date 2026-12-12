@@ -402,6 +402,10 @@ Core `model.get` returns `model_options`, `model_keys`, `models_available` and
 `model_catalog`, with public model/provider/adapter/capability/estimate metadata
 for each configured option and the original default. No credentials or endpoints
 are included in the catalog.
+Each entry also has `controls`: labeled `sizes`, a `default_size`, `durations`,
+`default_duration`, `min_duration`, `max_duration` and `duration_mode`
+(`none`, `exact`, or prompt-guided `target`). Known models expose supported
+presets; unknown models expose defaults without guessed capabilities.
 Select through `model.update` with `session_id`, `type` and `model_key`; `type`
 defaults to `text`, and an empty key restores the original configured default.
 Selections survive unload/restart. Removed saved keys block execution and remain
@@ -1030,8 +1034,13 @@ uploading and rebinding files (64 MiB/file, 128 MiB media). JSON/templates grant
 no access. Twenty browser templates coexist with synced personal templates across
 boards/devices and templates shared with board members.
 
-Creative settings request model on the configured provider, size, style, seed,
-1–8 variants and duration. Each variant is its own turn; seeds increment and
+Creative settings select a configured model, recognizable image format or
+supported video quality/length presets, and 1–8 results (one recommended).
+Audio has no picture size and labels its length as an approximate target, up to
+six minutes for Seed Audio 1.5. Model/output-type changes clear size/length
+choices; unsupported saved parameters can be reset to recommendations, and the
+server checks settings before admitting a workflow. Optional style/seed controls
+are grouped separately. Each variant is its own turn; seeds increment and
 require the Volcengine image adapter. Reference roles/strengths encode intent.
 Configured media pricing and explicit size/duration enable a media-only cost
 estimate, excluding reasoning, retries and provider adjustments. Unsupported
@@ -1041,6 +1050,11 @@ supported GPT image adapter; transparency requires supported PNG output. Sources
 remain. Image tools accept `model`, `seed` and `background` overrides; `img_gen`
 accepts a `mask` PNG path, with transparent pixels edited. Video/audio tools accept
 `model` on their configured provider. Overrides preserve credentials/defaults.
+`vid_gen` also accepts a structured `resolution`, restricted to the selected
+model's supported values. Seedance 2.0 Mini/Fast allow 480p/720p and 4-15 whole
+seconds; standard 2.0 additionally allows 1080p/4k. Invalid values fail before a
+provider request. Audio target length is expressed in its prompt, not as an exact
+duration API field.
 Brush/expansion supports 32 megapixels; local crop supports 4096 px.
 Review includes synchronized image zoom/pan, a before/after slider, synchronized
 video/audio playback and recorded settings/actual tool parameters.

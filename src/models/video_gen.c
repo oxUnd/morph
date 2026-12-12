@@ -66,6 +66,25 @@ static int video_capability_error(struct model *self, struct video_result *resul
 	return NB_ERR_UNSUPPORTED;
 }
 
+int video_gen_validate_resolution(const struct model *model, const char *resolution)
+{
+	if (!model || !resolution)
+		return NB_ERR_INVAL;
+
+	static const char *const values[] = {"480p", "720p", "1080p", "4k"};
+	struct video_capabilities caps = {0};
+	int rc = video_gen_capabilities(model, &caps);
+	if (rc != NB_OK)
+		return rc;
+
+	for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+		if (!strcmp(resolution, values[i]) && (caps.resolutions & (1u << i)))
+			return NB_OK;
+	}
+
+	return NB_ERR_INVAL;
+}
+
 int video_gen_create(struct model *self, const char *prompt, const char **image_paths,
 		     int num_images, const char **video_paths, int num_videos,
 		     const char **audio_paths, int num_audios, int generate_audio, int duration,
@@ -110,6 +129,14 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 			 "unsupported video adapter for provider '%s'", self->provider);
 		return rc;
 	}
+	if (duration > 0 && caps.max_duration > 0 &&
+	    (duration < caps.min_duration || duration > caps.max_duration)) {
+		snprintf(result->error_msg, sizeof(result->error_msg),
+			 "video duration must be between %d and %d seconds for this model",
+			 caps.min_duration, caps.max_duration);
+		return NB_ERR_INVAL;
+	}
+
 	if (num_images > 0 && !caps.supports_reference_images)
 		return video_capability_error(self, result, "reference images");
 	if (num_images > 1 && !caps.supports_multi_reference_images)

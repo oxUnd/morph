@@ -179,6 +179,11 @@ for the original default. Entries include model, provider, adapter, configured,
 seed support and optional configured price estimates. Credentials and endpoints
 are excluded. Canvas reads this catalog and stores only a configured model_key;
 each step selects its complete type-specific connection on its runtime lane.
+Each catalog entry's `controls` provides labeled size/resolution presets,
+recommended size/duration, supported duration bounds and `duration_mode`.
+Audio timing is a prompt-guided target; unknown models advertise no presets.
+Canvas validates modality-specific size and duration settings before admitting
+a run and rejects incompatible legacy values rather than silently accepting them.
 
 Updating, deleting or unloading a session with live execution, child follow-up
 work or background processes returns `NB_ERR_BUSY`. Stopping those tasks is an

@@ -734,7 +734,7 @@ static const char *const operation_schemas[] = {
 	"0},\"settings\":{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"stri"
 	"ng\",\"maxLength\":80},\"model_key\":{\"type\":\"string\",\"maxLength\":63},\"st"
 	"yle\":{\"type\":\"string\",\"maxLength\":2000},\"duration\":{\"type\":\"numbe"
-	"r\",\"minimum\":1,\"maximum\":120},\"count\":{\"type\":\"integer\",\"minimum\""
+	"r\",\"minimum\":1,\"maximum\":360},\"count\":{\"type\":\"integer\",\"minimum\""
 	":1,\"maximum\":8},\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":21"
 	"47483647},\"source_width\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":"
 	"65536},\"source_height\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":65"
