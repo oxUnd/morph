@@ -1,5 +1,16 @@
 # morph Agent Guide
 
+## Delivery
+
+- After completing requested changes, deploy the affected components to the
+  user's existing local Morph service and verify the deployed result. Building,
+  testing or committing alone does not complete delivery, unless the user
+  explicitly asks to leave changes undeployed.
+- For Web/FastCGI changes, deploy matching frontend assets and backend binaries,
+  preserve the existing configuration and data, and retain a rollback release.
+  Verify the actual served assets, API health and relevant visible user flow at
+  the existing service URL (currently `http://127.0.0.1:8080`).
+
 ## Build & Test
 
 - CMake ≥ 3.20. Build: `cmake -S . -B build && cmake --build build`; clean: `rm -rf build`
