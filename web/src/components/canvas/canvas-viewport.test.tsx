@@ -12,6 +12,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ getToken: () => "owner" }));
 vi.mock("@/components/files/file-thumbnail", () => ({ FileThumbnail: () => null }));
+vi.mock("./canvas-generation", () => ({ CanvasGeneration: () => null }));
 const note: CanvasItem = {
   id: "brief",
   kind: "note",
@@ -78,6 +79,42 @@ afterEach(() => {
 });
 
 describe("canvas interaction", () => {
+  it("moves connection endpoints to facing edges during a drag without reversing dependencies", async () => {
+    const target: CanvasItem = {
+      id: "target",
+      title: "Target",
+      kind: "generation",
+      modality: "text",
+      prompt: "Draft",
+      x: 600,
+      y: 0,
+      width: 280,
+      height: 220,
+    };
+    const edge = { id: "edge", source: note.id, target: target.id };
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          updated_at: 1,
+          meta: { format: "morph.canvas", version: 1, items: [note, target], edges: [edge] },
+        },
+      ],
+    });
+    const { area, header, store } = await setup();
+    const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
+    const path = () =>
+      area.querySelector('svg[aria-label="Workflow connections"] path')?.getAttribute("d");
+    expect(path()).toBe("M280 110 C440 110,440 110,600 110");
+    fireEvent.pointerDown(header, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(area, { clientX: 100 + 1000 * zoom, clientY: 100 });
+    expect(path()).toBe("M1000 110 C940 110,940 110,880 110");
+    expect(store.getSnapshot().document.items[0].x).toBe(0);
+    fireEvent.pointerUp(area);
+    expect(store.getSnapshot().document.items[0].x).toBeCloseTo(1000);
+    expect(store.getSnapshot().document.edges).toEqual([edge]);
+  });
+
   it("moves in world coordinates and records one undo step per completed drag", async () => {
     const { area, header, store } = await setup();
     const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));

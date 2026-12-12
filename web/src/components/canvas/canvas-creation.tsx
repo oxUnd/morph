@@ -6,6 +6,7 @@ import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import {
   type CanvasGeneration,
+  canvasReferenceLabel,
   creativeStep,
   generationVersions,
   versionFile,
@@ -77,24 +78,17 @@ export function CanvasCreation({
         </Button>
       </div>
       {inputs.length > 0 && (
-        <fieldset aria-label="Selected creation references" className="mb-2 flex flex-wrap gap-1">
+        <fieldset
+          aria-label="Selected creation references"
+          className="mb-2 flex min-w-0 flex-wrap gap-1"
+        >
           {inputs.map((item) => (
             <span
               key={item.id}
               className="max-w-40 truncate rounded bg-muted px-2 py-1 text-[11px]"
-              title={
-                item.kind === "file"
-                  ? item.file.name
-                  : item.kind === "note"
-                    ? item.text
-                    : "Step result"
-              }
+              title={canvasReferenceLabel(item)}
             >
-              {item.kind === "file"
-                ? item.file.name
-                : item.kind === "note"
-                  ? item.text || "Note"
-                  : `${item.kind === "generation" ? item.modality : "Reference"} result`}
+              {canvasReferenceLabel(item)}
             </span>
           ))}
         </fieldset>

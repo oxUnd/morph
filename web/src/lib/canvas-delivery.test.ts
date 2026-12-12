@@ -9,7 +9,7 @@ import {
   emptyCanvas,
 } from "./canvas";
 import { canvasLayoutConnections } from "./canvas-creative";
-import { canvasExportItems, canvasPdfPages } from "./canvas-export";
+import { canvasExportItems, canvasPdfPages, exportCanvas } from "./canvas-export";
 import { canvasPackage, importCanvasPackage } from "./canvas-package";
 
 const file: Extract<CanvasItem, { kind: "file" }> = {
@@ -32,6 +32,35 @@ const file: Extract<CanvasItem, { kind: "file" }> = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("canvas portable delivery", () => {
+  it("exports the same facing-edge geometry for leftward dependencies as the board", async () => {
+    vi.stubGlobal("Blob", NodeBlob);
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const board: CanvasDocument = {
+      ...emptyCanvas(),
+      items: [
+        { id: "source", kind: "note", text: "Reference", x: 600, y: 0, width: 280, height: 180 },
+        {
+          id: "target",
+          kind: "generation",
+          modality: "text",
+          prompt: "Result",
+          x: 0,
+          y: 0,
+          width: 360,
+          height: 440,
+        },
+      ],
+      edges: [{ id: "edge", source: "source", target: "target" }],
+    };
+    try {
+      const svg = await exportCanvas(board, "svg", vi.fn());
+      expect(await svg.text()).toContain('<path d="M600 90 C480 90,480 220,360 220"');
+      expect(await svg.text()).toContain('<circle cx="360" cy="220"');
+    } finally {
+      context.mockRestore();
+    }
+  });
+
   it("packages actual bytes with integrity and rebinds every media reference on import", async () => {
     vi.stubGlobal("Blob", NodeBlob);
     vi.stubGlobal("File", NodeFile);

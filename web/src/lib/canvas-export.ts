@@ -166,7 +166,7 @@ async function svgPage(
   for (const frame of items.filter((item) => item.kind === "frame")) await card(frame);
   for (const edge of canvasLayoutConnections(document, items))
     fragments.push(
-      `<path d="M${edge.x} ${edge.y} C${edge.x + 80} ${edge.y},${edge.endX - 80} ${edge.endY},${edge.endX} ${edge.endY}" fill="none" stroke="#24736a" stroke-width="2"/><circle cx="${edge.endX}" cy="${edge.endY}" r="4" fill="#24736a"/>`,
+      `<path d="${edge.path}" fill="none" stroke="#24736a" stroke-width="2"/><circle cx="${edge.endX}" cy="${edge.endY}" r="4" fill="#24736a"/>`,
     );
   for (const item of items.filter((item) => item.kind !== "frame")) await card(item);
   return {

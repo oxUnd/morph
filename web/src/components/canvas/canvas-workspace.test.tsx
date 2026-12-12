@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileActions } from "@/components/files/file-actions";
 import { api } from "@/lib/api";
-import { emptyCanvas } from "@/lib/canvas";
+import { type CanvasItem, emptyCanvas } from "@/lib/canvas";
 import type { ManagedFile } from "@/lib/files";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 import { SessionStreams } from "@/lib/session-streams";
@@ -75,6 +75,65 @@ function setup(mobile = false, shared = false) {
 }
 
 describe("creative workspace integration", () => {
+  it("shows named references in a collapsible list and preserves the original input text", async () => {
+    const references: CanvasItem[] = Array.from({ length: 7 }, (_, index) => ({
+      id: `reference-${index}`,
+      kind: "note",
+      title: `Scene ${index + 1}: ${"Long title ".repeat(16)}`,
+      text: `# Original scene ${index + 1}\n\n**Keep Markdown input.**`,
+      x: 400,
+      y: index * 200,
+      width: 280,
+      height: 180,
+    }));
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        {
+          id: "board",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [
+              ...references,
+              {
+                id: "image",
+                kind: "generation",
+                modality: "image",
+                prompt: "Illustrate scenes",
+                x: 0,
+                y: 0,
+                width: 360,
+                height: 440,
+              },
+            ],
+            edges: references.map((item) => ({
+              id: `edge-${item.id}`,
+              source: item.id,
+              target: "image",
+            })),
+          },
+        },
+      ],
+    });
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    const card = await screen.findByRole("region", { name: "Canvas generation: image generation" });
+    const details = within(card).getByLabelText("Creation references") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    const summary = details.querySelector("summary");
+    expect(summary?.textContent).toContain("7 references · Scene 1:");
+    expect(summary?.textContent).not.toContain("# Original scene");
+    fireEvent.click(summary as HTMLElement);
+    expect(details.open).toBe(true);
+    expect(
+      within(details)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(references.map((item) => item.title?.trim()));
+    expect(stream.canvas.getSnapshot().document.items.slice(0, 7)).toEqual(references);
+    unmount();
+  });
+
   it("renders generated Markdown in cards and version review while preserving its source", async () => {
     const source = [
       "# Chapter",

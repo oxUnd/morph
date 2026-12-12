@@ -9,11 +9,26 @@ import {
   canvasOutputType,
   type Rect,
 } from "./canvas";
+import { canvasConnectionGeometry } from "./canvas-connections";
 import type { ManagedFile } from "./files";
 
 export type CanvasGeneration = Extract<CanvasItem, { kind: "generation" }>;
 export type CanvasVersion = NonNullable<CanvasGeneration["versions"]>[number];
 export type CanvasFileItem = Extract<CanvasItem, { kind: "file" }>;
+
+export function canvasReferenceLabel(item: CanvasItem): string {
+  if (item.title?.trim()) return item.title.trim();
+  if (item.kind === "file") return item.file.name;
+  if (item.kind === "note")
+    return (
+      item.text
+        .trim()
+        .split("\n", 1)[0]
+        .replace(/^#{1,6}\s+/, "") || "Note"
+    );
+  if (item.kind === "generation") return `${item.modality} generation`;
+  return "Group";
+}
 
 export function sameCanvasFile(left: ManagedFile, right: ManagedFile): boolean {
   return (
@@ -146,10 +161,7 @@ export function canvasLayoutConnections(
             id: edge.id,
             source,
             target,
-            x: source.x + source.width,
-            y: source.y + source.height / 2,
-            endX: target.x,
-            endY: target.y + target.height / 2,
+            ...canvasConnectionGeometry(source, target),
           },
         ]
       : [];

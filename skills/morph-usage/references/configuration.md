@@ -968,6 +968,10 @@ choice. Existing results start collapsed; new steps start expanded, and explicit
 choices remain while the card is mounted. Folding preserves prompts, results and
 running work. Image cards fit the image's aspect ratio and visible controls;
 expansion, folding and version changes update their height and connection bounds.
+Connections select facing left/right or top/bottom edges from displayed positions,
+updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
+exports share this geometry. Reference summaries prefer card titles and truncate
+within the card; expand them for the full name list with long names wrapped.
 Image resize handles scale width proportionally. These local measurements and
 folding do not save transient state or change stored positions/widths.
 Errors and the active **Stop** remain visible;

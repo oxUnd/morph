@@ -86,6 +86,9 @@ have the same 24 px world-space title bar, 10 px title text, type icon, selectio
 outline and drag/resize behavior. Full titles remain available on hover; drag
 grips appear on hover, keyboard focus or selection. Images omit the redundant
 IMAGE badge. PNG/SVG/PDF exports use measured card bounds and the same title dimensions and Bézier connections.
+Connections choose facing left/right or top/bottom edges from the displayed card
+positions and update during moving/resizing, without changing dependency direction.
+Exports use the same endpoint and curve calculation.
 Clicking a file opens the existing file manager to the right of the canvas, both
 in conversation and full-canvas views. Owners retain file browsing and file
 actions; shared viewers/editors see only files referenced by that board, using
@@ -104,6 +107,8 @@ The persistent chrome is one compact header. **Create** opens the direction form
 select references and choose **Create from selection** to attach them explicitly.
 Each step keeps its result and a compact status/action row. A chevron expands
 or collapses its direction, references, revision and final-choice controls.
+The reference summary stays within the card width and prefers card titles over
+note text. Expand it to read the full name list; long names wrap inside the card.
 Existing results start collapsed; new steps start expanded, and explicit choices
 remain while mounted. Folding does not save transient UI state, remount previews
 or cancel work. Image cards follow the loaded image's aspect ratio plus visible

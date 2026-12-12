@@ -315,6 +315,9 @@ Canvas exposes these options, separate variants and direct image editing; see
 Canvas text results render Markdown in cards and version previews while retaining
 their original source for copying, storage and downstream inputs.
 Note cards render Markdown in view mode and edit the original source.
+Canvas references show card names in a width-limited, expandable list. Connections
+adapt to facing card edges during movement/resizing and use the same geometry in
+exports, preserving dependency direction. See |morph-web-canvas|.
 
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.

@@ -109,6 +109,7 @@ Do not assume an older installed binary supports unreleased source changes.
   resizable conversation/Canvas/file panels, compact controls for narrow chat/file panes,
   session creative canvases (reference-to-generation flow, inline direction/run,
   collapsible generation controls, image-fitting card heights and compact controls,
+  bounded expandable reference-name lists and adaptive facing-edge connections/exports,
   revision from chosen results, compact side-by-side versions with X/Escape close,
   rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,
   explicit finals/deliverables,

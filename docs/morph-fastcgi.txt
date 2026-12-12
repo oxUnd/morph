@@ -169,6 +169,10 @@ choice while mounted. Folding keeps results and prompts, does not cancel work,
 and never hides errors or the active Stop control. Image card height follows the
 image's aspect ratio and visible controls, removing unused space. Expanding,
 folding and switching image versions update the displayed bounds and connections.
+Connections use facing left/right or top/bottom card edges and update during
+moving/resizing without changing dependency direction; exports use the same curves.
+Reference summaries prefer card titles and truncate within the card width.
+Expand the summary for the complete name list; long names wrap inside the card.
 Image resize handles scale the width proportionally; saved positions and widths
 change only through layout edits. Measuring/folding does not save transient state.
 Version review and Generate remain available in the compact row.

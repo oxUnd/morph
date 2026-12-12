@@ -667,15 +667,10 @@ export function CanvasViewport({
           aria-label="Workflow connections"
         >
           <title>Workflow connections</title>
-          {canvasLayoutConnections(document, displayed).map(({ id, x, y, endX, endY }) => {
+          {canvasLayoutConnections(document, displayed).map(({ id, path, endX, endY }) => {
             return (
               <g key={id}>
-                <path
-                  d={`M${x} ${y} C${x + 80} ${y},${endX - 80} ${endY},${endX} ${endY}`}
-                  fill="none"
-                  stroke="var(--primary)"
-                  strokeWidth="2"
-                />
+                <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2" />
                 <circle cx={endX} cy={endY} r="4" fill="var(--primary)" />
               </g>
             );

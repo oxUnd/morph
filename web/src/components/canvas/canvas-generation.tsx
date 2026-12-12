@@ -4,6 +4,7 @@ import { Markdown } from "@/components/markdown";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useCanvas } from "@/lib/canvas-context";
 import {
+  canvasReferenceLabel,
   chooseVersion,
   currentVersion,
   type CanvasGeneration as Generation,
@@ -38,7 +39,8 @@ export function CanvasGeneration({
   const file = versionFile(document, current);
   const inputs = (document.edges ?? [])
     .filter((edge) => edge.target === node.id)
-    .map((edge) => document.items.find((item) => item.id === edge.source));
+    .flatMap((edge) => document.items.find((item) => item.id === edge.source) ?? []);
+  const referenceLabels = inputs.map(canvasReferenceLabel);
   const prompt = useRef<HTMLTextAreaElement>(null);
   const controlsId = useId();
   const [detailsOpen, setDetailsOpen] = useState<boolean | null>(null);
@@ -66,7 +68,7 @@ export function CanvasGeneration({
     <div
       data-canvas-control
       className={cn(
-        "flex min-h-0 flex-col rounded-b",
+        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b",
         fitContent ? "shrink-0" : "flex-1 overflow-y-auto overscroll-contain",
       )}
     >
@@ -158,33 +160,29 @@ export function CanvasGeneration({
       <div
         id={controlsId}
         hidden={!expanded}
-        className={cn("shrink-0 space-y-1 px-1.5 pb-1.5", !expanded && "hidden")}
+        className={cn("min-w-0 max-w-full shrink-0 space-y-1 px-1.5 pb-1.5", !expanded && "hidden")}
       >
         {inputs.length > 0 && (
-          <fieldset
+          <details
             aria-label="Creation references"
-            className="truncate text-[10px] text-muted-foreground"
-            title={inputs
-              .map((item) =>
-                item?.kind === "file"
-                  ? item.file.name
-                  : item?.kind === "note"
-                    ? item.text
-                    : "Connected step",
-              )
-              .join(", ")}
+            className="group/references min-w-0 max-w-full text-[10px] text-muted-foreground"
           >
-            {inputs.length} reference{inputs.length === 1 ? "" : "s"} ·{" "}
-            {inputs
-              .map((item) =>
-                item?.kind === "file"
-                  ? item.file.name
-                  : item?.kind === "note"
-                    ? item.text.slice(0, 28)
-                    : "Connected step",
-              )
-              .join(", ")}
-          </fieldset>
+            <summary
+              className="flex min-w-0 cursor-pointer list-none items-center gap-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+              title={referenceLabels.join("\n")}
+            >
+              <ChevronRight className="size-3 shrink-0 group-open/references:rotate-90" />
+              <span className="min-w-0 truncate">
+                {inputs.length} reference{inputs.length === 1 ? "" : "s"} ·{" "}
+                {referenceLabels.join(", ")}
+              </span>
+            </summary>
+            <ol className="max-h-32 list-decimal space-y-0.5 overflow-y-auto overscroll-contain py-1 pl-5 [overflow-wrap:anywhere]">
+              {inputs.map((item, index) => (
+                <li key={item.id}>{referenceLabels[index]}</li>
+              ))}
+            </ol>
+          </details>
         )}
         <textarea
           ref={prompt}
