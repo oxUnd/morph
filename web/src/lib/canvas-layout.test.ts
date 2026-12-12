@@ -31,6 +31,29 @@ function apply(board: CanvasDocument, positions: { id: string; x: number; y: num
   }));
 }
 describe("dependency layout", () => {
+  it("keeps equivalent pages in document order and accepts explicit reading order", () => {
+    const board: CanvasDocument = {
+      ...emptyCanvas(),
+      items: [node("z", 0, 0), node("a", 0, 0), node("m", 0, 0), node("sink", 0, 0)],
+      edges: ["z", "a", "m"].map((source, index) => ({
+        id: `edge-${3 - index}`,
+        source,
+        target: "sink",
+      })),
+    };
+    const ordered = (positions: { id: string; x: number; y: number }[]) =>
+      apply(board, positions)
+        .filter((item) => item.id !== "sink")
+        .sort((left, right) => left.y - right.y)
+        .map((item) => item.id);
+    expect(ordered(computeCanvasLayout(board, []).positions)).toEqual(["z", "a", "m"]);
+    expect(ordered(computeCanvasLayout(board, ["m", "a", "z", "sink"]).positions)).toEqual([
+      "m",
+      "a",
+      "z",
+    ]);
+  });
+
   it("rejects a stale worker result and terminates the worker without applying it", async () => {
     let worker:
       | { onmessage: ((event: MessageEvent) => void) | null; terminate: () => void }

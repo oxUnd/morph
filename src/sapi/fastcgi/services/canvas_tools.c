@@ -506,6 +506,8 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"Use layout to tidy dense graphs in ONE operation, instead of calculating "
 			"coordinates or issuing many moves. Omit node_ids for the whole board; "
 			"otherwise pass selected IDs. direction is right (default) or down. "
+			"node_ids also sets reading order within layers; equivalent siblings "
+			"otherwise retain document order. "
 			"It layers by dependencies, reduces crossings, preserves group geometry, "
 			"and leaves locked/running groups fixed. It changes positions only. "
 			"Use it at most once per batch. "

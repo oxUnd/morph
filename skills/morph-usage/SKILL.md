@@ -111,6 +111,7 @@ Do not assume an older installed binary supports unreleased source changes.
   collapsible generation controls, image-fitting card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,
+  stable sibling/page order and optional explicit reading order through node_ids,
   distributed connection ports, selection focus and matching exports,
   revision from chosen results, compact side-by-side versions with X/Escape close,
   rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,

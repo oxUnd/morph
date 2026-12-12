@@ -426,6 +426,8 @@ and connections are reused. Names persist for all card kinds and exports.
 `down`, default `right`). One operation arranges the whole visible dependency
 graph or selected groups with Dagre 3.1.5, reporting moved/skipped counts.
 Locked/running groups remain fixed; content, versions and edges are preserved.
+Equivalent siblings retain document order; node_ids can specify reading order
+within each dependency layer.
 The pure policy in `src/canvas/layout.js` is shared with Web workers; the native
 QuickJS adapter has a 5-second deadline, 128 MiB heap, JSON-only structuredClone,
 and no OS/network bindings. No npm/Node installation is needed for native builds.

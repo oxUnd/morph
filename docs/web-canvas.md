@@ -124,6 +124,9 @@ worker and rejects stale results if the board changes while computing. Independe
 unconnected cards use a compact grid. Multiple connections spread along each
 card edge in neighbor order; selecting a card emphasizes its incident connections
 and dims unrelated ones. Exports include all connections with the same ports.
+Equivalent neighboring cards retain document order, so pages with the same
+connections keep their reading sequence. An explicit `node_ids` list also sets
+the order of chosen units within each dependency layer.
 Existing results start collapsed; new steps start expanded, and explicit choices
 remain while mounted. Folding does not save transient UI state, remount previews
 or cancel work. Image cards follow the loaded image's aspect ratio plus visible

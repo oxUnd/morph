@@ -102,8 +102,11 @@ export function layoutCanvasGraph(document, options, dagre) {
     ranker: "longest-path",
   });
   graph.setDefaultEdgeLabel(() => ({}));
-  /* Input order is stable across repeated layouts and does not depend on prior coordinates. */
-  movable.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+  /* The document order is stable; an explicit selection may supply reading order. */
+  if (options.node_ids?.length) {
+    const priority = new Map([...chosen].map((id, index) => [id, index]));
+    movable.sort((left, right) => priority.get(left.id) - priority.get(right.id));
+  }
   for (const unit of movable)
     graph.setNode(unit.id, { width: unit.right - unit.x, height: unit.bottom - unit.y });
   const edges = [...(document.edges || [])].sort((left, right) =>
@@ -115,7 +118,34 @@ export function layoutCanvasGraph(document, options, dagre) {
     if (source !== target && moving.has(source) && moving.has(target))
       graph.setEdge(source, target);
   }
-  if (graph.edgeCount()) dagre.layout(graph);
+  if (graph.edgeCount())
+    dagre.layout(graph, {
+      customOrder: (ranked, order) => {
+        order(ranked);
+        const groups = new Map();
+        for (const unit of movable) {
+          const signature = JSON.stringify(
+            options.node_ids?.length
+              ? [ranked.node(unit.id).rank]
+              : [
+                  ranked.node(unit.id).rank,
+                  graph.predecessors(unit.id).sort(),
+                  graph.successors(unit.id).sort(),
+                ],
+          );
+          const group = groups.get(signature) || [];
+          group.push(unit.id);
+          groups.set(signature, group);
+        }
+        /* Equivalent neighbors are interchangeable for crossings. Keep their reading order. */
+        for (const ids of groups.values()) {
+          const slots = ids.map((id) => ranked.node(id).order).sort((left, right) => left - right);
+          ids.forEach((id, index) => {
+            ranked.node(id).order = slots[index];
+          });
+        }
+      },
+    });
   else {
     const columns = Math.ceil(Math.sqrt(movable.length));
     const width = Math.max(...movable.map((unit) => unit.right - unit.x));

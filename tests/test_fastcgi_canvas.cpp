@@ -1,4 +1,5 @@
 #include <atomic>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <string>
 #include <thread>
@@ -114,7 +115,7 @@ TEST_F(FastcgiCanvasToolTest, LayoutIsAtomicReplayableUndoableAndPreservesGenera
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
 	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &board), NB_OK);
 	std::string before = Document();
-	const std::string layout = "[{\"op\":\"layout\",\"node_ids\":[\"a\",\"b\",\"c\",\"d\"]}]";
+	const std::string layout = "[{\"op\":\"layout\",\"node_ids\":[\"a\",\"b\",\"d\",\"c\"]}]";
 	ASSERT_EQ(Apply("tidy", board.revision, layout), NB_OK);
 	cJSON *after NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
 	cJSON *items = cJSON_GetObjectItemCaseSensitive(after, "items");
@@ -271,20 +272,51 @@ TEST(CanvasLayoutTest, HandlesTheMaximumVisibleGraphWithoutMutatingItsInput)
 	ASSERT_EQ(canvas_layout_compute(document, options, &result), NB_OK);
 }
 
+TEST(CanvasLayoutTest, KeepsEquivalentCardsInReadingOrder)
+{
+	const char *source = R"({"items":[
+{"id":"z","kind":"generation","x":0,"y":0,"width":280,"height":220},
+{"id":"a","kind":"generation","x":0,"y":0,"width":280,"height":220},
+{"id":"m","kind":"generation","x":0,"y":0,"width":280,"height":220},
+{"id":"sink","kind":"generation","x":0,"y":0,"width":280,"height":220}],
+"edges":[{"id":"third","source":"z","target":"sink"},
+{"id":"second","source":"a","target":"sink"},{"id":"first","source":"m","target":"sink"}]})";
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(source);
+	cJSON *options NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *result NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_NE(document, nullptr);
+	ASSERT_NE(options, nullptr);
+	ASSERT_EQ(canvas_layout_compute(document, options, &result), NB_OK);
+	auto y = [&](const char *id) {
+		const cJSON *positions = cJSON_GetObjectItemCaseSensitive(result, "positions");
+		for (const cJSON *position = positions->child; position;
+		     position = position->next) {
+			if (!strcmp(cJSON_GetStringValue(
+					    cJSON_GetObjectItemCaseSensitive(position, "id")),
+				    id))
+				return cJSON_GetObjectItemCaseSensitive(position, "y")->valuedouble;
+		}
+
+		return 0.0;
+	};
+	EXPECT_LT(y("z"), y("a"));
+	EXPECT_LT(y("a"), y("m"));
+}
+
 TEST_F(FastcgiCanvasToolTest, ToolsRespectFullAskAutoAndReadOnlyIncludingMissingAdapters)
 {
 	ASSERT_EQ(Apply("create", "0", "[{\"op\":\"add_note\",\"text\":\"Creative direction\"}]"),
 		  NB_OK);
 	std::string revision = Revision(), original = Document();
 	cJSON *change =
-	    cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result.data, "changes"), 0);
+		cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result.data, "changes"), 0);
 	std::string id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(change, "node_id"));
 	std::string operations =
-	    "[{\"op\":\"rename\",\"node_id\":\"" + id + "\",\"name\":\"Brief\"}]";
+		"[{\"op\":\"rename\",\"node_id\":\"" + id + "\",\"name\":\"Brief\"}]";
 	const std::vector<permission_policy> policies = {
-	    {PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
-	    {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
-	    {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL},
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL},
 	};
 	for (const auto &policy : policies) {
 		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);

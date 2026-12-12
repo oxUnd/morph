@@ -1154,6 +1154,8 @@ Use at most one `layout` per batch. Native layout reserves available original
 image dimensions plus controls with a separate 5-second header-probe budget;
 saved sizes remain unchanged. Canvas options offers **Tidy layout** for the
 whole board and **Tidy selection** for selected groups.
+Equivalent siblings retain document order. For explicit page order, pass node_ids
+in the desired reading sequence; it controls order within each dependency layer.
 
 `configure` replaces generation settings; `set_group` assigns a frame ID/`@ref`
 or null, and `set_reference` sets connection role/strength. `canvas_plan` previews

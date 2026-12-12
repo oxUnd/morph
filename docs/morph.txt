@@ -319,6 +319,7 @@ Canvas references show clickable card names in a width-limited, expandable list;
 clicking fits/selects the referenced card. Tidy layout arranges by dependencies,
 reduces crossings and supports one-step undo. Chat can apply the same layout in
 one canvas_apply layout operation, with optional node_ids and right/down direction.
+Equivalent pages retain their reading order; node_ids can set an explicit order.
 Groups stay together and locked/running groups stay fixed. Connections
 adapt to facing card edges during movement/resizing and use the same geometry in
 exports, preserving dependency direction. See |morph-web-canvas|.
