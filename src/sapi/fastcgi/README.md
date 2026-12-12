@@ -502,8 +502,10 @@ order, so older parallel results cannot take over the preview. Waiting stays
 static, without a repeating ticker or horizontal motion. Long text truncates
 with full text on hover. Reduced motion replaces blocks immediately. Expanding
 unmounts the preview; collapsing shows current data without replaying motion.
-The preview is absent after turn end. Full request arguments and duplicate raw
-responses are hidden. Stable call keys preserve
+The preview is absent after turn end. A tiny braces icon next to each tool row's
+disclosure arrow exposes original request parameters as formatted JSON on hover;
+missing requests are marked unavailable. Arguments remain hidden inline, and
+clicking the row still expands/collapses results. Duplicate raw responses are hidden. Stable call keys preserve
 expanded state when history recovers a missing request or a result arrives.
 Readable English labels and type icons identify built-ins and known Exa/DeepSeek
 tools; unmapped tools retain their identifiers. Start agent rows show complete

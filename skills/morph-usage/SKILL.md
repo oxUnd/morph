@@ -104,6 +104,7 @@ Do not assume an older installed binary supports unreleased source changes.
   and scroll following, animated elapsed-time summaries without duplicate Working rows,
   a persistent Working summary through Plan creation/updates until turn end,
   collapsed-only tool previews that roll upward only on a new invocation,
+  tiny tool-row parameter icons with read-only hover details,
   in-place output/result updates and static waiting (hidden when expanded),
   immediate model-content streaming outside the process without simulated typing,
   input/output flicker, in-turn Web feedback, Stop completion restoring normal Send,

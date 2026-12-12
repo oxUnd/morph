@@ -519,8 +519,9 @@ The duration is elapsed wall time, not the sum of parallel tool durations.
 History restores recorded timestamps; when timing is unavailable, the label is
 Process instead of a fabricated duration. Expand the process to see one row per
 call, then expand a call to read its output/result and generated-file links.
-Streaming and failed calls also stay collapsed until inspected. Full request arguments
-and duplicate raw-response details are not displayed. Model reasoning, tool-bound
+Streaming and failed calls also stay collapsed until inspected. Full request
+arguments stay out of the inline output and are available from the parameter
+icon on hover; duplicate raw-response details are not displayed. Model reasoning, tool-bound
 prefaces and reflection text do not add rows to the call list. Reply content
 streams directly below the execution disclosure as each received model content
 chunk arrives, even while the process stays collapsed. There is no frontend
@@ -534,7 +535,10 @@ Start agent or Run command), in English to match the Web interface regardless
 of browser language. Known Exa MCP search/fetch tools and deepseek_web also use
 functional English labels, including the provider name. DeepSeek's label and icon
 follow its search/fetch action. Unmapped plugin/MCP tools keep their original names.
-Hover a tool row to inspect its original technical identifier. Start agent rows
+Hover a tool row to inspect its original technical identifier. A tiny braces
+icon beside its disclosure arrow shows the original call parameters as formatted
+JSON on hover, or Parameters unavailable when the request is missing. The row
+layout and click-to-expand behavior stay the same. Start agent rows
 show the complete agent_id returned by the server, not the requested task_name.
 Long agent IDs wrap rather than being ellipsized; no ID is guessed before return.
 Human input, final answers and errors stay at their own transcript boundaries.

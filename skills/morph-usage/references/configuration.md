@@ -1234,9 +1234,11 @@ text on hover. Reduced motion replaces blocks immediately. Expanding removes
 the preview; collapsing shows the current block without replaying transitions.
 The preview disappears at turn end and never simulates output.
 Expand it to see one row per tool invocation, then expand a row to see its
-output/result and generated-file links. Full request arguments,
-duplicate raw-response details, model reasoning, tool-bound prefaces and reflection
-text are not displayed. Reply content renders outside the process immediately as
+output/result and generated-file links. A tiny braces icon beside the disclosure
+arrow reveals original call parameters as formatted JSON on hover. Missing request
+parameters are marked unavailable. Arguments stay out of the inline output, and
+row clicks still expand/collapse results. Duplicate raw-response details, model
+reasoning, tool-bound prefaces and reflection text are not displayed. Reply content renders outside the process immediately as
 model content chunks arrive. There is no artificial typing animation, frontend
 pacing queue or wait for final completion. The final response confirms or updates
 the same reply without duplicating it; stopped turns retain received partial text.

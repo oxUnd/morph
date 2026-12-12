@@ -1,5 +1,5 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
+import { Braces, ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { toolDisplayName } from "@/lib/tool-labels";
@@ -89,6 +89,14 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
             </span>
           )}
           <span className="sr-only">{label}</span>
+          <span
+            role="img"
+            aria-label="Tool call parameters"
+            title={`${run.tool} parameters\n${request ? formatMaybeJson(request.args) || "Parameters unavailable." : "Parameters unavailable."}`}
+            className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground/70 hover:text-foreground"
+          >
+            <Braces aria-hidden="true" className="size-2.5" />
+          </span>
           <ChevronRight
             aria-hidden="true"
             className={cn("size-3.5 shrink-0", open && "rotate-90")}

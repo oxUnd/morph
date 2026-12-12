@@ -82,6 +82,32 @@ describe("tool invocation card", () => {
     expect(button.title).toBe("exec");
     expect(button.closest("[data-tool-call-id]")?.getAttribute("data-tool-call-id")).toBe("call");
   });
+  it("keeps the original call parameters on the small hover icon through completion", () => {
+    const inspect = vi.fn();
+    const args = { command: "work", options: { path: "file.txt", count: 2 } };
+    const call = { ...request, args };
+    const view = render(<ToolCallCard run={run(call)} onInspect={inspect} />);
+    const icon = screen.getByRole("img", { name: "Tool call parameters" });
+    expect(icon.title).toBe(`exec parameters\n${JSON.stringify(args, null, 2)}`);
+    expect(screen.queryByText(/"options"/)).toBeNull();
+    expect(inspect).not.toHaveBeenCalled();
+    view.rerender(<ToolCallCard run={run(call, stream, result)} onInspect={inspect} />);
+    expect(screen.getByRole("img", { name: "Tool call parameters" })).toBe(icon);
+    expect(icon.title).toContain('"path": "file.txt"');
+    expect(
+      screen.getByRole("button", { name: /Run command Done/ }).getAttribute("aria-expanded"),
+    ).toBe("false");
+  });
+  it("distinguishes empty parameters from a missing request", () => {
+    const view = render(<ToolCallCard run={run({ ...request, args: {} })} onInspect={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "Tool call parameters" }).title).toBe(
+      "exec parameters\n{}",
+    );
+    view.rerender(<ToolCallCard run={run(result)} onInspect={vi.fn()} />);
+    expect(screen.getByRole("img", { name: "Tool call parameters" }).title).toBe(
+      "exec parameters\nParameters unavailable.",
+    );
+  });
   it("keeps the same trigger and manually opened contents throughout the lifecycle", () => {
     const inspect = vi.fn();
     const view = render(<ToolCallCard run={run(request)} onInspect={inspect} />);
