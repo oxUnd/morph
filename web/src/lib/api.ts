@@ -206,6 +206,17 @@ export const api = {
     return request(`/api/canvas/${encodeURIComponent(sessionId)}`, { signal: canvasSignal() });
   },
 
+  copyCanvasFiles(
+    sessionId: string,
+    sourceSession: string,
+    files: { id: string; source_id?: string; file: ManagedFile }[],
+  ): Promise<{ id: string; file: ManagedFile }[]> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/clipboard/files`, {
+      method: "POST",
+      body: JSON.stringify({ source_session: sourceSession, files }),
+    });
+  },
+
   canvasResources<T = { name?: string; document?: CanvasDocument; references_cleared?: boolean }>(
     sessionId: string,
     kind: string,

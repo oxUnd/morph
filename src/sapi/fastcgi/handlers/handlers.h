@@ -51,6 +51,7 @@ void handle_canvas_members(request_t *r);
 void handle_canvas_comments(request_t *r);
 void handle_shared_canvases(request_t *r);
 void handle_canvas_file(request_t *r);
+void handle_copy_canvas_files(request_t *r);
 void handle_get_canvas(request_t *r);
 void handle_add_canvas_node(request_t *r);
 void handle_patch_canvas_node(request_t *r);

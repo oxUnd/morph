@@ -361,6 +361,22 @@ Canvas exposes these options, separate variants and direct image editing; see
 Canvas text results render Markdown in cards and version previews while retaining
 their original source for copying, storage and downstream inputs.
 Note cards render Markdown in view mode and edit the original source.
+Select cards and use Cmd/Ctrl+C, then Cmd/Ctrl+V in the same or another session's
+canvas, including another browser tab on the same Morph service. Right-click
+offers Copy, Copy with upstream workflow and Paste. Text fields and selected text
+keep normal browser copying/pasting. Copies retain Markdown, groups, relative
+positions, internal connections, settings and retained versions, with new IDs.
+Unselected upstream inputs become frozen result references; use the upstream
+option to retain their workflow instead. Unfinished inputs require that option.
+Media bytes are copied into the destination owner's workspace, independently of
+the source. Missing/changed files fail the paste without adding partial cards.
+Limits are 8 MiB of clipboard metadata, 64 MiB per file and 128 MiB per transfer.
+Shared viewers may copy; editors may paste text-only fragments,
+but only conversation owners may paste new media. Revoked source access prevents
+media transfer. Paste places cards at the pointer or viewport center, offsets
+repeated pastes and selects the copies; one Undo removes the pasted layout.
+Undo does not delete uploaded bytes. Copied generation cards never inherit running
+turn ownership or start models; later execution goes through the destination Chat.
 Canvas references show clickable card names in a width-limited, expandable list;
 clicking fits/selects the referenced card. Tidy layout arranges by dependencies,
 reduces crossings and supports one-step undo. Chat can apply the same layout in

@@ -9,7 +9,7 @@ export interface CanvasContextCommand {
   action: () => void;
   disabled?: boolean;
   destructive?: boolean;
-  hotkey?: "duplicate" | "undo" | "redo" | "remove";
+  hotkey?: "copy" | "paste" | "duplicate" | "undo" | "redo" | "remove";
   preserveFocus?: boolean;
 }
 
@@ -97,17 +97,21 @@ export function CanvasContextMenu({
             } else {
               const modified = event.metaKey || event.ctrlKey;
               const hotkey =
-                modified && event.key.toLowerCase() === "d"
-                  ? "duplicate"
-                  : modified && event.key.toLowerCase() === "z"
-                    ? event.shiftKey
-                      ? "redo"
-                      : "undo"
-                    : modified && event.key.toLowerCase() === "y"
-                      ? "redo"
-                      : event.key === "Delete" || event.key === "Backspace"
-                        ? "remove"
-                        : undefined;
+                modified && event.key.toLowerCase() === "c"
+                  ? "copy"
+                  : modified && event.key.toLowerCase() === "v"
+                    ? "paste"
+                    : modified && event.key.toLowerCase() === "d"
+                      ? "duplicate"
+                      : modified && event.key.toLowerCase() === "z"
+                        ? event.shiftKey
+                          ? "redo"
+                          : "undo"
+                        : modified && event.key.toLowerCase() === "y"
+                          ? "redo"
+                          : event.key === "Delete" || event.key === "Backspace"
+                            ? "remove"
+                            : undefined;
               const command = hotkey
                 ? groups.flat().find((command) => command.hotkey === hotkey)
                 : undefined;
@@ -139,13 +143,17 @@ export function CanvasContextMenu({
                     <span className="flex-1">{command.label}</span>
                     {command.hotkey && (
                       <span aria-hidden className="text-[10px] text-muted-foreground">
-                        {command.hotkey === "duplicate"
-                          ? `${modifier}D`
-                          : command.hotkey === "undo"
-                            ? `${modifier}Z`
-                            : command.hotkey === "redo"
-                              ? `${modifier}⇧Z`
-                              : "Del"}
+                        {command.hotkey === "copy"
+                          ? `${modifier}C`
+                          : command.hotkey === "paste"
+                            ? `${modifier}V`
+                            : command.hotkey === "duplicate"
+                              ? `${modifier}D`
+                              : command.hotkey === "undo"
+                                ? `${modifier}Z`
+                                : command.hotkey === "redo"
+                                  ? `${modifier}⇧Z`
+                                  : "Del"}
                       </span>
                     )}
                   </button>

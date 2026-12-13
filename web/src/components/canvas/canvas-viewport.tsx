@@ -1,5 +1,6 @@
 import {
   AlignCenter,
+  ClipboardPaste,
   Copy,
   CornerDownLeft,
   Group,
@@ -61,6 +62,7 @@ import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { CanvasItemView } from "./canvas-item";
 import { CanvasZoom } from "./canvas-zoom";
+import { useCanvasClipboard } from "./use-canvas-clipboard";
 
 interface Gesture {
   pointerId: number;
@@ -198,6 +200,27 @@ export function CanvasViewport({
     null,
   );
   const [contextError, setContextError] = useState("");
+  const pointer = useRef<Point | null>(null);
+  const clipboard = useCanvasClipboard({
+    store,
+    sessionId,
+    selected,
+    onSelect: (ids) => {
+      if (ids[0]) onReveal?.(ids[0]);
+      onSelect(ids);
+    },
+    point: () => {
+      const size = root.current?.getBoundingClientRect();
+      return toCanvas(
+        pointer.current ?? { x: (size?.width ?? 0) / 2, y: (size?.height ?? 0) / 2 },
+        view,
+      );
+    },
+    onError: (message) => {
+      setContextError(message);
+      onError?.(message);
+    },
+  });
   const [arranging, setArranging] = useState(false);
   function fitLayout(layout: CanvasItem[]) {
     const size = root.current?.getBoundingClientRect();
@@ -411,7 +434,7 @@ export function CanvasViewport({
       const rect = event.currentTarget.getBoundingClientRect();
       openContext(
         { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 48) },
-        id,
+        id ?? selected[0],
       );
       return;
     }
@@ -476,6 +499,36 @@ export function CanvasViewport({
     const state = store.getSnapshot();
     const selection = items.filter((item) => context.ids.includes(item.id));
     const included = canvasSelection(items, context.ids);
+    commands.push([
+      ...(selection.length
+        ? [
+            {
+              label: "Copy",
+              icon: Copy,
+              hotkey: "copy" as const,
+              action: () => {
+                void clipboard.copy(context.ids);
+              },
+            },
+            {
+              label: "Copy with upstream workflow",
+              icon: Copy,
+              action: () => {
+                void clipboard.copy(context.ids, true);
+              },
+            },
+          ]
+        : []),
+      {
+        label: "Paste",
+        icon: ClipboardPaste,
+        hotkey: "paste",
+        disabled: readonly,
+        action: () => {
+          void clipboard.pasteFromMenu(context.world);
+        },
+      },
+    ]);
     if (selection.length) {
       commands.push([
         ...(onUse
@@ -598,7 +651,7 @@ export function CanvasViewport({
         })),
       );
       if (onUpload)
-        commands[0].push({
+        commands[commands.length - 1].push({
           label: "Upload files…",
           icon: Upload,
           action: onUpload,
@@ -685,9 +738,15 @@ export function CanvasViewport({
         );
       }}
       onPointerMove={(event) => {
+        pointer.current = point(event);
         move(event);
         onCursor?.(toCanvas(point(event), view));
       }}
+      onPointerLeave={() => {
+        pointer.current = null;
+      }}
+      onCopy={clipboard.onCopy}
+      onPaste={clipboard.onPaste}
       onPointerUp={() => finish()}
       onPointerCancel={() => finish(true)}
       onLostPointerCapture={() => finish(true)}
@@ -697,6 +756,15 @@ export function CanvasViewport({
         if (!event.currentTarget.contains(event.relatedTarget)) setSpace(false);
       }}
     >
+      {clipboard.notice && (
+        <div
+          role="status"
+          data-canvas-control
+          className="absolute bottom-16 left-4 z-20 max-w-[calc(100%-2rem)] rounded border border-border bg-background px-3 py-1.5 text-xs text-muted-foreground shadow-sm"
+        >
+          {clipboard.notice}
+        </div>
+      )}
       <div
         className="absolute left-0 top-0 origin-top-left"
         data-canvas-world
@@ -955,8 +1023,9 @@ export function CanvasViewport({
         Drag item headers to move. Shift-click or drag empty space to select multiple items. Use
         arrow keys to move or resize, Shift for larger steps. Hold Space to pan. Scroll to pan;
         Control or Command-scroll to zoom. Delete removes selected items. Control or Command-Z
-        undoes. Right-click for canvas actions, or press Shift-F10. Shift-right-click keeps the
-        browser menu.
+        undoes. Control or Command-C copies selected cards; Control or Command-V pastes cards from
+        any canvas on this service. Right-click for canvas actions, or press Shift-F10.
+        Shift-right-click keeps the browser menu.
       </p>
     </div>
   );

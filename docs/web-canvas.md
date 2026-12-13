@@ -163,6 +163,39 @@ original-file preview/download, text copy and use-in-message actions. Missing
 outputs stay visibly unavailable. Full-canvas owner views link back to the
 conversation for execution and approvals; shared members cannot execute models.
 
+**Cross-canvas clipboard.** Select cards and press Cmd/Ctrl+C; Cmd/Ctrl+V pastes
+into the same board or a different session/tab on the same Morph service.
+Right-click offers **Copy**, **Copy with upstream workflow** and **Paste**.
+The clipboard carries structured metadata plus readable text/HTML; normal text
+selection and editing fields keep native clipboard behavior. Browser clipboard
+permissions may affect menu actions; focus the canvas and use the shortcuts.
+
+Copies retain Markdown source, titles, appearance, groups, relative geometry,
+internal connections, configured model choices and all retained result versions.
+New item/edge/version IDs are assigned. Running turn IDs and runtime ownership
+are cleared; copying never executes a model. Subsequent generation uses only
+the destination conversation's existing Chat execution path.
+
+Omitted upstream dependencies become frozen current-result reference cards.
+Long text references split into complete consecutive notes. Unfinished upstream
+generations require **Copy with upstream workflow**, which recursively includes
+their inputs and groups. Media is copied byte-for-byte into new private uploads
+owned by the destination conversation owner; deleting the source does not break
+these copies. Source read permission is rechecked when copying media, and shared
+readers can transfer only exact retained source cards. Viewers may copy but cannot
+paste. Shared editors can paste text-only fragments; new media requires the
+conversation owner, matching existing upload permissions.
+
+Paste uses the pointer location, or viewport center when the pointer is outside
+the canvas. Repeated pastes offset by 24 canvas units and select the new cards.
+The complete layout change is one Undo step; Undo retains uploaded bytes like
+other uploads. Schema/capacity checks precede file copying. Missing/changed files,
+permission failures and failed transfers leave the layout unchanged. Limits:
+8 MiB clipboard metadata, 64 MiB per file, 128 MiB per transfer, and existing board
+limits. Clipboard data contains references rather than embedded media bytes;
+source files and service access must remain available until paste completes.
+There is no cut/delete operation or new configuration setting.
+
 Version metadata stays in the version-1 document: generation `versions` entries
 have `id`, `prompt`, `created_at`, optional `turn_id` and exactly one of `file_id`
 or `text`. `active_version` and `final_version` reference retained entries;

@@ -133,6 +133,8 @@ Do not assume an older installed binary supports unreleased source changes.
   explicit finals/deliverables,
   paged canvas inspection and typed atomic operations with retry/undo records,
   frames/groups, Chat-owned workflows and existing multi-agent parallel generation,
+  cross-session/tab canvas copy/paste with media ownership transfer, frozen upstream
+  references or recursive workflow copy, preserved groups/versions and one-step undo,
   child-only claimed generation with exact tool/parameter/provenance guards,
   unambiguous hard arguments and atomic late-result rejection after cancellation,
   recursive frame run scope and reference-only exact selected-version Chat context,

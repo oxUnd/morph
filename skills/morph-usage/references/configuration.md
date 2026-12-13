@@ -1031,6 +1031,23 @@ using the shared sanitized Web renderer for headings, emphasis, lists, tables an
 fenced code. Long content scrolls within previews. Copying, saved version text,
 JSON and downstream model inputs retain the original Markdown source.
 Note cards render Markdown in view mode; editing shows their original source.
+Select cards and press **Cmd/Ctrl+C**, then **Cmd/Ctrl+V** in the same canvas or
+another session/tab on this Morph service. Right-click offers **Copy**, **Copy
+with upstream workflow** and **Paste**. Native text selection and input editing
+retain ordinary clipboard behavior. Layout, groups, internal connections,
+Markdown and retained versions survive with new IDs. Unselected upstream inputs
+become fixed current-result references; copy the upstream workflow for executable
+dependencies or unfinished inputs. Media bytes are copied into the destination
+owner's workspace and survive source deletion. Shared source access is checked
+again; only exact shared file cards may transfer. Viewers can copy; editors can
+paste text-only fragments, while new media requires the conversation owner.
+Paste uses the pointer or viewport center, offsets repeated pastes, selects new
+cards and supports one Undo for the entire layout change. Uploaded bytes remain
+after Undo. Failed/changed/missing media leaves the layout unchanged. Limits:
+8 MiB clipboard metadata, 64 MiB per file, 128 MiB per transfer and existing board
+capacity. Browser menu clipboard permissions can require using the shortcuts.
+Generation copies clear running turn ownership and execute only through the
+destination Chat when explicitly run. No configuration key is added.
 Missing files remain visibly unavailable. Shared viewers compare without edits;
 editors may choose current/final, while only owners run models in the conversation
 view where approvals are visible. Full-canvas owner views link back to chat.

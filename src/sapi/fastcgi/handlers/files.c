@@ -5,6 +5,7 @@
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_quota.h"
+#include "persistence/orm/fcgi_canvas_board.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
 #include "sapi/fastcgi/security.h"
 #include "sapi/fastcgi/auth.h"
@@ -740,6 +741,323 @@ static int file_upload_finish(request_t *request, struct file_upload *upload,
 		return nb_status_from_errno(errno, NULL);
 
 	return NB_OK;
+}
+
+struct clipboard_file_plan {
+	char owner[64], root[16], path[PATH_MAX], name[241];
+	struct stat snapshot;
+	const char *id;
+};
+
+struct clipboard_upload {
+	struct file_upload upload;
+	nb_vec names;
+};
+
+static void clipboard_upload_cleanup(struct clipboard_upload *batch)
+{
+	if (!batch->upload.committed && batch->upload.directory >= 0) {
+		for (size_t index = 0; index < batch->names.len; index++) {
+			char directory[32];
+			snprintf(directory, sizeof(directory), "%zu", index);
+			int descriptor = openat(batch->upload.directory, directory,
+				O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+			if (descriptor >= 0) {
+				file_upload_remove(descriptor, *(char **)nb_vec_at(&batch->names, index), 0);
+				close(descriptor);
+			}
+
+			file_upload_remove(batch->upload.directory, directory, AT_REMOVEDIR);
+		}
+	}
+
+	for (size_t index = 0; index < batch->names.len; index++)
+		free(*(char **)nb_vec_at(&batch->names, index));
+
+	nb_vec_cleanup(&batch->names);
+	file_upload_cleanup(&batch->upload);
+}
+
+static int clipboard_file_open(request_t *request, const struct clipboard_file_plan *plan,
+	struct managed_file *file)
+{
+	char workspace[PATH_MAX], output[PATH_MAX];
+	int rc = fcgi_bridge_file_roots(request->bridge, plan->owner, workspace, output,
+		sizeof(workspace));
+	return rc ? rc : file_open_under(file, !strcmp(plan->root, "output") ? output : workspace,
+		plan->path);
+}
+
+static int clipboard_file_plan(request_t *request, const struct fcgi_canvas_board *source,
+	const char *session, const cJSON *entry, struct clipboard_file_plan *plan)
+{
+	const cJSON *expected = cJSON_GetObjectItemCaseSensitive(entry, "file");
+	const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "id"));
+	const char *root = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(expected, "root"));
+	const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(expected, "path"));
+	if (!id || !*id || strlen(id) > 200 || !root || !path || !*path ||
+	    (strcmp(root, "workspace") && strcmp(root, "output")))
+		return NB_ERR_INVAL;
+
+	int rc = nb_str_copy_to(nb_str_from_cstr(source->owner), plan->owner, sizeof(plan->owner));
+	if (!rc)
+		rc = nb_str_copy_to(nb_str_from_cstr(root), plan->root, sizeof(plan->root));
+
+	if (!rc)
+		rc = nb_str_copy_to(nb_str_from_cstr(path), plan->path, sizeof(plan->path));
+
+	if (rc)
+		return rc;
+
+	if (strcmp(source->owner, request->user_id)) {
+		const cJSON *source_id = cJSON_GetObjectItemCaseSensitive(entry, "source_id");
+		const char *source_item = source_id ? cJSON_GetStringValue(source_id) : id;
+		if (!source_item || !*source_item || strlen(source_item) > 200)
+			return NB_ERR_INVAL;
+
+		char owner[64], actual_root[16];
+		char *actual_path NB_CLEANUP(nb_charp_cleanup) = NULL;
+		rc = canvas_board_file(request->store, session, request->user_id, source_item,
+			owner, actual_root, &actual_path);
+		if (rc || strcmp(owner, source->owner) || strcmp(root, actual_root) ||
+		    strcmp(path, actual_path))
+			return rc ? rc : NB_ERR_NOT_PERMITTED;
+	}
+
+	struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
+	rc = clipboard_file_open(request, plan, &file);
+	if (rc)
+		return rc;
+
+	if (!S_ISREG(file.info.st_mode) || file.info.st_nlink != 1)
+		return NB_ERR_NOT_PERMITTED;
+
+	if (file.info.st_size < 0 || file.info.st_size > FILE_UPLOAD_MAX_BYTES)
+		return NB_ERR_TOO_BIG;
+
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(root, path, &file.info, 0);
+	const cJSON *size = cJSON_GetObjectItemCaseSensitive(expected, "size_bytes");
+	const cJSON *modified = cJSON_GetObjectItemCaseSensitive(expected, "modified_at");
+	const cJSON *version = cJSON_GetObjectItemCaseSensitive(expected, "version");
+	const char *actual = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(metadata, "version"));
+	if (!metadata)
+		return NB_ERR_NOMEM;
+
+	if (!cJSON_IsNumber(size) || size->valuedouble != (double)file.info.st_size ||
+	    !cJSON_IsNumber(modified) || modified->valuedouble != (double)file.info.st_mtime ||
+	    (version && (!cJSON_IsString(version) || strcmp(version->valuestring, actual))))
+		return NB_ERR_AGAIN;
+
+	const char *name = strrchr(path, '/');
+	name = name ? name + 1 : path;
+	rc = nb_str_copy_to(nb_str_from_cstr(name), plan->name, sizeof(plan->name));
+	if (rc || !*plan->name || !strcmp(plan->name, ".") || !strcmp(plan->name, ".."))
+		return rc ? rc : NB_ERR_INVAL;
+
+	for (const unsigned char *cursor = (const unsigned char *)plan->name; *cursor; cursor++) {
+		if (*cursor < 32 || *cursor == 127)
+			return NB_ERR_INVAL;
+	}
+
+	plan->snapshot = file.info;
+	plan->id = id;
+	return NB_OK;
+}
+
+static int clipboard_file_copy(request_t *request, struct clipboard_upload *batch,
+	const struct clipboard_file_plan *plan, cJSON *results)
+{
+	struct managed_file source NB_CLEANUP(file_cleanup) = {.fd = -1};
+	int rc = clipboard_file_open(request, plan, &source);
+	if (rc || file_snapshot_changed(&plan->snapshot, &source.info))
+		return rc ? rc : NB_ERR_AGAIN;
+
+	char *name NB_CLEANUP(nb_charp_cleanup) = strdup(plan->name);
+	if (!name || !nb_vec_push_copy(&batch->names, &name))
+		return NB_ERR_NOMEM;
+
+	name = NULL;
+	char directory[32];
+	snprintf(directory, sizeof(directory), "%zu", batch->names.len - 1);
+	if (mkdirat(batch->upload.directory, directory, 0700))
+		return nb_status_from_errno(errno, NULL);
+
+	struct managed_file destination NB_CLEANUP(file_cleanup) = {.fd = -1};
+	destination.fd = openat(batch->upload.directory, directory,
+		O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (destination.fd < 0)
+		return nb_status_from_errno(errno, NULL);
+
+	if (batch->upload.descriptor < 0)
+		batch->upload.descriptor = openat(batch->upload.directory, ".partial",
+			O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+
+	if (batch->upload.descriptor < 0)
+		return nb_status_from_errno(errno, NULL);
+
+	char buffer[BUFSIZ];
+	off_t remaining = source.info.st_size;
+	while (remaining > 0) {
+		if (request->shutdown && nb_atomic_int_load(request->shutdown))
+			return NB_ERR_CANCELLED;
+
+		size_t count = remaining < (off_t)sizeof(buffer) ? (size_t)remaining : sizeof(buffer);
+		ssize_t received = read(source.fd, buffer, count);
+		if (received < 0 && errno == EINTR)
+			continue;
+
+		if (received <= 0)
+			return received ? nb_status_from_errno(errno, NULL) : NB_ERR_AGAIN;
+
+		size_t offset = 0;
+		while (offset < (size_t)received) {
+			ssize_t written = write(batch->upload.descriptor, buffer + offset,
+				(size_t)received - offset);
+			if (written < 0 && errno == EINTR)
+				continue;
+
+			if (written <= 0)
+				return written ? nb_status_from_errno(errno, NULL) : NB_ERR_IO;
+
+			offset += (size_t)written;
+		}
+
+		remaining -= received;
+	}
+
+	struct stat after = {0}, copied = {0};
+	if (fstat(source.fd, &after) || fstat(batch->upload.descriptor, &copied))
+		return nb_status_from_errno(errno, NULL);
+
+	if (after.st_nlink != 1 || file_snapshot_changed(&plan->snapshot, &after))
+		return NB_ERR_AGAIN;
+
+	if (renameat(batch->upload.directory, ".partial", destination.fd, plan->name))
+		return nb_status_from_errno(errno, NULL);
+
+	close(batch->upload.descriptor);
+	batch->upload.descriptor = -1;
+	nb_buf path NB_CLEANUP(nb_buf_destroy) = {0};
+	if (!nb_buf_printf(&path, "uploads/%s/%s/%s", batch->upload.id, directory, plan->name))
+		return NB_ERR_NOMEM;
+
+	cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *metadata = file_metadata("workspace", nb_buf_cstr(&path), &copied, 0);
+	if (!item || !metadata) {
+		cJSON_Delete(metadata);
+		return NB_ERR_NOMEM;
+	}
+
+	if (!cJSON_AddItemToObject(item, "file", metadata)) {
+		cJSON_Delete(metadata);
+		return NB_ERR_NOMEM;
+	}
+
+	if (!cJSON_AddStringToObject(item, "id", plan->id) || !cJSON_AddItemToArray(results, item))
+		return NB_ERR_NOMEM;
+
+	item = NULL;
+	return NB_OK;
+}
+
+void handle_copy_canvas_files(request_t *request)
+{
+	const char *target = path_param_borrow(request, "id");
+	struct fcgi_canvas_board destination NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	if (!target || canvas_board_get(request->store, target, request->user_id, &destination) ||
+	    strcmp(destination.role, "owner")) {
+		reply_403(request);
+		return;
+	}
+
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	int rc = fcgi_request_object(request, &body);
+	const char *session = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "source_session"));
+	const cJSON *files = cJSON_GetObjectItemCaseSensitive(body, "files");
+	if (rc || !session || !cJSON_IsArray(files) || cJSON_GetArraySize(files) > FCGI_CANVAS_ASSET_LIMIT) {
+		reply_400(request, "Invalid canvas file transfer.");
+		return;
+	}
+
+	struct fcgi_canvas_board source NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+	rc = canvas_board_get(request->store, session, request->user_id, &source);
+	nb_vec plans NB_CLEANUP(nb_vec_cleanup) = {0};
+	nb_vec_init(&plans, sizeof(struct clipboard_file_plan));
+	cJSON *ids NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!ids)
+		rc = NB_ERR_NOMEM;
+
+	int64_t total = 0;
+	for (const cJSON *entry = files->child; !rc && entry; entry = entry->next) {
+		const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "id"));
+		if (!id || cJSON_HasObjectItem(ids, id)) {
+			rc = NB_ERR_INVAL;
+			break;
+		}
+
+		if (!cJSON_AddTrueToObject(ids, id)) {
+			rc = NB_ERR_NOMEM;
+			break;
+		}
+
+		struct clipboard_file_plan *plan = nb_vec_push(&plans);
+		if (!plan) {
+			rc = NB_ERR_NOMEM;
+			break;
+		}
+
+		memset(plan, 0, sizeof(*plan));
+		rc = clipboard_file_plan(request, &source, session, entry, plan);
+		if (!rc)
+			total += plan->snapshot.st_size;
+
+		if (total > INT64_C(128) * 1024 * 1024)
+			rc = NB_ERR_TOO_BIG;
+	}
+
+	struct clipboard_upload batch NB_CLEANUP(clipboard_upload_cleanup) = {
+		.upload = {.request = request,
+			.parent = -1, .directory = -1, .descriptor = -1},
+	};
+	nb_vec_init(&batch.names, sizeof(char *));
+	if (!rc && plans.len)
+		rc = store_quota_reserve_storage(request->store, destination.owner, total, total,
+			&batch.upload.reserved_bytes);
+
+	if (!rc && plans.len)
+		rc = file_upload_open(request, &batch.upload);
+
+	cJSON *results NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	if (!results)
+		rc = NB_ERR_NOMEM;
+
+	for (size_t index = 0; !rc && index < plans.len; index++)
+		rc = clipboard_file_copy(request, &batch, nb_vec_at(&plans, index), results);
+
+	char *response NB_CLEANUP(nb_charp_cleanup) = rc ? NULL : cJSON_PrintUnformatted(results);
+	if (rc || !response) {
+		if (rc == NB_ERR_AGAIN)
+			reply_json(request, 409, "{\"error\":\"A source file changed. Copy the selection again.\"}");
+		else if (rc == NB_ERR_TOO_BIG)
+			reply_json(request, 413, "{\"error\":\"Copy supports 64 MiB per file and 128 MiB total.\"}");
+		else if (rc == NB_ERR_NO_SPACE)
+			reply_json(request, 429, "{\"error\":\"storage_quota_exceeded\"}");
+		else if (rc == NB_ERR_NOT_PERMITTED)
+			reply_403(request);
+		else
+			file_error(request, rc ? rc : NB_ERR_NOMEM);
+
+		return;
+	}
+
+	if (batch.upload.descriptor >= 0) {
+		close(batch.upload.descriptor);
+		batch.upload.descriptor = -1;
+		file_upload_remove(batch.upload.directory, ".partial", 0);
+	}
+
+	batch.upload.committed = 1;
+	reply_200_json(request, response);
 }
 
 void handle_upload_file(request_t *request)

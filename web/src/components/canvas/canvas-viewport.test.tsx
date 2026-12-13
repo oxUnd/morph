@@ -3,11 +3,12 @@ import { useState, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
+import { canvasFragment, clipboardFormats } from "@/lib/canvas-clipboard";
 import { CanvasStore } from "@/lib/canvas-store";
 import { CanvasViewport } from "./canvas-viewport";
 
 vi.mock("@/lib/api", () => ({
-  api: { listCanvas: vi.fn() },
+  api: { listCanvas: vi.fn(), copyCanvasFiles: vi.fn() },
   errorMessage: (error: Error) => error.message,
 }));
 vi.mock("@/lib/auth", () => ({ getToken: () => "owner" }));
@@ -79,6 +80,83 @@ afterEach(() => {
 });
 
 describe("canvas interaction", () => {
+  it("copies selected cards across canvases, offsets repeated paste and undoes each paste once", async () => {
+    const { area, header, store } = await setup();
+    fireEvent.pointerDown(header, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(area);
+    const formats: Record<string, string> = {};
+    const clipboardData = {
+      setData: (type: string, value: string) => {
+        formats[type] = value;
+      },
+      getData: (type: string) => formats[type] ?? "",
+    };
+    fireEvent.copy(area, { clipboardData });
+    expect(formats["text/plain"]).toBe(note.text);
+    await act(async () => {
+      fireEvent.paste(area, { clipboardData });
+    });
+    expect(store.getSnapshot().document.items).toHaveLength(2);
+    const first = store.getSnapshot().document.items[1];
+    expect(first.id).not.toBe(note.id);
+    await act(async () => {
+      fireEvent.paste(area, { clipboardData });
+    });
+    expect(store.getSnapshot().document.items[2].x).toBe(first.x + 24);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toHaveLength(2);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toHaveLength(1);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(store.getSnapshot().document.items).toHaveLength(2);
+    expect(api.copyCanvasFiles).not.toHaveBeenCalled();
+  });
+
+  it("leaves text editing native and keeps the canvas unchanged when media transfer fails", async () => {
+    const { area, header, store } = await setup();
+    const source = { format: "morph.canvas" as const, version: 1 as const, items: [note] };
+    const value = canvasFragment(source, [note.id], "other-session", window.location.origin);
+    const formats = clipboardFormats(value);
+    const clipboardData = { getData: (type: string) => formats[type] ?? "", setData: vi.fn() };
+    fireEvent.doubleClick(header);
+    const input = screen.getByRole("textbox", { name: "Edit canvas note" });
+    fireEvent.paste(input, { clipboardData });
+    fireEvent.copy(input, { clipboardData });
+    expect(store.getSnapshot().document.items).toHaveLength(1);
+    expect(clipboardData.setData).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    const file: CanvasItem = {
+      ...note,
+      kind: "file",
+      id: "media",
+      file: {
+        root: "output",
+        path: "scene.png",
+        name: "scene.png",
+        type: "file",
+        mime: "image/png",
+        size_bytes: 12,
+        modified_at: 1,
+      },
+    };
+    const media = canvasFragment(
+      { ...source, items: [file] },
+      [file.id],
+      "other-session",
+      window.location.origin,
+    );
+    const transfer = clipboardFormats(media);
+    vi.mocked(api.copyCanvasFiles).mockRejectedValueOnce(new Error("Source file changed"));
+    await act(async () => {
+      fireEvent.paste(area, { clipboardData: { getData: (type: string) => transfer[type] ?? "" } });
+    });
+    expect(api.copyCanvasFiles).toHaveBeenCalledWith("session", "other-session", [
+      { id: file.id, source_id: file.id, file: file.file },
+    ]);
+    expect(store.getSnapshot().document.items).toHaveLength(1);
+    expect(screen.getByText("Source file changed")).toBeTruthy();
+  });
+
   it("selects a directional connection, explains its role and disconnects it in one undo step", async () => {
     const target: CanvasItem = {
       id: "target",
@@ -316,12 +394,16 @@ describe("canvas interaction", () => {
 
   it("supports keyboard menu navigation and closes Escape without clearing selection", async () => {
     const { header, area } = await setup();
-    fireEvent.keyDown(header, { key: "F10", shiftKey: true });
+    fireEvent.pointerDown(header, { button: 0 });
+    fireEvent.pointerUp(area);
+    fireEvent.keyDown(area, { key: "F10", shiftKey: true });
     const menu = screen.getByRole("menu", { name: "Canvas context menu" });
     act(() => vi.advanceTimersByTime(0));
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Duplicate" }));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Copy" }));
     fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Lock" }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("menuitem", { name: "Copy with upstream workflow" }),
+    );
     fireEvent.keyDown(menu, { key: "Escape" });
     act(() => vi.advanceTimersByTime(0));
     expect(screen.queryByRole("menu")).toBeNull();
