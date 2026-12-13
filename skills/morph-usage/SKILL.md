@@ -182,7 +182,9 @@ Do not assume an older installed binary supports unreleased source changes.
   intermediate-output file links, response copy/quote/share,
   server-persisted helpful/unhelpful ratings, title editing, compact image/video/generated-file cards,
   visible actual dimensions/aspect ratios and video duration/FPS/codec/audio details
-  shared by reply cards and file-manager viewers,
+  shared by reply cards and file-manager viewers, compact viewer metadata/actions,
+  image fit/actual-pixel zoom/pan, focused viewing with Escape/focus restoration
+  and separate preview/header-read retries,
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompt copying and retry messages, reusing files as message attachments,
   public response snapshot links, copied attachments and share revocation,

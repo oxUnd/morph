@@ -120,6 +120,7 @@ export function FilePreview({
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [failedMediaUrl, setFailedMediaUrl] = useState("");
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [measured, setMeasured] = useState<{ identity: string; info: MediaInfo }>();
   const file = metadata.data;
   const mediaUrl = streamUrl || objectUrl;
@@ -140,6 +141,7 @@ export function FilePreview({
       file.mime.startsWith("text/") ||
       file.mime === "application/json" ||
       /\.(?:toml|ya?ml|xml|csv|log|c|h|cpp|py|tsx?|jsx?|sh|org)$/i.test(file.name));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: explicit retry must reread a failed Blob even when its identity is unchanged
   useEffect(() => {
     let active = true;
     setText(null);
@@ -156,7 +158,12 @@ export function FilePreview({
     return () => {
       active = false;
     };
-  }, [content.data, isText]);
+  }, [content.data, isText, previewAttempt]);
+  function retryPreview() {
+    setFailedMediaUrl("");
+    setPreviewAttempt((attempt) => attempt + 1);
+    if (!streamUrl) void content.refetch();
+  }
   async function download() {
     setDownloading(true);
     setDownloadError("");
@@ -217,11 +224,22 @@ export function FilePreview({
   if (!file) return null;
   return (
     <div className="@container/file flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="min-w-0 shrink-0 border-b border-border px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
+        {/^(image|video)\//.test(file.mime) ? (
+          <FileMediaDetails
+            sessionId={sessionId}
+            file={file}
+            enabled={!canvasFile}
+            canvasItemId={canvasFile?.itemId}
+            measured={measured?.identity === identity ? measured.info : undefined}
+            viewer
+          />
+        ) : (
           <span className="mr-auto text-xs text-muted-foreground">
             {formatBytes(file.size_bytes)}
           </span>
+        )}
+        <fieldset aria-label="File actions" className="ml-auto flex shrink-0 items-center gap-1">
           {(html || markdown) && !canvasFile && (
             <fieldset className="flex gap-1" aria-label="File view">
               <Button
@@ -242,21 +260,22 @@ export function FilePreview({
               </Button>
             </fieldset>
           )}
-          {!canvasFile && <FileActions file={file} />}
-          <Button size="sm" variant="ghost" disabled={downloading} onClick={() => void download()}>
+          {!canvasFile && <FileActions file={file} viewer />}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2"
+            aria-label={downloading ? "Downloading…" : "Download"}
+            title={downloading ? "Downloading…" : "Download"}
+            disabled={downloading}
+            onClick={() => void download()}
+          >
             <Download />
-            {downloading ? "Downloading…" : "Download"}
+            <span className="hidden @min-[720px]/file:inline">
+              {downloading ? "Downloading…" : "Download"}
+            </span>
           </Button>
-        </div>
-        {/^(image|video)\//.test(file.mime) && (
-          <FileMediaDetails
-            sessionId={sessionId}
-            file={file}
-            enabled={!canvasFile}
-            canvasItemId={canvasFile?.itemId}
-            measured={measured?.identity === identity ? measured.info : undefined}
-          />
-        )}
+        </fieldset>
       </div>
       {downloadError && (
         <p role="alert" className="shrink-0 break-words px-4 py-2 text-xs text-destructive">
@@ -265,15 +284,25 @@ export function FilePreview({
       )}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         {mediaError ? (
-          <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
-            {isHeif(file)
-              ? "Could not decode this HEIC/HEIF image in your browser. Download the original to open it locally."
-              : "This browser could not preview the file. Download it to open with a compatible app."}
-          </p>
+          <div role="alert" className="h-full overflow-auto break-words p-5 text-sm">
+            <p className="text-destructive">
+              {isHeif(file)
+                ? "Could not decode this HEIC/HEIF image in your browser. Download the original to open it locally."
+                : "This browser could not preview the file. Check your connection and retry, or download it to open with a compatible app."}
+            </p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={retryPreview}>
+              Retry preview
+            </Button>
+          </div>
         ) : (content.isError && !streamUrl) || textError ? (
-          <p role="alert" className="h-full overflow-auto break-words p-5 text-sm text-destructive">
-            Could not load file: {textError || errorMessage(content.error)}
-          </p>
+          <div role="alert" className="h-full overflow-auto break-words p-5 text-sm">
+            <p className="text-destructive">
+              Could not load file: {textError || errorMessage(content.error)}
+            </p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={retryPreview}>
+              Retry preview
+            </Button>
+          </div>
         ) : !streamUrl && (canvasFile || !isHeif(file)) && file.size_bytes > PREVIEW_MAX_BYTES ? (
           <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
             This file is larger than the 8 MB preview limit. Download it to open locally.
@@ -303,6 +332,8 @@ export function FilePreview({
           />
         ) : (/^(image|video|audio)\//.test(file.mime) || isHeif(file)) && mediaUrl ? (
           <MediaPreview
+            key={`${identity}:${previewAttempt}`}
+            interactive
             name={file.name}
             mime={isHeif(file) && !canvasFile ? "image/jpeg" : file.mime}
             url={mediaUrl}

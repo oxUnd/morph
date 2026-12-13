@@ -1647,15 +1647,19 @@ aspect ratio. Video cards also show available duration, average frame rate, code
 and audio presence/codec, including fractional rates such as 29.97 fps. Rotation
 and nonsquare video pixels are included in the display aspect ratio. Unknown
 values remain absent, rather than guessed from prompts or generation settings.
-File-manager image/video viewers reuse the same details bar above the preview,
-with the same version cache as reply cards. If probing fails, native preview
+File-manager image/video viewers group passive aspect ratio, dimensions and file
+size in a compact toolbar, with video duration and average FPS kept visible.
+**Media information** opens codec/audio and other details, with **Retry media
+details** after a failed probe. They share the version cache with reply cards.
+If probing fails, native preview
 dimensions/duration remain available without invented FPS or codec values.
 Shared Canvas previews use only their authorized decoder measurements and keep
 their cache separate from private managed files. Converted HEIC preview dimensions
 are not reported as original dimensions.
 Cards and expanded previews fit the available width; actions wrap as needed.
-Narrow cards and file previews use icon actions with **Add to canvas** and
-**Use in message** hover labels, keeping the conversation free of overflow.
+Narrow cards use icon actions with **Add to canvas** and **Use in message** hover
+labels. Narrow file viewers consistently use named icon actions, including
+**Download**, without horizontal overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
 PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview,
 without autoplay. Visible cards fetch media details separately through
@@ -1870,7 +1874,15 @@ output folding or a fixed height cap, with their own vertical/horizontal scrolli
 Rendered Markdown keeps fenced code complete and scrolls as one document. HTML
 fills its frame and scrolls inside it. Image/video players fit both viewport
 dimensions, remain centered, and keep their original aspect ratio; audio controls
-stay within the panel. Media content never forces the panel width, and resizing
+stay within the panel. File-manager images offer **Fit image**, **Actual size
+(100%)**, zoom buttons, bounded pointer dragging/arrow-key panning and **Open
+focused image view**. With the image viewport focused, **0** fits, **1** shows
+actual preview pixels, and **+ / -** zoom. Pinch or Control-scroll zooms at the
+pointer. Fit updates when the panel resizes; 100% retains actual preview pixels.
+Focused view uses a modal dialog, keeps keyboard focus inside it, closes with
+**Escape** or its close button and returns focus to the opener. Converted HEIC
+100% describes the compatible preview, never the original resolution. A failed
+preview offers **Retry preview** and keeps the original download available. Media content never forces the panel width, and resizing
 retains playback. File headers and actions stay visible. Text/HTML/Markdown reads
 retain the 8 MiB limit, HTML dependencies the 64-resource / 32 MiB limit.
 Downloads stream directly to the browser. Bearer-authenticated metadata sets an

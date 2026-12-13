@@ -332,9 +332,16 @@ In Web replies, managed image and video links
 use compact media cards. Their visible details show actual pixel dimensions and
 display aspect ratio. Video cards also show available duration, average frame
 rate, codec and audio presence. Preview expands the media without autoplay.
-The file manager's image/video viewer uses the same information bar above its
-preview. Missing header details can fall back to native preview dimensions and
-duration; frame rate and codecs are never guessed.
+The file manager groups aspect ratio, dimensions and file size in a compact
+toolbar; videos also show duration and average FPS. Media information opens the
+codec/audio details and can retry failed header reads. Narrow viewers use named
+icon actions consistently, including Download. Image viewers support fit, 100%
+actual preview pixels, zoom, bounded drag/arrow-key pan and a focused modal view.
+Use +/minus to zoom, 0 to fit and 1 for 100%; pinch or Control-scroll also zooms.
+Escape closes focused view and restores focus. Converted HEIC 100% refers to the
+compatible preview, not the original file. Preview failures offer Retry preview
+and retain Download. Missing header details can fall back to native preview
+dimensions and duration; frame rate and codecs are never guessed.
 Nearby cards request authenticated, version-bound file headers; two detail
 requests run at once. The server requires ffprobe and bounds each probe to five
 seconds. Unavailable details do not block opening or downloading the file.

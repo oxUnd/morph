@@ -37,7 +37,8 @@ it.each([
     if (mime.startsWith("video/")) {
       expect(screen.getByText("24 fps")).toBeTruthy();
       expect(screen.getByText("14.96 s")).toBeTruthy();
-      expect(screen.getByText("H.264")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Media information" }));
+      expect(await screen.findByText("H.264")).toBeTruthy();
       expect(screen.getByText("AAC audio")).toBeTruthy();
       expect(view.container.querySelector("video")?.autoplay).toBe(false);
     } else expect(screen.queryByText(/fps/)).toBeNull();
@@ -277,4 +278,96 @@ it("downloads original HEIC bytes even when the compatible preview uses a buffer
   );
   fireEvent.click(screen.getByRole("button", { name: "Download" }));
   await waitFor(() => expect(content).toHaveBeenCalledExactlyOnceWith("s", file));
+});
+
+it.each([
+  { name: "broken.png", mime: "image/png", selector: "img" },
+  { name: "unsupported.mp4", mime: "video/mp4", selector: "video" },
+])(
+  "recovers a failed $mime preview and retains the original download",
+  async ({ name, mime, selector }) => {
+    const view = preview(name, mime, "media");
+    await screen.findByRole("button", { name: "Download" });
+    await waitFor(() => expect(view.container.querySelector(selector)).toBeTruthy());
+    const original = view.container.querySelector(selector);
+    fireEvent.error(original as Element);
+    expect(screen.getByRole("alert").textContent).toContain("compatible app");
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry preview" }));
+    await waitFor(() => expect(view.container.querySelector(selector)).toBeTruthy());
+    expect(view.container.querySelector(selector)).not.toBe(original);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.fileContent).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("retries unavailable header details without remounting the playing video", async () => {
+  const view = preview("movie.mp4", "video/mp4", "media");
+  fireEvent.click(await screen.findByRole("button", { name: "Media information" }));
+  await screen.findByRole("button", { name: "Retry media details" });
+  const video = view.container.querySelector("video");
+  vi.mocked(api.fileMediaInfo).mockResolvedValue({
+    width: 720,
+    height: 1280,
+    frame_rate: 29.97,
+    video_codec: "h264",
+    has_audio: false,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Retry media details" }));
+  expect(await screen.findByText("No audio")).toBeTruthy();
+  expect(view.container.querySelector("video")).toBe(video);
+  expect(screen.getAllByText("29.97 fps").length).toBeGreaterThan(0);
+});
+
+it("recovers a missing file through metadata retry", async () => {
+  const file: ManagedFile = {
+    root: "workspace",
+    path: "missing.png",
+    name: "missing.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 10,
+    modified_at: 1,
+    stream_url: "/preview.png",
+  };
+  vi.spyOn(api, "fileMeta")
+    .mockRejectedValueOnce(new Error("File not found"))
+    .mockResolvedValue(file);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain("moved, removed");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("img", { name: file.name })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("retries a failed content request while preserving metadata and download actions", async () => {
+  const file: ManagedFile = {
+    root: "workspace",
+    path: "network.png",
+    name: "network.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 10,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  vi.spyOn(api, "fileContent")
+    .mockRejectedValueOnce(new Error("Network offline"))
+    .mockResolvedValue(new Blob(["image"], { type: "image/png" }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:recovered");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePreview sessionId="s" reference={file} onLocation={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain("Network offline");
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry preview" }));
+  expect(await screen.findByRole("img", { name: file.name })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

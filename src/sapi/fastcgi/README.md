@@ -805,8 +805,15 @@ Markdown links, use the same compact file card as generated output, with a title
 and metadata. Cards expose actual dimensions and display aspect ratio; videos
 also expose available duration, average FPS, codec and audio presence/codec.
 Rotation and pixel aspect ratio affect the displayed ratio. Unknown details are
-omitted. The file-manager image/video viewer reuses the same details bar above
-its preview and shares the version-keyed metadata cache. Native preview measurements
+omitted. The file-manager viewer uses a compact toolbar grouping passive ratio,
+dimensions and size, plus video duration/FPS. **Media information** groups
+codec/audio details and offers failed-probe retry, sharing the version-keyed
+metadata cache. Narrow actions consistently collapse to named icons, including
+Download. Images support fit/100%/zoom, bounded drag/keyboard pan, pinch or
+Control-scroll zoom and a focused modal view with Escape and restored focus.
+100% describes decoded preview pixels (including converted HEIC previews).
+Failed previews offer Retry preview without losing the original download.
+Native preview measurements
 can supply missing dimensions/duration; shared Canvas measurements are isolated
 from private managed-file cache entries. Converted HEIC dimensions never stand in
 for original pixels. Expanding

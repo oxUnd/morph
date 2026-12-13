@@ -8,9 +8,11 @@ import { GenerationPrompt } from "./generation-prompt";
 export function FileActions({
   file,
   generated = false,
+  viewer = false,
 }: {
   file: ManagedFile;
   generated?: boolean;
+  viewer?: boolean;
 }) {
   const manager = useFileManager();
   const canvas = useCanvas();
@@ -20,13 +22,21 @@ export function FileActions({
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 text-xs"
+          className={
+            viewer ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2" : "h-8 text-xs"
+          }
           aria-label={`Add ${file.name} to canvas`}
           title="Add to canvas"
           onClick={() => void canvas.addFile(file).then(() => manager?.close())}
         >
           <PanelsTopLeft className="size-3.5" />
-          <span className="hidden @min-[440px]/file:inline">Add to canvas</span>
+          <span
+            className={
+              viewer ? "hidden @min-[720px]/file:inline" : "hidden @min-[440px]/file:inline"
+            }
+          >
+            Add to canvas
+          </span>
         </Button>
       )}
       {(file.generation || generated) && (
@@ -39,13 +49,21 @@ export function FileActions({
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 text-xs"
+          className={
+            viewer ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2" : "h-8 text-xs"
+          }
           aria-label={`Use ${file.name} in next message`}
           title="Use in message"
           onClick={() => manager.attach?.(file)}
         >
           <CornerDownLeft className="size-3.5" />
-          <span className="hidden @min-[440px]/file:inline">Use in message</span>
+          <span
+            className={
+              viewer ? "hidden @min-[720px]/file:inline" : "hidden @min-[440px]/file:inline"
+            }
+          >
+            Use in message
+          </span>
         </Button>
       )}
     </span>
