@@ -196,11 +196,14 @@ TEST(VideoAdapterTest, RejectsOversizedLocalVideoBeforeNetworkRequest)
 class VideoTaskServer
 {
       public:
-	enum Mode { WAITING, BLOCK_QUERY, FAILED };
+	enum Mode { WAITING, BLOCK_QUERY, FAILED, SUCCESS, UPLOAD_FAILED, MISSING_URL,
+		DEFERRED_URL, BLOCK_UPLOAD, PROCESSING_UPLOAD };
 	std::atomic<bool> submitted{false};
 	std::atomic<bool> queried{false};
+	std::atomic<int> uploads{0}, metadata_reads{0}, deletes{0};
 	std::string base;
 	std::string submitted_body;
+	std::string upload_body, upload_headers;
 
 	explicit VideoTaskServer(Mode mode) : mode(mode)
 	{
@@ -280,11 +283,53 @@ class VideoTaskServer
 					break;
 			}
 			bool post = request.rfind("POST ", 0) == 0;
-			if (post)
+			bool upload = request.rfind("POST /files ", 0) == 0;
+			bool metadata = request.rfind("GET /files/", 0) == 0;
+			bool remove = request.rfind("DELETE /files/", 0) == 0;
+			bool output = request.rfind("GET /output.mp4 ", 0) == 0;
+			if (post && !upload)
 				submitted_body = request.substr(request.find("\r\n\r\n") + 4);
 
 			std::string body = "{\"id\":\"task\",\"status\":\"running\"}";
-			if (!post) {
+			int status = 200;
+			if (upload || metadata) {
+				if (upload) {
+					upload_body = request.substr(request.find("\r\n\r\n") + 4);
+					upload_headers = request.substr(0, request.find("\r\n\r\n"));
+					++uploads;
+				} else {
+					++metadata_reads;
+				}
+
+				if (mode == BLOCK_UPLOAD) {
+					while (!stop)
+						std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+					close(peer);
+					continue;
+				}
+
+				body = "{\"id\":\"file-test\",\"status\":\"active\"";
+				if (mode == PROCESSING_UPLOAD)
+					body = "{\"id\":\"file-test\",\"status\":\"processing\"";
+				else if (mode != MISSING_URL && !(mode == DEFERRED_URL && upload))
+					body += ",\"download_url\":\"" + base +
+						"/reference.mp4?signature=keep-exact\"";
+
+				body += "}";
+				if (mode == UPLOAD_FAILED) {
+					status = 400;
+					body = "{\"error\":{\"message\":\"private provider error\"}}";
+				}
+			} else if (remove) {
+				++deletes;
+				body = "{}";
+			} else if (output) {
+				body = "synthetic-video-output";
+			} else if (post && (mode == SUCCESS || mode == DEFERRED_URL)) {
+				body = "{\"id\":\"task\",\"status\":\"succeeded\",\"content\":{"
+					"\"video_url\":\"" + base + "/output.mp4\"}}";
+			} else if (!post) {
 				queried = true;
 				if (mode == BLOCK_QUERY) {
 					while (!stop)
@@ -299,11 +344,11 @@ class VideoTaskServer
 					       "\"message\":\"provider rejected task\"}}";
 			}
 			std::string response =
-				"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+				"HTTP/1.1 " + std::to_string(status) + " Result\r\nContent-Type: application/json\r\n"
 				"Connection: close\r\nContent-Length: " +
 				std::to_string(body.size()) + "\r\n\r\n" + body;
 			(void)send(peer, response.data(), response.size(), 0);
-			if (post)
+			if (post && !upload)
 				submitted = true;
 			close(peer);
 		}
@@ -328,6 +373,134 @@ static void video_reference_file_cleanup(struct video_reference_file *file)
 {
 	if (file->path[0])
 		unlink(file->path);
+}
+
+static void video_generated_cleanup(struct video_result *result)
+{
+	if (result->path[0])
+		unlink(result->path);
+}
+
+static int video_reference_fixture(struct video_reference_file *file)
+{
+	std::snprintf(file->path, sizeof(file->path), "/tmp/morph_reference_XXXXXX.mp4");
+	int descriptor = mkstemps(file->path, 4);
+	if (descriptor < 0)
+		return NB_ERR_IO;
+
+	const unsigned char bytes[] = {0, 1, 2, 3, 'o', 'r', 'i', 'g', 'i', 'n', 'a', 'l'};
+	ssize_t length = write(descriptor, bytes, sizeof(bytes));
+	int closed = close(descriptor);
+	return length == sizeof(bytes) && !closed ? NB_OK : NB_ERR_IO;
+}
+
+TEST(VideoReferenceUploadTest, UploadsOriginalBytesWithSelectedCredentialAndRetainsOnlyTheUrlOnWire)
+{
+	for (bool deferred : {false, true}) {
+		VideoTaskServer server(deferred ? VideoTaskServer::DEFERRED_URL : VideoTaskServer::SUCCESS);
+		ASSERT_TRUE(server.start());
+		model model = video_poll_model(server);
+		std::strcpy(model.api_key, "selected-video-key");
+		video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
+		ASSERT_EQ(video_reference_fixture(&file), NB_OK);
+		const char *references[] = {file.path};
+		video_result result NB_CLEANUP(video_generated_cleanup) = {};
+		ASSERT_EQ(video_gen_create(&model, "test", nullptr, 0, references, 1, nullptr, 0,
+			0, 4, nullptr, &result), NB_OK) << result.error_msg;
+		EXPECT_EQ(server.uploads.load(), 1);
+		EXPECT_EQ(server.metadata_reads.load(), deferred ? 1 : 0);
+		EXPECT_EQ(server.deletes.load(), 1);
+		EXPECT_NE(server.upload_headers.find("Authorization: Bearer selected-video-key"), std::string::npos);
+		EXPECT_NE(server.upload_body.find("name=\"purpose\"\r\n\r\nagent"), std::string::npos);
+		EXPECT_NE(server.upload_body.find("name=\"expire_at\""), std::string::npos);
+		nb_buf original NB_CLEANUP(nb_buf_destroy) = {};
+		ASSERT_EQ(nb_file_read_all(file.path, &original, 1024, nullptr), NB_OK);
+		EXPECT_NE(server.upload_body.find(std::string(original.ptr, original.len)), std::string::npos);
+		EXPECT_NE(server.submitted_body.find(server.base + "/reference.mp4?signature=keep-exact"), std::string::npos);
+		EXPECT_NE(server.submitted_body.find("reference_video"), std::string::npos);
+		EXPECT_EQ(server.submitted_body.find("base64"), std::string::npos);
+		EXPECT_EQ(server.submitted_body.find(file.path), std::string::npos);
+	}
+}
+
+TEST(VideoReferenceUploadTest, HttpUrlsArePassedThroughWithoutFileUploads)
+{
+	VideoTaskServer server(VideoTaskServer::SUCCESS);
+	ASSERT_TRUE(server.start());
+	model model = video_poll_model(server);
+	const char *references[] = {"https://media.example.test/ref.mp4?signature=unchanged"};
+	video_result result NB_CLEANUP(video_generated_cleanup) = {};
+	ASSERT_EQ(video_gen_create(&model, "test", nullptr, 0, references, 1, nullptr, 0,
+		0, 4, nullptr, &result), NB_OK) << result.error_msg;
+	EXPECT_EQ(server.uploads.load(), 0);
+	EXPECT_EQ(server.deletes.load(), 0);
+	EXPECT_NE(server.submitted_body.find(references[0]), std::string::npos);
+}
+
+TEST(VideoReferenceUploadTest, FailedUploadOrMissingUrlNeverSubmitsGeneration)
+{
+	for (auto mode : {VideoTaskServer::UPLOAD_FAILED, VideoTaskServer::MISSING_URL}) {
+		VideoTaskServer server(mode);
+		ASSERT_TRUE(server.start());
+		model model = video_poll_model(server);
+		video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
+		ASSERT_EQ(video_reference_fixture(&file), NB_OK);
+		const char *references[] = {file.path};
+		video_result result{};
+		EXPECT_LT(video_gen_create(&model, "test", nullptr, 0, references, 1, nullptr, 0,
+			0, 4, nullptr, &result), NB_OK);
+		EXPECT_FALSE(server.submitted.load());
+		EXPECT_EQ(server.deletes.load(), mode == VideoTaskServer::MISSING_URL ? 1 : 0);
+		EXPECT_EQ(std::strstr(result.error_msg, "private provider error"), nullptr);
+	}
+}
+
+TEST(VideoReferenceUploadTest, CancelledUploadsStopBeforeSubmittingGeneration)
+{
+	VideoTaskServer server(VideoTaskServer::BLOCK_UPLOAD);
+	ASSERT_TRUE(server.start());
+	model model = video_poll_model(server);
+	nb_cancel token{};
+	model.http.cancel_token = &token;
+	video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
+	ASSERT_EQ(video_reference_fixture(&file), NB_OK);
+	const char *references[] = {file.path};
+	std::thread cancel([&] {
+		auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+		while (!server.uploads.load() && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+		nb_cancel_request(&token);
+	});
+	video_result result{};
+	auto start = std::chrono::steady_clock::now();
+	int rc = video_gen_create(&model, "test", nullptr, 0, references, 1, nullptr, 0,
+		0, 4, nullptr, &result);
+	cancel.join();
+	EXPECT_EQ(rc, NB_ERR_CANCELLED);
+	EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+	EXPECT_FALSE(server.submitted.load());
+}
+
+TEST(VideoReferenceUploadTest, PreparationUsesATotalDeadlineAndKeepsReferencesForUnfinishedTasks)
+{
+	for (bool preparing : {false, true}) {
+		VideoTaskServer server(preparing ? VideoTaskServer::PROCESSING_UPLOAD : VideoTaskServer::WAITING);
+		ASSERT_TRUE(server.start());
+		model model = video_poll_model(server);
+		model.timeout_seconds = 1;
+		model.poll_timeout_seconds = 1;
+		video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
+		ASSERT_EQ(video_reference_fixture(&file), NB_OK);
+		const char *references[] = {file.path};
+		video_result result{};
+		auto start = std::chrono::steady_clock::now();
+		EXPECT_EQ(video_gen_create(&model, "test", nullptr, 0, references, 1, nullptr, 0,
+			0, 4, nullptr, &result), NB_ERR_TIMEOUT);
+		EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(2500));
+		EXPECT_EQ(server.submitted.load(), !preparing);
+		EXPECT_EQ(server.deletes.load(), preparing ? 1 : 0);
+	}
 }
 
 TEST(VideoAdapterTest, PreservesOriginalImageBytesAndMetadataOnWire)

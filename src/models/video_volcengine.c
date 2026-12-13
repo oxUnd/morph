@@ -2,6 +2,7 @@
 #include <nb/str.h>
 #include <nb/utf8.h>
 #include "video_gen.h"
+#include "models/ark_files.h"
 #include "media_output.h"
 #include "models/llm.h"
 #include <nb/log.h>
@@ -26,21 +27,11 @@
 
 #define VIDEO_REFERENCE_MAX_ENCODED_BYTES (128U * 1024U * 1024U)
 
-static const char *video_reference_mime(const char *path, int audio)
+static const char *video_reference_audio_mime(const char *path)
 {
 	const char *ext = strrchr(path, '.');
 
-	if (audio)
-		return ext && !strcasecmp(ext, ".wav") ? "audio/wav" : "audio/mpeg";
-	if (ext && !strcasecmp(ext, ".mov"))
-		return "video/quicktime";
-	if (ext && !strcasecmp(ext, ".webm"))
-		return "video/webm";
-	if (ext && !strcasecmp(ext, ".mkv"))
-		return "video/x-matroska";
-	if (ext && !strcasecmp(ext, ".avi"))
-		return "video/x-msvideo";
-	return "video/mp4";
+	return ext && !strcasecmp(ext, ".wav") ? "audio/wav" : "audio/mpeg";
 }
 
 /* Success transfers uri into content; failure leaves the source unchanged. */
@@ -73,7 +64,8 @@ static int video_add_reference_take(cJSON *content, const char *type, const char
 	return 0;
 }
 
-static int video_reference_uri(const char *path, int audio, size_t budget, char **uri)
+static int video_reference_uri(struct ark_file_uploads *uploads, const char *path,
+	int audio, size_t budget, char **uri)
 {
 	nb_buf prefix NB_CLEANUP(nb_buf_cleanup) = {0};
 	size_t max_bytes = budget / 4 * 3;
@@ -85,12 +77,15 @@ static int video_reference_uri(const char *path, int audio, size_t budget, char 
 			return NB_ERR_NOMEM;
 		return 0;
 	}
+	if (!audio)
+		return ark_file_video_url_copy(uploads, path, uri);
+
 	if (max_bytes > MORPH_MEDIA_MAX_FILE_BYTES)
 		max_bytes = MORPH_MEDIA_MAX_FILE_BYTES;
 	rc = (nb_buf_init(&prefix), nb_buf_reserve(&prefix, 64) ? 0 : NB_ERR_NOMEM);
 	if (rc != 0)
 		return rc;
-	rc = (nb_buf_printf(&prefix, "data:%s;base64,", video_reference_mime(path, audio))
+	rc = (nb_buf_printf(&prefix, "data:%s;base64,", video_reference_audio_mime(path))
 		      ? 0
 		      : NB_ERR_NOMEM);
 	if (rc == 0)
@@ -170,7 +165,7 @@ static void video_report_usage(struct model *self, const char *model_id, const c
 static int volcengine_video_poll(struct model *self, const char *query_url, const char **hdrs,
 				 const char *task_id, int poll_interval, int poll_timeout,
 				 char *video_url, size_t video_url_size,
-				 struct video_result *result)
+				 struct video_result *result, int *remote_in_use)
 {
 	int64_t now = nb_time_monotonic_ms();
 	int64_t deadline;
@@ -247,6 +242,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 		const char *st = cJSON_IsString(status_item) ? status_item->valuestring : "";
 
 		if (strcmp(st, "succeeded") == 0 || strcmp(st, "completed") == 0) {
+			*remote_in_use = 0;
 			cJSON *vcontent = cJSON_GetObjectItem(qroot, "content");
 			if (cJSON_IsObject(vcontent)) {
 				cJSON *vurl = cJSON_GetObjectItem(vcontent, "video_url");
@@ -263,6 +259,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 		}
 
 		if (strcmp(st, "failed") == 0) {
+			*remote_in_use = 0;
 			cJSON *err_obj = cJSON_GetObjectItem(qroot, "error");
 			const char *err_code =
 				cJSON_IsObject(err_obj)
@@ -303,6 +300,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 				    const char *output_dir, struct video_result *result)
 {
 	memset(result, 0, sizeof(*result));
+	struct ark_file_uploads uploads NB_CLEANUP(ark_file_uploads_cleanup) = {.model = self};
 
 	const char *api_base = self ? self->api_base : "";
 	const char *api_key = model_api_key_borrow(self);
@@ -407,7 +405,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 
 			if (!paths || !paths[i] || !paths[i][0])
 				continue;
-			rc = video_reference_uri(paths[i], audio, reference_budget, &uri);
+			rc = video_reference_uri(&uploads, paths[i], audio, reference_budget, &uri);
 			if (rc == 0)
 				rc = video_add_reference_take(
 					content_arr, audio ? "audio_url" : "video_url",
@@ -454,8 +452,6 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 
 	nb_log_write(self ? self->http.logger : NULL, NB_LOG_INFO,
 		     "video_gen: request body (%zu bytes)", strlen(body_str));
-	nb_log_write(self ? self->http.logger : NULL, NB_LOG_DEBUG, "video_gen: request body:\n%s",
-		     body_str);
 
 	nb_buf auth_header NB_CLEANUP(nb_buf_cleanup) = {0};
 	int auth_rc = model_authorization_header_create(self, &auth_header);
@@ -487,10 +483,16 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		rc = http_client_open(&self->http, &http_client);
 
 	if (rc == NB_OK)
+		uploads.remote_in_use = 1;
+
+	if (rc == NB_OK)
 		rc = http_request_run(&self->http, http_client, &http_request, NULL, &http_call);
 
 	const nb_http_result *http_result = nb_http_call_result(http_call);
 	const nb_http_response *resp = http_result ? http_result->response : NULL;
+	if (resp && resp->status_code >= 400 && resp->status_code < 500)
+		uploads.remote_in_use = 0;
+
 	if (rc == NB_OK)
 		rc = nb_http_call_take_body(http_call, &resp_body, NULL);
 
@@ -576,12 +578,14 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		snprintf(query_url, sizeof(query_url), "%s/contents/generations/tasks/%s", api_base,
 			 task_id);
 		rc = volcengine_video_poll(self, query_url, hdrs, task_id, poll_interval,
-					   poll_timeout, video_url, sizeof(video_url), result);
+					   poll_timeout, video_url, sizeof(video_url), result,
+					   &uploads.remote_in_use);
 	}
 
 	if (rc != 0)
 		return rc;
 
+	uploads.remote_in_use = 0;
 	(void)nb_str_copy_to(
 		nb_str_from_parts(video_url,
 				  nb_utf8_clamp_bytes(video_url, sizeof(result->url) - 1)),

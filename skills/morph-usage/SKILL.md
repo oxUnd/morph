@@ -226,6 +226,14 @@ Do not assume an older installed binary supports unreleased source changes.
   images are not reduced to the requested output size. Check Ark's same-account,
   supported text-to-image model and 30-day rules; see
   [Model Roles and Adapters](references/configuration.md#model-roles-and-adapters).
+- For Seedance reference videos, `vid_gen.reference_videos` accepts local MP4/MOV
+  paths (up to 64 MiB) or HTTP(S) URLs. Local paths use workspace read permissions,
+  then upload original bytes through Ark Files with the selected video connection.
+  URLs pass through unchanged. No video Base64 fallback or extra TOS setup.
+  Recipes keep original paths; uploads are deleted when safe, otherwise expire
+  after approximately one day. Seedance 2.0 clips should be 2–15 seconds, at most
+  three videos and 15 seconds combined. See the configuration reference for the
+  upload lifecycle and live verification script.
 - Treat `adapter` as the wire-protocol selector, not another model/provider name.
   Keep provider-specific fields scoped to the selected adapter.
 - Do not invent model IDs, capability support, token limits, or prices. Preserve

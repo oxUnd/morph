@@ -679,7 +679,22 @@ audio references are rejected before sending a request. An empty model value
 is not replaced by a hidden fallback and reports "not configured".
 
 vid_gen accepts ordered reference_images, reference_videos, and
-reference_audios arrays. Reference audio supports local MP3/WAV files or
+reference_audios arrays. Reference videos accept local MP4/MOV paths or HTTP(S)
+URLs. Local files pass normal workspace read permissions, then upload original
+bytes to Ark Files API with purpose=agent, using the selected video model's
+api_base and credentials. The returned download URL is used only for that
+generation request. HTTP(S) references pass through unchanged without upload.
+Local video Base64 input is no longer used. No separate TOS configuration is
+required. Upload failure prevents generation submission; cancellation and a total
+preparation deadline also stop the upload/metadata phase.
+Uploads are deleted best-effort after confirmed task completion or before a
+generation task is submitted. If submission/completion is uncertain, files are
+retained for the remote task and expire after approximately one day. Recipes
+retain original local references, so reruns upload again rather than reuse an
+expired link. Local videos remain limited to 64 MiB. For Seedance 2.0, use
+2-15 second reference clips, at most 3 videos and 15 seconds combined; these
+input limits are independent of the requested output duration.
+Reference audio supports local MP3/WAV files or
 HTTP(S) URLs, requires at least one image or video reference, and enables
 generate_audio. Models that support audio generation default to
 generate_audio = true; callers can explicitly disable it when no reference
@@ -1708,6 +1723,14 @@ TROUBLESHOOTING					*morph-troubleshooting*
 	Check [model.video]. Reference video and reference audio require a
 	recognized Seedance 2.0+ model ID. Opaque ep-... IDs use conservative
 	capabilities.
+
+"video_gen: media reference" / reference-video duration errors
+
+	Local video references require an Ark endpoint supporting Files API and the
+	selected video model's credentials. Use MP4/MOV within 64 MiB or a directly
+	readable HTTP(S) video URL. Seedance 2.0 reference clips should be at least
+	2 seconds; a live Mini probe rejected 1 second with a 1.8-second minimum.
+	Do not substitute Base64 video or a file_id for the required video URL.
 
 "InputImageSensitiveContentDetected.PrivacyInformation"
 

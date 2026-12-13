@@ -1181,6 +1181,34 @@ arrows are unsupported. Without `batch_regions:true`, existing multi-box
 Image tools accept `model`, `seed` and `background` overrides; `img_gen`
 accepts a `mask` PNG path, with transparent pixels edited. Video/audio tools accept
 `model` on their configured provider. Overrides preserve credentials/defaults.
+`vid_gen.reference_videos` accepts local MP4/MOV paths (up to 64 MiB) or HTTP(S)
+URLs. Local files are authorized by the existing workspace read policy and
+uploaded byte-for-byte to `${model.video.api_base}/files` with `purpose=agent`.
+The selected model alias supplies the complete connection and credentials.
+Files API must be available at that Ark endpoint; no separate TOS configuration
+is needed. The resulting active file's `download_url` is used as the generation
+reference. HTTP(S) URLs pass through unchanged and are never uploaded again.
+Local reference-video Base64 is no longer supported; do not pass a Files
+`file_id` directly to Seedance generation.
+
+Preparation observes cancellation and a monotonic total deadline. Upload failure
+prevents generation submission. Completed/unused uploads are deleted best-effort;
+uploads that may still be needed by a remote task retain an expiry of approximately
+one day. Retained generation recipes keep the original local paths, and reruns
+prepare new URLs. Provider input duration limits are separate from output duration:
+Seedance 2.0 reference clips should be 2–15 seconds, at most three videos and
+15 seconds combined. The live Mini probe rejected a 1-second reference with a
+1.8-second minimum, then succeeded with a 2-second reference and 4-second output.
+
+`scripts/verify-seedance-reference-video.py --output <directory> --try-valid-duration`
+repeats that live probe using the configured video connection; it can generate
+billable video. `--environment-file <private-json>` supplies credentials from an
+existing service environment without printing them; `--model-key <key>` selects
+a configured video alias. Reports omit signed URLs, preserve the generated clip,
+and record cleanup of the temporary remote files. The script deletes input files
+only after rejection or confirmed task completion; a timed-out remote task may
+still need its input, so it relies on input expiry in that case.
+
 `vid_gen` also accepts a structured `resolution`, restricted to the selected
 model's supported values. Seedance 2.0 Mini/Fast allow 480p/720p and 4-15 whole
 seconds; standard 2.0 additionally allows 1080p/4k. Invalid values fail before a

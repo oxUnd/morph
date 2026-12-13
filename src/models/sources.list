@@ -12,6 +12,7 @@ image_openai.c
 image_volcengine.c
 video_gen.c
 video_volcengine.c
+ark_files.c
 audio_gen.c
 audio_volcengine.c
 configured.c

@@ -343,7 +343,11 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"and reference_audios arrays. Never call vid_gen multiple times for "
 		"the same video. Assets are labeled image#1, video#1, audio#1, etc., "
 		"in order. Use these labels in the prompt to reference specific "
-		"assets. Reference videos and audios require Seedance 2.0+.";
+		"assets. Reference videos and audios require Seedance 2.0+. "
+		"Local MP4/MOV reference videos are uploaded automatically through "
+		"Ark Files using the selected video model connection; HTTP(S) "
+		"reference URLs are used directly. Use at least 2 seconds per "
+		"reference video for Seedance 2.0.";
 	const char *input_schema =
 		"{\"type\":\"object\",\"properties\":{" MODEL_MEDIA_OPTIONS_SCHEMA
 		"\"prompt\":{\"type\":\"string\",\"description\":\"Text description "
@@ -353,7 +357,8 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"\"string\"},\"description\":\"Ordered local reference image paths\"},"
 		"\"reference_videos\":{\"type\":\"array\",\"items\":{\"type\":"
 		"\"string\"},\"description\":\"Ordered local paths or HTTP(S) URLs "
-		"for reference videos\"},"
+		"for reference videos. Local MP4/MOV files are uploaded through Ark "
+		"Files; URLs are passed through unchanged. No video Base64 input\"},"
 		"\"reference_audios\":{\"type\":\"array\",\"maxItems\":3,\"items\":"
 		"{\"type\":\"string\"},\"description\":\"Ordered local MP3/WAV paths "
 		"or HTTP(S) URLs; requires a reference image or video\"},"
