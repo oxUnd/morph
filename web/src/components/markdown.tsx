@@ -64,7 +64,7 @@ const components: Components = {
       reference &&
       manager &&
       (reference.artifact ||
-        /\.(?:png|jpe?g|gif|webp|avif|bmp|heic|heif|mp4|webm|mov|m4v|ogv|mkv)$/i.test(
+        /\.(?:png|jpe?g|gif|webp|avif|bmp|heic|heif|mp4|webm|mov|m4v|ogv|mkv|mp3|wav|ogg|m4a|aac|flac|opus|weba|pcm)$/i.test(
           reference.path,
         ))
     )

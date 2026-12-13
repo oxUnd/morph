@@ -225,7 +225,7 @@ export function FilePreview({
   return (
     <div className="@container/file flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
-        {/^(image|video)\//.test(file.mime) ? (
+        {/^(image|video|audio)\//.test(file.mime) ? (
           <FileMediaDetails
             sessionId={sessionId}
             file={file}
@@ -339,7 +339,11 @@ export function FilePreview({
             url={mediaUrl}
             onError={() => setFailedMediaUrl(mediaUrl)}
             onInfo={(info) => {
-              if (!isHeif(file) && info.width > 0 && info.height > 0)
+              if (
+                !isHeif(file) &&
+                (((info.width ?? 0) > 0 && (info.height ?? 0) > 0) ||
+                  (info.duration_seconds ?? 0) > 0)
+              )
                 setMeasured({ identity, info });
             }}
           />

@@ -106,7 +106,49 @@ static int media_image_rotation(int descriptor)
 		nb_buf_len(&header));
 }
 
-static int media_info_parse(const cJSON *probe, int video, int orientation, cJSON *result)
+static int media_duration_info(const cJSON *probe, const cJSON *stream, cJSON *result)
+{
+	const cJSON *format = cJSON_GetObjectItemCaseSensitive(probe, "format");
+	double duration = media_number(cJSON_GetObjectItemCaseSensitive(stream, "duration"));
+	if (duration <= 0)
+		duration = media_number(cJSON_GetObjectItemCaseSensitive(format, "duration"));
+
+	if (duration > 0 && !cJSON_AddNumberToObject(result, "duration_seconds", duration))
+		return NB_ERR_NOMEM;
+
+	return NB_OK;
+}
+
+static int media_audio_info(const cJSON *audio, cJSON *result)
+{
+	const char *codec = cJSON_GetStringValue(
+		cJSON_GetObjectItemCaseSensitive(audio, "codec_name"));
+	if (!cJSON_AddBoolToObject(result, "has_audio", audio != NULL) ||
+	    (codec && !cJSON_AddStringToObject(result, "audio_codec", codec)))
+		return NB_ERR_NOMEM;
+
+	static const struct {
+		const char *source;
+		const char *name;
+	} fields[] = {
+		{"sample_rate", "audio_sample_rate"},
+		{"channels", "audio_channels"},
+		{"bit_rate", "audio_bit_rate"},
+		{"bits_per_sample", "audio_bit_depth"},
+	};
+	for (size_t index = 0; index < sizeof(fields) / sizeof(fields[0]); index++) {
+		double value = media_number(
+			cJSON_GetObjectItemCaseSensitive(audio, fields[index].source));
+		if (value > 0 && value <= INT_MAX &&
+		    !cJSON_AddNumberToObject(result, fields[index].name, value))
+			return NB_ERR_NOMEM;
+	}
+
+	return NB_OK;
+}
+
+static int media_info_parse(const cJSON *probe, enum fcgi_media_kind kind, int orientation,
+	cJSON *result)
 {
 	const cJSON *streams = cJSON_GetObjectItemCaseSensitive(probe, "streams");
 	const cJSON *selected = NULL, *audio = NULL;
@@ -116,10 +158,19 @@ static int media_info_parse(const cJSON *probe, int video, int orientation, cJSO
 		const cJSON *disposition = cJSON_GetObjectItemCaseSensitive(stream, "disposition");
 		double attached = cJSON_GetNumberValue(
 			cJSON_GetObjectItemCaseSensitive(disposition, "attached_pic"));
-		if (type && !strcmp(type, "video") && !selected && (!video || attached != 1))
+		if (type && !strcmp(type, "video") && !selected &&
+		    (kind == FCGI_MEDIA_IMAGE || attached != 1))
 			selected = stream;
 		else if (type && !strcmp(type, "audio") && !audio)
 			audio = stream;
+	}
+
+	if (kind == FCGI_MEDIA_AUDIO) {
+		if (!audio)
+			return NB_ERR_FORMAT;
+
+		int rc = media_duration_info(probe, audio, result);
+		return rc ? rc : media_audio_info(audio, result);
 	}
 
 	double width = media_number(cJSON_GetObjectItemCaseSensitive(selected, "width"));
@@ -146,7 +197,7 @@ static int media_info_parse(const cJSON *probe, int video, int orientation, cJSO
 	    !cJSON_AddNumberToObject(result, "aspect_height", aspect_height))
 		return NB_ERR_NOMEM;
 
-	if (!video)
+	if (kind == FCGI_MEDIA_IMAGE)
 		return NB_OK;
 
 	double frames = 0, seconds = 0;
@@ -156,32 +207,26 @@ static int media_info_parse(const cJSON *probe, int video, int orientation, cJSO
 	    !cJSON_AddNumberToObject(result, "frame_rate", frames / seconds))
 		return NB_ERR_NOMEM;
 
-	const cJSON *format = cJSON_GetObjectItemCaseSensitive(probe, "format");
-	double duration = media_number(cJSON_GetObjectItemCaseSensitive(selected, "duration"));
-	if (duration <= 0)
-		duration = media_number(cJSON_GetObjectItemCaseSensitive(format, "duration"));
-
-	if (duration > 0 && !cJSON_AddNumberToObject(result, "duration_seconds", duration))
-		return NB_ERR_NOMEM;
+	int rc = media_duration_info(probe, selected, result);
+	if (rc)
+		return rc;
 
 	const char *codec = cJSON_GetStringValue(
 		cJSON_GetObjectItemCaseSensitive(selected, "codec_name"));
-	const char *audio_codec = cJSON_GetStringValue(
-		cJSON_GetObjectItemCaseSensitive(audio, "codec_name"));
-	if (!cJSON_AddBoolToObject(result, "has_audio", audio != NULL) ||
-	    (codec && !cJSON_AddStringToObject(result, "video_codec", codec)) ||
-	    (audio_codec && !cJSON_AddStringToObject(result, "audio_codec", audio_codec)))
+	if (codec && !cJSON_AddStringToObject(result, "video_codec", codec))
 		return NB_ERR_NOMEM;
 
-	return NB_OK;
+	return media_audio_info(audio, result);
 }
 
-int fcgi_media_info_copy(request_t *request, int descriptor, int video, cJSON **out)
+int fcgi_media_info_copy(request_t *request, int descriptor, enum fcgi_media_kind kind,
+	cJSON **out)
 {
-	if (!request || descriptor < 0 || !out || *out)
+	if (!request || descriptor < 0 || !out || *out || kind < FCGI_MEDIA_IMAGE ||
+	    kind > FCGI_MEDIA_AUDIO)
 		return NB_ERR_INVAL;
 
-	int orientation = video ? 1 : media_image_rotation(descriptor);
+	int orientation = kind == FCGI_MEDIA_IMAGE ? media_image_rotation(descriptor) : 1;
 	if (orientation < 1 || orientation > 8)
 		return NB_ERR_FORMAT;
 
@@ -192,10 +237,11 @@ int fcgi_media_info_copy(request_t *request, int descriptor, int video, cJSON **
 		"-probesize", "1048576",
 		"-analyzeduration", "1000000", "-protocol_whitelist", "fd",
 		"-format_whitelist", "mov,matroska,ogg,avi,png_pipe,jpeg_pipe,webp_pipe,"
-			"gif,bmp_pipe,tiff_pipe",
+			"gif,bmp_pipe,tiff_pipe,mp3,wav,flac,aac,aiff",
 		"-fd", "0", "-i", "fd:", "-show_entries",
 		"stream=codec_type,codec_name,width,height,display_aspect_ratio,avg_frame_rate,"
-			"duration:stream_disposition=attached_pic,default:"
+			"duration,sample_rate,channels,bit_rate,bits_per_sample:"
+			"stream_disposition=attached_pic,default:"
 			"stream_side_data=rotation:format=duration",
 		"-of", "json", NULL,
 	};
@@ -222,7 +268,7 @@ int fcgi_media_info_copy(request_t *request, int descriptor, int video, cJSON **
 	if (!probe || !result)
 		return NB_ERR_NOMEM;
 
-	rc = media_info_parse(probe, video, orientation, result);
+	rc = media_info_parse(probe, kind, orientation, result);
 	if (rc)
 		return rc;
 

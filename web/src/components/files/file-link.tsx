@@ -1,9 +1,12 @@
-import { ChevronRight, FileImage, FileText, FileVideo } from "lucide-react";
+import { ChevronRight, FileImage, FileText, FileVideo, Music2 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { useFileManager } from "@/lib/file-context";
 import { type FileReference, fileKey, isHeif, type MediaInfo } from "@/lib/files";
+import { audioFormat } from "@/lib/media-info";
 import { cn, formatBytes } from "@/lib/utils";
+import { AudioFileCard } from "./audio-file-card";
+import { AudioPlayer } from "./audio-player";
 import { FileActions } from "./file-actions";
 import { FileMediaDetails } from "./file-media-details";
 
@@ -69,12 +72,14 @@ export function FileMedia({
     collapseImages: !expanded,
     collapseVideos: !expanded,
     thumbnail: nearby,
+    inlineAudio: true,
   });
   const file = metadata.data;
   const mediaUrl = streamUrl || objectUrl;
   const visual = /^(image|video)\//.test(file?.mime ?? "");
   const video = !!file?.mime.startsWith("video/");
-  const collapsible = generated || !!file?.generation || visual;
+  const audio = !!file?.mime.startsWith("audio/");
+  const collapsible = generated || !!file?.generation || visual || audio;
   const identity = file ? `${fileKey(file)}:${file.version ?? file.modified_at}` : "";
   function remember(width: number, height: number, duration?: number) {
     if (file && isHeif(file)) return;
@@ -97,9 +102,21 @@ export function FileMedia({
   }, [collapsible]);
   const unavailable = metadata.isError || content.isError;
   const title =
-    alt && !/^Generated (image|video|file)$/i.test(alt)
+    alt && !/^Generated (image|video|audio|file)$/i.test(alt)
       ? alt
       : file?.name || alt || "Generated file";
+  if (file && audio && streamUrl && !nested)
+    return (
+      <AudioFileCard
+        key={identity}
+        sessionId={sessionId}
+        file={file}
+        url={streamUrl}
+        title={title}
+        nearby={nearby}
+        cardRef={card}
+      />
+    );
   const media =
     file?.mime.startsWith("image/") && mediaUrl ? (
       <FileLink reference={file} className="block max-w-full">
@@ -127,8 +144,12 @@ export function FileMedia({
         }}
       />
     ) : file?.mime.startsWith("audio/") && mediaUrl ? (
-      // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions
-      <audio src={mediaUrl} controls preload="metadata" className="my-3 max-w-full" />
+      <AudioPlayer
+        key={identity}
+        name={file.name}
+        url={mediaUrl}
+        onInfo={(info) => setMeasured({ key: identity, info })}
+      />
     ) : (
       <span className="my-2 inline-flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm">
         <FileText className="size-4 shrink-0 text-muted-foreground" />
@@ -149,7 +170,7 @@ export function FileMedia({
     return (
       <span
         ref={card}
-        data-media-card={video ? "video" : visual ? "image" : "file"}
+        data-media-card={audio ? "audio" : video ? "video" : visual ? "image" : "file"}
         className="@container/file my-3 block w-full min-w-0 max-w-full rounded-xl border border-border bg-card"
       >
         <span className="flex items-center gap-3 px-4 pt-3">
@@ -163,6 +184,8 @@ export function FileMedia({
                   remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
                 }
               />
+            ) : audio ? (
+              <Music2 className="size-5" />
             ) : video ? (
               <FileVideo className="size-5" />
             ) : visual ? (
@@ -177,7 +200,8 @@ export function FileMedia({
             </span>
             {file && (
               <span className="mt-1 block text-xs text-muted-foreground">
-                {file.mime.split("/")[1]?.toUpperCase()} · {formatBytes(file.size_bytes)}
+                {audio ? audioFormat(file.mime) : file.mime.split("/")[1]?.toUpperCase()} ·{" "}
+                {formatBytes(file.size_bytes)}
               </span>
             )}
             {file && title !== file.name && (
@@ -188,7 +212,7 @@ export function FileMedia({
                 {file.name}
               </span>
             )}
-            {file && visual && (
+            {file && (visual || audio) && (
               <FileMediaDetails
                 sessionId={sessionId}
                 file={file}
@@ -199,21 +223,37 @@ export function FileMedia({
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-2">
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-label={`${file?.name || alt || "Generated file"} ${expanded ? "Hide" : "Preview"}`}
-            className="flex h-8 items-center gap-1 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => setExpanded(!expanded)}
-          >
-            <ChevronRight
-              className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
-            />
-            <span>{expanded ? "Hide" : "Preview"}</span>
-          </button>
+          {audio && streamUrl ? (
+            <FileLink reference={file ?? reference} className="px-1 text-xs">
+              Open file
+            </FileLink>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-label={`${file?.name || alt || "Generated file"} ${expanded ? "Hide" : "Preview"}`}
+              className="flex h-8 items-center gap-1 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => setExpanded(!expanded)}
+            >
+              <ChevronRight
+                className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
+              />
+              <span>{expanded ? "Hide" : "Preview"}</span>
+            </button>
+          )}
           {file && <FileActions file={file} generated={generated} />}
         </span>
-        {expanded && <span className="block min-w-0 border-t border-border px-3">{media}</span>}
+        {(expanded || (audio && streamUrl)) && (
+          <span
+            className={
+              audio
+                ? "block min-w-0 border-t border-border p-3"
+                : "block min-w-0 border-t border-border px-3"
+            }
+          >
+            {media}
+          </span>
+        )}
       </span>
     );
   }

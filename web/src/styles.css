@@ -602,3 +602,30 @@
 .prose-morph pre code { white-space: pre; }
 a, summary { text-underline-offset: 3px; }
 :focus-visible { outline-offset: 3px; }
+
+.audio-seek {
+  appearance: none;
+  background: transparent;
+  border-radius: 2px;
+}
+.audio-seek:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.audio-seek::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--primary) var(--audio-progress), var(--border) var(--audio-progress));
+}
+.audio-seek::-moz-range-track { height: 3px; border-radius: 999px; background: var(--border); }
+.audio-seek::-moz-range-progress { height: 3px; border-radius: 999px; background: var(--primary); }
+.audio-seek::-webkit-slider-thumb {
+  appearance: none;
+  height: 10px;
+  width: 10px;
+  margin-top: -3.5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  opacity: 0;
+}
+.audio-seek::-moz-range-thumb { height: 10px; width: 10px; border: 0; border-radius: 50%; background: var(--primary); opacity: 0; }
+.audio-seek:hover::-webkit-slider-thumb, .audio-seek:focus-visible::-webkit-slider-thumb { opacity: 1; }
+.audio-seek:hover::-moz-range-thumb, .audio-seek:focus-visible::-moz-range-thumb { opacity: 1; }

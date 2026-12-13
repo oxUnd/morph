@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { MediaInfoQueue, mediaAspectRatio, mediaDuration, mediaFrameRate } from "./media-info";
+import {
+  audioFormat,
+  MediaInfoQueue,
+  mediaAspectRatio,
+  mediaAudioCodec,
+  mediaBitRate,
+  mediaChannels,
+  mediaDuration,
+  mediaFrameRate,
+  mediaSampleRate,
+} from "./media-info";
 
 describe("actual media specifications", () => {
   it("reduces pixel ratios and preserves display pixel aspect and fractional rates", () => {
@@ -39,4 +49,19 @@ describe("actual media specifications", () => {
     expect(await first).toBe("first");
     expect(await queue.run(() => Promise.resolve("after"), signal)).toBe("after");
   });
+});
+
+it("formats real audio specifications without inventing missing values or image ratios", () => {
+  expect(mediaAspectRatio({ duration_seconds: 12, audio_channels: 2 })).toBe("");
+  expect(audioFormat("audio/mpeg")).toBe("MP3");
+  expect(mediaAudioCodec("pcm_s16le")).toBe("PCM");
+  expect(mediaSampleRate(44100)).toBe("44.1 kHz");
+  expect(mediaChannels(1)).toBe("Mono");
+  expect(mediaChannels(2)).toBe("Stereo");
+  expect(mediaChannels(6)).toBe("6 channels");
+  expect(mediaChannels(2.5)).toBe("");
+  expect(mediaBitRate(128000)).toBe("128 kbps");
+  expect(mediaSampleRate(undefined)).toBe("");
+  expect(mediaSampleRate(NaN)).toBe("");
+  expect(mediaBitRate(Infinity)).toBe("");
 });

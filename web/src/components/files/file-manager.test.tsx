@@ -368,7 +368,8 @@ it.each([
   expect(media?.getAttribute("src")).toBe(`${file.stream_url}&version=current%20version`);
   expect(content).not.toHaveBeenCalled();
   if (tag !== "img") {
-    expect(media?.hasAttribute("controls")).toBe(true);
+    expect(media?.hasAttribute("controls")).toBe(tag === "video");
+    if (tag === "audio") expect(screen.getByRole("button", { name: `Play ${name}` })).toBeTruthy();
     expect(media?.getAttribute("preload")).toBe("metadata");
   }
   fireEvent.click(screen.getByRole("button", { name: "Download" }));

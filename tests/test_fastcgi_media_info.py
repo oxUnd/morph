@@ -23,6 +23,14 @@ def verify_media_info(call, endpoint, workspace, owner_auth, other_auth):
     covered = workspace / 'media-info-covered.mp4'
     corrupt = workspace / 'media-info-corrupt.mp4'
     text = workspace / 'media-info-text.txt'
+    wav = workspace / 'media-info-audio.wav'
+    mp3 = workspace / 'media-info-audio.mp3'
+    flac = workspace / 'media-info-audio.flac'
+    m4a = workspace / 'media-info-audio.m4a'
+    opus = workspace / 'media-info-audio.opus'
+    cover_audio = workspace / 'media-info-cover-audio.mp3'
+    fake_audio = workspace / 'media-info-fake-audio.mp3'
+    audio_files = [wav, mp3, flac, m4a, opus, cover_audio, fake_audio]
 
     def run(arguments):
         subprocess.run([ffmpeg, '-v', 'error', '-y', *arguments],
@@ -48,6 +56,16 @@ def verify_media_info(call, endpoint, workspace, owner_auth, other_auth):
                             struct.pack('>H', len(exif) + 2) + exif + encoded[2:])
         run(['-i', str(image), '-i', str(source), '-map', '0:v', '-map', '1',
              '-c', 'copy', '-disposition:v:0', 'attached_pic', str(covered)])
+        run(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.1',
+             '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', str(wav)])
+        run(['-i', str(wav), '-ac', '1', '-ar', '44100', '-c:a', 'libmp3lame',
+             '-b:a', '128k', str(mp3)])
+        run(['-i', str(wav), '-c:a', 'flac', str(flac)])
+        run(['-i', str(wav), '-ar', '44100', '-c:a', 'aac', str(m4a)])
+        run(['-i', str(wav), '-ac', '1', '-c:a', 'libopus', str(opus)])
+        run(['-i', str(mp3), '-i', str(image), '-map', '0:a', '-map', '1:v',
+             '-c:a', 'copy', '-c:v', 'png', '-disposition:v:0', 'attached_pic', str(cover_audio)])
+        fake_audio.write_bytes(image.read_bytes())
         corrupt.write_text('Not a video')
         text.write_text('Not media')
         status, _, raw = probe(source)
@@ -80,7 +98,28 @@ def verify_media_info(call, endpoint, workspace, owner_auth, other_auth):
         status, _, raw = probe(covered)
         info = json.loads(raw)
         assert status == 200 and abs(info['frame_rate'] - 30000 / 1001) < .00001, (status, raw)
-        for path in [corrupt, text]:
+        for path, codec, rate, channels in [(wav, 'pcm_s16le', 48000, 2),
+                (mp3, 'mp3', 44100, 1), (flac, 'flac', 48000, 2),
+                (m4a, 'aac', 44100, 2), (opus, 'opus', 48000, 1),
+                (cover_audio, 'mp3', 44100, 1)]:
+            status, _, raw = probe(path)
+            info = json.loads(raw)
+            assert status == 200 and info['has_audio'] is True, (status, raw)
+            assert info['audio_codec'] == codec and info['audio_sample_rate'] == rate, info
+            assert info['audio_channels'] == channels, info
+            assert 1 <= info['duration_seconds'] < 1.3, info
+            assert 'width' not in info and 'height' not in info and 'frame_rate' not in info, info
+            if path == wav:
+                assert info['audio_bit_depth'] == 16 and info['audio_bit_rate'] == 1536000, info
+            if path == mp3:
+                assert info['audio_bit_rate'] == 128000, info
+                status, _, raw = probe(path, version=info['version'])
+                assert status == 200, (status, raw)
+                status, _, raw = probe(path, version='stale')
+                assert status == 409, (status, raw)
+                status, _, raw = probe(path, other_auth)
+                assert status in (403, 404), (status, raw)
+        for path in [corrupt, text, fake_audio]:
             status, _, raw = probe(path)
             assert status == 400, (status, raw)
         status, _, raw = probe(source, other_auth)
@@ -92,8 +131,8 @@ def verify_media_info(call, endpoint, workspace, owner_auth, other_auth):
             query=urllib.parse.urlencode({'root': 'workspace', 'path': source.name}))
         assert status == 401, (status, raw)
     finally:
-        for path in [source, rotated, silent, anamorphic, image, oriented, covered, corrupt, text]:
+        for path in [source, rotated, silent, anamorphic, image, oriented, covered, corrupt, text, *audio_files]:
             path.unlink(missing_ok=True)
         status, _, raw = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=owner_auth)
         assert status == 204, (status, raw)
-    print('PASS: real image/video dimensions, display rotation/SAR, fractional FPS, duration, audio, versions and access confinement')
+    print('PASS: real image/video/audio headers, rotation/SAR, fractional FPS, duration, audio codec/rate/channels/depth/bitrate, cover isolation, versions and access confinement')

@@ -1,13 +1,50 @@
 import type { MediaInfo } from "./files";
 
 export function mediaAspectRatio(info: MediaInfo) {
-  let width = info.aspect_width ?? info.width;
-  let height = info.aspect_height ?? info.height;
+  let width = info.aspect_width ?? info.width ?? 0;
+  let height = info.aspect_height ?? info.height ?? 0;
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return "";
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height))
     return `${Number((width / height).toFixed(3))}:1`;
   while (height) [width, height] = [height, width % height];
-  return `${(info.aspect_width ?? info.width) / width}:${(info.aspect_height ?? info.height) / width}`;
+  return `${(info.aspect_width ?? info.width ?? 0) / width}:${(info.aspect_height ?? info.height ?? 0) / width}`;
+}
+
+export function audioFormat(mime: string) {
+  return (
+    (
+      {
+        "audio/mpeg": "MP3",
+        "audio/mp4": "M4A",
+        "audio/ogg": "Ogg",
+        "audio/webm": "WebM audio",
+      } as Record<string, string>
+    )[mime] ??
+    mime.split("/")[1]?.toUpperCase() ??
+    "Audio"
+  );
+}
+
+export function mediaAudioCodec(codec: string) {
+  if (codec.startsWith("pcm_")) return "PCM";
+  return (
+    ({ opus: "Opus", vorbis: "Vorbis" } as Record<string, string>)[codec] ?? codec.toUpperCase()
+  );
+}
+
+export function mediaSampleRate(rate?: number) {
+  return rate && Number.isFinite(rate) && rate > 0 ? `${Number((rate / 1000).toFixed(3))} kHz` : "";
+}
+
+export function mediaChannels(channels?: number) {
+  if (!channels || !Number.isSafeInteger(channels) || channels < 1) return "";
+  return channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`;
+}
+
+export function mediaBitRate(rate?: number) {
+  return rate && Number.isFinite(rate) && rate > 0
+    ? `${Number((rate / 1000).toFixed(1))} kbps`
+    : "";
 }
 
 export function mediaFrameRate(rate?: number) {

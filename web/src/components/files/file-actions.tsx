@@ -9,30 +9,53 @@ export function FileActions({
   file,
   generated = false,
   viewer = false,
+  menu = false,
+  onAction,
 }: {
   file: ManagedFile;
   generated?: boolean;
   viewer?: boolean;
+  menu?: boolean;
+  onAction?: () => void;
 }) {
   const manager = useFileManager();
   const canvas = useCanvas();
   return (
-    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+    <span
+      className={
+        menu
+          ? "flex min-w-0 flex-col items-stretch gap-1"
+          : "flex min-w-0 max-w-full flex-wrap items-center gap-1"
+      }
+    >
       {canvas && (
         <Button
           variant="ghost"
           size="sm"
           className={
-            viewer ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2" : "h-8 text-xs"
+            menu
+              ? "h-8 w-full justify-start px-2 text-xs"
+              : viewer
+                ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2"
+                : "h-8 text-xs"
           }
           aria-label={`Add ${file.name} to canvas`}
           title="Add to canvas"
-          onClick={() => void canvas.addFile(file).then(() => manager?.close())}
+          onClick={() =>
+            void canvas.addFile(file).then(() => {
+              manager?.close();
+              onAction?.();
+            })
+          }
         >
           <PanelsTopLeft className="size-3.5" />
           <span
             className={
-              viewer ? "hidden @min-[720px]/file:inline" : "hidden @min-[440px]/file:inline"
+              menu
+                ? "inline"
+                : viewer
+                  ? "hidden @min-[720px]/file:inline"
+                  : "hidden @min-[440px]/file:inline"
             }
           >
             Add to canvas
@@ -50,16 +73,27 @@ export function FileActions({
           variant="ghost"
           size="sm"
           className={
-            viewer ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2" : "h-8 text-xs"
+            menu
+              ? "h-8 w-full justify-start px-2 text-xs"
+              : viewer
+                ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2"
+                : "h-8 text-xs"
           }
           aria-label={`Use ${file.name} in next message`}
           title="Use in message"
-          onClick={() => manager.attach?.(file)}
+          onClick={() => {
+            manager.attach?.(file);
+            onAction?.();
+          }}
         >
           <CornerDownLeft className="size-3.5" />
           <span
             className={
-              viewer ? "hidden @min-[720px]/file:inline" : "hidden @min-[440px]/file:inline"
+              menu
+                ? "inline"
+                : viewer
+                  ? "hidden @min-[720px]/file:inline"
+                  : "hidden @min-[440px]/file:inline"
             }
           >
             Use in message

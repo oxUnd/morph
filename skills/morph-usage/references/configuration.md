@@ -1639,14 +1639,28 @@ memory-heavy requests per process; temporary 429 failures support retry.
 Use HTTPS and a recipient-accessible hostname;
 localhost URLs cannot be shared across computers.
 
-Managed images, videos and generated files referenced in final replies use compact
-file cards with titles and metadata. Ordinary image/video Markdown links and
+Managed images, videos, audio and generated files referenced in final replies use
+compact file cards with titles and metadata. Ordinary image/video/audio Markdown links and
 embedded media use the same cards, including workspace files. Intermediate outputs
 use execution-file links. Image cards show actual pixel dimensions and display
 aspect ratio. Video cards also show available duration, average frame rate, codec
 and audio presence/codec, including fractional rates such as 29.97 fps. Rotation
 and nonsquare video pixels are included in the display aspect ratio. Unknown
 values remain absent, rather than guessed from prompts or generation settings.
+Audio cards use compact custom controls over the native audio engine: circular
+play/pause, a seekable timeline, elapsed/total time, speed and mute. They do not
+autoplay or preload Chat audio; known header duration is shown before playback,
+and an unknown total stays unknown. **Audio actions** groups file details,
+**Open file**, **Add to canvas** and **Use in message**. **Open file** opens the file manager; missing
+native streams retain **Preview** to fetch bounded content. MP3, WAV, M4A, AAC,
+FLAC, Ogg/Opus and WebM audio links (including morph-file:// references) reuse the
+same card and file actions. The title/format/size and available sample rate stay compact. Actual duration,
+channels, codec, bitrate and bit depth remain available in Audio actions. File-manager audio uses the same player
+in a centered preview, with duration/sample rate/channels kept in the toolbar and
+codec/bitrate/bit depth in **Media information**. **Retry audio** reloads a failed
+stream without generating media. Unknown formats/codecs retain file actions and
+original downloads; the browser determines which audio it can play. Native loaded
+metadata can supply duration if probing fails, without guessing other properties.
 File-manager image/video viewers group passive aspect ratio, dimensions and file
 size in a compact toolbar, with video duration and average FPS kept visible.
 **Media information** opens codec/audio and other details, with **Retry media
@@ -1662,7 +1676,7 @@ labels. Narrow file viewers consistently use named icon actions, including
 **Download**, without horizontal overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
 PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview,
-without autoplay. Visible cards fetch media details separately through
+without autoplay. Visible image/video/audio cards fetch media details separately through
 **GET /api/sessions/:id/files/media**, using the existing authorized root/path or
 artifact reference and optional exact file version. This read-only endpoint uses
 ffprobe on the confined file descriptor, a five-second deadline, bounded output
@@ -1670,6 +1684,8 @@ and fd-only input protocols. It never runs a model or transcodes media. Two deta
 requests run concurrently; unmounted queued requests cancel, and results cache by
 file version. Missing ffprobe, unreadable headers or unsupported formats leave
 the card usable with unavailable details; native previews can still supply dimensions.
+Audio header reads use the same bounded descriptor-only probe and version cache;
+embedded cover art does not become an audio aspect ratio or video stream.
 For generated files, activate the question-mark control to open the recorded
 generation prompt, including in file previews. The window stays within the
 viewport; long prompts scroll beneath its fixed **Copy** and **Retry** controls.

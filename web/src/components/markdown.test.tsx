@@ -243,4 +243,76 @@ describe("message media stability", () => {
     expect(await screen.findByRole("button", { name: "image.png Preview" })).toBeTruthy();
     expect(view.container.querySelector('[data-media-card="image"]')).toBeTruthy();
   });
+
+  it.each([
+    ["mp3", "audio/mpeg"],
+    ["wav", "audio/wav"],
+    ["m4a", "audio/mp4"],
+    ["ogg", "audio/ogg"],
+    ["aac", "audio/aac"],
+    ["flac", "audio/flac"],
+    ["opus", "audio/ogg"],
+    ["weba", "audio/webm"],
+  ])("renders ordinary %s links as playable audio cards", async (extension, mime) => {
+    const path = `song.${extension}`;
+    const file: ManagedFile = {
+      root: "workspace",
+      path,
+      name: path,
+      type: "file",
+      mime,
+      size_bytes: 64 * 1024 * 1024,
+      modified_at: 123,
+      stream_url: `/api/sessions/session/files/content?path=${path}`,
+    };
+    vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+    const download = vi.spyOn(api, "fileContent");
+    const view = render(
+      <Preview client={client} manager={manager} content={`[**Soundtrack**](${path})`} />,
+    );
+    await waitFor(() => expect(view.container.querySelector("audio")).toBeTruthy());
+    expect(view.container.querySelector('[data-media-card="audio"]')).toBeTruthy();
+    expect(view.container.querySelector("audio")?.preload).toBe("none");
+    expect(view.container.querySelector("audio")?.autoplay).toBe(false);
+    expect(screen.getByText("Soundtrack")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `Audio actions for ${file.name}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+    expect(manager.open).toHaveBeenCalledWith(file);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it("preserves playing audio across streaming message and panel updates", async () => {
+    const file: ManagedFile = {
+      root: "workspace",
+      path: "song.mp3",
+      name: "song.mp3",
+      type: "file",
+      mime: "audio/mpeg",
+      size_bytes: 100,
+      modified_at: 123,
+      stream_url: "/audio.mp3",
+    };
+    vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+    const view = render(
+      <Preview
+        client={client}
+        manager={manager}
+        content="[Soundtrack](morph-file://workspace/song.mp3)"
+      />,
+    );
+    await waitFor(() => expect(view.container.querySelector("audio")).toBeTruthy());
+    const player = view.container.querySelector("audio") as HTMLAudioElement;
+    player.currentTime = 12;
+    for (let index = 1; index <= 40; index++) {
+      view.rerender(
+        <Preview
+          client={client}
+          manager={{ ...manager, visible: !!(index % 2) }}
+          content={`[Soundtrack](morph-file://workspace/song.mp3)\n\n${"More explanation. ".repeat(index)}`}
+        />,
+      );
+      expect(view.container.querySelector("audio")).toBe(player);
+      expect(player.currentTime).toBe(12);
+    }
+  });
 });

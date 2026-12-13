@@ -124,7 +124,7 @@ describe("file media card", () => {
     { extension: "mp3", mime: "audio/mpeg" },
     { extension: "ogg", mime: "audio/ogg" },
   ])(
-    "streams generated $extension audio after expanding its preview",
+    "offers generated $extension audio controls without preloading the stream",
     async ({ extension, mime }) => {
       const selected: ManagedFile = {
         ...file,
@@ -142,16 +142,19 @@ describe("file media card", () => {
         </QueryClientProvider>,
       );
       expect(view.container.querySelector("audio")).toBeNull();
-      fireEvent.click(await screen.findByRole("button", { name: `${selected.name} Preview` }));
       await waitFor(() =>
         expect(view.container.querySelector("audio")?.getAttribute("src")).toBe(
           selected.stream_url,
         ),
       );
-      expect(view.container.querySelector("audio")?.controls).toBe(true);
+      expect(view.container.querySelector("audio")?.controls).toBe(false);
+      expect(screen.getByRole("button", { name: `Play ${selected.name}` })).toBeTruthy();
       expect(content).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: `${selected.name} Hide` }));
-      expect(view.container.querySelector("audio")).toBeNull();
+      expect(view.container.querySelector('[data-media-card="audio"]')).toBeTruthy();
+      expect(view.container.querySelector("audio")?.preload).toBe("none");
+      expect(view.container.querySelector("audio")?.autoplay).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: `Audio actions for ${selected.name}` }));
+      expect(screen.getByRole("button", { name: "Open file" })).toBeTruthy();
     },
   );
 
@@ -273,4 +276,45 @@ describe("file media card", () => {
     expect(attach).toHaveBeenCalledWith(file);
     expect(client.getQueryData(["file", "s", "output:cat.png", "content", 1])).toBeUndefined();
   });
+});
+
+it("shows known audio time before playback and keeps reuse actions in its compact menu", async () => {
+  const selected: ManagedFile = {
+    ...file,
+    path: "voice.wav",
+    name: "voice.wav",
+    mime: "audio/wav",
+    size_bytes: 25 * 1024 * 1024,
+    stream_url: "/voice.wav",
+    generation: undefined,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+  const client = new QueryClient();
+  client.setQueryData(["file-media", "s", "output:voice.wav", 1], {
+    duration_seconds: 90,
+    audio_sample_rate: 48000,
+    audio_channels: 2,
+    audio_codec: "pcm_s24le",
+    audio_bit_depth: 24,
+  });
+  const open = vi.fn();
+  const attach = vi.fn();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FileContext value={{ sessionId: "s", visible: false, open, close: vi.fn(), attach }}>
+        <FileMedia sessionId="s" reference={selected} alt="Voiceover" />
+      </FileContext>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("1:30")).toBeTruthy();
+  expect(screen.getByRole("slider", { name: "Seek voice.wav" }).getAttribute("max")).toBe("90");
+  expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
+  const player = view.container.querySelector("audio");
+  fireEvent.click(screen.getByRole("button", { name: "Audio actions for voice.wav" }));
+  expect(screen.getByText("24-bit")).toBeTruthy();
+  expect(screen.getByText("Stereo")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Use voice.wav in next message" }));
+  expect(attach).toHaveBeenCalledWith(selected);
+  expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
+  expect(view.container.querySelector("audio")).toBe(player);
 });

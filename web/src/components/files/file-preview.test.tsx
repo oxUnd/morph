@@ -371,3 +371,38 @@ it("retries a failed content request while preserving metadata and download acti
   expect(await screen.findByRole("img", { name: file.name })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("shows audio duration/rate/channels and keeps codecs in media information", async () => {
+  vi.mocked(api.fileMediaInfo).mockResolvedValue({
+    duration_seconds: 12.5,
+    has_audio: true,
+    audio_codec: "pcm_s16le",
+    audio_sample_rate: 44100,
+    audio_channels: 2,
+    audio_bit_rate: 1411200,
+    audio_bit_depth: 16,
+  });
+  const view = preview("recording.wav", "audio/wav", "audio");
+  expect(await screen.findByText("12.5 s")).toBeTruthy();
+  expect(screen.getByText("44.1 kHz")).toBeTruthy();
+  expect(screen.getByText("Stereo")).toBeTruthy();
+  expect(screen.queryByTitle("Display aspect ratio")).toBeNull();
+  expect(view.container.querySelector("audio")?.controls).toBe(false);
+  expect(screen.getByRole("button", { name: "Play recording.wav" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Media information" }));
+  expect(await screen.findByText("PCM")).toBeTruthy();
+  expect(screen.getByText("16-bit")).toBeTruthy();
+  expect(screen.getByText("1411.2 kbps")).toBeTruthy();
+  expect(screen.queryByText("Dimensions")).toBeNull();
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+});
+
+it("keeps native audio duration when header probing is unavailable", async () => {
+  const view = preview("recording.mp3", "audio/mpeg", "audio");
+  await waitFor(() => expect(view.container.querySelector("audio")).toBeTruthy());
+  const player = view.container.querySelector("audio") as HTMLAudioElement;
+  Object.defineProperty(player, "duration", { value: 12.5 });
+  fireEvent.loadedMetadata(player);
+  expect(await screen.findByText("12.5 s")).toBeTruthy();
+  expect(screen.queryByText(/kHz|Stereo|Mono/)).toBeNull();
+});

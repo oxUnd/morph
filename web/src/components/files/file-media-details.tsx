@@ -1,16 +1,18 @@
 import * as Popover from "@radix-ui/react-popover";
-import { useQuery } from "@tanstack/react-query";
 import { Info, X } from "lucide-react";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
-import { fileKey, type ManagedFile, type MediaInfo } from "@/lib/files";
+import { useFileMediaInfo } from "@/hooks/use-file-media-info";
+import type { ManagedFile, MediaInfo } from "@/lib/files";
 import {
   mediaAspectRatio,
+  mediaAudioCodec,
+  mediaBitRate,
+  mediaChannels,
   mediaCodec,
   mediaDuration,
   mediaFrameRate,
-  mediaInfoRequests,
+  mediaSampleRate,
 } from "@/lib/media-info";
 import { formatBytes } from "@/lib/utils";
 
@@ -30,31 +32,29 @@ export function FileMediaDetails({
   viewer?: boolean;
 }) {
   const title = useId();
-  const query = useQuery({
-    queryKey: [
-      "file-media",
-      sessionId,
-      fileKey(file),
-      file.version ?? file.modified_at,
-      ...(canvasItemId ? ["canvas", canvasItemId] : []),
-    ],
-    queryFn: ({ signal }) =>
-      mediaInfoRequests.run(() => api.fileMediaInfo(sessionId, file, signal), signal),
-    enabled: enabled && !canvasItemId,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  const query = useFileMediaInfo(sessionId, file, enabled, canvasItemId);
   const info = query.data ?? measured;
   const video = file.mime.startsWith("video/");
-  const ratio = info && mediaAspectRatio(info);
-  const duration = video && info && mediaDuration(info.duration_seconds);
+  const sound = file.mime.startsWith("audio/");
+  const dimensions = !sound && (info?.width ?? 0) > 0 && (info?.height ?? 0) > 0;
+  const ratio = dimensions && info && mediaAspectRatio(info);
+  const duration = (video || sound) && info && mediaDuration(info.duration_seconds);
   const rate = video && info && mediaFrameRate(info.frame_rate);
   const codec = video && info?.video_codec && mediaCodec(info.video_codec);
-  const audio =
-    video && info?.has_audio !== undefined
+  const sampleRate = info && mediaSampleRate(info.audio_sample_rate);
+  const channels = info && mediaChannels(info.audio_channels);
+  const bitRate = info && mediaBitRate(info.audio_bit_rate);
+  const bitDepth =
+    info?.audio_bit_depth && Number.isSafeInteger(info.audio_bit_depth) && info.audio_bit_depth > 0
+      ? `${info.audio_bit_depth}-bit`
+      : "";
+  const audio = sound
+    ? info?.audio_codec
+      ? mediaAudioCodec(info.audio_codec)
+      : ""
+    : video && info?.has_audio !== undefined
       ? info.has_audio
-        ? `${info.audio_codec?.toUpperCase() ?? ""} audio`.trim()
+        ? `${info.audio_codec ? mediaAudioCodec(info.audio_codec) : ""} audio`.trim()
         : "No audio"
       : "";
   return (
@@ -69,20 +69,28 @@ export function FileMediaDetails({
     >
       {info ? (
         <>
-          <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
-            {ratio && (
-              <span className="font-semibold text-foreground" title="Display aspect ratio">
-                {ratio}
+          {dimensions && (
+            <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+              {ratio && (
+                <span className="font-semibold text-foreground" title="Display aspect ratio">
+                  {ratio}
+                </span>
+              )}
+              <span className="whitespace-nowrap">
+                {info?.width} × {info?.height}
               </span>
-            )}
-            <span className="whitespace-nowrap">
-              {info.width} × {info.height}
             </span>
-          </span>
+          )}
           {(duration || rate) && (
             <span className="inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums">
               {duration && <span>{duration}</span>}
               {rate && <span title="Average frame rate">{rate}</span>}
+            </span>
+          )}
+          {sound && (sampleRate || channels) && (
+            <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
+              {sampleRate && <span>{sampleRate}</span>}
+              {channels && <span>{channels}</span>}
             </span>
           )}
           {!viewer && (codec || audio) && (
@@ -142,11 +150,11 @@ export function FileMediaDetails({
                   <dd>{file.mime}</dd>
                   <dt>Size</dt>
                   <dd>{formatBytes(file.size_bytes)}</dd>
-                  {info && (
+                  {dimensions && (
                     <>
                       <dt>Dimensions</dt>
                       <dd>
-                        {info.width} × {info.height}
+                        {info?.width} × {info?.height}
                       </dd>
                     </>
                   )}
@@ -178,6 +186,30 @@ export function FileMediaDetails({
                     <>
                       <dt>Audio</dt>
                       <dd>{audio}</dd>
+                    </>
+                  )}
+                  {sampleRate && (
+                    <>
+                      <dt>Sample rate</dt>
+                      <dd>{sampleRate}</dd>
+                    </>
+                  )}
+                  {channels && (
+                    <>
+                      <dt>Channels</dt>
+                      <dd>{channels}</dd>
+                    </>
+                  )}
+                  {bitRate && (
+                    <>
+                      <dt>Audio bitrate</dt>
+                      <dd>{bitRate}</dd>
+                    </>
+                  )}
+                  {bitDepth && (
+                    <>
+                      <dt>Bit depth</dt>
+                      <dd>{bitDepth}</dd>
                     </>
                   )}
                 </dl>

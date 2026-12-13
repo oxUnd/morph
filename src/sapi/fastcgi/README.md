@@ -800,7 +800,7 @@ recipients can reach. Localhost links are local, and link-preview crawlers canno
 read fragment capabilities. Custom gateways must forward Authorization. The
 store retains shares until the owner revokes them or deletes the session.
 
-Managed image/video links in replies, including workspace files and ordinary
+Managed image/video/audio links in replies, including workspace files and ordinary
 Markdown links, use the same compact file card as generated output, with a title
 and metadata. Cards expose actual dimensions and display aspect ratio; videos
 also expose available duration, average FPS, codec and audio presence/codec.
@@ -826,7 +826,19 @@ protocols, allowlisted formats, a five-second deadline and 32 KiB output bound.
 No model execution or media encoding occurs. The client fetches at most two detail
 requests at once, cancels unmounted requests and caches by file version. Probe
 failure leaves the card's preview and reuse actions available.
-Generated image/video/file viewers expose a question-mark control that opens the
+Audio cards (including ordinary Markdown and morph-file:// audio links) expose
+a compact circular play/pause control, seek slider, elapsed/total time, speed and
+mute over a native audio element. `preload="none"` prevents eager Chat audio reads
+and autoplay stays off; known duration comes from the header cache. Audio actions
+groups details, Open file and existing reuse actions. Bounded nonstreaming content retains Preview.
+The file manager uses the same player in a centered audio preview and requests
+metadata only on open. Duration, sample rate and channels are externally visible;
+Media information retains codec, bitrate and bit depth when readable. The same
+`/files/media` endpoint probes audio descriptors, ignores cover-art dimensions and
+never infers missing audio properties. Native metadata supplies duration as a
+fallback; Retry audio reloads failed playback while retaining file actions and
+downloads. The browser still determines supported codecs.
+Generated image/video/audio/file viewers expose a question-mark control that opens the
 exact recorded generation prompt. The popover stays within the viewport and
 scrolls long prompts beneath its Copy/Retry toolbar; close it with Escape, the
 close control or an outside click. Copy writes the exact prompt. Retry submits

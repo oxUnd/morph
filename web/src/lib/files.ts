@@ -1,7 +1,7 @@
 export type FileRoot = "workspace" | "output";
 export interface MediaInfo {
-  width: number;
-  height: number;
+  width?: number;
+  height?: number;
   aspect_width?: number;
   aspect_height?: number;
   duration_seconds?: number;
@@ -9,6 +9,10 @@ export interface MediaInfo {
   video_codec?: string;
   has_audio?: boolean;
   audio_codec?: string;
+  audio_sample_rate?: number;
+  audio_channels?: number;
+  audio_bit_rate?: number;
+  audio_bit_depth?: number;
   version?: string;
 }
 export interface FileReference {

@@ -1208,7 +1208,8 @@ void handle_file_media(request_t *request)
 
 	const char *mime = file_mime(file.path);
 	int video = !strncmp(mime, "video/", 6);
-	if (!S_ISREG(file.info.st_mode) || (!video && strncmp(mime, "image/", 6))) {
+	int audio = !strncmp(mime, "audio/", 6);
+	if (!S_ISREG(file.info.st_mode) || (!video && !audio && strncmp(mime, "image/", 6))) {
 		reply_400(request, "Media details are unavailable for this file.");
 		return;
 	}
@@ -1230,7 +1231,9 @@ void handle_file_media(request_t *request)
 	}
 
 	cJSON *media NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	rc = fcgi_media_info_copy(request, file.fd, video, &media);
+	enum fcgi_media_kind kind = audio ? FCGI_MEDIA_AUDIO :
+		video ? FCGI_MEDIA_VIDEO : FCGI_MEDIA_IMAGE;
+	rc = fcgi_media_info_copy(request, file.fd, kind, &media);
 	if (rc) {
 		reply_json(request, rc == NB_ERR_NOT_FOUND ? 503 : 400,
 			"{\"error\":\"Could not read media details. ffprobe is required.\"}");

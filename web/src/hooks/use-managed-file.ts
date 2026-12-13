@@ -20,6 +20,7 @@ export function useManagedFile(
     collapseVideos?: boolean;
     thumbnail?: boolean;
     canvasFile?: CanvasFileSource;
+    inlineAudio?: boolean;
   } = {},
 ) {
   const canvas = options.canvasFile;
@@ -35,11 +36,13 @@ export function useManagedFile(
   const file = metadata.data;
   const heif = !canvas && !!file && isHeif(file);
   const nativeMedia = heif || /^(image|video|audio)\//.test(file?.mime ?? "");
+  const inlineAudio = !!(options.inlineAudio && file?.mime.startsWith("audio/") && file.stream_url);
   const preview =
-    options.preview !== false &&
-    !(options.collapseGenerated && file?.generation) &&
-    !(options.collapseImages && file?.mime.startsWith("image/")) &&
-    !(options.collapseVideos && file?.mime.startsWith("video/"));
+    inlineAudio ||
+    (options.preview !== false &&
+      !(options.collapseGenerated && file?.generation) &&
+      !(options.collapseImages && file?.mime.startsWith("image/")) &&
+      !(options.collapseVideos && file?.mime.startsWith("video/")));
   const streamUrl =
     preview && !heif && nativeMedia && file?.stream_url
       ? api.fileStreamUrl(file.stream_url, file.version)

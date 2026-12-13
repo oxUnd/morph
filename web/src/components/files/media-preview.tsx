@@ -1,4 +1,5 @@
 import type { MediaInfo } from "@/lib/files";
+import { AudioPreview } from "./audio-player";
 import { ImagePreview } from "./image-preview";
 
 export function MediaPreview({
@@ -21,6 +22,8 @@ export function MediaPreview({
   const fitted = "block h-auto max-h-full w-auto max-w-full flex-none object-contain";
   if (interactive && mime.startsWith("image/"))
     return <ImagePreview name={name} url={url} onError={onError} onInfo={onInfo} />;
+  if (interactive && mime.startsWith("audio/"))
+    return <AudioPreview name={name} mime={mime} url={url} onInfo={onInfo} />;
   return (
     <div
       className={`absolute inset-0 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-muted/30 ${compact ? "p-1" : "p-4"}`}

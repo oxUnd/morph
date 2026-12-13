@@ -328,7 +328,7 @@ orientation before provider calls: export a normalized PNG copy first. Browser
 crop and expansion already render a normalized PNG; background removal has no
 region-coordinate restriction. Unsupported masks, seeds and transparency fail
 explicitly.
-In Web replies, managed image and video links
+In Web replies, managed image, video and audio links
 use compact media cards. Their visible details show actual pixel dimensions and
 display aspect ratio. Video cards also show available duration, average frame
 rate, codec and audio presence. Preview expands the media without autoplay.
@@ -342,6 +342,16 @@ Escape closes focused view and restores focus. Converted HEIC 100% refers to the
 compatible preview, not the original file. Preview failures offer Retry preview
 and retain Download. Missing header details can fall back to native preview
 dimensions and duration; frame rate and codecs are never guessed.
+Audio links (including ordinary Markdown and morph-file:// links) use an audio
+compact player with a circular play/pause button, a seekable timeline, elapsed/total
+time, speed and mute controls. Its title/format/size stay visible; Audio actions
+contains file details, Open file, Add to canvas and Use in message. Streaming Chat players do not autoplay or preload the
+audio; known header duration is shown before playback. Open file opens the file manager. Files without a native stream use Preview
+to load bounded content. The file manager uses the same audio player in a centered
+preview and shows duration/sample rate/channels in its toolbar, with codec,
+bitrate and bit depth in Media information. Native metadata can supply duration
+when probing is unavailable. Unknown audio properties are never inferred. Retry
+audio recovers failed playback while retaining file actions and original downloads.
 Nearby cards request authenticated, version-bound file headers; two detail
 requests run at once. The server requires ffprobe and bounds each probe to five
 seconds. Unavailable details do not block opening or downloading the file.
