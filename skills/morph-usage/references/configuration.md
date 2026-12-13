@@ -439,7 +439,22 @@ API URL and credentials. Saved `model_key` selections instead resolve their
 configured type/key definition, including its connection. A historical session
 model name cannot override a connection.
 Use a complete configuration when switching providers, for example via `-c`.
-An explicit `/model name` (or legacy protocol `model` selection) chooses a model on the
+Use `/model` (alias `/m`) for the CLI text picker, or `/model image`,
+`/model video`, `/model audio` for another type. `/model <type> <key>` selects
+the complete configured connection for the current conversation; the runtime
+saves the alias for resume. `/model <type> --default` restores that type's original
+default. An alias named `default` is still selected with `/model <type> default`.
+Unknown typed keys fail without falling back to raw model IDs. The picker shows
+actual models, providers and supported generation presets. Opening/cancelling it
+does not create a session; confirming a selection creates one if needed. Esc or
+Ctrl+C restores the draft. Missing saved keys require replacement/reset.
+`/model status` shows all four bindings, and `/model list [type]` lists the public
+catalog without connection URLs or credentials. These queries work during a
+turn; binding changes wait until the turn finishes. `/model mode` opens the
+Normal/Ultra collaboration picker; `/model normal|ultra` preserves model bindings.
+Vision remains configured separately and has no alias selection command.
+
+An explicit `/model raw <name>` (legacy `/model <name>`, or protocol `model`) chooses a model on the
 current connection for this running runtime; it survives unloading the session
 engine, but is not restored as a model binding after restarting Morph.
 

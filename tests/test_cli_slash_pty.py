@@ -60,6 +60,9 @@ def result_gap(terminal, result, draft=''):
         assert not rows[heading + 1].strip(), '\n'.join(rows)
     assert prompt_row == terminal.screen.lines - 3, '\n'.join(rows)
     assert prompt_row - output_row >= 3, '\n'.join(rows)
+    if result == 'mode: normal':
+        # Status now includes the four modality bindings after its summary.
+        output_row = max(i for i in range(output_row, prompt_row - 1) if rows[i].strip())
     gap = output_row + 1
     assert not rows[gap].strip(), '\n'.join(rows)
     assert all(terminal.screen.buffer[gap][column].bg != '3a3a3a'
@@ -103,8 +106,8 @@ def main():
             for command, title in [('/hooks', 'Lifecycle hooks'),
                                    ('/resume', 'Resume a session'),
                                    ('/history', 'history'), ('/hi', 'history'),
-                                   ('/jobs', 'morph / jobs'), ('/model', 'Select Model Mode'),
-                                   ('/m', 'Select Model Mode')]:
+                                   ('/jobs', 'morph / jobs'), ('/model mode', 'Select Model Mode'),
+                                   ('/m mode', 'Select Model Mode')]:
                 terminal.send(command + '\r')
                 wait_for(terminal, lambda: title in '\n'.join(terminal.screen.display))
                 terminal.send('\x1b')

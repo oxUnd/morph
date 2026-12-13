@@ -272,8 +272,9 @@ Resuming keeps the conversation and working directory, and uses the current
 The previously recorded model name does not override that connection. A saved
 configured model_key selects its complete type-specific configuration on resume;
 see |morph-model-options|. An explicit
-/model name selects a model on the current connection for this runtime only;
-changing providers requires a complete model configuration.
+/model text <key> selects a configured option and its complete connection.
+/model raw <name> (or legacy /model <name>) selects a model ID on the current
+connection for this runtime only; it does not change provider credentials.
 
 Inside Morph, type /help to list commands and /quit to exit.
 
@@ -472,12 +473,26 @@ block execution until explicitly replaced or reset. Credentials resolve from
 current configuration/environment and are not saved with selections. Text
 selection also updates tokenizer/context limits and compression budgets.
 
+In the CLI, /model (alias /m) opens the text-model picker; /model image, video or
+audio opens that type. The picker can change type or open collaboration mode.
+It shows aliases, exact model IDs, providers and available generation presets.
+Arrow keys and Enter select; Esc/Ctrl+C cancel and restore the draft. Opening or
+cancelling a picker creates no conversation. Confirming the first selection
+creates a normal conversation if needed. /model <type> <key> selects an exact
+configured alias; unknown aliases fail without becoming raw IDs. --default is
+the reset operation, so an alias literally named default remains selectable.
+Selections affect the current conversation, not configuration defaults. Missing
+saved aliases stay visible as unavailable until replaced or reset. The status
+bar shows the selected text alias and actual model. /model status and /model list
+[type] also work during an active turn; changing a binding waits for that turn
+to finish. Noninteractive /model prints status instead of opening a picker.
+Vision stays under [model.vision] and has no CLI alias picker.
+
 img_gen, img_inpaint, img_compose, vid_gen and audio_gen accept model_key for one
 call. These calls own independent clients under normal permissions and quotas,
 without changing session selections. model_key="" selects the original configured
 default; omitting it retains the session's current model binding. Raw model
-overrides and the CLI /model
-command retain their current-provider semantics. The Web Canvas selector retains
+overrides retain their current-provider semantics. The Web Canvas selector retains
 only configured choices, read from model.get's credential-free model_catalog.
 Creation/settings selectors open a page-owned list below the field, aligned to
 its left edge and width. Long lists scroll within the available space below.
@@ -831,7 +846,14 @@ Common interactive commands:
 				Child transcripts, restoration context and compaction
 				checkpoints are not appended. User-written continuation
 				requests remain user input.
-	/model [name|normal|ultra|status]	Choose the model or collaboration mode.
+	/model [text|image|video|audio]	Choose a configured model option.
+	/model <type> <key>	Select an option for the current conversation.
+	/model <type> --default	Restore that type's configured default.
+	/model status	Show actual models and selected keys for all four types.
+	/model list [type]	List configured options and generation capabilities.
+	/model mode	Choose Normal/Ultra collaboration mode.
+	/model normal|ultra	Set collaboration mode, preserving model choices.
+	/model raw <id>	Use a text model ID on the current connection.
 	/agents [/root/name]	Open the full-screen agent browser.
 	/subagents [/root/name]	Switch transcripts, follow up or interrupt.
 	/side [path]	Open conversation files in the sidebar.

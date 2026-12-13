@@ -55,7 +55,7 @@ def check_common_lifecycle(binary):
         try:
             terminal.wait_for_composer()
             for command, title, receipt in (
-                    ('/model', 'Select Model Mode', 'model mode: ultra'),
+                    ('/model mode', 'Select Model Mode', 'model mode: ultra'),
                     ('/permissions', 'Update Model Permissions', 'permissions: auto')):
                 terminal.send(command + '\r')
                 wait_panel(terminal, command, title)
@@ -97,7 +97,7 @@ def check_common_lifecycle(binary):
 def main():
     binary = Path(sys.argv[1]).resolve()
     check_common_lifecycle(binary)
-    panels = (('/model', 'Select Model Mode'),
+    panels = (('/model mode', 'Select Model Mode'),
               ('/permissions', 'Update Model Permissions'),
               ('/subagents', 'Subagents'))
     for command, title in panels:

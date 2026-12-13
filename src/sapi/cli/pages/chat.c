@@ -140,6 +140,10 @@ struct cli_chat_page {
 	struct nt_view *stream_view, *output_view, *queue, *jobs, *agents;
 	struct nt_view *last_assistant, *command_group, *command_tail, *pending_agent_wait;
 	char *command_input;
+	char *followup_input;
+	cli_command_job_fn followup_fn;
+	void *followup_data;
+	void (*followup_release)(void *);
 	int command_running, cancelling, active_agents, mcp_connecting, other_sessions;
 	int activity_turn_active;
 	size_t queue_total;
@@ -546,6 +550,8 @@ int cli_chat_panel_mount(struct cli_application *ctx, cli_chat_panel_build_fn bu
 	int rc = nt_builder_error(page->builder);
 	if (!rc && !panel->focus)
 		rc = NB_ERR_NOMEM;
+	if (!rc && !ctx->turn_active && page->command_running)
+		rc = cli_activity_set_header(page->activity, "");
 
 	if (!rc) {
 		page->panel = panel;
@@ -561,6 +567,8 @@ int cli_chat_panel_mount(struct cli_application *ctx, cli_chat_panel_build_fn bu
 
 	panel->data = data;
 	panel->complete = complete;
+	page->next_status_update = 0;
+
 	return 0;
 }
 
@@ -1173,20 +1181,52 @@ int cli_chat_command_input(struct cli_application *ctx, const char *text)
 
 int cli_chat_command_start(struct cli_application *ctx, const char *input)
 {
-	if (!cli_chat_active(ctx) || !ctx->input_job || !input ||
+	return cli_chat_command_start_fn(ctx, input, NULL, NULL, NULL);
+}
+
+int cli_chat_command_start_fn(struct cli_application *ctx, const char *input,
+	cli_command_job_fn fn, void *data, void (*release)(void *))
+{
+	if (!cli_chat_active(ctx) || !ctx->input_job || !input || (data && (!fn || !release)) ||
 	    !cli_event_queue_is_owner(ctx))
 		return NB_ERR_INVAL;
 
-	if (ctx->input_job->active)
-		return NB_ERR_BUSY;
+	struct cli_chat_page *page = ctx->chat;
+	if (ctx->input_job->active) {
+		if (!page->command_running || page->followup_input)
+			return NB_ERR_BUSY;
 
-	int rc = cli_command_job_start(ctx->input_job, ctx, input);
+		char *copy = strdup(input);
+		if (!copy)
+			return NB_ERR_NOMEM;
+
+		page->followup_input = copy;
+		page->followup_fn = fn;
+		page->followup_data = data;
+		page->followup_release = release;
+		return NB_OK;
+	}
+
+	int rc = fn ? cli_command_job_start_fn(ctx->input_job, ctx, input, fn, data)
+		: cli_command_job_start(ctx->input_job, ctx, input);
 	if (!rc) {
 		ctx->chat->command_running = 1;
 		ctx->application_command = 0;
 	}
 
 	return rc;
+}
+
+static void cli_chat_followup_clear(struct cli_chat_page *page)
+{
+	free(page->followup_input);
+	page->followup_input = NULL;
+	if (page->followup_release)
+		page->followup_release(page->followup_data);
+
+	page->followup_data = NULL;
+	page->followup_fn = NULL;
+	page->followup_release = NULL;
 }
 
 void cli_chat_command_end(struct cli_application *ctx)
@@ -1562,12 +1602,14 @@ static int cli_chat_page_submit(struct cli_chat_page *page, const char *text)
 			return on_owner;
 
 		int busy = ctx->input_job->active || cli_sessions_active(ctx);
+		int read_only = command && !ctx->input_job->active &&
+			cli_command_allows_during_turn(command, input) > 0;
 		int navigation = !strcmp(input, "/new") || !strncmp(input, "/new ", 5) ||
 			!strcmp(input, "/n") || !strncmp(input, "/n ", 3) ||
 			!strcmp(input, "/sessions") || !strncmp(input, "/s ", 3) ||
 			!strncmp(input, "/switch ", 8) || !strcmp(input, "/resume") ||
 			!strncmp(input, "/resume ", 8) || !strncmp(input, "/r ", 3);
-		if (busy && !navigation && strcmp(input, "/recap") && strcmp(input, "/jobs") &&
+		if (busy && !read_only && !navigation && strcmp(input, "/recap") && strcmp(input, "/jobs") &&
 		    strcmp(input, "/side") && strncmp(input, "/side ", 6) &&
 		    strncmp(input, "/jobs ", 6) && strcmp(input, "/agents") &&
 		    strncmp(input, "/agents ", 8) && strcmp(input, "/subagents") &&
@@ -2220,7 +2262,7 @@ static int cli_chat_update_status(struct cli_application *ctx, int columns, int 
 	} else if (ctx->turn_active) {
 		rc = cli_work_status_running_frame(&text, columns, styled, now - page->turn_started,
 			now, page->working_animation_ms, NULL, cli_chat_escape_action(page));
-	} else if (page->command_running) {
+	} else if (page->command_running && !page->panel) {
 		title = "Running command...";
 	} else if (page->active_agents) {
 		title = "Agents running";
@@ -2745,6 +2787,8 @@ static void cli_chat_page_prepare_deinit(struct nt_view_controller *controller)
 
 static void cli_chat_page_finish_job(struct cli_application *ctx)
 {
+	int cancelled = nb_cancel_requested(&ctx->input_job->cancel) ||
+		nb_atomic_int_load(&ctx->interrupted);
 	int result = cli_command_job_finish(ctx->input_job);
 	(void)cli_event_queue_drain(ctx);
 	if (ctx->chat->command_running) {
@@ -2759,6 +2803,23 @@ static void cli_chat_page_finish_job(struct cli_application *ctx)
 				morph_error_descriptions(), MORPH_ERROR_COUNT, result));
 
 		cli_presentation_command_end(ctx);
+		if (result < 0 || cancelled || !ctx->running)
+			cli_chat_followup_clear(ctx->chat);
+
+		if (ctx->chat->followup_input) {
+			struct cli_chat_page *page = ctx->chat;
+			int rc = ctx->running ? cli_chat_command_start_fn(ctx, page->followup_input,
+				page->followup_fn, page->followup_data, page->followup_release)
+				: NB_ERR_CANCELLED;
+			if (!rc)
+				page->followup_release = NULL;
+
+			cli_chat_followup_clear(page);
+			if (rc)
+				CMD_ERROR(ctx, "Could not start selection: %s", nb_err_str(
+					morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+		}
+
 		return;
 	}
 
@@ -2833,6 +2894,11 @@ static int cli_chat_page_refresh(struct cli_chat_page *page)
 		(void)runtime_session_model_context_stats(ctx->runtime, NULL,
 							  &ctx->input_status.tokens, NULL, NULL,
 							  &ctx->input_status.limit);
+		const cJSON *model_snapshot = cli_sessions_model_snapshot_borrow(ctx);
+		const cJSON *model_limit = cJSON_GetObjectItemCaseSensitive(model_snapshot, "context_limit");
+		if (cJSON_IsNumber(model_limit) && model_limit->valuedouble > 0)
+			ctx->input_status.limit = model_limit->valueint;
+
 		if (ctx->input_status.limit <= 0)
 			ctx->input_status.limit =
 				runtime_config_borrow(ctx->runtime)->models.text.context_limit;
@@ -2915,7 +2981,7 @@ static int cli_chat_page_event(void *data, struct nt_application *app,
 			return rc;
 	}
 
-	if (!modal && cli_command_job_done(ctx->input_job))
+	if ((!modal || page->command_running) && cli_command_job_done(ctx->input_job))
 		cli_chat_page_finish_job(ctx);
 
 	if (!modal && ctx->resume_requested && !nt_application_transition_pending(app)) {
@@ -2924,6 +2990,7 @@ static int cli_chat_page_event(void *data, struct nt_application *app,
 	}
 
 	if (nb_atomic_int_exchange(&ctx->interrupted, 0)) {
+		cli_chat_followup_clear(page);
 		if (page->panel)
 			(void)cli_chat_panel_close(ctx, NB_ERR_CANCELLED);
 		else if (modal)
@@ -2991,6 +3058,7 @@ static void cli_chat_page_deinit(struct nt_view_controller *controller)
 	free(page->footer_text);
 	free(page->activity_text);
 	free(page->command_input);
+	cli_chat_followup_clear(page);
 }
 
 struct nt_application_options cli_chat_options(void)

@@ -294,7 +294,7 @@ def run_case(binary, server, width, color, production=False):
                 terminal.send('\x15\x1b[200~after question\nsecond line\x1b[201~')
                 restored_input = wait_visible(terminal, 'second line')
                 assert 'after question' in restored_input
-            terminal.send('\x15/model\r')
+            terminal.send('\x15/model mode\r')
             wait_visible(terminal, 'Normal')
             terminal.send('\x1b')
             restored = wait_visible(terminal, 'perm: ask')

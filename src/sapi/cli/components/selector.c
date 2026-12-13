@@ -18,12 +18,14 @@
 #include <string.h>
 
 struct cli_selector {
-	const struct cli_selector_choice *choices;
-	const char *title;
+	struct cli_selector_choice *choices;
+	char *title;
 	char *subtitle, *detail;
 	size_t count, submitted;
 	int current;
-	void (*apply)(struct cli_application *, size_t);
+	void (*apply)(struct cli_application *, size_t, void *);
+	void *data;
+	void (*release)(void *);
 };
 
 struct cli_selector_view {
@@ -210,46 +212,115 @@ static struct nt_view *cli_selector_build(struct nt_builder *builder, struct nt_
 	return layout->list;
 }
 
-static void cli_selector_complete(struct cli_application *ctx, void *data, int result)
+static void cli_selector_cleanup(struct cli_selector **owner)
 {
-	struct cli_selector *s = data;
-	if (!result && s->submitted < s->count)
-		s->apply(ctx, s->submitted);
+	struct cli_selector *s = *owner;
+	if (!s)
+		return;
 
+	for (size_t index = 0; s->choices && index < s->count; index++) {
+		free((char *)s->choices[index].label);
+		free((char *)s->choices[index].description);
+	}
+
+	free(s->choices);
+	free(s->title);
 	free(s->detail);
 	free(s->subtitle);
 	free(s);
+	*owner = NULL;
+}
+
+static void cli_selector_complete(struct cli_application *ctx, void *data, int result)
+{
+	struct cli_selector *s NB_CLEANUP(cli_selector_cleanup) = data;
+	if (!result && s->submitted < s->count)
+		s->apply(ctx, s->submitted, s->data);
+
+	if (s->release)
+		s->release(s->data);
+}
+
+int cli_selector_show_options(struct cli_application *ctx,
+	const struct cli_selector_options *options)
+{
+	if (!ctx || !options || !options->title || !options->choices || !options->count ||
+	    options->count > INT_MAX || !options->apply || options->current >= (int)options->count)
+		return NB_ERR_INVAL;
+
+	struct cli_selector *s NB_CLEANUP(cli_selector_cleanup) = calloc(1, sizeof(*s));
+	if (!s)
+		return NB_ERR_NOMEM;
+
+	s->count = options->count;
+	s->choices = calloc(s->count, sizeof(*s->choices));
+	s->title = strdup(options->title);
+	s->subtitle = strdup(options->subtitle ? options->subtitle : "");
+	s->detail = options->detail ? strdup(options->detail) : NULL;
+	s->current = options->current;
+	s->submitted = SIZE_MAX;
+	s->apply = options->apply;
+	s->data = options->data;
+	s->release = options->release;
+	if (!s->choices || !s->title || !s->subtitle || (options->detail && !s->detail))
+		return NB_ERR_NOMEM;
+
+	for (size_t index = 0; index < s->count; index++) {
+		if (!options->choices[index].label || !options->choices[index].description)
+			return NB_ERR_INVAL;
+
+		s->choices[index].label = nt_sanitize_dup(options->choices[index].label,
+			strlen(options->choices[index].label), NT_TEXT_SINGLE_LINE, NULL);
+		s->choices[index].description = nt_sanitize_dup(options->choices[index].description,
+			strlen(options->choices[index].description), NT_TEXT_SINGLE_LINE, NULL);
+		if (!s->choices[index].label || !s->choices[index].description)
+			return NB_ERR_NOMEM;
+	}
+
+	int rc = cli_chat_panel_mount(ctx, cli_selector_build, s, cli_selector_complete);
+	if (!rc)
+		s = NULL;
+
+	return rc;
+}
+
+struct cli_selector_legacy {
+	void (*apply)(struct cli_application *, size_t);
+};
+
+static void cli_selector_legacy_cleanup(struct cli_selector_legacy **owner)
+{
+	free(*owner);
+	*owner = NULL;
+}
+
+static void cli_selector_legacy_apply(struct cli_application *ctx, size_t selection, void *data)
+{
+	struct cli_selector_legacy *legacy = data;
+	legacy->apply(ctx, selection);
 }
 
 int cli_selector_show(struct cli_application *ctx, const char *title, const char *subtitle,
 		      const char *detail, const struct cli_selector_choice *choices, size_t count,
 		      int current, void (*apply)(struct cli_application *, size_t))
 {
-	if (!ctx || !title || !choices || !count || count > INT_MAX || !apply ||
-	    current >= (int)count)
+	if (!apply)
 		return NB_ERR_INVAL;
 
-	for (size_t i = 0; i < count; i++)
-		if (!choices[i].label || !choices[i].description)
-			return NB_ERR_INVAL;
-
-	struct cli_selector *s = calloc(1, sizeof(*s));
-	if (!s)
+	struct cli_selector_legacy *legacy NB_CLEANUP(cli_selector_legacy_cleanup) =
+		calloc(1, sizeof(*legacy));
+	if (!legacy)
 		return NB_ERR_NOMEM;
 
-	*s = (struct cli_selector){.title = title,
-				   .choices = choices,
-				   .count = count,
-				   .current = current,
-				   .submitted = SIZE_MAX,
-				   .apply = apply};
-	s->subtitle = strdup(subtitle ? subtitle : "");
-	s->detail = detail ? strdup(detail) : NULL;
-	int rc = s->subtitle && (!detail || s->detail)
-			 ? cli_chat_panel_mount(ctx, cli_selector_build, s, cli_selector_complete)
-			 : NB_ERR_NOMEM;
-	if (rc)
-		cli_selector_complete(ctx, s, rc);
+	legacy->apply = apply;
+	struct cli_selector_options options = {
+		.title = title, .subtitle = subtitle, .detail = detail,
+		.choices = choices, .count = count, .current = current,
+		.apply = cli_selector_legacy_apply, .data = legacy, .release = free,
+	};
+	int rc = cli_selector_show_options(ctx, &options);
+	if (!rc)
+		legacy = NULL;
 
 	return rc;
 }

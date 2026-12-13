@@ -396,11 +396,19 @@ whitespace and line locations are preserved, including in no-color mode. Tabs
 display at eight-column tab stops while selection/copy retains the original bytes.
 Source text uses the native unwrapped viewport, with horizontal scrolling for long lines.
 
-`/model` (or `/m`) replaces the editable composer with the inline Normal/Ultra
-selector, using the same composer component as `/permissions`. Escape and
-Ctrl+C restore the composer without a receipt. Confirming a change persists the
-runtime collaboration mode; `/model normal`, `/model ultra`, `/model status` and
-`/model <name>` also work in noninteractive modes. Ultra keeps a purple `»`
+`/model` (or `/m`) loads the runtime's public model catalog on the command worker
+and presents configured text choices inline. `/model image|video|audio` selects
+another type; the panel can also change type or open collaboration mode.
+`/model <type> <key>` switches the complete configured connection for the current
+session; `--default` resets it. Runtime persistence owns these bindings.
+`/model status` and `/model list [type]` may query during a turn. The footer reads
+cached session metadata; late responses cannot replace another session's binding.
+Catalog entries are copied into the selector, and confirmed selections hand off
+to the command worker after the query completes. Escape and Ctrl+C restore the
+draft without a receipt. `/model mode` opens the existing Normal/Ultra selector;
+`/model normal|ultra` persists collaboration mode. `/model raw <name>` and legacy
+`/model <name>` preserve current-connection model overrides. In noninteractive
+modes, `/model` prints status. Vision has no alias picker. Ultra keeps a purple `»`
 prompt and its original padding sweep, drawn only on framework-provided padding
 canvases. The TextField measures its prompt and wrapped draft at the current
 content width. Prompt color is separate from the draft style; no-color output

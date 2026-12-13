@@ -28,6 +28,7 @@ extern "C" {
 #include <cstdio>
 #include <atomic>
 #include <memory>
+#include <vector>
 
 class CliSelectorTest : public RuntimeFacadeTest
 {
@@ -253,6 +254,161 @@ TEST_F(CliSelectorTest, ClipsUnicodeAndRemovesControlSequences)
 	EXPECT_EQ(nb_utf8_validate(nb_str_from_cstr(narrow.c_str()), nullptr), NB_UTF8_OK);
 	EXPECT_NE(narrow.find("> 1. 中"), std::string::npos);
 	EXPECT_EQ(narrow.find("中文🙂abc"), std::string::npos);
+}
+
+TEST_F(CliSelectorTest, DynamicCatalogOwnsLabelsAndReleasesCallbackDataExactlyOnce)
+{
+	struct Payload {
+		size_t *selected;
+		int *released;
+	};
+	int released = 0;
+	for (bool confirm : {false, true}) {
+		std::vector<std::string> labels, descriptions;
+		std::vector<cli_selector_choice> choices;
+		for (int index = 0; index < 35; index++) {
+			labels.push_back("Configured option " + std::to_string(index));
+			descriptions.push_back("Provider details " + std::to_string(index));
+		}
+
+		for (size_t index = 0; index < labels.size(); index++)
+			choices.push_back({labels[index].c_str(), descriptions[index].c_str()});
+
+		char title[] = "Dynamic catalog";
+		cli_selector_options options{};
+		options.title = title;
+		options.choices = choices.data();
+		options.count = choices.size();
+		options.current = 1;
+		options.data = new Payload{&applied, &released};
+		options.apply = [](cli_application *, size_t selected, void *data) {
+			*static_cast<Payload *>(data)->selected = selected;
+		};
+		options.release = [](void *data) {
+			auto *payload = static_cast<Payload *>(data);
+			++*payload->released;
+			delete payload;
+		};
+		ASSERT_EQ(cli_selector_show_options(&ctx, &options), NB_OK);
+		labels.clear();
+		descriptions.clear();
+		choices.clear();
+		title[0] = 'X';
+		ASSERT_EQ(nt_list_view_select(List(), 34), NB_OK);
+		for (int width : {120, 80, 60}) {
+			std::string frame = Plain(Frame(width));
+			EXPECT_NE(frame.find("Dynamic catalog"), std::string::npos);
+			EXPECT_NE(frame.find("Configured option 34"), std::string::npos);
+			EXPECT_NE(frame.find("Provider details 34"), std::string::npos);
+		}
+
+		if (confirm)
+			ASSERT_GE(nt_view_emit(List(), NT_VIEW_EVENT_ACTIVATE, 34, nullptr), 0);
+		else
+			ASSERT_GE(cli_chat_panel_close(&ctx, NB_ERR_CANCELLED), NB_OK);
+
+		EXPECT_EQ(applied, confirm ? 34u : SIZE_MAX);
+		EXPECT_EQ(released, confirm ? 2 : 1);
+	}
+}
+
+TEST_F(CliSelectorTest, ImmediateSelectionWaitsForQueryWithoutBlockingTheOwner)
+{
+	nt_application_deinit(&ctx.base);
+	auto options = cli_chat_options();
+	options.input = input;
+	options.output = output;
+	ASSERT_EQ(nt_application_init(&ctx.base, &options), NB_OK);
+	ASSERT_EQ(cli_chat_present(&ctx), NB_OK);
+	ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+
+	struct Work {
+		std::atomic<bool> release{false};
+		std::atomic<bool> applied{false};
+		nb_thread_id owner;
+		bool ran_on_owner = true;
+	} work;
+	work.owner = nb_thread_current_id();
+	ctx.event_user_data = &work;
+	ctx.input_execute = [](cli_application *app, const char *) -> int {
+		auto *state = static_cast<Work *>(app->event_user_data);
+		while (!state->release.load())
+			nb_time_sleep_ms(1);
+
+		return NB_OK;
+	};
+	auto release = [&work](cli_command_job *owner) {
+		work.release.store(true);
+		if (owner->active)
+			cli_command_job_finish(owner);
+	};
+	std::unique_ptr<cli_command_job, decltype(release)> guard(&job, release);
+	ASSERT_EQ(cli_chat_command_start(&ctx, "/model"), NB_OK);
+	ASSERT_EQ(cli_chat_command_start_fn(&ctx, "/model selection",
+		[](cli_application *, const char *, void *data) -> int {
+			auto *state = static_cast<Work *>(data);
+			state->ran_on_owner = nb_thread_id_equal(state->owner, nb_thread_current_id());
+			state->applied.store(true);
+			return NB_OK;
+		}, &work, [](void *) {}), NB_OK);
+	ASSERT_EQ(nt_text_field_set_text(List(), "draft during query handoff"), NB_OK);
+	EXPECT_NE(Plain(Frame(60)).find("draft during query handoff"), std::string::npos);
+	EXPECT_FALSE(work.applied.load());
+	work.release.store(true);
+	int64_t deadline = nb_time_monotonic_ms() + 3000;
+	while (job.active && nb_time_monotonic_ms() < deadline) {
+		ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+		nb_time_sleep_ms(1);
+	}
+
+	EXPECT_FALSE(job.active);
+	EXPECT_TRUE(work.applied.load());
+	EXPECT_FALSE(work.ran_on_owner);
+}
+
+TEST_F(CliSelectorTest, CancelledQueryReleasesItsPendingSelectionWithoutApplyingIt)
+{
+	nt_application_deinit(&ctx.base);
+	auto options = cli_chat_options();
+	options.input = input;
+	options.output = output;
+	ASSERT_EQ(nt_application_init(&ctx.base, &options), NB_OK);
+	ASSERT_EQ(cli_chat_present(&ctx), NB_OK);
+	ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+	ctx.input_execute = [](cli_application *app, const char *) -> int {
+		while (!nb_cancel_requested(&app->input_job->cancel))
+			nb_time_sleep_ms(1);
+
+		return NB_OK;
+	};
+	struct Selection {
+		bool applied = false;
+		int released = 0;
+	} selection;
+	auto cancel = [](cli_command_job *owner) {
+		cli_command_job_cancel(owner);
+		if (owner->active)
+			cli_command_job_finish(owner);
+	};
+	std::unique_ptr<cli_command_job, decltype(cancel)> guard(&job, cancel);
+	ASSERT_EQ(cli_chat_command_start(&ctx, "/model"), NB_OK);
+	ASSERT_EQ(cli_chat_command_start_fn(&ctx, "/model selection",
+		[](cli_application *, const char *, void *data) -> int {
+			static_cast<Selection *>(data)->applied = true;
+			return NB_OK;
+		}, &selection, [](void *data) {
+			++static_cast<Selection *>(data)->released;
+		}), NB_OK);
+	cli_command_job_cancel(&job);
+	int64_t deadline = nb_time_monotonic_ms() + 3000;
+	while (job.active && nb_time_monotonic_ms() < deadline) {
+		ASSERT_EQ(nt_application_step(&ctx.base, 0), NB_OK);
+		nb_time_sleep_ms(1);
+	}
+
+	EXPECT_FALSE(job.active);
+	EXPECT_FALSE(selection.applied);
+	EXPECT_EQ(selection.released, 1);
 }
 
 TEST_F(CliSelectorTest, SettingsSelectionsRunOnTheCommandWorkerAndKeepTheDraftEditable)

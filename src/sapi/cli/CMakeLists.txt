@@ -75,6 +75,7 @@ add_library(morph-cli STATIC
 	commands/mcp_manage.c
 	commands/media.c
 	commands/memory.c
+	commands/model.c
 	commands/options.c
 	commands/permissions.c
 	commands/registry.c
@@ -101,6 +102,7 @@ add_library(morph-cli STATIC
 	services/git_diff.c
 	services/management.c
 	services/memory.c
+	services/model_selection.c
 	services/processes.c
 	services/permissions.c
 	services/recap.c
@@ -133,6 +135,7 @@ add_library(morph-cli STATIC
 
 	# Application presentation
 	presentation/banner.c
+	presentation/model_options.c
 	presentation/feed_block.c
 	presentation/feed.c
 	presentation/list.c

@@ -254,7 +254,7 @@ int cli_command_owner_without_arguments(int argc, char **argv)
 	return argc == 1 && argv;
 }
 
-int cli_command_runs_on_owner(const struct cli_command *command, const char *input)
+static int cli_registry_policy(const struct cli_command *command, const char *input)
 {
 	if (!command || !input)
 		return NB_ERR_INVAL;
@@ -269,6 +269,18 @@ int cli_command_runs_on_owner(const struct cli_command *command, const char *inp
 
 	int rc = cli_registry_arguments_create(copy, &arguments);
 	return rc ? rc : command->on_owner((int)(arguments.len - 1), (char **)arguments.data);
+}
+
+int cli_command_runs_on_owner(const struct cli_command *command, const char *input)
+{
+	int policy = cli_registry_policy(command, input);
+	return policy < 0 ? policy : (policy & CLI_COMMAND_ON_OWNER) != 0;
+}
+
+int cli_command_allows_during_turn(const struct cli_command *command, const char *input)
+{
+	int policy = cli_registry_policy(command, input);
+	return policy < 0 ? policy : (policy & CLI_COMMAND_DURING_TURN) != 0;
 }
 
 const char *cli_cmd_arg_borrow(int argc, char **argv, int idx)
@@ -330,7 +342,8 @@ int cli_command_dispatch(struct cli_application *ctx, const char *input)
 	} else {
 		int owner = ctx && ctx->presentation_mode == CLI_PRESENT_INTERACTIVE &&
 			cli_application_tui_borrow(ctx) && cli_event_queue_is_owner(ctx);
-		if (owner && (!e->on_owner || !e->on_owner(argc, argv))) {
+		if (owner && (!e->on_owner ||
+		    !(e->on_owner(argc, argv) & CLI_COMMAND_ON_OWNER))) {
 			CMD_ERROR(ctx, "this command requires background execution");
 			rc = NB_ERR_NOT_PERMITTED;
 		} else

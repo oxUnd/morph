@@ -4,12 +4,17 @@
 
 struct cli_application;
 
+enum cli_command_policy {
+	CLI_COMMAND_ON_OWNER = 1,
+	CLI_COMMAND_DURING_TURN = 2,
+};
+
 struct cli_command {
 	const char *name;
 	int (*handler)(struct cli_application *ctx, int argc, char **argv);
 	const char *desc;
 	const char *usage;
-	/* NULL runs on the command worker. Only bounded UI actions opt in. */
+	/* NULL runs on the worker. Returns cli_command_policy flags otherwise. */
 	int (*on_owner)(int argc, char **argv);
 };
 
@@ -26,6 +31,7 @@ const char *cli_cmd_arg_borrow(int argc, char **argv, int idx);
 int cli_argv_split(const char *input, char **argv, int max_args);
 int cli_command_dispatch(struct cli_application *ctx, const char *input);
 int cli_command_runs_on_owner(const struct cli_command *command, const char *input);
+int cli_command_allows_during_turn(const struct cli_command *command, const char *input);
 int cli_command_owner_always(int argc, char **argv);
 int cli_command_owner_without_arguments(int argc, char **argv);
 void cli_print_help(struct cli_application *ctx);

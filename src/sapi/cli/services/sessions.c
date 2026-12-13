@@ -42,6 +42,8 @@ struct cli_sessions_state {
 	int64_t id;
 	char turn_id[128];
 	char request_id[64];
+	char model_request_id[64];
+	cJSON *model_snapshot;
 	int active;
 	int presentation_active;
 	int visited;
@@ -199,6 +201,62 @@ static void cli_sessions_next_id(struct cli_sessions *sessions, char id[64])
 {
 	sessions->request_sequence++;
 	snprintf(id, 64, "cli-%llu", (unsigned long long)sessions->request_sequence);
+}
+
+const cJSON *cli_sessions_model_snapshot_borrow(const struct cli_application *ctx)
+{
+	const struct cli_sessions_state *state = cli_sessions_find(ctx ? ctx->sessions : NULL,
+		ctx && ctx->sessions ? ctx->sessions->selected : 0);
+	return state ? state->model_snapshot : NULL;
+}
+
+int cli_sessions_model_publish(struct cli_application *ctx, int64_t id, const cJSON *snapshot)
+{
+	struct cli_sessions_state *state = cli_sessions_find(ctx ? ctx->sessions : NULL, id);
+	if (!state)
+		return NB_OK;
+
+	cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(snapshot, true);
+	if (!copy)
+		return NB_ERR_NOMEM;
+
+	const cJSON *limit = cJSON_GetObjectItemCaseSensitive(state->model_snapshot, "context_limit");
+	if (!cJSON_GetObjectItemCaseSensitive(copy, "context_limit") && cJSON_IsNumber(limit) &&
+	    !strcmp(cli_sessions_text(copy, "model"),
+		cli_sessions_text(state->model_snapshot, "model")) &&
+	    !cJSON_AddNumberToObject(copy, "context_limit", limit->valuedouble))
+		return NB_ERR_NOMEM;
+
+	cJSON_Delete(state->model_snapshot);
+	state->model_snapshot = copy;
+	copy = NULL;
+	state->model_request_id[0] = '\0';
+	if (id == ctx->sessions->selected)
+		ctx->input_status.updated = 0;
+
+	return NB_OK;
+}
+
+int cli_sessions_model_refresh(struct cli_application *ctx)
+{
+	struct cli_sessions *sessions = ctx ? ctx->sessions : NULL;
+	struct cli_sessions_state *state = cli_sessions_find(sessions, sessions ? sessions->selected : 0);
+	if (!state)
+		return NB_OK;
+
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!params || !cJSON_AddNumberToObject(params, "session_id", (double)state->id))
+		return NB_ERR_NOMEM;
+
+	cli_sessions_next_id(sessions, state->model_request_id);
+	struct runtime_command command = {
+		.id = state->model_request_id, .method = "model.get", .params = params,
+	};
+	int rc = runtime_client_request_copy(sessions->client, &command);
+	if (rc)
+		state->model_request_id[0] = '\0';
+
+	return rc;
 }
 
 static enum morph_event_type cli_sessions_event_type(const char *name)
@@ -588,6 +646,18 @@ static int cli_sessions_message(struct cli_application *ctx, struct runtime_mess
 
 	struct cli_sessions_state *state = cli_sessions_find(sessions, message->session_id);
 	if (message->kind == RUNTIME_MESSAGE_RESPONSE) {
+		for (size_t index = 0; index < sessions->states.len; index++) {
+			struct cli_sessions_state *candidate =
+				*(struct cli_sessions_state **)nb_vec_at(&sessions->states, index);
+			if (!candidate->model_request_id[0] ||
+			    strcmp(candidate->model_request_id, message->id))
+				continue;
+
+			candidate->model_request_id[0] = '\0';
+			return message->error_code ? NB_OK
+				: cli_sessions_model_publish(ctx, candidate->id, message->data);
+		}
+
 		int matched = 0;
 		nb_mutex_lock(sessions->completion_lock);
 		for (size_t i = 0; i < sessions->waiters.len; i++) {
@@ -1144,6 +1214,12 @@ int cli_sessions_init(struct cli_application *ctx)
 			cli_sessions_cleanup(ctx);
 			return rc;
 		}
+
+		rc = cli_sessions_model_refresh(ctx);
+		if (rc) {
+			cli_sessions_cleanup(ctx);
+			return rc;
+		}
 	}
 
 	return 0;
@@ -1288,6 +1364,9 @@ int cli_sessions_select(struct cli_application *ctx, int64_t id)
 
 	if (!rc && command_input)
 		rc = cli_chat_command_input(ctx, command_input);
+
+	if (!rc)
+		rc = cli_sessions_model_refresh(ctx);
 
 	return rc;
 }
@@ -1780,6 +1859,7 @@ void cli_sessions_cleanup(struct cli_application *ctx)
 		cli_sessions_prompts_clear(state);
 		nb_vec_cleanup(&state->prompts);
 		cli_chat_session_state_destroy(state->view);
+		cJSON_Delete(state->model_snapshot);
 		if (state->presenter) {
 			cli_sessions_projection_restore(ctx, state);
 			cli_subagents_cleanup(ctx);

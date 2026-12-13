@@ -2,6 +2,7 @@
 #define MORPH_CLI_PAGES_CHAT_H
 
 #include <nothing/tui/application.h>
+#include "sapi/cli/services/command_job.h"
 
 struct cli_application;
 struct cli_transcript_tool;
@@ -29,6 +30,10 @@ int cli_chat_mcp_items(struct cli_application *, const char *kind, const char *s
 int cli_chat_command_input(struct cli_application *, const char *text);
 /* Starts the current command group's worker from the UI owner. */
 int cli_chat_command_start(struct cli_application *, const char *input);
+/* On success the worker owns data, or release runs if a queued start is cancelled.
+ * A panel selection can hand off after its query worker has finished. */
+int cli_chat_command_start_fn(struct cli_application *, const char *input,
+	cli_command_job_fn fn, void *data, void (*release)(void *));
 void cli_chat_command_end(struct cli_application *);
 int cli_chat_agent_messages(struct cli_application *, const char *text, int waited);
 int cli_chat_message(struct cli_application *, int kind, const char *text);

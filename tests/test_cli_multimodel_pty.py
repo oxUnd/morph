@@ -1,0 +1,164 @@
+"""Configured model choices in the real CLI, including a held Chat request."""
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import queue
+from loopback_http import LoopbackHTTPServer
+from test_cli_pty import Model, Terminal, pexpect, pyte
+from test_cli_transcript_pty import AlternateScreen
+
+
+class RecordingModel(Model):
+    def do_POST(self):
+        self.server.seen.put(self.headers.get('Authorization'))
+        super().do_POST()
+
+
+def visible(terminal):
+    return '\n'.join(terminal.screen.display)
+
+
+def wait(terminal, text, timeout=6):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        terminal.pump(.025)
+        if text in visible(terminal) and 2026 << 5 not in terminal.screen.mode:
+            return visible(terminal)
+        assert terminal.child.isalive(), terminal.raw[-4000:]
+    raise AssertionError(text + '\n' + visible(terminal))
+
+
+def run(binary, base, alternate, width, color, reports=None):
+    with tempfile.TemporaryDirectory(prefix='morph-model-choices-') as temporary:
+        root = Path(temporary)
+        options = f'''models=['fast','normal','default']
+[model.text.fast]
+provider='deepseek'
+adapter='deepseek'
+model='org/chat.v2:preview'
+api_base='http://127.0.0.1:{alternate.server_port}/v1'
+api_key_env='MORPH_PTY_ALTERNATE_KEY'
+context_limit=64000
+[model.text.normal]
+model='normal-upstream'
+[model.text.default]
+model='default-alias-upstream'
+[model.image]
+models=['fast']
+[model.image.fast]
+model='image-selected'
+[model.video]
+models=['fast']
+[model.video.fast]
+model='video-selected'
+[model.audio]
+provider='volcengine'
+models=['fast']
+[model.audio.fast]
+model='audio-selected'
+'''
+        terminal = Terminal(binary, root, base.server_port, production=True,
+                            hooks_enabled=False, extra_config=options,
+                            extra_env={'MORPH_PTY_ALTERNATE_KEY': 'alternate-local-test'},
+                            extra_arguments=() if color else ('--no-color',))
+        terminal.child.setwinsize(32, width)
+        terminal.screen = AlternateScreen(width, 32)
+        terminal.stream = pyte.Stream(terminal.screen)
+        held = None
+        try:
+            terminal.wait_for_composer()
+            terminal.send('/model\r')
+            frame = wait(terminal, 'Select Text Model')
+            assert 'Configured default' in frame and 'fast' in frame, frame
+            if reports:
+                (reports / f'text-picker-{width}.txt').write_text(frame)
+            terminal.send('\x1b[A\r')
+            wait(terminal, 'Select Model Type')
+            terminal.send('\x1b[B\r')
+            wait(terminal, 'Select Image Model')
+            terminal.send('\x1b')
+            wait(terminal, 'perm: ask')
+            terminal.send('/model\r')
+            wait(terminal, 'Select Text Model')
+            terminal.send('\x1b[A\x1b[A\r')
+            wait(terminal, 'Select Model Mode')
+            terminal.send('\x1b')
+            wait(terminal, 'perm: ask')
+            terminal.send('/model image\r')
+            frame = wait(terminal, 'Select Image Model')
+            assert 'image-selected' in frame, frame
+            if reports:
+                (reports / f'image-picker-{width}.txt').write_text(frame)
+            terminal.send('\x1b[B\r')
+            wait(terminal, 'image model selected: fast')
+            terminal.send('/model text fast\r')
+            wait(terminal, 'model switched to: fast')
+            terminal.send('/model video fast\r')
+            wait(terminal, 'video-selected')
+            terminal.send('/model audio fast\r')
+            wait(terminal, 'audio-selected')
+            terminal.send('/model text missing-key\r')
+            wait(terminal, 'model change failed:')
+            terminal.send('ALIAS_REQUEST_PROOF\r')
+            body, held = terminal.request()
+            assert body['model'] == 'org/chat.v2:preview', body
+            assert alternate.seen.get(timeout=1) == 'Bearer alternate-local-test'
+            assert base.seen.empty(), 'Alias request used the default connection'
+            terminal.send('/model status\r')
+            wait(terminal, 'org/chat.v2:preview')
+            terminal.send('DRAFT_WHILE_MODEL_HELD')
+            wait(terminal, 'DRAFT_WHILE_MODEL_HELD')
+            if reports:
+                (reports / f'held-model-request-{width}.txt').write_text(visible(terminal))
+            assert not held.is_set(), 'Backend released before editing was verified'
+            terminal.send('\x15/model text --default\r')
+            wait(terminal, 'wait for the active turn')
+            assert not held.is_set()
+            held.delta = {'content': 'ALIAS_PROOF_DONE'}
+            held.set()
+            wait(terminal, 'ALIAS_PROOF_DONE')
+            terminal.send('\x15/model text --default\r')
+            wait(terminal, 'model switched to: Configured default')
+            terminal.send('/model text default\r')
+            wait(terminal, 'default-alias-upstream')
+            terminal.send('/model text normal\r')
+            wait(terminal, 'normal-upstream')
+            terminal.send('/model list text\r')
+            wait(terminal, 'text/fast')
+            assert 'alternate-local-test' not in terminal.raw
+            assert f'127.0.0.1:{alternate.server_port}' not in terminal.raw
+            terminal.send('/quit\r')
+            terminal.child.expect(pexpect.EOF, timeout=8)
+            terminal.child.close()
+            assert terminal.child.exitstatus == 0
+            print(f'PASS CLI configured models: width={width}, color={color}', flush=True)
+        finally:
+            if held:
+                held.set()
+            terminal.child.close(force=True)
+
+
+def main():
+    binary = Path(sys.argv[1]).resolve()
+    reports = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
+    if reports:
+        reports.mkdir(parents=True, exist_ok=True)
+    base = LoopbackHTTPServer(('127.0.0.1', 0), RecordingModel)
+    alternate = LoopbackHTTPServer(('127.0.0.1', 0), RecordingModel)
+    for server in [base, alternate]:
+        server.seen = queue.Queue()
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for width, color in [(120, True), (80, True), (60, False)]:
+            run(binary, base, alternate, width, color, reports)
+    finally:
+        for server in [base, alternate]:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == '__main__':
+    main()

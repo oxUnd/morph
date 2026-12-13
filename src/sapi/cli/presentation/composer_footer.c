@@ -7,6 +7,8 @@
 #include <nb/utf8.h>
 #include "terminal/text.h"
 #include "sapi/cli/presentation/terminal_text.h"
+#include "sapi/cli/services/sessions.h"
+#include "cJSON.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -135,10 +137,21 @@ static int cli_composer_footer_identity(struct cli_application *ctx, const struc
 	if (model_width > 24)
 		model_width = 24;
 
+	const cJSON *snapshot = cli_sessions_model_snapshot_borrow(ctx);
+	const cJSON *keys = cJSON_GetObjectItemCaseSensitive(snapshot, "model_keys");
+	const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(keys, "text"));
+	const char *actual = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(snapshot, "model"));
+	const cJSON *available = cJSON_GetObjectItemCaseSensitive(snapshot, "models_available");
+	nb_buf model NB_CLEANUP(nb_buf_destroy) = {0};
+	if (!nb_buf_printf(&model, "%s%s%s%s",
+		available && cJSON_IsFalse(available) ? "Unavailable models: " : "",
+		key && *key ? key : "", key && *key ? ": " : "",
+		actual ? actual : session->model[0] ? session->model
+			: runtime_config_borrow(ctx->runtime)->models.text.model))
+		return NB_ERR_NOMEM;
+
 	int rc = cli_composer_footer_field(
-		ctx, text,
-		session->model[0] ? session->model
-				 : runtime_config_borrow(ctx->runtime)->models.text.model,
+		ctx, text, nb_buf_cstr(&model),
 		model_width, ANSI_DIM, 0);
 	if (!rc)
 		rc = (nb_buf_append_cstr(text, " · ") ? 0 : NB_ERR_NOMEM);

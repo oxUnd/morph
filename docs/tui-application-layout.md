@@ -97,6 +97,13 @@ selection and completion. The model and permissions pages share
 `components/selector`. Child threads use the same feed formatting as the primary
 conversation through `presentation/messages`.
 
+Model queries and updates use the command worker and runtime client. The selector
+owns copied catalog labels and its callback data. A confirmed selection may wait
+for its query worker to finish before handing off to the next command worker;
+the UI never joins an unfinished query. Cancellation/shutdown releases a queued
+selection. Read-only command availability during a turn is a registration policy
+flag, shared by aliases, separate from the owner-thread execution flag.
+
 Floating chat panels use `cli_chat_overlay_mount`. Their host has an explicit
 higher sibling z-index than session feeds. A session switch can append a new
 scroll view after that host, so insertion order must not determine which one

@@ -15,6 +15,7 @@
 #include "sapi/cli/adapters/clipboard/clipboard.h"
 #include "sapi/cli/commands/registry.h"
 #include "sapi/cli/pages/model.h"
+#include "sapi/cli/commands/model.h"
 #include "sapi/cli/pages/chat.h"
 #include "sapi/cli/services/sessions.h"
 #include "sapi/cli/services/event_queue.h"
@@ -123,66 +124,6 @@ static int cli_runtime_command_copy(struct cli_application *ctx, int argc, char 
 	}
 
 	return rc;
-}
-
-static int cli_runtime_command_model(struct cli_application *ctx, int argc, char **argv)
-{
-	const char *name = cli_cmd_arg_borrow(argc, argv, 1);
-	if (argc > 2) {
-		CMD_ERROR(ctx, "usage: /model [normal|ultra|status|name]");
-		return NB_ERR_INVAL;
-	}
-
-	if (!name && ctx->presentation_mode != CLI_PRESENT_EVENTS_JSON &&
-	    cli_application_tui_borrow(ctx))
-		return cli_model_show(ctx);
-
-	if (name && (!strcmp(name, "normal") || !strcmp(name, "ultra"))) {
-		return cli_model_set_mode(ctx, !strcmp(name, "ultra"));
-	} else if (name && strcmp(name, "status")) {
-		int rc;
-		if (ctx->sessions) {
-			cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-			if (!params || !cJSON_AddStringToObject(params, "model", name))
-				return NB_ERR_NOMEM;
-
-			if (cli_sessions_current_id(ctx) > 0)
-				rc = cli_sessions_request_current(ctx, "session.update",
-					params, NULL);
-			else {
-				if (!cJSON_AddStringToObject(params, "scope", "defaults"))
-					return NB_ERR_NOMEM;
-
-				rc = cli_sessions_request(ctx, "model.update", params, NULL);
-			}
-		} else
-			rc = runtime_session_set_model(ctx->runtime, name);
-		if (rc != 0) {
-			CMD_ERROR(ctx, "model change failed: %s",
-				  nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
-			return rc;
-		}
-
-		CMD_OK(ctx, "model switched to: %s", name);
-	} else {
-		struct session current = {0};
-		int ultra = 0;
-		(void)runtime_session_current(ctx->runtime, &current);
-		int rc = cli_model_get_mode(ctx, &ultra);
-		if (rc != 0)
-			return rc;
-
-		if (name)
-			(void)cli_command_output_linef(ctx, CLI_OUTPUT_STYLE_PLAIN, 0,
-						       "current model: %s · mode: %s",
-						       current.model,
-						       ultra ? "ultra" : "normal");
-		else
-			(void)cli_command_output_linef(ctx, CLI_OUTPUT_STYLE_PLAIN, 0,
-						       "current model: %s", current.model);
-	}
-
-	return 0;
 }
 
 static enum cli_output_style cli_runtime_trace_step_style(enum react_step_type type)
@@ -1078,8 +1019,8 @@ static const struct cli_command cli_runtime_entries[] = {
 	{"/help", cli_runtime_command_help, "Show help for commands", "/help [command]", cli_command_owner_always},
 	{"/h", cli_runtime_command_help, "Alias for /help", "/h [command]", cli_command_owner_always},
 	{"/copy", cli_runtime_command_copy, "Copy the last assistant answer to clipboard", "/copy", NULL},
-	{"/model", cli_runtime_command_model, "Select Normal or Ultra, or switch model", "/model [normal|ultra|status|name]", cli_command_owner_without_arguments},
-	{"/m", cli_runtime_command_model, "Alias for /model", "/m [normal|ultra|status|name]", cli_command_owner_without_arguments},
+	{"/model", cli_model_command, "Select configured models or collaboration mode", "/model [type [key|--default]|status|list [type]|mode|normal|ultra|raw id]", cli_model_command_policy},
+	{"/m", cli_model_command, "Alias for /model", "/m [type [key|--default]|status|list [type]|mode|normal|ultra|raw id]", cli_model_command_policy},
 	{"/trace", cli_runtime_command_trace, "Show ReAct trace for current turn",
 	 "/trace [--from-db]", NULL},
 	{"/t", cli_runtime_command_trace, "Alias for /trace", "/t [--from-db]", NULL},

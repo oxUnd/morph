@@ -22,7 +22,7 @@ def main():
                 terminal.pump(.2)
                 start = len(terminal.raw)
                 # Trailing spaces wrap the submitted command without adding arguments.
-                terminal.send('/model' + ' ' * columns)
+                terminal.send('/model mode' + ' ' * columns)
                 terminal.send('\r')
                 wait_for(terminal, lambda: 'Select Model Mode' in
                          '\n'.join(terminal.screen.display))

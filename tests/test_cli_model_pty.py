@@ -147,7 +147,7 @@ def main():
                     terminal.model_history_marker = marker
                     initial = (directory / 'config.toml').read_text()
                     start = len(terminal.raw)
-                    terminal.send('/model\r')
+                    terminal.send('/model mode\r')
                     panel(terminal)
                     for width in (60, 120, 80, columns):
                         terminal.child.setwinsize(32, width)
@@ -160,7 +160,7 @@ def main():
                     assert (directory / 'config.toml').read_text() == initial
                     terminal.send('\x1b[A')
                     assert '/model' in terminal.screen.display[composer(terminal)]
-                    terminal.send('\x15/m\r')
+                    terminal.send('\x15/m mode\r')
                     panel(terminal)
                     terminal.send('\x1b[200~2\r\x1b[201~')
                     assert (directory / 'config.toml').read_text() == initial
@@ -193,7 +193,7 @@ def main():
                     wait_for(terminal, lambda: f'ULTRA_VERIFIED_{columns}' in '\n'.join(terminal.screen.display)
                              and 'Working ·' not in '\n'.join(terminal.screen.display))
                     terminal.model_history_marker = f'ULTRA_VERIFIED_{columns}'
-                    terminal.send('/model\r')
+                    terminal.send('/model mode\r')
                     panel(terminal, True)
                     terminal.send('\x1b[A\r')
                     wait_for(terminal, lambda: 'model mode: normal' in '\n'.join(terminal.screen.display))

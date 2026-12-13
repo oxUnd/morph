@@ -41,6 +41,13 @@ Do not assume an older installed binary supports unreleased source changes.
 - Named text/image/video/audio options (`models` keys, per-key tables,
   inheritance, complete connection selection and saved runtime model_key):
   `*morph-model-options*` and [named model options](references/configuration.md#named-model-options).
+  CLI `/model` (`/m`) opens configured text choices; `/model image|video|audio`
+  opens another type. `/model <type> <key>` selects the complete saved session
+  binding; `--default` resets it. `/model status` and `/model list [type]` remain
+  available during a turn. `/model mode` retains Normal/Ultra collaboration.
+  `/model raw <id>` and legacy `/model <id>` keep current-connection semantics.
+  Vision has no alias picker. The CLI displays capabilities already in the
+  catalog; it does not add generation parameter overrides to the core.
   Canvas model choices come from these configured options; no raw model entry.
   Media calls with `model_key=""` choose the original configured default;
   omission outside Canvas retains the session binding.
