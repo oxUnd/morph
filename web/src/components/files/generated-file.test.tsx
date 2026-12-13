@@ -23,6 +23,59 @@ afterEach(() => {
 });
 
 describe("file media card", () => {
+  it.each(["image/png", "video/mp4"])(
+    "shows nearby %s specifications while its large preview stays unloaded",
+    async (mime) => {
+      let enter = () => {};
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+            enter = () => callback([{ isIntersecting: true }]);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      const video = mime.startsWith("video/");
+      const selected = {
+        ...file,
+        path: video ? "clip.mp4" : "cat.png",
+        name: video ? "clip.mp4" : "cat.png",
+        mime,
+        size_bytes: 64 * 1024 * 1024,
+        generation: undefined,
+        stream_url: "/api/sessions/s/files/content?path=media",
+      };
+      vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+      const download = vi.spyOn(api, "fileContent");
+      const details = vi.spyOn(api, "fileMediaInfo").mockResolvedValue({
+        width: 720,
+        height: 1280,
+        ...(video ? { frame_rate: 30000 / 1001, duration_seconds: 14.96, has_audio: false } : {}),
+      });
+      const client = new QueryClient();
+      const view = render(
+        <QueryClientProvider client={client}>
+          <FileMedia sessionId="s" reference={selected} alt="Portrait" />
+        </QueryClientProvider>,
+      );
+      const preview = await screen.findByRole("button", { name: `${selected.name} Preview` });
+      expect(details).not.toHaveBeenCalled();
+      act(() => enter());
+      expect(await screen.findByText("9:16")).toBeTruthy();
+      expect(screen.getByText("720 × 1280")).toBeTruthy();
+      expect(preview.getAttribute("aria-expanded")).toBe("false");
+      expect(download).not.toHaveBeenCalled();
+      expect(view.container.querySelector("video,img")).toBeNull();
+      if (video) {
+        expect(screen.getByText("29.97 fps")).toBeTruthy();
+        expect(screen.getByText("No audio")).toBeTruthy();
+      } else expect(screen.queryByText(/fps/)).toBeNull();
+      client.clear();
+    },
+  );
+
   it.each(["workspace", "output"] as const)(
     "uses the same collapsed image card for %s files without generation metadata",
     async (root) => {

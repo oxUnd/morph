@@ -10,6 +10,7 @@
 #include "sapi/fastcgi/security.h"
 #include "sapi/fastcgi/auth.h"
 #include "sapi/fastcgi/services/video_clip.h"
+#include "sapi/fastcgi/services/media_info.h"
 #include "errors.h"
 #include <nb/cleanup.h>
 #include <nb/encoding.h>
@@ -1194,6 +1195,69 @@ void handle_upload_file(request_t *request)
 
 	upload.committed = 1;
 	reply_201_json(request, body);
+}
+
+void handle_file_media(request_t *request)
+{
+	struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
+	int rc = file_resolve(request, &file);
+	if (rc) {
+		file_error(request, rc);
+		return;
+	}
+
+	const char *mime = file_mime(file.path);
+	int video = !strncmp(mime, "video/", 6);
+	if (!S_ISREG(file.info.st_mode) || (!video && strncmp(mime, "image/", 6))) {
+		reply_400(request, "Media details are unavailable for this file.");
+		return;
+	}
+
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
+		file_metadata(file.root, file.path, &file.info, 0);
+	char expected[256] = {0};
+	rc = query_string(request, "version", expected, sizeof(expected));
+	const char *version = cJSON_GetStringValue(
+		cJSON_GetObjectItemCaseSensitive(metadata, "version"));
+	if (!metadata || rc) {
+		file_error(request, rc ? rc : NB_ERR_NOMEM);
+		return;
+	}
+
+	if (*expected && strcmp(expected, version)) {
+		reply_json(request, 409, "{\"error\":\"The media file changed. Refresh its metadata.\"}");
+		return;
+	}
+
+	cJSON *media NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	rc = fcgi_media_info_copy(request, file.fd, video, &media);
+	if (rc) {
+		reply_json(request, rc == NB_ERR_NOT_FOUND ? 503 : 400,
+			"{\"error\":\"Could not read media details. ffprobe is required.\"}");
+		return;
+	}
+
+	struct stat latest;
+	if (fstat(file.fd, &latest)) {
+		file_error(request, nb_status_from_errno(errno, NULL));
+		return;
+	}
+
+	cJSON *updated NB_CLEANUP(cJSON_DeleteOwner) =
+		file_metadata(file.root, file.path, &latest, 0);
+	const char *current = cJSON_GetStringValue(
+		cJSON_GetObjectItemCaseSensitive(updated, "version"));
+	if (!current || strcmp(version, current)) {
+		reply_json(request, 409, "{\"error\":\"The media file changed. Refresh its metadata.\"}");
+		return;
+	}
+
+	if (!cJSON_AddStringToObject(media, "version", version)) {
+		file_error(request, NB_ERR_NOMEM);
+		return;
+	}
+
+	file_reply_json(request, media);
 }
 
 void handle_file_meta(request_t *request)

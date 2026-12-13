@@ -1639,14 +1639,33 @@ memory-heavy requests per process; temporary 429 failures support retry.
 Use HTTPS and a recipient-accessible hostname;
 localhost URLs cannot be shared across computers.
 
-Managed images and generated files referenced in final replies use compact file
-cards with titles and metadata. Workspace images use the same card as generated
-images. Intermediate outputs use execution-file links.
+Managed images, videos and generated files referenced in final replies use compact
+file cards with titles and metadata. Ordinary image/video Markdown links and
+embedded media use the same cards, including workspace files. Intermediate outputs
+use execution-file links. Image cards show actual pixel dimensions and display
+aspect ratio. Video cards also show available duration, average frame rate, codec
+and audio presence/codec, including fractional rates such as 29.97 fps. Rotation
+and nonsquare video pixels are included in the display aspect ratio. Unknown
+values remain absent, rather than guessed from prompts or generation settings.
+File-manager image/video viewers reuse the same details bar above the preview,
+with the same version cache as reply cards. If probing fails, native preview
+dimensions/duration remain available without invented FPS or codec values.
+Shared Canvas previews use only their authorized decoder measurements and keep
+their cache separate from private managed files. Converted HEIC preview dimensions
+are not reported as original dimensions.
 Cards and expanded previews fit the available width; actions wrap as needed.
 Narrow cards and file previews use icon actions with **Add to canvas** and
 **Use in message** hover labels, keeping the conversation free of overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
-PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview.
+PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview,
+without autoplay. Visible cards fetch media details separately through
+**GET /api/sessions/:id/files/media**, using the existing authorized root/path or
+artifact reference and optional exact file version. This read-only endpoint uses
+ffprobe on the confined file descriptor, a five-second deadline, bounded output
+and fd-only input protocols. It never runs a model or transcodes media. Two detail
+requests run concurrently; unmounted queued requests cancel, and results cache by
+file version. Missing ffprobe, unreadable headers or unsupported formats leave
+the card usable with unavailable details; native previews can still supply dimensions.
 For generated files, activate the question-mark control to open the recorded
 generation prompt, including in file previews. The window stays within the
 viewport; long prompts scroll beneath its fixed **Copy** and **Retry** controls.
@@ -1817,7 +1836,8 @@ authenticated byte-range reads with an 8 MiB metadata budget. Videos without
 artwork use a temporary native player to capture a frame. Two preview jobs may
 run, including at most one HEIC decoder, with a thirty-second total deadline.
 Unmounting cancels work; worker heaps, video sources and blob URLs are released.
-File access reads original bytes and never starts ffmpeg/ffprobe. Downloads
+Content access reads original bytes and never starts ffmpeg/ffprobe. The separate
+media-details endpoint uses bounded ffprobe header reads as described above. Downloads
 retain original data, including when the visible preview is a converted JPEG.
 Names, sizes and creation/modification times remain visible in both layouts.
 All tabs virtualize rows with dynamic heights; Arrow keys and Home/End navigate

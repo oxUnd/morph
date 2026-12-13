@@ -22,6 +22,7 @@ from test_fastcgi_canvas_api import verify_canvas_workspace, verify_canvas_tools
 from test_fastcgi_session_titles import verify_session_titles
 from test_fastcgi_canvas_clipboard import verify_canvas_clipboard
 from test_fastcgi_input_resources import verify_input_resources
+from test_fastcgi_media_info import verify_media_info
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -1068,6 +1069,7 @@ api_key = "audio-controls-test-key"
                     assert web_database.execute('SELECT count(*) FROM fcgi_response_feedback').fetchone()[0] == 0
                 verify_canvas_clipboard(call, endpoint, workspace, admin_auth, other_auth)
                 verify_input_resources(call, endpoint, workspace, admin_auth, other_auth, user, other)
+                verify_media_info(call, endpoint, workspace, admin_auth, other_auth)
                 print('PASS: persistent response ratings, cancellation, ownership, stale IDs, restart and deletion')
                 print('PASS: administrator roles, disablement, invitation lifecycle, concurrency and restart')
                 print('PASS: two real logins have distinct workspaces and cannot cross file endpoints')

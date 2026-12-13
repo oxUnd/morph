@@ -328,6 +328,16 @@ orientation before provider calls: export a normalized PNG copy first. Browser
 crop and expansion already render a normalized PNG; background removal has no
 region-coordinate restriction. Unsupported masks, seeds and transparency fail
 explicitly.
+In Web replies, managed image and video links
+use compact media cards. Their visible details show actual pixel dimensions and
+display aspect ratio. Video cards also show available duration, average frame
+rate, codec and audio presence. Preview expands the media without autoplay.
+The file manager's image/video viewer uses the same information bar above its
+preview. Missing header details can fall back to native preview dimensions and
+duration; frame rate and codecs are never guessed.
+Nearby cards request authenticated, version-bound file headers; two detail
+requests run at once. The server requires ffprobe and bounds each probe to five
+seconds. Unavailable details do not block opening or downloading the file.
 Chat is the only entry point for generation execution. Canvas submits creative
 intent to its owning conversation; every new step/variant executes in an existing
 Chat child-agent turn. The root Chat agent coordinates and may reuse completed

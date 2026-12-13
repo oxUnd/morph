@@ -1,0 +1,66 @@
+import type { MediaInfo } from "./files";
+
+export function mediaAspectRatio(info: MediaInfo) {
+  let width = info.aspect_width ?? info.width;
+  let height = info.aspect_height ?? info.height;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return "";
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height))
+    return `${Number((width / height).toFixed(3))}:1`;
+  while (height) [width, height] = [height, width % height];
+  return `${(info.aspect_width ?? info.width) / width}:${(info.aspect_height ?? info.height) / width}`;
+}
+
+export function mediaFrameRate(rate?: number) {
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0
+    ? `${Number(rate.toFixed(2))} fps`
+    : "";
+}
+
+export function mediaDuration(seconds?: number) {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return "";
+  return `${Number(seconds.toFixed(2))} s`;
+}
+
+export function mediaCodec(codec: string) {
+  return (
+    ({ h264: "H.264", hevc: "HEVC", av1: "AV1", vp9: "VP9", vp8: "VP8" } as Record<string, string>)[
+      codec
+    ] ?? codec.toUpperCase()
+  );
+}
+
+export class MediaInfoQueue {
+  private pending: (() => void)[] = [];
+  private active = 0;
+
+  run<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) return reject(signal.reason);
+      if (this.pending.length >= 64) return reject(new Error("Media detail queue is full."));
+      const abort = () => {
+        this.pending = this.pending.filter((entry) => entry !== start);
+        reject(signal.reason);
+      };
+      const start = () => {
+        signal.removeEventListener("abort", abort);
+        this.active++;
+        Promise.resolve()
+          .then(work)
+          .then(resolve, reject)
+          .finally(() => {
+            this.active--;
+            this.drain();
+          });
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      this.pending.push(start);
+      this.drain();
+    });
+  }
+
+  private drain() {
+    while (this.active < 2 && this.pending.length) this.pending.shift()?.();
+  }
+}
+
+export const mediaInfoRequests = new MediaInfoQueue();

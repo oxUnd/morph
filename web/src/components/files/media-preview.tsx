@@ -1,15 +1,19 @@
+import type { MediaInfo } from "@/lib/files";
+
 export function MediaPreview({
   name,
   mime,
   url,
   onError,
   compact = false,
+  onInfo,
 }: {
   name: string;
   mime: string;
   url: string;
   onError: () => void;
   compact?: boolean;
+  onInfo?: (info: MediaInfo) => void;
 }) {
   const fitted = "block h-auto max-h-full w-auto max-w-full flex-none object-contain";
   return (
@@ -17,7 +21,18 @@ export function MediaPreview({
       className={`absolute inset-0 flex min-h-0 min-w-0 items-center justify-center overflow-hidden bg-muted/30 ${compact ? "p-1" : "p-4"}`}
     >
       {mime.startsWith("image/") ? (
-        <img className={fitted} src={url} alt={name} onError={onError} />
+        <img
+          className={fitted}
+          src={url}
+          alt={name}
+          onError={onError}
+          onLoad={(event) =>
+            onInfo?.({
+              width: event.currentTarget.naturalWidth,
+              height: event.currentTarget.naturalHeight,
+            })
+          }
+        />
       ) : mime.startsWith("video/") ? (
         // biome-ignore lint/a11y/useMediaCaption: generated video does not ship captions
         <video
@@ -28,6 +43,14 @@ export function MediaPreview({
           preload="metadata"
           className={fitted}
           onError={onError}
+          onLoadedMetadata={(event) => {
+            const video = event.currentTarget;
+            onInfo?.({
+              width: video.videoWidth,
+              height: video.videoHeight,
+              duration_seconds: video.duration,
+            });
+          }}
         />
       ) : (
         // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions

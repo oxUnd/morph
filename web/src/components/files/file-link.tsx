@@ -1,10 +1,11 @@
-import { ChevronRight, FileText } from "lucide-react";
+import { ChevronRight, FileImage, FileText, FileVideo } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { useFileManager } from "@/lib/file-context";
-import type { FileReference } from "@/lib/files";
+import { type FileReference, fileKey, isHeif, type MediaInfo } from "@/lib/files";
 import { cn, formatBytes } from "@/lib/utils";
 import { FileActions } from "./file-actions";
+import { FileMediaDetails } from "./file-media-details";
 
 const FileLinkScope = createContext(false);
 
@@ -59,17 +60,27 @@ export function FileMedia({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [nearby, setNearby] = useState(false);
+  const [measured, setMeasured] = useState<{ key: string; info: MediaInfo }>();
   const card = useRef<HTMLSpanElement>(null);
   const nested = useContext(FileLinkScope);
   const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference, {
     preview: !generated || expanded,
     collapseGenerated: !expanded,
     collapseImages: !expanded,
+    collapseVideos: !expanded,
     thumbnail: nearby,
   });
   const file = metadata.data;
   const mediaUrl = streamUrl || objectUrl;
-  const collapsible = generated || !!file?.generation || !!file?.mime.startsWith("image/");
+  const visual = /^(image|video)\//.test(file?.mime ?? "");
+  const video = !!file?.mime.startsWith("video/");
+  const collapsible = generated || !!file?.generation || visual;
+  const identity = file ? `${fileKey(file)}:${file.version ?? file.modified_at}` : "";
+  function remember(width: number, height: number, duration?: number) {
+    if (file && isHeif(file)) return;
+    if (width > 0 && height > 0)
+      setMeasured({ key: identity, info: { width, height, duration_seconds: duration } });
+  }
   useEffect(() => {
     if (!collapsible || !card.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
@@ -92,16 +103,28 @@ export function FileMedia({
   const media =
     file?.mime.startsWith("image/") && mediaUrl ? (
       <FileLink reference={file} className="block max-w-full">
-        <img alt={alt} src={mediaUrl} className="my-3 max-h-[460px] max-w-full object-contain" />
+        <img
+          alt={alt}
+          src={mediaUrl}
+          className="my-3 max-h-[460px] max-w-full object-contain"
+          onLoad={(event) =>
+            remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+          }
+        />
       </FileLink>
     ) : file?.mime.startsWith("video/") && mediaUrl ? (
       // biome-ignore lint/a11y/useMediaCaption: generated media does not ship captions
       <video
+        aria-label={file.name}
         src={mediaUrl}
         controls
         playsInline
         preload="metadata"
         className="my-3 max-h-[460px] max-w-full"
+        onLoadedMetadata={(event) => {
+          const player = event.currentTarget;
+          remember(player.videoWidth, player.videoHeight, player.duration);
+        }}
       />
     ) : file?.mime.startsWith("audio/") && mediaUrl ? (
       // biome-ignore lint/a11y/useMediaCaption: generated audio does not ship captions
@@ -126,12 +149,24 @@ export function FileMedia({
     return (
       <span
         ref={card}
+        data-media-card={video ? "video" : visual ? "image" : "file"}
         className="@container/file my-3 block w-full min-w-0 max-w-full rounded-xl border border-border bg-card"
       >
         <span className="flex items-center gap-3 px-4 pt-3">
           <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
             {file?.mime.startsWith("image/") && objectUrl ? (
-              <img src={objectUrl} alt="" className="size-full object-cover" />
+              <img
+                src={objectUrl}
+                alt=""
+                className="size-full object-cover"
+                onLoad={(event) =>
+                  remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+                }
+              />
+            ) : video ? (
+              <FileVideo className="size-5" />
+            ) : visual ? (
+              <FileImage className="size-5" />
             ) : (
               <FileText className="size-5" />
             )}
@@ -152,6 +187,14 @@ export function FileMedia({
               >
                 {file.name}
               </span>
+            )}
+            {file && visual && (
+              <FileMediaDetails
+                sessionId={sessionId}
+                file={file}
+                enabled={nearby || expanded}
+                measured={measured?.key === identity ? measured.info : undefined}
+              />
             )}
           </span>
         </span>

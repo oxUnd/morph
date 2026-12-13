@@ -71,6 +71,7 @@ set(FCGI_SOURCES
     presentation/session_title.c
     presentation/response_feedback.c
     services/video_clip.c
+    services/media_info.c
     services/input_resources.c
     services/canvas_tools.c
     services/canvas_actions.c

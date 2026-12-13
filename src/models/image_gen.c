@@ -92,8 +92,11 @@ static int image_tiff_orientation(const unsigned char *bytes, size_t length)
 	return orientation;
 }
 
-static int image_source_orientation(const unsigned char *bytes, size_t length)
+int image_source_orientation(const unsigned char *bytes, size_t length)
 {
+	if (!bytes && length)
+		return 0;
+
 	if (length >= 8 && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8)) {
 		for (size_t offset = 8; length - offset >= 12;) {
 			size_t chunk_length = image_exif_u32(bytes + offset, false);

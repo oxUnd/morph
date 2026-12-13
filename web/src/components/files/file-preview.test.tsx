@@ -1,13 +1,93 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import type { ManagedFile } from "@/lib/files";
 import { mediaImages } from "@/lib/media-image";
 import { FilePreview } from "./file-preview";
 
 afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.spyOn(api, "fileMediaInfo").mockRejectedValue(new Error("Details unavailable"));
+});
 
 const source = Array.from({ length: 80 }, (_, line) => `source line ${line + 1}`).join("\n");
+
+it.each([
+  { name: "portrait.png", mime: "image/png", width: 1776, height: 2368, ratio: "3:4" },
+  { name: "movie.mp4", mime: "video/mp4", width: 720, height: 1280, ratio: "9:16" },
+])(
+  "shows the same actual media details in the $name viewer",
+  async ({ name, mime, width, height, ratio }) => {
+    vi.mocked(api.fileMediaInfo).mockResolvedValue({
+      width,
+      height,
+      frame_rate: 24,
+      duration_seconds: 14.96,
+      video_codec: "h264",
+      audio_codec: "aac",
+      has_audio: true,
+    });
+    const view = preview(name, mime, "media");
+    expect(await screen.findByText(ratio)).toBeTruthy();
+    expect(screen.getByRole("note", { name: `${name} media details` }).textContent).toContain(
+      `${width} × ${height}`,
+    );
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+    if (mime.startsWith("video/")) {
+      expect(screen.getByText("24 fps")).toBeTruthy();
+      expect(screen.getByText("14.96 s")).toBeTruthy();
+      expect(screen.getByText("H.264")).toBeTruthy();
+      expect(screen.getByText("AAC audio")).toBeTruthy();
+      expect(view.container.querySelector("video")?.autoplay).toBe(false);
+    } else expect(screen.queryByText(/fps/)).toBeNull();
+  },
+);
+
+it("uses native image dimensions when header details are unavailable", async () => {
+  preview("native.png", "image/png", "image");
+  const image = await screen.findByRole("img", { name: "native.png" });
+  Object.defineProperties(image, { naturalWidth: { value: 1200 }, naturalHeight: { value: 800 } });
+  fireEvent.load(image);
+  expect(await screen.findByText("3:2")).toBeTruthy();
+  expect(screen.getByText("1200 × 800")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps shared Canvas dimensions separate from private managed-file metadata", async () => {
+  const file: ManagedFile = {
+    root: "workspace",
+    path: "photo.png",
+    name: "Shared photo",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 10,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "canvasFile").mockResolvedValue(new Blob(["image"], { type: "image/png" }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const client = new QueryClient();
+  client.setQueryData(["file-media", "s", "workspace:photo.png", 1], { width: 1776, height: 2368 });
+  render(
+    <QueryClientProvider client={client}>
+      <FilePreview
+        sessionId="s"
+        reference={file}
+        canvasFile={{ itemId: "shared-card", file }}
+        onLocation={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const image = await screen.findByRole("img", { name: file.name });
+  Object.defineProperties(image, { naturalWidth: { value: 160 }, naturalHeight: { value: 90 } });
+  fireEvent.load(image);
+  expect(await screen.findByText("16:9")).toBeTruthy();
+  expect(screen.queryByText("3:4")).toBeNull();
+  expect(api.fileMediaInfo).not.toHaveBeenCalled();
+  client.clear();
+});
 
 function preview(
   name: string,

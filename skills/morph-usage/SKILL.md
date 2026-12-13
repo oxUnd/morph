@@ -180,7 +180,9 @@ Do not assume an older installed binary supports unreleased source changes.
   chronological execution/feedback boundaries, event replay deduplication,
   cross-page transcript order and loading earlier messages,
   intermediate-output file links, response copy/quote/share,
-  server-persisted helpful/unhelpful ratings, title editing, compact image/generated-file cards,
+  server-persisted helpful/unhelpful ratings, title editing, compact image/video/generated-file cards,
+  visible actual dimensions/aspect ratios and video duration/FPS/codec/audio details
+  shared by reply cards and file-manager viewers,
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompt copying and retry messages, reusing files as message attachments,
   public response snapshot links, copied attachments and share revocation,

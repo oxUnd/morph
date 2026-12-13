@@ -61,6 +61,15 @@ describe("message media stability", () => {
 
   beforeEach(() => {
     client = new QueryClient();
+    vi.spyOn(api, "fileMediaInfo").mockResolvedValue({
+      width: 720,
+      height: 1280,
+      frame_rate: 30000 / 1001,
+      duration_seconds: 14.96,
+      has_audio: true,
+      audio_codec: "aac",
+      video_codec: "h264",
+    });
     createUrl.mockReset().mockImplementation(() => `blob:preview-${createUrl.mock.calls.length}`);
     revokeUrl.mockReset();
     vi.stubGlobal(
@@ -116,6 +125,7 @@ describe("message media stability", () => {
     const view = render(
       <Preview client={client} manager={manager} content="![Generated clip](clip.mp4)" />,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "clip.mp4 Preview" }));
     await waitFor(() => expect(view.container.querySelector("video")).not.toBeNull());
     const video = view.container.querySelector("video") as HTMLVideoElement;
     video.currentTime = 12;
@@ -204,5 +214,33 @@ describe("message media stability", () => {
     expect(document.activeElement).toBe(link);
     expect(createUrl).toHaveBeenCalledOnce();
     expect(revokeUrl).not.toHaveBeenCalled();
+  });
+
+  it("renders an ordinary video link as a collapsed card with actual specifications", async () => {
+    seed("clip.mp4", "video/mp4");
+    const view = render(
+      <Preview client={client} manager={manager} content="[**修正版视频**](clip.mp4)" />,
+    );
+    expect(await screen.findByRole("button", { name: "clip.mp4 Preview" })).toBeTruthy();
+    expect(view.container.querySelector('[data-media-card="video"]')).toBeTruthy();
+    expect(screen.getByText("修正版视频")).toBeTruthy();
+    expect(view.container.querySelector("video")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "clip.mp4 Preview" }));
+    expect(await screen.findByText("9:16")).toBeTruthy();
+    expect(screen.getByText("720 × 1280")).toBeTruthy();
+    expect(screen.getByText("29.97 fps")).toBeTruthy();
+    expect(screen.getByText("14.96 s")).toBeTruthy();
+    expect(screen.getByText("AAC audio")).toBeTruthy();
+    expect(screen.getByText("H.264")).toBeTruthy();
+    expect(view.container.querySelector("video")?.autoplay).toBe(false);
+  });
+
+  it("uses the same image card for ordinary local image links", async () => {
+    seed("image.png", "image/png");
+    const view = render(
+      <Preview client={client} manager={manager} content="[Portrait](image.png)" />,
+    );
+    expect(await screen.findByRole("button", { name: "image.png Preview" })).toBeTruthy();
+    expect(view.container.querySelector('[data-media-card="image"]')).toBeTruthy();
   });
 });

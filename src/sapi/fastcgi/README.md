@@ -210,6 +210,7 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | GET | `/api/sessions/:id/files` | File manager directory page: `root?`, `path?`, `offset?`, `limit?` |
 | POST | `/api/sessions/:id/files?name=...` | Raw `application/octet-stream` upload (64 MiB), returns file metadata (201) |
 | GET | `/api/sessions/:id/files/meta` | File metadata by `root?` + `path`, or `artifact` ID |
+| GET | `/api/sessions/:id/files/media` | Actual image/video dimensions and video stream details; optional exact `version` |
 | GET | `/api/sessions/:id/files/content` | Authenticated binary download using the same reference |
 | GET | `/api/sessions/:id/artifacts` | Owned registered artifacts |
 | GET | `/api/artifacts/:artifact/meta` | Owned artifact metadata |
@@ -799,10 +800,25 @@ recipients can reach. Localhost links are local, and link-preview crawlers canno
 read fragment capabilities. Custom gateways must forward Authorization. The
 store retains shares until the owner revokes them or deletes the session.
 
-Managed images in replies, including workspace images, use the same compact file
-card as generated output, with a title and metadata; expanding
+Managed image/video links in replies, including workspace files and ordinary
+Markdown links, use the same compact file card as generated output, with a title
+and metadata. Cards expose actual dimensions and display aspect ratio; videos
+also expose available duration, average FPS, codec and audio presence/codec.
+Rotation and pixel aspect ratio affect the displayed ratio. Unknown details are
+omitted. The file-manager image/video viewer reuses the same details bar above
+its preview and shares the version-keyed metadata cache. Native preview measurements
+can supply missing dimensions/duration; shared Canvas measurements are isolated
+from private managed-file cache entries. Converted HEIC dimensions never stand in
+for original pixels. Expanding
 **Preview** loads its full media. Nearby cards may load image thumbnails up to
-2 MiB (PNG/JPEG/GIF/WebP). Larger images and videos stay unloaded until preview.
+2 MiB (PNG/JPEG/GIF/WebP). Larger images and videos stay unloaded until preview,
+without autoplay. A separate `/files/media` request uses the same confined reader
+and authorization as file metadata/content. It requires ffprobe, accepts an exact
+version (409 on change), and probes only inherited descriptors with fd-only input
+protocols, allowlisted formats, a five-second deadline and 32 KiB output bound.
+No model execution or media encoding occurs. The client fetches at most two detail
+requests at once, cancels unmounted requests and caches by file version. Probe
+failure leaves the card's preview and reuse actions available.
 Generated image/video/file viewers expose a question-mark control that opens the
 exact recorded generation prompt. The popover stays within the viewport and
 scrolls long prompts beneath its Copy/Retry toolbar; close it with Escape, the

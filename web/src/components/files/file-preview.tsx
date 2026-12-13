@@ -14,11 +14,13 @@ import {
   fileKey,
   isHeif,
   type ManagedFile,
+  type MediaInfo,
   PREVIEW_MAX_BYTES,
 } from "@/lib/files";
 import { prepareHtmlPreview } from "@/lib/html-preview";
 import { formatBytes } from "@/lib/utils";
 import { FileActions } from "./file-actions";
+import { FileMediaDetails } from "./file-media-details";
 import { MediaPreview } from "./media-preview";
 
 function HtmlPreview({
@@ -118,8 +120,12 @@ export function FilePreview({
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [failedMediaUrl, setFailedMediaUrl] = useState("");
+  const [measured, setMeasured] = useState<{ identity: string; info: MediaInfo }>();
   const file = metadata.data;
   const mediaUrl = streamUrl || objectUrl;
+  const identity = file
+    ? `${canvasFile?.itemId ?? "owned"}:${fileKey(file)}:${file.version ?? file.modified_at}`
+    : "";
   const mediaError = !!mediaUrl && failedMediaUrl === mediaUrl;
   useEffect(() => {
     if (file) onLocation(file);
@@ -211,35 +217,46 @@ export function FilePreview({
   if (!file) return null;
   return (
     <div className="@container/file flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-        <span className="mr-auto text-xs text-muted-foreground">
-          {formatBytes(file.size_bytes)}
-        </span>
-        {(html || markdown) && !canvasFile && (
-          <fieldset className="flex gap-1" aria-label="File view">
-            <Button
-              size="sm"
-              variant={source ? "ghost" : "secondary"}
-              aria-pressed={!source}
-              onClick={() => setSource(false)}
-            >
-              Preview
-            </Button>
-            <Button
-              size="sm"
-              variant={source ? "secondary" : "ghost"}
-              aria-pressed={source}
-              onClick={() => setSource(true)}
-            >
-              Source
-            </Button>
-          </fieldset>
+      <div className="min-w-0 shrink-0 border-b border-border px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="mr-auto text-xs text-muted-foreground">
+            {formatBytes(file.size_bytes)}
+          </span>
+          {(html || markdown) && !canvasFile && (
+            <fieldset className="flex gap-1" aria-label="File view">
+              <Button
+                size="sm"
+                variant={source ? "ghost" : "secondary"}
+                aria-pressed={!source}
+                onClick={() => setSource(false)}
+              >
+                Preview
+              </Button>
+              <Button
+                size="sm"
+                variant={source ? "secondary" : "ghost"}
+                aria-pressed={source}
+                onClick={() => setSource(true)}
+              >
+                Source
+              </Button>
+            </fieldset>
+          )}
+          {!canvasFile && <FileActions file={file} />}
+          <Button size="sm" variant="ghost" disabled={downloading} onClick={() => void download()}>
+            <Download />
+            {downloading ? "Downloading…" : "Download"}
+          </Button>
+        </div>
+        {/^(image|video)\//.test(file.mime) && (
+          <FileMediaDetails
+            sessionId={sessionId}
+            file={file}
+            enabled={!canvasFile}
+            canvasItemId={canvasFile?.itemId}
+            measured={measured?.identity === identity ? measured.info : undefined}
+          />
         )}
-        {!canvasFile && <FileActions file={file} />}
-        <Button size="sm" variant="ghost" disabled={downloading} onClick={() => void download()}>
-          <Download />
-          {downloading ? "Downloading…" : "Download"}
-        </Button>
       </div>
       {downloadError && (
         <p role="alert" className="shrink-0 break-words px-4 py-2 text-xs text-destructive">
@@ -290,6 +307,10 @@ export function FilePreview({
             mime={isHeif(file) && !canvasFile ? "image/jpeg" : file.mime}
             url={mediaUrl}
             onError={() => setFailedMediaUrl(mediaUrl)}
+            onInfo={(info) => {
+              if (!isHeif(file) && info.width > 0 && info.height > 0)
+                setMeasured({ identity, info });
+            }}
           />
         ) : (
           <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">

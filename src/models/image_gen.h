@@ -37,6 +37,9 @@ struct image_input_snapshot {
 	int orientation;
 };
 
+/* EXIF orientation from borrowed encoded bytes; zero means malformed metadata. */
+int image_source_orientation(const unsigned char *bytes, size_t length);
+
 /* Private byte-identical input retained under the output root for one request.
  * Cleanup removes the snapshot. Occupied output is rejected. */
 int image_input_snapshot_create(const char *source, const char *output_dir,

@@ -17,6 +17,7 @@ export function useManagedFile(
     preview?: boolean;
     collapseGenerated?: boolean;
     collapseImages?: boolean;
+    collapseVideos?: boolean;
     thumbnail?: boolean;
     canvasFile?: CanvasFileSource;
   } = {},
@@ -37,7 +38,8 @@ export function useManagedFile(
   const preview =
     options.preview !== false &&
     !(options.collapseGenerated && file?.generation) &&
-    !(options.collapseImages && file?.mime.startsWith("image/"));
+    !(options.collapseImages && file?.mime.startsWith("image/")) &&
+    !(options.collapseVideos && file?.mime.startsWith("video/"));
   const streamUrl =
     preview && !heif && nativeMedia && file?.stream_url
       ? api.fileStreamUrl(file.stream_url, file.version)

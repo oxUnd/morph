@@ -1,0 +1,99 @@
+"""Probe real media headers through the authenticated managed-file boundary."""
+import json
+import shutil
+import subprocess
+import struct
+import urllib.parse
+
+
+def verify_media_info(call, endpoint, workspace, owner_auth, other_auth):
+    ffmpeg = shutil.which('ffmpeg')
+    assert ffmpeg and shutil.which('ffprobe'), 'Media details require ffmpeg/ffprobe fixtures'
+    status, _, raw = call(endpoint, 'POST', '/api/sessions',
+                          {'name': 'Media details acceptance'}, extra=owner_auth)
+    assert status == 201, (status, raw)
+    session = json.loads(raw)['id']
+    files = f'/api/sessions/{session}/files'
+    source = workspace / 'media-info-source.mp4'
+    rotated = workspace / 'media-info-rotated.mov'
+    silent = workspace / 'media-info-silent.mp4'
+    anamorphic = workspace / 'media-info-anamorphic.mp4'
+    image = workspace / 'media-info-image.png'
+    oriented = workspace / 'media-info-oriented.jpg'
+    covered = workspace / 'media-info-covered.mp4'
+    corrupt = workspace / 'media-info-corrupt.mp4'
+    text = workspace / 'media-info-text.txt'
+
+    def run(arguments):
+        subprocess.run([ffmpeg, '-v', 'error', '-y', *arguments],
+                       check=True, capture_output=True, timeout=10)
+
+    def probe(path, auth=owner_auth, **options):
+        query = urllib.parse.urlencode({'root': 'workspace', 'path': path.name, **options})
+        return call(endpoint, 'GET', files + '/media', query=query, extra=auth)
+
+    try:
+        run(['-f', 'lavfi', '-i', 'color=red:size=160x90:rate=30000/1001:duration=1.1',
+             '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.1',
+             '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', str(source)])
+        run(['-display_rotation:v:0', '90', '-i', str(source), '-c', 'copy', str(rotated)])
+        run(['-i', str(source), '-an', '-c:v', 'copy', str(silent)])
+        run(['-i', str(source), '-an', '-vf', 'setsar=2', '-c:v', 'libx264', str(anamorphic)])
+        run(['-f', 'lavfi', '-i', 'color=blue:size=160x90', '-frames:v', '1', str(image)])
+        run(['-f', 'lavfi', '-i', 'color=blue:size=160x90', '-frames:v', '1', str(oriented)])
+        encoded = oriented.read_bytes()
+        exif = (b'Exif\0\0II' + struct.pack('<HIH', 42, 8, 1) +
+                struct.pack('<HHI', 0x112, 3, 1) + struct.pack('<H', 6) + b'\0' * 6)
+        oriented.write_bytes(encoded[:2] + b'\xff\xe1' +
+                            struct.pack('>H', len(exif) + 2) + exif + encoded[2:])
+        run(['-i', str(image), '-i', str(source), '-map', '0:v', '-map', '1',
+             '-c', 'copy', '-disposition:v:0', 'attached_pic', str(covered)])
+        corrupt.write_text('Not a video')
+        text.write_text('Not media')
+        status, _, raw = probe(source)
+        info = json.loads(raw)
+        assert status == 200 and (info['width'], info['height']) == (160, 90), (status, raw)
+        assert info['aspect_width'] / info['aspect_height'] == 16 / 9, info
+        assert abs(info['frame_rate'] - 30000 / 1001) < .00001, info
+        assert 1 <= info['duration_seconds'] < 1.3, info
+        assert info['has_audio'] is True and info['audio_codec'] == 'aac', info
+        assert info['video_codec'] == 'h264' and info['version'], info
+        status, _, raw = probe(source, version=info['version'])
+        assert status == 200, (status, raw)
+        status, _, raw = probe(source, version='stale')
+        assert status == 409, (status, raw)
+        status, _, raw = probe(rotated)
+        info = json.loads(raw)
+        assert status == 200 and (info['width'], info['height']) == (90, 160), (status, raw)
+        assert info['aspect_width'] / info['aspect_height'] == 9 / 16, info
+        status, _, raw = probe(silent)
+        assert status == 200 and json.loads(raw)['has_audio'] is False, (status, raw)
+        status, _, raw = probe(anamorphic)
+        assert status == 200 and json.loads(raw)['aspect_width'] / json.loads(raw)['aspect_height'] == 32 / 9, (status, raw)
+        status, _, raw = probe(image)
+        info = json.loads(raw)
+        assert status == 200 and (info['width'], info['height']) == (160, 90), (status, raw)
+        assert 'frame_rate' not in info and 'has_audio' not in info, info
+        status, _, raw = probe(oriented)
+        info = json.loads(raw)
+        assert status == 200 and (info['width'], info['height']) == (90, 160), (status, raw)
+        status, _, raw = probe(covered)
+        info = json.loads(raw)
+        assert status == 200 and abs(info['frame_rate'] - 30000 / 1001) < .00001, (status, raw)
+        for path in [corrupt, text]:
+            status, _, raw = probe(path)
+            assert status == 400, (status, raw)
+        status, _, raw = probe(source, other_auth)
+        assert status in (403, 404), (status, raw)
+        status, _, raw = call(endpoint, 'GET', files + '/media',
+            query=urllib.parse.urlencode({'root': 'workspace', 'path': '../secret.mp4'}), extra=owner_auth)
+        assert status in (403, 404), (status, raw)
+        status, _, raw = call(endpoint, 'GET', files + '/media',
+            query=urllib.parse.urlencode({'root': 'workspace', 'path': source.name}))
+        assert status == 401, (status, raw)
+    finally:
+        for path in [source, rotated, silent, anamorphic, image, oriented, covered, corrupt, text]:
+            path.unlink(missing_ok=True)
+        status, _, raw = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=owner_auth)
+        assert status == 204, (status, raw)
+    print('PASS: real image/video dimensions, display rotation/SAR, fractional FPS, duration, audio, versions and access confinement')

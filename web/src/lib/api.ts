@@ -27,7 +27,13 @@ import {
   type CanvasRunState,
   canvasSignal,
 } from "./canvas-resources";
-import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
+import {
+  type FileListing,
+  type FileReference,
+  fileQuery,
+  type ManagedFile,
+  type MediaInfo,
+} from "./files";
 import type { InputResource } from "./input-resources";
 import type { ProcessJob } from "./jobs";
 import { captureName, type VideoClip } from "./media-selection";
@@ -570,6 +576,13 @@ export const api = {
   ): Promise<ManagedFile> {
     return request<ManagedFile>(
       `/api/sessions/${encodeURIComponent(sessionId)}/files/meta?${fileQuery(reference)}`,
+      { signal },
+    );
+  },
+
+  fileMediaInfo(sessionId: string, file: ManagedFile, signal?: AbortSignal): Promise<MediaInfo> {
+    return request<MediaInfo>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/files/media?${fileQuery(file)}${file.version ? `&version=${encodeURIComponent(file.version)}` : ""}`,
       { signal },
     );
   },

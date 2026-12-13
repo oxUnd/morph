@@ -36,6 +36,18 @@ function MarkdownCode({
   return <pre>{children}</pre>;
 }
 
+function linkText(children: ReactNode): string {
+  return Children.toArray(children)
+    .map((child) =>
+      typeof child === "string" || typeof child === "number"
+        ? String(child)
+        : isValidElement<{ children?: ReactNode }>(child)
+          ? linkText(child.props.children)
+          : "",
+    )
+    .join("");
+}
+
 const components: Components = {
   pre: ({ children }) => <MarkdownCode variant="output">{children}</MarkdownCode>,
   table: ({ node: _node, ...props }) => (
@@ -47,6 +59,23 @@ const components: Components = {
     const manager = useFileManager();
     const base = useFileBase();
     const reference = manager && href ? fileReference(href, base) : null;
+    const name = linkText(children);
+    if (
+      reference &&
+      manager &&
+      (reference.artifact ||
+        /\.(?:png|jpe?g|gif|webp|avif|bmp|heic|heif|mp4|webm|mov|m4v|ogv|mkv)$/i.test(
+          reference.path,
+        ))
+    )
+      return (
+        <FileMedia
+          sessionId={manager.sessionId}
+          reference={reference}
+          alt={name}
+          generated={!!reference.artifact}
+        />
+      );
     return reference ? (
       <FileLink reference={reference}>{children}</FileLink>
     ) : (
