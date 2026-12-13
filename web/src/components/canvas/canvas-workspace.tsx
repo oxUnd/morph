@@ -19,8 +19,8 @@ import { api, errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile, canvasObjectCount } from "@/lib/canvas";
 import { CanvasContext, useCanvas } from "@/lib/canvas-context";
 import { sameCanvasFile } from "@/lib/canvas-creative";
-import { canvasSelectionContext } from "@/lib/canvas-selection";
 import type { ManagedFile } from "@/lib/files";
+import { canvasInputResources, canvasReference } from "@/lib/input-resources";
 import { cn } from "@/lib/utils";
 import { CanvasPanel } from "./canvas-panel";
 
@@ -44,6 +44,11 @@ export function CanvasWorkspace({
   const [visited, setVisited] = useState(shared);
   const [selected, setSelected] = useState<string[]>([]);
   const [fitVersion, setFitVersion] = useState(0);
+  const [referenceFocus, setReferenceFocus] = useState<{
+    id?: string;
+    template?: string;
+    version: number;
+  }>();
   const [error, setError] = useState("");
   const container = useRef<HTMLDivElement>(null);
   const panel = usePanelWidth("chat", container);
@@ -58,6 +63,23 @@ export function CanvasWorkspace({
     setVisible(false);
     if (shared) onExit?.();
   }, [shared, onExit]);
+  const reveal = useCallback(
+    (uri: string) => {
+      const reference = canvasReference(uri, sessionId);
+      if (!reference || reference.session !== sessionId) return;
+      open();
+      setReferenceFocus((value) => ({
+        id: reference.item,
+        template: reference.template,
+        version: (value?.version ?? 0) + 1,
+      }));
+    },
+    [open, sessionId],
+  );
+  useEffect(() => {
+    const uri = new URLSearchParams(window.location.search).get("resource");
+    if (uri) reveal(uri);
+  }, [reveal]);
   useEffect(() => {
     if (shared) void store.load();
   }, [shared, store]);
@@ -193,6 +215,8 @@ export function CanvasWorkspace({
   ]);
   const context = useMemo(
     () => ({
+      sessionId,
+      reveal,
       visible,
       shared,
       open,
@@ -200,7 +224,7 @@ export function CanvasWorkspace({
       addFile: (file: ManagedFile) =>
         addFiles([file]).catch((error: unknown) => setError(errorMessage(error))),
     }),
-    [visible, shared, open, close, addFiles],
+    [visible, shared, open, close, addFiles, sessionId, reveal],
   );
   return (
     <CanvasContext value={context}>
@@ -257,23 +281,22 @@ export function CanvasWorkspace({
                 selected={selected}
                 onSelect={setSelected}
                 fitVersion={fitVersion}
+                referenceFocus={referenceFocus}
                 onAddFiles={addFiles}
                 onClose={close}
                 error={error}
                 onError={setError}
                 onUse={(items) => {
                   try {
-                    const context = canvasSelectionContext(store.getSnapshot().document, items);
-                    if (
-                      !stream.addCanvasContext(
-                        context.files,
-                        context.notes,
-                        context.context,
-                        context.taskContext,
-                      )
-                    ) {
+                    const resources = canvasInputResources(
+                      store.getSnapshot().document,
+                      sessionId,
+                      items,
+                    );
+                    if (!stream.attachResources(resources)) {
                       setError(
-                        "Selection exceeds the message limit of 16 files. Select fewer files.",
+                        stream.getSnapshot().error ??
+                          "Selection exceeds the message limit of 64 resources. Select fewer cards.",
                       );
                       return;
                     }

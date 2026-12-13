@@ -189,6 +189,24 @@ Updating, deleting or unloading a session with live execution, child follow-up
 work or background processes returns `NB_ERR_BUSY`. Stopping those tasks is an
 explicit operation; lifecycle changes do not silently cancel them.
 
+Input resource identity uses `morph-file://workspace/path` or
+`morph-file://output/path` for managed files and
+`morph-canvas://session-id/item-id` for cards and Frames. Omitting the item ID
+references the whole canvas; `morph-canvas://item-id` is relative to the owning
+conversation. `?version=version-id` pins a retained generation result. Synced
+templates use `morph-canvas://session-id/templates/template-id`, optionally
+followed by `/item-id`. Path segments are percent encoded. The common parser in
+`runtime/input_reference.h` establishes identity only, never authority.
+
+The FastCGI adapter accepts `resources: [{"uri": "…"}]` on a new turn and on
+running-turn prompt feedback. It resolves readable resources with the existing
+file and canvas access checks before submitting to the owning Chat. Shared media
+is copied into the consumer's workspace. Frames expand their descendants;
+unrelated cards and unselected result versions are excluded. Resolution is
+bounded to 64 references, 16 distinct files and 2 MiB of context. It introduces
+no execution lane, approval lifecycle or generation loop. Frontends retain
+readable attachment labels separately from model-only resolved context.
+
 `turn.start` accepts these core parameters:
 
 | Parameter | Meaning |

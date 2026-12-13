@@ -28,6 +28,7 @@ import {
   canvasSignal,
 } from "./canvas-resources";
 import { type FileListing, type FileReference, fileQuery, type ManagedFile } from "./files";
+import type { InputResource } from "./input-resources";
 import type { ProcessJob } from "./jobs";
 import { captureName, type VideoClip } from "./media-selection";
 import type { SharedResponse, ShareLink } from "./shares";
@@ -515,6 +516,7 @@ export const api = {
     prompt: string,
     attachments?: FileReference[],
     titleInput?: string,
+    resources?: { uri: string }[],
   ): Promise<{ turn_id: string; status: string }> {
     return request<{ turn_id: string; status: string }>(
       `/api/sessions/${encodeURIComponent(sessionId)}/turns`,
@@ -524,9 +526,18 @@ export const api = {
           prompt,
           ...(attachments?.length ? { attachments } : {}),
           ...(titleInput ? { title_input: titleInput } : {}),
+          ...(resources?.length ? { resources } : {}),
         }),
       },
     );
+  },
+
+  resolveResource(sessionId: string, uri: string, signal?: AbortSignal): Promise<InputResource> {
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}/resources/resolve`, {
+      method: "POST",
+      body: jsonBody({ uri }),
+      signal,
+    });
   },
 
   postAction(

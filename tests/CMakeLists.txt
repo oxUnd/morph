@@ -28,6 +28,7 @@ set(TEST_SOURCES
 	test_checkpoint_recovery.cpp
 	test_memory.cpp
 	test_runtime_query.cpp
+	test_input_reference.cpp
 	test_runtime_mcp.cpp
 	test_runtime.cpp
 	test_runtime_client.cpp

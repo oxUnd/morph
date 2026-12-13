@@ -960,27 +960,21 @@ static int clipboard_file_copy(request_t *request, struct clipboard_upload *batc
 	return NB_OK;
 }
 
-void handle_copy_canvas_files(request_t *request)
+int fcgi_canvas_files_copy(request_t *request, const char *target, const char *session,
+	const cJSON *files, char **out)
 {
-	const char *target = path_param_borrow(request, "id");
 	struct fcgi_canvas_board destination NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
 	if (!target || canvas_board_get(request->store, target, request->user_id, &destination) ||
 	    strcmp(destination.role, "owner")) {
-		reply_403(request);
-		return;
+		return NB_ERR_NOT_PERMITTED;
 	}
 
-	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	int rc = fcgi_request_object(request, &body);
-	const char *session = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "source_session"));
-	const cJSON *files = cJSON_GetObjectItemCaseSensitive(body, "files");
-	if (rc || !session || !cJSON_IsArray(files) || cJSON_GetArraySize(files) > FCGI_CANVAS_ASSET_LIMIT) {
-		reply_400(request, "Invalid canvas file transfer.");
-		return;
-	}
+	if (!out || *out || !session || !cJSON_IsArray(files) ||
+	    cJSON_GetArraySize(files) > FCGI_CANVAS_ASSET_LIMIT)
+		return NB_ERR_INVAL;
 
 	struct fcgi_canvas_board source NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
-	rc = canvas_board_get(request->store, session, request->user_id, &source);
+	int rc = canvas_board_get(request->store, session, request->user_id, &source);
 	nb_vec plans NB_CLEANUP(nb_vec_cleanup) = {0};
 	nb_vec_init(&plans, sizeof(struct clipboard_file_plan));
 	cJSON *ids NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
@@ -1035,20 +1029,8 @@ void handle_copy_canvas_files(request_t *request)
 		rc = clipboard_file_copy(request, &batch, nb_vec_at(&plans, index), results);
 
 	char *response NB_CLEANUP(nb_charp_cleanup) = rc ? NULL : cJSON_PrintUnformatted(results);
-	if (rc || !response) {
-		if (rc == NB_ERR_AGAIN)
-			reply_json(request, 409, "{\"error\":\"A source file changed. Copy the selection again.\"}");
-		else if (rc == NB_ERR_TOO_BIG)
-			reply_json(request, 413, "{\"error\":\"Copy supports 64 MiB per file and 128 MiB total.\"}");
-		else if (rc == NB_ERR_NO_SPACE)
-			reply_json(request, 429, "{\"error\":\"storage_quota_exceeded\"}");
-		else if (rc == NB_ERR_NOT_PERMITTED)
-			reply_403(request);
-		else
-			file_error(request, rc ? rc : NB_ERR_NOMEM);
-
-		return;
-	}
+	if (rc || !response)
+		return rc ? rc : NB_ERR_NOMEM;
 
 	if (batch.upload.descriptor >= 0) {
 		close(batch.upload.descriptor);
@@ -1057,7 +1039,33 @@ void handle_copy_canvas_files(request_t *request)
 	}
 
 	batch.upload.committed = 1;
-	reply_200_json(request, response);
+	*out = response;
+	response = NULL;
+	return NB_OK;
+}
+
+void handle_copy_canvas_files(request_t *request)
+{
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	char *response NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc = fcgi_request_object(request, &body);
+	const char *session = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "source_session"));
+	if (!rc)
+		rc = fcgi_canvas_files_copy(request, path_param_borrow(request, "id"), session,
+			cJSON_GetObjectItemCaseSensitive(body, "files"), &response);
+
+	if (!rc)
+		reply_200_json(request, response);
+	else if (rc == NB_ERR_AGAIN)
+		reply_json(request, 409, "{\"error\":\"A source file changed. Copy the selection again.\"}");
+	else if (rc == NB_ERR_TOO_BIG)
+		reply_json(request, 413, "{\"error\":\"Copy supports 64 MiB per file and 128 MiB total.\"}");
+	else if (rc == NB_ERR_NO_SPACE)
+		reply_json(request, 429, "{\"error\":\"storage_quota_exceeded\"}");
+	else if (rc == NB_ERR_NOT_PERMITTED)
+		reply_403(request);
+	else
+		file_error(request, rc);
 }
 
 void handle_upload_file(request_t *request)

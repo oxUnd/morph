@@ -1,50 +1,54 @@
 import * as Popover from "@radix-ui/react-popover";
-import { FileText, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FileLink } from "@/components/files/file-link";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { isHeif } from "@/lib/files";
+import { type DraftResource, fileResource } from "@/lib/input-resources";
 import type { DraftFile } from "@/lib/message-files";
 import { cn } from "@/lib/utils";
+import { ResourceIcon, ResourceLink } from "./resource-link";
 
 const COUNT_CLASS = "h-10 min-w-10 shrink-0 px-2 tabular-nums";
 
 function Attachment({
-  attachment: { id, file },
+  attachment: { id, resource },
   sessionId,
   variant,
   onRemove,
   onPreview,
 }: {
-  attachment: DraftFile;
+  attachment: DraftResource;
   sessionId?: string;
   variant: "chip" | "thumbnail" | "gallery";
   onRemove?: (id: string) => void;
   onPreview?: () => void;
 }) {
   const gallery = variant === "gallery";
+  const file = resource.file;
+  const visual = !!file && (file.mime.startsWith("image/") || isHeif(file));
   return (
     <li
-      title={file.name}
+      title={`${resource.name} · ${resource.kind}`}
       className={cn(
         "flex min-w-0 items-center",
         gallery
           ? "relative flex-col p-2"
           : "gap-1.5 rounded-md border border-border bg-background px-1.5 py-1 text-xs",
         variant === "chip" && "max-w-[min(12rem,100%)]",
-        variant === "thumbnail" && "w-16 shrink-0 gap-0.5 p-0.5",
+        variant === "thumbnail" && "relative w-16 shrink-0 flex-col gap-0.5 p-0.5",
       )}
     >
-      <FileLink
-        reference={file}
+      <ResourceLink
+        resource={resource}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden",
+          variant === "thumbnail" && "w-full flex-col gap-0.5",
           gallery && "max-w-full flex-col gap-1 no-underline",
         )}
         onOpen={onPreview}
       >
-        {sessionId && (file.mime.startsWith("image/") || isHeif(file)) ? (
+        {sessionId && file && visual ? (
           <FileThumbnail
             sessionId={sessionId}
             file={file}
@@ -54,28 +58,40 @@ function Attachment({
           <span
             className={cn(
               "flex shrink-0 items-center justify-center text-muted-foreground",
-              gallery ? "size-16 bg-muted" : variant === "thumbnail" && "size-8",
+              gallery ? "size-16 bg-muted" : variant === "thumbnail" && "size-6",
             )}
           >
-            <FileText className="size-3.5" />
+            <ResourceIcon kind={resource.kind} />
           </span>
         )}
         <span
           className={cn(
             "min-w-0 truncate",
-            variant === "thumbnail" && "sr-only",
+            variant === "thumbnail" &&
+              (visual
+                ? "sr-only"
+                : "line-clamp-2 w-full whitespace-normal break-words text-center text-[10px] leading-3"),
             gallery && "max-w-full text-[11px]",
           )}
         >
-          {file.name}
+          {resource.name}
+          {resource.kind !== "file" && variant !== "thumbnail" && (
+            <span className="ml-1.5 text-[10px] text-muted-foreground">
+              {resource.kind}
+              {resource.count !== undefined ? ` · ${resource.count} cards` : ""}
+            </span>
+          )}
         </span>
-      </FileLink>
+      </ResourceLink>
       <Button
         type="button"
         variant="ghost"
         size="icon-sm"
-        className={cn("size-6 shrink-0", gallery && "absolute right-0 top-0 bg-background/95")}
-        aria-label={`Remove ${file.name}`}
+        className={cn(
+          "size-6 shrink-0",
+          (gallery || variant === "thumbnail") && "absolute right-0 top-0 bg-background/95",
+        )}
+        aria-label={`Remove ${resource.name}`}
         onClick={() => onRemove?.(id)}
       >
         <X className="size-3" />
@@ -85,14 +101,20 @@ function Attachment({
 }
 
 export function ComposerAttachments({
-  files,
+  files: uploaded,
+  resources = [],
   sessionId,
   onRemove,
 }: {
   files: DraftFile[];
+  resources?: DraftResource[];
   sessionId?: string;
   onRemove?: (id: string) => void;
 }) {
+  const files = [
+    ...uploaded.map(({ id, file }) => ({ id, resource: fileResource(file) })),
+    ...resources,
+  ];
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const thumbnailSize = useRef<HTMLSpanElement>(null);

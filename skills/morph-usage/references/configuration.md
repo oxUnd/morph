@@ -1675,19 +1675,37 @@ sends preserve edits and newly added files made during the request. Running turn
 receive attachments through the existing feedback queue with `expedite: false`.
 Draft attachments are held in browser memory and clear on page reload.
 
-Type **@** to filter attached files and current-conversation uploads/outputs by
-name or path. Attached files rank first; **Load earlier files** pages through
-older entries and filtering applies to loaded files. At most 20 matches are
-shown; type more to narrow them. Use arrows to select, **Enter/Tab** to insert
-a file tag, or **Escape** to dismiss. Enter selects while the picker is open;
-otherwise it sends, and Shift+Enter adds a newline. Email addresses do not open
-the picker and IME composition does not submit. Tags bind the exact file
-root/path and remain clickable in restored history, opening the normal preview.
-The feed retains attachment cards for this message's attached files; earlier
-files referenced inline do not gain duplicate attachment cards. Mentions and
-attachments are deduplicated and share the 16-file limit and normal file access
-checks, including queued feedback. Model-only context includes the root and
-relative_path alongside each resolved native path to disambiguate same-name files.
+Type **@** to search attached files, conversation files, named canvas cards,
+Frames, the entire canvas and synced templates. **@morph-file://workspace/path** browses
+file-manager workspace paths; generated outputs use **morph-file://output/path**. **@morph-canvas://card-id** references a card or
+Frame in the current conversation. Canonical cross-conversation references use
+**morph-canvas://session-id/card-id**; omit the card ID for the entire canvas.
+Generation references append **?version=version-id** to pin the chosen result.
+Synced templates use **morph-canvas://session-id/templates/template-id**, optionally
+followed by **/card-id**. Legacy file links remain valid; the earlier short
+files:// and canvas:// spellings are accepted aliases, not the canonical format.
+
+The picker uses names/previews and type labels, not raw JSON. Attached resources
+rank first; **Load earlier files** pages through historical uploads/outputs.
+At most 20 matches are shown. Use arrows, **Enter/Tab** to insert, or **Escape**
+to dismiss. Enter does not submit while the picker is open. Email addresses and
+IME composition keep their existing behavior. File references open the file
+preview; canvas references reveal the source card/Frame, or open another canvas
+in a new tab. Synced template references have a read-only preview.
+
+Canvas **Use in message** adds resource attachments without modifying draft text.
+A Frame stays one removable attachment with a card count. The server resolves its
+contents, notes in original Markdown and selected generation versions for Chat.
+Empty frames and unfinished steps can provide structure/direction. Missing files
+or revoked access prevent submission and preserve the draft. Shared readable media
+is copied into the consumer's workspace under normal storage quota and confined
+file checks. Resource selection never starts a model or permits implicit edits.
+
+All input resources use URI identity plus presentation metadata. Attachments and
+inline references are deduplicated; limits are 64 references, 16 distinct files
+and 2 MiB resolved context. Running turns receive the same references through the
+existing feedback queue. The feed and restored history show named references;
+model-only metadata is hidden in presentation. No configuration key is added.
 
 Paste clipboard images or screenshots into the input with **Cmd+V** (macOS) or
 **Ctrl+V**. They upload directly into the existing attachment list, without a crop

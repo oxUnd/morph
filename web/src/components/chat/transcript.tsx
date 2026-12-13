@@ -42,6 +42,7 @@ export function StreamItemView({
         <ChatMessage
           content={item.text}
           author="user"
+          sessionId={sessionId}
           label={inputLabel}
           delivery={item.delivery}
           feedback={item.feedback}

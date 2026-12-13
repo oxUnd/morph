@@ -388,8 +388,21 @@ exports, preserving dependency direction. Find card searches names, note text,
 generation directions/results and IDs. Focus selected branch shows its ancestors
 and descendants without adding siblings; it changes the view only. Connections
 have direction arrows and selectable role/strength details with guarded disconnect.
-Use in message resolves exact selected result versions and appends reference-only
-node/version identity without sending; frames expand recursively. Run selected
+Use in message adds named resource attachments without inserting JSON or replacing
+the draft. Cards show their name/preview; frames remain one attachment with a
+card count and expand only when Chat accepts the input. Selected generation
+results retain their exact version. Type @ to choose files, canvas cards, frames,
+the entire canvas or synced templates. File-manager references use
+morph-file://workspace/path or morph-file://output/path. Canvas references use morph-canvas://session-id/card-id (also for
+frames), morph-canvas://session-id for a complete canvas, and
+morph-canvas://card-id as a current-conversation shorthand. A selected result adds
+?version=version-id. Synced templates use
+morph-canvas://session-id/templates/template-id with an optional /card-id.
+Attachment names, types and links survive history reload; model-only resource
+JSON is hidden in presentation. Server resolution checks current access, copies
+shared media into the consumer's workspace when needed, and preserves Markdown.
+Limits are 64 references, 16 distinct media files and 2 MiB resolved context.
+Selection and mention insertion never send a message. Run selected
 uses generation steps inside selected frames and never promotes a selected note
 or file to a full-board run. Branch Stop interrupts its Chat worker and dependent
 steps; Stop entire workflow interrupts the owning turn. See |morph-web-canvas|.

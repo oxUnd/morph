@@ -1,6 +1,7 @@
 #include "sapi/fastcgi/handlers/handlers.h"
 #include "sapi/fastcgi/agent_bridge.h"
 #include "sapi/fastcgi/handlers/files.h"
+#include "sapi/fastcgi/services/input_resources.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
@@ -29,13 +30,14 @@ void handle_post_action(request_t *request)
 	}
 
 	const cJSON *attachments = cJSON_GetObjectItemCaseSensitive(payload, "attachments");
-	if (!strcmp(type, "prompt") && attachments) {
+	const cJSON *resources = cJSON_GetObjectItemCaseSensitive(payload, "resources");
+	if (!strcmp(type, "prompt") && (attachments || resources)) {
 		const char *display =
 			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "text"));
 		char *model_input NB_CLEANUP(nb_charp_cleanup) = NULL;
-		rc = fcgi_files_model_input_copy(request, attachments, display, &model_input);
+		rc = fcgi_input_resources_copy(request, attachments, resources, display, &model_input);
 		if (rc) {
-			reply_runtime_error(request, rc);
+			fcgi_input_resources_error(request, rc);
 			return;
 		}
 

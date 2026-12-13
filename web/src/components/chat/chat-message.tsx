@@ -1,22 +1,28 @@
 import { FileLink } from "@/components/files/file-link";
 import { Markdown } from "@/components/markdown";
-import { fileMentions } from "@/lib/file-mentions";
-import { messageFiles } from "@/lib/message-files";
+import { useCanvas } from "@/lib/canvas-context";
+import { messageResources, resourceMentions } from "@/lib/input-resources";
+import { fileMessageDisplay, messageFiles } from "@/lib/message-files";
 import { type QuotedReply, quotedMessage } from "@/lib/quoted-reply";
 import type { StreamItem } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
 import type { ResponseRating } from "@/types/api";
+import { ResourceIcon, ResourceLink } from "./resource-link";
 import { ResponseActions } from "./response-actions";
 
 function UserMessageText({ text }: { text: string }) {
   const parts = [];
   let offset = 0;
-  for (const mention of fileMentions(text)) {
+  for (const mention of resourceMentions(text)) {
     parts.push(text.slice(offset, mention.start));
     parts.push(
-      <FileLink key={mention.start} reference={mention.reference} mention>
+      <ResourceLink
+        key={mention.start}
+        resource={mention.resource}
+        className="rounded border border-primary/20 bg-primary/5 px-1"
+      >
         @{mention.name}
-      </FileLink>,
+      </ResourceLink>,
     );
     offset = mention.end;
   }
@@ -47,9 +53,13 @@ export function ChatMessage({
   feedbackRating?: ResponseRating;
   onQuote?: (quote: QuotedReply) => void;
 }) {
+  const canvas = useCanvas();
   if (!content) return null;
   const user = author === "user";
-  const message = user ? messageFiles(content) : null;
+  const resources = user
+    ? messageResources(fileMessageDisplay(content), sessionId ?? canvas?.sessionId)
+    : null;
+  const message = user ? messageFiles(resources?.text ?? content) : null;
   const input = message ? quotedMessage(message.text) : null;
   return (
     <article
@@ -92,6 +102,25 @@ export function ChatMessage({
               {message.files.map(({ name, reference }) => (
                 <li key={`${reference.root}:${reference.path}`}>
                   <FileLink reference={reference}>{name}</FileLink>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!!resources?.resources.length && (
+            <ul
+              aria-label="Message resource attachments"
+              className="mt-3 flex flex-wrap gap-2 text-xs"
+            >
+              {resources.resources.map((resource) => (
+                <li
+                  key={resource.uri}
+                  className="min-w-0 max-w-full rounded border border-border bg-background px-2 py-1.5"
+                >
+                  <ResourceLink resource={resource}>
+                    <ResourceIcon kind={resource.kind} />
+                    <span className="truncate">{resource.name}</span>
+                    <span className="text-[10px] text-muted-foreground">{resource.kind}</span>
+                  </ResourceLink>
                 </li>
               ))}
             </ul>

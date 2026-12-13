@@ -1,19 +1,35 @@
-import { FileText } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Folder } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
   type Ref,
+  useContext,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { useFilePages } from "@/hooks/use-file-pages";
-import { fileMention, fileMentionQuery, fileMentions } from "@/lib/file-mentions";
-import { fileKey, type ManagedFile } from "@/lib/files";
+import { api } from "@/lib/api";
+import { fileMentionQuery } from "@/lib/file-mentions";
+import { fileUri, type ManagedFile } from "@/lib/files";
+import {
+  canvasInputResources,
+  canvasUri,
+  type DraftResource,
+  fileResource,
+  type InputResource,
+  resourceMention,
+  resourceMentions,
+} from "@/lib/input-resources";
 import type { DraftFile } from "@/lib/message-files";
+import { SessionStreamContext } from "@/lib/session-stream-context";
+import { ResourceIcon } from "./resource-link";
 
 function editorText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
@@ -38,7 +54,7 @@ function editorText(node: Node): string {
 function renderDraft(editor: HTMLElement, value: string) {
   const nodes: Node[] = [];
   let offset = 0;
-  for (const mention of fileMentions(value)) {
+  for (const mention of resourceMentions(value)) {
     if (mention.start > offset)
       nodes.push(document.createTextNode(value.slice(offset, mention.start)));
     const chip = document.createElement("span");
@@ -47,7 +63,7 @@ function renderDraft(editor: HTMLElement, value: string) {
     chip.className =
       "inline-block max-w-full truncate align-bottom rounded border border-primary/20 bg-primary/5 px-1 text-primary";
     chip.textContent = `@${mention.name}`;
-    chip.title = `${mention.reference.root}/${mention.reference.path}`;
+    chip.title = mention.resource.uri;
     nodes.push(chip);
     offset = mention.end;
   }
@@ -100,7 +116,8 @@ interface PickerProps {
   query: string;
   sessionId?: string;
   files: DraftFile[];
-  onPick: (file: ManagedFile) => void;
+  resources?: DraftResource[];
+  onPick: (resource: InputResource) => void;
   onActive: (id: string | undefined) => void;
   ref: Ref<PickerHandle>;
 }
@@ -110,27 +127,45 @@ function MentionOptions({
   query,
   sessionId,
   files,
+  resources = [],
   onPick,
   onActive,
   ref,
   history = [],
+  historyResources = [],
   loadMore,
   pending = false,
   error = false,
 }: PickerProps & {
   history?: ManagedFile[];
+  historyResources?: InputResource[];
   loadMore?: () => void;
   pending?: boolean;
   error?: boolean;
 }) {
   const [selected, setSelected] = useState(0);
-  const candidates = new Map<string, { file: ManagedFile; attached: boolean }>();
-  for (const { file } of files) candidates.set(fileKey(file), { file, attached: true });
+  const candidates = new Map<string, { resource: InputResource; attached: boolean }>();
+  for (const { file } of files)
+    candidates.set(fileResource(file).uri, { resource: fileResource(file), attached: true });
+  for (const { resource } of resources) candidates.set(resource.uri, { resource, attached: true });
   for (const file of history)
-    if (!candidates.has(fileKey(file))) candidates.set(fileKey(file), { file, attached: false });
-  const search = query.toLocaleLowerCase().trim();
-  const matches = [...candidates.values()].filter(({ file }) =>
-    `${file.name} ${file.path}`.toLocaleLowerCase().includes(search),
+    if (!candidates.has(fileResource(file).uri))
+      candidates.set(fileResource(file).uri, { resource: fileResource(file), attached: false });
+  for (const resource of historyResources)
+    if (!candidates.has(resource.uri)) candidates.set(resource.uri, { resource, attached: false });
+  const fileOnly = /^(?:morph-file|files):\/\//.test(query);
+  const canvasOnly = /^(?:morph-canvas|canvas):\/\//.test(query);
+  const search = query
+    .replace(/^(?:morph-file|files|morph-canvas|canvas):\/\//, "")
+    .toLocaleLowerCase()
+    .trim();
+  const matches = [...candidates.values()].filter(
+    ({ resource }) =>
+      (!fileOnly || resource.uri.startsWith("morph-file://")) &&
+      (!canvasOnly || resource.uri.startsWith("morph-canvas://")) &&
+      `${resource.name} ${resource.uri} ${resource.file?.path ?? ""}`
+        .toLocaleLowerCase()
+        .includes(search),
   );
   const options = matches.slice(0, 20);
   const active = Math.min(selected, Math.max(0, options.length - 1));
@@ -151,7 +186,7 @@ function MentionOptions({
       if (event.key === "Enter" || event.key === "Tab") {
         if (options[active]) {
           event.preventDefault();
-          onPick(options[active].file);
+          onPick(options[active].resource);
         } else if (event.key === "Enter") event.preventDefault();
         return event.key === "Enter" || !!options[active];
       }
@@ -166,33 +201,37 @@ function MentionOptions({
       <div
         id={id}
         role="listbox"
-        aria-label="Mention a file"
+        aria-label="Mention a resource"
         className="max-h-64 overflow-auto p-1"
       >
-        {options.map(({ file, attached }, index) => (
+        {options.map(({ resource, attached }, index) => (
           <div
-            key={fileKey(file)}
+            key={resource.uri}
             id={`${id}-${index}`}
             role="option"
             aria-selected={active === index}
             tabIndex={-1}
             className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${active === index ? "bg-muted" : "hover:bg-muted"}`}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onPick(file)}
+            onClick={() => onPick(resource)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") onPick(file);
+              if (event.key === "Enter") onPick(resource);
             }}
           >
-            {sessionId ? (
-              <FileThumbnail sessionId={sessionId} file={file} />
+            {resource.file?.type === "directory" ? (
+              <Folder className="size-4 shrink-0 text-muted-foreground" />
+            ) : sessionId && resource.file ? (
+              <FileThumbnail sessionId={sessionId} file={resource.file} />
             ) : (
-              <FileText className="size-4 shrink-0" />
+              <ResourceIcon kind={resource.kind} className="size-4" />
             )}
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{file.name}</span>
+              <span className="block truncate">{resource.name}</span>
               <span className="block truncate text-xs text-muted-foreground">
                 {attached ? "Attached · " : ""}
-                {file.root}/{file.path}
+                {resource.file?.type === "directory" ? "folder" : resource.kind}
+                {resource.count !== undefined ? ` · ${resource.count} cards` : ""} ·{" "}
+                {resource.file ? `${resource.file.root}/${resource.file.path}` : resource.uri}
               </span>
             </span>
           </div>
@@ -203,7 +242,7 @@ function MentionOptions({
               ? "Loading conversation files…"
               : error
                 ? "Could not load conversation files."
-                : "No matching files."}
+                : "No matching resources."}
           </p>
         )}
       </div>
@@ -228,11 +267,76 @@ function MentionOptions({
 }
 
 function SessionMentionOptions(props: PickerProps & { sessionId: string }) {
-  const pages = useFilePages(props.sessionId, "session", "workspace", "", true);
+  const streams = useContext(SessionStreamContext);
+  const store = streams?.get(props.sessionId).canvas;
+  const empty = () => undefined;
+  const state = useSyncExternalStore(
+    store?.subscribe ?? (() => empty),
+    store?.getSnapshot ?? empty,
+  );
+  const address = /^(?:morph-file|files):\/\/(.*)/.exec(props.query)?.[1];
+  const parts = address?.split("/") ?? [];
+  const root = parts[0] === "output" ? "output" : "workspace";
+  if (parts[0] === "workspace" || parts[0] === "output") parts.shift();
+  let path = parts.slice(0, -1).join("/");
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    path = "";
+  }
+  const pages = useFilePages(
+    props.sessionId,
+    address !== undefined ? root : "session",
+    root,
+    path,
+    !/^(?:morph-canvas|canvas):\/\//.test(props.query),
+  );
+  useEffect(() => {
+    if (address === undefined) {
+      if (store?.getSnapshot().ready) void store.sync();
+      else void store?.load();
+    }
+  }, [store, address]);
+  const templates = useQuery({
+    queryKey: ["canvas-templates", props.sessionId],
+    queryFn: () => api.canvasResources(props.sessionId, "template"),
+    enabled: !!state?.serverRuns && address === undefined,
+    retry: false,
+  });
+  const canvas = state?.ready
+    ? [
+        {
+          uri: canvasUri({ session: props.sessionId }),
+          name: "Entire canvas",
+          kind: "canvas" as const,
+          count: canvasInputResources(state.document, props.sessionId).length,
+        },
+        ...canvasInputResources(state.document, props.sessionId),
+        ...(templates.data?.items.flatMap((template) => [
+          {
+            uri: canvasUri({ session: props.sessionId, template: template.id }),
+            name: template.name ?? template.value?.name ?? "Canvas template",
+            kind: "template" as const,
+            count: template.value?.document?.items.length,
+          },
+          ...(template.value?.document
+            ? canvasInputResources(template.value?.document, props.sessionId).map((resource) => ({
+                ...resource,
+                uri: resource.uri.replace(
+                  `/${props.sessionId}/`,
+                  `/${props.sessionId}/templates/${template.id}/`,
+                ),
+                name: `${template.name ?? template.value?.name} / ${resource.name}`,
+              }))
+            : []),
+        ]) ?? []),
+      ]
+    : [];
   return (
     <MentionOptions
       {...props}
       history={pages.entries}
+      historyResources={canvas}
       pending={pages.isFetching}
       error={!!pages.error}
       loadMore={
@@ -250,6 +354,7 @@ export function FileMentionInput({
   value,
   onChange,
   files,
+  resources,
   sessionId,
   disabled,
   running,
@@ -260,6 +365,7 @@ export function FileMentionInput({
   value: string;
   onChange: (value: string) => void;
   files: DraftFile[];
+  resources?: DraftResource[];
   sessionId?: string;
   disabled: boolean;
   running: boolean;
@@ -310,7 +416,7 @@ export function FileMentionInput({
     const range = selection.getRangeAt(0);
     const fragment = document.createElement("div");
     renderDraft(fragment, text);
-    const inserted = fileMentions(text).length
+    const inserted = resourceMentions(text).length
       ? document.execCommand?.("insertHTML", false, fragment.innerHTML)
       : document.execCommand?.("insertText", false, text);
     if (inserted) {
@@ -331,10 +437,11 @@ export function FileMentionInput({
     onChange(editorText(root));
     updateMention();
   }
-  function pick(file: ManagedFile) {
+  function pick(resource: InputResource) {
     if (!mention || !editor.current) return;
     const text = editorText(editor.current);
-    const token = `${fileMention(file.name, file)} `;
+    const directory = resource.file?.type === "directory" ? resource.file : undefined;
+    const token = directory ? `@${fileUri(directory)}/` : `${resourceMention(resource)} `;
     const next = text.slice(0, mention.start) + token + text.slice(mention.end);
     editor.current.focus();
     const range = draftRange(editor.current, mention.start);
@@ -347,7 +454,7 @@ export function FileMentionInput({
       renderDraft(editor.current, next);
       setCaret(editor.current, mention.start + token.length);
     }
-    setMention(null);
+    setMention(directory ? fileMentionQuery(next, mention.start + token.length) : null);
     onChange(next);
   }
   const pickerProps = {
@@ -355,6 +462,7 @@ export function FileMentionInput({
     query: mention?.query ?? "",
     sessionId,
     files,
+    resources,
     onPick: pick,
     onActive: setActive,
     ref: picker,

@@ -24,6 +24,7 @@ export function useSessionStream(sessionId: string) {
     quoteReply: stream.quoteReply,
     removeQuote: stream.removeQuote,
     removeFile: stream.removeFile,
+    removeResource: stream.removeResource,
     uploadFiles: stream.upload,
     stop: stream.stop,
     respond: stream.respond,

@@ -42,6 +42,7 @@ function setStream(state: StreamState) {
     uploadFiles: vi.fn(),
     focusVersion: 0,
     removeFile: vi.fn(),
+    removeResource: vi.fn(),
     sending: false,
     stopping: false,
     actionBusy: null,

@@ -1,4 +1,5 @@
 bootstrap.c
+input_reference.c
 client.c
 client_turn.c
 client_interaction.c

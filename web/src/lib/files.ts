@@ -46,11 +46,25 @@ export function fileReference(value: string, base?: FileReference): FileReferenc
   }
   const artifact = /^\/api\/artifacts\/(art_[\w-]+)$/.exec(value);
   if (artifact) return { path: "", artifact: artifact[1] };
-  if (value.startsWith("morph-file://")) {
+  if (value.startsWith("files://") || value.startsWith("morph-file://")) {
     try {
-      const url = new URL(value);
-      if (url.hostname !== "workspace" && url.hostname !== "output") return null;
-      return { root: url.hostname, path: decodeURIComponent(url.pathname.slice(1)) };
+      const address = value.slice(value.indexOf("://") + 3);
+      if (/[?#]/.test(address)) return null;
+      const parts = address.split("/");
+      if (value.startsWith("morph-file://") && parts[0] !== "workspace" && parts[0] !== "output")
+        return null;
+      const root =
+        parts[0] === "workspace" || parts[0] === "output"
+          ? (parts.shift() as FileRoot)
+          : "workspace";
+      const path = decodeURIComponent(parts.join("/"));
+      if (
+        !path ||
+        hasUnsafeResourceCharacters(path) ||
+        path.split("/").some((part) => !part || part === "." || part === "..")
+      )
+        return null;
+      return { root, path };
     } catch {
       return null;
     }
@@ -103,4 +117,11 @@ export const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
 
 export function isHeif(file: Pick<ManagedFile, "mime" | "name">): boolean {
   return /^image\/hei[cf]$/i.test(file.mime) || /\.hei[cf]$/i.test(file.name);
+}
+
+export function hasUnsafeResourceCharacters(value: string) {
+  return [...value].some(
+    (character) =>
+      character === "\\" || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+  );
 }

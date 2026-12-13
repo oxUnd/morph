@@ -2,6 +2,7 @@ import { ArrowUp, Loader2, Square, X } from "lucide-react";
 import { type ClipboardEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
+import type { DraftResource } from "@/lib/input-resources";
 import type { VideoClip } from "@/lib/media-selection";
 import { AttachmentUploadError, type DraftFile } from "@/lib/message-files";
 import type { QuotedReply } from "@/lib/quoted-reply";
@@ -19,6 +20,8 @@ export function Composer({
   onSend,
   onStop,
   files = [],
+  resources = [],
+  onRemoveResource,
   onRemoveFile,
   focusVersion = 0,
   uploading = false,
@@ -36,6 +39,8 @@ export function Composer({
   onSend: (text: string) => Promise<void>;
   onStop: () => Promise<void>;
   files?: DraftFile[];
+  resources?: DraftResource[];
+  onRemoveResource?: (id: string) => void;
   onRemoveFile?: (id: string) => void;
   focusVersion?: number;
   uploading?: boolean;
@@ -75,7 +80,13 @@ export function Composer({
   }
 
   async function submit() {
-    if ((!value.trim() && !files.length && !quote) || sending || stopping || disabled || uploading)
+    if (
+      (!value.trim() && !files.length && !resources.length && !quote) ||
+      sending ||
+      stopping ||
+      disabled ||
+      uploading
+    )
       return;
     try {
       await onSend(value);
@@ -108,11 +119,20 @@ export function Composer({
           </Button>
         </div>
       )}
-      <ComposerAttachments files={files} sessionId={sessionId} onRemove={onRemoveFile} />
+      <ComposerAttachments
+        files={files}
+        resources={resources}
+        sessionId={sessionId}
+        onRemove={(id) => {
+          if (resources.some((entry) => entry.id === id)) onRemoveResource?.(id);
+          else onRemoveFile?.(id);
+        }}
+      />
       <div className="flex items-end gap-2 rounded-md border border-input bg-input-background p-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
         <FileMentionInput
           sessionId={sessionId}
           files={files}
+          resources={resources}
           running={running}
           focusVersion={focusVersion}
           disabled={disabled}
@@ -141,7 +161,7 @@ export function Composer({
             size="sm"
             aria-label={running ? "Send feedback" : "Send message"}
             disabled={
-              (!value.trim() && !files.length && !quote) ||
+              (!value.trim() && !files.length && !resources.length && !quote) ||
               sending ||
               stopping ||
               disabled ||

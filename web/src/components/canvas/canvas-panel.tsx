@@ -14,7 +14,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { type ChangeEvent, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ChangeEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { PanelHeader } from "@/components/ui/panel-header";
 import { useCanvasPresence } from "@/hooks/use-canvas-presence";
@@ -28,6 +35,7 @@ import {
   type CanvasFileItem,
   canvasBoardItems,
   currentVersion,
+  generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
 import {
@@ -160,6 +168,7 @@ export function CanvasPanel({
   selected,
   onSelect,
   fitVersion,
+  referenceFocus,
   onAddFiles,
   onClose,
   onUse,
@@ -173,6 +182,7 @@ export function CanvasPanel({
   selected: string[];
   onSelect: (ids: string[]) => void;
   fitVersion: number;
+  referenceFocus?: { id?: string; template?: string; version: number };
   onAddFiles: (files: ManagedFile[]) => Promise<void>;
   onClose: () => void;
   onUse: (items: CanvasItem[]) => void;
@@ -187,6 +197,33 @@ export function CanvasPanel({
   const [focusId, setFocusId] = useState<string>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [branchSeeds, setBranchSeeds] = useState<string[] | null>(null);
+  const revealedReference = useRef(0);
+  useEffect(() => {
+    if (!referenceFocus || !state.ready || revealedReference.current === referenceFocus.version)
+      return;
+    revealedReference.current = referenceFocus.version;
+    setBranchSeeds(null);
+    if (referenceFocus.id) {
+      if (!state.document.items.some((item) => item.id === referenceFocus.id)) {
+        onError("This referenced card is no longer available.");
+        return;
+      }
+      const owner = state.document.items.find(
+        (item) =>
+          item.kind === "generation" &&
+          generationVersions(state.document, item).some(
+            (version) => version.file_id === referenceFocus.id,
+          ),
+      );
+      const id = owner?.id ?? referenceFocus.id;
+      onSelect([id]);
+      setFocusId(id);
+      setFocusRequest((value) => value + 1);
+    } else {
+      onSelect([]);
+      setFit((value) => value + 1);
+    }
+  }, [referenceFocus, state.ready, state.document, onError, onSelect]);
   const [gallery, setGallery] = useState(false);
   const [minimap, setMinimap] = useState(false);
   const exportLayout = useRef<CanvasItem[]>([]);

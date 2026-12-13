@@ -1,5 +1,6 @@
 import { fileMentions } from "./file-mentions";
 import { type FileReference, fileKey, fileReference, fileUri, type ManagedFile } from "./files";
+import { resourceMessageDisplay } from "./input-resources";
 import { quotedMessage } from "./quoted-reply";
 
 export interface DraftFile {
@@ -21,6 +22,7 @@ const separator = "\n\nAttached files:\n";
 const modelContext = "\n\nAttached local files for file and media tools:\n";
 
 export function fileMessageDisplay(text: string): string {
+  text = resourceMessageDisplay(text);
   const offset = text.lastIndexOf(modelContext);
   if (offset < 0) return text;
   const display = text.slice(0, offset);
@@ -72,7 +74,7 @@ export function messageFiles(text: string): {
   if (start < 0) return unchanged;
   const files = [];
   for (const line of text.slice(start + separator.length).split("\n")) {
-    const match = /^- \[((?:\\.|[^\]\\])*)\]\((morph-file:\/\/[^\s]+)\)$/.exec(line);
+    const match = /^- \[((?:\\.|[^\]\\])*)\]\(((?:morph-file|files):\/\/[^\s]+)\)$/.exec(line);
     const reference = match?.[2] ? fileReference(match[2]) : null;
     if (!match || !reference) return unchanged;
     files.push({ name: (match[1] ?? "").replace(/\\([\\[\]])/g, "$1"), reference });

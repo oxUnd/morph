@@ -184,7 +184,8 @@ Do not assume an older installed binary supports unreleased source changes.
   lazy thumbnails, backend-owned artifact/message associations,
   generation prompt copying and retry messages, reusing files as message attachments,
   public response snapshot links, copied attachments and share revocation,
-  @ file mentions and inline feed references,
+  unified morph-file:// and morph-canvas:// references, @ file/card/frame/canvas/template
+  mentions, named input attachments and restored feed references without model JSON,
   HEIC/HEIF previews and embedded audio/video covers in thumbnail lists,
   clipboard image pasting, conversation drag-and-drop attachments, local file uploads
   and cumulative storage quotas,

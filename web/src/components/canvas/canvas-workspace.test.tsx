@@ -180,12 +180,13 @@ describe("creative workspace integration", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
     expect(stream.getSnapshot().draft).toContain("Existing draft");
-    expect(stream.getSnapshot().draft).toContain("# Exact selected result\n\n**Markdown**");
-    expect(stream.getSnapshot().draft).toContain('"node_id": "selected"');
-    expect(stream.getSnapshot().draft).toContain('"version_id": "version-selected"');
-    expect(stream.getSnapshot().draft).not.toContain('"node_id": "unselected"');
-    expect(stream.getSnapshot().draft).not.toContain("Unselected newer version");
-    expect(stream.getSnapshot().draft).toContain("reference inputs only");
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    expect(stream.getSnapshot().resources).toHaveLength(1);
+    expect(stream.getSnapshot().resources?.[0].resource).toMatchObject({
+      name: "Same title",
+      kind: "generation",
+      uri: "morph-canvas://session/selected?version=version-selected",
+    });
     expect(api.runCanvas).not.toHaveBeenCalled();
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
@@ -275,13 +276,12 @@ describe("creative workspace integration", () => {
       key: "Enter",
     });
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
-    expect(stream.getSnapshot().files.map((entry) => entry.file.path)).toEqual([
-      "existing.png",
-      file.path,
-    ]);
-    expect(stream.getSnapshot().draft).toContain("Existing draft");
-    expect(stream.getSnapshot().draft).toContain('"node_id": "image"');
-    expect(stream.getSnapshot().draft).toContain('"version_id": "chosen"');
+    expect(stream.getSnapshot().files.map((entry) => entry.file.path)).toEqual(["existing.png"]);
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    expect(stream.getSnapshot().resources?.[0].resource).toMatchObject({
+      uri: "morph-canvas://session/image?version=chosen",
+      file: { path: file.path },
+    });
     expect(api.runCanvas).not.toHaveBeenCalled();
     unmount();
   });
@@ -1051,9 +1051,11 @@ describe("creative workspace integration", () => {
     expect(within(finals).getByText("creative-1-output-1.png")).toBeTruthy();
     fireEvent.click(within(finals).getByRole("button", { name: "Use final in message" }));
     expect(stream.getSnapshot().draft).toContain("Existing draft");
-    expect(stream.getSnapshot().draft).toContain(`"version_id": "${step.versions?.[0].id}"`);
-    expect(stream.getSnapshot().files).toHaveLength(1);
-    expect(stream.getSnapshot().files[0].file.path).toBe("creative-1-output-1.png");
+    expect(stream.getSnapshot().resources?.[0].resource.uri).toContain(
+      `version=${encodeURIComponent(step.versions?.[0].id ?? "")}`,
+    );
+    expect(stream.getSnapshot().resources).toHaveLength(1);
+    expect(stream.getSnapshot().resources?.[0].resource.file?.path).toBe("creative-1-output-1.png");
     await act(() => stream.canvas.flush());
     const saved = structuredClone(stream.canvas.getSnapshot().document);
     unmount();
@@ -1085,9 +1087,8 @@ describe("creative workspace integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
     await waitFor(() => expect(stream.canvas.getSnapshot().document.items).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
-    expect(stream.getSnapshot().files[0].file.path).toBe(file.path);
-    expect(stream.getSnapshot().draft).toContain("Existing draft");
-    expect(stream.getSnapshot().draft).toContain('"path": "reference.png"');
+    expect(stream.getSnapshot().resources?.[0].resource.file?.path).toBe(file.path);
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
     /* Save before unmount so the test leaves no asynchronous work behind. */
     vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "revision" });
     await act(() => stream.canvas.flush());
@@ -1196,8 +1197,11 @@ describe("creative workspace integration", () => {
     fireEvent.keyDown(header, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
     expect(stream.getSnapshot().draft).toContain("Existing draft");
-    expect(stream.getSnapshot().draft).toContain('"node_id": "brief"');
-    expect(stream.getSnapshot().draft).toContain("Use soft lighting");
+    expect(stream.getSnapshot().resources?.[0].resource).toMatchObject({
+      uri: "morph-canvas://session/brief",
+      kind: "note",
+      name: "Use soft lighting",
+    });
     expect(screen.getByRole("button", { name: "Canvas" }).getAttribute("aria-expanded")).toBe(
       "false",
     );

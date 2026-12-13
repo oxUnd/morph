@@ -6,6 +6,13 @@ import { CanvasStore } from "./canvas-store";
 import { CanvasWorkflow } from "./canvas-workflow";
 import { fileMentions } from "./file-mentions";
 import { fileKey, type ManagedFile } from "./files";
+import {
+  canvasReference,
+  type DraftResource,
+  type InputResource,
+  messageWithResources,
+  resourceMentions,
+} from "./input-resources";
 import type { ActionRequest } from "./interactions";
 import type { VideoClip } from "./media-selection";
 import { AttachmentUploadError, type DraftFile, messageWithFiles } from "./message-files";
@@ -23,6 +30,7 @@ export interface SessionView {
   state: StreamState;
   draft: string;
   files: DraftFile[];
+  resources?: DraftResource[];
   quote: QuotedReply | null;
   focusVersion: number;
   sending: boolean;
@@ -41,7 +49,6 @@ export class SessionStream {
   readonly canvas: CanvasStore;
   readonly canvasWorkflow: CanvasWorkflow;
   private agents = new Map<string, AgentStream>();
-  private canvasDraftContext = new Map<string, string>();
   private naming = false;
   getAgent = (id: string) => {
     let stream = this.agents.get(id);
@@ -55,6 +62,7 @@ export class SessionStream {
     state: createInitialStreamState(),
     draft: "",
     files: [],
+    resources: [],
     quote: null,
     focusVersion: 0,
     sending: false,
@@ -128,36 +136,35 @@ export class SessionStream {
     this.update({ files: this.view.files.filter((item) => item.id !== id) });
     this.refreshFiles(this.id);
   };
-  clearError = () => this.update({ error: null });
-
-  addCanvasContext = (
-    files: ManagedFile[],
-    notes: string,
-    context = "",
-    taskContext = notes,
-  ): boolean => {
-    const selected = new Map(this.view.files.map((item) => [fileKey(item.file), item]));
-    for (const file of files) {
-      if (
-        file.type === "file" &&
-        ![...selected.values()].some((existing) => sameCanvasFile(existing.file, file))
-      )
-        selected.set(fileKey(file), { id: crypto.randomUUID(), file });
+  attachResources = (resources: InputResource[]): boolean => {
+    const current = new Map(
+      (this.view.resources ?? []).map((entry) => [entry.resource.uri, entry]),
+    );
+    for (const resource of resources) {
+      if (!current.has(resource.uri))
+        current.set(resource.uri, { id: crypto.randomUUID(), resource });
     }
-    if (selected.size + this.view.uploading > 16) {
-      this.update({ error: "You can attach up to 16 files to a message." });
+    const media = this.view.files.map(({ file }) => file);
+    for (const { resource } of current.values()) {
+      for (const file of resource.media ?? (resource.file ? [resource.file] : []))
+        if (!media.some((other) => sameCanvasFile(file, other))) media.push(file);
+    }
+    if (media.length + this.view.uploading > 16) {
+      this.update({
+        error: "Selection exceeds the message limit of 16 files. Select fewer files.",
+      });
       return false;
     }
-    const block = [context, notes ? `Canvas notes:\n${notes}` : ""].filter(Boolean).join("\n\n");
-    if (block) this.canvasDraftContext.set(block, taskContext);
-    this.update({
-      files: [...selected.values()],
-      draft: [this.view.draft, block].filter(Boolean).join("\n\n"),
-      focusVersion: this.view.focusVersion + 1,
-    });
-    this.refreshFiles(this.id);
+    if (current.size > 64) {
+      this.update({ error: "You can reference up to 64 resources in a message." });
+      return false;
+    }
+    this.update({ resources: [...current.values()], focusVersion: this.view.focusVersion + 1 });
     return true;
   };
+  removeResource = (id: string) =>
+    this.update({ resources: (this.view.resources ?? []).filter((entry) => entry.id !== id) });
+  clearError = () => this.update({ error: null });
 
   upload = async (files: File[], clip?: VideoClip) => {
     if (clip && files.length !== 1) throw new Error("Select one source video for a clip.");
@@ -398,8 +405,12 @@ export class SessionStream {
 
   private submitPrompt = async (text: string, useDraft: boolean, canvasFiles?: ManagedFile[]) => {
     const selected = useDraft ? this.view.files : [];
+    const selectedResources = useDraft ? (this.view.resources ?? []) : [];
     const quote = useDraft ? this.view.quote : null;
-    const prompt = messageWithFiles(messageWithQuote(text, quote), selected);
+    const prompt = messageWithResources(
+      messageWithFiles(messageWithQuote(text, quote), selected),
+      selectedResources,
+    );
     if (!prompt || this.view.sending || this.view.stopping || (useDraft && this.view.uploading))
       return;
     const attachments = useDraft
@@ -416,6 +427,32 @@ export class SessionStream {
       this.update({ error: "You can attach or mention up to 16 files in a message." });
       return;
     }
+    const resources = useDraft
+      ? [
+          ...new Map(
+            [
+              ...selectedResources.map(({ resource }) => ({ uri: resource.uri })),
+              ...resourceMentions(text, this.id)
+                .filter((entry) => !fileMentions(text).some((file) => file.start === entry.start))
+                .map(({ resource }) => ({ uri: resource.uri })),
+            ].map((resource) => [resource.uri, resource]),
+          ).values(),
+        ]
+      : [];
+    if (resources.length > 64) {
+      this.update({ error: "You can reference up to 64 resources in a message." });
+      return;
+    }
+    if (
+      resources.some(({ uri }) => canvasReference(uri, this.id)?.session === this.id) &&
+      this.canvas.getSnapshot().dirty
+    ) {
+      await this.canvas.flush();
+      if (this.canvas.getSnapshot().dirty || this.canvas.getSnapshot().error) {
+        this.update({ error: "Save the canvas successfully before sending its references." });
+        return;
+      }
+    }
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
     this.update({ sending: true, error: null });
@@ -428,6 +465,7 @@ export class SessionStream {
           text: prompt,
           expedite: false,
           ...(attachments.length ? { attachments } : {}),
+          ...(resources.length ? { resources } : {}),
         });
         this.dispatch({
           type: "accepted",
@@ -438,17 +476,19 @@ export class SessionStream {
         });
       } else {
         let titleInput = text;
-        const taskContext: string[] = [];
-        if (useDraft) {
-          for (const [block, intent] of this.canvasDraftContext) {
-            if (!titleInput.includes(block)) continue;
-            titleInput = titleInput.replaceAll(block, "");
-            taskContext.push(intent);
-          }
-        }
-        titleInput = [titleInput.trim(), ...taskContext].filter(Boolean).join("\n\n");
-        const accepted = taskContext.length
-          ? await api.sendTurn(this.id, prompt, attachments, titleInput)
+        for (const mention of [...resourceMentions(text, this.id)].reverse())
+          titleInput =
+            titleInput.slice(0, mention.start) + mention.name + titleInput.slice(mention.end);
+        const accepted = resources.length
+          ? await api.sendTurn(
+              this.id,
+              prompt,
+              attachments,
+              [titleInput.trim(), ...selectedResources.map(({ resource }) => resource.name)]
+                .filter(Boolean)
+                .join("\n\n"),
+              resources,
+            )
           : attachments.length
             ? await api.sendTurn(this.id, prompt, attachments)
             : await api.sendTurn(this.id, prompt);
@@ -466,11 +506,13 @@ export class SessionStream {
       if (useDraft && this.view.quote === quote) this.update({ quote: null });
       // Clear only the submitted draft; preserve any edits made during the request.
       if (useDraft && this.view.draft.trim() === text.trim()) {
-        this.canvasDraftContext.clear();
         const submitted = new Set(selected.map((item) => item.id));
         this.update({
           draft: "",
           files: this.view.files.filter((item) => !submitted.has(item.id)),
+          resources: (this.view.resources ?? []).filter(
+            (entry) => !selectedResources.some((submitted) => entry.id === submitted.id),
+          ),
         });
       }
       if (!this.controller && !this.reconnectTimer) void this.connect();

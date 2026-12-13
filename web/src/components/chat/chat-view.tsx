@@ -33,6 +33,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     state,
     draft,
     files,
+    resources,
     quote,
     quoteReply,
     removeQuote,
@@ -40,6 +41,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     uploadFiles,
     focusVersion,
     removeFile,
+    removeResource,
     setDraft,
     sending,
     stopping,
@@ -336,6 +338,8 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             sessionId={sessionId}
             value={draft}
             files={files}
+            resources={resources}
+            onRemoveResource={removeResource}
             quote={quote}
             onRemoveQuote={removeQuote}
             focusVersion={focusVersion}

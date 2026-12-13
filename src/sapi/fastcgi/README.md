@@ -381,11 +381,33 @@ is a tab within it. Selection commands appear only after selecting items, and
 properties open beside the board (a dismissible bottom sheet on narrow screens).
 New nodes focus their prompt; their Inputs picker supplies the connection target
 implicitly. **Canvas options** groups view settings, import/export and undo/redo.
-**Use in message** recursively expands frames and resolves current generation
-results into exact files or original Markdown. It appends reference-only
-node/version/file identity, preserving drafts, quotes and existing attachments
-without sending. Missing results, empty frames and the 16-deduplicated-file limit
-reject atomically. Reference selection does not authorize editing those cards.
+**Use in message** attaches named typed resources instead of inserting model JSON
+into draft text. Cards retain exact selected result versions; frames stay one
+attachment and expand on the server at Chat submission. Empty frames and unfinished
+steps can supply structure/direction, while missing retained files reject. Drafts,
+quotes and existing attachments remain intact; selection does not send or grant
+implicit editing authority. The shared limits are 64 references, 16 distinct files
+and 2 MiB resolved resource context.
+
+Resource identity is shared with the runtime URI parser: managed files use
+`morph-file://workspace/path` or `morph-file://output/path`; cards and Frames use
+`morph-canvas://session-id/item-id`, and a whole board omits `/item-id`.
+`morph-canvas://item-id` resolves against the current conversation. A retained
+result can include `?version=version-id`. Synced template references use
+`morph-canvas://session-id/templates/template-id`, optionally with `/item-id`.
+Segments are percent encoded; `files://` and `canvas://` are accepted aliases.
+The UI emits the canonical Morph schemes.
+
+`POST /api/sessions/:id/resources/resolve` with `{"uri":"…"}` returns the
+authorized resource's name, kind and optional card count/file metadata without
+starting a turn or exposing resolved note/prompt content. New-turn requests and
+running-turn prompt payloads accept `resources: [{"uri":"…"}]` alongside the
+existing file attachments. Resolution expands the selected scope, preserves raw
+Markdown and exact result versions, validates managed paths, and materializes
+shared media in the consuming user's workspace. Access denial, missing results,
+unsupported URIs and quota/size limits reject submission without clearing the
+draft. The usual owning Chat executes the resulting input.
+
 **Run selected** expands nested frames into generation targets; a selected
 note/file or empty frame disables primary Run rather than running everything.
 With no selection, Run targets the board. Its menu previews exact targets and

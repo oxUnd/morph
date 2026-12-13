@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { fileMention } from "./file-mentions";
 import type { ManagedFile } from "./files";
+import { fileResource, messageWithResources } from "./input-resources";
 import { SessionStreams } from "./session-streams";
 
 vi.mock("./auth", () => ({ authHeaders: () => ({}), clearAuth: vi.fn() }));
@@ -94,17 +95,23 @@ describe("canvas selection context", () => {
   it("passes real task intent to runtime naming without removing stored canvas context", async () => {
     const { registry } = fixture();
     const stream = registry.get("canvas");
-    const context = 'Canvas references: {"node_id":"selected"}';
-    stream.addCanvasContext([], "A retained story", context, "A rabbit story");
-    stream.setDraft(`${stream.getSnapshot().draft}\n\nMake the background blue`);
+    const resource = {
+      uri: "morph-canvas://canvas/selected",
+      name: "A rabbit story",
+      kind: "note" as const,
+    };
+    stream.attachResources([resource]);
+    stream.setDraft("Make the background blue");
     const prompt = stream.getSnapshot().draft;
+    const attachments = stream.getSnapshot().resources ?? [];
     vi.mocked(api.sendTurn).mockResolvedValue({ turn_id: "named", status: "running" });
     await stream.sendPrompt(prompt);
     expect(api.sendTurn).toHaveBeenCalledWith(
       "canvas",
-      prompt,
+      messageWithResources(prompt, attachments),
       [],
       "Make the background blue\n\nA rabbit story",
+      [{ uri: resource.uri }],
     );
     expect(stream.getSnapshot().draft).toBe("");
     registry.dispose();
@@ -127,59 +134,53 @@ describe("canvas selection context", () => {
     registry.dispose();
   });
 
-  it("adds selected references and notes without sending or replacing the existing draft", () => {
+  it("attaches typed resources without changing draft text or submitting a turn", () => {
     const { registry } = fixture();
     const stream = registry.get("canvas");
     stream.setDraft("Make three variations.");
     stream.attach(file);
     expect(
-      stream.addCanvasContext([file, { ...file, path: "second.png" }], "Use a warm palette."),
+      stream.attachResources([fileResource(file), fileResource({ ...file, path: "second.png" })]),
     ).toBe(true);
-    expect(stream.getSnapshot().draft).toBe(
-      "Make three variations.\n\nCanvas notes:\nUse a warm palette.",
-    );
-    expect(stream.getSnapshot().files).toHaveLength(2);
+    expect(stream.getSnapshot().draft).toBe("Make three variations.");
+    expect(stream.getSnapshot().files).toHaveLength(1);
+    expect(stream.getSnapshot().resources).toHaveLength(2);
     expect(stream.getSnapshot().focusVersion).toBe(2);
     expect(api.sendTurn).not.toHaveBeenCalled();
     registry.dispose();
   });
 
-  it("rejects an oversized selection atomically", () => {
+  it("rejects an oversized resource selection atomically", () => {
     const { registry } = fixture();
     const stream = registry.get("canvas");
     stream.setDraft("Keep this");
     stream.attach(file);
     const before = stream.getSnapshot();
     expect(
-      stream.addCanvasContext(
-        Array.from({ length: 16 }, (_, index) => ({ ...file, path: `${index}.png` })),
-        "Extra context",
-        "Canvas references: exact selected version",
+      stream.attachResources(
+        Array.from({ length: 16 }, (_, index) => fileResource({ ...file, path: `${index}.png` })),
       ),
     ).toBe(false);
     expect(stream.getSnapshot().files).toBe(before.files);
+    expect(stream.getSnapshot().resources).toBe(before.resources);
     expect(stream.getSnapshot().draft).toBe(before.draft);
     expect(api.sendTurn).not.toHaveBeenCalled();
     registry.dispose();
   });
 
-  it("deduplicates generated asset aliases against existing attachments while retaining reference identity", () => {
+  it("deduplicates resource identity and retains the selected version without inline JSON", () => {
     const { registry } = fixture();
     const stream = registry.get("canvas");
     stream.setDraft("Existing direction");
-    stream.attach({ ...file, artifact: "shared-asset" });
-    expect(
-      stream.addCanvasContext(
-        [{ ...file, path: "alias.png", artifact: "shared-asset" }],
-        "# Original Markdown",
-        'Canvas references: {"node_id":"chosen","version_id":"v1"}',
-      ),
-    ).toBe(true);
-    expect(stream.getSnapshot().files).toHaveLength(1);
-    expect(stream.getSnapshot().files[0].file.path).toBe(file.path);
-    expect(stream.getSnapshot().draft).toBe(
-      'Existing direction\n\nCanvas references: {"node_id":"chosen","version_id":"v1"}\n\nCanvas notes:\n# Original Markdown',
-    );
+    const resource = {
+      uri: "morph-canvas://canvas/chosen?version=v1",
+      name: "Chosen result",
+      kind: "generation" as const,
+      file,
+    };
+    expect(stream.attachResources([resource, resource])).toBe(true);
+    expect(stream.getSnapshot().resources).toHaveLength(1);
+    expect(stream.getSnapshot().draft).toBe("Existing direction");
     expect(api.sendTurn).not.toHaveBeenCalled();
     registry.dispose();
   });

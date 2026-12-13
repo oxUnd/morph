@@ -2,6 +2,8 @@ import { createContext, useContext } from "react";
 import type { ManagedFile } from "./files";
 
 export interface CanvasContextValue {
+  sessionId?: string;
+  reveal?: (uri: string) => void;
   shared?: boolean;
   visible: boolean;
   open: () => void;

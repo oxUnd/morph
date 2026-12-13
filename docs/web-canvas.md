@@ -250,13 +250,13 @@ Create, Finals and Close stay on the single-row top bar.
   pixel, or ten with Shift; a focused resize handle changes dimensions instead.
   Delete/Backspace removes cards. Command/Control-Z undoes; Shift-Z or Y redoes.
   These shortcuts apply inside the canvas, not the message composer.
-- **Use in message** expands frames and resolves selected generation cards to their
-  exact current version's file or original Markdown. Reference-only node/version/
-  file identity accompanies content, distinguishing same-name cards without
-  implicitly authorizing edits. Existing drafts, quotes and attachments remain;
-  exact asset aliases are deduplicated with the existing attachments. Missing
-  results, empty frames and the shared 16-file limit reject atomically before
-  changing the draft. Selection does not send a message or imply a style instruction.
+- **Use in message** attaches named resources above the composer, with previews,
+  types and removal controls. Frames stay one attachment and show their visible
+  card count; the server expands their descendants when accepting Chat input.
+  Generation references pin the selected result version. Missing retained files
+  and oversized selections reject without partially changing the draft; empty
+  frames and unfinished steps can be referenced as structure/direction. Existing
+  text, quotes and attachments remain. Selection never sends or starts generation.
 - Uploads use the existing authenticated file API and its 64 MiB per-file
   limit. Successful uploads remain on the board when another file fails; retry
   targets failed files only. Files can be images, video, audio or documents.
