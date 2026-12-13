@@ -1641,7 +1641,11 @@ localhost URLs cannot be shared across computers.
 
 Managed images, videos, audio and generated files referenced in final replies use
 compact file cards with titles and metadata. Ordinary image/video/audio Markdown links and
-embedded media use the same cards, including workspace files. Intermediate outputs
+embedded media use the same cards, including workspace files. Markdown table
+headers and cells display managed media as compact named links, opening the file
+viewer on click without mounting cards, players or fetching previews in the table.
+Image syntax uses its alt text, or the managed filename when alt text is empty.
+This presentation rule leaves stored Markdown unchanged. Intermediate outputs
 use execution-file links. Image cards show actual pixel dimensions and display
 aspect ratio. Video cards also show available duration, average frame rate, codec
 and audio presence/codec, including fractional rates such as 29.97 fps. Rotation

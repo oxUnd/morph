@@ -1,4 +1,12 @@
-import { Children, isValidElement, memo, type ReactElement, type ReactNode } from "react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+} from "react";
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -11,6 +19,9 @@ import { CodeBlock } from "@/components/ui/code-block";
 import { useFileBase, useFileManager } from "@/lib/file-context";
 import { fileReference } from "@/lib/files";
 import { cn } from "@/lib/utils";
+
+const MarkdownTableScope = createContext(false);
+const MarkdownTableLinkScope = createContext(false);
 
 function MarkdownCode({
   children,
@@ -51,15 +62,30 @@ function linkText(children: ReactNode): string {
 const components: Components = {
   pre: ({ children }) => <MarkdownCode variant="output">{children}</MarkdownCode>,
   table: ({ node: _node, ...props }) => (
-    <div className="my-3 overflow-x-auto rounded-lg border border-border/70">
-      <table {...props} />
-    </div>
+    <MarkdownTableScope value={true}>
+      <div className="my-3 overflow-x-auto rounded-lg border border-border/70">
+        <table {...props} />
+      </div>
+    </MarkdownTableScope>
   ),
   a: function MarkdownLink({ node: _node, href, children, ...props }) {
     const manager = useFileManager();
     const base = useFileBase();
+    const inTable = useContext(MarkdownTableScope);
     const reference = manager && href ? fileReference(href, base) : null;
     const name = linkText(children);
+    if (inTable)
+      return (
+        <MarkdownTableLinkScope value={true}>
+          {reference ? (
+            <FileLink reference={reference}>{children}</FileLink>
+          ) : (
+            <a {...props} href={href} rel="noreferrer" target="_blank">
+              {children}
+            </a>
+          )}
+        </MarkdownTableLinkScope>
+      );
     if (
       reference &&
       manager &&
@@ -87,7 +113,22 @@ const components: Components = {
   img: function MarkdownImage({ node: _node, src, alt, ...props }) {
     const manager = useFileManager();
     const base = useFileBase();
+    const inTable = useContext(MarkdownTableScope);
+    const inLink = useContext(MarkdownTableLinkScope);
     const reference = manager && typeof src === "string" ? fileReference(src, base) : null;
+    if (inTable) {
+      const label = alt || reference?.path.split("/").pop() || "Image";
+      if (inLink) return <span>{label}</span>;
+      return reference ? (
+        <FileLink reference={reference}>{label}</FileLink>
+      ) : src ? (
+        <a href={src} rel="noreferrer" target="_blank">
+          {label}
+        </a>
+      ) : (
+        <span>{label}</span>
+      );
+    }
     return reference && manager ? (
       <FileMedia sessionId={manager.sessionId} reference={reference} alt={alt ?? ""} />
     ) : (

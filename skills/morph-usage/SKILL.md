@@ -181,6 +181,7 @@ Do not assume an older installed binary supports unreleased source changes.
   cross-page transcript order and loading earlier messages,
   intermediate-output file links, response copy/quote/share,
   server-persisted helpful/unhelpful ratings, title editing, compact image/video/audio/generated-file cards,
+  compact named media links in Markdown tables instead of inline cards/players,
   inline audio playback without autoplay/preloading, shared audio file-manager
   previews with actual duration/sample rate/channels/codec and playback retry,
   visible actual dimensions/aspect ratios and video duration/FPS/codec/audio details

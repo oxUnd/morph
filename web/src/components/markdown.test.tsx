@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -23,15 +23,19 @@ function Preview({
   client,
   manager,
   content,
+  document,
+  interactive,
 }: {
   client: QueryClient;
   manager: FileManagerContext;
   content: string;
+  document?: boolean;
+  interactive?: boolean;
 }) {
   return (
     <QueryClientProvider client={client}>
       <FileContext value={manager}>
-        <Markdown content={content} />
+        <Markdown content={content} document={document} interactive={interactive} />
       </FileContext>
     </QueryClientProvider>
   );
@@ -314,5 +318,162 @@ describe("message media stability", () => {
       expect(view.container.querySelector("audio")).toBe(player);
       expect(player.currentTime).toBe(12);
     }
+  });
+});
+
+describe("Markdown table media", () => {
+  let client: QueryClient;
+  const manager = { sessionId: "session", visible: false, open: vi.fn(), close: vi.fn() };
+
+  beforeEach(() => {
+    client = new QueryClient();
+    manager.open.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    client.clear();
+    vi.restoreAllMocks();
+  });
+
+  it.each([false, true])(
+    "keeps table media as named file links without fetching previews (document: %s)",
+    (document) => {
+      const metadata = vi.spyOn(api, "fileMeta");
+      const content = vi.spyOn(api, "fileContent");
+      const mediaInfo = vi.spyOn(api, "fileMediaInfo");
+      const view = render(
+        <Preview
+          client={client}
+          manager={manager}
+          document={document}
+          content={[
+            "| Card | [**Header image**](header.png) | Notes |",
+            "| --- | --- | --- |",
+            "| Portrait | ![Front view](portrait.jpg) | Full length |",
+            "| Video | [Film](clip.mp4) | 24 fps |",
+            "| Audio | [Soundtrack](morph-file://output/song.wav) | Stereo |",
+            "| Generated | [Result](/api/artifacts/art_example) | Final |",
+            "| Unnamed | ![](folder/side.png) | Side view |",
+            "| Source | [Website](https://example.com) | External |",
+          ].join("\n")}
+        />,
+      );
+      const table = within(screen.getByRole("table"));
+      for (const [name, reference] of [
+        ["Header image", { path: "header.png" }],
+        ["Front view", { path: "portrait.jpg" }],
+        ["Film", { path: "clip.mp4" }],
+        ["Soundtrack", { root: "output", path: "song.wav" }],
+        ["Result", { path: "", artifact: "art_example" }],
+        ["side.png", { path: "folder/side.png" }],
+      ] as const) {
+        fireEvent.click(table.getByRole("button", { name }));
+        expect(manager.open).toHaveBeenLastCalledWith(reference);
+      }
+      expect(table.getByRole("link", { name: "Website" }).getAttribute("href")).toBe(
+        "https://example.com",
+      );
+      expect(table.getByText("Full length")).toBeTruthy();
+      expect(view.container.querySelector("[data-media-card], img, video, audio")).toBeNull();
+      expect(metadata).not.toHaveBeenCalled();
+      expect(content).not.toHaveBeenCalled();
+      expect(mediaInfo).not.toHaveBeenCalled();
+      expect(client.getQueryCache().getAll()).toHaveLength(0);
+    },
+  );
+
+  it("keeps cards outside a table while using file links inside it", async () => {
+    vi.spyOn(api, "fileMeta").mockResolvedValue({
+      root: "workspace",
+      path: "portrait.jpg",
+      name: "portrait.jpg",
+      type: "file",
+      mime: "image/jpeg",
+      size_bytes: 100,
+      modified_at: 123,
+    });
+    const view = render(
+      <Preview
+        client={client}
+        manager={manager}
+        content={[
+          "[Before table](portrait.jpg)",
+          "",
+          "| File |",
+          "| --- |",
+          "| [Inside table](portrait.jpg) |",
+          "",
+          "![After table](portrait.jpg)",
+        ].join("\n")}
+      />,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('[data-media-card="image"]')).toHaveLength(2),
+    );
+    const table = screen.getByRole("table");
+    fireEvent.click(within(table).getByRole("button", { name: "Inside table" }));
+    expect(manager.open).toHaveBeenLastCalledWith({ path: "portrait.jpg" });
+    expect(table.querySelector("[data-media-card]")).toBeNull();
+  });
+
+  it("renders linked images as a single compact link in table cells", () => {
+    const view = render(
+      <Preview
+        client={client}
+        manager={manager}
+        content={[
+          "| Local | External |",
+          "| --- | --- |",
+          "| [![Portrait](thumb.jpg)](full.jpg) | [![Docs](https://example.com/thumb.png)](https://example.com/docs) |",
+        ].join("\n")}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Portrait" });
+    fireEvent.click(button);
+    expect(manager.open).toHaveBeenCalledWith({ path: "full.jpg" });
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Docs" }).getAttribute("href")).toBe(
+      "https://example.com/docs",
+    );
+    expect(view.container.querySelector("img, button button, a a")).toBeNull();
+  });
+
+  it("uses a compact external image link without a file manager", () => {
+    const view = render(
+      <Markdown
+        content={[
+          "| Image |",
+          "| --- |",
+          "| ![Reference](https://example.com/image.png) |",
+          "",
+          "![Outside](https://example.com/outside.png)",
+        ].join("\n")}
+      />,
+    );
+    const link = within(screen.getByRole("table")).getByRole("link", { name: "Reference" });
+    expect(link.getAttribute("href")).toBe("https://example.com/image.png");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(view.container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getByRole("img", { name: "Outside" })).toBeTruthy();
+  });
+
+  it("preserves noninteractive table rendering", () => {
+    const view = render(
+      <Preview
+        client={client}
+        manager={manager}
+        interactive={false}
+        content={[
+          "| File | Image |",
+          "| --- | --- |",
+          "| [Film](clip.mp4) | ![Portrait](portrait.jpg) |",
+        ].join("\n")}
+      />,
+    );
+    expect(screen.getByText("Film")).toBeTruthy();
+    expect(screen.getByText("Portrait")).toBeTruthy();
+    expect(view.container.querySelector("button, a, img, video, audio")).toBeNull();
   });
 });

@@ -802,7 +802,11 @@ store retains shares until the owner revokes them or deletes the session.
 
 Managed image/video/audio links in replies, including workspace files and ordinary
 Markdown links, use the same compact file card as generated output, with a title
-and metadata. Cards expose actual dimensions and display aspect ratio; videos
+and metadata outside Markdown tables. Table headers and cells retain named file
+links that open the file viewer; embedded images also become named links (alt
+text or managed filename). No cards, players or preview requests are created for
+table media, and stored Markdown remains unchanged.
+Cards expose actual dimensions and display aspect ratio; videos
 also expose available duration, average FPS, codec and audio presence/codec.
 Rotation and pixel aspect ratio affect the displayed ratio. Unknown details are
 omitted. The file-manager viewer uses a compact toolbar grouping passive ratio,

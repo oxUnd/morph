@@ -329,7 +329,10 @@ crop and expansion already render a normalized PNG; background removal has no
 region-coordinate restriction. Unsupported masks, seeds and transparency fail
 explicitly.
 In Web replies, managed image, video and audio links
-use compact media cards. Their visible details show actual pixel dimensions and
+use compact media cards outside Markdown tables. Table headers and cells keep
+managed media references as named links that open the file viewer, without
+inline cards, players or preview downloads. Markdown source remains unchanged.
+Cards show actual pixel dimensions and
 display aspect ratio. Video cards also show available duration, average frame
 rate, codec and audio presence. Preview expands the media without autoplay.
 The file manager groups aspect ratio, dimensions and file size in a compact
