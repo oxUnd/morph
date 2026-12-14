@@ -48,7 +48,27 @@ struct tool_checkpoint_context {
 			      size_t bytes, const char *removed_path);
 };
 
+struct tool_concurrency_status {
+	const char *group;
+	int position, running, limit, queued;
+	int64_t wait_ms;
+};
+
+struct tool_concurrency_permit {
+	void *lease;
+	void (*release)(void *lease);
+	int (*track_child)(void *lease, int64_t pid);
+};
+
 struct tool_runtime_context {
+	void *concurrency;
+	const struct tool_concurrency_permit *concurrency_permit;
+	int (*concurrency_queue_seconds)(const struct tool_runtime_context *,
+					 const char *, const char *, int);
+	int (*acquire)(const struct tool_runtime_context *, const char *, const char *, int,
+		       struct tool_concurrency_permit *);
+	void (*concurrency_event)(void *, const char *, const struct tool_concurrency_status *);
+	void *concurrency_event_data;
 	/* Receives the active registry, including independently filtered children. */
 	int (*append_instructions)(nb_buf *text, void *registry);
 	/* Runtime workspace coordination, independent of permission authorization.
@@ -82,7 +102,11 @@ struct tool_runtime_context {
 	const char *tool_call_id;
 	struct tool_checkpoint_context checkpoint;
 	struct tool_runtime_models models;
+	/* Absolute monotonic caller cap, never extended by admission.
+	 * The worker's separate execution budget may exclude queue wait.
+	 * Tool callbacks receive the earlier deadline in deadline_ms. */
 	int64_t deadline_ms;
+	int64_t worker_deadline_ms;
 };
 
 struct tool_runtime_stream_sink {

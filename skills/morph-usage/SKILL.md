@@ -94,13 +94,20 @@ Do not assume an older installed binary supports unreleased source changes.
 - Dynamic JavaScript tools: `*morph-dynamic*` and
   [Dynamic tool permissions](references/configuration.md#dynamic-tool-permissions).
   They follow the shared permission policy and process sandbox on all frontends.
+- Tool queue limits, GPU contention or timeouts: `*morph-concurrency*` and
+  [Tool concurrency](references/configuration.md#tool-concurrency).
+  Use the registered tool name and check both the group and tool limits.
+- Local video depth extraction: `*morph-vid-depth*` and
+  [Depth videos](references/configuration.md#depth-videos). Check that the
+  optional `vid_depth` package is installed before offering extraction.
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
   Configure extensions by manifest name under `[ext.plugins.<name>]` (`enabled`)
   and `[ext.plugins.<name>.config]` (typed overrides of manifest defaults).
   Changes require restarting Morph; disabling skips loading package code.
   Ext installation displays declared permissions; accepting installation trusts
   the package. Externally installed packages are already trusted. Session
-  Ask/Auto/Full/Read Only presets do not gate Ext execution or native host services.
+  Ask/Auto/Full/Read Only presets do not gate ordinary Ext execution or native
+  host services. Video transforms require session-authorized input and output.
   Executable extensions keep their own manifest sandbox; native declarations
   describe trusted host code, without providing OS isolation.
   `/mcp list` shows server states and errors; `/mcp info <server>` shows metadata.

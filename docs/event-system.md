@@ -140,12 +140,25 @@ Tool:
 
 ```text
 tool.call
+tool.queued
+tool.admitted
+tool.queue_timeout
+tool.queue_rejected
 tool.running
 tool.stream.delta
 tool.result
 tool.failed
 tool.cancelled
 ```
+
+Calls with a concurrency policy emit `tool.queued` on entering the queue
+and on changes to their local position. `tool.admitted` precedes `tool.running`
+even when the call obtains a slot immediately. Timeout and overflow emit
+`tool.queue_timeout` and `tool.queue_rejected` respectively before terminal
+reporting. These four admission events include `tool`, `tool_call_id`, `group`,
+`position`, `running`, `limit`, `queued` and `wait_ms`. Counts and queue positions
+describe this process even for a host-scoped group. Other processes can hold
+slots. The ordinary tool result, failure and cancellation lifecycle still applies.
 
 HITL:
 

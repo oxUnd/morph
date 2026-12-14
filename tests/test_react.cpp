@@ -7777,7 +7777,7 @@ TEST(Guardrail, ExtSoUnloadNullSafe) {
 	guardrail_ext_so_unload(&rule);
 }
 
-TEST_F(MockServerTest, VideoReferenceKeepsDataUriAndRoleOnWire)
+TEST_F(MockServerTest, VideoReferenceRejectsUntypedFilesAndKeepsSignedUrlAndRoleOnWire)
 {
 	char path[] = "/tmp/morph_video_payload_XXXXXX";
 	int fd = mkstemp(path);
@@ -7794,9 +7794,13 @@ TEST_F(MockServerTest, VideoReferenceKeepsDataUriAndRoleOnWire)
 	snprintf(model.api_base, sizeof(model.api_base), "http://127.0.0.1:%d", srv.port);
 	const char *videos[] = {path};
 	struct video_result result = {};
+	EXPECT_EQ(video_gen_create(&model, "animate", nullptr, 0, videos, 1,
+		nullptr, 0, -1, 5, nullptr, &result), NB_ERR_UNSUPPORTED);
+	unlink(path);
+	EXPECT_EQ(srv.last_request[0], '\0');
+	videos[0] = "https://media.example.test/depth.mp4?signature=unchanged";
 	EXPECT_LT(video_gen_create(&model, "animate", nullptr, 0, videos, 1,
 		nullptr, 0, -1, 5, nullptr, &result), 0);
-	unlink(path);
 	const char *body = strstr(srv.last_request, "\r\n\r\n");
 	ASSERT_NE(body, nullptr);
 	cJSON *request = cJSON_Parse(body + 4);
@@ -7807,7 +7811,7 @@ TEST_F(MockServerTest, VideoReferenceKeepsDataUriAndRoleOnWire)
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(video, "role")),
 		"reference_video");
 	cJSON *url = cJSON_GetObjectItem(cJSON_GetObjectItem(video, "video_url"), "url");
-	EXPECT_STREQ(cJSON_GetStringValue(url), "data:video/mp4;base64,YWJj");
+	EXPECT_STREQ(cJSON_GetStringValue(url), videos[0]);
 	cJSON_Delete(request);
 }
 

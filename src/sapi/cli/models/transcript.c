@@ -20,6 +20,7 @@ void cli_transcript_tool_cleanup(struct cli_transcript_tool *tool)
 	free(tool->result);
 	free(tool->error);
 	free(tool->summary);
+	free(tool->queue_message);
 	free(tool->patch_preview);
 	nb_buf_cleanup(&tool->stream);
 	memset(tool, 0, sizeof(*tool));
@@ -196,7 +197,7 @@ static int cli_transcript_add_tool(struct cli_transcript_model *tr, const cJSON 
 	char *json NB_CLEANUP(cJSON_FreeTextOwner) = NULL;
 	const char *subject = "";
 	static const char *const keys[] = {"command", "file_path", "dir_path", "path",
-					   "query",   "pattern",   "url"};
+					   "query",   "pattern",   "url", "video"};
 
 	cli_transcript_set_text(tr, &tool->id, cli_transcript_json_string(data, "tool_call_id"));
 	cli_transcript_set_text(tr, &tool->name, cli_transcript_json_string(data, "tool"));
@@ -510,7 +511,21 @@ int cli_transcript_model_reduce(struct cli_transcript_model *tr, const struct mo
 		return 0;
 	}
 
-	if (strcmp(name, "tool.running") == 0) {
+	if (!tool->state && !strcmp(name, "tool.queued")) {
+		const char *message = cli_transcript_json_string(event->data, "text");
+		cli_transcript_set_text(tr, &tool->queue_message,
+					*message ? message : "Queued");
+		change->kind = CLI_TRANSCRIPT_TOOL_RUNNING;
+		return tr->allocation_failed ? NB_ERR_NOMEM : NB_OK;
+	}
+
+	if (!strcmp(name, "tool.running") || !strcmp(name, "tool.admitted")) {
+		if (tool->queue_message) {
+			free(tool->queue_message);
+			tool->queue_message = NULL;
+			tr->revision++;
+		}
+
 		change->kind = CLI_TRANSCRIPT_TOOL_RUNNING;
 		return 0;
 	}
@@ -532,6 +547,8 @@ int cli_transcript_model_reduce(struct cli_transcript_model *tr, const struct mo
 	    strcmp(name, "tool.cancelled") != 0)
 		return 0;
 
+	free(tool->queue_message);
+	tool->queue_message = NULL;
 	change->kind = CLI_TRANSCRIPT_TOOL_FINISHED;
 	tool->state = strcmp(name, "tool.result") == 0 ? 1 : -1;
 	tool->interrupted = strcmp(name, "tool.cancelled") == 0;
@@ -544,6 +561,10 @@ int cli_transcript_model_reduce(struct cli_transcript_model *tr, const struct mo
 		return rc;
 
 	cli_transcript_summarize_result(tr, tool);
+	const cJSON *code = cJSON_GetObjectItemCaseSensitive(event->data, "error_code");
+	if (tool->state < 0 && cJSON_IsNumber(code) && code->valueint == NB_ERR_TIMEOUT)
+		tool->timed_out = 1;
+
 	return tr->allocation_failed ? NB_ERR_NOMEM : 0;
 }
 
@@ -576,6 +597,8 @@ void cli_transcript_model_finish(struct cli_transcript_model *tr, double now)
 		if (!tool->state && !tool->historical) {
 			tool->state = -1;
 			tool->interrupted = 1;
+			free(tool->queue_message);
+			tool->queue_message = NULL;
 			tool->ended = now;
 			cli_transcript_set_text(tr, &tool->error,
 						"Interrupted before a result was received");
@@ -604,14 +627,15 @@ cli_transcript_model_active_borrow(const struct cli_transcript_model *tr)
 
 int cli_transcript_tool_is_running(const struct cli_transcript_tool *tool)
 {
-	return !tool->historical && tool->state >= 0 &&
+	return !tool->queue_message && !tool->historical && tool->state >= 0 &&
 	       (!tool->state || strcmp(tool->summary, "running") == 0 ||
 		strcmp(tool->summary, "starting") == 0);
 }
 
 int cli_transcript_tool_is_pending(const struct cli_transcript_tool *tool)
 {
-	return (tool->historical && !tool->state) ||
+	return tool->queue_message ||
+	       (tool->historical && !tool->state) ||
 	       (tool->state >= 0 && !tool->interrupted &&
 		(!strcmp(tool->summary, "pending") || !strcmp(tool->summary, "queued")));
 }

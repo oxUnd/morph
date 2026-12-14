@@ -35,6 +35,7 @@ const labels: Record<string, string> = {
   img_annotate: "Annotate image",
   img_resize: "Resize image",
   img_convert: "Convert image",
+  vid_depth: "Extract video depth",
   vid_gen: "Generate video",
   audio_gen: "Generate audio",
   tool_create: "Create tool",

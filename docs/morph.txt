@@ -25,6 +25,8 @@ CONTENTS						*morph-contents*
 	*morph-skills*		Skills
 	*morph-mcp*		MCP servers
 	*morph-exts*		Extensions
+	|morph-concurrency|	Tool concurrency and queues
+	|morph-vid-depth|	Local depth videos
 	*morph-dynamic*		Dynamic JavaScript tools
 	|morph-fastcgi|		FastCGI Web adapter (morph-fastcgi.txt)
 	|morph-web-canvas|	Web canvas, contextual tools and sharing (morph-fastcgi.txt)
@@ -471,6 +473,7 @@ steps; Stop entire workflow interrupts the owning turn. See |morph-web-canvas|.
 	[sync]		Optional backup of the ~/.morph directory.
 	[render]	Terminal image protocol and video player arguments.
 	[ext]		Extension directory, resource defaults and per-plugin settings.
+	[concurrency]	Shared limits and tool overrides. See |morph-concurrency|.
 	[dynamic_tools]	JavaScript tool execution settings.
 	[prompt]	Extra system prompt file or prompt directory.
 	[skill]		Custom skill directory.
@@ -1096,6 +1099,7 @@ Creative and processing tools include:
 	img_resize	Resize images.
 	img_convert	Convert image formats.
 	vid_gen		Generate video.
+	vid_depth	Extract a local depth video (optional Ext). See |morph-vid-depth|.
 	audio_gen	Generate speech with music/effects using model.audio.
 
 Workspace, task, and configuration tools include:
@@ -1237,7 +1241,8 @@ available reviewer cannot approve operations that still require review.
 Footer permission refreshes do not make a newly submitted message fail as busy.
 Changing permissions retains the active-work restrictions.
 Installed Ext packages are trusted independently of these presets; see
-*morph-exts*. Read Only does not restrict an installed extension's operations.
+*morph-exts*. For video_transform, the host separately checks the source
+and output paths under the session policy before granting file access.
 
 Morph parses the shell command and checks its programs, working directory and
 requested access. Workspace commands inside existing authority run directly.
@@ -1608,15 +1613,96 @@ also require installation confirmation. Use --yes to accept installation
 without a prompt; the permission summary is still displayed.
 
 Packages installed outside Morph are considered already reviewed and trusted.
-Ask, Auto, Full and Read Only do not gate installed Ext calls or their native
-host services. No per-call approval adapter is required. Switching the session
-policy does not change the extension's installed authority.
+Ask, Auto, Full and Read Only do not gate ordinary installed Ext calls or their
+native host services. A video_transform executable explicitly asks Morph to
+authorize the selected input and output directory under the session policy.
+A denied path prevents processing. See |morph-vid-depth|.
 
-Executable extensions retain the sandbox described by their own manifest;
-session policy and session grants do not narrow or widen it. Native extensions
+Executable extensions retain the sandbox described by their own manifest.
+The gpu capability requests device access. A concurrency group only limits
+execution and confers no permission. Native extensions
 run as trusted code in Morph's process. Their TOML declarations inform the user;
 they are not an operating-system sandbox around native code. Cancellation,
 deadlines, model usage/budgets and explicit hook denials still apply.
+
+==============================================================================
+TOOL CONCURRENCY					*morph-concurrency*
+
+Use a group to limit simultaneous tool calls from conversations and subagents.
+For example, share a GPU across CLI and FastCGI and limit video API calls
+within each process. The optional vid_depth extension already declares gpu.
+
+	[concurrency.groups.gpu]
+	max_concurrency = 1
+	max_queue_size = 32
+	queue_timeout_seconds = 300
+	scope = "host"
+
+	[concurrency.tools.vid_gen]
+	group = "video_api"
+	max_concurrency = 2
+
+	[concurrency.groups.video_api]
+	max_concurrency = 3
+	scope = "process"
+
+Use exact registered tool names. Quote names containing periods. Built-ins,
+extensions and MCP tools can share groups. Group names allow 1-63 ASCII
+letters, digits, underscores and hyphens. Configure at most 32 groups and 32
+tool overrides. Misspelled fields inside concurrency are errors. Restart each
+affected process after changing configuration.
+
+A manifest [execution] can declare concurrency_group and max_concurrency.
+The user setting group overrides the declared group. Both group and tool
+limits apply. User limits may lower an extension's ceiling. A tool limit
+without a group applies to that tool in the process. Tools without either
+setting keep their existing behavior. These controls cover the tool call,
+including a running extension, up to its actual return. An exec command that
+returns a background session can leave a separate job running.
+
+Group defaults are one running call (1-1024), 32 local waiters (0-65535,
+zero rejects excess calls immediately) and a 300 second queue timeout
+(1-86400). The group named gpu defaults to host scope. Other groups default
+to process scope. Host scope uses private lock files under
+~/.morph/run/concurrency for cooperating processes of the same OS user
+sharing that directory. Use identical limits and scope across processes.
+If coordination fails, check ownership, directory permissions and active
+capacity conflicts. Never delete active lock files.
+
+Waiters are local to the process. Earlier eligible calls run first. A blocked
+tool can leave a slot for another tool. The CLI shows the group and the local
+queue position, for example "Waiting for gpu (queue #1)". Positions may change.
+Cancelling a waiting call removes it without starting the tool. Queue time is
+separate from the tool execution budget and remains subject to the owning
+request's total deadline. Restarting does not replay queued calls.
+
+==============================================================================
+LOCAL DEPTH VIDEOS					*morph-vid-depth*
+
+Install the optional package following exts/vid-depth/README.md in the source
+checkout. Restart Morph and check /ext info vid_depth. The extension uses
+Video Depth Anything Small to estimate relative scene depth. It writes a
+silent grayscale MP4. Nearby objects, occlusion and camera motion remain
+visible while colors and surface detail are reduced.
+
+In Chat, ask for a depth video from a local file. Example tool arguments:
+
+	{"video":"shot.mp4","resolution":"720p","start_time":1,"duration":5}
+
+Choose 480p or 720p (default). start_time and duration are optional seconds.
+Set device under [ext.plugins.vid_depth.config] to "auto" (default), "cuda",
+"mps" or "cpu". Auto selects CUDA, then MPS, then CPU by availability.
+The host checks read and write access. Processing uses the shared gpu group
+with a one-call tool ceiling. On your editable Canvas select an unlocked
+video, open Depth, choose settings and click Extract depth. This creates
+a separate step and runs it through the owning Chat. Connect the resulting
+video as a reference to a video generation step, optionally
+adding a character image. The original stays available.
+
+Extraction runs locally. A later vid_gen call using reference_videos uploads
+the depth video when required by the provider. Check the selected model's
+file and duration limits under |morph-models|. A reference guides motion and
+composition without guaranteeing frame-by-frame agreement.
 
 ==============================================================================
 MEMORY, CONTEXT, CREDITS				*morph-memory*
@@ -1736,8 +1822,9 @@ by editors and external tools can be validated.
 The result contains valid and, on failure, the first error with code, field path,
 line, column and message. Unavailable source locations are zero. Invalid config
 is a successful inspection with valid = false; access and I/O failures are tool
-errors. Warnings are returned separately; unknown fields retain the loader's
-compatibility behavior. Validation does not test credentials or network
+errors. Warnings are returned separately. Unknown fields normally issue a
+compatibility warning. Unknown concurrency fields are errors to catch typos
+that could leave limits unapplied. Validation does not test credentials or network
 connectivity, or reload configuration.
 
 Do not put API key values into config unless the user explicitly provides

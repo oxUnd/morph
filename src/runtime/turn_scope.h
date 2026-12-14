@@ -39,6 +39,7 @@ struct runtime_turn_scope {
 };
 
 struct runtime_turn_scope_context {
+	struct tool_concurrency *concurrency;
 	struct db *db;
 	const struct config *config;
 	struct tool_registry *tools;

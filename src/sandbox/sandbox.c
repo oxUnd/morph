@@ -386,6 +386,52 @@ static int sandbox_add_landlock_pty(int ruleset_fd, uint64_t access)
 	return 0;
 }
 
+/* CUDA needs ioctl and read/write access on NVIDIA device nodes. Do not
+ * grant device creation, directory writes, or access via symlinks. */
+static int sandbox_add_landlock_gpu(int ruleset_fd, uint64_t handled)
+{
+	nb_dir_listing names NB_CLEANUP(nb_dir_listing_destroy) = {0};
+	uint64_t access = handled & (LANDLOCK_ACCESS_FS_WRITE_FILE |
+				    LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_IOCTL_DEV);
+	int rc = nb_dir_scan("/dev", NB_DIR_SCAN_ALL, &names, NULL);
+	if (rc != NB_OK)
+		return rc;
+
+	for (size_t i = 0; i < names.names.len; i++) {
+		const char *name = nb_dir_listing_name(&names, i);
+		if (strncmp(name, "nvidia", 6))
+			continue;
+
+		const char *id = name + 6;
+		if (strcmp(id, "ctl") && strcmp(id, "-uvm") &&
+		    (!*id || id[strspn(id, "0123456789")]))
+			continue;
+
+		nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+		rc = nb_path_concat(&path, "/dev", name);
+		if (rc != NB_OK)
+			return rc;
+
+		int fd = open(nb_buf_cstr(&path), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+		if (fd < 0)
+			return nb_status_from_errno(errno, NULL);
+
+		struct stat st;
+		if (fstat(fd, &st) < 0)
+			rc = nb_status_from_errno(errno, NULL);
+		else if (!S_ISCHR(st.st_mode))
+			rc = NB_ERR_PERMISSION;
+		else if (ll_add_rule(ruleset_fd, fd, access) < 0)
+			rc = nb_status_from_errno(errno, NULL);
+
+		close(fd);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
 static int sandbox_add_landlock_temp(int ruleset_fd, uint64_t access,
 				     const struct permission_temporary_paths *paths)
 {
@@ -843,6 +889,9 @@ static int sandbox_apply_path_policy(struct sandbox_config *cfg)
 	if (rc == 0)
 		rc = sandbox_add_landlock_paths(cfg->logger, ruleset_fd, cfg->delete_paths,
 						cfg->delete_paths_count, delete_access);
+	if (rc == NB_OK && cfg->allow_gpu)
+		rc = sandbox_add_landlock_gpu(ruleset_fd, handled);
+
 	if (rc == 0 && cfg->allow_pty) {
 		uint64_t pty_access = LANDLOCK_ACCESS_FS_WRITE_FILE |
 			(handled & LANDLOCK_ACCESS_FS_READ_FILE);
@@ -1009,6 +1058,19 @@ static int sandbox_sbpl_runtime(nb_buf *profile, const struct sandbox_config *cf
 		      : NB_ERR_NOMEM);
 	if (rc != 0)
 		return rc;
+
+	/* Metal and IOSurface clients only. Keep other IOKit interfaces and
+	 * host development services outside the extension's authority. */
+	if (cfg->allow_gpu) {
+		if (!nb_buf_append_cstr(profile,
+				"(allow iokit-open\n"
+				"  (iokit-user-client-class \"AGXDeviceUserClient\")\n"
+				"  (iokit-user-client-class \"AGXSharedUserClient\")\n"
+				"  (iokit-user-client-class \"AGXCommandQueue\")\n"
+				"  (iokit-user-client-class \"IOGPUDeviceUserClient\")\n"
+				"  (iokit-user-client-class \"IOSurfaceRootUserClient\"))\n"))
+			return NB_ERR_NOMEM;
+	}
 
 	/* GPU/IOSurface, simulator IPC and cross-session process control. */
 	if (cfg->development_runtime) {

@@ -1,3 +1,4 @@
+#include "runtime/tool_concurrency.h"
 #include "runtime/runtime_internal.h"
 
 #include <nb/cleanup.h>
@@ -676,7 +677,11 @@ int runtime_open_controlled(struct runtime *parent, const struct runtime_options
 			     "Morph startup started");
 	runtime_emit_startup(runtime, "startup.config", "begin",
 			     "Reading configuration...");
+	runtime->context.concurrency = parent ? parent->context.concurrency : options->concurrency;
 	rc = runtime_context_init_lock(&runtime->context);
+	if (rc == NB_OK && !runtime->context.concurrency)
+		rc = tool_concurrency_open(&runtime->context.concurrency);
+
 	if (rc == 0)
 		rc = runtime_clients_init(runtime);
 	if (rc == 0)
@@ -794,6 +799,10 @@ void runtime_close(struct runtime *runtime)
 		return;
 	nb_cancel_request(&runtime->mcp_shutdown);
 
+	bool owns_concurrency = !runtime->client_parent && !runtime->options.concurrency;
+	if (owns_concurrency)
+		tool_concurrency_stop(runtime->context.concurrency);
+
 	runtime_clients_shutdown(runtime);
 
 	if (runtime->context.execution_lock_ready) {
@@ -834,6 +843,9 @@ void runtime_close(struct runtime *runtime)
 	if (runtime->context.execution_lock_ready)
 		nb_mutex_unlock(runtime->context.execution_lock);
 	runtime_context_cleanup_lock(&runtime->context);
+	if (owns_concurrency)
+		tool_concurrency_free(runtime->context.concurrency);
+
 	free(runtime);
 }
 
@@ -1053,6 +1065,7 @@ int runtime_agent_actor_begin(struct runtime *runtime, struct runtime_agent_acto
 			: cached ? context->agent_restrict_memory_to_user
 				 : 0,
 	};
+	tool_concurrency_bind(&actor->context, context->concurrency);
 	actor->context.http.logger = context->logger;
 	return 0;
 }

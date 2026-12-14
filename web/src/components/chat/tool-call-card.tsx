@@ -17,7 +17,9 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
   const current = result ?? run.events.at(-1);
   if (!current) return null;
   const args = request?.args ?? current.args;
-  const name = toolDisplayName(run.tool, args);
+  const name =
+    toolDisplayName(run.tool, args) +
+    (current.status === "running" && request?.queue ? ` · ${request.queue}` : "");
   const summary =
     run.tool === "spawn_agent"
       ? result?.status === "done"

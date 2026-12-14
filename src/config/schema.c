@@ -1,4 +1,5 @@
 #include "config.h"
+#include "concurrency.h"
 #include "settings.h"
 #include "config/models.h"
 #include <nb/buf.h>
@@ -79,6 +80,7 @@ struct schema_entry {
 	INT("hooks." name "[].hooks[].additionalContextLimit", 0, 32768)
 
 static const struct schema_entry schema[] = {
+	TABLE("concurrency"),
 	TABLE("features"),
 	BOOL("features.hooks"),
 	TABLE("features.rollout_budget"),
@@ -428,6 +430,156 @@ static int validate_value(const struct schema_entry *entry, const nb_toml_value 
 	return 0;
 }
 
+static int concurrency_fields(const nb_toml_value *table, const char *prefix,
+			      struct config_concurrency_group *group,
+			      struct config_concurrency_tool *tool,
+			      struct config_validation_error *error)
+{
+	const struct schema_entry fields[] = {
+		INT("max_concurrency", 1, TOOL_CONCURRENCY_LIMIT),
+		STRING("group", TOOL_CONCURRENCY_GROUP_MAX - 1),
+		INT("max_queue_size", 0, 65535),
+		INT("queue_timeout_seconds", 1, 86400),
+		ENUM("scope", 7, "process|host"),
+	};
+	if (nb_toml_type_of(table) != NB_TOML_TABLE)
+		return set_error(error, CONFIG_VALIDATION_TYPE, table, prefix,
+				 "concurrency entries must be tables");
+
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		nb_str key = nb_toml_table_key_at(table, i);
+		const nb_toml_value *value = nb_toml_table_value_at(table, i);
+		nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+		nb_buf_printf(&path, "%s.%s", prefix, key.ptr);
+		if (!nb_buf_ok(&path))
+			return nb_buf_status(&path);
+
+		const struct schema_entry *field = NULL;
+		for (size_t j = 0; j < sizeof(fields) / sizeof(fields[0]); j++) {
+			if (nb_str_eq_cstr(key, fields[j].path)) {
+				field = &fields[j];
+				break;
+			}
+		}
+
+		bool limit = nb_str_eq_cstr(key, "max_concurrency");
+		bool group_name = nb_str_eq_cstr(key, "group");
+		if (!field || (group && group_name) || (tool && !limit && !group_name))
+			return set_error(error, CONFIG_VALIDATION_UNKNOWN_KEY, value,
+					 nb_buf_cstr(&path), "unknown concurrency field");
+
+		int rc = validate_value(field, value, nb_buf_cstr(&path), error);
+		if (rc != NB_OK)
+			return rc;
+
+		if (group_name) {
+			nb_str name = nb_toml_string(value);
+			if (!tool_concurrency_group_valid(name) ||
+			    nb_str_copy_to(name, tool->group, sizeof(tool->group)) != NB_OK)
+				return set_error(error, CONFIG_VALIDATION_VALUE, value,
+						 nb_buf_cstr(&path), "invalid concurrency group");
+		} else if (limit) {
+			if (tool)
+				tool->max_concurrency = (int)nb_toml_integer(value);
+			else
+				group->max_concurrency = (int)nb_toml_integer(value);
+		} else if (nb_str_eq_cstr(key, "max_queue_size")) {
+			group->max_queue_size = (int)nb_toml_integer(value);
+		} else if (nb_str_eq_cstr(key, "queue_timeout_seconds")) {
+			group->queue_timeout_seconds = (int)nb_toml_integer(value);
+		} else {
+			group->host = nb_str_eq_cstr(nb_toml_string(value), "host");
+		}
+	}
+
+	return NB_OK;
+}
+
+static int concurrency_entries(const nb_toml_value *table, bool groups,
+			       struct config_concurrency *out,
+			       struct config_validation_error *error)
+{
+	const char *prefix = groups ? "concurrency.groups" : "concurrency.tools";
+	size_t capacity = groups ? CONFIG_CONCURRENCY_GROUPS_MAX : CONFIG_CONCURRENCY_TOOLS_MAX;
+	if (nb_toml_type_of(table) != NB_TOML_TABLE)
+		return set_error(error, CONFIG_VALIDATION_TYPE, table, prefix,
+				 "%s must be a table", prefix);
+
+	if (nb_toml_table_size(table) > capacity)
+		return set_error(error, CONFIG_VALIDATION_LIMIT, table, prefix,
+				 "%s allows at most %zu entries", prefix, capacity);
+
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		nb_str key = nb_toml_table_key_at(table, i);
+		const nb_toml_value *value = nb_toml_table_value_at(table, i);
+		nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+		nb_buf_printf(&path, "%s.%s", prefix, key.ptr);
+		if (!nb_buf_ok(&path))
+			return nb_buf_status(&path);
+
+		struct config_concurrency_group group = {
+			.max_concurrency = 1,
+			.max_queue_size = TOOL_CONCURRENCY_DEFAULT_QUEUE_SIZE,
+			.queue_timeout_seconds = TOOL_CONCURRENCY_DEFAULT_TIMEOUT_SECONDS,
+			.host = nb_str_eq_cstr(key, "gpu"),
+		};
+		struct config_concurrency_tool tool = {0};
+		if (groups) {
+			if (!tool_concurrency_group_valid(key) ||
+			    nb_str_copy_to(key, group.name, sizeof(group.name)) != NB_OK)
+				return set_error(error, CONFIG_VALIDATION_VALUE, value,
+						 nb_buf_cstr(&path), "invalid concurrency group");
+		} else if (!key.len || memchr(key.ptr, '\0', key.len) ||
+			   nb_str_copy_to(key, tool.name, sizeof(tool.name)) != NB_OK) {
+			return set_error(error, CONFIG_VALIDATION_VALUE, value,
+					 nb_buf_cstr(&path), "invalid tool name");
+		}
+
+		int rc = concurrency_fields(value, nb_buf_cstr(&path), groups ? &group : NULL,
+					    groups ? NULL : &tool, error);
+		if (rc != NB_OK)
+			return rc;
+
+		if (out) {
+			if (groups)
+				out->groups[out->group_count++] = group;
+			else
+				out->tools[out->tool_count++] = tool;
+		}
+	}
+
+	return NB_OK;
+}
+
+int config_concurrency_read(const nb_toml_value *table, struct config_concurrency *out,
+			    struct config_validation_error *error)
+{
+	if (out)
+		memset(out, 0, sizeof(*out));
+
+	if (!table)
+		return NB_OK;
+
+	if (nb_toml_type_of(table) != NB_TOML_TABLE)
+		return set_error(error, CONFIG_VALIDATION_TYPE, table, "concurrency",
+				 "concurrency must be a table");
+
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		nb_str key = nb_toml_table_key_at(table, i);
+		const nb_toml_value *value = nb_toml_table_value_at(table, i);
+		bool groups = nb_str_eq_cstr(key, "groups");
+		if (!groups && !nb_str_eq_cstr(key, "tools"))
+			return set_error(error, CONFIG_VALIDATION_UNKNOWN_KEY, value,
+					 "concurrency", "expected groups or tools");
+
+		int rc = concurrency_entries(value, groups, out, error);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
 static int append_path(nb_buf *path, const char *key)
 {
 	int rc;
@@ -544,7 +696,11 @@ static int validate_table(const nb_toml_value *table, nb_buf *path,
 		if (rc != 0)
 			return rc;
 		if (nb_toml_type_of(value) == NB_TOML_TABLE) {
-			if (!strcmp(entry->path, "ext.plugins")) {
+			if (!strcmp(entry->path, "concurrency")) {
+				rc = config_concurrency_read(value, NULL, error);
+				if (rc != NB_OK)
+					return rc;
+			} else if (!strcmp(entry->path, "ext.plugins")) {
 				rc = validate_ext_plugins(value, error, warning_fn, warning_user_data);
 				if (rc != NB_OK)
 					return rc;

@@ -18,12 +18,15 @@ enum ext_purpose {
 };
 
 struct ext_manifest {
+	struct tool_concurrency_spec concurrency;
 	char name[64];
 	char version[32];
 	char description[256];
 	char author[64];
 	char type[16];
 	int exec_context;
+	int video_transform;
+	int allow_gpu;
 	enum ext_purpose purpose;
 	char entry[128];
 	char **fronts;
@@ -76,6 +79,10 @@ int ext_run_bounded(struct ext *ex, const char *args_json, char **result_json,
 	int (*cancelled)(void *), void *user, const struct sandbox_config *limits);
 /* v2 native calls require a matching context; legacy and exec calls ignore it.
  * The same sandbox/owner/cancellation checks apply to both native entrypoints. */
+struct tool_concurrency_permit;
+int ext_run_with_permit(struct ext *ex, const struct ext_context *context,
+	const char *args_json, char **result_json, int (*cancelled)(void *), void *user,
+	const struct sandbox_config *limits, const struct tool_concurrency_permit *permit);
 int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 	const char *args_json, char **result_json, int (*cancelled)(void *), void *user,
 	const struct sandbox_config *limits);

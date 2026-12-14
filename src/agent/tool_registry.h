@@ -2,6 +2,7 @@
 #define MORPH_TOOL_REGISTRY_H
 
 #include "agent/tool_result.h"
+#include "tool_concurrency_spec.h"
 #include <nb/map.h>
 #include <nb/vec.h>
 #include <nb/cleanup.h>
@@ -105,6 +106,7 @@ struct tool_spec {
 	tool_user_data_destroy_fn user_data_destroy;
 	unsigned int flags;
 	int timeout_seconds;
+	struct tool_concurrency_spec concurrency;
 };
 
 struct tool_binding;
@@ -124,6 +126,7 @@ struct tool_entry {
 	enum tool_origin origin;
 	unsigned int flags;
 	int timeout_seconds;
+	struct tool_concurrency_spec concurrency;
 };
 
 struct tool_context;
@@ -145,6 +148,7 @@ struct tool_handle {
 	enum tool_origin origin;
 	unsigned int flags;
 	int timeout_seconds;
+	struct tool_concurrency_spec concurrency;
 	int disabled;
 };
 

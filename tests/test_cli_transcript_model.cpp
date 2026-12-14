@@ -406,3 +406,67 @@ TEST_F(CliTranscriptModelTest, LegacyProcessNameIsExplicitlyDeprecatedInDisplay)
 
 	nb_buf_cleanup(&row);
 }
+
+TEST_F(CliTranscriptModelTest, QueuedCallsTrackPositionAndDoNotReplaceToolMetadata)
+{
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.call",
+		R"({"tool":"apply_patch","tool_call_id":"queued","args":{"input":"+add"}})",
+		1), NB_OK);
+	const std::string summary = Tool(0)->summary;
+	ASSERT_FALSE(summary.empty());
+	for (int position : {2, 1}) {
+		std::string label = "Waiting for gpu (queue #" + std::to_string(position) + ")";
+		std::string event = R"({"tool_call_id":"queued","text":")" + label + R"("})";
+		ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.queued", event.c_str(), 2), NB_OK);
+		EXPECT_TRUE(cli_transcript_tool_is_pending(Tool(0)));
+		EXPECT_FALSE(cli_transcript_tool_is_running(Tool(0)));
+		EXPECT_EQ(Tool(0)->summary, summary);
+		for (int columns : {120, 80, 60}) {
+			nb_buf row NB_CLEANUP(nb_buf_cleanup) = {};
+			ASSERT_EQ(cli_transcript_live_text(model, &row, columns, 0), 1);
+			EXPECT_NE(std::string(nb_buf_cstr(&row)).find(label), std::string::npos);
+			EXPECT_LE(nt_terminal_display_width_ansi(nb_buf_cstr(&row)),
+				  static_cast<size_t>(columns));
+		}
+	}
+
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.admitted",
+		R"({"tool_call_id":"queued"})", 3), NB_OK);
+	EXPECT_FALSE(cli_transcript_tool_is_pending(Tool(0)));
+	EXPECT_TRUE(cli_transcript_tool_is_running(Tool(0)));
+	EXPECT_EQ(Tool(0)->summary, summary);
+	ASSERT_EQ(Result("queued", "{}"), NB_OK);
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.queued",
+		R"({"tool_call_id":"queued","text":"late"})", 4), NB_OK);
+	EXPECT_EQ(change.kind, CLI_TRANSCRIPT_UNCHANGED);
+	EXPECT_FALSE(cli_transcript_tool_is_pending(Tool(0)));
+}
+
+TEST_F(CliTranscriptModelTest, QueueMessagesAreSanitizedClippedAndClearedOnFailure)
+{
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.call",
+		R"({"tool":"vid_depth","tool_call_id":"depth","args":{"video":"clip.mp4"}})",
+		1), NB_OK);
+	EXPECT_STREQ(Tool(0)->subject, "clip.mp4");
+	std::string message = R"({"tool_call_id":"depth","text":"\u001b[31mGPU\n)" +
+		std::string(160, 'x') + R"("})";
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.queued", message.c_str(), 2), NB_OK);
+	for (int columns : {120, 80, 60, 25}) {
+		nb_buf row NB_CLEANUP(nb_buf_cleanup) = {};
+		ASSERT_EQ(cli_transcript_live_text(model, &row, columns, 0), 1);
+		const char *text = nb_buf_cstr(&row);
+		EXPECT_EQ(strchr(text, '\033'), nullptr);
+		EXPECT_EQ(strchr(text, '\n'), nullptr);
+		EXPECT_LE(nt_terminal_display_width_ansi(text), static_cast<size_t>(columns));
+	}
+
+	std::string failed = R"({"tool_call_id":"depth","error_code":)" +
+		std::to_string(NB_ERR_TIMEOUT) + "}";
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.failed", failed.c_str(), 3), NB_OK);
+	EXPECT_FALSE(cli_transcript_tool_is_pending(Tool(0)));
+	EXPECT_EQ(Tool(0)->queue_message, nullptr);
+	EXPECT_TRUE(Tool(0)->timed_out);
+	nb_buf row NB_CLEANUP(nb_buf_cleanup) = {};
+	ASSERT_EQ(cli_transcript_tool_header_append(&row, Tool(0), 60, 0), NB_OK);
+	EXPECT_NE(strstr(nb_buf_cstr(&row), "TIMEOUT"), nullptr);
+}

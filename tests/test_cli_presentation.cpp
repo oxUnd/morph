@@ -3796,3 +3796,13 @@ TEST(CliWorkStatusTest, AuxiliaryGroupsAndCompactSummaryHaveOnlyIndependentElbow
 		}
 	}
 }
+
+TEST_F(CliPresentationTest, PlainQueueNoticePrecedesRunningStatus)
+{
+	cJSON *data NB_CLEANUP(cJSON_DeleteOwner) = TextData("Waiting for gpu (queue #2)");
+	testing::internal::CaptureStdout();
+	Emit(MORPH_EVENT_TOOL, "tool.queued", "queued", data);
+	Emit(MORPH_EVENT_TOOL, "tool.running", "begin", data);
+	const auto output = testing::internal::GetCapturedStdout();
+	EXPECT_EQ(output, "status: Waiting for gpu (queue #2)\nstatus: Running tool…\n");
+}

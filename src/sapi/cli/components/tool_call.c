@@ -67,6 +67,12 @@ static int cli_tool_call_snapshot_copy(const struct cli_transcript_tool *source,
 	tool->result = cli_tool_call_string_copy(source->result);
 	tool->error = cli_tool_call_string_copy(source->error);
 	tool->summary = cli_tool_call_string_copy(source->summary);
+	if (source->queue_message) {
+		tool->queue_message = strdup(source->queue_message);
+		if (!tool->queue_message)
+			return NB_ERR_NOMEM;
+	}
+
 	tool->patch_preview = cli_tool_call_string_copy(source->patch_preview);
 	if (!tool->id || !tool->name || !tool->agent_id || !tool->args || !tool->subject ||
 	    !tool->result || !tool->error || !tool->summary || !tool->patch_preview)

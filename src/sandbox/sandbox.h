@@ -47,6 +47,7 @@ struct sandbox_config {
 	int allow_process_info;
 	int allow_ipc;
 	int allow_temp;
+	int allow_gpu;
 	/* Host development services for exec; extensions remain opt-in. */
 	int development_runtime;
 	char **allowed_paths;

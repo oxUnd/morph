@@ -4,6 +4,7 @@
 #include <nb/cleanup.h>
 #include "cJSON.h"
 #include "ext.h"
+#include "agent/tool_runtime.h"
 #include "loader.h"
 #include <nb/file.h>
 #include <nb/log.h>
@@ -258,7 +259,18 @@ void ext_sandbox_config_cleanup(struct sandbox_config *config)
 	sandbox_config_cleanup(config);
 }
 
-int ext_sandbox_config_prepare(const struct ext *ex, struct sandbox_config *config)
+static int ext_add_path(nb_vec *paths, const char *path)
+{
+	char **slot = nb_vec_push(paths);
+	if (!slot)
+		return NB_ERR_NOMEM;
+
+	*slot = strdup(path);
+	return *slot ? NB_OK : NB_ERR_NOMEM;
+}
+
+static int ext_prepare_paths(const struct ext *ex, struct sandbox_config *config,
+			     const char *video, const char *output)
 {
 	if (!ex || !config || ex->manifest.allowed_paths_count < 0)
 		return NB_ERR_INVAL;
@@ -304,6 +316,21 @@ int ext_sandbox_config_prepare(const struct ext *ex, struct sandbox_config *conf
 				return NB_ERR_NOMEM;
 		}
 	}
+	if (video) {
+		rc = ext_add_path(&paths.read, video);
+		if (!rc)
+			rc = ext_add_path(&paths.read, output);
+
+		if (!rc)
+			rc = ext_add_path(&paths.write, output);
+
+		if (!rc)
+			rc = ext_add_path(&paths.remove, output);
+
+		if (rc)
+			return rc;
+	}
+
 	prepared.logger = ex->logger;
 	prepared.path_policy_enabled = 1;
 	sandbox_config_paths_move(&prepared, &paths);
@@ -315,6 +342,7 @@ int ext_sandbox_config_prepare(const struct ext *ex, struct sandbox_config *conf
 	prepared.allow_process_info = !!(ex->manifest.permissions & EXT_PERM_PROCESS_INFO);
 	prepared.allow_ipc = !!(ex->manifest.permissions & EXT_PERM_IPC);
 	prepared.allow_temp = !!(ex->manifest.permissions & EXT_PERM_TEMP);
+	prepared.allow_gpu = ex->manifest.allow_gpu;
 	prepared.allowed_env = ex->manifest.allowed_env;
 	prepared.allowed_env_count = ex->manifest.allowed_env_count;
 	prepared.allowed_mach_services = ex->manifest.allowed_mach_services;
@@ -328,6 +356,11 @@ int ext_sandbox_config_prepare(const struct ext *ex, struct sandbox_config *conf
 	*config = prepared;
 	memset(&prepared, 0, sizeof(prepared));
 	return 0;
+}
+
+int ext_sandbox_config_prepare(const struct ext *ex, struct sandbox_config *config)
+{
+	return ext_prepare_paths(ex, config, NULL, NULL);
 }
 
 /**
@@ -351,6 +384,14 @@ static nb_status ext_prepare_child(void *opaque)
 int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 			 const char *args_json, char **result_json, int (*cancelled)(void *),
 			 void *user, const struct sandbox_config *limits)
+{
+	return ext_run_with_permit(ex, context, args_json, result_json, cancelled, user, limits, NULL);
+}
+
+int ext_run_with_permit(struct ext *ex, const struct ext_context *context,
+			const char *args_json, char **result_json, int (*cancelled)(void *),
+			void *user, const struct sandbox_config *limits,
+			const struct tool_concurrency_permit *permit)
 {
 	if (!ex || !args_json || !result_json)
 		return NB_ERR_INVAL;
@@ -377,6 +418,19 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 	}
 
 	if (strcmp(ex->manifest.type, "exec") == 0 && ex->exec_path[0]) {
+		cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+		const char *video = NULL;
+		const char *output_dir = NULL;
+		if (ex->manifest.video_transform) {
+			params = cJSON_Parse(args_json);
+			video = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+				params, "video"));
+			output_dir = context ? context->paths.output_dir : NULL;
+			if (!video || !output_dir || !nb_path_is_absolute(video) ||
+			    !nb_path_is_absolute(output_dir))
+				return NB_ERR_INVAL;
+		}
+
 		nb_buf context_json NB_CLEANUP(nb_buf_destroy) = {0};
 		if (ex->manifest.exec_context) {
 			nb_buf_append_cstr(&context_json, "{\"settings\":");
@@ -385,6 +439,17 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 				: (nb_buf_append_cstr(&context_json, "{}"), nb_buf_status(&context_json));
 			if (settings_rc != NB_OK)
 				return settings_rc;
+
+			if (output_dir) {
+				cJSON *path NB_CLEANUP(cJSON_DeleteOwner) =
+					cJSON_CreateString(output_dir);
+				char *json NB_CLEANUP(cJSON_FreeTextOwner) =
+					path ? cJSON_PrintUnformatted(path) : NULL;
+				if (!json)
+					return NB_ERR_NOMEM;
+
+				nb_buf_printf(&context_json, ",\"output_dir\":%s", json);
+			}
 
 			nb_buf_append_char(&context_json, '}');
 			if (!nb_buf_ok(&context_json))
@@ -395,7 +460,7 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 			     ex->exec_path);
 
 		struct sandbox_config sandbox NB_CLEANUP(sandbox_config_cleanup) = {0};
-		int rc = ext_sandbox_config_prepare(ex, &sandbox);
+		int rc = ext_prepare_paths(ex, &sandbox, video, output_dir);
 		if (rc == NB_OK && limits)
 			rc = sandbox_permission_intersect(&sandbox, limits);
 		if (rc != NB_OK)
@@ -403,6 +468,7 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 		const char *argv[] = {ex->exec_path, NULL};
 		nb_process_options options = {
 			.argv = argv,
+			.cwd = video && nb_path_is_absolute(ex->path) ? ex->path : NULL,
 			.search_path = true,
 			.close_fds = true,
 			.new_session = true,
@@ -413,6 +479,13 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 		rc = nb_process_spawn(&options, &child, NULL);
 		if (rc != NB_OK)
 			return rc;
+
+		/* Record the child before supplying any work to its stdin. */
+		if (permit && permit->track_child) {
+			rc = permit->track_child(permit->lease, nb_process_id(child));
+			if (rc != NB_OK)
+				return rc;
+		}
 
 		struct jsonrpc_request req;
 		memset(&req, 0, sizeof(req));

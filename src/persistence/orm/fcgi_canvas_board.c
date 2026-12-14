@@ -563,7 +563,7 @@ static bool canvas_creative_settings(const cJSON *settings)
 	    cJSON_GetObjectItemCaseSensitive(settings, "model_key"))
 		return false;
 
-	const char *const allowed[] = {"size",	       "duration",     "model",	    "style",
+	const char *const allowed[] = {"start_time", "size",	       "duration",     "model",	    "style",
 				       "model_key",
 				       "count",	       "seed",	       "operation", "region",
 				       "source_width", "source_height", "source_sha256", "edits"};
@@ -611,8 +611,27 @@ static bool canvas_creative_settings(const cJSON *settings)
 	if (cJSON_GetObjectItemCaseSensitive(settings, "operation") &&
 	    (!operation || (strcmp(operation, "generate") && strcmp(operation, "inpaint") &&
 			    strcmp(operation, "expand") && strcmp(operation, "remove_background") &&
-			    strcmp(operation, "crop"))))
+			    strcmp(operation, "crop") && strcmp(operation, "depth"))))
 		return false;
+
+	if (cJSON_GetObjectItemCaseSensitive(settings, "start_time") &&
+	    (!operation || strcmp(operation, "depth") ||
+	     !canvas_number(settings, "start_time", 0, 86400)))
+		return false;
+
+	if (operation && !strcmp(operation, "depth")) {
+		const char *size = json_text(settings, "size");
+		if (!size || (strcmp(size, "480p") && strcmp(size, "720p")))
+			return false;
+
+		for (const cJSON *item = settings->child; item; item = item->next) {
+			const char *key = item->string;
+			if (strcmp(key, "operation") && strcmp(key, "start_time") &&
+			    strcmp(key, "size") && strcmp(key, "duration") &&
+			    (strcmp(key, "count") || item->valuedouble != 1))
+				return false;
+		}
+	}
 
 	const cJSON *region = cJSON_GetObjectItemCaseSensitive(settings, "region");
 	if (region) {
@@ -716,7 +735,9 @@ int canvas_document_validate(const cJSON *document)
 
 			const cJSON *parameters =
 				cJSON_GetObjectItemCaseSensitive(item, "settings");
+			const char *operation = json_text(parameters, "operation");
 			if (!canvas_creative_settings(parameters) ||
+			    (operation && !strcmp(operation, "depth") && strcmp(modality, "video")) ||
 			    (cJSON_GetObjectItemCaseSensitive(parameters, "edits") &&
 			     strcmp(modality, "image")))
 				return NB_ERR_INVAL;

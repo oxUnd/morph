@@ -19,6 +19,9 @@ struct async_tool_call {
 	nb_thread *thread;
 	int exited;
 	int64_t started_ms;
+	int queue_seconds;
+	int64_t queue_started_ms;
+	int64_t queue_wait_ms;
 	int callbacks_closed;
 	int callbacks_active;
 	int questions_active;

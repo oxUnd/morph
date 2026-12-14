@@ -295,6 +295,16 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 
 	if (!reg || !spec || !spec->name || !spec->exec)
 		return NB_ERR_INVAL;
+
+	if (spec->concurrency.max_concurrency < 0 ||
+	    spec->concurrency.max_concurrency > TOOL_CONCURRENCY_LIMIT)
+		return NB_ERR_RANGE;
+
+	if (spec->concurrency.group[0] &&
+	    (!memchr(spec->concurrency.group, '\0', sizeof(spec->concurrency.group)) ||
+	     !tool_concurrency_group_valid(nb_str_from_cstr(spec->concurrency.group))))
+		return NB_ERR_INVAL;
+
 	if (reg->count >= INT_MAX)
 		return NB_ERR_RANGE;
 	if (find_tool(reg, spec->name) >= 0)
@@ -340,6 +350,7 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 	e->user_data_destroy = spec->user_data_destroy;
 	e->origin = spec->origin;
 	e->flags = spec->flags;
+	e->concurrency = spec->concurrency;
 	e->timeout_seconds = spec->timeout_seconds > 0 ? spec->timeout_seconds : 0;
 	struct tool_binding *binding = calloc(1, sizeof(*binding));
 	if (binding == NULL) {
@@ -549,6 +560,7 @@ int tool_register_copy(struct tool_registry *out, const struct tool_entry *entry
 		.user_data = entry->user_data,
 		.flags = entry->flags,
 		.timeout_seconds = entry->timeout_seconds,
+		.concurrency = entry->concurrency,
 	};
 	int rc = tool_register_borrow(out, &spec);
 	if (rc == 0) {
@@ -712,6 +724,7 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	out->origin = entry->origin;
 	out->flags = entry->flags;
 	out->timeout_seconds = entry->timeout_seconds;
+	out->concurrency = entry->concurrency;
 	out->disabled = tool_is_disabled_locked(reg, name);
 	tool_registry_unlock(reg);
 	return 0;

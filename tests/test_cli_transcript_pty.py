@@ -1,6 +1,7 @@
 """Exercise full-screen tool details through the production TUI event loop."""
 from loopback_http import LoopbackHTTPServer
 from cli_inline_test_support import conversation_rows
+import fcntl
 import http.server
 import json
 from pathlib import Path
@@ -568,6 +569,62 @@ def check_final_spacing(driver, port):
                 terminal.child.close(force=True)
 
 
+def check_host_queue(driver, port):
+    for width in (120, 80, 60):
+        with tempfile.TemporaryDirectory(prefix='morph-queue-') as temp:
+            directory = Path(temp)
+            target = directory / 'first.txt'
+            target.write_text('LOCAL_RESULT\n')
+            # Simulate a second process using the single GPU slot.
+            pool = directory / 'home/.morph/run/concurrency/gpu'
+            pool.mkdir(parents=True, mode=0o700)
+            for parent in pool.parents[:3]:
+                parent.chmod(0o700)
+            slot = pool / 'slot-0.lock'
+            slot.touch(mode=0o600)
+            with slot.open('r+b') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                terminal = Terminal(driver, directory, port, hooks_enabled=False,
+                                    extra_config='[concurrency.tools.file_read]\ngroup="gpu"\n')
+                terminal.child.setwinsize(24, width)
+                terminal.screen = AlternateScreen(width, 24)
+                terminal.stream = pyte.Stream(terminal.screen)
+                release = None
+                try:
+                    terminal.wait_for_composer()
+                    terminal.send('read first.txt\r')
+                    _, release = terminal.request()
+                    release.delta = {'tool_calls': [{
+                        'index': 0, 'id': 'read-first', 'type': 'function',
+                        'function': {'name': 'file_read', 'arguments': json.dumps({
+                            'file_path': str(target)})}}]}
+                    release.set()
+                    terminal.send('draft')
+                    deadline = time.monotonic() + 5
+                    while 'Waiting for gpu (queue #1)' not in '\n'.join(terminal.screen.display):
+                        assert time.monotonic() < deadline, terminal.screen.display
+                        terminal.pump(.05)
+                    waiting = terminal.snapshot(f'{width}: local queue and draft')
+                    assert 'draft' in waiting and 'Waiting for gpu (queue #1)' in waiting, waiting
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    result, release = terminal.request()
+                    message = result['messages'][-1]
+                    assert 'LOCAL_RESULT' in message['content'], message
+                    release.set()
+                    deadline = time.monotonic() + 5
+                    while 'UPDATED ANSWER' not in '\n'.join(terminal.screen.display):
+                        assert time.monotonic() < deadline, terminal.screen.display
+                        terminal.pump(.05)
+                    done = terminal.snapshot(f'{width}: queue removed after admission')
+                    assert 'Waiting for gpu' not in done and 'draft' in done, done
+                    terminal.send('\x15/quit\r')
+                    terminal.child.expect(pexpect.EOF, timeout=10)
+                finally:
+                    if release:
+                        release.set()
+                    terminal.child.close(force=True)
+
+
 def main():
     driver = Path(sys.argv[1]).resolve()
     check_mutable_markdown_preview(driver)
@@ -581,6 +638,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     check_final_spacing(driver, server.server_port)
     check_live_plan_draft(driver, server.server_port)
+    check_host_queue(driver, server.server_port)
     with tempfile.TemporaryDirectory(prefix='morph-transcript-') as temp:
         directory = Path(temp)
         (directory / 'first.txt').write_text('FIRST_PRIVATE_RESULT\n', encoding='utf-8')

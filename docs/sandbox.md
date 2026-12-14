@@ -105,6 +105,18 @@ Available names:
 | `process_info` | Same-sandbox inspection on macOS; full host-DAC `/proc` view on Linux |
 | `ipc` | Use POSIX semaphores and shared memory |
 | `temporary_directory` | Write and delete below the OS temporary directories |
+| `gpu` | Open Metal/IOSurface clients on macOS or NVIDIA compute device nodes on Linux |
+
+The named `gpu` capability has no legacy numeric equivalent. On macOS it
+allows selected AGX, IOGPU and IOSurface user clients. Linux Landlock grants
+read/write access to NVIDIA control, UVM and numbered GPU character devices
+and permits device ioctls where supported. OS permissions and driver support
+still apply. The capability does not reserve execution slots. A shared
+[concurrency group](tool-concurrency.md) limits simultaneous calls separately.
+
+Executable tools with `exec_context = true` and `video_transform = true`
+receive a per-call input file and a fresh writable output directory after
+the runtime checks the paths. See [video transform context](extension-development.md#video-transform-context).
 
 The numeric `permissions` field remains accepted for compatibility:
 

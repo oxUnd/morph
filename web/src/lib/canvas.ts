@@ -79,6 +79,7 @@ const itemSchema = z.discriminatedUnion("kind", [
     settings: z
       .object({
         size: z.string().max(80).optional(),
+        start_time: z.number().min(0).max(86400).optional(),
         duration: z.number().min(1).max(360).optional(),
         model: z.string().max(127).optional(),
         model_key: z
@@ -90,7 +91,7 @@ const itemSchema = z.discriminatedUnion("kind", [
         count: z.number().int().min(1).max(8).optional(),
         seed: z.number().int().min(0).max(2147483647).optional(),
         operation: z
-          .enum(["generate", "inpaint", "expand", "remove_background", "crop"])
+          .enum(["generate", "inpaint", "expand", "remove_background", "crop", "depth"])
           .optional(),
         region: z
           .object({

@@ -52,6 +52,75 @@ static int tool_callback_event(const struct morph_event *event, void *opaque)
 	return rc;
 }
 
+static void worker_queue_event(void *opaque, const char *name,
+			       const struct tool_concurrency_status *status)
+{
+	struct async_tool_call *call = opaque;
+	bool waiting = !strcmp(name, "tool.queued");
+	bool admitted = !strcmp(name, "tool.admitted");
+	nb_mutex_lock(call->mutex);
+	if (waiting && !call->queue_started_ms)
+		call->queue_started_ms = nb_time_monotonic_ms();
+
+	if (!waiting && call->queue_started_ms) {
+		call->queue_wait_ms = nb_time_monotonic_ms() - call->queue_started_ms;
+		call->queue_started_ms = 0;
+	}
+
+	nb_mutex_unlock(call->mutex);
+	cJSON *data NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!data)
+		return;
+
+	char message[TOOL_NAME_MAX + 64];
+	snprintf(message, sizeof(message), "Waiting for %s (queue #%d)",
+		 status->group, status->position);
+	cJSON_AddStringToObject(data, "tool", call->tool_name);
+	cJSON_AddStringToObject(data, "tool_call_id", call->tool_call_id);
+	cJSON_AddStringToObject(data, "group", status->group);
+	cJSON_AddNumberToObject(data, "position", status->position);
+	cJSON_AddNumberToObject(data, "running", status->running);
+	cJSON_AddNumberToObject(data, "limit", status->limit);
+	cJSON_AddNumberToObject(data, "queued", status->queued);
+	cJSON_AddNumberToObject(data, "wait_ms", (double)status->wait_ms);
+	cJSON_AddStringToObject(data, "text", waiting ? message : name);
+	struct morph_event event = {
+		.type = MORPH_EVENT_TOOL, .name = name, .data = data,
+		.phase = waiting ? "queued" : admitted ? "begin" : "failed",
+		.message = waiting ? message : name, .turn_id = call->runtime.turn_id,
+	};
+	tool_callback_event(&event, call);
+	if (admitted && call->queue_seconds) {
+		struct react_event_sink sink = {
+			.callback = tool_callback_event,
+			.user_data = call,
+			.turn_id = call->runtime.turn_id,
+			.tools = call->tools,
+		};
+		react_emit_tool_event(sink, "tool.running", "begin", "tool running",
+				      call->tool_name, call->tool_args, call->tool_call_id,
+				      NULL, 0);
+	}
+}
+
+static bool worker_expired(const struct async_tool_call *call, int64_t deadline)
+{
+	if (call->questions_active)
+		return false;
+
+	int64_t now = nb_time_monotonic_ms();
+	if (call->runtime.deadline_ms > 0 && now >= call->runtime.deadline_ms)
+		return true;
+
+	if (deadline <= 0)
+		return false;
+
+	int64_t wait = call->queue_started_ms
+		? now - call->queue_started_ms : call->queue_wait_ms;
+	int64_t budget = (int64_t)call->queue_seconds * 1000;
+	return now - call->question_wait_ms - (wait < budget ? wait : budget) >= deadline;
+}
+
 /** \brief Gate borrowed frontend question callbacks. */
 static int tool_callback_ask(const char *question, const char *const *choices, int count,
 			     const char *mode, int min, int max,
@@ -239,15 +308,13 @@ int react_tool_worker_join(struct react_context *ctx, nb_thread *thread, nb_atom
 			interrupted = 1;
 			break;
 		}
-		if (deadline > 0 && call->questions_active == 0 &&
-		    nb_time_monotonic_ms() - call->question_wait_ms >= deadline)
+		if (worker_expired(call, deadline))
 			break;
 
 		(void)nb_cond_timedwait(call->cond, call->mutex, INT64_C(100000000));
 	}
 	if (call->completed || (!nb_atomic_int_load(cancelled) && !interrupted)) {
-		if (!call->completed && deadline > 0 && call->questions_active == 0 &&
-		    nb_time_monotonic_ms() - call->question_wait_ms >= deadline) {
+		if (!call->completed && worker_expired(call, deadline)) {
 			nb_mutex_unlock(call->mutex);
 			react_tool_worker_retire(ctx, call, thread);
 			return NB_ERR_TIMEOUT;
@@ -334,6 +401,8 @@ static void *react_tool_worker_run(void *arg)
 		runtime.http.interrupt_user_data = NULL;
 		runtime.input_pending_fn = tool_callback_input_pending;
 		runtime.input_pending_user_data = call;
+		runtime.concurrency_event = worker_queue_event;
+		runtime.concurrency_event_data = call;
 		runtime.event_cb = tool_callback_event;
 		runtime.event_user_data = call;
 		runtime.ask_user_fn = tool_callback_ask;

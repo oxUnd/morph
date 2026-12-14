@@ -142,6 +142,43 @@ TEST(ExtManifestTest, ParsesNamedSandboxCapabilities)
 	ext_manifest_cleanup(&m);
 }
 
+TEST(ExtManifestTest, GpuIsOptInAndVideoRequiresExecutableContext)
+{
+	struct ext_manifest manifest NB_CLEANUP(ext_manifest_cleanup) = {};
+	ASSERT_EQ(manifest_parse(nullptr, "permissions=511\n", &manifest), NB_OK);
+	EXPECT_FALSE(manifest.allow_gpu);
+	ext_manifest_cleanup(&manifest);
+	EXPECT_EQ(manifest_parse(nullptr, "video_transform=true\n", &manifest), NB_ERR_INVAL);
+	EXPECT_EQ(manifest_parse(nullptr,
+		"exec_context=true\nvideo_transform='true'\n", &manifest), NB_ERR_INVAL);
+	EXPECT_EQ(manifest_parse(nullptr,
+		"exec_context=true\npurpose='guardrail'\nvideo_transform=true\n", &manifest),
+		NB_ERR_INVAL);
+}
+
+TEST(ExtRuntimeTest, DepthSandboxUsesGpuWithoutEnablingDevelopmentRuntime)
+{
+	struct ext extension NB_CLEANUP(ext_unload) = {};
+	struct sandbox_config config NB_CLEANUP(sandbox_config_cleanup) = {};
+	nb_buf summary NB_CLEANUP(nb_buf_destroy) = {};
+	std::string dir = std::string(MORPH_TEST_SOURCE_DIR) + "/exts/vid-depth";
+	ASSERT_EQ(ext_load(nullptr, &extension, dir.c_str()), NB_OK);
+	ASSERT_TRUE(extension.manifest.video_transform);
+	ASSERT_TRUE(extension.manifest.allow_gpu);
+	ASSERT_EQ(manifest_install_summary(&extension.manifest, &summary), NB_OK);
+	EXPECT_NE(strstr(nb_buf_cstr(&summary), " gpu"), nullptr);
+	EXPECT_NE(strstr(nb_buf_cstr(&summary), "Video transform:"), nullptr);
+	ASSERT_EQ(ext_sandbox_config_prepare(&extension, &config), NB_OK);
+	EXPECT_TRUE(config.allow_gpu);
+	EXPECT_FALSE(config.network_access);
+	EXPECT_FALSE(config.development_runtime);
+	EXPECT_FALSE(config.allow_temp);
+	EXPECT_EQ(config.write_paths_count, 0);
+	EXPECT_EQ(config.delete_paths_count, 0);
+	char *output NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	EXPECT_EQ(ext_run(&extension, "{}", &output), NB_ERR_INVAL);
+}
+
 TEST(ExtManifestTest, RejectsUnknownSandboxCapability)
 {
 	const char *data =
@@ -190,6 +227,8 @@ TEST(ExtManifestTest, ExampleExtManifestsFollowInstallSchema)
 		"exts/demo-upper",
 		"exts/demo-guardrail-pii",
 		"exts/locate",
+		"exts/vid-depth",
+		"exts/vid-depth",
 	};
 
 	for (const auto &dir : dirs) {
@@ -567,5 +606,35 @@ TEST(ExtManifestTest, ResourceIntegersCannotWrapIntoDifferentLimits)
 		EXPECT_EQ(manifest_parse(nullptr, input.c_str(), &manifest), NB_ERR_RANGE);
 		input = std::string(field) + " = -1\n";
 		EXPECT_EQ(manifest_parse(nullptr, input.c_str(), &manifest), NB_ERR_RANGE);
+	}
+}
+
+TEST(ExtManifestTest, ToolConcurrencyMetadataAndInstallationSummary)
+{
+	for (const char *type : {"exec", "so"}) {
+		struct ext_manifest manifest NB_CLEANUP(ext_manifest_cleanup) = {};
+		std::string toml = std::string("type = '") + type +
+			"'\n[execution]\nconcurrency_group='gpu'\nmax_concurrency=2\n";
+		ASSERT_EQ(manifest_parse(nullptr, toml.c_str(), &manifest), NB_OK);
+		EXPECT_STREQ(manifest.concurrency.group, "gpu");
+		EXPECT_EQ(manifest.concurrency.max_concurrency, 2);
+		nb_buf summary NB_CLEANUP(nb_buf_cleanup) = {};
+		ASSERT_EQ(manifest_install_summary(&manifest, &summary), NB_OK);
+		EXPECT_NE(strstr(nb_buf_cstr(&summary), "Concurrency group: gpu"), nullptr);
+		EXPECT_NE(strstr(nb_buf_cstr(&summary), "Tool concurrency limit: 2"), nullptr);
+	}
+}
+
+TEST(ExtManifestTest, RejectsInvalidConcurrencyDeclarations)
+{
+	for (const char *text : {
+		"execution = false", "purpose='guardrail'\n[execution]\nmax_concurrency=1",
+		"[execution]\nconcurrency_group=''", "[execution]\nconcurrency_group='..'",
+		"[execution]\nconcurrency_group='gpu/local'", "[execution]\nmax_concurrency=0",
+		"[execution]\nmax_concurrency=1025", "[execution]\nmax_concurrency='1'",
+		"[execution]\nmax_concurency=1"}) {
+		SCOPED_TRACE(text);
+		struct ext_manifest manifest NB_CLEANUP(ext_manifest_cleanup) = {};
+		EXPECT_NE(manifest_parse(nullptr, text, &manifest), NB_OK);
 	}
 }

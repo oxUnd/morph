@@ -313,6 +313,29 @@ export class SessionStream {
       const event = readAgentEvent(record?.event);
       const agent = event?.data.agent_id;
       if (event && typeof agent === "string") this.agents.get(agent)?.receive(event);
+      const details = { ...event?.data, ...asRecord(data) };
+      if (
+        event &&
+        typeof details.agent_id === "string" &&
+        typeof details.tool_call_id === "string" &&
+        [
+          "tool.queued",
+          "tool.admitted",
+          "tool.result",
+          "tool.failed",
+          "tool.cancelled",
+          "tool.queue_timeout",
+          "tool.queue_rejected",
+        ].includes(event.name)
+      ) {
+        this.canvasWorkflow.toolQueue(
+          details.agent_id,
+          details.tool_call_id,
+          event.name === "tool.queued" && typeof details.text === "string"
+            ? details.text
+            : undefined,
+        );
+      }
     }
     if (frame.event === "turn_end" && record?.turn_id) {
       this.ended.add(record.turn_id);

@@ -374,3 +374,66 @@ describe("current Chat-owned Canvas server journey", () => {
     },
   );
 });
+
+it.each([true, false])(
+  "checks depth availability (%s) before submitting a selected video and range",
+  async (available) => {
+    vi.mocked(api.canvasModels).mockResolvedValue({
+      video_depth_available: available,
+      model_catalog: { text: [], image: [], video: [], audio: [] },
+      media: [],
+    });
+    const video = {
+      ...reference,
+      type: "file" as const,
+      name: "walk.mp4",
+      path: "walk.mp4",
+      mime: "video/mp4",
+    };
+    const document: CanvasDocument = {
+      ...emptyCanvas(),
+      items: [{ id: "source", kind: "file", file: video, x: 0, y: 0, width: 300, height: 250 }],
+    };
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      workflow_api: true,
+      role: "owner",
+      nodes: [{ id: "board", revision: "r", updated_at: 1, meta: document }],
+    });
+    vi.mocked(api.canvasRuns).mockResolvedValue({ items: [] });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "r2" });
+    const { stream, legacy } = mount("depth");
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Select walk.mp4" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Extract video depth" }));
+    if (!available) {
+      await screen.findByText(/Install or enable vid_depth/);
+      expect(screen.getByRole("button", { name: "Extract depth" }).hasAttribute("disabled")).toBe(
+        true,
+      );
+      expect(run).not.toHaveBeenCalled();
+      expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
+      return;
+    }
+    fireEvent.click(await screen.findByRole("button", { name: "480p" }));
+    fireEvent.change(screen.getByLabelText("Start (s)"), { target: { value: "1.5" } });
+    fireEvent.change(screen.getByLabelText("Duration (s)"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Extract depth" }));
+    const board = stream.canvas.getSnapshot().document;
+    const depth = generation(board);
+    expect(depth.settings).toEqual({
+      operation: "depth",
+      size: "480p",
+      start_time: 1.5,
+      duration: 6,
+    });
+    expect(board.edges).toContainEqual(
+      expect.objectContaining({ source: "source", target: depth.id, type: "video" }),
+    );
+    expect(run).toHaveBeenCalledWith([depth.id]);
+    expect(legacy).not.toHaveBeenCalled();
+    expect(stream.getSnapshot().draft).toContain("Existing Chat draft");
+  },
+);

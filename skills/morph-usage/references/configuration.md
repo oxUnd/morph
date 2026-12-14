@@ -518,6 +518,60 @@ Applying a model-mode or permission selection saves it on the command worker;
 the composer stays editable and the original command receives the result. Policy
 changes retain the restrictions on changing settings during active work.
 
+### Tool concurrency
+
+Bind by registered name. Quote dotted names, for example
+`[concurrency.tools."server.tool"]`. Use up to 32 tool overrides and 32 groups.
+Restart Morph after editing. Example settings for a shared GPU and an independent
+video generation API follow.
+
+```toml
+[concurrency.groups.gpu]
+max_concurrency = 1
+max_queue_size = 32
+queue_timeout_seconds = 300
+scope = "host"
+
+[concurrency.groups.video_api]
+max_concurrency = 3
+scope = "process"
+
+[concurrency.tools.vid_gen]
+group = "video_api"
+max_concurrency = 2
+```
+
+| Setting | Behavior |
+| --- | --- |
+| `groups.<name>.max_concurrency` | 1–1024 simultaneous tool calls, default 1 |
+| `groups.<name>.max_queue_size` | 0–65535 local waiters, default 32. Zero rejects excess calls. |
+| `groups.<name>.queue_timeout_seconds` | 1–86400 seconds, default 300 |
+| `groups.<name>.scope` | `process` by default, except `gpu` defaults to `host` |
+| `tools.<name>.group` | Overrides manifest `[execution].concurrency_group`. Group names use 1–63 ASCII letters, digits, hyphens or underscores. |
+| `tools.<name>.max_concurrency` | 1–1024. Can lower a manifest ceiling. Both group and tool limits apply. |
+
+Misspelled fields inside `[concurrency]` are errors. Tools without either
+constraint keep their existing behavior. Group declarations apply to matching
+tools only. A standalone tool ceiling without a group applies per process.
+Built-ins, MCP tools and extensions can share a group. This controls active
+calls, independent of `agents.max_threads`. A returned shell session may keep
+running after its tool has finished.
+
+Host scope coordinates local processes of the same OS user sharing
+`~/.morph/run/concurrency`. Use matching group and tool limits across clients.
+A coordination failure prevents execution. Check ownership, directory permissions
+and active capacity conflicts. Never remove live lock files. Process scope
+shares permits among conversations and subagents in the service. Queue
+positions, lengths and arrival order are local to each process. The CLI shows
+the waiting group and local position, for example `Waiting for gpu (queue #1)`.
+A blocked earlier tool can leave available capacity to a different tool.
+
+Cancel waiting work through the owning turn. Queue wait precedes execution and
+does not consume the execution timeout. The owning request deadline still
+applies. A cancellation request for running work retains the permit until the
+tool actually exits. Queue overflow and timeout require a new request. Restart
+does not resubmit waiters. See `*morph-concurrency*`.
+
 ### Extension settings
 
 Use each package's manifest `name`, rather than its directory name:
@@ -555,10 +609,11 @@ including packages with no build step. `--yes` accepts installation without a
 prompt but still displays the summary. Packages installed externally are
 considered already reviewed and trusted.
 
-Ask, Auto, Full and Read Only do not restrict installed Ext calls or native host
-services, and unavailable session approval adapters do not block them. Executable
-extensions use their own manifest sandbox without intersecting session authority
-or grants. Native plugins execute as trusted code with host access; TOML
+Ask, Auto, Full and Read Only do not restrict ordinary installed Ext calls or native
+host services. Executable extensions use their own manifest sandbox. For packages
+declaring `video_transform = true`, the host additionally authorizes input reads
+and output writes under the session policy before processing. The named `gpu`
+capability requests device access independently of queue configuration. Native plugins execute as trusted code with host access; TOML
 declarations do not isolate their system calls. Cancellation, deadlines,
 model usage/budgets and explicit hook denials remain effective. See `*morph-exts*`.
 
@@ -1226,6 +1281,39 @@ arrows are unsupported. Without `batch_regions:true`, existing multi-box
 Image tools accept `model`, `seed` and `background` overrides; `img_gen`
 accepts a `mask` PNG path, with transparent pixels edited. Video/audio tools accept
 `model` on their configured provider. Overrides preserve credentials/defaults.
+### Depth videos
+
+`vid_depth` is an optional local extension. Follow `exts/vid-depth/README.md`
+in a source checkout, restart Morph and check `/ext info vid_depth`. The
+package setup installs inference dependencies and verifies the model download.
+The `device` field under `[ext.plugins.vid_depth.config]` accepts `auto` (default),
+`cuda`, `mps` or `cpu`. Auto tries CUDA, then MPS, then CPU. Input is a local
+file. The host checks session permission to read the file and write the output.
+A typical tool request is
+
+```json
+{"video":"shot.mp4","resolution":"720p","start_time":1,"duration":5}
+```
+
+`resolution` accepts `480p` or `720p` (default). Optional `start_time` and
+`duration` use seconds. On the owner's editable Canvas, select one unlocked
+video and open **Depth**. If extraction is unavailable, check that the server
+has registered and enabled `vid_depth` and restart Morph after installation.
+Set **Start (s)** (0–86400) and **Duration (s)**
+(1–360) or leave both blank for the full source. For long clips, select a
+short interval to stay within the execution timeout. **Extract depth** adds a
+Video depth step and runs it through the owning Chat. Its tool request binds
+the source and chosen settings without a generation model or creative prompt.
+Use **Stop this branch** to cancel. Inspect the separate grayscale MP4
+and connect it to a video generation step. The result has no audio. Use
+a separate image and a prompt for appearance, and the depth clip for spatial
+layout, camera movement and action. The shared `gpu` group defaults to host
+scope and the extension declares a one-call ceiling. Local extraction needs
+no video generation provider. Subsequent generation may upload the depth
+clip and incur provider charges. See `*morph-vid-depth*`.
+
+### Video references
+
 `vid_gen.reference_videos` accepts local MP4/MOV paths (up to 64 MiB) or HTTP(S)
 URLs. Local files are authorized by the existing workspace read policy and
 uploaded byte-for-byte to `${model.video.api_base}/files` with `purpose=agent`.
@@ -1273,7 +1361,7 @@ and may reuse matching completed dependencies. For a configured text choice, spa
 fork_turns="none" and model_key (mutually exclusive with raw model); the complete
 connection is independently bound and retained across follow-up/recovery. Text
 claims verify the actual complete configured connection, including Default.
-Media contracts always pass model_key, with `""` selecting the original configured
+Media generation contracts pass model_key, with `""` selecting the original configured
 default. Each claim binds a structured required
 tool/parameter contract to the worker/turn. The ordinary tool path rejects wrong
 tools, changed or unselected hard-parameter overrides, raw-model substitution
@@ -1305,6 +1393,12 @@ Full/Read Only/Ask/Auto authorization still applies; this grants no arbitrary
 workspace write authority and never bypasses explicit denials or human review.
 
 Build the SPA and relay with `npm ci` and `npm run build` in web (Node 22+).
+Deploy `dist/`, `relay-dist/morph-canvas.cjs` and FastCGI together and restart
+the relay. Verify a WebSocket edit receives a commit. If a new operation is
+rejected before a PUT reaches FastCGI, check for an older relay schema.
+Preserve the open draft and use **Retry save** after reconnection. Save and
+workflow notices float below the toolbar. Scroll inside the notification
+panel to find actions when several messages are visible.
 Start `npm run relay` with `MORPH_CANVAS_ORIGIN` pointing to the trusted FastCGI
 HTTP origin (default `http://127.0.0.1:5173`). The single relay listens on
 loopback on `MORPH_CANVAS_PORT` (5184). Proxy `/api/canvas/live` with Upgrade and

@@ -126,7 +126,15 @@ export function reduceAgentEvent(
   };
   const type = types[event.name];
   if (type) return dispatch(state, type);
-  if (["plan.updated", "react.agent.mail", "react.user.steer"].includes(event.name))
+  if (
+    [
+      "tool.queued",
+      "tool.admitted",
+      "plan.updated",
+      "react.agent.mail",
+      "react.user.steer",
+    ].includes(event.name)
+  )
     return dispatch(state, "runtime_event", { event: { ...event, data: event.data } });
   return state;
 }

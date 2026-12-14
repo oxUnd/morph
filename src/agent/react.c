@@ -2062,7 +2062,17 @@ static void react_start_tool_calls(struct react_context *ctx, struct chat_respon
 		}
 
 		int timeout = react_tool_call_timeout(ctx, tc);
-		slots[i].call->runtime.deadline_ms =
+		struct tool_runtime_context *runtime = &slots[i].call->runtime;
+		struct tool_handle handle = {0};
+		if (runtime->concurrency_queue_seconds &&
+		    tool_registry_acquire(ctx->tools, tool_name, &handle) == NB_OK) {
+			slots[i].call->queue_seconds = runtime->concurrency_queue_seconds(
+				runtime, tool_name, handle.concurrency.group,
+				handle.concurrency.max_concurrency);
+			tool_handle_release(&handle);
+		}
+
+		slots[i].call->runtime.worker_deadline_ms =
 			timeout > 0 ? slots[i].call->started_ms + (int64_t)timeout * 1000 : 0;
 
 		int thread_rc =
@@ -2084,7 +2094,9 @@ static void react_start_tool_calls(struct react_context *ctx, struct chat_respon
 		if (slots[i].hitl_denied || !slots[i].call || !slots[i].thread_started)
 			continue;
 		tc = &response->tool_calls[i];
-		react_tool_call_running(ctx, tc);
+		if (!slots[i].call->queue_seconds)
+			react_tool_call_running(ctx, tc);
+
 		react_tool_worker_release(slots[i].call);
 	}
 }

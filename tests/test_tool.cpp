@@ -822,3 +822,31 @@ TEST(ToolResultOwnershipTest, AttachedDescendantsCannotBePassedAsIndependentOwne
 	EXPECT_EQ(cJSON_GetObjectItem(nested, "answer")->valueint, 42);
 	EXPECT_EQ(source, nested);
 }
+
+TEST_F(ToolTest, ConcurrencyMetadataSurvivesChildRegistryCopyAndUnregistration)
+{
+	struct tool_spec spec{};
+	spec.origin = TOOL_ORIGIN_EXT;
+	spec.name = "depth";
+	spec.input_schema = TOOL_EMPTY_INPUT_SCHEMA;
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.exec = mock_tool_exec;
+	spec.concurrency = {"group/invalid", 1};
+	EXPECT_EQ(tool_register_borrow(&reg, &spec), NB_ERR_INVAL);
+	memset(spec.concurrency.group, 'x', sizeof(spec.concurrency.group));
+	EXPECT_EQ(tool_register_borrow(&reg, &spec), NB_ERR_INVAL);
+	spec.concurrency = {"gpu", TOOL_CONCURRENCY_LIMIT + 1};
+	EXPECT_EQ(tool_register_borrow(&reg, &spec), NB_ERR_RANGE);
+	spec.concurrency = {"gpu", 1};
+	ASSERT_EQ(tool_register_borrow(&reg, &spec), NB_OK);
+	spec.concurrency = {};
+	struct tool_registry child NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &child);
+	ASSERT_EQ(tool_registry_copy(&child, &reg), NB_OK);
+	struct tool_handle handle NB_CLEANUP(tool_handle_release) = {};
+	ASSERT_EQ(tool_registry_acquire(&child, "depth", &handle), NB_OK);
+	ASSERT_EQ(tool_unregister(&reg, "depth"), NB_OK);
+	ASSERT_EQ(tool_unregister(&child, "depth"), NB_OK);
+	EXPECT_STREQ(handle.concurrency.group, "gpu");
+	EXPECT_EQ(handle.concurrency.max_concurrency, 1);
+}

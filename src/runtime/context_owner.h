@@ -34,6 +34,7 @@ enum runtime_agent_phase {
 };
 
 struct runtime_context {
+	struct tool_concurrency *concurrency;
 	int (*mutation_begin)(void *user_data, const char *tool);
 	void *mutation_user_data;
 	char *approval_objective;

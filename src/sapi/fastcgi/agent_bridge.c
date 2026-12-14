@@ -1,3 +1,4 @@
+#include "runtime/tool_concurrency.h"
 #include "sapi/fastcgi/agent_bridge.h"
 #include "sapi/fastcgi/presentation/session_title.h"
 #include "sapi/fastcgi/services/turn_job_internal.h"
@@ -66,6 +67,7 @@ struct fcgi_channel {
 };
 
 struct fcgi_bridge {
+	struct tool_concurrency *concurrency;
 	struct session_store *store;
 	nb_mutex *lock;
 	nb_queue tenants;
@@ -251,6 +253,7 @@ static int tenant_open_locked(struct fcgi_bridge *bridge, const char *user,
 		rc = nb_file_mkdir(tenant->workspace, true, NULL);
 
 	const struct runtime_options options = {
+		.concurrency = bridge->concurrency,
 		.logger = bridge->logger,
 		.config_path = bridge->config,
 		.db_path = tenant->database,
@@ -957,7 +960,10 @@ int fcgi_bridge_init(struct fcgi_bridge **out, struct session_store *store, cons
 	if (rc)
 		return rc;
 
-	rc = canvas_execution_open(bridge, store, &bridge->canvas);
+	rc = tool_concurrency_open(&bridge->concurrency);
+	if (!rc)
+		rc = canvas_execution_open(bridge, store, &bridge->canvas);
+
 	if (rc)
 		return rc;
 
@@ -971,6 +977,7 @@ void fcgi_bridge_stop(struct fcgi_bridge *bridge)
 	if (!bridge || !bridge->lock)
 		return;
 
+	tool_concurrency_stop(bridge->concurrency);
 	canvas_execution_stop(bridge->canvas);
 	nb_mutex_lock(bridge->lock);
 	bridge->stopping = 1;
@@ -1009,6 +1016,7 @@ void fcgi_bridge_shutdown(struct fcgi_bridge *bridge)
 		free(tenant);
 	}
 
+	tool_concurrency_free(bridge->concurrency);
 	nb_log_free(bridge->logger);
 	nb_mutex_free(bridge->lock);
 	free(bridge);

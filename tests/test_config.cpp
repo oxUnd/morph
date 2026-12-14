@@ -1011,3 +1011,75 @@ TEST_F(ConfigTest, PlainMemoryKeysOverrideCompatibleOlderKeys)
 	EXPECT_EQ(cfg.memory.max_tips, 6);
 	EXPECT_EQ(cfg.memory.max_reply_chars, 900);
 }
+
+TEST_F(ConfigTest, ConcurrencyLimitsAndScopeSurviveLoading)
+{
+	const char *text =
+		"[concurrency.groups.gpu]\n"
+		"[concurrency.groups.media-api]\n"
+		"max_concurrency = 3\nmax_queue_size = 0\nqueue_timeout_seconds = 12\n"
+		"[concurrency.groups.device]\nscope = 'host'\n"
+		"[concurrency.tools.'mcp.example']\ngroup = 'media-api'\nmax_concurrency = 2\n"
+		"[concurrency.tools.vid_depth]\nmax_concurrency = 1\n";
+	struct config_validation_error error{};
+	int warnings = 0;
+	ASSERT_EQ(config_validate_text_with_warnings(text, &error,
+		[](const struct config_validation_error *, void *opaque) {
+			++*static_cast<int *>(opaque);
+		}, &warnings), NB_OK) << error.message;
+	EXPECT_EQ(warnings, 0);
+	ASSERT_EQ(nb_file_write_all(config_path, text, strlen(text), nullptr), NB_OK);
+	auto loaded = std::make_unique<struct config>();
+	ASSERT_EQ(config_load(nullptr, loaded.get(), config_path), NB_OK);
+	auto settings = loaded->concurrency;
+	loaded.reset();
+	ASSERT_EQ(settings.group_count, 3);
+	EXPECT_STREQ(settings.groups[0].name, "gpu");
+	EXPECT_EQ(settings.groups[0].host, 1);
+	EXPECT_EQ(settings.groups[0].max_concurrency, 1);
+	EXPECT_EQ(settings.groups[0].max_queue_size, 32);
+	EXPECT_EQ(settings.groups[0].queue_timeout_seconds, 300);
+	EXPECT_STREQ(settings.groups[1].name, "media-api");
+	EXPECT_EQ(settings.groups[1].host, 0);
+	EXPECT_EQ(settings.groups[1].max_concurrency, 3);
+	EXPECT_EQ(settings.groups[1].max_queue_size, 0);
+	EXPECT_EQ(settings.groups[1].queue_timeout_seconds, 12);
+	EXPECT_EQ(settings.groups[2].host, 1);
+	ASSERT_EQ(settings.tool_count, 2);
+	EXPECT_STREQ(settings.tools[0].name, "mcp.example");
+	EXPECT_STREQ(settings.tools[0].group, "media-api");
+	EXPECT_EQ(settings.tools[0].max_concurrency, 2);
+	EXPECT_STREQ(settings.tools[1].group, "");
+	EXPECT_EQ(settings.tools[1].max_concurrency, 1);
+}
+
+TEST_F(ConfigTest, ConcurrencyRejectsInvalidNamesLimitsAndAmbiguousScopes)
+{
+	struct config_validation_error error{};
+	for (const char *text : {
+		"concurrency = 1", "[concurrency]\nunknown = {}",
+		"[concurrency]\ngroups = []", "[concurrency.tools]\nx = 3",
+		"[concurrency.groups.'../escape']", "[concurrency.groups.'']",
+		"[concurrency.groups.gpu]\nmax_concurrency = 0",
+		"[concurrency.groups.gpu]\nmax_concurrency = 1025",
+		"[concurrency.groups.gpu]\nmax_concurrency = 1.5",
+		"[concurrency.groups.gpu]\nmax_queue_size = -1",
+		"[concurrency.groups.gpu]\nqueue_timeout_seconds = 0",
+		"[concurrency.groups.gpu]\nscope = 'session'",
+		"[concurrency.groups.gpu]\ngroup = 'other'",
+		"[concurrency.tools.vid_gen]\nscope = 'host'",
+		"[concurrency.tools.vid_gen]\ngroup = '../unsafe'",
+		"[concurrency.tools.vid_gen]\nmax_concurrency = true",
+		"[concurrency.tools.vid_gen]\nmax_concurency = 2"}) {
+		SCOPED_TRACE(text);
+		EXPECT_EQ(config_validate_text(text, &error), MORPH_ERR_CONFIG);
+		EXPECT_EQ(std::string(error.path).find("concurrency"), 0U);
+	}
+
+	std::string groups;
+	for (int i = 0; i <= CONFIG_CONCURRENCY_GROUPS_MAX; i++)
+		groups += "[concurrency.groups.group" + std::to_string(i) + "]\n";
+
+	EXPECT_EQ(config_validate_text(groups.c_str(), &error), MORPH_ERR_CONFIG);
+	EXPECT_EQ(error.code, CONFIG_VALIDATION_LIMIT);
+}

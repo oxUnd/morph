@@ -20,6 +20,7 @@ import { canvasReferenceLabel } from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
+import { DepthSettings } from "./canvas-depth";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { CanvasCreativeSettings } from "./canvas-settings";
 
@@ -158,7 +159,7 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
   return (
     <p
       role={progress.error ? "alert" : "status"}
-      className={`shrink-0 border-b border-border px-4 py-2 text-xs ${progress.error ? "text-destructive" : "text-muted-foreground"}`}
+      className={`px-3 py-2 text-xs ${progress.error ? "text-destructive" : "text-muted-foreground"}`}
     >
       {progress.error ??
         (store.getSnapshot().serverRuns
@@ -424,46 +425,61 @@ export function CanvasWorkflowPanel({
               <details className="border-t border-border pt-3">
                 <summary className="cursor-pointer font-medium">Settings</summary>
                 <div className="mt-3 space-y-3">
-                  <CanvasCreativeSettings
-                    sessionId={store.sessionId}
-                    modality={node.modality}
-                    settings={node.settings}
-                    onChange={(settings) => patch({ settings })}
-                    disabled={readonly}
-                    server={state.serverRuns && state.role === "owner"}
-                  />
-                  <label className="block text-muted-foreground">
-                    Output
-                    <select
-                      aria-label="Generation output type"
-                      value={node.modality}
-                      onChange={(event) =>
-                        patch({
-                          modality: event.target.value as "text" | "image" | "video" | "audio",
-                          settings: {
-                            ...node.settings,
-                            model: undefined,
-                            model_key: undefined,
-                            size: undefined,
-                            duration: undefined,
-                          },
-                        })
-                      }
-                      className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
-                    >
-                      {["text", "image", "video", "audio"].map((kind) => (
-                        <option key={kind} value={kind}>
-                          {kind}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {node.settings?.operation === "depth" ? (
+                    <DepthSettings
+                      settings={node.settings}
+                      change={(settings) => patch({ settings })}
+                    />
+                  ) : (
+                    <>
+                      <CanvasCreativeSettings
+                        sessionId={store.sessionId}
+                        modality={node.modality}
+                        settings={node.settings}
+                        onChange={(settings) => patch({ settings })}
+                        disabled={readonly}
+                        server={state.serverRuns && state.role === "owner"}
+                      />
+                      <label className="block text-muted-foreground">
+                        Output
+                        <select
+                          aria-label="Generation output type"
+                          value={node.modality}
+                          onChange={(event) =>
+                            patch({
+                              modality: event.target.value as "text" | "image" | "video" | "audio",
+                              settings: {
+                                ...node.settings,
+                                model: undefined,
+                                model_key: undefined,
+                                size: undefined,
+                                duration: undefined,
+                              },
+                            })
+                          }
+                          className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
+                        >
+                          {["text", "image", "video", "audio"].map((kind) => (
+                            <option key={kind} value={kind}>
+                              {kind}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
                 </div>
               </details>
             </fieldset>
             <p className="mt-4 text-[11px] leading-5 text-muted-foreground">
-              Uses your configured {node.modality} model. Connected steps run first. Model usage and
-              normal approvals apply.
+              {node.settings?.operation === "depth" ? (
+                "Uses the local vid_depth extension and one connected video."
+              ) : (
+                <>
+                  Uses your configured {node.modality} model. Connected steps run first. Model usage
+                  and normal approvals apply.
+                </>
+              )}
             </p>
             {node.status === "running" && !progress.running && (
               <p role="status" className="mt-3 text-muted-foreground">

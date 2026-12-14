@@ -99,7 +99,10 @@ version, never implicitly to the newest bundled release.
 3. Declare required capabilities and paths for installation review. Executable
    extensions enforce their manifest with a subprocess sandbox. Installed native
    code is trusted with host access; declarations do not isolate its system calls.
-   Neither type inherits session Ask/Auto/Full/Read Only restrictions or grants.
+   Ordinary packages keep installation-time trust. A `video_transform = true`
+   executable also requires session-authorized input and output paths. Use the
+   named `gpu` capability for device access and `[execution]` for concurrency
+   limits. These declarations are independent.
 4. Build the actual artifact. For host imports, check the target's dynamic
    exports and unresolved extension symbols. Exercise the entrypoint with
    success and relevant invalid-input/resource-failure cases. A Python or
@@ -132,7 +135,10 @@ section shows the equivalent JSON request and Python reader.
 Bundled native tool examples use `ext_run_v2`; third-party legacy `ext_run` remains
 supported without context. Executable JSON-RPC opts in with `exec_context = true`
 to receive `context.settings` separately from `params`; without opt-in the wire
-format is unchanged. It has no reverse host-service dispatcher. Guardrails keep
+format is unchanged. A video transform also receives `context.output_dir`
+for its MP4 result. See the development guide and the source checkout's
+`exts/vid-depth` example. Executable JSON-RPC has no reverse host-service
+dispatcher. Guardrails keep
 their separate `guardrail_check` ABI. Neither interface exposes session history,
 database access or automatic checkpoint tracking. nbase supplies utilities,
 not additional Morph services; explain remaining interface gaps explicitly.

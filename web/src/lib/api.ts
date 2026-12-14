@@ -278,6 +278,7 @@ export const api = {
     return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs`, { signal: canvasSignal() });
   },
   canvasModels(sessionId: string): Promise<{
+    video_depth_available?: boolean;
     model_catalog: Record<
       "text" | "image" | "video" | "audio",
       {

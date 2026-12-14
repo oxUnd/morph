@@ -465,6 +465,26 @@ synchronized video/audio playback, with history/settings and original prompts.
 It initially pairs the current version with another available version in one
 shared preview area.
 
+Video depth extraction needs the optional vid_depth package on the server.
+The Canvas model catalog reports video_depth_available when the media tool
+is registered and enabled. This check does not load the depth model. If the
+menu reports that the tool is unavailable, install or enable vid_depth in
+the server's extension directory and configuration, then restart Morph.
+On the owner's editable board, select one unlocked video, open Depth, choose
+480p or 720p and select Extract depth. Optional Start (s) accepts 0-86400.
+Duration (s) accepts 1-360. Leave both blank to process the whole video.
+For longer sources choose a short interval to fit the processing timeout.
+The action adds a Video depth step and submits it to Chat. It keeps the source.
+Settings can change the extraction parameters for a later run.
+
+A depth step uses operation=depth, one video reference and one result.
+The claim binds the local source, resolution and any selected time range to
+vid_depth. No generation model or creative prompt is passed to the extension.
+Preview the grayscale MP4 and connect it as a reference to a video generation
+step. Queue positions reflect local waiters, even if another process occupies
+the GPU. Use Stop this branch to cancel. See |morph-vid-depth| and
+|morph-concurrency| in morph.txt for setup and access checks.
+
 Canvas generation always starts a normal turn in the owning Chat conversation,
 even when that conversation is empty. Chat shows the ordinary process, tools,
 approvals and final response; child execution uses the existing agent feeds.
@@ -473,7 +493,7 @@ spawn_agent/followup_task/wait_agent under configured agent/account limits. The
 root coordinates and may reuse matching completed dependencies; it cannot claim
 new generation work. Configured text choices use fork_turns="none" and model_key;
 text claims verify the actual complete configured connection, including Default.
-Media workers receive their configured model_key; the explicit empty key selects
+Media generation workers receive their configured model_key; the explicit empty key selects
 the original configured default. Outside Canvas, omitting model_key retains the
 current session binding. A claim binds a structured
 tool/parameter contract to that worker/turn. The normal tool path rejects wrong
@@ -537,6 +557,10 @@ before saving or running. Keep my conflicting changes favors local fields.
 Use saved board discards the local draft. Undo/redo rebases up to 50 tab-local
 entries and skips overwritten effects. Selection and viewport stay local.
 
+Save errors, workflow progress, recovery messages and collaboration notices
+float below the toolbar without moving or resizing the canvas. Scroll within
+the notifications to reach actions when several messages are visible.
+
 IndexedDB keeps up to ten drafts per account and board for up to 30 days.
 Unsent edits coalesce into one retryable change set. Supported browsers gzip
 larger draft checkpoints. A loaded page can keep editing during a network
@@ -556,6 +580,14 @@ HTTPS/WSS outside local development. The first join frame carries the token.
 Vite proxies this route to MORPH_CANVAS_RELAY (default ws://127.0.0.1:5184).
 If the dot stays amber, check the relay /health endpoint on loopback, the
 WebSocket upgrade and the API origin. Standalone HTTP saves remain available.
+
+Deploy dist/, relay-dist/morph-canvas.cjs and morph-fastcgi from the same
+revision. Restart the relay when replacing its bundle. Its schema is compiled
+into the process. A stale relay can reject a new operation such as depth
+before FastCGI receives a PUT, even when /health succeeds. Verify a live edit
+receives a commit. If a draft shows "Canvas edit rejected" after an upgrade,
+keep it open, verify the relay version, then click Retry save after reconnecting.
+Wait for Saved before running the workflow.
 
 Limits: 300 visible objects plus 3,000 file records, 8 MiB JSON,
 300 versions/step, 20,000 characters/note, 64 invited accounts, 500 comments.

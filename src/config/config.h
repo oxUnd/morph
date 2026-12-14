@@ -7,6 +7,7 @@ extern "C" {
 
 #include <limits.h>
 #include "permission/permission.h"
+#include "tool_concurrency_spec.h"
 
 
 #define CONFIG_HOOKS_JSON_MAX 65536
@@ -320,6 +321,31 @@ struct config_agents {
 	char multi_agent_mode[32];
 };
 
+#define CONFIG_CONCURRENCY_GROUPS_MAX 32
+#define CONFIG_CONCURRENCY_TOOLS_MAX 32
+#define CONFIG_CONCURRENCY_TOOL_NAME_MAX 512
+
+struct config_concurrency_group {
+	char name[TOOL_CONCURRENCY_GROUP_MAX];
+	int max_concurrency;
+	int max_queue_size;
+	int queue_timeout_seconds;
+	int host;
+};
+
+struct config_concurrency_tool {
+	char name[CONFIG_CONCURRENCY_TOOL_NAME_MAX];
+	char group[TOOL_CONCURRENCY_GROUP_MAX];
+	int max_concurrency;
+};
+
+struct config_concurrency {
+	int group_count;
+	int tool_count;
+	struct config_concurrency_group groups[CONFIG_CONCURRENCY_GROUPS_MAX];
+	struct config_concurrency_tool tools[CONFIG_CONCURRENCY_TOOLS_MAX];
+};
+
 struct config {
 	struct permission_policy permissions;
 	int permissions_explicit;
@@ -342,6 +368,7 @@ struct config {
 	struct config_mcp mcp;
 	struct config_dynamic_tools dynamic_tools;
 	struct config_agents agents;
+	struct config_concurrency concurrency;
 };
 
 enum config_validation_code {

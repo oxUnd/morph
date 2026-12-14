@@ -94,11 +94,11 @@ static enum ext_purpose parse_purpose(const char *s)
 }
 
 static int parse_sandbox_capabilities(struct nb_log *logger, const nb_toml_value *arr,
-				      unsigned int *permissions, int *named_filesystem)
+				      struct ext_manifest *manifest, int *named_filesystem)
 {
 	if (nb_toml_type_of(arr) == NB_TOML_NONE)
 		return 0;
-	if (nb_toml_type_of(arr) != NB_TOML_ARRAY || !permissions)
+	if (nb_toml_type_of(arr) != NB_TOML_ARRAY || !manifest)
 		return NB_ERR_INVAL;
 	for (size_t i = 0; i < nb_toml_array_size(arr); i++) {
 		const nb_toml_value *item = nb_toml_array_get(arr, (size_t)(i));
@@ -109,10 +109,17 @@ static int parse_sandbox_capabilities(struct nb_log *logger, const nb_toml_value
 		int string_rc = manifest_string_valid(item);
 		if (string_rc != NB_OK)
 			return string_rc;
+
+		/* Keep unknown bits in legacy numeric permissions inert. */
+		if (!strcmp(nb_toml_string(item).ptr, "gpu")) {
+			manifest->allow_gpu = 1;
+			continue;
+		}
+
 		for (size_t j = 0; j < sizeof(manifest_capabilities) /
 					      sizeof(manifest_capabilities[0]); j++) {
 			if (strcmp(nb_toml_string(item).ptr, manifest_capabilities[j].name) == 0) {
-				*permissions |= manifest_capabilities[j].permission;
+				manifest->permissions |= manifest_capabilities[j].permission;
 				if (named_filesystem &&
 				    manifest_capabilities[j].permission == EXT_PERM_FILESYS)
 					*named_filesystem = 1;
@@ -159,7 +166,9 @@ int manifest_install_summary(const struct ext_manifest *manifest, nb_buf *out)
 		manifest->name, manifest->version[0] ? " " : "", manifest->version,
 		!strcmp(manifest->type, "so") ? "native (trusted in-process code)" : "executable");
 	unsigned int remaining = manifest->permissions;
-	if (!remaining)
+	if (manifest->allow_gpu)
+		nb_buf_append_cstr(out, " gpu");
+	else if (!remaining)
 		nb_buf_append_cstr(out, " none");
 
 	for (size_t i = 0; i < sizeof(manifest_capabilities) /
@@ -203,6 +212,16 @@ int manifest_install_summary(const struct ext_manifest *manifest, nb_buf *out)
 	if (manifest->max_open_files > 0)
 		nb_buf_printf(out, "Open file limit: %d\n", manifest->max_open_files);
 
+	if (manifest->video_transform)
+		nb_buf_append_cstr(out, "Video transform: read input video, write output media\n");
+
+	if (manifest->concurrency.group[0])
+		nb_buf_printf(out, "Concurrency group: %s\n", manifest->concurrency.group);
+
+	if (manifest->concurrency.max_concurrency)
+		nb_buf_printf(out, "Tool concurrency limit: %d\n",
+			      manifest->concurrency.max_concurrency);
+
 	if (manifest->build_command[0])
 		nb_buf_printf(out, "Build command: %s\n", manifest->build_command);
 
@@ -233,6 +252,42 @@ static char *normalize_manifest_schema_copy(const char *schema, int is_output)
 	if (strcmp(schema, "object") == 0 || strcmp(schema, "string") == 0 || schema[0] != '{')
 		return schema_default_output();
 	return strdup(schema);
+}
+
+static int manifest_execution(const nb_toml_value *table, struct ext_manifest *manifest)
+{
+	if (!table)
+		return NB_OK;
+
+	if (nb_toml_type_of(table) != NB_TOML_TABLE ||
+	    manifest->purpose != EXT_PURPOSE_TOOL)
+		return NB_ERR_INVAL;
+
+	struct tool_concurrency_spec *spec = &manifest->concurrency;
+	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
+		nb_str key = nb_toml_table_key_at(table, i);
+		const nb_toml_value *value = nb_toml_table_value_at(table, i);
+		if (nb_str_eq_cstr(key, "concurrency_group")) {
+			nb_str group;
+			if (!nb_toml_get_string(value, &group) ||
+			    !tool_concurrency_group_valid(group) ||
+			    nb_str_copy_to(group, spec->group, sizeof(spec->group)) != NB_OK)
+				return NB_ERR_INVAL;
+		} else if (nb_str_eq_cstr(key, "max_concurrency")) {
+			int64_t capacity;
+			if (!nb_toml_get_integer(value, &capacity))
+				return NB_ERR_INVAL;
+
+			if (capacity < 1 || capacity > TOOL_CONCURRENCY_LIMIT)
+				return NB_ERR_RANGE;
+
+			spec->max_concurrency = (int)capacity;
+		} else {
+			return NB_ERR_INVAL;
+		}
+	}
+
+	return NB_OK;
 }
 
 static int manifest_parse_table(struct nb_log *logger, const nb_toml_value *tbl,
@@ -317,12 +372,27 @@ static int manifest_parse_table(struct nb_log *logger, const nb_toml_value *tbl,
 			nb_toml_type_of(pd) == NB_TOML_STRING ? nb_toml_string(pd).ptr : NULL);
 	}
 
+	const nb_toml_value *video = nb_toml_table_get_cstr(tbl, "video_transform");
+	if (video) {
+		if (nb_toml_type_of(video) != NB_TOML_BOOLEAN || !out->exec_context ||
+		    out->purpose != EXT_PURPOSE_TOOL)
+			return NB_ERR_INVAL;
+
+		out->video_transform = nb_toml_boolean(video);
+	}
+
+	rc = manifest_execution(nb_toml_table_get_cstr(tbl, "execution"), out);
+	if (rc != NB_OK) {
+		nb_log_write(logger, NB_LOG_ERROR, "invalid extension execution policy");
+		return rc;
+	}
+
 	MGET_UINT("permissions", out->permissions);
 	{
 		const nb_toml_value *capabilities =
 			nb_toml_table_get_cstr(tbl, "sandbox_capabilities");
 		int capability_rc = parse_sandbox_capabilities(
-			logger, capabilities, &out->permissions, &named_filesystem);
+			logger, capabilities, out, &named_filesystem);
 
 		if (capability_rc != 0)
 			return capability_rc;

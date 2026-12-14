@@ -21,6 +21,7 @@ struct cli_transcript_tool {
 	char *result;
 	char *error;
 	char *summary;
+	char *queue_message;
 	char *patch_preview;
 	nb_buf stream;
 	struct morph_terminal_sanitizer sanitizer;

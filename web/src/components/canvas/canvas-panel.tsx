@@ -52,6 +52,7 @@ import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
+import { CanvasDepth } from "./canvas-depth";
 import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
@@ -381,6 +382,25 @@ export function CanvasPanel({
         </Button>
       )}
       {!shared &&
+        state.serverRuns &&
+        state.role === "owner" &&
+        inspected &&
+        editSource?.file.mime.startsWith("video/") && (
+          <CanvasDepth
+            key={`depth:${inspected.id}`}
+            store={store}
+            source={inspected.id}
+            disabled={!!(readonly || inspected.locked || run.running)}
+            report={onError}
+            created={(id) => {
+              select([id]);
+              setFocusId(id);
+              setDismissed(id);
+              void runner.run([id]);
+            }}
+          />
+        )}
+      {!shared &&
         state.role === "owner" &&
         inspected &&
         editSource?.file.mime.startsWith("image/") && (
@@ -626,101 +646,103 @@ export function CanvasPanel({
         className="hidden"
         onChange={pick}
       />
-      {state.conflicts.length > 0 && (
-        <div className="flex shrink-0 flex-wrap gap-2 border-b border-border bg-warning/10 p-3 text-xs">
-          <span className="w-full">
-            {state.conflicts.length} conflicting changes. Choose explicitly; other collaborators'
-            unrelated edits are retained.
-          </span>
-          <Button size="sm" variant="outline" onClick={() => store.resolveConflict(true)}>
-            Keep my conflicting changes
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => store.resolveConflict(false)}>
-            Use saved board
-          </Button>
-        </div>
-      )}
-      {(state.error || error) && (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-destructive/20 bg-destructive/5 px-4 py-2 text-xs text-destructive"
-        >
-          <span className="min-w-0 flex-1 break-words">{state.error || error}</span>
-          {state.error && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={state.saving || state.loading}
-              onClick={() => void (state.ready ? store.flush() : store.load())}
-            >
-              {state.ready ? "Retry save" : "Retry opening"}
-            </Button>
-          )}
-          {failedUploads.length > 0 && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={uploading}
-              onClick={() => void upload(failedUploads)}
-            >
-              Retry failed uploads
-            </Button>
-          )}
-          {!state.error && (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Dismiss canvas error"
-              onClick={() => onError("")}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
-      )}
-      <CanvasWorkflowNotice store={store} />
-      {branchSeeds && (
-        <div
-          role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-[11px] text-muted-foreground"
-        >
-          <span className="min-w-0 flex-1 truncate">
-            Focused branch · {branchIds?.length ?? 0} of {canvasBoardItems(state.document).length}{" "}
-            cards · inputs and downstream results
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setBranchSeeds(null);
-              setFit((value) => value + 1);
-            }}
-          >
-            Show entire canvas
-          </Button>
-        </div>
-      )}
-      {!!presence.peers.length && (
-        <p
-          role="status"
-          className="border-b border-border px-3 py-1 text-[11px] text-muted-foreground"
-        >
-          On this board:{" "}
-          {presence.peers.map((peer) => peer.value.username || "Collaborator").join(", ")}
-        </p>
-      )}
-      {state.recovered && state.dirty && (
-        <p role="status" className="border-b border-border px-3 py-2 text-xs">
-          Recovered an unsaved local draft. Review it before continuing.
-        </p>
-      )}
-      {state.recoveryError && (
-        <p role="status" className="border-b border-border px-3 py-2 text-xs text-destructive">
-          {state.recoveryError}
-        </p>
-      )}
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">
+          <section
+            aria-label="Canvas notifications"
+            className="absolute inset-x-3 top-3 z-40 mx-auto max-h-[40%] w-fit max-w-[min(36rem,calc(100%-1.5rem))] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border bg-card text-card-foreground shadow-md [overflow-wrap:anywhere] empty:hidden"
+          >
+            {state.conflicts.length > 0 && (
+              <div className="flex flex-wrap gap-2 bg-warning/10 p-3 text-xs">
+                <span className="w-full">
+                  {state.conflicts.length} conflicting changes. Choose explicitly; other
+                  collaborators' unrelated edits are retained.
+                </span>
+                <Button size="sm" variant="outline" onClick={() => store.resolveConflict(true)}>
+                  Keep my conflicting changes
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => store.resolveConflict(false)}>
+                  Use saved board
+                </Button>
+              </div>
+            )}
+            {(state.error || error) && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-2 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+              >
+                <span className="min-w-0 flex-1 break-words">{state.error || error}</span>
+                {state.error && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={state.saving || state.loading}
+                    onClick={() => void (state.ready ? store.flush() : store.load())}
+                  >
+                    {state.ready ? "Retry save" : "Retry opening"}
+                  </Button>
+                )}
+                {failedUploads.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={uploading}
+                    onClick={() => void upload(failedUploads)}
+                  >
+                    Retry failed uploads
+                  </Button>
+                )}
+                {!state.error && (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Dismiss canvas error"
+                    onClick={() => onError("")}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+            )}
+            <CanvasWorkflowNotice store={store} />
+            {branchSeeds && (
+              <div
+                role="status"
+                className="flex items-center gap-2 px-3 py-1 text-[11px] text-muted-foreground"
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  Focused branch · {branchIds?.length ?? 0} of{" "}
+                  {canvasBoardItems(state.document).length} cards · inputs and downstream results
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setBranchSeeds(null);
+                    setFit((value) => value + 1);
+                  }}
+                >
+                  Show entire canvas
+                </Button>
+              </div>
+            )}
+            {!!presence.peers.length && (
+              <p role="status" className="px-3 py-1 text-[11px] text-muted-foreground">
+                On this board:{" "}
+                {presence.peers.map((peer) => peer.value.username || "Collaborator").join(", ")}
+              </p>
+            )}
+            {state.recovered && state.dirty && (
+              <p role="status" className="px-3 py-2 text-xs">
+                Recovered an unsaved local draft. Review it before continuing.
+              </p>
+            )}
+            {state.recoveryError && (
+              <p role="status" className="px-3 py-2 text-xs text-destructive">
+                {state.recoveryError}
+              </p>
+            )}
+          </section>
           <div className="contents" inert={editingImage ? true : undefined}>
             {state.ready ? (
               <CanvasViewport

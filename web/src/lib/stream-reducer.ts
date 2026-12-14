@@ -65,6 +65,7 @@ export type StreamItem = (
       result?: unknown;
       stream?: string;
       streamKind?: string;
+      queue?: string;
       status: "running" | "done" | "error" | "stopped";
     }
   | {
@@ -658,6 +659,21 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
       if (["agent.started", "agent.updated", "agent.completed"].includes(data.event?.name ?? ""))
         return { ...state, agentsVersion: state.agentsVersion + 1 };
       if (data.agent_id && data.agent_id !== "/root") return state;
+      if (data.event?.name === "tool.queued" || data.event?.name === "tool.admitted") {
+        const details = data.event.data as { tool_call_id?: string; text?: string } | undefined;
+        if (!details?.tool_call_id) return state;
+        const queue = data.event.name === "tool.queued" ? details.text : undefined;
+        return {
+          ...state,
+          items: state.items.map((item) =>
+            item.kind === "tool" &&
+            item.turnId === data.turn_id &&
+            item.toolCallId === details.tool_call_id
+              ? { ...item, queue }
+              : item,
+          ),
+        };
+      }
       if (data.event?.name === "process.started" || data.event?.name === "process.completed")
         return { ...state, jobsVersion: state.jobsVersion + 1 };
       if (data.event?.name === "plan.updated") {

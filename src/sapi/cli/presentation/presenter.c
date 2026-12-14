@@ -1957,6 +1957,12 @@ int cli_presentation_event(struct cli_application *ctx, const struct morph_event
 		return 0;
 	}
 
+	if (ev->type == MORPH_EVENT_TOOL && ev->name && !strcmp(ev->name, "tool.queued")) {
+		text = cli_presenter_event_string(ev, "text");
+		cli_presenter_status(ctx, text && *text ? text : "Queued");
+		return 0;
+	}
+
 	if (ev->type == MORPH_EVENT_TOOL && ev->name && strcmp(ev->name, "tool.running") == 0) {
 		cli_presenter_status(ctx, "Running tool…");
 		return 0;

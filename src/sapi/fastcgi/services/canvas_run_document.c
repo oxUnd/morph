@@ -334,7 +334,11 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 	    cJSON_GetObjectItemCaseSensitive(settings, "region")))
 		return NB_ERR_INVAL;
 
-	const char *tool = !strcmp(modality, "image") ? "img_gen"
+	bool depth = !strcmp(run_text(settings, "operation"), "depth");
+	if (depth && strcmp(modality, "video"))
+		return NB_ERR_INVAL;
+
+	const char *tool = depth ? "vid_depth" : !strcmp(modality, "image") ? "img_gen"
 			 : !strcmp(modality, "video") ? "vid_gen"
 			 : !strcmp(modality, "audio") ? "audio_gen" : "";
 	if (!cJSON_AddStringToObject(binding, "modality", modality) ||
@@ -353,7 +357,7 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 			return NB_ERR_NOMEM;
 	}
 
-	if (*tool && !cJSON_GetObjectItemCaseSensitive(hard, "model_key") &&
+	if (!depth && *tool && !cJSON_GetObjectItemCaseSensitive(hard, "model_key") &&
 	    !cJSON_AddStringToObject(hard, "model_key", ""))
 		return NB_ERR_NOMEM;
 
@@ -368,7 +372,16 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 
 	nb_buf_printf(&prompt, "\nCreative parameters:\n%s\n", parameters);
 	const char *model_key = run_text(settings, "model_key");
-	if (*model_key)
+	if (depth) {
+		const cJSON *start = cJSON_GetObjectItemCaseSensitive(settings, "start_time");
+		if (start && !cJSON_AddNumberToObject(hard, "start_time", start->valuedouble))
+			return NB_ERR_NOMEM;
+
+		nb_buf_append_cstr(&prompt, "Use vid_depth locally. Never call vid_gen or "
+			"add a prompt or model_key for this step. After extraction, call "
+			"canvas_inspect with view=assets and match the returned MP4 filename "
+			"to its asset ID before calling canvas_result.\n");
+	} else if (*model_key)
 		nb_buf_printf(&prompt,
 			"\nUse configured model_key=%s for this modality. Pass this exact key to "
 			"media generation tools. For text, run in a Chat child with this model_key "
@@ -380,7 +393,7 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 			"fork_turns=none and "
 			"model_key=\"\" so it uses the configured default.\n");
 
-	if (!strcmp(run_text(node, "modality"), "video")) {
+	if (!depth && !strcmp(run_text(node, "modality"), "video")) {
 		const char *resolution = run_text(settings, "size");
 		if (*resolution)
 			nb_buf_printf(&prompt,
@@ -582,9 +595,21 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 			"return a painted checkerboard or opaque replacement.\n");
 	}
 
+	if (depth) {
+		const cJSON *source = cJSON_GetArrayItem(references, 0);
+		if (cJSON_GetArraySize(references) != 1 ||
+		    strncmp(run_text(source, "mime"), "video/", 6) ||
+		    !strcmp(run_text(source, "role"), "mask"))
+			return NB_ERR_INVAL;
+
+		if (!cJSON_AddStringToObject(hard, "video", run_text(source, "path")))
+			return NB_ERR_NOMEM;
+	}
+
 	const char *const types[] = {"image/", "video/", "audio/"};
 	const char *const keys[] = {"reference_images", "reference_videos", "reference_audios"};
-	for (size_t index = 0; *tool && strcmp(tool, "img_inpaint") && index < NB_ARRAY_SIZE(types);
+	for (size_t index = 0; !depth && *tool && strcmp(tool, "img_inpaint") &&
+	     index < NB_ARRAY_SIZE(types);
 	     index++) {
 		cJSON *paths NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
 		if (!paths)
@@ -623,8 +648,9 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 
 	char *exact NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(hard);
 	if (!exact || !nb_buf_printf(&prompt,
-		"\nRequired tool: %s. Exact tool_parameters (add your creative prompt only):\n%s\n",
-		*tool ? tool : "text response from the selected Chat model", exact))
+		"\nRequired tool: %s. Exact tool_parameters %s:\n%s\n",
+		*tool ? tool : "text response from the selected Chat model",
+		depth ? "(no additional fields)" : "(add your creative prompt only)", exact))
 		return NB_ERR_NOMEM;
 
 	nb_buf_printf(
@@ -671,6 +697,9 @@ int canvas_run_contract_validate(const cJSON *contract, const char *tool,
 		return NB_ERR_INVAL;
 
 	const cJSON *required = cJSON_GetObjectItemCaseSensitive(contract, "parameters");
+	if (!strcmp(tool, "vid_depth"))
+		return cJSON_Compare(required, parameters, true) ? NB_OK : NB_ERR_INVAL;
+
 	for (const cJSON *field = required ? required->child : NULL; field; field = field->next) {
 		if (!cJSON_Compare(field,
 			cJSON_GetObjectItemCaseSensitive(parameters, field->string), true))

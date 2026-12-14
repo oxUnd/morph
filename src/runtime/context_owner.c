@@ -1,3 +1,4 @@
+#include "runtime/tool_concurrency.h"
 #include "runtime/context_owner.h"
 #include "runtime/model.h"
 #include <nb/cleanup.h>
@@ -161,6 +162,7 @@ int runtime_context_update_tool_runtime_context(struct runtime_context *ctx, int
 			return rc;
 		ctx->active_skill_session_id = session_id;
 	}
+	tool_concurrency_bind(&rt, ctx->concurrency);
 	rt.checkpoint = ctx->checkpoint;
 	rt.mutation_begin = ctx->mutation_begin;
 	rt.mutation_user_data = ctx->mutation_user_data;
@@ -230,6 +232,7 @@ int runtime_context_prepare_turn(struct runtime_context *ctx, const struct runti
 	memset(&scope, 0, sizeof(scope));
 	scope.db = &ctx->database;
 	scope.config = &ctx->config;
+	scope.concurrency = ctx->concurrency;
 	scope.tools = &ctx->tools;
 	scope.react = ctx->react;
 	scope.current_session = &ctx->current_session;

@@ -192,6 +192,7 @@ int cli_transcript_event(struct cli_application *ctx, const struct morph_event *
 		cli_transcript_restore_live(ctx);
 		break;
 	case CLI_TRANSCRIPT_TOOL_RUNNING:
+		cli_transcript_restore_live(ctx);
 		break;
 	case CLI_TRANSCRIPT_TOOL_STREAMED:
 		if (ctx->tool_details) {

@@ -641,6 +641,11 @@ static int protocol_model(struct runtime *runtime, const char *method, const cJS
 	if (!cJSON_AddBoolToObject(json, "models_available", !runtime->context.unavailable_model_keys))
 		return NB_ERR_NOMEM;
 
+	bool depth = tool_has_flag(&runtime->context.tools, "vid_depth", TOOL_FLAG_MEDIA) &&
+		     !tool_is_disabled(&runtime->context.tools, "vid_depth");
+	if (!cJSON_AddBoolToObject(json, "video_depth_available", depth))
+		return NB_ERR_NOMEM;
+
 	cJSON *catalog NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	rc = runtime_model_catalog_copy(&runtime->context.config, &catalog);
 	if (rc != NB_OK)

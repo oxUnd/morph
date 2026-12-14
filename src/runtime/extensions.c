@@ -180,7 +180,17 @@ int runtime_extensions_load(struct runtime_context *ctx, const char *front_name)
 		spec.input_schema = owned->manifest.input_schema;
 		spec.output_schema = owned->manifest.output_schema;
 		spec.exec = runtime_extension_exec;
+		if (owned->manifest.video_transform)
+			spec.validate_call = runtime_video_validate;
+
+		spec.concurrency = owned->manifest.concurrency;
 		spec.flags = TOOL_FLAG_INTERNAL_APPROVAL;
+		/* Output-only transforms use a per-call media directory. Extensions
+		 * with general write grants still require a writable workspace. */
+		if (owned->manifest.video_transform &&
+		    !(owned->manifest.permissions & EXT_PERM_FILESYS))
+			spec.flags |= TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE;
+
 		spec.user_data = owned;
 		spec.user_data_destroy = runtime_ext_destroy;
 		if (tool_register_take(&ctx->tools, &spec) != 0)

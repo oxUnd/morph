@@ -511,3 +511,30 @@ describe("durable server workflow client", () => {
     expect(runner.getSnapshot().running).toBe(false);
   });
 });
+
+it("keeps each branch's latest queue position until the matching tool is admitted", async () => {
+  const { stream, runner } = await setup(true);
+  const running = runner.run(["image"]);
+  await vi.advanceTimersByTimeAsync(0);
+  const receive = (name: string, call: string) =>
+    stream.receive({
+      id: 0,
+      event: "runtime_event",
+      data: JSON.stringify({
+        agent_id: "/root/depth",
+        event: { name, data: { tool_call_id: call, text: "Waiting for gpu (queue #2)" } },
+      }),
+    });
+  receive("tool.queued", "current");
+  receive("tool.admitted", "previous");
+  expect(runner.getSnapshot().queues?.["/root/depth"]).toEqual({
+    call: "current",
+    text: "Waiting for gpu (queue #2)",
+  });
+  receive("tool.admitted", "current");
+  expect(runner.getSnapshot().queues).toEqual({});
+  receive("tool.queued", "next");
+  await runner.cancel();
+  await running;
+  expect(runner.getSnapshot().queues).toEqual({});
+});

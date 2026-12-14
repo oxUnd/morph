@@ -329,13 +329,41 @@ arguments = request["params"]
 Use the plugin's normal JSON-RPC error response for invalid business settings.
 
 Without opt-in, the request has no `context` member. Responses and argument
-schemas are unchanged. Only that package's effective settings are transmitted;
-native pointers and host-service callbacks are unavailable. No settings becomes
+schemas are unchanged. Context contains that package's effective settings and,
+for opted-in video transforms, the destination directory. Pointers and
+host-service callbacks are unavailable. No settings becomes
 an empty object. Integers retain their decimal tokens, datetimes become ISO
 strings, and nonfinite floats return `NB_ERR_UNSUPPORTED` before a child starts.
 Use a JSON parser and read tool arguments from `params`, to avoid confusing them
 with similarly named settings. The bundled executable examples enable this
 channel; `demo-translate` uses `config.target_lang` as a default argument.
+
+### Video transform context
+
+An executable tool can opt into a single local video input and MP4 artifact
+output. Declare the following root fields before manifest tables.
+
+```toml
+type = "exec"
+exec_context = true
+video_transform = true
+```
+
+The host checks read access to `params.video` and write access to the configured
+output root before admission. It sends an absolute path in `params.video` and
+a fresh directory in `context.output_dir`. The sandbox adds read access to
+the source file and read/write/delete access to this output directory. The
+tool can use it for temporary files. Do not grant a blanket filesystem root.
+Return a regular `.mp4` file (MIME `video/mp4`) here with positive integer dimensions and
+duration in seconds. For example, a successful JSON-RPC `result` might contain
+
+```json
+{"kind":"video","mime":"video/mp4","path":"/output/video-abc/depth.mp4","width":1280,"height":720,"duration_seconds":8}
+```
+
+The host checks the path, file header and metadata before attaching the video
+to the tool result. Callers can use that file as an input to `vid_gen`.
+See [vid_depth](../exts/vid-depth/README.md) for a complete example.
 
 The host table provides:
 
@@ -601,6 +629,38 @@ Executable extensions link nbase normally when they use it. Their separate
 process cannot resolve functions from Morph's executable. A script needs no
 nbase dependency unless it launches or loads code that uses the library.
 
+## Tool concurrency
+
+Both executable and native tool packages can declare an optional top-level
+manifest table. Place it after root fields, before or after other tables.
+
+```toml
+[execution]
+concurrency_group = "gpu"
+max_concurrency = 1
+```
+
+Each field is optional. `concurrency_group` shares capacity among tools. Names
+contain 1–63 ASCII letters, digits, underscores or hyphens. `max_concurrency`
+sets an independent ceiling of 1–1024 calls to this tool, even when the group
+admits more. A tool-only limit applies in the process. Omit both for the
+existing unrestricted behavior. Unknown fields are rejected. Guardrail
+extensions have a separate lifecycle and cannot declare this table.
+
+Morph reads `[concurrency.tools.<registered_name>]` in the user's config for
+a `group` override and an optional lower `max_concurrency`. The corresponding
+`[concurrency.groups.<group>]` defines shared capacity, queue length, wait
+timeout and scope. Defaults allow one running call, 32 local waiters and
+300 seconds in the queue. The group named `gpu` defaults to host scope.
+Other groups default to process scope. A group grants no OS permission.
+
+Admission happens in the Runtime tool dispatch path, before starting an
+executable or calling a native entrypoint. Waiting calls support cancellation.
+The execution budget excludes queue wait, subject to the outer deadline.
+A permit remains held until execution ends, including cleanup after
+cancellation. Direct low-level `ext_run*` invocations do not provide queue
+management. See `*morph-concurrency*` in the manual for operator settings.
+
 ## Manifest and discovery
 
 For the native probe, create `exts/nbase-probe/manifest.toml`:
@@ -627,7 +687,7 @@ tool name that does not collide with another registered tool.
 For `exec`, set `type = "exec"`, choose an executable/script entry, and mark
 the file executable. Declare only the capabilities needed by the subprocess:
 `network`, `filesystem`, `exec`, `environment`, `pty`, `process_info`, `ipc`,
-and `temporary_directory`. Named `filesystem` requires `allowed_paths`.
+`temporary_directory` and `gpu`. Named `filesystem` requires `allowed_paths`.
 `allowed_paths` also supplies readable roots; the filesystem capability adds
 write/delete authority within those roots.
 Use `allowed_env` for specific inherited variables and

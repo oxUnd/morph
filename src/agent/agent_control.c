@@ -1607,6 +1607,13 @@ static int start_agent(struct controlled_agent *agent, const char *input, const 
 	agent->user_id = nb_charp_steal(&user);
 	agent->credit_session_id = nb_charp_steal(&credit);
 	agent->runtime = *runtime;
+	/* The parent tool's scoped permit, callbacks and execution deadline
+	 * expire on return. The child owns an independent task deadline. */
+	agent->runtime.deadline_ms = 0;
+	agent->runtime.worker_deadline_ms = 0;
+	agent->runtime.concurrency_permit = NULL;
+	agent->runtime.concurrency_event = NULL;
+	agent->runtime.concurrency_event_data = NULL;
 	agent->runtime.db = agent->control->db;
 	if (!agent->control->child_initializer && agent->control->model->usage_sink)
 		agent->usage_sink = *agent->control->model->usage_sink;

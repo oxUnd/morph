@@ -4,6 +4,8 @@
 #include "agent/agent_control.h"
 #include "tool_runtime.h"
 #include "errors.h"
+#include <nb/time.h>
+#include <nb/cancel.h>
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -32,6 +34,67 @@ static int tool_error_code(const cJSON *envelope)
 		}
 	}
 	return MORPH_ERR_PROCESSING;
+}
+
+static void permit_cleanup(struct tool_concurrency_permit *permit)
+{
+	if (permit->lease && permit->release)
+		permit->release(permit->lease);
+}
+
+static int tool_execute_admitted(const struct tool_handle *handle, const char *name,
+				 const char *args_json, struct tool_result *result)
+{
+	const struct tool_runtime_context *saved = result->runtime;
+	struct tool_runtime_context execution = {0};
+	struct tool_concurrency_permit permit NB_CLEANUP(permit_cleanup) = {0};
+
+	if (saved)
+		execution = *saved;
+
+	if (handle->permission_context)
+		execution.permission_context = handle->permission_context;
+
+	if (execution.acquire) {
+		int64_t start = nb_time_monotonic_ms();
+		int rc = execution.acquire(&execution, name, handle->concurrency.group,
+					   handle->concurrency.max_concurrency, &permit);
+		if (rc != NB_OK) {
+			const char *code = rc == NB_ERR_BUSY ? "queue_full" :
+				rc == NB_ERR_TIMEOUT ? "queue_timeout" :
+				rc == NB_ERR_CANCELLED ? "cancelled" : "admission_failed";
+			int error = tool_result_error_format(result, code,
+				"Cannot start %s (%s). No tool process was started.", name, code);
+			return error == NB_OK ? rc : error;
+		}
+
+		if (permit.lease && execution.worker_deadline_ms > 0) {
+			int64_t elapsed = nb_time_monotonic_ms() - start;
+			if (elapsed > INT64_MAX - execution.worker_deadline_ms)
+				return NB_ERR_RANGE;
+
+			execution.worker_deadline_ms += elapsed;
+		}
+
+		execution.concurrency_permit = &permit;
+		if (execution.http.cancel_token && nb_cancel_requested(execution.http.cancel_token))
+			return NB_ERR_CANCELLED;
+	}
+
+	if (execution.worker_deadline_ms > 0 &&
+	    (!execution.deadline_ms || execution.worker_deadline_ms < execution.deadline_ms))
+		execution.deadline_ms = execution.worker_deadline_ms;
+
+	execution.worker_deadline_ms = 0;
+	if (execution.deadline_ms > 0 && nb_time_monotonic_ms() >= execution.deadline_ms)
+		return NB_ERR_TIMEOUT;
+
+	if (saved || handle->permission_context)
+		result->runtime = &execution;
+
+	int rc = handle->exec(args_json, result, handle->user_data);
+	result->runtime = saved;
+	return rc;
 }
 
 /**
@@ -156,21 +219,17 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	    strcmp(name, "apply_patch") && strcmp(name, "exec") && strcmp(name, "monitor"))
 		rc = result->runtime->mutation_begin(result->runtime->mutation_user_data, name);
 
-	if (rc == 0)
-		rc = tool_registry_validate_call(reg, name, args_json, result->runtime, true);
-
-	if (rc == 0) {
-		const struct tool_runtime_context *saved_runtime = result->runtime;
-		struct tool_runtime_context execution = {0};
-
-		if (saved_runtime)
-			execution = *saved_runtime;
-		execution.permission_context = handle.permission_context;
+	if (rc == 0 && result->runtime) {
+		struct tool_runtime_context validation = *result->runtime;
 		if (handle.permission_context)
-			result->runtime = &execution;
-		rc = handle.exec(args_json, result, handle.user_data);
-		result->runtime = saved_runtime;
+			validation.permission_context = handle.permission_context;
+
+		rc = tool_registry_validate_call(reg, name, args_json, &validation, true);
 	}
+
+	if (rc == 0)
+		rc = tool_execute_admitted(&handle, name, args_json, result);
+
 	tool_handle_release(&handle);
 	if (rc > 0) {
 		rc = NB_ERR_PROTOCOL;

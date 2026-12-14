@@ -47,6 +47,7 @@ typedef void (*runtime_usage_observer_fn)(const struct model_usage *usage,
 typedef int (*runtime_after_models_fn)(struct react_context *react,
 	void *user_data);
 struct runtime_options {
+	struct tool_concurrency *concurrency;
 	struct nb_log *logger;
 	const char *config_path;
 	const char *db_path;

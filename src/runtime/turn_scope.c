@@ -1,3 +1,4 @@
+#include "runtime/tool_concurrency.h"
 #include "runtime/turn_scope.h"
 #include "mcp/mcp.h"
 
@@ -98,6 +99,7 @@ static void runtime_turn_scope_bind_tool_context(struct runtime_turn_scope_conte
 	rt.memory_visible_user_data = request->memory_visible_user_data;
 	if (ctx->checkpoint)
 		rt.checkpoint = *ctx->checkpoint;
+	tool_concurrency_bind(&rt, ctx->concurrency);
 	rt.append_instructions = mcp_tool_instructions_append;
 	react_set_tool_runtime_context(ctx->react, &rt);
 	if (ctx->tools)

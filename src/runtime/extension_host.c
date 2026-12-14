@@ -15,6 +15,8 @@
 #include <nb/toml.h>
 #include <nb/vec.h>
 #include <limits.h>
+#include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -625,6 +627,124 @@ static int runtime_extension_legacy_cancelled(void *opaque)
 	return http_wait_cancelable(&result->runtime->http, 0) != NB_OK;
 }
 
+static int video_paths(struct tool_context *permissions, const cJSON *params,
+		       char *source, char *root)
+{
+	const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "video"));
+	if (!permissions || !path || !*path)
+		return NB_ERR_INVAL;
+
+	int rc = tool_context_authorize_path(permissions, TOOL_PATH_READ, path, source, PATH_MAX);
+	if (rc)
+		return rc;
+
+	nb_file_info info = {0};
+	rc = nb_file_stat(source, false, &info, NULL);
+	if (rc || !info.is_regular)
+		return rc ? rc : NB_ERR_INVAL;
+
+	return tool_context_authorize_path(permissions, TOOL_PATH_WRITE,
+		tool_context_output_dir_borrow(permissions), root, PATH_MAX);
+}
+
+int runtime_video_validate(void *data, const char *name, const char *input,
+			   const struct tool_runtime_context *runtime, bool authorized)
+{
+	const struct ext *extension = data;
+	if (!authorized || strcmp(name, extension->manifest.name))
+		return NB_OK;
+
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(input);
+	char source[PATH_MAX], root[PATH_MAX];
+	return video_paths(runtime->permission_context, params, source, root);
+}
+
+static void close_video(FILE **file)
+{
+	if (*file)
+		fclose(*file);
+}
+
+static int video_attach(struct tool_result *result, const char *json, const char *dir)
+{
+	cJSON *data NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+	const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "path"));
+	const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "kind"));
+	nb_file_info info = {0};
+	const char *mime = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "mime"));
+	const char *suffix = path ? strrchr(path, '.') : NULL;
+	if (!kind || strcmp(kind, "video") || !mime || strcmp(mime, "video/mp4") ||
+	    !suffix || strcmp(suffix, ".mp4") || strlen(path) >= PATH_MAX ||
+	    !nb_path_is_within(path, dir, false) || nb_file_stat(path, false, &info, NULL) ||
+	    !info.is_regular || info.size < 12)
+		return NB_ERR_PROTOCOL;
+
+	FILE *file NB_CLEANUP(close_video) = fopen(path, "rb");
+	if (!file)
+		return nb_status_from_errno(errno, NULL);
+
+	unsigned char header[12];
+	if (fread(header, 1, sizeof(header), file) != sizeof(header) ||
+	    memcmp(header + 4, "ftyp", 4))
+		return NB_ERR_PROTOCOL;
+
+	double duration = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(
+		data, "duration_seconds"));
+	double width = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(data, "width"));
+	double height = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(data, "height"));
+	if (!(duration > 0 && duration < INT_MAX && width >= 1 && width < INT_MAX &&
+	      height >= 1 && height < INT_MAX && width == (int)width && height == (int)height))
+		return NB_ERR_PROTOCOL;
+
+	int rc = tool_result_add_video_copy(result, path, (int)(duration + 0.5));
+	if (rc)
+		return rc;
+
+	struct tool_artifact *artifact = &result->artifacts.items[result->artifacts.count - 1];
+	artifact->width = (int)width;
+	artifact->height = (int)height;
+	artifact->size_bytes = (long long)info.size;
+	return nb_str_copy_to(NB_STR_LIT("video/mp4"), artifact->mime, sizeof(artifact->mime));
+}
+
+static int runtime_video_exec(struct ext *extension, const char *input,
+			      struct tool_result *result, char **output)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(input);
+	char source[PATH_MAX], root[PATH_MAX];
+	int rc = video_paths(result->runtime->permission_context, params, source, root);
+	if (rc)
+		return rc;
+
+	cJSON_DeleteItemFromObjectCaseSensitive(params, "video");
+	if (cJSON_GetObjectItem(params, "video") || !cJSON_AddStringToObject(params, "video", source))
+		return NB_ERR_INVAL;
+
+	char *args NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(params);
+	if (!args)
+		return NB_ERR_NOMEM;
+
+	nb_buf dir NB_CLEANUP(nb_buf_destroy) = {0};
+	rc = nb_file_mkdir(root, true, NULL);
+	if (!rc)
+		rc = nb_file_temp_dir(&dir, root, "video-", NULL);
+
+	if (rc)
+		return rc;
+
+	struct ext_context context = {.paths.output_dir = nb_buf_cstr(&dir)};
+	rc = ext_run_with_permit(extension, &context, args, output,
+		runtime_extension_legacy_cancelled, result, NULL,
+		result->runtime->concurrency_permit);
+	if (!rc)
+		rc = video_attach(result, *output, nb_buf_cstr(&dir));
+
+	if (rc)
+		nb_file_remove_all(nb_buf_cstr(&dir), 64, NULL);
+
+	return rc;
+}
+
 int runtime_extension_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct ext *extension = user_data;
@@ -642,8 +762,12 @@ int runtime_extension_exec(const char *args_json, struct tool_result *result, vo
 		};
 		rc = runtime_extension_native(&call, args_json, &output);
 	} else {
-		rc = ext_run_bounded(extension, args_json, &output,
-			runtime_extension_legacy_cancelled, result, NULL);
+		if (extension->manifest.video_transform)
+			rc = runtime_video_exec(extension, args_json, result, &output);
+		else
+			rc = ext_run_with_permit(extension, NULL, args_json, &output,
+				runtime_extension_legacy_cancelled, result, NULL,
+				result->runtime->concurrency_permit);
 	}
 
 	struct tool_artifact_list artifacts = result->artifacts;

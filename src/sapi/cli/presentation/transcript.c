@@ -85,7 +85,7 @@ static const char *cli_transcript_tool_state_marker(const struct cli_transcript_
 static void cli_transcript_tool_row(const struct cli_transcript_tool *tool, nb_buf *row,
 				    int available_columns, int styled)
 {
-	if (cli_agent_tools_row(tool, row, available_columns, styled))
+	if (!tool->queue_message && cli_agent_tools_row(tool, row, available_columns, styled))
 		return;
 
 	nb_buf action NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -146,8 +146,10 @@ static void cli_transcript_tool_row(const struct cli_transcript_tool *tool, nb_b
 		return;
 	}
 
-	if (tool->historical && !tool->state)
-		(void)nb_buf_append_cstr(&meta, "no recorded result");
+	if (tool->queue_message)
+		cli_transcript_append_clipped_text(&meta, tool->queue_message, columns - 14);
+	else if (tool->historical && !tool->state)
+		nb_buf_append_cstr(&meta, "no recorded result");
 	else if (tool->interrupted)
 		(void)nb_buf_append_cstr(&meta, "CANCELLED");
 	else if (tool->timed_out)

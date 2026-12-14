@@ -38,6 +38,8 @@ session.c
 sync.c
 task_worker.c
 turn_scope.c
+tool_concurrency.c
+tool_concurrency_host.c
 usage.c
 hooks.c
 hooks_service.c

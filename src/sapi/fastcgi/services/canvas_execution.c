@@ -170,6 +170,34 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 		if (cJSON_GetObjectItemCaseSensitive(settings, "model"))
 			return NB_ERR_INVAL;
 
+		if (!strcmp(execution_text(settings, "operation"), "depth")) {
+			if (strcmp(execution_text(node, "modality"), "video"))
+				return NB_ERR_INVAL;
+
+			if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(
+				    models, "video_depth_available")))
+				return NB_ERR_UNSUPPORTED;
+
+			const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
+			int sources = 0;
+			for (const cJSON *edge = edges ? edges->child : NULL; edge;
+			     edge = edge->next) {
+				if (strcmp(execution_text(edge, "target"), execution_text(node, "id")))
+					continue;
+
+				if (strcmp(execution_text(edge, "type"), "video") ||
+				    !strcmp(execution_text(edge, "role"), "mask"))
+					return NB_ERR_INVAL;
+
+				sources++;
+			}
+
+			if (sources != 1)
+				return NB_ERR_INVAL;
+
+			continue;
+		}
+
 		const char *key = execution_text(settings, "model_key");
 		const cJSON *choices =
 			cJSON_GetObjectItemCaseSensitive(catalog, execution_text(node, "modality"));
@@ -444,7 +472,8 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 		    "exact "
 		    "inputs. Use fork_turns=none and model_key for a configured text choice, "
 		    "including model_key=\"\" for default text; media "
-		    "tools receive their configured model_key. Root claims may only reuse already "
+		    "tools receive model_key except vid_depth, which uses only its exact fields. "
+		    "Root claims may only reuse already "
 		    "completed dependencies. Follow configured thread limits and collect workers "
 		    "before dispatching more branches. Call "
 		    "canvas_result({run_id:\"%s\",node_id:...,text:... or asset_id:...}) for every "
@@ -793,7 +822,8 @@ int canvas_execution_validate_call(struct session_store *store,
 {
 	if (!runtime || !runtime->turn_id || !tool ||
 	    (strcmp(tool, "img_gen") && strcmp(tool, "img_inpaint") &&
-	     strcmp(tool, "img_compose") && strcmp(tool, "vid_gen") && strcmp(tool, "audio_gen")))
+	     strcmp(tool, "img_compose") && strcmp(tool, "vid_gen") &&
+	     strcmp(tool, "vid_depth") && strcmp(tool, "audio_gen")))
 		return NB_OK;
 
 	cJSON *parameters NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(input);

@@ -54,6 +54,7 @@ export async function workflowFingerprint(document: CanvasDocument, id: string):
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 interface WorkflowSnapshot {
+  queues?: Record<string, { call: string; text: string }>;
   running: boolean;
   completed: number;
   total: number;
@@ -88,7 +89,16 @@ export class CanvasWorkflow {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+  toolQueue(agent: string, call: string, text?: string) {
+    if (!this.state.running || !agent || !call) return;
+    const queues = { ...this.state.queues };
+    if (text) queues[agent] = { call, text };
+    else if (queues[agent]?.call === call) delete queues[agent];
+    else return;
+    this.update({ queues });
+  }
   private update(patch: Partial<WorkflowSnapshot>) {
+    if (patch.running === false) patch.queues = {};
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
   }

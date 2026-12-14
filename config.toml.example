@@ -529,6 +529,29 @@ include = ["config.toml", "data.db", "skills", "tools", "exts", "output"]
 prefer_image_protocol = "auto"
 mpv_args = "--really-quiet"
 
+# Tool concurrency. These examples are optional. A declared group allows
+# one call and 32 local waiters by default. The group named gpu defaults to
+# host scope. Other groups default to process scope. Restart after changes.
+# [concurrency.groups.gpu]
+# scope = "host"
+# max_concurrency = 1
+# max_queue_size = 32
+# queue_timeout_seconds = 300
+#
+# Bind a tool by its registered name. Package limits remain upper bounds.
+# [concurrency.tools.vid_gen]
+# group = "video_api"
+# max_concurrency = 2
+# [concurrency.groups.video_api]
+# max_concurrency = 3
+# max_queue_size = 16
+# queue_timeout_seconds = 120
+# scope = "process"
+#
+# Optional local video depth extension from exts/vid-depth.
+# [ext.plugins.vid_depth.config]
+# device = "auto"
+
 [ext]
 dir = "~/.morph/exts"
 default_max_memory_mb   = 128

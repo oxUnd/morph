@@ -1,0 +1,22 @@
+name = "vid_depth"
+version = "1.0.0"
+description = "Extract an audio-free grayscale depth MP4 from a local video for motion and framing reference. Pass the result as a reference video to vid_gen. Use start_time and duration in seconds to select a clip."
+type = "exec"
+entry = "run.sh"
+fronts = ["cli", "fastcgi"]
+categories = ["media", "video"]
+sandbox_capabilities = ["exec", "gpu"]
+exec_context = true
+video_transform = true
+input_schema = '{"type":"object","properties":{"video":{"type":"string","description":"Local source video path"},"resolution":{"type":"string","enum":["480p","720p"],"default":"720p"},"start_time":{"type":"number","minimum":0},"duration":{"type":"number","exclusiveMinimum":0}},"required":["video"],"additionalProperties":false}'
+output_schema = '{"type":"object","properties":{"kind":{"const":"video"},"path":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"duration_seconds":{"type":"number"},"size_bytes":{"type":"integer"},"mime":{"const":"video/mp4"},"fps":{"type":"number"},"device":{"type":"string"}},"required":["kind","path","width","height","duration_seconds","size_bytes","mime","fps","device"]}'
+
+[execution]
+concurrency_group = "gpu"
+max_concurrency = 1
+
+[config]
+device = "auto"
+
+[build]
+command = "sh setup.sh"

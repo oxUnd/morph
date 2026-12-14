@@ -871,9 +871,12 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 	std::filesystem::copy(MORPH_TEST_CONTEXT_EXTENSION_DIR, package,
 		std::filesystem::copy_options::recursive |
 		std::filesystem::copy_options::overwrite_existing);
+	std::ofstream(package + "/manifest.toml", std::ios::app) <<
+		"\n[execution]\nconcurrency_group='probe'\nmax_concurrency=2\n";
 	WriteConfig("[memory]\nenabled=false\n[permissions]\naccess='full'\n"
 		"approval='never'\nreviewer='user'\n[ext]\ndir='" + extensions +
 		"'\n[ext.plugins.context_probe.config]\nlabel='runtime-settings'\n"
+		"[concurrency.groups.probe]\nmax_concurrency=3\n"
 		"[model.text]\nprovider='openai'\nmodel='context-runtime-model'\n"
 		"api_key='test-key'\napi_base='http://127.0.0.1:" +
 		std::to_string(server.port) + "/v1'\n");
@@ -887,6 +890,8 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 	struct Output {
 		std::string observation;
 		std::string tool_call_id;
+		std::string group;
+		int group_limit = 0;
 	} observed;
 	struct runtime_request request{};
 	request.model_input = "Inspect the extension context.";
@@ -904,6 +909,18 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 		return NB_OK;
 	};
 	request.output_user_data = &observed;
+	request.event_user_data = &observed;
+	request.event_cb = [](const struct morph_event *event, void *opaque) -> int {
+		if (event->name && !strcmp(event->name, "tool.admitted")) {
+			auto *fields = static_cast<Output *>(opaque);
+			const auto *group = cJSON_GetObjectItemCaseSensitive(event->data, "group");
+			const auto *limit = cJSON_GetObjectItemCaseSensitive(event->data, "limit");
+			fields->group = cJSON_IsString(group) ? group->valuestring : "";
+			fields->group_limit = cJSON_IsNumber(limit) ? limit->valueint : 0;
+		}
+
+		return NB_OK;
+	};
 	for (const char *preset : {"ask", "auto", "full", "read_only"}) {
 		SCOPED_TRACE(preset);
 		struct permission_policy policy{};
@@ -919,10 +936,35 @@ TEST_F(ExtensionRuntimeTest, ModelToolCallLoadsTheNativeContextThroughTheRuntime
 		EXPECT_NE(observed.observation.find("runtime-user"), std::string::npos);
 		EXPECT_NE(observed.observation.find("runtime-extension-turn"), std::string::npos);
 		EXPECT_FALSE(observed.tool_call_id.empty());
+		EXPECT_EQ(observed.group, "probe");
+		EXPECT_EQ(observed.group_limit, 3);
 		EXPECT_NE(observed.observation.find(observed.tool_call_id), std::string::npos);
 	}
 
 	EXPECT_EQ(calls.load(), 8);
 	runtime_close(instance);
 	instance = nullptr;
+}
+
+TEST_F(ExtensionHostTest, VideoTransformChecksInputAndOutputBeforeAdmission)
+{
+	std::ofstream(directory + "/source.mp4") << "original";
+	const char *args = R"({"video":"source.mp4"})";
+	for (const auto *preset : {"ask", "auto", "full", "read_only"}) {
+		SCOPED_TRACE(preset);
+		struct permission_policy policy{};
+		ASSERT_EQ(runtime_permission_preset(preset, &policy), NB_OK);
+		SetPolicy(policy.access, policy.approval, policy.reviewer);
+		int rc = runtime_video_validate(&extension, "probe", args, &runtime, true);
+		if (policy.access == PERMISSION_READ_ONLY) {
+			EXPECT_LT(rc, NB_OK);
+		} else {
+			EXPECT_EQ(rc, NB_OK);
+		}
+
+		EXPECT_LT(runtime_video_validate(&extension, "probe",
+			R"({"video":"absent.mp4"})", &runtime, true), NB_OK);
+		EXPECT_TRUE(std::filesystem::is_empty(output));
+		EXPECT_EQ(std::filesystem::file_size(directory + "/source.mp4"), 8u);
+	}
 }

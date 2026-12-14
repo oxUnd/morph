@@ -1454,3 +1454,21 @@ TEST_F(FastcgiCanvasTest, CancelPendingBranchKeepsIndependentStepsAndRejectsRoot
 		"independent", &unsupported), NB_ERR_UNSUPPORTED);
 	EXPECT_EQ(unsupported, nullptr);
 }
+
+TEST(CanvasContractTest, DepthRequiresExactLocalVideoAndInterval)
+{
+	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"vid_depth",
+"parameters":{"video":"/source.mp4","resolution":"480p","start_time":2.5,"duration":7}})");
+	cJSON *args NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Duplicate(cJSON_GetObjectItem(contract, "parameters"), true);
+	ASSERT_EQ(canvas_run_contract_validate(contract, "vid_depth", args), NB_OK);
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", args), NB_ERR_INVAL);
+	cJSON_AddStringToObject(args, "model_key", "");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_depth", args), NB_ERR_INVAL);
+	cJSON_DeleteItemFromObject(args, "model_key");
+	cJSON_SetNumberValue(cJSON_GetObjectItem(args, "duration"), 9);
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_depth", args), NB_ERR_INVAL);
+	cJSON_SetNumberValue(cJSON_GetObjectItem(args, "duration"), 7);
+	cJSON_SetValuestring(cJSON_GetObjectItem(args, "video"), "/other.mp4");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_depth", args), NB_ERR_INVAL);
+}

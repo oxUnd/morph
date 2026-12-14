@@ -87,6 +87,7 @@ int sandbox_permission_intersect(struct sandbox_config *requested,
 	requested->read_all &= ceiling->read_all;
 	requested->network_access &= ceiling->network_access;
 	requested->allow_temp &= ceiling->allow_temp;
+	requested->allow_gpu &= ceiling->allow_gpu;
 	return 0;
 }
 

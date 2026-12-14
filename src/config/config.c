@@ -1,4 +1,5 @@
 #include "config.h"
+#include "concurrency.h"
 #include "settings.h"
 #include "config/models.h"
 #include "persistence/orm/database.h"
@@ -716,6 +717,11 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 		return NB_ERR_PARSE;
 	}
 	const nb_toml_value *tbl = nb_toml_root(parsed);
+
+	int concurrency_rc = config_concurrency_read(table_path(tbl, "concurrency"),
+						      &cfg->concurrency, NULL);
+	if (concurrency_rc != NB_OK)
+		return concurrency_rc;
 
 	const nb_toml_value *features = table_path(tbl, "features");
 	if (features)

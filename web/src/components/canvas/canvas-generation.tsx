@@ -60,8 +60,10 @@ export function CanvasGeneration({
   const branchStop = !!step && step.agent_id !== "/root";
   const stopLabel = branchStop ? "Stop this branch" : "Stop entire workflow";
   const error = step?.error || node.error;
+  const depth = node.settings?.operation === "depth";
+  const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
   const status = running
-    ? "Generating…"
+    ? (queue ?? (depth ? "Extracting depth…" : "Generating…"))
     : step?.status === "cancelled"
       ? "Branch stopped"
       : error
@@ -184,7 +186,7 @@ export function CanvasGeneration({
           }
         />
         <div className="flex flex-wrap items-center gap-1 empty:hidden">
-          {current && (
+          {current && !depth && (
             <Button
               size="sm"
               variant="outline"
@@ -260,12 +262,12 @@ export function CanvasGeneration({
           <Button
             size={expanded ? "sm" : "icon-sm"}
             disabled={!canRun || readonly || progress.running || !node.prompt.trim()}
-            aria-label={`Generate ${node.modality}`}
-            title={current ? "Generate again" : "Generate"}
+            aria-label={depth ? "Run depth extraction" : `Generate ${node.modality}`}
+            title={depth ? "Run depth extraction" : current ? "Generate again" : "Generate"}
             className="h-7 rounded-lg px-2 text-[11px]"
             onClick={() => void runner.run([node.id])}
           >
-            {expanded && (current ? "Generate again" : "Generate")}
+            {expanded && (depth ? "Extract depth" : current ? "Generate again" : "Generate")}
             <ArrowUpRight />
           </Button>
         )}

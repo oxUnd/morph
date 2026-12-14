@@ -11,7 +11,8 @@ enum tool_media_operation tool_media_operation_for_name(const char *name)
 	    !strcmp(name, "img_compose") || !strcmp(name, "vid_gen") || !strcmp(name, "audio_gen"))
 		return TOOL_MEDIA_GENERATION;
 
-	if (!strcmp(name, "img_resize") || !strcmp(name, "img_convert"))
+	if (!strcmp(name, "img_resize") || !strcmp(name, "img_convert") ||
+	    !strcmp(name, "vid_depth"))
 		return TOOL_MEDIA_TRANSFORM;
 
 	return TOOL_MEDIA_NONE;
