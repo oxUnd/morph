@@ -613,14 +613,13 @@ int runtime_store_session_settings_put(struct db *db,
 			       &error);
 }
 
-int runtime_store_model_key_copy(struct db *db, int64_t session_id,
-	const char *type, char *key, size_t capacity)
+static int runtime_model_choice_find(struct db *db, int64_t session_id,
+	const char *type, struct norm_rows **rows)
 {
-	if (!type || !key || !capacity || session_id <= 0)
+	if (!db || !type || session_id <= 0)
 		return NB_ERR_INVAL;
 
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
-	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
 	struct norm_error error = {0};
 	const struct norm_expr conditions[] = {
 		norm_eq(norm_col(&runtime_model_choice_model, RUNTIME_MODEL_CHOICE_SESSION),
@@ -633,10 +632,21 @@ int runtime_store_model_key_copy(struct db *db, int64_t session_id,
 		.max_rows = 1, .max_bytes = SIZE_MAX,
 	};
 	int rc = orm_scope_begin(db, &scope);
-	if (rc == NB_OK)
-		rc = orm_status(db, norm_select(scope.connection, &runtime_model_choice_model,
-			&query, orm_scope_call(&scope), &rows, &error), &error);
+	if (rc != NB_OK)
+		return rc;
 
+	return orm_status(db, norm_select(scope.connection, &runtime_model_choice_model,
+		&query, orm_scope_call(&scope), rows, &error), &error);
+}
+
+int runtime_store_model_key_copy(struct db *db, int64_t session_id,
+	const char *type, char *key, size_t capacity)
+{
+	if (!key || !capacity)
+		return NB_ERR_INVAL;
+
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	int rc = runtime_model_choice_find(db, session_id, type, &rows);
 	if (rc != NB_OK)
 		return rc;
 
@@ -645,6 +655,24 @@ int runtime_store_model_key_copy(struct db *db, int64_t session_id,
 
 	const struct runtime_model_choice_row *row = norm_rows_at(rows, 0);
 	return nb_str_copy_to(row->key, key, capacity);
+}
+
+int runtime_store_model_key_check(struct db *db, int64_t session_id,
+	const char *type, const char *key)
+{
+	if (!key)
+		return NB_ERR_INVAL;
+
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	int rc = runtime_model_choice_find(db, session_id, type, &rows);
+	if (rc != NB_OK)
+		return rc;
+
+	if (!norm_rows_count(rows))
+		return *key ? NB_ERR_NOT_PERMITTED : NB_OK;
+
+	const struct runtime_model_choice_row *row = norm_rows_at(rows, 0);
+	return nb_str_eq_cstr(row->key, key) ? NB_OK : NB_ERR_NOT_PERMITTED;
 }
 
 int runtime_store_model_key_put(struct db *db, int64_t session_id,

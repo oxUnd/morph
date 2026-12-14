@@ -1,6 +1,7 @@
 #include "sapi/fastcgi/services/canvas_execution.h"
 #include "errors.h"
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "sapi/fastcgi/services/canvas_run_document.h"
 #include "sapi/fastcgi/services/canvas_tools.h"
 #include "sapi/fastcgi/agent_bridge.h"
@@ -8,10 +9,6 @@
 #include "persistence/orm/fcgi_canvas_resources.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_artifacts.h"
-#include "persistence/orm/runtime_store.h"
-#include "config/models.h"
-#include "models/llm.h"
-#include "models/configured.h"
 #include <nb/cleanup.h>
 #include <nb/str.h>
 #include <nb/thread.h>
@@ -658,28 +655,9 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	if (!strcmp(execution_text(node, "modality"), "text")) {
 		const char *key = execution_text(cJSON_GetObjectItemCaseSensitive(node, "settings"),
 						"model_key");
-		char selected[CONFIG_MODEL_KEY_MAX] = {0};
-		int selection = runtime->db ? runtime_store_model_key_copy(runtime->db,
-			runtime->memory_session_id, "text", selected, sizeof(selected))
-			: NB_ERR_NO_DATA;
-		struct config_model_entry expected = {0};
-		if ((*key && selection) || (!*key && selection && selection != NB_ERR_NO_DATA) ||
-		    strcmp(key, selected) || !runtime->config || !runtime->models.text ||
-		    config_model_resolve(runtime->config, "text", key, &expected))
-			return NB_ERR_NOT_PERMITTED;
-
-		struct model *configured NB_CLEANUP(model_owner_cleanup) = NULL;
-		if (model_configured_create(runtime->http.logger, "text", &expected, &configured))
-			return NB_ERR_NOT_PERMITTED;
-
-		const struct model *actual = runtime->models.text;
-		if (strcmp(actual->model_id, configured->model_id) ||
-		    strcmp(actual->provider, configured->provider) ||
-		    strcmp(actual->adapter, configured->adapter) ||
-		    strcmp(actual->api_base, configured->api_base) ||
-		    strcmp(actual->extra_body_json, configured->extra_body_json) ||
-		    strcmp(model_api_key_borrow(actual), model_api_key_borrow(configured)))
-			return NB_ERR_NOT_PERMITTED;
+		rc = tool_model_check_text(runtime, key);
+		if (rc)
+			return rc;
 	}
 
 	cJSON *variant_node NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(node, true);

@@ -10,8 +10,11 @@ extern "C" {
 #include "sapi/fastcgi/services/canvas_run_document.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include "models/llm.h"
 #include "models/configured.h"
+#include "config/models.h"
+#include "persistence/orm/runtime_store.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_quota.h"
 #include "persistence/orm/fcgi_users.h"
@@ -160,6 +163,44 @@ TEST_F(FastcgiRuntimeTest, ChatRetainsCompleteTypeScopedModelChoices)
 	EXPECT_EQ(std::string(encoded).find("private-text-key"), std::string::npos);
 	EXPECT_EQ(std::string(encoded).find("private-audio-key"), std::string::npos);
 	EXPECT_EQ(std::string(encoded).find("127.0.0.1"), std::string::npos);
+}
+
+TEST_F(FastcgiRuntimeTest, CanvasTextClaimRequiresSessionChoiceAndMatchingClient)
+{
+	struct db core NB_CLEANUP(db_close) = {};
+	ASSERT_EQ(db_open(nullptr, &core, ":memory:"), NB_OK);
+	ASSERT_EQ(db_init_schema(&core), NB_OK);
+	ASSERT_EQ(runtime_store_init(&core), NB_OK);
+	struct session session = {};
+	ASSERT_EQ(session_create(&core, "canvas", "configured-model", &session), NB_OK);
+
+	const std::string path = root + "/config.toml";
+	std::ofstream(path, std::ios::app)
+		<< "api_base='http://127.0.0.1:1/v1'\nmodels=['alternate']\n"
+		   "[model.text.alternate]\nmodel='chosen-text'\n";
+	struct config config = {};
+	ASSERT_EQ(config_load(nullptr, &config, path.c_str()), NB_OK);
+	struct model *base NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "text", &config.models.text, &base), NB_OK);
+	struct tool_runtime_context runtime = {};
+	runtime.db = &core;
+	runtime.memory_session_id = session.id;
+	runtime.config = &config;
+	runtime.models.text = base;
+	EXPECT_EQ(tool_model_check_text(&runtime, ""), NB_OK);
+	EXPECT_EQ(tool_model_check_text(&runtime, "alternate"), NB_ERR_NOT_PERMITTED);
+
+	ASSERT_EQ(runtime_store_model_key_put(&core, session.id, "text", "alternate", nullptr),
+		  NB_OK);
+	EXPECT_EQ(tool_model_check_text(&runtime, ""), NB_ERR_NOT_PERMITTED);
+	EXPECT_EQ(tool_model_check_text(&runtime, "alternate"), NB_ERR_NOT_PERMITTED);
+
+	struct config_model_entry entry = {};
+	ASSERT_EQ(config_model_resolve(&config, "text", "alternate", &entry), NB_OK);
+	struct model *alternate NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "text", &entry, &alternate), NB_OK);
+	runtime.models.text = alternate;
+	EXPECT_EQ(tool_model_check_text(&runtime, "alternate"), NB_OK);
 }
 
 static void runtime_test_tool_context_cleanup(struct tool_context **context)

@@ -3,6 +3,8 @@
 #include "config/models.h"
 #include "models/configured.h"
 #include "errors.h"
+#include "persistence/orm/runtime_store.h"
+#include <string.h>
 
 void tool_model_request_cleanup(struct tool_model_request *request)
 {
@@ -57,5 +59,38 @@ int tool_model_request_init(struct tool_model_request *request, const char *type
 
 	request->model = model_request_view_init(fallback, runtime ? &runtime->http : NULL,
 						&request->view);
+	return NB_OK;
+}
+
+int tool_model_check_text(const struct tool_runtime_context *runtime, const char *key)
+{
+	if (!runtime || !key || !runtime->config || !runtime->models.text)
+		return NB_ERR_NOT_PERMITTED;
+
+	if (runtime->db) {
+		if (runtime_store_model_key_check(runtime->db, runtime->memory_session_id,
+						  "text", key) != NB_OK)
+			return NB_ERR_NOT_PERMITTED;
+	} else if (*key) {
+		return NB_ERR_NOT_PERMITTED;
+	}
+
+	struct config_model_entry expected = {0};
+	if (config_model_resolve(runtime->config, "text", key, &expected))
+		return NB_ERR_NOT_PERMITTED;
+
+	struct model *configured NB_CLEANUP(model_owner_cleanup) = NULL;
+	if (model_configured_create(runtime->http.logger, "text", &expected, &configured))
+		return NB_ERR_NOT_PERMITTED;
+
+	const struct model *actual = runtime->models.text;
+	if (strcmp(actual->model_id, configured->model_id) ||
+	    strcmp(actual->provider, configured->provider) ||
+	    strcmp(actual->adapter, configured->adapter) ||
+	    strcmp(actual->api_base, configured->api_base) ||
+	    strcmp(actual->extra_body_json, configured->extra_body_json) ||
+	    strcmp(model_api_key_borrow(actual), model_api_key_borrow(configured)))
+		return NB_ERR_NOT_PERMITTED;
+
 	return NB_OK;
 }

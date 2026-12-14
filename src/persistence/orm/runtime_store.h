@@ -89,6 +89,10 @@ int runtime_store_model_key_put(struct db *db, int64_t session_id,
 int runtime_store_model_key_copy(struct db *db, int64_t session_id,
 	const char *type, char *key, size_t capacity);
 
+/* An absent selection matches only the empty default key. */
+int runtime_store_model_key_check(struct db *db, int64_t session_id,
+	const char *type, const char *key);
+
 /* Input strings are borrowed through the call. Returned records own their
  * strings and require an empty output; failures leave outputs empty. A NULL or
  * empty turn ID selects the latest turn in the named session. */
