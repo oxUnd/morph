@@ -225,6 +225,19 @@
   scrollbar-color: color-mix(in oklch, var(--muted-foreground) 32%, transparent) transparent;
 }
 
+.tool-parameters {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.tool-parameters::-webkit-scrollbar {
+  width: 16px;
+}
+
+.tool-parameters::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--muted-foreground) 60%, transparent);
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -599,7 +612,6 @@
 }
 
 .prose-morph p { max-width: 72ch; }
-.prose-morph pre code { white-space: pre; }
 a, summary { text-underline-offset: 3px; }
 :focus-visible { outline-offset: 3px; }
 
@@ -629,3 +641,43 @@ a, summary { text-underline-offset: 3px; }
 .audio-seek::-moz-range-thumb { height: 10px; width: 10px; border: 0; border-radius: 50%; background: var(--primary); opacity: 0; }
 .audio-seek:hover::-webkit-slider-thumb, .audio-seek:focus-visible::-webkit-slider-thumb { opacity: 1; }
 .audio-seek:hover::-moz-range-thumb, .audio-seek:focus-visible::-moz-range-thumb { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .canvas-generation-glow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 24%, var(--primary) 50%, transparent 76%);
+    opacity: .11;
+    animation: canvas-generation-sweep 3.4s ease-in-out infinite;
+  }
+
+  .canvas-generation-scan {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, currentColor 25% 75%, transparent);
+    box-shadow: 0 0 8px color-mix(in srgb, currentColor 30%, transparent);
+    animation: canvas-generation-scan 2.6s ease-in-out infinite;
+  }
+
+  .canvas-result-ready {
+    animation: canvas-result-enter 200ms ease-out;
+  }
+}
+
+@keyframes canvas-generation-scan {
+  0% { transform: translateY(-2px); opacity: 0; }
+  15%, 78% { opacity: .8; }
+  90%, 100% { transform: translateY(48px); opacity: 0; }
+}
+
+@keyframes canvas-generation-sweep {
+  0% { transform: translateX(-110%); }
+  80%, 100% { transform: translateX(110%); }
+}
+
+@keyframes canvas-result-enter {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}

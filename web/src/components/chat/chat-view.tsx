@@ -22,9 +22,10 @@ import { AgentsButton, AgentsPanel } from "./agents-panel";
 import { Composer } from "./composer";
 import { ConversationTitle } from "./conversation-title";
 import { EmptyState } from "./empty-state";
+import { FeedbackQueue } from "./feedback-queue";
 import { JobsButton, JobsPanel } from "./jobs-panel";
 import { PlanPanel } from "./plan-panel";
-import { PendingInteractionView, StreamItemView, Transcript } from "./transcript";
+import { PendingInteractionView, Transcript } from "./transcript";
 import { TranscriptOverlays } from "./transcript-overlays";
 import { WorkingIndicator } from "./working-indicator";
 
@@ -276,14 +277,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         </div>
         <div className="mx-auto w-full min-w-0 max-w-[1040px] shrink-0 px-5 pb-5 pt-2 @min-[640px]/chat:px-10">
           {pendingFeedback.length > 0 && (
-            <section
-              aria-label="Pending feedback"
-              className="mb-3 max-h-48 space-y-2 overflow-y-auto"
-            >
-              {pendingFeedback.map((item) => (
-                <StreamItemView key={item.id} item={item} onInspect={pause} />
-              ))}
-            </section>
+            <FeedbackQueue key={sessionId} items={pendingFeedback} sessionId={sessionId} />
           )}
           {fileDrop.failure && (
             <div

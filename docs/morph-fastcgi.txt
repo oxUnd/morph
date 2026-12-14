@@ -125,8 +125,12 @@ session update API. Failed saves keep the proposed name for retry.
 The Web composer stays editable during execution. Send feedback adds text to
 that session's existing runtime input queue, targeting its current turn ID
 with expedite=false. It waits for the next normal input boundary;
-it does not start another primary turn. The message shows Queued for this turn
-beside the composer until react.user.steer or persisted runtime history confirms
+it does not start another primary turn. The collapsible Feedback queue above
+the composer lists messages in order, with a count and per-message status.
+Scroll inside the list to read longer messages. If the turn ends before
+delivery is confirmed, the queue flags that message as unconfirmed even
+when collapsed. Queued for this turn remains visible in the expanded list
+until react.user.steer or persisted runtime history confirms
 consumption. Consumed feedback enters the transcript at that exact input boundary,
 between earlier work and the steps that follow it. A failed/stale submission
 keeps the draft for retry. Stop interrupts only that
@@ -178,6 +182,12 @@ visible when collapsed. Check output size, length and result count beside
 Creative settings when available. Choose Generate or press Control/Command-Enter
 in the prompt after uploads finish and any excess references are resolved.
 
+Text, image, video and audio cards show elapsed time in the current view,
+including queue time. Reopening the view resets the clock. Queued cards stay
+still. During generation a scan line crosses the icon and a soft light moves
+across the card. When you regenerate, the previous result stays available
+with just the light effect. Reduced motion and forced colors disable these
+effects.
 Each creation step keeps its result and a compact status/action row on the
 board. Click that row's chevron to expand
 or collapse the prompt, references, Revise and final-choice controls. Steps with
@@ -733,6 +743,8 @@ The conversation and composer share a centered content width. User prompts and
 assistant replies share the same left text edge. User messages have a subtle
 background without a border, extending beyond the text to retain padding;
 their body text uses regular weight.
+Chat code blocks wrap long lines, including unbroken strings, to fit the chat
+width. Visual wraps leave indentation and copied text intact.
 Fenced code and source-file previews use Sugar High syntax colors in both themes.
 The fence language or filename/MIME type selects the grammar; unknown languages
 and ordinary logs stay plain text. Supported grammars cover C/C++, CSS, Diff, Go,
@@ -791,8 +803,12 @@ functional English labels, including the provider name. DeepSeek's label and ico
 follow its search/fetch action. Unmapped plugin/MCP tools keep their original names.
 Hover a tool row to inspect its original technical identifier. A tiny braces
 icon beside its disclosure arrow shows the original call parameters as formatted
-JSON on hover, or Parameters unavailable when the request is missing. The row
-layout and click-to-expand behavior stay the same. Start agent rows
+JSON on hover, or Parameters unavailable when the request is missing. Long
+paths and prompt text wrap at the indentation of their JSON line. Move
+into the panel to scroll or select text. Click the braces or press inside
+the panel to keep it open while dragging the scrollbar. Close it with
+Escape, the close button or a click outside. Click elsewhere on the tool
+row to expand its output. Start agent rows
 show the complete agent_id returned by the server, not the requested task_name.
 Long agent IDs wrap rather than being ellipsized; no ID is guessed before return.
 Human input, final answers and errors stay at their own transcript boundaries.

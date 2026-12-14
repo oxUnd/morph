@@ -1049,6 +1049,12 @@ settings**. **Model default** follows the model's recommended size or video
 length. Choose **Generate** or press Ctrl/Cmd+Enter in the prompt after
 uploads finish and reference counts are valid.
 
+Text, image, video and audio cards show elapsed time in the current view,
+including queue time. Reopening the view resets the clock. Queued cards stay
+still. During generation a scan line crosses the icon and a soft light moves
+across the card. When you regenerate, the previous result stays available
+with just the light effect. Reduced motion and forced colors disable these
+effects.
 Each step shows its result and a compact status/action row. Use the
 row's chevron to expand/collapse its prompt, references, **Revise** and final
 choice. Existing results start collapsed; new steps start expanded, and explicit
@@ -1617,8 +1623,10 @@ Ask/Auto through available reviewers. No new configuration keys. See
 The composer remains editable while a turn runs. **Send feedback** targets that
 turn through the existing runtime input queue, with `expedite: false`. It waits
 for the next normal input boundary and never
-starts a second primary turn. Pending feedback stays beside the composer as
-**Queued for this turn** until `react.user.steer` or runtime history confirms
+starts a second primary turn. The collapsible **Feedback queue** above the composer
+shows a count and an ordered, scrollable list. Each message shows its own status.
+If the turn ends without confirmation, the collapsed header also shows the
+unconfirmed count. Accepted messages show **Queued for this turn** until `react.user.steer` or runtime history confirms
 consumption. It then enters the transcript at that input boundary, between
 earlier work and the steps that follow it. Failed/stale sends
 retain the draft. **Stop** targets the current turn and preserves the draft and
@@ -1654,7 +1662,9 @@ The preview disappears at turn end and never simulates output.
 Expand it to see one row per tool invocation, then expand a row to see its
 output/result and generated-file links. A tiny braces icon beside the disclosure
 arrow reveals original call parameters as formatted JSON on hover. Missing request
-parameters are marked unavailable. Arguments stay out of the inline output, and
+parameters are marked unavailable. Wrapped values keep their JSON indentation. Move into the panel to scroll or select text.
+Click the braces or press inside the panel to pin it while dragging the scrollbar.
+Use Escape, the close button or an outside click to dismiss it. Arguments stay out of the inline output, and
 row clicks still expand/collapse results. Duplicate raw-response details, model
 reasoning, tool-bound prefaces and reflection text are not displayed. Reply content renders outside the process immediately as
 model content chunks arrive. There is no artificial typing animation, frontend
@@ -1748,6 +1758,7 @@ than the browser window. Narrow panes use compact controls with accessible names
 User prompts and assistant replies share the same left text edge. User messages
 have a subtle borderless background that extends beyond the text to retain padding,
 with regular-weight body text.
+Chat code fences wrap to the available width without adding line breaks to copied text.
 Web code fences and source readers use lazy-loaded Sugar High highlighting with
 light/dark colors. Fence labels and source filename/MIME types select C/C++, CSS,
 Diff, Go, HTML/XML, JavaScript/JSX, JSON/JSONC, Lua, Markdown, Python, Rust, Shell,

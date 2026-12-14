@@ -644,6 +644,36 @@ describe("execution detail reading", () => {
     expect(within(pending).getByText("Queued for this turn")).toBeTruthy();
   });
 
+  it("shows ordered feedback with distinct delivery states above the composer", () => {
+    const state = thinking();
+    for (const delivery of ["unconfirmed", "queued", "sending"] as const) {
+      state.items.push({
+        kind: "user",
+        id: delivery,
+        turnId: "turn",
+        feedback: true,
+        delivery,
+        text: `Update ${delivery}`,
+      });
+    }
+    setStream(state);
+    render(<ChatView sessionId="session" title="Conversation" />);
+    const queue = within(screen.getByRole("region", { name: "Pending feedback" }));
+    const toggle = queue.getByRole("button", { name: /Feedback queue/ });
+    expect(toggle.textContent).toContain("3");
+    const rows = queue.getAllByRole("listitem");
+    expect(rows.map((row) => within(row).getByRole("status").textContent)).toEqual([
+      "Turn ended · delivery unconfirmed",
+      "Queued for this turn",
+      "Sending…",
+    ]);
+    fireEvent.click(toggle);
+    expect(queue.queryByText("Update sending")).toBeNull();
+    expect(queue.getByText("1 unconfirmed")).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(queue.getByText("Update sending")).toBeTruthy();
+  });
+
   it("keeps a question at its arrival position before a later parallel result", () => {
     let state = streamReducer(createInitialStreamState(), {
       type: "event",

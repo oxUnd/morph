@@ -1,5 +1,5 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
-import { Braces, ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
+import { ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { toolDisplayName } from "@/lib/tool-labels";
@@ -8,6 +8,8 @@ import { type ToolRun, toolPhase } from "@/lib/tool-presentation";
 import { cn, formatMaybeJson } from "@/lib/utils";
 import { ToolArtifacts } from "./tool-artifacts";
 import { toolIcon } from "./tool-icons";
+
+import { ToolParameters } from "./tool-parameters";
 
 export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () => void }) {
   const [open, setOpen] = useState(false);
@@ -62,49 +64,44 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
       className="min-w-0"
       data-tool-call-id={run.toolCallId || undefined}
     >
-      <Collapsible.Trigger asChild>
-        <button
-          type="button"
-          aria-label={`${name} ${label}${summary ? `: ${summary}` : ""}`}
-          title={run.tool}
-          className="flex min-h-9 w-full items-center gap-2 rounded py-1 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <Icon
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0",
-              current.status === "running"
-                ? "animate-spin motion-reduce:animate-none"
-                : current.status === "error" && "text-destructive",
-            )}
-          />
-          <span className="shrink-0">{name}</span>
-          {summary && (
-            <span
-              className={cn(
-                "min-w-0",
-                run.tool === "spawn_agent" ? "break-words [overflow-wrap:anywhere]" : "truncate",
-              )}
-              title={summary}
-            >
-              {summary}
-            </span>
-          )}
-          <span className="sr-only">{label}</span>
-          <span
-            role="img"
-            aria-label="Tool call parameters"
-            title={`${run.tool} parameters\n${request ? formatMaybeJson(request.args) || "Parameters unavailable." : "Parameters unavailable."}`}
-            className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground/70 hover:text-foreground"
+      <div className="relative flex min-w-0 items-center gap-1">
+        <Collapsible.Trigger asChild>
+          <button
+            type="button"
+            aria-label={`${name} ${label}${summary ? `: ${summary}` : ""}`}
+            title={run.tool}
+            className="flex min-h-9 min-w-0 items-center after:absolute after:inset-0 gap-2 rounded py-1 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <Braces aria-hidden="true" className="size-2.5" />
-          </span>
-          <ChevronRight
-            aria-hidden="true"
-            className={cn("size-3.5 shrink-0", open && "rotate-90")}
-          />
-        </button>
-      </Collapsible.Trigger>
+            <Icon
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 shrink-0",
+                current.status === "running"
+                  ? "animate-spin motion-reduce:animate-none"
+                  : current.status === "error" && "text-destructive",
+              )}
+            />
+            <span className="shrink-0">{name}</span>
+            {summary && (
+              <span
+                className={cn(
+                  "relative z-10 min-w-0",
+                  run.tool === "spawn_agent" ? "break-words [overflow-wrap:anywhere]" : "truncate",
+                )}
+                title={summary}
+              >
+                {summary}
+              </span>
+            )}
+            <span className="sr-only">{label}</span>
+          </button>
+        </Collapsible.Trigger>
+        <ToolParameters tool={run.tool} args={request?.args} />
+        <ChevronRight
+          aria-hidden="true"
+          className={cn("pointer-events-none size-3.5 shrink-0", open && "rotate-90")}
+        />
+      </div>
       <Collapsible.Content className="min-w-0 pb-2 pl-5">
         {process && !output.includes(process) && <pre className={outputClass}>{process}</pre>}
         {result ? (

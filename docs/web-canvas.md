@@ -115,6 +115,12 @@ counts priority over long model aliases. **Model default** follows the selected
 model's recommendation. **Generate** and Ctrl/Cmd+Enter in the prompt
 require a nonblank prompt, finished uploads and valid reference counts.
 
+Text, image, video and audio cards show elapsed time in the current view,
+including queue time. Reopening the view resets the clock. Queued cards stay
+still. During generation a scan line crosses the icon and a soft light moves
+across the card. When you regenerate, the previous result stays available
+with just the light effect. Reduced motion and forced colors disable these
+effects.
 Each step keeps its result and a compact status/action row. A chevron expands
 or collapses its direction, references, revision and final-choice controls.
 The reference summary stays within the card width and prefers card titles over

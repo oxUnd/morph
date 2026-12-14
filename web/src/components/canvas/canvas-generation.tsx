@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronDown, ChevronRight, Flag, RotateCcw, Square } from "lucide-react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useCanvas } from "@/lib/canvas-context";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
-import { OutputPreview, promptHints } from "./canvas-prompt";
+import { GenerationElapsed, GenerationGlow, OutputPreview, promptHints } from "./canvas-prompt";
 import { CanvasTextarea } from "./canvas-textarea";
 import { CanvasVersionReview } from "./canvas-versions";
 
@@ -63,19 +63,41 @@ export function CanvasGeneration({
   const error = step?.error || node.error;
   const depth = node.settings?.operation === "depth";
   const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
-  const status = running
-    ? (queue ?? (depth ? "Extracting depth…" : "Generating…"))
-    : step?.status === "cancelled"
-      ? "Branch stopped"
-      : error
-        ? "Generation failed"
-        : node.status === "running"
-          ? "Generating…"
-          : node.status === "stale"
-            ? "Direction changed"
-            : current
-              ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
-              : "Ready to create";
+  const busy = running || (participating && !!step) || (!step && node.status === "running");
+  const stopping = busy && progress.remoteStatus === "cancelling";
+  const waiting =
+    busy &&
+    (queue ||
+      progress.remoteStatus === "queued" ||
+      step?.status === "pending" ||
+      step?.status === "queued");
+  const animating = busy && !waiting && !stopping;
+  const result = useRef<HTMLDivElement>(null);
+  const lastVersion = useRef(current?.id);
+  useLayoutEffect(() => {
+    if (busy) return;
+    if (current?.id && current.id !== lastVersion.current) {
+      result.current?.classList.add("canvas-result-ready");
+    }
+    lastVersion.current = current?.id;
+  }, [busy, current?.id]);
+  const status = stopping
+    ? "Stopping…"
+    : waiting
+      ? (queue ?? "Queued…")
+      : animating
+        ? depth
+          ? "Extracting depth…"
+          : "Generating…"
+        : step?.status === "cancelled"
+          ? "Branch stopped"
+          : error
+            ? "Generation failed"
+            : node.status === "stale"
+              ? "Direction changed"
+              : current
+                ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
+                : "Ready to create";
   useEffect(() => {
     if (selected && !node.prompt) {
       setDetailsOpen(true);
@@ -99,6 +121,11 @@ export function CanvasGeneration({
     >
       {current ? (
         <div
+          ref={result}
+          onAnimationEnd={(event) => {
+            if (event.animationName === "canvas-result-enter")
+              event.currentTarget.classList.remove("canvas-result-ready");
+          }}
           className={cn(
             "relative flex flex-col bg-muted/30",
             fitContent ? "shrink-0" : "min-h-16 flex-1 overflow-auto",
@@ -112,6 +139,7 @@ export function CanvasGeneration({
               content={current.text ?? "The referenced result is unavailable."}
             />
           )}
+          {animating && <GenerationGlow />}
           {current.id === node.final_version && (
             <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-card px-2 py-1 text-[10px] text-primary">
               <Flag className="size-3" />
@@ -120,7 +148,7 @@ export function CanvasGeneration({
           )}
         </div>
       ) : (
-        <OutputPreview modality={node.modality} busy={running || node.status === "running"} />
+        <OutputPreview modality={node.modality} busy={animating} />
       )}
       {error && (
         <p
@@ -244,6 +272,7 @@ export function CanvasGeneration({
           <span role="status" className="truncate" title={status}>
             {status}
           </span>
+          {busy && <GenerationElapsed />}
         </Button>
         {versions.length > 0 && (
           <CanvasVersionReview store={store} node={node} compact busy={participating} />

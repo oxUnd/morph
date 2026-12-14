@@ -1,4 +1,5 @@
 import { AudioLines, Clapperboard, Image as ImageIcon, TextAlignStart } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
 
 type Output = CanvasGeneration["modality"];
@@ -17,10 +18,41 @@ export const promptHints = {
   audio: "Describe the sound, mood and timing…",
 };
 
+export function GenerationElapsed() {
+  const [start] = useState(() => performance.now());
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setSeconds(Math.floor((performance.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [start]);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return (
+    <span
+      aria-hidden="true"
+      className="shrink-0 tabular-nums"
+      title="Elapsed time in this view, including queue time"
+    >
+      {pad(Math.floor(seconds / 60))}:{pad(seconds % 60)}
+    </span>
+  );
+}
+
+export function GenerationGlow() {
+  return (
+    <span
+      aria-hidden="true"
+      className="canvas-generation-glow pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+    />
+  );
+}
+
 export function OutputPreview({ modality, busy }: { modality: Output; busy: boolean }) {
   const Icon = outputIcons[modality];
   return (
-    <div className="mx-2 flex min-h-16 flex-1 flex-col items-center justify-center gap-2 rounded-lg bg-primary/[0.055] text-primary">
+    <div className="relative mx-2 flex min-h-16 flex-1 flex-col items-center justify-center gap-2 rounded-lg bg-primary/[0.055] text-primary">
+      {busy && <GenerationGlow />}
       <div className="relative flex h-12 w-24 items-center justify-center" aria-hidden="true">
         <svg viewBox="0 0 96 48" fill="none" stroke="currentColor" className="absolute inset-0">
           <title>Output preview</title>
@@ -29,11 +61,10 @@ export function OutputPreview({ modality, busy }: { modality: Output; busy: bool
             strokeWidth="1.5"
             opacity=".42"
           />
-          {busy && <path d="M4 24H92" className="motion-safe:animate-pulse" />}
         </svg>
         <Icon className="size-7" strokeWidth={1.5} />
+        {busy && <span className="canvas-generation-scan" />}
       </div>
-      {busy && <span className="pb-2 text-xs">Creating your result…</span>}
     </div>
   );
 }

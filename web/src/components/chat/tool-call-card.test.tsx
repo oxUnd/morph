@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { type ToolItem, type ToolRun, toolRows } from "@/lib/tool-presentation";
 import { ToolCallCard } from "./tool-call-card";
@@ -87,26 +87,80 @@ describe("tool invocation card", () => {
     const args = { command: "work", options: { path: "file.txt", count: 2 } };
     const call = { ...request, args };
     const view = render(<ToolCallCard run={run(call)} onInspect={inspect} />);
-    const icon = screen.getByRole("img", { name: "Tool call parameters" });
-    expect(icon.title).toBe(`exec parameters\n${JSON.stringify(args, null, 2)}`);
+    const icon = screen.getByRole("button", { name: "Tool call parameters" });
     expect(screen.queryByText(/"options"/)).toBeNull();
-    expect(inspect).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(icon, { pointerType: "mouse" });
+    const panel = screen.getByRole("dialog", { name: "exec parameters" });
+    expect(panel.querySelector("pre")?.textContent).toBe(JSON.stringify(args, null, 2));
+    fireEvent.pointerLeave(icon);
+    fireEvent.pointerEnter(panel);
     view.rerender(<ToolCallCard run={run(call, stream, result)} onInspect={inspect} />);
-    expect(screen.getByRole("img", { name: "Tool call parameters" })).toBe(icon);
-    expect(icon.title).toContain('"path": "file.txt"');
+    expect(screen.getByRole("dialog")).toBe(panel);
+    expect(panel.textContent).toContain('"path": "file.txt"');
+    expect(inspect).not.toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: /Run command Done/ }).getAttribute("aria-expanded"),
     ).toBe("false");
   });
+  it("preserves nested JSON indentation and exact text for long paths", () => {
+    const path = `/output/${"a".repeat(180)}.mp4`;
+    const args = { reference_videos: [path], prompt: "A long prompt ".repeat(25) };
+    render(<ToolCallCard run={run({ ...request, args })} onInspect={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Tool call parameters" }));
+    const pre = screen.getByRole("dialog").querySelector("pre");
+    expect(pre?.textContent).toBe(JSON.stringify(args, null, 2));
+    const lines = pre?.querySelectorAll("span");
+    expect(lines?.[2]?.textContent).toBe(`    "${path}"`);
+    expect(lines?.[2]?.style.paddingInlineStart).toContain("4ch");
+    expect(lines?.[2]?.style.textIndent).toContain("4ch");
+    expect(lines?.[4]?.style.paddingInlineStart).toContain("2ch");
+  });
+  it("keeps long parameters open while dragging outside the scroll area", () => {
+    const command = "work\n".repeat(300);
+    render(<ToolCallCard run={run({ ...request, args: { command } })} onInspect={vi.fn()} />);
+    const icon = screen.getByRole("button", { name: "Tool call parameters" });
+    fireEvent.pointerEnter(icon);
+    const panel = screen.getByRole("dialog");
+    const pre = panel.querySelector("pre");
+    if (!pre) throw new Error("Missing parameter scroll area");
+    expect(pre.className).toContain("overflow-y-auto");
+    expect(pre.textContent).toBe(JSON.stringify({ command }, null, 2));
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerLeave(icon);
+      fireEvent.pointerEnter(panel);
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole("dialog")).toBe(panel);
+      fireEvent.pointerDown(pre);
+      fireEvent.pointerLeave(panel);
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole("dialog")).toBe(panel);
+      fireEvent.click(screen.getByRole("button", { name: "Close parameters" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("closes an unpinned preview after leaving both surfaces", () => {
+    render(<ToolCallCard run={run(request)} onInspect={vi.fn()} />);
+    const icon = screen.getByRole("button", { name: "Tool call parameters" });
+    fireEvent.pointerEnter(icon);
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerLeave(icon);
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("distinguishes empty parameters from a missing request", () => {
     const view = render(<ToolCallCard run={run({ ...request, args: {} })} onInspect={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "Tool call parameters" }).title).toBe(
-      "exec parameters\n{}",
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Tool call parameters" }));
+    expect(screen.getByText("{}")).toBeTruthy();
     view.rerender(<ToolCallCard run={run(result)} onInspect={vi.fn()} />);
-    expect(screen.getByRole("img", { name: "Tool call parameters" }).title).toBe(
-      "exec parameters\nParameters unavailable.",
-    );
+    expect(screen.getByText("Parameters unavailable.")).toBeTruthy();
   });
   it("keeps the same trigger and manually opened contents throughout the lifecycle", () => {
     const inspect = vi.fn();

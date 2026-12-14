@@ -54,6 +54,7 @@ export async function workflowFingerprint(document: CanvasDocument, id: string):
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 interface WorkflowSnapshot {
+  remoteStatus?: CanvasRunState["status"];
   queues?: Record<string, { call: string; text: string }>;
   running: boolean;
   completed: number;
@@ -375,6 +376,7 @@ export class CanvasWorkflow {
     this.remoteId = running ? record.id : null;
     this.update({
       running,
+      remoteStatus: value.status,
       completed: value.completed,
       total: value.total,
       steps: value.steps,
@@ -456,6 +458,8 @@ export class CanvasWorkflow {
     this.remoteEpoch++;
     this.update({
       running: true,
+      remoteStatus: "queued",
+      steps: [],
       completed: 0,
       total: targets.length,
       current: targets[0] ?? null,

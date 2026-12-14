@@ -281,6 +281,77 @@ describe("creative workspace integration", () => {
       },
     ],
   });
+  it.each(["text", "image", "video", "audio"] as const)(
+    "shows motion only during active %s generation",
+    async (modality) => {
+      const { stream, container, unmount } = await serverBoard([
+        {
+          ...completedText("step"),
+          modality,
+          status: "idle",
+          versions: [],
+          active_version: undefined,
+        },
+      ]);
+      const runner = stream.canvasWorkflow;
+      const baseline = runner.getSnapshot();
+      const snapshot = vi.spyOn(runner, "getSnapshot");
+      const show = (remoteStatus: "queued" | "running" | "cancelling" | "cancelled") => {
+        const running = remoteStatus !== "cancelled";
+        snapshot.mockReturnValue({
+          ...baseline,
+          running,
+          remoteStatus,
+          current: running ? "step" : null,
+          active: running ? ["step"] : [],
+          total: 1,
+          steps: [
+            {
+              node_id: "step",
+              status: remoteStatus === "queued" ? "pending" : running ? "running" : "cancelled",
+              agent_id: "/root/test",
+            },
+          ],
+        });
+        fireEvent.click(
+          screen.getByRole("button", { name: /^(Expand|Collapse) generation controls/ }),
+        );
+      };
+      show("queued");
+      expect(screen.getByText("Queued…")).toBeTruthy();
+      expect(container.querySelector(".canvas-generation-glow")).toBeNull();
+      const timer = screen.getByTitle(/Elapsed time/);
+      show("running");
+      expect(screen.getByTitle(/Elapsed time/)).toBe(timer);
+      expect(container.querySelector(".canvas-generation-scan")).toBeTruthy();
+      expect(container.querySelector(".canvas-generation-glow")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Stop this branch" })).toBeTruthy();
+      show("cancelling");
+      expect(screen.getByText("Stopping…")).toBeTruthy();
+      expect(container.querySelector(".canvas-generation-scan")).toBeNull();
+      show("cancelled");
+      expect(screen.getByText("Branch stopped")).toBeTruthy();
+      expect(screen.queryByTitle(/Elapsed time/)).toBeNull();
+      unmount();
+    },
+  );
+  it("keeps the existing result readable during regeneration", async () => {
+    const { stream, container, unmount } = await serverBoard([completedText("step")]);
+    const runner = stream.canvasWorkflow;
+    const result = await screen.findByText("Exact selected result");
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      running: true,
+      current: "step",
+      active: ["step"],
+      total: 1,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Expand generation controls" }));
+    expect(screen.getByText("Exact selected result")).toBe(result);
+    expect(container.querySelector(".canvas-generation-scan")).toBeNull();
+    expect(container.querySelector(".canvas-generation-glow.pointer-events-none")).toBeTruthy();
+    unmount();
+  });
   it("turns a frame into a numbered storyboard and folds it without submitting a turn", async () => {
     const { unmount } = await serverBoard([
       { kind: "frame", title: "Scene", id: "scene", x: -24, y: -48, width: 848, height: 520 },

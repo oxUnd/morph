@@ -53,14 +53,8 @@ export function ChatMessage({
   feedbackRating?: ResponseRating;
   onQuote?: (quote: QuotedReply) => void;
 }) {
-  const canvas = useCanvas();
   if (!content) return null;
   const user = author === "user";
-  const resources = user
-    ? messageResources(fileMessageDisplay(content), sessionId ?? canvas?.sessionId)
-    : null;
-  const message = user ? messageFiles(resources?.text ?? content) : null;
-  const input = message ? quotedMessage(message.text) : null;
   return (
     <article
       className={cn(
@@ -83,49 +77,7 @@ export function ChatMessage({
         )}
       </div>
       {user ? (
-        <div>
-          {input?.quote && (
-            <details className="mb-2 text-xs text-muted-foreground">
-              <summary className="cursor-pointer">Quoted Morph response</summary>
-              <blockquote className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
-                {input.quote}
-              </blockquote>
-            </details>
-          )}
-          {input?.text && (
-            <p className="whitespace-pre-wrap break-words text-base leading-7">
-              <UserMessageText text={input.text} />
-            </p>
-          )}
-          {!!message?.files.length && (
-            <ul aria-label="Message attachments" className="mt-3 flex flex-wrap gap-3 text-xs">
-              {message.files.map(({ name, reference }) => (
-                <li key={`${reference.root}:${reference.path}`}>
-                  <FileLink reference={reference}>{name}</FileLink>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!!resources?.resources.length && (
-            <ul
-              aria-label="Message resource attachments"
-              className="mt-3 flex flex-wrap gap-2 text-xs"
-            >
-              {resources.resources.map((resource) => (
-                <li
-                  key={resource.uri}
-                  className="min-w-0 max-w-full rounded border border-border bg-background px-2 py-1.5"
-                >
-                  <ResourceLink resource={resource}>
-                    <ResourceIcon kind={resource.kind} />
-                    <span className="truncate">{resource.name}</span>
-                    <span className="text-[10px] text-muted-foreground">{resource.kind}</span>
-                  </ResourceLink>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <UserMessageBody content={content} sessionId={sessionId} />
       ) : (
         <>
           <Markdown content={content} />
@@ -142,5 +94,67 @@ export function ChatMessage({
         </>
       )}
     </article>
+  );
+}
+
+export function UserMessageBody({
+  content,
+  sessionId,
+  compact = false,
+}: {
+  content: string;
+  sessionId?: string;
+  compact?: boolean;
+}) {
+  const canvas = useCanvas();
+  const resources = messageResources(fileMessageDisplay(content), sessionId ?? canvas?.sessionId);
+  const message = messageFiles(resources.text);
+  const input = quotedMessage(message.text);
+  return (
+    <div>
+      {input?.quote && (
+        <details className="mb-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer">Quoted Morph response</summary>
+          <blockquote className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
+            {input.quote}
+          </blockquote>
+        </details>
+      )}
+      {input?.text && (
+        <p
+          className={cn(
+            "whitespace-pre-wrap [overflow-wrap:anywhere]",
+            compact ? "text-sm leading-6" : "text-base leading-7",
+          )}
+        >
+          <UserMessageText text={input.text} />
+        </p>
+      )}
+      {!!message?.files.length && (
+        <ul aria-label="Message attachments" className="mt-3 flex flex-wrap gap-3 text-xs">
+          {message.files.map(({ name, reference }) => (
+            <li key={`${reference.root}:${reference.path}`}>
+              <FileLink reference={reference}>{name}</FileLink>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!resources?.resources.length && (
+        <ul aria-label="Message resource attachments" className="mt-3 flex flex-wrap gap-2 text-xs">
+          {resources.resources.map((resource) => (
+            <li
+              key={resource.uri}
+              className="min-w-0 max-w-full rounded border border-border bg-background px-2 py-1.5"
+            >
+              <ResourceLink resource={resource}>
+                <ResourceIcon kind={resource.kind} />
+                <span className="truncate">{resource.name}</span>
+                <span className="text-[10px] text-muted-foreground">{resource.kind}</span>
+              </ResourceLink>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

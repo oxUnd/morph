@@ -29,6 +29,7 @@ CONTENTS						*morph-contents*
 	|morph-vid-depth|	Local depth videos
 	*morph-dynamic*		Dynamic JavaScript tools
 	|morph-fastcgi|		FastCGI Web adapter (morph-fastcgi.txt)
+				Web feedback queue, tool parameters and wrapped Chat code
 	|morph-web-canvas|	Web canvas, contextual tools and sharing (morph-fastcgi.txt)
 	*morph-memory*		Memory, context, and credits
 	*morph-config-validate*	Validating Morph configuration
@@ -387,6 +388,12 @@ reference leaves its card on the board. Check Creative settings for output
 options and Media limits for input limits. Model default follows the selected
 model's recommended size or video length. Generate or Control/Command-Enter
 in the prompt starts the request once uploads finish and counts are valid.
+Text, image, video and audio cards show elapsed time in the current view,
+including queue time. Reopening the view resets the clock. Queued cards stay
+still. During generation a scan line crosses the icon and a soft light moves
+across the card. When you regenerate, the previous result stays available
+with just the light effect. Reduced motion and forced colors disable these
+effects.
 Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.
