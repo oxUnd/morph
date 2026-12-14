@@ -21,8 +21,10 @@ import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
 import { DepthSettings } from "./canvas-depth";
+import { CanvasInput, CanvasSummary } from "./canvas-fields";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { type ModelCatalog, ReferenceMeter, stepUsage } from "./canvas-reference-limits";
+import { CanvasSelect } from "./canvas-select";
 import { CanvasCreativeSettings } from "./canvas-settings";
 
 function useWorkflow(store: CanvasStore) {
@@ -290,7 +292,7 @@ export function CanvasWorkflowPanel({
         )}
         {node.kind === "generation" && (
           <>
-            <fieldset disabled={readonly} className="space-y-3">
+            <fieldset disabled={readonly} className="min-w-0 space-y-3">
               <section aria-label="Generation inputs">
                 <div className="mb-2 flex items-center gap-2">
                   <h4 className="flex-1 font-medium">
@@ -351,10 +353,12 @@ export function CanvasWorkflowPanel({
                     return (
                       <li
                         key={edge.id}
-                        className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-2 py-1"
+                        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md bg-muted px-2 py-1"
                       >
                         <InputIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate">{label(input)}</span>
+                        <span className="truncate" title={label(input)}>
+                          {label(input)}
+                        </span>
                         <Button
                           size="icon-sm"
                           variant="ghost"
@@ -368,24 +372,23 @@ export function CanvasWorkflowPanel({
                         >
                           <Unplug />
                         </Button>
-                        <label className="flex w-full items-center gap-2 text-muted-foreground">
+                        <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
                           Role
-                          <select
+                          <CanvasSelect
                             aria-label={`Reference role for ${label(input)}`}
                             value={edge.role ?? "reference"}
-                            onChange={(event) =>
+                            className="flex-1"
+                            onValueChange={(value) =>
                               store.change({
                                 ...document,
                                 edges: document.edges?.map((current) =>
                                   current.id === edge.id
-                                    ? { ...current, role: event.target.value as typeof edge.role }
+                                    ? { ...current, role: value as typeof edge.role }
                                     : current,
                                 ),
                               })
                             }
-                            className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-1"
-                          >
-                            {[
+                            options={[
                               "reference",
                               "style",
                               "composition",
@@ -393,16 +396,12 @@ export function CanvasWorkflowPanel({
                               "mask",
                               "first_frame",
                               "last_frame",
-                            ].map((role) => (
-                              <option key={role} value={role}>
-                                {role.replaceAll("_", " ")}
-                              </option>
-                            ))}
-                          </select>
+                            ].map((value) => ({ value, label: value.replaceAll("_", " ") }))}
+                          />
                         </label>
-                        <label className="flex w-full items-center gap-2 text-muted-foreground">
+                        <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
                           Strength
-                          <input
+                          <CanvasInput
                             aria-label={`Reference strength for ${label(input)}`}
                             type="range"
                             min={0}
@@ -421,7 +420,9 @@ export function CanvasWorkflowPanel({
                             }
                             className="min-w-0 flex-1"
                           />
-                          <span>{Math.round((edge.strength ?? 1) * 100)}%</span>
+                          <span className="w-9 shrink-0 text-right tabular-nums">
+                            {Math.round((edge.strength ?? 1) * 100)}%
+                          </span>
                         </label>
                       </li>
                     );
@@ -429,7 +430,7 @@ export function CanvasWorkflowPanel({
                 </ul>
               </section>
               <details className="border-t border-border pt-3">
-                <summary className="cursor-pointer font-medium">Settings</summary>
+                <CanvasSummary>Settings</CanvasSummary>
                 <div className="mt-3 space-y-3">
                   {node.settings?.operation === "depth" ? (
                     <DepthSettings
@@ -448,12 +449,13 @@ export function CanvasWorkflowPanel({
                       />
                       <label className="block text-muted-foreground">
                         Output
-                        <select
+                        <CanvasSelect
                           aria-label="Generation output type"
                           value={node.modality}
-                          onChange={(event) =>
+                          className="mt-1 w-full"
+                          onValueChange={(value) =>
                             patch({
-                              modality: event.target.value as "text" | "image" | "video" | "audio",
+                              modality: value as "text" | "image" | "video" | "audio",
                               settings: {
                                 ...node.settings,
                                 model: undefined,
@@ -463,14 +465,11 @@ export function CanvasWorkflowPanel({
                               },
                             })
                           }
-                          className="mt-1 h-7 w-full rounded-md border border-input bg-background px-2 text-foreground"
-                        >
-                          {["text", "image", "video", "audio"].map((kind) => (
-                            <option key={kind} value={kind}>
-                              {kind}
-                            </option>
-                          ))}
-                        </select>
+                          options={["text", "image", "video", "audio"].map((value) => ({
+                            value,
+                            label: value,
+                          }))}
+                        />
                       </label>
                     </>
                   )}
@@ -499,13 +498,13 @@ export function CanvasWorkflowPanel({
         {node.kind === "frame" && (
           <label className="block font-medium">
             Frame name
-            <input
+            <CanvasInput
               aria-label="Frame name"
               maxLength={200}
               disabled={readonly}
               value={node.title}
               onChange={(event) => patch({ title: event.target.value })}
-              className="mt-2 h-7 w-full rounded-md border border-input bg-background px-3 font-normal"
+              className="mt-2 font-normal"
             />
           </label>
         )}
@@ -553,7 +552,7 @@ export function CanvasWorkflowPanel({
             </Button>
             {(node.provenance || node.file.generation) && (
               <details className="mt-5 border-t border-border pt-3">
-                <summary className="cursor-pointer font-medium">Source & prompt</summary>
+                <CanvasSummary>Source & prompt</CanvasSummary>
                 <p className="mt-3 whitespace-pre-wrap break-words leading-5 text-muted-foreground">
                   {node.provenance?.prompt ?? node.file.generation?.prompt ?? "Prompt unavailable"}
                 </p>

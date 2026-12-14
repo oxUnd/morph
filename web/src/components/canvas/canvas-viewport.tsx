@@ -988,7 +988,8 @@ export function CanvasViewport({
             )
             .flatMap((c) =>
               ([true, false] as const).map((reverse) => (
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   data-canvas-control
                   key={String(reverse)}
@@ -1020,7 +1021,8 @@ export function CanvasViewport({
             ports={
               <>
                 {item.kind === "frame" && item.collapsed && !readonly && (
-                  <button
+                  <Button
+                    variant="ghost"
                     type="button"
                     data-canvas-control
                     className="absolute right-0 top-0 flex h-6 items-center rounded bg-card px-1.5 text-[10px] text-primary hover:bg-accent"
@@ -1032,7 +1034,7 @@ export function CanvasViewport({
                     }
                   >
                     Expand
-                  </button>
+                  </Button>
                 )}
                 {shots.has(item.id) && (
                   <span className="pointer-events-none absolute left-1 top-7 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">
@@ -1269,21 +1271,13 @@ export function CanvasViewport({
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1 break-words">
-                <button
-                  type="button"
-                  className="text-primary hover:underline"
-                  onClick={() => revealReference(source.id)}
-                >
+                <Button variant="link" type="button" onClick={() => revealReference(source.id)}>
                   {canvasReferenceLabel(source)}
-                </button>
+                </Button>
                 <span aria-hidden="true"> → </span>
-                <button
-                  type="button"
-                  className="text-primary hover:underline"
-                  onClick={() => revealReference(target.id)}
-                >
+                <Button variant="link" type="button" onClick={() => revealReference(target.id)}>
                   {canvasReferenceLabel(target)}
-                </button>
+                </Button>
                 <p className="mt-1 text-[10px] text-muted-foreground">
                   {edge.role?.replaceAll("_", " ") ?? "reference"} ·{" "}
                   {Math.round((edge.strength ?? 1) * 100)}% intent strength
@@ -1366,14 +1360,15 @@ export function CanvasViewport({
       })()}
       {wires.menuView}
       {wiringError && (
-        <button
+        <Button
+          variant="ghost"
           type="button"
           data-canvas-control
-          className="absolute left-2 top-12 z-40 rounded bg-card p-2 text-sm text-destructive"
+          className="absolute left-2 top-12 z-40 h-auto max-w-[calc(100%-1rem)] whitespace-normal rounded-md border border-destructive/20 bg-card p-2 text-left text-xs text-destructive shadow-sm"
           onClick={() => setWiringError("")}
         >
           {wiringError} ×
-        </button>
+        </Button>
       )}
       {context && (
         <CanvasContextMenu

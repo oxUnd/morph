@@ -70,7 +70,7 @@ export function CanvasSelectionToolbar({
         ...position,
         visibility: hidden || !position ? "hidden" : undefined,
       }}
-      className="absolute z-20 flex w-max max-w-[calc(100%-1rem)] items-center gap-0.5 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-md [&>*]:shrink-0 [&>button]:rounded-lg"
+      className="absolute z-20 flex w-max max-w-[calc(100%-1rem)] items-center gap-0.5 overflow-x-auto rounded-xl border border-border bg-card px-1 py-0.5 shadow-md [&>*]:shrink-0 [&>button]:rounded-lg"
     >
       {children}
     </div>

@@ -12,6 +12,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { createLinked } from "@/lib/canvas-wiring";
 import { CanvasButton } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
 import { CanvasMenu } from "./canvas-menu";
 
 type Settings = NonNullable<CanvasGeneration["settings"]>;
@@ -44,8 +45,8 @@ export function DepthSettings({
       <div className="grid grid-cols-2 gap-3">
         <label>
           Start (s)
-          <input
-            className="mt-1 w-full rounded border bg-background p-2"
+          <CanvasInput
+            className="mt-1"
             type="number"
             step="any"
             min={0}
@@ -62,8 +63,8 @@ export function DepthSettings({
         </label>
         <label>
           Duration (s)
-          <input
-            className="mt-1 w-full rounded border bg-background p-2"
+          <CanvasInput
+            className="mt-1"
             type="number"
             step="any"
             min={1}

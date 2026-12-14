@@ -421,6 +421,10 @@ Canvas exposes these options, separate variants and direct image editing; see
 |morph-web-canvas| for durable workflows, recovery and media-package export.
 Canvas text results render Markdown in cards and version previews while retaining
 their original source for copying, storage and downstream inputs.
+Versions opens one preview for a single result. With multiple results, use the
+two selectors or Swap versions to compare distinct results. Choosing the other
+side's version swaps the pair. Details reveals the turn and available settings
+and tool parameters. Escape closes the open list first, then the review.
 Note cards render Markdown in view mode and edit the original source.
 Select cards and use Cmd/Ctrl+C, then Cmd/Ctrl+V in the same or another session's
 canvas, including another browser tab on the same Morph service. Right-click
@@ -586,8 +590,8 @@ without changing session selections. model_key="" selects the original configure
 default; omitting it retains the session's current model binding. Raw video and audio model
 overrides retain their current-provider semantics. The Web Canvas selector retains
 only configured choices, read from model.get's credential-free model_catalog.
-Creation/settings selectors open a page-owned list below the field, aligned to
-its left edge and width. Long lists scroll within the available space below.
+Canvas selectors open a list matching the field width, normally below the
+field or above it near the bottom edge. Long lists scroll within available space.
 Arrow keys, Home/End, typeahead and Escape support keyboard selection.
 Choices show configured aliases or Default model; the exact model ID and provider
 appear beneath the field. The creation panel scrolls as one bounded surface.

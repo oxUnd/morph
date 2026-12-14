@@ -1197,8 +1197,9 @@ uploading and rebinding files (64 MiB/file, 128 MiB media). JSON/templates grant
 no access. Twenty browser templates coexist with synced personal templates across
 boards/devices and templates shared with board members.
 
-Creation/settings selectors open page-owned lists below the field, aligned
-to its left edge and width. Long lists scroll within the available space below;
+Canvas selectors use the same keyboard-accessible list for creation, review,
+workflow properties, quick tools, sharing, templates and export. Lists match
+the field width and may open above if space is limited below. Long lists scroll;
 arrow keys, Home/End, typeahead and Escape provide keyboard access. Model choices show configured aliases or Default model; the exact
 model ID and provider appear below the field. The creation panel scrolls as one
 surface when needed.
@@ -1436,8 +1437,11 @@ duration API field.
 Brush/expansion supports 32 megapixels; local crop supports 4096 px.
 Review includes synchronized image zoom/pan, a before/after slider, synchronized
 video/audio playback and recorded settings/actual tool parameters.
-It initially pairs the current version with another available version and uses
-one shared preview area.
+One version opens a single preview. With multiple versions the dialog pairs
+the current result with another version. Use **Swap versions** or choose the
+opposite side’s version to exchange the two. Narrow screens stack result details.
+**Details** shows the turn and available settings and parameters. Escape closes
+an open selector before closing the review.
 
 Chat is the only generation execution entry point. Canvas starts a normal turn
 in its owning conversation, including an empty one; process/tool events and

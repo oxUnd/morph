@@ -72,7 +72,6 @@ export function CanvasCard({
       data-canvas-item={id}
       className={cn(
         "group/canvas-item absolute flex flex-col rounded border bg-card text-card-foreground shadow-sm",
-        generation && "rounded-xl",
         selected ? "border-primary ring-2 ring-primary/25" : "border-border",
         frame ? "z-0 border-dashed bg-primary/5 shadow-none" : "z-10",
       )}
@@ -94,7 +93,7 @@ export function CanvasCard({
         }}
         className={cn(
           "flex shrink-0 touch-none items-center gap-1 rounded-t px-1.5 text-left font-normal leading-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          generation && "gap-2 rounded-t-xl px-3 font-medium text-foreground",
+          generation && "gap-2 px-3 font-medium text-foreground",
           movable && "cursor-grab active:cursor-grabbing",
         )}
         onPointerDown={onPointerDown}

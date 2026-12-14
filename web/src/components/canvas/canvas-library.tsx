@@ -6,7 +6,9 @@ import { canvasSchema, canvasSelection } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { appendCanvas } from "@/lib/canvas-template";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
 import { CanvasMenu } from "./canvas-menu";
+import { CanvasSelect } from "./canvas-select";
 
 export function CanvasCloudTemplates({
   store,
@@ -136,24 +138,24 @@ export function CanvasCloudTemplates({
             });
           }}
         >
-          <input
+          <CanvasInput
             aria-label="Synced template name"
             maxLength={200}
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="Template name"
-            className="h-8 w-full rounded border border-input bg-background px-2"
           />
           <div className="flex gap-2">
-            <select
+            <CanvasSelect
               aria-label="Template visibility"
               value={visibility}
-              onChange={(event) => setVisibility(event.target.value)}
-              className="min-w-0 flex-1 rounded border border-input bg-background px-2"
-            >
-              <option value="personal">Only me · all devices</option>
-              <option value="board">This board's members</option>
-            </select>
+              className="flex-1"
+              onValueChange={(value) => setVisibility(value)}
+              options={[
+                { value: "personal", label: "Only me · all devices" },
+                { value: "board", label: "This board's members" },
+              ]}
+            />
             <Button disabled={busy || !name.trim()}>Save synced template</Button>
           </div>
         </form>

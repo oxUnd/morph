@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import type { LucideIcon } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
+import { CanvasButton as Button } from "./canvas-button";
 
 export interface CanvasContextCommand {
   label: string;
@@ -60,7 +61,7 @@ export function CanvasContextMenu({
           align="start"
           sideOffset={0}
           collisionPadding={8}
-          className="z-[70] max-h-[calc(100dvh-1rem)] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded border border-border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none"
+          className="z-[70] max-h-[var(--radix-popover-content-available-height)] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             content.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -128,14 +129,15 @@ export function CanvasContextMenu({
               <div key={group[0].label}>
                 {index > 0 && <hr className="my-1 border-t border-border" />}
                 {group.map(({ icon: Icon, ...command }) => (
-                  <button
+                  <Button
+                    variant="ghost"
                     key={command.label}
                     type="button"
                     role="menuitem"
                     disabled={command.disabled}
                     onClick={() => run({ ...command, icon: Icon })}
                     className={cn(
-                      "flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs outline-none hover:bg-accent focus:bg-accent disabled:opacity-40",
+                      "h-auto min-h-8 w-full gap-2 whitespace-normal rounded-md px-2 py-1.5 text-left focus:bg-accent disabled:opacity-50 [&_svg]:size-3.5",
                       command.destructive && "text-destructive",
                     )}
                   >
@@ -156,7 +158,7 @@ export function CanvasContextMenu({
                                   : "Del"}
                       </span>
                     )}
-                  </button>
+                  </Button>
                 ))}
               </div>
             ))}

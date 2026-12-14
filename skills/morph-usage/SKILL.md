@@ -52,7 +52,8 @@ Do not assume an older installed binary supports unreleased source changes.
   Media calls with `model_key=""` choose the original configured default;
   omission outside Canvas retains the session binding.
   Choices show aliases/default, with the exact model and provider below the field.
-  Menus open below the selector at its width and support keyboard navigation.
+  Canvas menus match the selector width, can open above near the bottom edge,
+  and support keyboard navigation.
   Generation parameters use model-specific presets and recommended defaults;
   audio target lengths are approximate, and audio has no image size control.
 - Audio generation with `audio_gen` and `[model.audio]`: `*morph-model-audio*`.
@@ -140,7 +141,7 @@ Do not assume an older installed binary supports unreleased source changes.
   stable sibling/page order and optional explicit reading order through node_ids,
   distributed directional connections with guarded inspect/disconnect,
   card search by name/content/ID, view-only branch focus and matching exports,
-  revision from chosen results, compact side-by-side versions with X/Escape close,
+  revision from chosen results, single-result preview or two-version comparison with Swap versions, Details and X/Escape close,
   rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,
   explicit finals/deliverables,
   paged canvas inspection and typed atomic operations with retry/undo records,

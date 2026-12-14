@@ -42,7 +42,7 @@ export function CanvasMenu({
           align={align}
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
         >
           {children}
         </Popover.Content>

@@ -3,6 +3,8 @@ import { useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
+import { CanvasSelect } from "./canvas-select";
 
 export function CanvasCollaboration({
   store,
@@ -70,23 +72,24 @@ export function CanvasCollaboration({
             });
           }}
         >
-          <input
+          <CanvasInput
             aria-label="Collaborator username"
             value={username}
             maxLength={63}
             onChange={(event) => setUsername(event.target.value)}
             placeholder="Existing username"
-            className="h-8 min-w-0 flex-1 rounded border border-input bg-background px-2"
+            className="flex-1"
           />
-          <select
+          <CanvasSelect
             aria-label="Collaborator role"
             value={role}
-            onChange={(event) => setRole(event.target.value)}
-            className="rounded border border-input bg-background px-2"
-          >
-            <option value="viewer">Can view & comment</option>
-            <option value="editor">Can edit</option>
-          </select>
+            className="w-40"
+            onValueChange={(value) => setRole(value)}
+            options={[
+              { value: "viewer", label: "Can view & comment" },
+              { value: "editor", label: "Can edit" },
+            ]}
+          />
           <Button size="sm" disabled={busy || !username.trim()}>
             Invite
           </Button>
@@ -127,13 +130,13 @@ export function CanvasCollaboration({
           });
         }}
       >
-        <input
+        <CanvasInput
           aria-label="Canvas comment"
           value={comment}
           maxLength={2000}
           onChange={(event) => setComment(event.target.value)}
           placeholder={selected.length === 1 ? "Comment on selected item" : "Comment on this board"}
-          className="h-8 min-w-0 flex-1 rounded border border-input bg-background px-2"
+          className="flex-1"
         />
         <Button size="sm" disabled={busy || !comment.trim()}>
           {busy ? <Loader2 className="size-3 animate-spin" /> : "Comment"}

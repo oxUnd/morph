@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, canvasFile } from "@/lib/canvas";
@@ -45,6 +46,7 @@ import {
 } from "@/lib/image-editor";
 import { type Crop, captureImage, captureName, fullCrop } from "@/lib/media-selection";
 import { cn } from "@/lib/utils";
+import { CanvasInput, CanvasSummary } from "./canvas-fields";
 import { CanvasSelect } from "./canvas-select";
 import { ImageEditorStage } from "./image-editor-stage";
 
@@ -763,18 +765,19 @@ export function CanvasImageEdit({
                         )}
                       >
                         <div className="mb-2 flex items-center gap-1">
-                          <button
+                          <Button
+                            variant="ghost"
                             type="button"
                             aria-label={`Locate annotation ${index + 1}`}
                             onClick={() => selectAnnotation(note, true)}
-                            className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="flex h-auto min-w-0 flex-1 px-0 py-0 items-center gap-2 rounded-md text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                               {index + 1}
                             </span>
                             Region {index + 1}
                             <MapPin className="ml-auto size-3.5 text-muted-foreground" />
-                          </button>
+                          </Button>
                           <Button
                             type="button"
                             size="icon"
@@ -803,7 +806,7 @@ export function CanvasImageEdit({
                             <Trash2 className="size-3.5" />
                           </Button>
                         </div>
-                        <textarea
+                        <Textarea
                           aria-label={`Instruction for annotation ${index + 1}`}
                           disabled={busy}
                           maxLength={2000}
@@ -842,7 +845,8 @@ export function CanvasImageEdit({
                 <div className="mb-4 space-y-3">
                   <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
                     {(["rectangle", "brush"] as const).map((tool) => (
-                      <button
+                      <Button
+                        variant="ghost"
                         key={tool}
                         type="button"
                         aria-label={
@@ -861,7 +865,7 @@ export function CanvasImageEdit({
                           <Brush className="size-4" />
                         )}
                         {tool === "rectangle" ? "Rectangle" : "Brush"}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   {mode === "brush" && (
@@ -871,7 +875,7 @@ export function CanvasImageEdit({
                         <span className="float-right tabular-nums text-muted-foreground">
                           {Math.round((dimensions.width * brushSize) / 100)} px
                         </span>
-                        <input
+                        <CanvasInput
                           type="range"
                           aria-label="Brush size"
                           min="0.25"
@@ -904,7 +908,7 @@ export function CanvasImageEdit({
                         </Button>
                       </div>
                       <label className="flex items-center gap-2 text-xs">
-                        <input
+                        <CanvasInput
                           type="checkbox"
                           checked={showMask}
                           onChange={(event) => setShowMask(event.target.checked)}
@@ -963,7 +967,7 @@ export function CanvasImageEdit({
                     {(["left", "top", "right", "bottom"] as const).map((side) => (
                       <label key={side} className="text-xs capitalize">
                         {side} (%)
-                        <input
+                        <CanvasInput
                           aria-label={`Expansion ${side}`}
                           type="number"
                           min="0"
@@ -1000,9 +1004,9 @@ export function CanvasImageEdit({
               )}
               {canGuide && guideOptions.length > 0 && (
                 <details className="mb-4 rounded-lg border border-border p-3 text-xs">
-                  <summary className="cursor-pointer">
+                  <CanvasSummary>
                     Reference images · {guides.length}/{guideLimit}
-                  </summary>
+                  </CanvasSummary>
                   <p className="my-2 text-muted-foreground">
                     Edit image#1 ({source.file.name}). Mention image#2 and later references in your
                     instructions.
@@ -1012,7 +1016,7 @@ export function CanvasImageEdit({
                       const index = guides.indexOf(id);
                       return (
                         <label key={id} className="flex min-h-7 items-center gap-2">
-                          <input
+                          <CanvasInput
                             type="checkbox"
                             checked={index >= 0}
                             disabled={index < 0 && guides.length >= guideLimit}
@@ -1057,12 +1061,12 @@ export function CanvasImageEdit({
               )}
               {selecting && (mode !== "brush" || action === "crop") && (
                 <details className="mb-4 rounded-lg border border-border p-3">
-                  <summary className="cursor-pointer text-xs">Precise selection</summary>
+                  <CanvasSummary>Precise selection</CanvasSummary>
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {(["x", "y", "width", "height"] as const).map((key) => (
                       <label key={key} className="text-xs">
                         {key} (%)
-                        <input
+                        <CanvasInput
                           aria-label={`Image region ${key}`}
                           type="number"
                           min="0"
@@ -1109,10 +1113,10 @@ export function CanvasImageEdit({
                   open={unavailable || undefined}
                   className="rounded-lg border border-border p-3"
                 >
-                  <summary className="cursor-pointer text-xs">
+                  <CanvasSummary>
                     <SlidersHorizontal className="mr-2 inline size-3.5" />
                     Model settings
-                  </summary>
+                  </CanvasSummary>
                   <div className="mt-3 space-y-2">
                     <CanvasSelect
                       id="canvas-image-edit-model"
@@ -1228,9 +1232,14 @@ export function CanvasImageEdit({
         {models.isError && (
           <p role="alert" className="mb-2 text-xs text-destructive">
             Could not load configured edit models.{" "}
-            <button type="button" className="underline" onClick={() => void models.refetch()}>
+            <Button
+              variant="link"
+              type="button"
+              className="h-auto whitespace-normal p-0 text-xs underline"
+              onClick={() => void models.refetch()}
+            >
               Retry
-            </button>
+            </Button>
           </p>
         )}
         {(error || content.isError || resultContent.isError) && (
@@ -1244,7 +1253,7 @@ export function CanvasImageEdit({
         {!createdId ? (
           <div className="flex items-end gap-3">
             {operation !== "crop" && (
-              <textarea
+              <Textarea
                 aria-label="Image edit direction"
                 disabled={busy}
                 value={direction}

@@ -716,7 +716,7 @@ describe("creative workspace integration", () => {
     expect(card.querySelector('a[href^="javascript:"]')).toBeNull();
     expect(card.querySelector("script")).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Review text versions" }));
-    const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    const review = await screen.findByRole("dialog", { name: "Compare versions" });
     expect(within(review).getByRole("heading", { level: 1, name: "Chapter" })).toBeTruthy();
     expect(within(review).getByRole("heading", { level: 1, name: "Earlier" })).toBeTruthy();
     const saved = stream.canvas.getSnapshot().document.items.find((item) => item.id === "story");
@@ -830,9 +830,12 @@ describe("creative workspace integration", () => {
     fireEvent.keyDown(header, { key: "Enter" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Review text versions" }));
-    const comparison = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    const comparison = await screen.findByRole("dialog", { name: "Version details" });
+    expect(within(comparison).getAllByText("Retained result")).toHaveLength(1);
+    expect(within(comparison).queryByRole("combobox")).toBeNull();
+    expect(within(comparison).getByRole("button", { name: "Mark final" })).toBeTruthy();
     await user.click(within(comparison).getByRole("button", { name: "Close version review" }));
-    expect(screen.queryByRole("dialog", { name: "Compare creation versions" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Version details" })).toBeNull();
     expect(header.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(expand);
     const prompt = screen.getByRole("textbox", { name: "Generation node prompt" });
@@ -946,6 +949,20 @@ describe("creative workspace integration", () => {
     await screen.findByLabelText("Generation node prompt");
     fireEvent.click(screen.getByRole("button", { name: "Canvas options" }));
     const options = await screen.findByRole("dialog", { name: "Canvas options" });
+    const area = within(options).getByRole("combobox", { name: "Export area" });
+    expect(area.tagName).toBe("BUTTON");
+    await userEvent.click(area);
+    expect(screen.getByRole("option", { name: "Selection" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    await userEvent.click(screen.getByRole("option", { name: "PDF page per frame" }));
+    expect(within(options).getByRole("button", { name: "Export canvas as PNG" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    await userEvent.click(within(options).getByRole("combobox", { name: "Export resolution" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
     expect(within(options).getByRole("button", { name: "Run all" })).toBeTruthy();
     expect(within(options).getByRole("button", { name: "Share and discuss canvas" })).toBeTruthy();
     unmount();
@@ -1044,10 +1061,9 @@ describe("creative workspace integration", () => {
       expect.objectContaining({ path: "creative-1-output-2.png" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Review image versions" }));
-    const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
-    fireEvent.change(within(review).getByLabelText("Left version"), {
-      target: { value: step.versions?.[0].id },
-    });
+    const review = await screen.findByRole("dialog", { name: "Compare versions" });
+    await userEvent.click(within(review).getByRole("combobox", { name: "Left version" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Version 1/ }));
     const left = within(review).getByRole("region", { name: "Left comparison" });
     expect(
       await within(review).findByRole("img", { name: "Left comparison: creative-1-output-1.png" }),
@@ -1056,14 +1072,17 @@ describe("creative workspace integration", () => {
     fireEvent.click(within(left).getByRole("button", { name: "Mark final" }));
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Compare creation versions" })).toBeNull(),
+      expect(screen.queryByRole("dialog", { name: "Compare versions" })).toBeNull(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Review image versions" }));
-    const reopened = await screen.findByRole("dialog", { name: "Compare creation versions" });
-    const rightVersion = within(reopened).getByLabelText("Right version") as HTMLSelectElement;
-    const leftVersion = within(reopened).getByLabelText("Left version") as HTMLSelectElement;
-    expect(rightVersion.value).toBe(step.versions?.[0].id);
-    expect(leftVersion.value).not.toBe(rightVersion.value);
+    const reopened = await screen.findByRole("dialog", { name: "Compare versions" });
+    const rightVersion = within(reopened).getByRole("combobox", { name: "Right version" });
+    const leftVersion = within(reopened).getByRole("combobox", { name: "Left version" });
+    expect(rightVersion.textContent).toContain("Version 1 · Final · Current");
+    expect(leftVersion.textContent).toContain("Version 4");
+    await userEvent.click(within(reopened).getByRole("button", { name: "Swap versions" }));
+    expect(leftVersion.textContent).toContain("Version 1");
+    expect(rightVersion.textContent).toContain("Version 4");
     expect(await within(reopened).findAllByRole("img")).toHaveLength(2);
     await userEvent.keyboard("{Escape}");
     fireEvent.click(screen.getByRole("button", { name: "Final deliverables" }));
@@ -1152,7 +1171,20 @@ describe("creative workspace integration", () => {
           width: 360,
           height: 440,
           active_version: "first",
-          versions: [{ id: "first", file_id: "result", prompt: "Warm light", created_at: 1 }],
+          versions: [
+            { id: "first", file_id: "result", prompt: "Warm light", created_at: 1 },
+            { id: "second", file_id: "alternate", prompt: "Cool light", created_at: 2 },
+          ],
+        },
+        {
+          id: "alternate",
+          kind: "file",
+          file: { ...file, path: "alternate.png", name: "alternate.png" },
+          provenance: { parent_id: "step" },
+          x: 700,
+          y: 0,
+          width: 280,
+          height: 240,
         },
         {
           id: "result",
@@ -1177,7 +1209,7 @@ describe("creative workspace integration", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const { stream, unmount } = setup(false, true);
     fireEvent.click(await screen.findByRole("button", { name: "Review image versions" }));
-    const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
+    const review = await screen.findByRole("dialog", { name: "Compare versions" });
     expect(await within(review).findAllByRole("img", { name: /comparison:/ })).toHaveLength(2);
     for (const button of within(review).getAllByRole("button", { name: "Mark final" }))
       expect(button).toHaveProperty("disabled", true);

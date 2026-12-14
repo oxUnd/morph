@@ -13,29 +13,28 @@ import {
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
-
 import { canvasBoardItems } from "@/lib/canvas-creative";
 import { type Arrangement, arrangeFrame, type Frame } from "@/lib/canvas-frames";
 import { createSheet, sheetSources } from "@/lib/canvas-sheets";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { createLinked } from "@/lib/canvas-wiring";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
+import { CanvasSelect } from "./canvas-select";
 import { stepTypes } from "./canvas-wires";
 
 function Count({ title, value, set }: { title: string; value: number; set: (v: number) => void }) {
   return (
-    <label className="flex flex-1 items-center justify-between gap-2 text-[11px]">
+    <label className="flex min-w-0 items-center justify-between gap-1 text-[11px]">
       {title}
-      <select
-        className="rounded border bg-card px-1 py-1"
+      <CanvasSelect
+        aria-label={title}
         value={value}
-        onChange={(e) => set(Number(e.target.value))}
-      >
-        {[1, 2, 3, 4, 5, 6].map((n) => (
-          <option key={n}>{n}</option>
-        ))}
-      </select>
+        className="w-16"
+        onValueChange={(value) => set(Number(value))}
+        options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: String(n) }))}
+      />
     </label>
   );
 }
@@ -177,7 +176,7 @@ export function CanvasQuickTools({
           </>
         )}
         {(frame || selection.length > 1 || images.length === 1) && (
-          <div className="flex gap-5 border-t px-3 py-2">
+          <div className="grid grid-cols-2 gap-3 border-t px-2 py-2">
             <Count title="Columns" value={columns} set={setColumns} />
             {images.length === 1 && <Count title="Rows" value={rows} set={setRows} />}
           </div>
@@ -229,26 +228,21 @@ export function CanvasQuickTools({
               <>
                 <CanvasMenuHeading>Combine {images.length} images</CanvasMenuHeading>
                 <div className="mb-2 flex justify-between text-xs">
-                  <select
+                  <CanvasSelect
                     aria-label="Shot aspect ratio"
-                    className="rounded border bg-card p-1"
                     value={ratio}
-                    onChange={(e) => setRatio(Number(e.target.value))}
-                  >
-                    {[
+                    className="w-24"
+                    onValueChange={(value) => setRatio(Number(value))}
+                    options={[
                       [16, 9],
                       [1, 1],
                       [9, 16],
                       [4, 3],
                       [3, 4],
-                    ].map(([w, h]) => (
-                      <option key={w} value={w / h}>
-                        {w}:{h}
-                      </option>
-                    ))}
-                  </select>
+                    ].map(([w, h]) => ({ value: String(w / h), label: `${w}:${h}` }))}
+                  />
                   <label className="flex items-center gap-1">
-                    <input
+                    <CanvasInput
                       type="checkbox"
                       checked={numbered}
                       onChange={(e) => setNumbered(e.target.checked)}

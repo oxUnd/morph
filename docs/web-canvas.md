@@ -153,7 +153,9 @@ the same compact spacing scale with smaller corners and tighter padding. The sha
 chat and Files.
 **Revise** includes the currently selected version as an additional
 reference; **Generate again** uses the connected original references. **Versions**
-opens keyboard-accessible side-by-side review with independent left/right choices,
+opens a centered review dialog. One result has a single preview and no selectors.
+With multiple results, choose two distinct versions or swap sides. Picking the version
+on the opposite side swaps them. Narrow windows stack the result details. Review includes
 source prompts, **Use this version** and **Mark final**. The compact review fits
 within 736 px and the viewport, preserves image proportions and scrolls long text.
 **X** and Escape close it without starting canvas selection/dragging.
@@ -222,6 +224,8 @@ frame properties open beside the board on wide canvases and as a dismissible
 bottom sheet on narrow ones. Closing properties retains the edit. New generation
 nodes focus their prompt. Inputs are connected from the selected node's **Inputs**
 section; the destination is implicit, with cyclic/self inputs excluded.
+Long input labels truncate within the panel. Hover to see the input label.
+Role, strength, percentage and disconnect stay within the panel width.
 **Canvas options** contains Snap, minimap, following results, tidy layout,
 JSON/media-package import and JSON, PNG, SVG, PDF and ZIP exports. Undo/redo remain available there on
 narrow layouts. **Run** recursively expands selected frames into generation steps;
@@ -304,9 +308,10 @@ Create, Finals and Close stay on the single-row top bar.
   Legacy runs without frozen dependencies cannot claim additional steps or use
   branch Stop. Already-owned results may finish; stop the entire workflow and
   start a new run for remaining steps.
-- Creation and creative-settings selects share an inset chevron and consistent
-  spacing. Their page-owned lists open below the field with matching width and
-  left alignment; long lists scroll within the space below. Arrow keys, Home/End,
+- Canvas selectors share an inset chevron and consistent spacing across creation,
+  comparison, workflow properties, quick tools, sharing, templates and export.
+  Lists match the trigger width, normally open below and can flip above near
+  the window edge. Long lists scroll within the available space. Arrow keys, Home/End,
   type-to-select and Escape provide keyboard access. Model choices show the
   configured alias (or Default model); the exact model ID and provider appear
   below the select. The creation panel scrolls as one surface when needed.
@@ -384,9 +389,9 @@ Create, Finals and Close stay on the single-row top bar.
   original dimensions and digest internally. The native tool combines
   all labels and optional common direction in one request and preserves every
   decoded source RGBA pixel outside their union, including with overlapping boxes.
-- Version review includes a selectable history, recorded settings/tool parameters,
+- Version review includes selectable history and **Details** for recorded settings/tool parameters,
   synchronized image zoom/pan, a before/after slider and synchronized video/audio
-  playback. It initially pairs the current version with another available version
+  playback. With multiple versions it initially pairs the current version with another available version
   and uses one shared preview area. Text and unsupported formats retain the regular
   result/file previews.
 - **Templates** retains the existing 20 browser templates and adds synced personal

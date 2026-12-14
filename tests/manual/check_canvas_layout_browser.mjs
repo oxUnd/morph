@@ -100,7 +100,7 @@ try {
       assert(toolbar.height <= 32, `Selection toolbar grew to ${toolbar.height}px`);
 
       await card.getByRole("button", { name: "Review image versions" }).click();
-      const review = page.getByRole("dialog", { name: "Compare creation versions" });
+      const review = page.getByRole("dialog", { name: "Compare versions" });
       await review.getByRole("img").first().waitFor();
       const bounds = await review.boundingBox();
       assert(bounds.width <= 738 && bounds.height < 440, `Oversized comparison: ${JSON.stringify(bounds)}`);
@@ -110,7 +110,12 @@ try {
       assert.equal(await card.getByRole("button", { name: "Select image generation" }).getAttribute("aria-pressed"), "true", "Comparison click reached canvas selection");
 
       await card.getByRole("button", { name: "Review image versions" }).click();
-      await review.getByRole("combobox", { name: "Right version" }).selectOption("portrait");
+      await review.getByRole("combobox", { name: "Right version" }).click();
+      await page.getByRole("option", { name: "Version 2", exact: true }).click();
+      assert.match(await review.getByRole("combobox", { name: "Left version" }).innerText(), /Version 1/);
+      await review.getByRole("combobox", { name: "Image comparison mode" }).click();
+      await page.getByRole("option", {name:"Before / after slider"}).click();
+      await review.getByRole("slider", {name:"Before after split"}).waitFor();
       await review.getByRole("region", { name: "Right comparison" }).getByRole("button", { name: "Use this version" }).click();
       await review.getByRole("button", { name: "Close version review" }).click();
       await review.waitFor({ state: "hidden" });
@@ -123,6 +128,27 @@ try {
       await connections(page);
       imageFits(await dimensions(card));
       await page.screenshot({ path: fileURLToPath(new URL(`canvas-${width}.png`, output)) });
+      await card.getByRole("button", { name: "Expand generation controls" }).click();
+      await card.getByRole("textbox", { name: "Generation node prompt" }).fill("画布长文本输入".repeat(10));
+      await page.locator('[data-canvas-item="target"]').getByRole("button", { name: "Select image generation" }).press("Enter");
+      const panel = page.getByRole("complementary", { name: "Canvas properties" });
+      if (!await panel.isVisible()) await page.getByRole("button", { name: "Open item properties" }).click();
+      const inputs = panel.getByRole("region", { name: "Generation inputs" });
+      await inputs.getByRole("combobox", { name: /Reference role for 画布/ }).waitFor();
+      for (const size of [width, 390]) {
+        await page.setViewportSize({ width: size, height: 800 });
+        await panel.getByText("Settings", { exact: true }).click();
+        const fits = await inputs.evaluate((section) => {
+          const scroller = section.closest("aside").lastElementChild;
+          const bounds = scroller.getBoundingClientRect();
+          return scroller.scrollWidth <= scroller.clientWidth &&
+            [...section.querySelectorAll("button, input, li span")].every((control) => {
+              const rect = control.getBoundingClientRect();
+              return rect.left >= bounds.left && rect.right <= bounds.right;
+            });
+        });
+        assert(fits, `Properties controls overflow at ${size}px`);
+      }
       assert.deepEqual(errors, []);
       results.push({ viewport: width, collapsed, expanded, portrait, toolbarHeight: toolbar.height, comparison: bounds, closeByPointer: true });
       console.log(JSON.stringify(results.at(-1)));

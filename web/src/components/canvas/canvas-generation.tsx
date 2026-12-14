@@ -14,6 +14,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { OutputPreview, promptHints } from "./canvas-prompt";
 import { CanvasTextarea } from "./canvas-textarea";
@@ -92,7 +93,7 @@ export function CanvasGeneration({
     <div
       data-canvas-control
       className={cn(
-        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b-xl",
+        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b",
         fitContent ? "shrink-0" : "flex-1 overflow-y-auto overscroll-contain",
       )}
     >
@@ -137,30 +138,30 @@ export function CanvasGeneration({
         {inputs.length > 0 && (
           <details
             aria-label="Creation references"
-            className="group/references min-w-0 max-w-full text-[11px] text-muted-foreground"
+            className="min-w-0 max-w-full text-[11px] text-muted-foreground"
           >
-            <summary
-              className="flex min-w-0 cursor-pointer list-none items-center gap-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+            <CanvasSummary
+              className="min-w-0 gap-1 py-0 text-[11px] font-normal"
               title={referenceLabels.join("\n")}
             >
-              <ChevronRight className="size-3 shrink-0 group-open/references:rotate-90" />
               <span className="min-w-0 truncate">
                 {inputs.length} reference{inputs.length === 1 ? "" : "s"} ·{" "}
                 {referenceLabels.join(", ")}
               </span>
-            </summary>
+            </CanvasSummary>
             <ol className="max-h-32 list-decimal space-y-0.5 overflow-y-auto overscroll-contain py-1 pl-5 [overflow-wrap:anywhere]">
               {inputs.map((item, index) => (
                 <li key={item.id}>
-                  <button
+                  <Button
+                    variant="link"
                     type="button"
                     aria-label={`Go to card: ${referenceLabels[index]}`}
                     title="Go to card"
-                    className="max-w-full rounded text-left text-primary underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-1 focus-visible:ring-ring"
+                    className="focus-visible:underline"
                     onClick={() => onReference(item.id)}
                   >
                     {referenceLabels[index]}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ol>
@@ -225,13 +226,14 @@ export function CanvasGeneration({
         )}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 py-2">
-        <button
+        <Button
+          variant="ghost"
           type="button"
           aria-label={expanded ? "Collapse generation controls" : "Expand generation controls"}
           aria-expanded={expanded}
           aria-controls={controlsId}
           title={expanded ? "Collapse generation controls" : "Expand generation controls"}
-          className="flex h-7 min-w-8 flex-1 items-center gap-1 rounded text-left text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
+          className="flex h-7 min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
           onClick={() => setDetailsOpen(!expanded)}
         >
           {expanded ? (
@@ -242,7 +244,7 @@ export function CanvasGeneration({
           <span role="status" className="truncate" title={status}>
             {status}
           </span>
-        </button>
+        </Button>
         {versions.length > 0 && (
           <CanvasVersionReview store={store} node={node} compact busy={participating} />
         )}

@@ -38,8 +38,10 @@ import { importCanvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { appendCanvas } from "@/lib/canvas-template";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
 import { CanvasCloudTemplates } from "./canvas-library";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
+import { CanvasSelect } from "./canvas-select";
 
 export { appendCanvas } from "@/lib/canvas-template";
 
@@ -318,7 +320,7 @@ export function CanvasStudio({
               {selected.length ? "Save selection" : "Save this board"}
             </label>
             <div className="mt-2 flex gap-2">
-              <input
+              <CanvasInput
                 id={`template-name-${store.sessionId}`}
                 aria-label="Workflow template name"
                 value={name}
@@ -555,7 +557,7 @@ export function CanvasBoardMenu({
         <CanvasMenuHeading>View</CanvasMenuHeading>
         <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
           <span>Snap to grid</span>
-          <input
+          <CanvasInput
             type="checkbox"
             aria-label="Snap"
             checked={state.document.settings?.snap ?? false}
@@ -570,12 +572,17 @@ export function CanvasBoardMenu({
         </label>
         <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
           <span>Show minimap</span>
-          <input type="checkbox" aria-label="Show minimap" checked={minimap} onChange={onMinimap} />
+          <CanvasInput
+            type="checkbox"
+            aria-label="Show minimap"
+            checked={minimap}
+            onChange={onMinimap}
+          />
         </label>
         {allowCollect && (
           <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
             <span>Follow new results</span>
-            <input
+            <CanvasInput
               type="checkbox"
               aria-label="Follow results"
               checked={state.document.settings?.autoCollect ?? false}
@@ -616,31 +623,31 @@ export function CanvasBoardMenu({
         <CanvasMenuHeading>Export board</CanvasMenuHeading>
         <label className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
           Area
-          <select
+          <CanvasSelect
             aria-label="Export area"
             value={exportScope}
-            onChange={(event) => setExportScope(event.target.value as typeof exportScope)}
-            className="rounded border bg-background p-1"
-          >
-            <option value="board">Whole board</option>
-            <option value="selection" disabled={!selected.length}>
-              Selection
-            </option>
-            <option value="frames">PDF page per frame</option>
-          </select>
+            className="w-40"
+            onValueChange={(value) => setExportScope(value as typeof exportScope)}
+            options={[
+              { value: "board", label: "Whole board" },
+              { value: "selection", label: "Selection", disabled: !selected.length },
+              { value: "frames", label: "PDF page per frame" },
+            ]}
+          />
         </label>
         <label className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
           Resolution
-          <select
+          <CanvasSelect
             aria-label="Export resolution"
             value={exportScale}
-            onChange={(event) => setExportScale(Number(event.target.value))}
-            className="rounded border bg-background p-1"
-          >
-            <option value={1}>1×</option>
-            <option value={2}>2×</option>
-            <option value={4}>4×</option>
-          </select>
+            className="w-20"
+            onValueChange={(value) => setExportScale(Number(value))}
+            options={[
+              { value: "1", label: "1×" },
+              { value: "2", label: "2×" },
+              { value: "4", label: "4×" },
+            ]}
+          />
         </label>
         <p className="px-3 py-1 text-[10px] text-muted-foreground">
           Raster exports fit within 8192 px / 32 megapixels. JSON and ZIP contain the whole project.

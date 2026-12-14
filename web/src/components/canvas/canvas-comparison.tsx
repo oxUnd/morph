@@ -4,6 +4,8 @@ import { useManagedFile } from "@/hooks/use-managed-file";
 import type { CanvasFileItem } from "@/lib/canvas-creative";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
+import { CanvasSelect } from "./canvas-select";
 
 export function CanvasComparison({
   sessionId,
@@ -138,18 +140,17 @@ export function CanvasComparison({
             >
               <RotateCcw />
             </Button>
-            <label className="ml-auto text-xs">
-              Compare{" "}
-              <select
-                aria-label="Image comparison mode"
-                value={mode}
-                onChange={(event) => setMode(event.target.value as typeof mode)}
-                className="rounded border bg-background p-1"
-              >
-                <option value="side">Side by side</option>
-                <option value="slider">Before / after slider</option>
-              </select>
-            </label>
+
+            <CanvasSelect
+              aria-label="Image comparison mode"
+              value={mode}
+              className="ml-auto w-40"
+              onValueChange={(value) => setMode(value as typeof mode)}
+              options={[
+                { value: "side", label: "Side by side" },
+                { value: "slider", label: "Before / after slider" },
+              ]}
+            />
           </>
         ) : (
           <>
@@ -162,7 +163,7 @@ export function CanvasComparison({
             >
               {playing ? <Pause /> : <Play />}
             </Button>
-            <input
+            <CanvasInput
               type="range"
               aria-label="Synchronized playback position"
               min={0}
@@ -186,7 +187,7 @@ export function CanvasComparison({
         )}
       </div>
       <div
-        className={`relative h-52 touch-none overflow-hidden bg-muted/30 ${mode === "side" || !images ? "grid grid-cols-2 gap-px" : ""}`}
+        className={`relative h-[clamp(8rem,30dvh,12rem)] touch-none overflow-hidden bg-muted/30 ${mode === "side" || !images ? "grid grid-cols-2 gap-px" : ""}`}
         onPointerDown={(event) => {
           if (!images || view.zoom === 1) return;
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -235,7 +236,7 @@ export function CanvasComparison({
         )}
       </div>
       {images && mode === "slider" && (
-        <input
+        <CanvasInput
           type="range"
           aria-label="Before after split"
           min={0}

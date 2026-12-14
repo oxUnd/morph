@@ -337,11 +337,11 @@ describe("current Chat-owned Canvas server journey", () => {
         }),
       );
       await waitFor(() => expect(stream.getSnapshot().state.turnId).toBe(`chat-${modality}-2`));
-      const second = await finish();
+      await finish();
       fireEvent.click(screen.getByRole("button", { name: `Review ${modality} versions` }));
-      const review = await screen.findByRole("dialog", { name: "Compare creation versions" });
-      expect(within(review).getByLabelText("Left version")).toHaveProperty("value", first);
-      expect(within(review).getByLabelText("Right version")).toHaveProperty("value", second);
+      const review = await screen.findByRole("dialog", { name: "Compare versions" });
+      expect(within(review).getByLabelText("Left version").textContent).toContain("Version 1");
+      expect(within(review).getByLabelText("Right version").textContent).toContain("Version 2");
       const left = within(review).getByRole("region", { name: "Left comparison" });
       fireEvent.click(within(left).getByRole("button", { name: "Use this version" }));
       fireEvent.click(within(left).getByRole("button", { name: "Mark final" }));

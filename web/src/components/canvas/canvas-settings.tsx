@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
+import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput, CanvasSummary } from "./canvas-fields";
 import { CanvasSelect } from "./canvas-select";
 
 export function CanvasCreativeSettings({
@@ -66,7 +68,7 @@ export function CanvasCreativeSettings({
     !invalidDuration
       ? units * (settings?.count ?? 1)
       : undefined;
-  const field = "mt-1 h-7 w-full rounded border border-input bg-background px-2 text-foreground";
+
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3 text-[11px]">
       <label htmlFor={`${fieldId}-model`} className="block text-muted-foreground">
@@ -118,13 +120,14 @@ export function CanvasCreativeSettings({
       {(invalidSize || invalidDuration) && (
         <p role="status" className="text-destructive">
           Saved settings are not supported by this model.{" "}
-          <button
+          <Button
+            variant="link"
             type="button"
             className="underline"
             onClick={() => onChange({ ...settings, size: undefined, duration: undefined })}
           >
             Use recommended settings
-          </button>
+          </Button>
         </p>
       )}
       {(modality === "image" || modality === "video") && sizes.length > 0 && (
@@ -154,25 +157,23 @@ export function CanvasCreativeSettings({
       )}
       {modality === "image" && (
         <details>
-          <summary className="cursor-pointer text-muted-foreground">
-            Style and seed (optional)
-          </summary>
+          <CanvasSummary>Style and seed (optional)</CanvasSummary>
           <div className="mt-2 space-y-2">
             <label className="block text-muted-foreground">
               Style direction
-              <input
+              <CanvasInput
                 aria-label="Generation style"
                 maxLength={2000}
                 value={settings?.style ?? ""}
                 onChange={(event) =>
                   onChange({ ...settings, style: event.target.value || undefined })
                 }
-                className={field}
+                className="mt-1"
               />
             </label>
             <label className="block text-muted-foreground">
               Seed
-              <input
+              <CanvasInput
                 aria-label="Generation seed"
                 type="number"
                 min={0}
@@ -188,20 +189,21 @@ export function CanvasCreativeSettings({
                       : undefined,
                   })
                 }
-                className={field}
+                className="mt-1"
               />
             </label>
             {model && !model.seed && (
               <p className="text-muted-foreground">
                 The selected adapter does not support seeds.{" "}
                 {settings?.seed !== undefined && (
-                  <button
+                  <Button
+                    variant="link"
                     type="button"
                     className="underline"
                     onClick={() => onChange({ ...settings, seed: undefined })}
                   >
                     Clear seed
-                  </button>
+                  </Button>
                 )}
               </p>
             )}
@@ -288,9 +290,14 @@ export function CanvasCreativeSettings({
         <p role="status" className="text-muted-foreground">
           Model options could not be loaded. Retry loading the configured options before choosing a
           model.
-          <button type="button" className="ml-1 underline" onClick={() => void models.refetch()}>
+          <Button
+            variant="link"
+            type="button"
+            className="ml-1 underline"
+            onClick={() => void models.refetch()}
+          >
             Retry
-          </button>
+          </Button>
         </p>
       )}
     </fieldset>

@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { ArrowUpRight, Copy, Flag, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "@/components/markdown";
+import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import {
@@ -14,6 +15,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasSummary } from "./canvas-fields";
 import { outputIcons, promptHints } from "./canvas-prompt";
 import { type ModelCatalog, ReferenceMeter, selectedUsage } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
@@ -101,7 +103,7 @@ export function CanvasCreation({
         </fieldset>
       )}
       <ReferenceMeter usage={usage} />
-      <textarea
+      <Textarea
         aria-label="Creative direction"
         value={direction}
         maxLength={20_000}
@@ -146,10 +148,10 @@ export function CanvasCreation({
         </Button>
       </div>
       <details className="mt-3 border-t border-border pt-2 text-[11px]">
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
+        <CanvasSummary>
           <SlidersHorizontal className="size-3.5" />
           Creative settings
-        </summary>
+        </CanvasSummary>
         <div className="pt-3">
           <CanvasCreativeSettings
             sessionId={store.sessionId}
@@ -198,11 +200,12 @@ export function CanvasFinals({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          data-canvas-control
           aria-label="Final deliverables"
           sideOffset={8}
           collisionPadding={12}
           align="end"
-          className="z-50 max-h-[70dvh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-border bg-popover p-4 shadow-lg outline-none"
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(24rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-xl border border-border bg-popover p-4 shadow-lg outline-none"
         >
           <h3 className="text-sm font-medium">Final deliverables</h3>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -210,7 +213,7 @@ export function CanvasFinals({
           </p>
           {!finals.length && (
             <p className="py-5 text-sm text-muted-foreground">
-              Compare a step's versions, then mark your chosen result final.
+              Review a step’s results and mark a version final.
             </p>
           )}
           {finals.map(({ node, version }) => {

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import type { CanvasDocument } from "@/lib/canvas";
 import { canvasBoardItems, canvasReferenceLabel, currentVersion } from "@/lib/canvas-creative";
 import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
 import { CanvasMenu } from "./canvas-menu";
 
 export function CanvasNavigator({
@@ -56,20 +57,21 @@ export function CanvasNavigator({
       >
         <label className="block px-2 pt-2 text-[11px] text-muted-foreground">
           Find a card by name, content or ID
-          <input
+          <CanvasInput
             autoComplete="off"
             aria-label="Search canvas cards"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="mt-1 h-8 w-full rounded border border-input bg-background px-2 text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="mt-1"
           />
         </label>
         <ul aria-label="Matching canvas cards" className="mt-1 max-h-72 overflow-y-auto">
           {items.map((item) => (
             <li key={item.id}>
-              <button
+              <Button
+                variant="ghost"
                 type="button"
-                className="w-full rounded px-2 py-1.5 text-left text-[11px] outline-none hover:bg-accent focus-visible:bg-accent"
+                className="block h-auto w-full rounded-md px-2 py-1.5 text-left font-normal focus-visible:bg-accent"
                 aria-label={`Go to ${canvasReferenceLabel(item)} (${item.id})`}
                 onClick={() => {
                   navigating.current = true;
@@ -81,7 +83,7 @@ export function CanvasNavigator({
                 <span className="block truncate text-[10px] text-muted-foreground">
                   {item.kind === "generation" ? item.modality : item.kind} · {item.id}
                 </span>
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
