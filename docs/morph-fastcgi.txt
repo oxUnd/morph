@@ -459,7 +459,7 @@ The editor supplies source dimensions and a digest. The server builds img_gen
 regions with pixel bboxes and prompts. The claim guard binds the regions and
 source identity. Width, height and digest travel through the authorized
 execution context. The first reference supplies all coordinates and protected
-pixels. Up to nine additional image references can guide rectangle edits.
+pixels. The model limit includes the source and all image guides.
 The native tool builds one unified request, maps its candidate to source dimensions
 once, and restores every decoded source RGBA pixel outside the region union.
 Version review offers synchronized image zoom/pan, a before/after slider and

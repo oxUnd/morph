@@ -25,6 +25,8 @@ int config_model_key_valid(const char *key);
 const struct config_model_entry *config_model_default(const struct config *config,
 						     const char *type);
 void config_model_entry_defaults(const char *type, struct config_model_entry *out);
+int config_reference_options(const nb_toml_value *table, const char *type,
+			     struct reference_options *out);
 int config_model_entry_load(const nb_toml_value *table, struct config_model_entry *out);
 int config_model_entry_override(const nb_toml_value *table, struct config_model_entry *out);
 int config_model_options_load(const nb_toml_value *models, struct config_models *out);

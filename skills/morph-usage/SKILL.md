@@ -246,9 +246,12 @@ Do not assume an older installed binary supports unreleased source changes.
   and optional audio generation.
   Configuring one does not automatically configure the others.
 - Use the Web workbench to select image regions. For direct `img_gen` edits,
-  pass 1–8 `regions` with pixel bboxes on image#1 and prompts. Select up to
-  nine guides under Reference images. Use `reference_images` even for one file.
+  pass 1–8 `regions` with pixel bboxes on image#1 and prompts. Select guides
+  under Reference images. The source counts against the model limit. Use `reference_images` even for one file.
   Put style in `prompt` and select a configured alias with `model_key`.
+- Check [reference limits](references/configuration.md#reference-limits) for the
+  active model or requested alias before preparing files. Keep every selected
+  input when changing models and resolve overflow before running.
 - Image generation and edits use network idle timeouts. On timeout or a
   failed image download, check the provider before resubmitting. An image
   may already have been generated. See [image timeouts](references/configuration.md#image-timeouts).

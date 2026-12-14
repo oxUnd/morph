@@ -121,7 +121,12 @@ static int volcengine_video_capabilities(const struct model *model, struct video
 		return NB_ERR_INVAL;
 	memset(caps, 0, sizeof(*caps));
 	caps->supports_generate = 1;
-	caps->supports_reference_images = 1;
+	struct reference_limits limits = model_reference_limits(model, 1);
+	caps->supports_reference_images = limits.images > 0;
+	caps->supports_multi_reference_images = limits.images > 1;
+	caps->supports_reference_videos = limits.videos > 0;
+	caps->supports_reference_audios = limits.audios > 0;
+	caps->supports_generate_audio = limits.audios > 0;
 	if (!model->model_id[0])
 		return MORPH_ERR_NOT_CONFIGURED;
 	model_id = model->model_id;
@@ -129,11 +134,6 @@ static int volcengine_video_capabilities(const struct model *model, struct video
 		return 0;
 	if (major > 1 || (major == 1 && minor >= 5))
 		caps->supports_generate_audio = 1;
-	if (major >= 2) {
-		caps->supports_multi_reference_images = 1;
-		caps->supports_reference_videos = 1;
-		caps->supports_reference_audios = 1;
-	}
 	if (major == 2 && (minor == 0 || minor == 5)) {
 		caps->min_duration = 4;
 		caps->max_duration = minor == 0 ? 15 : 30;

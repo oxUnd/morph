@@ -28,6 +28,7 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 	struct canvas_execution_tool *context = data;
 	const struct tool_runtime_context *runtime = result->runtime;
 	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(input);
+	struct canvas_reference_error diagnostic = {0};
 	char session[64];
 	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
 	int rc = canvas_tool_session(context->store, runtime, session);
@@ -60,7 +61,7 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 
 			rc = canvas_execution_submit(context->bridge, context->store, session,
 						     runtime->user_id, request, context->preview,
-						     &json);
+						     &json, &diagnostic);
 			if (!rc && !context->preview) {
 				const char *id = cJSON_GetStringValue(
 					cJSON_GetObjectItemCaseSensitive(request, "request_id"));
@@ -79,6 +80,12 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 
 	if (!rc)
 		return tool_result_success_json_text_copy(result, json);
+
+	if (*diagnostic.message) {
+		int failure = tool_result_error_copy(result, "reference_limit",
+						    diagnostic.message);
+		return failure ? failure : rc;
+	}
 
 	int response = tool_result_error_copy(
 		result, rc == NB_ERR_AGAIN ? "canvas_revision_conflict" : "canvas_execution_failed",

@@ -148,8 +148,69 @@ static int execution_settings_validate(const cJSON *document, const cJSON *node,
 	return NB_OK;
 }
 
+static int execution_reference_check(const cJSON *document, const cJSON *node,
+				     const cJSON *choice, const cJSON *request,
+				     struct canvas_reference_error *error)
+{
+	const cJSON *controls = cJSON_GetObjectItemCaseSensitive(choice, "controls");
+	const cJSON *total = cJSON_GetObjectItemCaseSensitive(controls, "max_total_references");
+	if (!total)
+		return NB_OK;
+
+	struct reference_limits limits = {
+		.images = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(
+			controls, "max_reference_images")),
+		.videos = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(
+			controls, "max_reference_videos")),
+		.audios = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(
+			controls, "max_reference_audios")),
+		.total = total->valueint,
+	};
+	const char *id = execution_text(node, "id");
+	const char *const kinds[] = {"image", "video", "audio"};
+	int counts[3] = {0};
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
+	const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
+	const cJSON *edge;
+	cJSON_ArrayForEach(edge, edges) {
+		if (strcmp(execution_text(edge, "target"), id) ||
+		    !strcmp(execution_text(edge, "role"), "mask"))
+			continue;
+
+		const char *kind = execution_text(edge, "type");
+		if (!*kind) {
+			const cJSON *item;
+			cJSON_ArrayForEach(item, items) {
+				if (strcmp(execution_text(item, "id"), execution_text(edge, "source")))
+					continue;
+
+				const cJSON *file = cJSON_GetObjectItemCaseSensitive(item, "file");
+				kind = file ? execution_text(file, "mime") :
+					      execution_text(item, "modality");
+				break;
+			}
+		}
+
+		for (size_t i = 0; i < NB_ARRAY_SIZE(kinds); i++) {
+			if (!strncmp(kind, kinds[i], strlen(kinds[i])))
+				counts[i]++;
+		}
+	}
+
+	if (!strcmp(execution_text(request, "revision_node"), id)) {
+		for (size_t i = 0; i < NB_ARRAY_SIZE(kinds); i++) {
+			if (!strcmp(execution_text(node, "modality"), kinds[i]))
+				counts[i]++;
+		}
+	}
+
+	return reference_counts_check(limits, counts[0], counts[1], counts[2],
+				      error->message, sizeof(error->message));
+}
+
 static int execution_models_validate(struct fcgi_bridge *bridge, const char *session,
-				     const char *actor, const cJSON *document, const cJSON *plan)
+				     const char *actor, const cJSON *document, const cJSON *plan,
+				     const cJSON *request, struct canvas_reference_error *error)
 {
 	cJSON *models NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	int rc = fcgi_bridge_session_request(bridge, actor, session, "model.get", NULL, &models);
@@ -206,8 +267,12 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 		     choice = choice->next) {
 			if (!strcmp(execution_text(choice, "key"), key) &&
 			    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, "configured"))) {
-				int settings_rc =
-					execution_settings_validate(document, node, choice);
+				int settings_rc = execution_reference_check(document, node,
+					choice, request, error);
+				if (!settings_rc)
+					settings_rc = execution_settings_validate(document, node,
+						choice);
+
 				if (settings_rc != NB_OK)
 					return settings_rc;
 
@@ -224,7 +289,7 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 
 int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const cJSON *request,
-			    bool preview, char **out)
+			    bool preview, char **out, struct canvas_reference_error *error)
 {
 	const char *id = execution_text(request, "request_id");
 	const char *revision = execution_text(request, "revision");
@@ -263,7 +328,8 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	rc = canvas_run_plan(document, request, &plan);
 	if (rc == NB_OK)
-		rc = execution_models_validate(bridge, session, actor, document, plan);
+		rc = execution_models_validate(bridge, session, actor, document, plan, request,
+					       error);
 
 	if (rc)
 		return rc;

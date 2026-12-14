@@ -760,6 +760,11 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		return NB_ERR_UNSUPPORTED;
 	}
 
+	rc = reference_counts_check(model_reference_limits(self, 0), image_count, 0, 0,
+		self->last_error, sizeof(self->last_error));
+	if (rc)
+		return rc;
+
 	for (int index = 0; index < image_count; index++) {
 		rc = image_input_snapshot_create(image_paths[index], output_dir,
 						 &snapshots.references[index]);

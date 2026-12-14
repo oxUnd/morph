@@ -54,7 +54,8 @@ int config_model_type_supported(const char *type)
 
 int config_model_key_valid(const char *key)
 {
-	if (!key || !*key || strlen(key) >= CONFIG_MODEL_KEY_MAX || !strcmp(key, "models"))
+	if (!key || !*key || strlen(key) >= CONFIG_MODEL_KEY_MAX || !strcmp(key, "models") ||
+	    !strcmp(key, "capabilities"))
 		return 0;
 
 	for (size_t i = 0; i < sizeof(model_fields) / sizeof(model_fields[0]); i++) {
@@ -128,6 +129,73 @@ void config_model_entry_defaults(const char *type, struct config_model_entry *ou
 		out->timeout_seconds = 300;
 		out->retry_count = 3;
 	}
+}
+
+int config_reference_options(const nb_toml_value *table, const char *type,
+			     struct reference_options *out)
+{
+	const nb_toml_value *caps = nb_toml_table_get_cstr(table, "capabilities");
+	if (!caps)
+		return NB_OK;
+
+	int video = !strcmp(type, "video");
+	if ((!video && strcmp(type, "image")) || nb_toml_type_of(caps) != NB_TOML_TABLE)
+		return NB_ERR_INVAL;
+
+	struct reference_limits *limits = &out->limits;
+	const int images = video ? VIDEO_GEN_MAX_REFERENCE_IMAGES : IMAGE_GEN_MAX_REFERENCE_IMAGES;
+	const struct {
+		const char *key;
+		int *field;
+		int max;
+	} fields[] = {
+		{"max_reference_images", &limits->images, images},
+		{"max_total_references", &limits->total, video ? VIDEO_GEN_MAX_REFERENCES : images},
+		{"max_reference_videos", &limits->videos, VIDEO_GEN_MAX_REFERENCE_VIDEOS},
+		{"max_reference_audios", &limits->audios, VIDEO_GEN_MAX_REFERENCE_AUDIOS},
+		{"reference_video_min_seconds", &limits->video_min, 86400},
+		{"reference_video_max_seconds", &limits->video_max, 86400},
+		{"reference_video_total_seconds", &limits->video_total, 86400},
+		{"reference_audio_min_seconds", &limits->audio_min, 86400},
+		{"reference_audio_max_seconds", &limits->audio_max, 86400},
+		{"reference_audio_total_seconds", &limits->audio_total, 86400},
+	};
+	for (size_t i = 0; i < nb_toml_table_size(caps); i++) {
+		nb_str key = nb_toml_table_key_at(caps, i);
+		const nb_toml_value *value = nb_toml_table_value_at(caps, i);
+		if (nb_str_eq(key, NB_STR_LIT("instructions"))) {
+			if (nb_toml_type_of(value) != NB_TOML_STRING ||
+			    nb_str_copy_to(nb_toml_string(value), out->instructions,
+					   sizeof(out->instructions)))
+				return NB_ERR_INVAL;
+
+			continue;
+		}
+
+		size_t count = video ? sizeof(fields) / sizeof(fields[0]) : 2;
+		size_t index = 0;
+		while (index < count && !nb_str_eq(key, nb_str_from_cstr(fields[index].key)))
+			index++;
+
+		if (index == count || nb_toml_type_of(value) != NB_TOML_INTEGER)
+			return NB_ERR_INVAL;
+
+		int64_t number = nb_toml_integer(value);
+		if (number < 0 || number > fields[index].max)
+			return NB_ERR_RANGE;
+
+		*fields[index].field = number ? (int)number : -1;
+	}
+
+	if ((limits->video_min > 0 &&
+	     ((limits->video_max > 0 && limits->video_min > limits->video_max) ||
+	      (limits->video_total > 0 && limits->video_min > limits->video_total))) ||
+	    (limits->audio_min > 0 &&
+	     ((limits->audio_max > 0 && limits->audio_min > limits->audio_max) ||
+	      (limits->audio_total > 0 && limits->audio_min > limits->audio_total))))
+		return NB_ERR_INVAL;
+
+	return NB_OK;
 }
 
 int config_model_entry_load(const nb_toml_value *table, struct config_model_entry *out)
@@ -234,6 +302,9 @@ int config_model_resolve(const struct config *config, const char *type, const ch
 	const nb_toml_value *entry = nb_toml_table_get_cstr(models, type);
 	config_model_entry_defaults(type, out);
 	int rc = config_model_entry_load(entry, out);
+	if (!rc)
+		rc = config_reference_options(entry, type, &out->references);
+
 	if (rc != NB_OK || !key || !*key)
 		return rc;
 
@@ -247,7 +318,12 @@ int config_model_resolve(const struct config *config, const char *type, const ch
 	if (!found)
 		return NB_ERR_NOT_FOUND;
 
-	rc = config_model_entry_override(nb_toml_table_get_cstr(entry, key), out);
+	const nb_toml_value *option = nb_toml_table_get_cstr(entry, key);
+	memset(&out->references, 0, sizeof(out->references));
+	rc = config_model_entry_override(option, out);
+	if (!rc)
+		rc = config_reference_options(option, type, &out->references);
+
 
 	return rc;
 }

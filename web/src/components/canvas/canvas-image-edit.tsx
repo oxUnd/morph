@@ -254,9 +254,19 @@ export function CanvasImageEdit({
   const [error, setError] = useState("");
   const choices = models.data?.model_catalog.image ?? [];
   const selectedModel = choices.find((choice) => choice.key === modelKey);
+  const guideLimit = Math.max(
+    0,
+    Math.min(
+      selectedModel?.controls?.max_reference_images ?? 10,
+      selectedModel?.controls?.max_total_references ?? 16,
+    ) - 1,
+  );
+  const guideOverflow = canGuide && guides.length > guideLimit;
   const supports = (choice: (typeof choices)[number]) =>
     choice.configured &&
     choice.controls?.supports_edit === true &&
+    choice.controls.max_reference_images !== 0 &&
+    choice.controls.max_total_references !== 0 &&
     (!(operation === "expand" || (operation === "inpaint" && mode === "brush")) ||
       choice.controls.supports_mask === true) &&
     (operation !== "remove_background" || choice.controls.supports_background === true);
@@ -367,6 +377,7 @@ export function CanvasImageEdit({
       let input = snapshot;
       let sourceSha256 = content.data.sha256;
       const references = [source.id];
+      if (guideOverflow) throw new Error("Remove excess reference images or change model.");
       if (canGuide) {
         for (const id of guides) {
           const guide = snapshot.items.find((item) => item.id === id);
@@ -562,6 +573,7 @@ export function CanvasImageEdit({
     !!createdId ||
     content.isError ||
     unavailable ||
+    guideOverflow ||
     (selecting && !selected) ||
     (action === "inpaint" && !direction.trim());
   const sourceOwner = boardDocument.items.find((item) => item.id === referenceId);
@@ -980,9 +992,17 @@ export function CanvasImageEdit({
                   </p>
                 </div>
               )}
+              {guideOverflow && (
+                <p role="alert" className="mb-2 text-xs text-destructive">
+                  Remove {guides.length - guideLimit} reference image
+                  {guides.length - guideLimit === 1 ? "" : "s"} or change model.
+                </p>
+              )}
               {canGuide && guideOptions.length > 0 && (
                 <details className="mb-4 rounded-lg border border-border p-3 text-xs">
-                  <summary className="cursor-pointer">Reference images · {guides.length}/9</summary>
+                  <summary className="cursor-pointer">
+                    Reference images · {guides.length}/{guideLimit}
+                  </summary>
                   <p className="my-2 text-muted-foreground">
                     Edit image#1 ({source.file.name}). Mention image#2 and later references in your
                     instructions.
@@ -995,7 +1015,7 @@ export function CanvasImageEdit({
                           <input
                             type="checkbox"
                             checked={index >= 0}
-                            disabled={index < 0 && guides.length >= 9}
+                            disabled={index < 0 && guides.length >= guideLimit}
                             onChange={() =>
                               setGuides((ids) =>
                                 ids.includes(id)

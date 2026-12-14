@@ -15,10 +15,12 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
 import { outputIcons, promptHints } from "./canvas-prompt";
+import { type ModelCatalog, ReferenceMeter, selectedUsage } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
 import { CanvasCreativeSettings } from "./canvas-settings";
 
 export function CanvasCreation({
+  catalog,
   store,
   references,
   onCreated,
@@ -26,6 +28,7 @@ export function CanvasCreation({
 }: {
   store: CanvasStore;
   references: string[];
+  catalog?: ModelCatalog;
   onCreated: (id: string) => void;
   onClose: () => void;
 }) {
@@ -36,6 +39,7 @@ export function CanvasCreation({
   const inputs = store
     .getSnapshot()
     .document.items.filter((item) => references.includes(item.id) && item.kind !== "frame");
+  const usage = selectedUsage(catalog, modality, settings, inputs);
   const OutputIcon = outputIcons[modality];
   function create() {
     try {
@@ -64,7 +68,7 @@ export function CanvasCreation({
       className="absolute inset-x-4 bottom-16 z-20 mx-auto max-h-[calc(100%-6rem)] max-w-xl overflow-y-auto rounded-2xl bg-card p-4 shadow-xl ring-1 ring-border focus-within:ring-primary/50"
       onSubmit={(event) => {
         event.preventDefault();
-        if (direction.trim()) create();
+        if (direction.trim() && !usage?.error) create();
       }}
     >
       <div className="mb-3 flex items-center gap-2">
@@ -96,6 +100,7 @@ export function CanvasCreation({
           ))}
         </fieldset>
       )}
+      <ReferenceMeter usage={usage} />
       <textarea
         aria-label="Creative direction"
         value={direction}
@@ -106,7 +111,7 @@ export function CanvasCreation({
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            if (direction.trim()) create();
+            if (direction.trim() && !usage?.error) create();
           }
         }}
       />
@@ -134,7 +139,7 @@ export function CanvasCreation({
           className="ml-auto h-8 gap-1.5 rounded-lg px-3 text-xs"
           size="sm"
           type="submit"
-          disabled={!direction.trim()}
+          disabled={!direction.trim() || !!usage?.error}
         >
           Generate
           <ArrowUpRight />

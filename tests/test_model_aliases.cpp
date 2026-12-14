@@ -58,6 +58,68 @@ protected:
 	}
 };
 
+TEST_F(ModelAliasTest, ReferenceLimitsFollowAliasesAndNeverPublishPrivateGuidance)
+{
+	auto config = Load(R"(
+[model.video]
+model="doubao-seedance-2-0-mini-260615"
+models=["gateway","flash"]
+[model.video.capabilities]
+max_reference_images=6
+instructions="Base guidance"
+[model.video.gateway]
+model="ep-test"
+[model.video.gateway.capabilities]
+max_reference_images=4
+max_reference_videos=2
+max_total_references=5
+reference_video_total_seconds=9
+instructions="Gateway guidance"
+[model.video.flash]
+model="doubao-seedance-2-5-flash-260901"
+[model.video.flash.capabilities]
+max_reference_audios=0
+)");
+	struct config_model_entry entry{};
+	EXPECT_EQ(config->models.video.references.limits.images, 6);
+	ASSERT_EQ(config_model_resolve(config.get(), "video", "gateway", &entry), NB_OK);
+	struct model *model NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "video", &entry, &model), NB_OK);
+	auto limits = model_reference_limits(model, 1);
+	EXPECT_EQ(limits.images, 4);
+	EXPECT_EQ(limits.videos, 2);
+	EXPECT_EQ(limits.video_total, 9);
+	EXPECT_STREQ(model->references.instructions, "Gateway guidance");
+	EXPECT_EQ(reference_counts_check(limits, 4, 2, 0, nullptr, 0), NB_ERR_INVAL);
+	cJSON *controls NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(model_generation_controls_with_options("video", entry.provider, entry.adapter,
+		entry.model, &entry.references, &controls), NB_OK);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(controls, "max_total_references")), 5);
+	EXPECT_FALSE(cJSON_HasObjectItem(controls, "instructions"));
+	ASSERT_EQ(config_model_resolve(config.get(), "video", "flash", &entry), NB_OK);
+	EXPECT_STREQ(entry.references.instructions, "");
+	struct model *flash NB_CLEANUP(model_owner_cleanup) = nullptr;
+	ASSERT_EQ(model_configured_create(nullptr, "video", &entry, &flash), NB_OK);
+	limits = model_reference_limits(flash, 1);
+	EXPECT_EQ(limits.images, 10);
+	EXPECT_EQ(limits.audios, 0);
+}
+
+TEST_F(ModelAliasTest, ImageReferenceCountsUseAdapterAndFamily)
+{
+	for (const auto &item : std::vector<std::pair<const char *, int>>{
+		{"doubao-seedream-4-0-260415", 14}, {"doubao-seedream-5-0-flash-260915", 10},
+		{"gpt-image-2", 16}, {"dall-e-3", 0}}) {
+		cJSON *controls NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+		const char *provider = item.first[0] == 'd' && item.first[1] == 'o'
+			? "volcengine" : "openai";
+		ASSERT_EQ(model_generation_controls_copy("image", provider, "", item.first,
+			&controls), NB_OK);
+		EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(controls,
+			"max_reference_images")), item.second);
+	}
+}
+
 TEST_F(ModelAliasTest, LegacyDefaultsRemainUsableWithoutOptions)
 {
 	auto config = Load("[model.text]\nmodel='legacy-model'\nmax_tokens=1000\n");
@@ -204,6 +266,12 @@ TEST_F(ModelAliasTest, RejectsAmbiguousMissingAndMalformedOptions)
 		"[model.audio]\nmodels=[1]\n",
 		"[model.text]\nmodels=['bad.key']\n[model.text.'bad.key']\nmodel='a'\n",
 		"[model.text]\nmodels=['model']\n",
+		"[model.image.capabilities]\nmax_reference_images=17\n",
+		"[model.video.capabilities]\nmax_reference_videos=-1\n",
+		"[model.video.capabilities]\nreference_video_min_seconds=7\n"
+		"reference_video_max_seconds=3\n",
+		"[model.image.capabilities]\nmax_reference_videos=2\n",
+		"[model.text.capabilities]\ninstructions='wrong'\n",
 		"[model.image.hidden]\nmodel='a'\n",
 		"[model.text]\nmodels=['fast']\n[model.text.fast]\nmodel='a'\nmax_token=10\n",
 		"[model.text]\nmodels=['fast']\n[model.text.fast]\nmodel=''\n",

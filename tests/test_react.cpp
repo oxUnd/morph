@@ -18,7 +18,9 @@
 #include "agent/tool_runtime.h"
 #include "agent/tools/apply_patch.h"
 #include "agent/tools/exec_tool.h"
+#include "agent/tools/img_gen.h"
 #include "agent/tools/img_qa.h"
+#include "agent/tools/vid_gen.h"
 #include "agent/tools/request_permissions.h"
 #include "agent/tokenizer.h"
 #include "models/llm.h"
@@ -1033,6 +1035,32 @@ TEST_F(ReactTest, OwnedResponsesHandleErrorCancellationAndIterationLimit)
 		EXPECT_EQ(tool_unregister(&tools, "test_tool"), 0);
 		EXPECT_EQ(tool_unregister(&tools, "late_tool"), 0);
 	}
+}
+
+TEST_F(ReactTest, MediaInstructionsFollowTheSelectedModelAndToolAvailability)
+{
+	struct model video = {};
+	std::strcpy(video.provider, "volcengine");
+	std::strcpy(video.model_id, "doubao-seedance-2-0-mini-260615");
+	std::strcpy(video.api_key, "credential-excluded");
+	std::strcpy(video.references.instructions, "Prefer source motion.");
+	ASSERT_EQ(vid_gen_init(&tools, &video, nullptr), NB_OK);
+	auto *ctx = react_context_create(&tools, tok, &cfg, nullptr);
+	ASSERT_NE(ctx, nullptr);
+	ctx->tool_models.video = &video;
+	char *first NB_CLEANUP(nb_charp_cleanup) = react_system_prompt_create(ctx);
+	EXPECT_NE(std::string(first).find("images=9, videos=3, audios=3"), std::string::npos);
+	EXPECT_NE(std::string(first).find("Prefer source motion."), std::string::npos);
+	EXPECT_EQ(std::string(first).find("credential-excluded"), std::string::npos);
+	std::strcpy(video.model_id, "doubao-seedance-2-5-flash-260901");
+	video.references = {};
+	char *second NB_CLEANUP(nb_charp_cleanup) = react_system_prompt_create(ctx);
+	EXPECT_NE(std::string(second).find("images=10, videos=5, audios=5"), std::string::npos);
+	EXPECT_EQ(std::string(second).find("Prefer source motion."), std::string::npos);
+	EXPECT_EQ(tool_disable(&tools, "vid_gen"), NB_OK);
+	char *disabled NB_CLEANUP(nb_charp_cleanup) = react_system_prompt_create(ctx);
+	EXPECT_EQ(std::string(disabled).find("vid_gen active"), std::string::npos);
+	react_context_destroy(ctx);
 }
 
 TEST_F(ReactTest, CreateDestroy) {
@@ -5527,6 +5555,43 @@ TEST_F(PromptModeTest, ExplicitEmptyReplacementKeepsCoreAndRuntimeLimits)
 		"\nRuntime limits:\n- Maximum " + std::to_string(ctx->max_iterations) +
 		" tool-calling iterations.\n\n";
 	EXPECT_EQ(expected, capt->system_prompt);
+}
+
+TEST_F(PromptModeTest, MediaLimitsSurviveReplacementWithoutDuplication)
+{
+	struct model image = {};
+	struct model video = {};
+	std::strcpy(image.provider, "volcengine");
+	std::strcpy(image.model_id, "doubao-seedream-4-0-250828");
+	image.references.limits.images = 6;
+	std::strcpy(video.provider, "volcengine");
+	std::strcpy(video.model_id, "doubao-seedance-2-0-260128");
+	std::strcpy(video.references.instructions, "Keep the original clip.");
+	ASSERT_EQ(img_gen_init(&tools, &image, tctx), NB_OK);
+	ASSERT_EQ(vid_gen_init(&tools, &video, tctx), NB_OK);
+	ctx->tool_models.image = &image;
+	ctx->tool_models.video = &video;
+	ctx->system_prompt = strdup("Custom behavior only.");
+	ASSERT_NE(ctx->system_prompt, nullptr);
+
+	for (int replace : {0, 1}) {
+		ctx->system_prompt_replace = replace;
+		ASSERT_EQ(react_run(ctx, "hello", nullptr, nullptr), NB_OK);
+		ASSERT_NE(capt->system_prompt, nullptr);
+		const std::string prompt = capt->system_prompt;
+		const auto custom = prompt.find(ctx->system_prompt);
+		ASSERT_NE(custom, std::string::npos);
+		EXPECT_EQ(prompt.find("MARKDOWN OUTPUT") == std::string::npos, replace != 0);
+		for (const char *rule : {
+			     "img_gen active (doubao-seedream-4-0-250828): max images=6",
+			     "vid_gen active (doubao-seedance-2-0-260128): max images=9, "
+			     "videos=3, audios=3, combined count=15",
+			     "Video seconds min=2 max=15 total=15",
+			     "Keep the original clip."}) {
+			EXPECT_LT(prompt.find(rule), custom) << rule;
+			EXPECT_EQ(prompt.find(rule), prompt.rfind(rule)) << rule;
+		}
+	}
 }
 
 TEST_F(PromptModeTest, CoreContractsSurviveReplacementWithoutDuplication)

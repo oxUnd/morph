@@ -11,6 +11,7 @@ void handle_canvas_runs(request_t *request)
 	const char *session = path_param_borrow(request, "id");
 	const char *id = path_param_borrow(request, "run");
 	char *result NB_CLEANUP(nb_charp_cleanup) = NULL;
+	struct canvas_reference_error diagnostic = {0};
 	int rc;
 	if (strstr(request->path, "/models")) {
 		cJSON *models NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -49,7 +50,7 @@ void handle_canvas_runs(request_t *request)
 			rc = canvas_execution_submit(request->bridge, request->store,
 				session, request->user_id,
 						     value, strstr(request->path, "/plan") != NULL,
-						     &result);
+						     &result, &diagnostic);
 
 		if (!rc && !strstr(request->path, "/plan")) {
 			const char *run_id = cJSON_GetStringValue(
@@ -92,7 +93,16 @@ void handle_canvas_runs(request_t *request)
 
 	if (!rc)
 		reply_200_json(request, result);
-	else if (rc == NB_ERR_INVAL || rc == NB_ERR_NOT_FOUND)
+	else if (*diagnostic.message) {
+		cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		char *json NB_CLEANUP(nb_charp_cleanup) =
+			cJSON_AddStringToObject(body, "error", diagnostic.message)
+				? cJSON_PrintUnformatted(body) : NULL;
+		if (json)
+			reply_json(request, 400, json);
+		else
+			reply_runtime_error(request, NB_ERR_NOMEM);
+	} else if (rc == NB_ERR_INVAL || rc == NB_ERR_NOT_FOUND)
 		reply_json(request, rc == NB_ERR_NOT_FOUND ? 404 : 400,
 			"{\"error\":\"Canvas input, model choice or generation settings "
 			"are unavailable. Choose a configured model and supported settings "

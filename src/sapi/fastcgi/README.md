@@ -497,7 +497,7 @@ with sequential string IDs `"1"`…`"8"` and nonblank labels up to 2,000 UTF-16 
 They require image `operation:"inpaint"`, one frozen source and one result; legacy
 single-region settings and mask inputs cannot be mixed with them. The server
 creates `img_gen` arguments with ordered `reference_images` and a `regions` array.
-Image#1 is the frozen source. Up to nine more images can guide the edit.
+Image#1 is the frozen source. The selected model limits the remaining image guides.
 The claim guard binds each pixel bbox, prompt and reference, and passes source
 dimensions and digest privately to the executing tool.
 One full-frame provider request supplies the candidate. Morph restores every

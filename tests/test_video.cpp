@@ -109,6 +109,34 @@ TEST(VideoAdapterTest, CapabilitiesFollowSeedanceVersion)
 	EXPECT_FALSE(caps.supports_reference_audios);
 }
 
+TEST(VideoAdapterTest, ProfilesGuardCountsBeforeUploadingAnyFiles)
+{
+	auto standard = make_video_model("volcengine", "", "doubao-seedance-2-5-260901");
+	auto flash = make_video_model("volcengine", "", "doubao-seedance-2-5-flash-260901");
+	auto mini = make_video_model("volcengine", "", "doubao-seedance-2-0-mini-260615");
+	auto limits = model_reference_limits(&standard, 1);
+	EXPECT_EQ(limits.images, 30);
+	EXPECT_EQ(limits.videos, 10);
+	EXPECT_EQ(limits.audios, 10);
+	EXPECT_EQ(limits.total, 50);
+	EXPECT_EQ(limits.video_total, 30);
+	EXPECT_EQ(limits.edit_min, 4);
+	limits = model_reference_limits(&flash, 1);
+	EXPECT_EQ(limits.images, 10);
+	EXPECT_EQ(limits.videos, 5);
+	EXPECT_EQ(limits.total, 20);
+	limits = model_reference_limits(&mini, 1);
+	EXPECT_EQ(limits.images, 9);
+	EXPECT_EQ(limits.total, 15);
+	EXPECT_EQ(limits.video_total, 15);
+	EXPECT_EQ(reference_counts_check(limits, 9, 3, 3, nullptr, 0), NB_OK);
+	const char *clips[] = {"a.mp4", "b.mp4", "c.mp4", "d.mp4"};
+	struct video_result result{};
+	EXPECT_EQ(video_gen_create(&mini, "test", nullptr, 0, clips, 4, nullptr, 0, -1, 5,
+				   nullptr, &result), NB_ERR_INVAL);
+	EXPECT_NE(std::strstr(result.error_msg, "received 4, maximum 3"), nullptr);
+}
+
 TEST(VideoAdapterTest, EmptyModelDoesNotUseHiddenFallback)
 {
 	struct model model = make_video_model("volcengine", "", "");
@@ -165,14 +193,14 @@ TEST(VideoToolTest, SchemaExposesAudioInputsAndReferenceClipGuidance)
 	ASSERT_EQ(vid_gen_init(&registry, nullptr, nullptr), 0);
 	struct tool_entry *entry = tool_borrow(&registry, "vid_gen");
 	ASSERT_NE(entry, nullptr);
-	EXPECT_NE(std::strstr(entry->desc.description, "15 seconds total"), nullptr);
+	EXPECT_NE(std::strstr(entry->desc.description, "selected model reference limits"), nullptr);
 	EXPECT_NE(std::strstr(entry->desc.description, "FFmpeg"), nullptr);
 	EXPECT_NE(std::strstr(entry->desc.description, "retry once"), nullptr);
 	EXPECT_NE(std::strstr(entry->desc.input_schema, "reference_audios"),
 		  nullptr);
 	EXPECT_NE(std::strstr(entry->desc.input_schema, "generate_audio"),
 		  nullptr);
-	EXPECT_NE(std::strstr(entry->desc.input_schema, "\"maxItems\":3"),
+	EXPECT_NE(std::strstr(entry->desc.input_schema, "\"maxItems\":10"),
 		  nullptr);
 	cJSON *schema = cJSON_Parse(entry->desc.input_schema);
 	EXPECT_NE(schema, nullptr);

@@ -65,6 +65,7 @@ int model_configured_create(struct nb_log *logger, const char *type,
 	model->timeout_seconds = entry->timeout_seconds;
 	model->retry_count = entry->retry_count;
 	model->connect_timeout_seconds = entry->connect_timeout_seconds;
+	model->references = entry->references;
 	model->idle_timeout_seconds = entry->idle_timeout_seconds;
 	model->poll_interval_seconds = entry->poll_interval_seconds;
 	model->poll_idle_timeout_seconds = entry->poll_idle_timeout_seconds;

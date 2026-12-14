@@ -984,6 +984,15 @@ static int validate_model_option_fields(const nb_toml_value *table, const char *
 		nb_str name = nb_toml_table_key_at(table, i);
 		const nb_toml_value *value = nb_toml_table_value_at(table, i);
 		snprintf(path, sizeof(path), "model.%s.%s.%s", type, key, name.ptr);
+		if (!strcmp(name.ptr, "capabilities")) {
+			struct reference_options options = {0};
+			if (config_reference_options(table, type, &options))
+				return set_error(error, CONFIG_VALIDATION_VALUE, value, path,
+						 "invalid reference limits or instructions: %s", path);
+
+			continue;
+		}
+
 		snprintf(schema_path, sizeof(schema_path), "model.%s.%s", type, name.ptr);
 		const struct schema_entry *field = schema_find(schema_path);
 		if (!field || !strcmp(name.ptr, "models"))
@@ -1050,6 +1059,10 @@ static int validate_model_options(const nb_toml_value *table, const char *type,
 	}
 
 	config_model_entry_defaults(type, &base);
+	if (config_reference_options(table, type, &base.references))
+		return set_error(error, CONFIG_VALIDATION_VALUE, table, "model",
+				 "invalid model.%s.capabilities limits or instructions", type);
+
 	int rc = config_model_entry_load(table, &base);
 	if (rc != NB_OK)
 		return set_error(error, CONFIG_VALIDATION_TYPE, table, "model",
@@ -1077,6 +1090,9 @@ static int validate_model_options(const nb_toml_value *table, const char *type,
 
 			continue;
 		}
+
+		if (!strcmp(key.ptr, "capabilities"))
+			continue;
 
 		if (!config_model_key_valid(key.ptr) || !model_option_listed(list, key))
 			return set_error(error, CONFIG_VALIDATION_VALUE, value, path,

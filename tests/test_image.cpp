@@ -762,7 +762,7 @@ TEST_F(ImgGenToolTest, RegisterTool) {
 		  nullptr);
 	EXPECT_NE(strstr(e->desc.input_schema, "\"reference_images\""),
 		  nullptr);
-	EXPECT_NE(strstr(e->desc.input_schema, "\"maxItems\":10"), nullptr);
+	EXPECT_NE(strstr(e->desc.input_schema, "\"maxItems\":16"), nullptr);
 }
 
 TEST_F(ImgGenToolTest, ExecMissingPrompt) {
@@ -858,7 +858,7 @@ TEST_F(ImgGenToolTest, ExecRejectsSingularAndPluralReferencesTogether) {
 	tool_result_cleanup(&result);
 }
 
-TEST_F(ImgGenToolTest, ExecRejectsMoreThanTenReferences) {
+TEST_F(ImgGenToolTest, ExecRejectsReferencesBeyondHostCapacity) {
 	img_gen_init(&reg, NULL, NULL);
 	struct tool_result result;
 	tool_result_init(&result);
@@ -866,10 +866,11 @@ TEST_F(ImgGenToolTest, ExecRejectsMoreThanTenReferences) {
 		"{\"prompt\":\"combine them\",\"reference_images\":["
 		"\"1.png\",\"2.png\",\"3.png\",\"4.png\",\"5.png\","
 		"\"6.png\",\"7.png\",\"8.png\",\"9.png\",\"10.png\","
-		"\"11.png\"]}", &result);
+		"\"11.png\",\"12.png\",\"13.png\",\"14.png\",\"15.png\","
+		"\"16.png\",\"17.png\"]}", &result);
 	EXPECT_EQ(rc, NB_ERR_INVAL);
 	ASSERT_NE(result.text.ptr, nullptr);
-	EXPECT_NE(strstr(result.text.ptr, "at most 10"), nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "received 17, maximum 16"), nullptr);
 	tool_result_cleanup(&result);
 }
 

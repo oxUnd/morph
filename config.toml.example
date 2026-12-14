@@ -232,6 +232,19 @@ model = "doubao-seedance-2-0-fast-260128"
 [model.video.seedance_standard]
 model = "doubao-seedance-2-0-260128"
 
+# Optional reference overrides for this alias. Omit for built-in limits.
+# Use [model.video.capabilities] for the default only. For an image model,
+# use max_reference_images, max_total_references and instructions.
+# [model.video.seedance_standard.capabilities]
+# max_reference_images = 6
+# max_reference_videos = 2
+# max_reference_audios = 1
+# max_total_references = 8
+# reference_video_min_seconds = 2
+# reference_video_max_seconds = 15
+# reference_video_total_seconds = 15
+# instructions = "Prefer a continuous shot. Preserve the original files."
+
 [credits]
 # Daily credit warning threshold. -1 disables warnings.
 daily_limit = -1

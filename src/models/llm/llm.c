@@ -79,6 +79,9 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 		    strpbrk(name, "\r\n\t"))
 			return NB_ERR_INVAL;
 
+		if (strcmp(name, view->model_id))
+			memset(&view->references, 0, sizeof(view->references));
+
 		int rc = nb_str_copy_to(nb_str_from_cstr(name), view->model_id,
 					sizeof(view->model_id));
 		if (rc)
@@ -1172,6 +1175,7 @@ struct model *model_llm_clone(const struct model *source, struct nb_log *logger)
 	copy->timeout_seconds = source->timeout_seconds;
 	copy->retry_count = source->retry_count;
 	copy->connect_timeout_seconds = source->connect_timeout_seconds;
+	copy->references = source->references;
 	copy->idle_timeout_seconds = source->idle_timeout_seconds;
 	copy->poll_interval_seconds = source->poll_interval_seconds;
 	copy->poll_idle_timeout_seconds = source->poll_idle_timeout_seconds;

@@ -164,6 +164,40 @@ static int video_complete(struct tool_result *result, struct video_pending *pend
 	return tool_result_add_video_copy(result, video->path, video->duration_seconds);
 }
 
+static int video_input_paths(const cJSON *value, const char **paths, int capacity, int *count)
+{
+	if (!value)
+		return NB_OK;
+
+	if (cJSON_IsString(value)) {
+		if (!*value->valuestring)
+			return NB_ERR_INVAL;
+
+		paths[0] = value->valuestring;
+		*count = 1;
+		return NB_OK;
+	}
+
+	if (!cJSON_IsArray(value))
+		return NB_ERR_INVAL;
+
+	*count = cJSON_GetArraySize(value);
+	if (*count > capacity)
+		return NB_ERR_RANGE;
+
+	int i = 0;
+	const cJSON *item;
+	cJSON_ArrayForEach(item, value) {
+		const char *path = cJSON_GetStringValue(item);
+		if (!path || !*path)
+			return NB_ERR_INVAL;
+
+		paths[i++] = path;
+	}
+
+	return NB_OK;
+}
+
 static int vid_gen_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct vid_gen_context local = {0};
@@ -262,63 +296,33 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		cJSON *p = cJSON_GetObjectItem(root, "prompt");
 		if (cJSON_IsString(p)) prompt = p->valuestring;
 
-		cJSON *ri = cJSON_GetObjectItem(root, "reference_images");
-		if (cJSON_IsString(ri)) {
-			image_paths[0] = ri->valuestring;
-			num_images = 1;
-		} else if (cJSON_IsArray(ri)) {
-			int n = cJSON_GetArraySize(ri);
-			if (n > VIDEO_GEN_MAX_REFERENCE_IMAGES) {
-				cJSON_Delete(root);
-				(void)tool_result_success_json_text_copy(
-					result, "{\"error\":\"too many reference images\"}");
-				return NB_ERR_INVAL;
-			}
-			for (int i = 0; i < n; i++) {
-				cJSON *item = cJSON_GetArrayItem(ri, i);
-				if (cJSON_IsString(item)) {
-					image_paths[num_images++] = item->valuestring;
-				}
-			}
+		int images_rc = video_input_paths(cJSON_GetObjectItem(root, "reference_images"),
+			image_paths, VIDEO_GEN_MAX_REFERENCE_IMAGES, &num_images);
+		int videos_rc = video_input_paths(cJSON_GetObjectItem(root, "reference_videos"),
+			video_paths, VIDEO_GEN_MAX_REFERENCE_VIDEOS, &num_videos);
+		int audios_rc = video_input_paths(cJSON_GetObjectItem(root, "reference_audios"),
+			audio_paths, VIDEO_GEN_MAX_REFERENCE_AUDIOS, &num_audios);
+		const struct reference_limits host = {
+			.images = VIDEO_GEN_MAX_REFERENCE_IMAGES,
+			.videos = VIDEO_GEN_MAX_REFERENCE_VIDEOS,
+			.audios = VIDEO_GEN_MAX_REFERENCE_AUDIOS,
+			.total = VIDEO_GEN_MAX_REFERENCES,
+		};
+		struct reference_limits limits = local.video_llm
+			? model_reference_limits(local.video_llm, 1) : host;
+		char diagnostic[192];
+		if (reference_counts_check(limits, num_images, num_videos, num_audios,
+					   diagnostic, sizeof(diagnostic))) {
+			cJSON_Delete(root);
+			tool_result_error_copy(result, "reference_limit", diagnostic);
+			return NB_ERR_INVAL;
 		}
 
-		cJSON *rv = cJSON_GetObjectItem(root, "reference_videos");
-		if (cJSON_IsString(rv)) {
-			video_paths[0] = rv->valuestring;
-			num_videos = 1;
-		} else if (cJSON_IsArray(rv)) {
-			int n = cJSON_GetArraySize(rv);
-			if (n > VIDEO_GEN_MAX_REFERENCE_VIDEOS) {
-				cJSON_Delete(root);
-				(void)tool_result_success_json_text_copy(
-					result, "{\"error\":\"too many reference videos\"}");
-				return NB_ERR_INVAL;
-			}
-			for (int i = 0; i < n; i++) {
-				cJSON *item = cJSON_GetArrayItem(rv, i);
-				if (cJSON_IsString(item)) {
-					video_paths[num_videos++] = item->valuestring;
-				}
-			}
-		}
-
-		cJSON *ra = cJSON_GetObjectItem(root, "reference_audios");
-		if (cJSON_IsString(ra)) {
-			audio_paths[0] = ra->valuestring;
-			num_audios = 1;
-		} else if (cJSON_IsArray(ra)) {
-			int n = cJSON_GetArraySize(ra);
-			if (n > VIDEO_GEN_MAX_REFERENCE_AUDIOS) {
-				cJSON_Delete(root);
-				(void)tool_result_success_json_text_copy(
-					result, "{\"error\":\"too many reference audios\"}");
-				return NB_ERR_INVAL;
-			}
-			for (int i = 0; i < n; i++) {
-				cJSON *audio = cJSON_GetArrayItem(ra, i);
-				if (cJSON_IsString(audio))
-					audio_paths[num_audios++] = audio->valuestring;
-			}
+		if (images_rc || videos_rc || audios_rc) {
+			cJSON_Delete(root);
+			tool_result_error_copy(result, "invalid_references",
+				"Each reference must be a non-empty path or supported URL.");
+			return NB_ERR_INVAL;
 		}
 
 		cJSON *ga = cJSON_GetObjectItem(root, "generate_audio");
@@ -465,11 +469,10 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"and reference_audios arrays. Avoid duplicate submissions. Assets "
 		"are labeled image#1, video#1, audio#1, etc., "
 		"in order. Use these labels in the prompt to reference specific "
-		"assets. Reference videos and audios require Seedance 2.0+. "
+		"assets. Follow the selected model reference limits. "
 		"Local MP4/MOV reference videos are uploaded automatically through "
 		"Ark Files using the selected video model connection; HTTP(S) "
-		"reference URLs are used directly. Seedance 2.0 accepts up to 3 "
-		"reference videos, 2-15 seconds each and 15 seconds total. Output "
+		"reference URLs are used directly. Output "
 		"duration does not trim inputs. Check local clips with ffprobe via exec. "
 		"For excess duration, honor the requested interval or select a relevant "
 		"segment. Use FFmpeg via exec to trim to a new MP4, verify it and keep "
@@ -487,13 +490,13 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"\"prompt\":{\"type\":\"string\",\"description\":\"Text description "
 		"of the video. Use image#1, video#1, audio#1, etc. to reference "
 		"assets\"},"
-		"\"reference_images\":{\"type\":\"array\",\"items\":{\"type\":"
+		"\"reference_images\":{\"type\":\"array\",\"maxItems\":30,\"items\":{\"type\":"
 		"\"string\"},\"description\":\"Ordered local reference image paths\"},"
-		"\"reference_videos\":{\"type\":\"array\",\"items\":{\"type\":"
+		"\"reference_videos\":{\"type\":\"array\",\"maxItems\":10,\"items\":{\"type\":"
 		"\"string\"},\"description\":\"Ordered local paths or HTTP(S) URLs "
 		"for reference videos. Local MP4/MOV files are uploaded through Ark "
 		"Files; URLs are passed through unchanged. No video Base64 input\"},"
-		"\"reference_audios\":{\"type\":\"array\",\"maxItems\":3,\"items\":"
+		"\"reference_audios\":{\"type\":\"array\",\"maxItems\":10,\"items\":"
 		"{\"type\":\"string\"},\"description\":\"Ordered local MP3/WAV paths "
 		"or HTTP(S) URLs; requires a reference image or video\"},"
 		"\"generate_audio\":{\"type\":\"boolean\",\"description\":\"Generate "

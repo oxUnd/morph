@@ -31,6 +31,12 @@ static int generation_sizes(cJSON *array, const struct generation_size *sizes, s
 int model_generation_controls_copy(const char *type, const char *provider,
 	const char *adapter, const char *name, cJSON **out)
 {
+	return model_generation_controls_with_options(type, provider, adapter, name, NULL, out);
+}
+
+int model_generation_controls_with_options(const char *type, const char *provider,
+	const char *adapter, const char *name, const struct reference_options *options, cJSON **out)
+{
 	if (!type || !provider || !adapter || !name || !out || *out)
 		return NB_ERR_INVAL;
 
@@ -51,6 +57,33 @@ int model_generation_controls_copy(const char *type, const char *provider,
 	cJSON *durations = controls ? cJSON_AddArrayToObject(controls, "durations") : NULL;
 	if (!sizes || !durations)
 		return NB_ERR_NOMEM;
+
+	if (options)
+		model.references = *options;
+
+	if (!strcmp(type, "image") || !strcmp(type, "video")) {
+		struct reference_limits limits = model_reference_limits(&model,
+			!strcmp(type, "video"));
+		if (!cJSON_AddNumberToObject(controls, "max_reference_images", limits.images) ||
+		    !cJSON_AddNumberToObject(controls, "max_reference_videos", limits.videos) ||
+		    !cJSON_AddNumberToObject(controls, "max_reference_audios", limits.audios) ||
+		    !cJSON_AddNumberToObject(controls, "max_total_references", limits.total) ||
+		    !cJSON_AddNumberToObject(controls, "reference_video_min_seconds",
+					     limits.video_min) ||
+		    !cJSON_AddNumberToObject(controls, "reference_video_max_seconds",
+					     limits.video_max) ||
+		    !cJSON_AddNumberToObject(controls, "reference_video_total_seconds",
+					     limits.video_total) ||
+		    !cJSON_AddNumberToObject(controls, "reference_video_edit_min_seconds",
+					     limits.edit_min) ||
+		    !cJSON_AddNumberToObject(controls, "reference_audio_min_seconds",
+					     limits.audio_min) ||
+		    !cJSON_AddNumberToObject(controls, "reference_audio_max_seconds",
+					     limits.audio_max) ||
+		    !cJSON_AddNumberToObject(controls, "reference_audio_total_seconds",
+					     limits.audio_total))
+			return NB_ERR_NOMEM;
+	}
 
 	static const struct generation_size seedream[] = {
 		{"2048x2048", "Square (1:1) - 2048 x 2048"},

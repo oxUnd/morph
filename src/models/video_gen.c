@@ -145,6 +145,11 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 		return video_capability_error(self, result, "reference videos");
 	if (num_audios > 0 && !caps.supports_reference_audios)
 		return video_capability_error(self, result, "reference audios");
+	rc = reference_counts_check(model_reference_limits(self, 1),
+		num_images, num_videos, num_audios, result->error_msg, sizeof(result->error_msg));
+	if (rc)
+		return rc;
+
 	if (num_audios > 0 && num_images == 0 && num_videos == 0) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "reference audio requires a reference image or video");

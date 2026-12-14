@@ -7,6 +7,7 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { createLinked, type Wire, wireDocument, wireHit } from "@/lib/canvas-wiring";
 import { CanvasContextMenu } from "./canvas-context-menu";
 import { CanvasDepth, canExtractDepth } from "./canvas-depth";
+import { type ModelCatalog, stepUsage } from "./canvas-reference-limits";
 
 export const stepTypes = [
   ["image", ImageIcon],
@@ -24,6 +25,7 @@ export function useCanvasWires(
   select: (ids: string[]) => void,
   report: (error: string) => void,
   focus: () => void,
+  catalog?: ModelCatalog,
   onDepthCreated?: (id: string) => void,
 ) {
   const drag = useRef<Drag | null>(null);
@@ -82,6 +84,14 @@ export function useCanvasWires(
       current.invalid = false;
       try {
         const next = wireDocument(doc, current, hit.id, blocked);
+        for (const id of current.reverse ? current.ids : [hit.id]) {
+          const usage = stepUsage(
+            catalog,
+            next,
+            next.items.find((node) => node.id === id),
+          );
+          if (usage?.error) throw new Error(usage.error);
+        }
         if (release) {
           store.change(next);
           select(current.reverse ? current.ids : [hit.id]);
@@ -148,6 +158,15 @@ export function useCanvasWires(
                   blocked,
                   menu.insert,
                 );
+                const usage = stepUsage(
+                  catalog,
+                  next.document,
+                  next.document.items.find((node) => node.id === next.id),
+                );
+                if (usage?.error) {
+                  report(usage.error);
+                  return;
+                }
                 store.change(next.document);
                 select([next.id]);
               },

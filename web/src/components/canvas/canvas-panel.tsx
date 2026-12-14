@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   Copy,
@@ -192,6 +192,13 @@ export function CanvasPanel({
   onError: (error: string) => void;
 }) {
   const client = useQueryClient();
+  const catalog = useQuery({
+    queryKey: ["canvas-models", sessionId],
+    queryFn: () => api.canvasModels(sessionId),
+    enabled: visible && state.serverRuns && state.role === "owner",
+    staleTime: 60_000,
+    retry: false,
+  }).data?.model_catalog;
   const runner = useSessionStreams().get(sessionId).canvasWorkflow;
   const run = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const [creating, setCreating] = useState(false);
@@ -747,6 +754,7 @@ export function CanvasPanel({
           <div className="contents" inert={editingImage ? true : undefined}>
             {state.ready ? (
               <CanvasViewport
+                catalog={catalog}
                 selectionToolbar={selectionToolbar}
                 onDepthCreated={
                   !shared && state.serverRuns && state.role === "owner" && !run.running && !creating
@@ -792,6 +800,7 @@ export function CanvasPanel({
               state.role === "owner" &&
               (creating || (!canvasBoardItems(state.document).length && !starterDismissed)) && (
                 <CanvasCreation
+                  catalog={catalog}
                   store={store}
                   references={selected}
                   onClose={() => {
@@ -829,6 +838,7 @@ export function CanvasPanel({
         </div>
         {state.ready && properties && !editingImage && (
           <CanvasWorkflowPanel
+            catalog={catalog}
             store={store}
             selected={selected}
             onSelect={select}

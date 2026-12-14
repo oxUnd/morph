@@ -3,6 +3,7 @@
 #include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_artifacts.h"
+#include "models/reference_limits.h"
 #include <nb/buf.h>
 #include <nb/cleanup.h>
 #include <nb/encoding.h>
@@ -272,7 +273,7 @@ static int run_attach(struct fcgi_bridge *bridge, const char *actor, const cJSON
 			return NB_OK;
 	}
 
-	if (cJSON_GetArraySize(references) >= 16)
+	if (cJSON_GetArraySize(references) >= VIDEO_GEN_MAX_REFERENCES)
 		return NB_ERR_RANGE;
 
 	cJSON *entry NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
@@ -522,7 +523,7 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 				      "substitute an unmasked edit.\n",
 				      run_text(source, "path"), mask);
 		} else if (region || edits) {
-			if (cJSON_GetArraySize(references) > 10 ||
+			if (cJSON_GetArraySize(references) > IMAGE_GEN_MAX_REFERENCE_IMAGES ||
 			    strncmp(run_text(source, "mime"), "image/", 6))
 				return NB_ERR_INVAL;
 

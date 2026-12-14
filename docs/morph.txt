@@ -413,7 +413,7 @@ For example, to edit the first image using a second as a guide:
    "regions":[{"bbox":[20,40,100,80],"prompt":"Add the vase from image#2"}]}
 Each bbox is [left,top,width,height] in image#1 pixels. Use 1-8 regions without
 a mask or background override. In the Web editor, open Reference images for a
-rectangle or numbered edit. Select up to nine other canvas images in order.
+rectangle or numbered edit. Select guides in order within the model limit.
 The source stays image#1. Deselecting a guide renumbers later references.
 Canvas verifies the first image's digest and dimensions internally before
 generation. For whole-image composition, omit regions.
@@ -490,7 +490,8 @@ steps; Stop entire workflow interrupts the owning turn. See |morph-web-canvas|.
 
 Custom instructions use [prompt] mode = "append" or "replace", with
 system_prompt_file and/or system_prompt_dir. Replace substitutes the default
-behavior layer; the minimal core and runtime facts remain. With no sources,
+behavior layer. The core and runtime facts remain, including reference limits
+and model-specific guidance for enabled img_gen and vid_gen tools. With no sources,
 both modes use default behavior. Files are loaded once at initialization;
 missing/unreadable sources are errors. Restart after changing prompt files.
 Directory fragments are non-hidden regular files loaded in bytewise filename
@@ -750,6 +751,43 @@ generated image, not the reference dimensions. Shared file, dimension and pixel
 limits still apply; oversized references fail instead of being silently reduced.
 Other decodable formats retain the existing PNG conversion behavior.
 
+Reference limits                                              *morph-reference-limits*
+
+Morph counts images, videos and audio clips separately and checks the combined
+count before uploading or generating. The first image consumes one slot during
+region editing. A mask consumes no reference slot. Changing models on Canvas
+keeps existing references. Remove excess inputs or select another model.
+
+Model                         Images   Videos   Audios   Combined
+GPT Image                        16        0        0        16
+Seedream 4.0                     14        0        0        14
+Seedream 5.x                     10        0        0        10
+Seedance 2.0                      9        3        3        15
+Seedance 2.5 Flash               10        5        5        20
+Seedance 2.5                     30       10       10        50
+
+Optional overrides go in [model.image.capabilities], [model.video.capabilities]
+or the selected alias's own table. Aliases start from their own family rules.
+For example, with seedance_standard already listed in model.video.models:
+
+	[model.video.seedance_standard.capabilities]
+	max_reference_images = 6
+	max_reference_videos = 2
+	max_reference_audios = 1
+	max_total_references = 8
+	instructions = "Prefer continuous motion. Preserve original files."
+
+Zero disables a reference kind. The host accepts up to 16 images for img_gen,
+and 30 images, 10 videos and 10 audio clips for vid_gen. The provider can impose
+stricter limits. Image options accept image and combined counts plus instructions.
+Video options also accept reference_video_min_seconds, reference_video_max_seconds,
+reference_video_total_seconds and equivalent reference_audio_* fields.
+Durations guide the agent and the editor. Morph does not automatically inspect
+or trim clips. Seedance 2.5 allows 2-30 seconds per clip, 30 seconds per media
+kind in total and requires at least 4 seconds for video editing.
+Instructions are sent to the chat model with the corresponding model key.
+Keep secrets out of instructions. They are not exposed in the Web catalog.
+
 Volcengine Seedance 2.0 Mini video example (setup default):
 
 	[model.video]
@@ -794,7 +832,7 @@ The configured video model determines available inputs:
 	Seedance 2.0+	Multiple images, reference videos, reference audio,
 			and generated audio.
 
-Unknown model IDs, including opaque ep-... endpoint IDs, are treated
+By default unknown video IDs, including opaque ep-... endpoints, are treated
 conservatively: text and one image are allowed, while multi-image, video, and
 audio references are rejected before sending a request. An empty model value
 is not replaced by a hidden fallback and reports "not configured".

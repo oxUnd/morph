@@ -66,6 +66,7 @@ import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-frame";
 import { CanvasItemView } from "./canvas-item";
+import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
 import { useCanvasWires, WirePorts } from "./canvas-wires";
 import { CanvasZoom } from "./canvas-zoom";
@@ -110,6 +111,7 @@ export function CanvasViewport({
   onDragPreview,
   onLayout,
   selectionToolbar,
+  catalog,
   onDepthCreated,
 }: {
   sessionId: string;
@@ -133,6 +135,7 @@ export function CanvasViewport({
   onDragPreview?: (items: CanvasPresence["drag"]) => void;
   onCursor?: (point: Point) => void;
   selectionToolbar?: ReactNode;
+  catalog?: ModelCatalog;
   onDepthCreated?: (id: string) => void;
   onLayout?: (items: CanvasItem[]) => void;
 }) {
@@ -215,6 +218,7 @@ export function CanvasViewport({
     onSelect,
     onError ?? setWiringError,
     () => root.current?.focus({ preventScroll: true }),
+    catalog,
     onDepthCreated,
   );
   const shots = new Map<string, number>();

@@ -197,6 +197,7 @@ static void runtime_configure_media_model(struct model *model,
 		return;
 
 	/* A media client must not inherit the chat constructor's protocol/base. */
+	model->references = config->references;
 	memcpy(model->adapter, config->adapter, sizeof(model->adapter));
 	memcpy(model->api_base, config->api_base, sizeof(model->api_base));
 }

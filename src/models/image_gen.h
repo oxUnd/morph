@@ -8,12 +8,12 @@ extern "C" {
 #include <nb/http.h>
 
 #include <limits.h>
+#include "models/reference_limits.h"
 #include <stddef.h>
 
 struct model;
 struct image_capabilities;
 
-#define IMAGE_GEN_MAX_REFERENCE_IMAGES 10
 
 struct image_result {
 	char path[PATH_MAX];

@@ -1,4 +1,6 @@
 #include "react_request.h"
+#include "config/models.h"
+#include "models/reference_limits.h"
 #include "persistence/orm/business_store.h"
 #include "agent/agent_control.h"
 
@@ -11,6 +13,7 @@
 #include "tokenizer.h"
 #include <nb/cleanup.h>
 #include <nb/buf.h>
+#include <nb/str.h>
 #include "errors.h"
 #include <nb/log.h>
 #include <nb/utf8.h>
@@ -119,6 +122,106 @@ static int append_process_checkpoint(struct react_context *ctx, nb_buf *buf)
 	return rc;
 }
 
+static void append_clip_seconds(nb_buf *buf, const char *kind, int min, int max, int total)
+{
+	if (!min && !max && !total)
+		return;
+
+	nb_buf_printf(buf, ". %s seconds", kind);
+	if (min)
+		nb_buf_printf(buf, " min=%d", min);
+
+	if (max)
+		nb_buf_printf(buf, " max=%d", max);
+
+	if (total)
+		nb_buf_printf(buf, " total=%d", total);
+}
+
+static int append_reference_profile(nb_buf *buf, const struct model *model, int video,
+				    const char *key)
+{
+	if (!model || !*model->model_id)
+		return NB_OK;
+
+	struct reference_limits limits = model_reference_limits(model, video);
+	if (!nb_buf_printf(buf, "%s %s%s%s (%s): max images=%d", video ? "vid_gen" : "img_gen",
+		key ? "model_key=\"" : "active", key ? key : "", key ? "\"" : "",
+		model->model_id, limits.images))
+		return NB_ERR_NOMEM;
+
+	if (video) {
+		nb_buf_printf(buf, ", videos=%d, audios=%d, combined count=%d", limits.videos,
+			      limits.audios, limits.total);
+		if (limits.videos)
+			append_clip_seconds(buf, "Video", limits.video_min, limits.video_max,
+					    limits.video_total);
+
+		if (limits.videos && limits.edit_min)
+			nb_buf_printf(buf, " (video edit minimum %ds)", limits.edit_min);
+
+		if (limits.audios)
+			append_clip_seconds(buf, "Audio", limits.audio_min, limits.audio_max,
+					    limits.audio_total);
+	}
+
+	if (!video && limits.total < limits.images)
+		nb_buf_printf(buf, ", combined count=%d", limits.total);
+
+	nb_buf_append_char(buf, '.');
+	if (*model->references.instructions)
+		nb_buf_printf(buf, " Guidance for this selection only: %s",
+			      model->references.instructions);
+
+	return nb_buf_append_char(buf, '\n') ? NB_OK : NB_ERR_NOMEM;
+}
+
+static int append_media_profiles(struct react_context *ctx, nb_buf *buf, int video)
+{
+	if (!react_has_active_tool(ctx, video ? "vid_gen" : "img_gen"))
+		return NB_OK;
+
+	const struct model *active = video ? ctx->tool_models.video : ctx->tool_models.image;
+	const struct config *config = ctx->tool_runtime.config;
+	int rc = append_reference_profile(buf, active, video, NULL);
+	if (rc || !config)
+		return rc;
+
+	const char *type = video ? "video" : "image";
+	cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	rc = config_model_keys_copy(config, type, &keys);
+	if (rc)
+		return rc;
+
+	for (int i = -1; i < cJSON_GetArraySize(keys); i++) {
+		const char *key = i < 0 ? "" : cJSON_GetStringValue(cJSON_GetArrayItem(keys, i));
+		struct config_model_entry entry = {0};
+		if (config_model_resolve(config, type, key, &entry))
+			continue;
+
+		if (i < 0 && active && !strcmp(active->model_id, entry.model) &&
+		    !strcmp(active->provider, entry.provider) &&
+		    !strcmp(active->adapter, entry.adapter) &&
+		    !memcmp(&active->references, &entry.references, sizeof(entry.references)))
+			continue;
+
+		struct model model = {.references = entry.references};
+		if (nb_str_copy_to(nb_str_from_cstr(entry.provider), model.provider,
+				   sizeof(model.provider)) ||
+		    nb_str_copy_to(nb_str_from_cstr(entry.adapter), model.adapter,
+				   sizeof(model.adapter)) ||
+		    nb_str_copy_to(nb_str_from_cstr(entry.model), model.model_id,
+				   sizeof(model.model_id)))
+			continue;
+
+		rc = append_reference_profile(buf, &model, video, key);
+		if (rc)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
 char *react_system_prompt_create(struct react_context *ctx)
 {
 	nb_buf buf NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -130,6 +233,9 @@ char *react_system_prompt_create(struct react_context *ctx)
 	if (rc == 0)
 		rc = (nb_buf_append_cstr(&buf, MORPH_CORE_INVESTIGATION_PROMPT) ? 0 : NB_ERR_NOMEM);
 	if (rc != 0)
+		return NULL;
+
+	if (append_media_profiles(ctx, &buf, 0) || append_media_profiles(ctx, &buf, 1))
 		return NULL;
 
 	if (ctx->tool_runtime.append_instructions) {

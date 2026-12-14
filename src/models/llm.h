@@ -8,6 +8,7 @@ extern "C" {
 
 #include "http/request.h"
 #include "agent/tool.h"
+#include "models/reference_limits.h"
 #include <stdint.h>
 
 #ifndef MORPH_MODEL_EXTRA_BODY_MAX
@@ -177,6 +178,7 @@ struct model {
 	int retry_count;
 	int connect_timeout_seconds;
 	int idle_timeout_seconds;
+	struct reference_options references;
 	int poll_interval_seconds;
 	int (*video_accepted)(void *context, const char *id, int duration);
 	int (*video_collected)(void *context, const char *id);

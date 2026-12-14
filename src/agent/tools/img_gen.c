@@ -205,10 +205,8 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		if (ris) {
 			if (!cJSON_IsArray(ris)) {
 				reference_error = "'reference_images' must be an array";
-			} else if (cJSON_GetArraySize(ris) >
-				   IMAGE_GEN_MAX_REFERENCE_IMAGES) {
-				reference_error = "'reference_images' supports at most "
-					"10 images";
+			} else if (cJSON_GetArraySize(ris) > IMAGE_GEN_MAX_REFERENCE_IMAGES) {
+				reference_count = cJSON_GetArraySize(ris);
 			} else {
 				reference_count = cJSON_GetArraySize(ris);
 				for (int i = 0; i < reference_count; i++) {
@@ -246,6 +244,19 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		tool_result_success_json_text_copy(
 			result, "{\"error\":\"invalid size for the configured image model; "
 				"use a size supported by that model and adapter\"}");
+		return NB_ERR_INVAL;
+	}
+
+	char diagnostic[192];
+	struct reference_limits limits = {
+		.images = IMAGE_GEN_MAX_REFERENCE_IMAGES, .total = IMAGE_GEN_MAX_REFERENCE_IMAGES,
+	};
+	if (local.image_llm)
+		limits = model_reference_limits(local.image_llm, 0);
+
+	if (reference_counts_check(limits, reference_count, 0, 0, diagnostic, sizeof(diagnostic))) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "reference_limit", diagnostic);
 		return NB_ERR_INVAL;
 	}
 
@@ -428,8 +439,8 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 		.description = "Generate an image from a text prompt, with optional "
 			       "reference_images for editing or composition. Pass all "
 			       "references in one call, in the intended order; the prompt "
-			       "can refer to them as image#1, image#2, and so on. Up to "
-			       "10 reference images are supported. The configured adapter "
+			       "can refer to them as image#1, image#2, and so on. Check "
+			       "the selected model reference limits. The configured adapter "
 			       "handles provider-specific generation, editing, output, and "
 			       "size rules. Include style in prompt. Specify optional "
 			       "size as 2k, 4k, WIDTHxHEIGHT, or auto when supported by "
@@ -461,7 +472,7 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 			"by the configured adapter. "
 			"Defaults to 2k\",\"default\":\"2k\"},"
 			"\"reference_images\":{\"type\":\"array\","
-			"\"items\":{\"type\":\"string\"},\"maxItems\":10,"
+			"\"items\":{\"type\":\"string\"},\"maxItems\":16,"
 			"\"description\":\"Ordered reference image paths for "
 			"editing or composition. Pass all references in one call; "
 			"the prompt may identify them as image#1, image#2, etc.\"}},"

@@ -17,3 +17,4 @@ audio_gen.c
 audio_volcengine.c
 configured.c
 generation_controls.c
+reference_limits.c

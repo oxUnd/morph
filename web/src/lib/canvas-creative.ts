@@ -221,6 +221,7 @@ export function creativeStep(
   const inputs = document.items.filter(
     (item) => references.includes(item.id) && item.kind !== "frame",
   );
+  const capacity = modality === "video" ? 50 : 16;
   const files = inputs.flatMap((item) =>
     item.kind === "file"
       ? [item.file]
@@ -230,9 +231,9 @@ export function creativeStep(
   );
   if (
     files.filter((file, index) => files.findIndex((other) => sameCanvasFile(file, other)) === index)
-      .length > 16
+      .length > capacity
   )
-    throw new Error("A creation step can use up to 16 reference files.");
+    throw new Error(`A creation step can use up to ${capacity} reference files.`);
   const rect = bounds(canvasBoardItems(document));
   const id = crypto.randomUUID();
   const node: CanvasGeneration = {

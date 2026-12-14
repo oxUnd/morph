@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 
+#include "models/reference_limits.h"
 #include <limits.h>
 #include "permission/permission.h"
 #include "tool_concurrency_spec.h"
@@ -59,6 +60,7 @@ struct config_model_entry {
 	int retry_count;
 	int connect_timeout_seconds;
 	int idle_timeout_seconds;
+	struct reference_options references;
 	int poll_interval_seconds;
 	int poll_idle_timeout_seconds;
 	int poll_timeout_seconds;

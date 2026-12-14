@@ -44,8 +44,8 @@ static int model_catalog_entry(const struct config *config, const char *type,
 		 (!entry.adapter[0] && !strcmp(entry.provider, "volcengine")));
 	cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *controls NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	rc = model_generation_controls_copy(type, entry.provider, entry.adapter,
-		entry.model, &controls);
+	rc = model_generation_controls_with_options(type, entry.provider, entry.adapter,
+		entry.model, &entry.references, &controls);
 	if (rc != NB_OK)
 		return rc;
 

@@ -6,13 +6,11 @@ extern "C" {
 #endif
 
 #include <limits.h>
+#include "models/reference_limits.h"
 
 struct model;
 struct video_capabilities;
 
-#define VIDEO_GEN_MAX_REFERENCE_IMAGES 16
-#define VIDEO_GEN_MAX_REFERENCE_VIDEOS 8
-#define VIDEO_GEN_MAX_REFERENCE_AUDIOS 3
 
 struct video_result {
 	char task_id[128];

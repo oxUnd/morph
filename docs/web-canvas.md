@@ -379,7 +379,7 @@ Create, Finals and Close stay on the single-row top bar.
   single `region` and mask inputs cannot be mixed into that step. Source dimensions
   and digest come from the editor. The server converts these entries into exact
   `img_gen.regions` entries with pixel-coordinate `bbox` and `prompt` fields.
-  Reference images lets users select up to nine guides in order after image#1,
+  Reference images lets users select guides within the model limit after image#1,
   the frozen edit source. The claim guard binds these entries and passes the
   original dimensions and digest internally. The native tool combines
   all labels and optional common direction in one request and preserves every
@@ -642,3 +642,16 @@ not use `Canvas references` or the workflow execution instruction as a title.
 The original message, node/version identities and references stay intact in history.
 The title is persisted as the core session name; explicit/manual names take priority.
 Existing legacy Web titles stay readable until the next task names the core session.
+
+## Reference limits
+
+The ordered profiles in `src/models/reference_limits.c` match adapter and model
+family. Add the most specific prefix first. Keep host capacities in
+`reference_limits.h`. Add a boundary test for each new family. For an opaque
+endpoint, set a per-alias `capabilities` table as described in the
+[configuration reference](../skills/morph-usage/references/configuration.md#reference-limits).
+The agent reads the active profile and named options, and the public model
+catalog projects numeric controls without private instructions. Canvas counts
+media edges except masks, keeps over-limit selections on model changes and
+rejects invalid plans before starting Chat. The provider boundary checks the
+actual counts again. Clip length hints guide preparation and never trim files.

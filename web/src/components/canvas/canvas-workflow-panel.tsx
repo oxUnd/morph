@@ -22,6 +22,7 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
 import { DepthSettings } from "./canvas-depth";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
+import { type ModelCatalog, ReferenceMeter, stepUsage } from "./canvas-reference-limits";
 import { CanvasCreativeSettings } from "./canvas-settings";
 
 function useWorkflow(store: CanvasStore) {
@@ -205,6 +206,7 @@ function itemIcon(item: CanvasItem) {
 }
 
 export function CanvasWorkflowPanel({
+  catalog,
   store,
   selected,
   onClose,
@@ -214,6 +216,7 @@ export function CanvasWorkflowPanel({
   selected: string[];
   onClose: () => void;
   onSelect: (ids: string[]) => void;
+  catalog?: ModelCatalog;
 }) {
   const { progress } = useWorkflow(store);
   const state = store.getSnapshot();
@@ -246,6 +249,7 @@ export function CanvasWorkflowPanel({
   }
   const Icon = node.kind === "frame" ? Layers : itemIcon(node);
   const inputs = (document.edges ?? []).filter((edge) => edge.target === node.id);
+  const usage = stepUsage(catalog, document, node);
   const downstream = new Set([node.id]);
   for (let pass = 0; pass < items.length; pass++) {
     const count = downstream.size;
@@ -310,6 +314,7 @@ export function CanvasWorkflowPanel({
                     {candidates.map((item) => (
                       <CanvasMenuAction
                         key={item.id}
+                        disabled={usage?.blocked(item)}
                         icon={itemIcon(item)}
                         onClick={() =>
                           store.change({
@@ -332,6 +337,7 @@ export function CanvasWorkflowPanel({
                     ))}
                   </CanvasMenu>
                 </div>
+                <ReferenceMeter usage={usage} />
                 {!inputs.length && (
                   <p className="rounded-lg border border-dashed border-border p-3 leading-5 text-muted-foreground">
                     Connect a note, reference or previous step to guide this result.

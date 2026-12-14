@@ -293,6 +293,17 @@ export const api = {
         controls?: {
           supports_edit?: boolean;
           supports_mask?: boolean;
+          max_reference_images?: number;
+          max_reference_videos?: number;
+          max_reference_audios?: number;
+          max_total_references?: number;
+          reference_video_min_seconds?: number;
+          reference_video_max_seconds?: number;
+          reference_video_total_seconds?: number;
+          reference_video_edit_min_seconds?: number;
+          reference_audio_min_seconds?: number;
+          reference_audio_max_seconds?: number;
+          reference_audio_total_seconds?: number;
           supports_background?: boolean;
           sizes: { value: string; label: string }[];
           default_size: string;

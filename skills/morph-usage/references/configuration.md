@@ -1271,12 +1271,58 @@ The eight `img_gen` inputs are `prompt` (required), `reference_images`, `regions
 `model_key`, `size`, `seed`, `background` and `mask`. Include style in the prompt.
 Canvas converts either rectangle format to 1–8 `regions` entries. Each has a
 nonblank `prompt` and a `bbox` in image#1 pixels ordered left, top, width, height.
-In Reference images choose up to nine additional canvas images in order.
+In Reference images choose additional canvas images within the selected limit in order.
 Mention them as image#2, image#3, etc. Only image#1 is edited. Do not include
 a mask or background override with regions. Canvas binds the source digest and
 dimensions in the execution context. One provider request produces
 one shared candidate, including overlaps. The source-sized PNG preserves
 decoded source RGBA outside the rectangle union.
+
+#### Reference limits
+
+The active model and configured alternatives expose reference limits to the
+agent. Both `[prompt]` modes (`append` and `replace`) retain these limits and
+model-specific instructions for enabled tools. For a per-call `model_key`,
+apply only that option's guidance. Web
+reads the same counts and duration hints from `model_catalog.controls`.
+The editor retains selections when switching models and flags excess files.
+Morph checks counts before a provider request. Durations are preparation
+guidance for the agent. Inspect and trim local files as needed.
+
+| Model | Images | Videos | Audio | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| GPT Image | 16 | 0 | 0 | 16 |
+| Seedream 4.0 | 14 | 0 | 0 | 14 |
+| Seedream 5.x | 10 | 0 | 0 | 10 |
+| Seedance 2.0 | 9 | 3 | 3 | 15 |
+| Seedance 2.5 Flash | 10 | 5 | 5 | 20 |
+| Seedance 2.5 | 30 | 10 | 10 | 50 |
+
+For a custom gateway, put overrides under `[model.video.capabilities]` or
+`[model.video.<key>.capabilities]`. Each alias starts from its own model
+profile. The example assumes the alias already exists.
+
+```toml
+[model.video.seedance_standard.capabilities]
+max_reference_images = 6
+max_reference_videos = 2
+max_reference_audios = 1
+max_total_references = 8
+reference_video_min_seconds = 2
+reference_video_max_seconds = 15
+reference_video_total_seconds = 15
+instructions = "Prefer continuous motion. Preserve the originals."
+```
+
+Counts are integers. Zero disables that input. Video host ceilings are
+30 images, 10 videos, 10 audio references and 50 combined. Equivalent
+`reference_audio_min_seconds`, `reference_audio_max_seconds` and
+`reference_audio_total_seconds` set audio guidance. Durations are whole
+seconds up to 86400, with zero clearing a hint. For images use
+`[model.image.capabilities]` or `[model.image.<key>.capabilities]` with
+`max_reference_images`, `max_total_references` (both 0–16) and `instructions`.
+Keep instructions under 1024 UTF-8 bytes. The chat model receives this text,
+including guidance for named alternatives. Never include secrets.
 
 #### Image timeouts
 

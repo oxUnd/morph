@@ -15,9 +15,13 @@ int canvas_execution_open(struct fcgi_bridge *bridge, struct session_store *stor
 			  struct canvas_execution **out);
 void canvas_execution_stop(struct canvas_execution *service);
 void canvas_execution_close(struct canvas_execution *service);
+struct canvas_reference_error {
+	char message[192];
+};
+
 int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const cJSON *request,
-			    bool preview, char **out);
+			    bool preview, char **out, struct canvas_reference_error *error);
 int canvas_execution_cancel(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const char *id, char **out);
 int canvas_execution_cancel_step(struct fcgi_bridge *bridge, struct session_store *store,
