@@ -60,6 +60,7 @@ import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
+import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-frame";
 import { CanvasItemView } from "./canvas-item";
 import { CanvasZoom } from "./canvas-zoom";
 import { useCanvasClipboard } from "./use-canvas-clipboard";
@@ -73,6 +74,9 @@ interface Gesture {
   layout: CanvasItem[];
   ids: string[];
   additive: string[];
+  edge?: FrameEdge;
+  dropIds: Set<string>;
+  frames: CanvasItem[];
 }
 
 export function CanvasViewport({
@@ -135,6 +139,7 @@ export function CanvasViewport({
   const [editing, setEditing] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [preview, setPreview] = useState<CanvasItem[] | null>(null);
+  const [dropTargets, setDropTargets] = useState<CanvasItem[]>([]);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const previewRef = useRef<CanvasItem[] | null>(null);
@@ -254,12 +259,34 @@ export function CanvasViewport({
       world: toCanvas({ x: point.x - (rect?.left ?? 0), y: point.y - (rect?.top ?? 0) }, view),
     });
   }
-  function expandGroups(ids: string[]) {
+  function movementIds(ids: string[]) {
+    const positions = new Map(allDisplayed.map((item) => [item.id, item]));
     const included = new Set(ids);
-    for (let pass = 0; pass < items.length; pass++) {
-      const count = included.size;
-      for (const item of items) if (item.group && included.has(item.group)) included.add(item.id);
-      if (count === included.size) break;
+    // Resolve containment once, before movement. Never persist inferred membership.
+    for (const id of included) {
+      const frame = positions.get(id);
+      if (frame?.kind !== "frame" || frame.locked) continue;
+      const ancestors = new Set<string>();
+      for (let parent = frame.group; parent; parent = positions.get(parent)?.group)
+        ancestors.add(parent);
+      for (const item of items) {
+        if (item.locked || included.has(item.id)) continue;
+        if (item.group) {
+          if (item.group === id) included.add(item.id);
+          continue;
+        }
+        const rect = positions.get(item.id);
+        if (
+          rect &&
+          !ancestors.has(item.id) &&
+          rect.x >= frame.x &&
+          rect.y >= frame.y &&
+          rect.x + rect.width <= frame.x + frame.width &&
+          rect.y + rect.height <= frame.y + frame.height &&
+          (item.kind !== "frame" || item.width < frame.width || item.height < frame.height)
+        )
+          included.add(item.id);
+      }
     }
     return items.filter((item) => included.has(item.id) && !item.locked).map((item) => item.id);
   }
@@ -323,7 +350,7 @@ export function CanvasViewport({
     const rect = root.current?.getBoundingClientRect();
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   }
-  function start(event: PointerEvent, kind: Gesture["kind"], ids: string[]) {
+  function start(event: PointerEvent, kind: Gesture["kind"], ids: string[], edge?: FrameEdge) {
     if (event.button !== 0 && event.button !== 1) return;
     if (
       (kind === "move" || kind === "resize") &&
@@ -336,6 +363,8 @@ export function CanvasViewport({
     event.preventDefault();
     root.current?.focus({ preventScroll: true });
     root.current?.setPointerCapture(event.pointerId);
+    const moving = kind === "move" ? movementIds(ids) : ids;
+    const movingFrame = items.some((item) => item.kind === "frame" && moving.includes(item.id));
     gesture.current = {
       pointerId: event.pointerId,
       kind: event.button === 1 || tool === "hand" || space ? "pan" : kind,
@@ -343,7 +372,10 @@ export function CanvasViewport({
       view,
       items,
       layout: displayed,
-      ids: kind === "move" ? expandGroups(ids) : ids,
+      ids: moving,
+      edge,
+      dropIds: new Set(kind === "move" && !movingFrame ? ids : []),
+      frames: displayed.filter((item) => item.kind === "frame" && !item.locked),
       additive: event.shiftKey ? selected : [],
     };
     setEditing(null);
@@ -381,16 +413,30 @@ export function CanvasViewport({
         ]),
       ]);
     } else {
+      const targets = new Set<CanvasItem>();
       const next = current.items.map((item) => {
         if (!current.ids.includes(item.id)) return item;
-        return current.kind === "resize"
-          ? resizeItem(item, current.layout.find((rect) => rect.id === item.id) ?? item, dx, dy)
-          : {
-              ...item,
-              x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
-              y: Math.max(-100_000, Math.min(100_000, item.y + dy)),
-            };
+        if (current.kind === "resize") {
+          if (current.edge) return resizeFrame(item, current.edge, dx, dy);
+          return resizeItem(
+            item,
+            current.layout.find((rect) => rect.id === item.id) ?? item,
+            dx,
+            dy,
+          );
+        }
+        const moved = {
+          ...item,
+          x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
+          y: Math.max(-100_000, Math.min(100_000, item.y + dy)),
+        };
+        if (!current.dropIds.has(item.id) || (item.x === moved.x && item.y === moved.y))
+          return moved;
+        const target = dropFrame(measuredItem(moved), current.frames);
+        if (target) targets.add(target);
+        return item.group === target?.id ? moved : { ...moved, group: target?.id };
       });
+      if (current.dropIds.size) setDropTargets([...targets]);
       previewRef.current = next;
       setPreview(next);
     }
@@ -399,6 +445,7 @@ export function CanvasViewport({
     const current = gesture.current;
     if (!current) return;
     gesture.current = null;
+    setDropTargets([]);
     if (!cancelled && previewRef.current) store.edit(previewRef.current);
     if (cancelled && current.kind === "pan") setView(current.view);
     previewRef.current = null;
@@ -418,7 +465,7 @@ export function CanvasViewport({
       height: Math.max(120, Math.min(2400, item.height + dy)),
     };
   }
-  function keyboard(event: KeyboardEvent, id?: string) {
+  function keyboard(event: KeyboardEvent, id?: string, edge?: FrameEdge) {
     if (
       (event.target as HTMLElement).closest(
         "textarea, input, select, [contenteditable=true], [data-canvas-control]",
@@ -427,7 +474,8 @@ export function CanvasViewport({
       return;
     const modifier = event.metaKey || event.ctrlKey;
     const targetIds = id && !selected.includes(id) ? [id] : selected;
-    const ids = expandGroups(targetIds);
+    const group = canvasSelection(items, targetIds);
+    const ids = items.filter((item) => group.has(item.id) && !item.locked).map((item) => item.id);
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault();
       event.stopPropagation();
@@ -467,17 +515,20 @@ export function CanvasViewport({
       onSelect([]);
     } else if (!readonly && (dx || dy) && ids.length) {
       const resize = (event.target as HTMLElement).hasAttribute("data-resize");
+      const affected = resize && id ? [id] : movementIds(targetIds);
       store.edit(
         items.map((item) =>
-          !ids.includes(item.id)
+          !affected.includes(item.id)
             ? item
-            : resize
-              ? resizeItem(item, displayed.find((rect) => rect.id === item.id) ?? item, dx, dy)
-              : {
-                  ...item,
-                  x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
-                  y: Math.max(-100_000, Math.min(100_000, item.y + dy)),
-                },
+            : edge
+              ? resizeFrame(item, edge, dx, dy)
+              : resize
+                ? resizeItem(item, displayed.find((rect) => rect.id === item.id) ?? item, dx, dy)
+                : {
+                    ...item,
+                    x: Math.max(-100_000, Math.min(100_000, item.x + dx)),
+                    y: Math.max(-100_000, Math.min(100_000, item.y + dy)),
+                  },
         ),
       );
     } else if (event.key === " ") setSpace(true);
@@ -826,6 +877,35 @@ export function CanvasViewport({
             onKeyDown={(event) => keyboard(event, item.id)}
           />
         ))}
+        {dropTargets.map((frame) => (
+          <div
+            key={frame.id}
+            data-frame-target={frame.id}
+            className="pointer-events-none absolute z-20 rounded border-solid border-primary bg-primary/10"
+            style={{
+              left: frame.x,
+              top: frame.y,
+              width: frame.width,
+              height: frame.height,
+              borderWidth: 2 / view.zoom,
+            }}
+          />
+        ))}
+        {!readonly &&
+          rendered.map(
+            (item) =>
+              item.kind === "frame" &&
+              selected.includes(item.id) &&
+              !item.locked && (
+                <FrameHandles
+                  key={item.id}
+                  frame={item}
+                  zoom={view.zoom}
+                  onResize={(event, edge) => start(event, "resize", [item.id], edge)}
+                  onKeyDown={(event, edge) => keyboard(event, item.id, edge)}
+                />
+              ),
+          )}
         {peers.flatMap((peer) =>
           displayed
             .filter((item) => peer.value.selected.includes(item.id))

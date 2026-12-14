@@ -1081,7 +1081,14 @@ Shift-right-click and text editors keep the browser menu. Viewer mutations stay
 disabled. The canvas uses one compact header. **Add** offers generation types, notes,
 frames, uploads and session files; its **Templates** tab manages saved workflows.
 Selection commands appear on selection, with grouping/lock/alignment in **More
-selection actions**. Properties open beside the board or as a dismissible bottom
+selection actions**. Dragging a frame or moving it with arrow keys carries its
+unlocked members and fully enclosed ungrouped cards. Partial overlap alone does
+not count. Resize a selected frame by any edge or corner without moving its
+contents. Drag cards by their headers. The smallest visible unlocked frame
+under each card center highlights. Release to join that frame or transfer from
+another frame. Drop outside all frames to ungroup. Undo restores position and
+membership together. Moving a frame preserves existing groups. **Group in frame**
+creates a new frame around the selection. Properties open beside the board or as a dismissible bottom
 sheet on narrow layouts; new nodes focus their prompt. Choose inputs within the
 selected node to connect them. **Canvas options** contains view settings,
 follow-results, tidy layout, imports/exports and narrow-screen undo/redo.

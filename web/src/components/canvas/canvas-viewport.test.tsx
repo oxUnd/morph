@@ -282,6 +282,148 @@ describe("canvas interaction", () => {
     expect(store.getSnapshot().canUndo).toBe(false);
   });
 
+  it("moves enclosed notes with a frame without assigning groups or capturing overlaps", async () => {
+    const { area, store } = await setup();
+    const frame = {
+      kind: "frame",
+      title: "Seedream",
+      id: "frame",
+      x: 1544,
+      y: 7,
+      width: 640,
+      height: 480,
+    } as const;
+    const first = { ...note, x: 1677, y: 67, height: 180 };
+    const second = { ...first, id: "example", x: 1678, y: 271 };
+    const items = [
+      first,
+      second,
+      frame,
+      { ...first, id: "member", group: frame.id, x: 2300 },
+      { ...first, id: "locked", locked: true },
+      { ...first, id: "partial", x: 2000 },
+      { ...first, id: "other", group: "outside" },
+      { ...frame, id: "outside", title: "Other", x: 0 },
+    ];
+    act(() => store.edit(items));
+    const handle = screen.getByRole("button", { name: "Select frame Seedream" });
+    const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(area, { clientX: 100 + 320 * zoom, clientY: 100 + 40 * zoom });
+    fireEvent.pointerUp(area);
+    const moved = store.getSnapshot().document.items;
+    items.forEach((item, index) => {
+      expect(moved[index]).toEqual(index < 4 ? { ...item, x: item.x + 320, y: item.y + 40 } : item);
+    });
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toEqual(items);
+    fireEvent.keyDown(area, { key: "ArrowRight" });
+    expect(store.getSnapshot().document.items[0].x).toBe(first.x + 1);
+    fireEvent.keyDown(area, { key: "Delete" });
+    expect(store.getSnapshot().document.items.map((item) => item.id)).toEqual([
+      first.id,
+      second.id,
+      "locked",
+      "partial",
+      "other",
+      "outside",
+    ]);
+  });
+
+  it("previews a drop, transfers membership, detaches and restores each move atomically", async () => {
+    const { area, header, store } = await setup();
+    const frame = {
+      kind: "frame",
+      id: "left",
+      title: "Left",
+      x: 400,
+      y: 0,
+      width: 600,
+      height: 480,
+    } as const;
+    act(() =>
+      store.edit([
+        note,
+        frame,
+        { ...frame, id: "right", title: "Right", x: 1200 },
+        { ...frame, id: "nested", title: "Inner", x: 500, width: 400, group: frame.id },
+        { ...frame, id: "locked", title: "Locked", x: 500, width: 350, locked: true },
+      ]),
+    );
+    const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
+    const drag = (dx: number) => {
+      fireEvent.pointerDown(header, { button: 0, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(area, { clientX: 100 + dx * zoom, clientY: 100 });
+    };
+    const current = () => store.getSnapshot().document.items[0];
+    drag(500);
+    expect(area.querySelector("[data-frame-target=nested]")).toBeTruthy();
+    expect(current()).toEqual(note);
+    fireEvent.pointerCancel(area);
+    expect(area.querySelector("[data-frame-target]")).toBeNull();
+    expect(current()).toEqual(note);
+    drag(500);
+    fireEvent.pointerUp(area);
+    expect(current()).toMatchObject({ x: 500, group: "nested" });
+    drag(800);
+    expect(area.querySelector("[data-frame-target=right]")).toBeTruthy();
+    fireEvent.pointerUp(area);
+    expect(current()).toMatchObject({ x: 1300, group: "right" });
+    drag(500);
+    expect(area.querySelector("[data-frame-target]")).toBeNull();
+    fireEvent.pointerUp(area);
+    expect(current().group).toBeUndefined();
+    expect(current().x).toBe(1800);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(current()).toMatchObject({ x: 1300, group: "right" });
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(current()).toMatchObject({ x: 500, group: "nested" });
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(current()).toMatchObject({ x: 1300, group: "right" });
+  });
+
+  it("resizes all frame edges and corners without resizing or moving members", async () => {
+    const { area, store } = await setup();
+    const frame = {
+      kind: "frame",
+      id: "box",
+      title: "Box",
+      x: -40,
+      y: -50,
+      width: 600,
+      height: 480,
+    } as const;
+    const member = { ...note, group: frame.id };
+    act(() => store.edit([member, frame]));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Select frame Box" }), { button: 0 });
+    fireEvent.pointerUp(area);
+    const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
+    const handles = screen.getAllByRole("button", { name: /^Resize Box/ });
+    expect(handles).toHaveLength(8);
+    for (const handle of handles) {
+      const edge = handle.dataset.resize || "";
+      fireEvent.pointerDown(handle, { button: 0, clientX: 20, clientY: 20 });
+      fireEvent.pointerMove(area, { clientX: 20 + 40 * zoom, clientY: 20 + 30 * zoom });
+      fireEvent.pointerUp(area);
+      expect(store.getSnapshot().document.items).toEqual([
+        member,
+        {
+          ...frame,
+          x: edge.includes("w") ? 0 : -40,
+          y: edge.includes("n") ? -20 : -50,
+          width: edge.includes("w") ? 560 : edge.includes("e") ? 640 : 600,
+          height: edge.includes("n") ? 450 : edge.includes("s") ? 510 : 480,
+        },
+      ]);
+      fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    }
+    fireEvent.keyDown(screen.getByRole("button", { name: "Resize Box left" }), {
+      key: "ArrowRight",
+      shiftKey: true,
+    });
+    expect(store.getSnapshot().document.items).toEqual([member, { ...frame, x: -30, width: 590 }]);
+  });
+
   it("cancels a pointer gesture without saving partial movement", async () => {
     const { area, header, store } = await setup();
     fireEvent.pointerDown(header, { button: 0, clientX: 300, clientY: 250 });

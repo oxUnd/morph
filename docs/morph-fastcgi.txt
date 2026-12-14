@@ -302,7 +302,20 @@ it explicitly to collect ordinary chat artifacts while open. Workflow results
 are collected as versions of their owning step instead. Source prompts and workflow parent/turn IDs are retained where available.
 Create variant step connects a result to a new node; earlier files remain.
 Frames/grouping, locks, alignment, 16-pixel Snap and a clickable minimap organize
-boards. Off-screen media cards are culled; selected/editing cards remain mounted.
+boards. Drag a frame by its header or background, or use arrow keys to move it.
+Explicit members follow even outside the frame. Fully enclosed ungrouped cards
+also follow, using their positions at the start of the move. Locked cards,
+partial overlaps and cards assigned to unrelated frames stay in place.
+Moving a frame preserves membership. Deleting it with the Delete key affects
+explicit members, not ungrouped cards inside. Select an unlocked frame and drag
+any edge or corner to resize it without moving or scaling its contents. Focus a
+handle and use arrow keys for fine adjustment (Shift for ten units).
+Drag a note, file or generation card by its header. The smallest visible unlocked
+frame containing the card center highlights as the drop target. Release to join
+that frame, switch frames or leave the group if no target is highlighted. Undo
+restores both position and membership. Escape cancels the drag. Moving a selection
+that includes a frame preserves its grouping.
+Off-screen media cards are culled; selected/editing cards remain mounted.
 Import merges JSON (8 MiB) with fresh IDs. Export offers JSON, PNG, SVG, PDF and
 ZIP with actual media. PNG/SVG/PDF share measured bounds and curved connections.
 Raster resolution is 1x/2x/4x within 8192 px and 32 megapixels. Export a selection

@@ -93,7 +93,7 @@ export function CanvasItemView({
       locked={item.locked}
       frame={item.kind === "frame"}
       movable={!readonly && !item.locked}
-      resizable={selected && !editing && !readonly && !item.locked}
+      resizable={item.kind !== "frame" && selected && !editing && !readonly && !item.locked}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onDoubleClick={() => !readonly && !item.locked && item.kind === "note" && onEdit(true)}
