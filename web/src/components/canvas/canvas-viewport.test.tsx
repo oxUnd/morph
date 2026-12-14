@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { canvasFragment, clipboardFormats } from "@/lib/canvas-clipboard";
 import { CanvasStore } from "@/lib/canvas-store";
+import { selectionToolbarPosition } from "./canvas-selection-toolbar";
 import { CanvasViewport } from "./canvas-viewport";
 
 vi.mock("@/lib/api", () => ({
@@ -32,6 +33,7 @@ function TestCanvas({ store }: { store: CanvasStore }) {
       sessionId="session"
       store={store}
       items={state.document.items}
+      selectionToolbar={<span>Selection actions</span>}
       selected={selected}
       onSelect={select}
       fitVersion={0}
@@ -77,6 +79,47 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("floating selection toolbar", () => {
+  const pane = { width: 900, height: 700 };
+  const bar = { width: 280, height: 34 };
+  const box = { x: 100, y: 100, width: 400, height: 200 };
+  const position = (x: number, y: number, zoom = 1) =>
+    selectionToolbarPosition(box, { x, y, zoom }, pane, bar);
+  it("anchors to the projected top center with a constant screen gap", () => {
+    expect(position(0, 0)).toEqual({ left: 160, top: 54 });
+    expect(position(-60, -30, 2)).toEqual({ left: 400, top: 124 });
+  });
+  it("flips below, stays in the pane and hides outside the viewport", () => {
+    expect(position(-200, -80)).toEqual({ left: 8, top: 232 });
+    expect(position(550, -100)).toEqual({ left: 612, top: 212 });
+    expect(position(0, -300)).toBeNull();
+    expect(position(800, 0)).toBeNull();
+    expect(position(0, -120, 1.2)).toEqual({ left: 220, top: 252 });
+    const tall = { x: 20, y: 0, width: 360, height: 690 };
+    const view = { x: 0, y: 0, zoom: 1 };
+    expect(selectionToolbarPosition(tall, view, pane, bar)).toEqual({ left: 392, top: 8 });
+    expect(selectionToolbarPosition(tall, { ...view, x: 480 }, pane, bar)).toEqual({
+      left: 208,
+      top: 8,
+    });
+    const full = { ...tall, width: 860 };
+    expect(selectionToolbarPosition(full, view, pane, bar)).toEqual({ left: 310, top: 644 });
+  });
+  it("hides while moving and follows the card on release and undo", async () => {
+    const { area, header, store } = await setup();
+    fireEvent.pointerDown(header, { button: 0, clientX: 100, clientY: 100 });
+    const bar = screen.getByRole("toolbar", { name: "Selected canvas items" });
+    const top = Number.parseFloat(bar.style.top);
+    fireEvent.pointerMove(area, { clientX: 150, clientY: 160 });
+    expect(bar.style.visibility).toBe("hidden");
+    fireEvent.pointerUp(area);
+    expect(bar.style.visibility).toBe("");
+    expect(Number.parseFloat(bar.style.top)).toBeCloseTo(top + 60);
+    act(() => store.undo());
+    expect(Number.parseFloat(bar.style.top)).toBeCloseTo(top);
+  });
 });
 
 describe("canvas interaction", () => {
@@ -231,6 +274,64 @@ describe("canvas interaction", () => {
     expect(screen.queryByRole("region", { name: "Selected connection" })).toBeNull();
   });
 
+  it("draws a connection to a step, then creates one on empty space without running it", async () => {
+    const { area, store } = await setup();
+    const target: CanvasItem = {
+      kind: "generation",
+      title: "Target",
+      id: "target",
+      modality: "text",
+      prompt: "",
+      x: 350,
+      y: 0,
+      width: 220,
+      height: 200,
+    };
+    act(() => store.edit([note, target]));
+    const world = area.querySelector("[data-canvas-world]") as HTMLElement;
+    const [x, y, zoom] = world.style.transform.match(/-?[\d.]+/g)?.map(Number) ?? [];
+    const port = screen.getByRole("button", { name: /Connect from Creative direction/ });
+    const draw = (offset: number) => {
+      fireEvent.pointerDown(port, { button: 0, pointerId: 1 });
+      const end = { clientX: x + offset * zoom, clientY: y + 40 * zoom, pointerId: 1 };
+      fireEvent.pointerMove(area, end);
+      fireEvent.pointerUp(area, end);
+    };
+    draw(365);
+    expect(store.getSnapshot().document.edges).toMatchObject([
+      { source: note.id, target: target.id },
+    ]);
+    draw(640);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New video step" }));
+    expect(store.getSnapshot().document.items[2]).toMatchObject({
+      modality: "video",
+      x: 640,
+      status: "idle",
+    });
+    expect(store.getSnapshot().document.edges).toHaveLength(2);
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toHaveLength(2);
+    expect(store.getSnapshot().document.edges).toHaveLength(1);
+  });
+
+  it("groups via shortcuts and Alt-drags a copy in one undo step", async () => {
+    const { area, header, store } = await setup();
+    fireEvent.pointerDown(header, { button: 0 });
+    fireEvent.pointerUp(area);
+    fireEvent.keyDown(area, { key: "g", ctrlKey: true });
+    expect(store.getSnapshot().document.items[1].kind).toBe("frame");
+    fireEvent.keyDown(area, { key: "G", ctrlKey: true, shiftKey: true });
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    fireEvent.pointerDown(header, { button: 0, clientX: 0, clientY: 0, altKey: true });
+    fireEvent.pointerMove(area, { clientX: 150, clientY: 60, altKey: true });
+    fireEvent.pointerUp(area);
+    const items = store.getSnapshot().document.items;
+    expect(items).toHaveLength(2);
+    expect(items[0]).toEqual(note);
+    expect(items[1]).toMatchObject({ x: 100, y: 40 });
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toEqual([note]);
+  });
   it("moves connection endpoints to facing edges during a drag without reversing dependencies", async () => {
     const target: CanvasItem = {
       id: "target",

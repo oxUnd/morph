@@ -1,25 +1,19 @@
-import {
-  FileText,
-  Image as ImageIcon,
-  Layers,
-  Music2,
-  Sparkles,
-  StickyNote,
-  Video,
-} from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
+import { FileText, Image as ImageIcon, Layers, Music2, StickyNote, Video } from "lucide-react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { Markdown } from "@/components/markdown";
 import type { CanvasItem as Item } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasCard } from "./canvas-card";
 import { CanvasFile } from "./canvas-file";
 import { CanvasGeneration } from "./canvas-generation";
+import { outputIcons } from "./canvas-prompt";
 
 export function CanvasItemView({
   sessionId,
   store,
   item,
   selected,
+  ports,
   editing,
   onPointerDown,
   onResize,
@@ -35,6 +29,7 @@ export function CanvasItemView({
   store: CanvasStore;
   item: Item;
   selected: boolean;
+  ports?: ReactNode;
   editing: boolean;
   onPointerDown: (event: PointerEvent) => void;
   onResize: (event: PointerEvent) => void;
@@ -65,7 +60,7 @@ export function CanvasItemView({
       : item.kind === "frame"
         ? Layers
         : item.kind === "generation"
-          ? Sparkles
+          ? outputIcons[item.modality]
           : item.file.mime.startsWith("image/")
             ? ImageIcon
             : item.file.mime.startsWith("audio/")
@@ -86,6 +81,7 @@ export function CanvasItemView({
       title={name}
       selectionLabel={`Select ${item.kind === "note" ? item.title || "note" : name}`}
       icon={icon}
+      generation={item.kind === "generation"}
       rect={item}
       autoHeight={autoHeight}
       onMeasure={onMeasure}
@@ -153,6 +149,7 @@ export function CanvasItemView({
           onPointerDown={onPointerDown}
         />
       )}
+      {ports}
     </CanvasCard>
   );
 }

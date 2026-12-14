@@ -1016,8 +1016,12 @@ Errors and the active **Stop** remain visible;
 version review and **Generate** stay accessible from the compact row.
 Canvas buttons, notes, menus, properties and creation forms use compact text and
 spacing, smaller corners and tighter padding. The floating selection toolbar
-stays on one row and uses icon actions
-on narrow canvases, with accessible names and hover labels. Coarse-pointer
+follows the selected card, frame or combined bounds at a fixed screen size.
+It sits 12 pixels above when possible, shifts below near the top edge,
+uses free space at the side for tall selections and
+hides while dragging or when the selection is offscreen. Only multiple cards
+show a count. Use **More selection actions** → **Remove from canvas** to keep
+source files. Narrow canvases use a single row of labeled icons. Coarse-pointer
 controls keep larger hit targets. No new configuration key is required.
 Revise includes the selected previous file/text alongside connected references;
 Generate again uses the original references. Outputs stay as versions of their
@@ -1089,8 +1093,25 @@ under each card center highlights. Release to join that frame or transfer from
 another frame. Drop outside all frames to ungroup. Undo restores position and
 membership together. Moving a frame preserves existing groups. **Group in frame**
 creates a new frame around the selection. Properties open beside the board or as a dismissible bottom
-sheet on narrow layouts; new nodes focus their prompt. Choose inputs within the
-selected node to connect them. **Canvas options** contains view settings,
+sheet on narrow layouts. New nodes focus their prompt. Selecting existing
+steps keeps keyboard focus on the canvas. Prompt hints follow the output type.
+Generate appears below the prompt on expanded cards. Choose inputs within the
+selected node to connect them. Drag an output (+) onto a step, or release it
+on empty space to create a linked step. Multi-selection connects multiple inputs.
+Select a line to reconnect an endpoint or insert a step. Linking never runs a
+model. Double-click empty space for creation. Control/Command-G groups, adding
+Shift ungroups, F fits, Alt/Option-drag copies. With grid Snap off, edge and
+center guides assist alignment. Drag the minimap to navigate.
+
+**Layout** on a frame or **Tools** on selected cards offers horizontal, vertical,
+grid and numbered storyboard layouts. Fit content and explicit layout commands
+adopt fully enclosed ungrouped cards. Drag onto a sibling to reorder. Switch
+to Free layout for manual positioning. Collapse keeps members intact. Viewers
+see expanded frames. Use unlocked cards without nested frames for packing.
+Owners can split one image into PNG tiles or merge multiple current images
+into a 2K/4K PNG with optional shot numbers. The browser processes up to 6 × 6
+tiles and 32 megapixels per input. Uploaded files survive undo or partial failure.
+**Canvas options** contains view settings,
 follow-results, tidy layout, imports/exports and narrow-screen undo/redo.
 **Run selected** recursively includes generation steps inside selected frames.
 Selecting only a note/file or an empty frame disables the primary Run instead of

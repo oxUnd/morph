@@ -152,6 +152,26 @@ describe("creative workspace integration", () => {
       },
     ],
   });
+  it("turns a frame into a numbered storyboard and folds it without submitting a turn", async () => {
+    const { unmount } = await serverBoard([
+      { kind: "frame", title: "Scene", id: "scene", x: -24, y: -48, width: 848, height: 520 },
+      { ...completedText("first", "scene"), title: "First shot" },
+      { ...completedText("second", "scene"), title: "Second shot", x: 400 },
+    ]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Scene" }), { key: "Enter" });
+    expect(screen.queryByText("1 selected")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Frame tools" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Storyboard" }));
+    expect(await screen.findByText("01")).toBeTruthy();
+    expect(screen.getByText("02")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse frame" }));
+    expect(screen.queryByRole("button", { name: "Select First shot" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand frame" }));
+    expect(screen.getByRole("button", { name: "Select First shot" })).toBeTruthy();
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
   it("adds the exact selected text result and version identity to Chat on the current server path", async () => {
     const { stream, unmount } = await serverBoard([
       {
@@ -1314,6 +1334,31 @@ describe("creative workspace integration", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Add to canvas" })).toBeNull();
     expect(document.activeElement).toBe(add);
+  });
+
+  it("keeps canvas shortcuts active when selecting empty generation steps together", async () => {
+    const { stream, unmount } = await serverBoard(
+      ["first", "second"].map((id, index) => ({
+        kind: "generation",
+        id,
+        modality: "text",
+        prompt: "",
+        x: index * 400,
+        y: 0,
+        width: 360,
+        height: 440,
+      })),
+    );
+    const area = screen.getByRole("application", { name: "Creative canvas" });
+    area.focus();
+    fireEvent.keyDown(area, { key: "a", metaKey: true });
+    expect(document.activeElement).toBe(area);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    fireEvent.keyDown(area, { key: "g", metaKey: true });
+    expect(stream.canvas.getSnapshot().document.items.some((item) => item.kind === "frame")).toBe(
+      true,
+    );
+    unmount();
   });
 
   it("focuses a new node prompt and preserves it when the properties panel is closed and reopened", async () => {

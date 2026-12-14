@@ -121,8 +121,10 @@ Do not assume an older installed binary supports unreleased source changes.
   Canvas task-intent naming without reference metadata, manual-name protection,
   collapsible session navigation,
   resizable conversation/Canvas/file panels, compact controls for narrow chat/file panes,
-  session creative canvases (frame resizing, movement and drag-to-group, reference-to-generation flow,
-  inline direction/run,
+  session creative canvases (frame resizing, movement and drag-to-group,
+  floating selection toolbar, selection shortcuts and prompt focus, port connections, automatic layout, folding, storyboard grids, PNG splitting
+  and merging, reference-to-generation flow,
+  output-specific prompt hints and inline generation,
   collapsible generation controls, image-fitting card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,

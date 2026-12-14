@@ -198,8 +198,12 @@ Image resize handles scale the width proportionally; saved positions and widths
 change only through layout edits. Measuring/folding does not save transient state.
 Version review and Generate remain available in the compact row.
 Canvas controls use a compact type/spacing scale. The floating selection toolbar
-stays on one row, keeps the count from wrapping and uses labeled icons in narrow
-panes. Properties, creation forms, notes, menus and navigation controls share
+tracks the top center of a card, frame or selection, moving below when needed.
+If neither edge has room, it uses available space beside the selection.
+It keeps a 12-pixel gap where space allows, stays at screen scale and hides
+during a drag or when the selection leaves the viewport. Only multi-selection
+shows a count. More selection actions includes Remove from canvas, which keeps
+the original files. Narrow panes use a single row of labeled icons. Properties, creation forms, notes, menus and navigation controls share
 the denser styling, smaller corners and tighter padding; coarse-pointer controls
 retain larger hit targets.
 Revise uses the selected previous result plus the original connected references;
@@ -245,8 +249,20 @@ and Session files, with Templates on its second tab. Drop/paste files onto the
 board to add references. Selection actions appear only after selection; More
 selection actions provides grouping, locking and alignment. Generation/reference/
 frame properties open at the side on wide canvases, or in a dismissible bottom
-sheet on narrow ones. New generation nodes focus their prompt. Add connected
-references in that node's Inputs section; no destination selector is needed.
+sheet on narrow ones. The Create form and generation cards show prompt hints
+for the chosen output type. On a card, use Generate below the prompt or the
+status control to collapse and reopen the editor. New generation nodes focus
+their prompt. Selecting existing steps keeps keyboard shortcuts active on the
+canvas. Add references in Inputs or drag the right + port of a note,
+file or generation card onto a generation step. The left port on a step works
+in reverse. Select several sources before dragging to connect them together.
+Release an output on empty space to create a linked text, image, video or
+audio step. The selection toolbar's Tools menu offers the same four actions.
+Creating a link or a step never starts generation. A red outline marks an
+invalid target. Locked cards, busy steps, duplicate edges and cycles are rejected.
+Select a connection to drag either endpoint or insert an intermediate step
+of the source type. Replacing a source preserves the input type, role and
+strength. Escape cancels the drag.
 Canvas options contains Snap, minimap, following results, tidy layout, import,
 exports and narrow-screen undo/redo. Run targets selected generation steps and
 recursively expands selected frames; with no selection it targets all steps.
@@ -275,7 +291,12 @@ Shift-right-click and text editing retain the browser menu. Control/Command-D
 duplicates selected items. Duplicate keeps
 connected inputs and places copies nearby; Read Only disables mutation commands.
 Drag card headers to move. Shift-click or drag empty space to select multiple
-cards. A selected card has a resize handle. Arrow keys move by one world pixel,
+cards. Double-click empty space for the creation menu. Control/Command-G
+groups the selection, Shift-Control/Command-G ungroups it and F fits it.
+Alt/Option-drag a header to duplicate. With grid Snap off, moving cards snap to
+nearby edges and centers within five screen pixels. Hold Alt/Option after
+starting a move to suppress snapping. Click or drag on the minimap to navigate.
+A selected card has a resize handle. Arrow keys move by one world pixel,
 or ten with Shift; a focused resize handle changes dimensions instead. V selects,
 H or holding Space pans, scroll pans, and Control/Command-scroll zooms around the
 pointer. Zoom buttons choose the next lower/higher fixed level: 15%, 25%, 50%,
@@ -315,6 +336,26 @@ frame containing the card center highlights as the drop target. Release to join
 that frame, switch frames or leave the group if no target is highlighted. Undo
 restores both position and membership. Escape cancels the drag. Moving a selection
 that includes a frame preserves its grouping.
+Select a frame and open Layout (Frame tools), or select several cards and
+open Tools to arrange them in a new frame. Vertical, Horizontal, Grid and
+Storyboard arrange unlocked cards with 24 units of spacing. Layout and Fit
+content include fully enclosed ungrouped cards as members. Fit content retains
+card positions. Free layout stops automatic packing. Automatic layouts exclude
+nested frames and must fit within 2400 by 2400 units. Choose columns before
+applying a grid. Drop a card on a sibling to swap slots or drop a new card
+on a slot to insert it. Storyboard numbers cards in row order. Collapse hides
+contents without deleting them or changing group membership. Expand restores
+the view. Viewers see the expanded board. Refresh older tabs before editing.
+
+Owners can use Tools on one image to split it into a grid of PNG cards inside
+a numbered storyboard. Select multiple images or a frame with images to combine
+them into a new PNG. Images follow row order and use the current step version.
+Choose a cell aspect ratio, optional shot numbers and 2048 or 4096 pixels on
+the long side. Images fit without cropping. Both operations use up to six rows
+and six columns, browser-decodable inputs up to 32 megapixels and the normal
+upload limits. Very tall tiles may not fit one frame. No model runs. Undo
+removes the added cards together. Uploaded files remain in Session files,
+including tiles saved before an upload failure.
 Off-screen media cards are culled; selected/editing cards remain mounted.
 Import merges JSON (8 MiB) with fresh IDs. Export offers JSON, PNG, SVG, PDF and
 ZIP with actual media. PNG/SVG/PDF share measured bounds and curved connections.

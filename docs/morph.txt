@@ -361,7 +361,16 @@ seconds. Unavailable details do not block opening or downloading the file.
 Moving a Canvas frame carries its unlocked members and fully enclosed ungrouped
 cards. Resize a selected frame from any edge or corner. Drag a card's center
 into a highlighted frame to join it or outside all frames to leave the group.
-See |morph-web-canvas|.
+Drag an output port to a step or empty space to connect or create. Use Tools
+or Layout for automatic frame layouts, numbered storyboards and PNG grid
+splitting or merging. Control/Command-G groups cards, adding Shift ungroups
+them and F fits the selection. The toolbar follows the selected cards or frame,
+hides during a drag and moves below the selection near the top edge. Tall
+selections can use space at the side. Choose
+More selection actions to remove cards without deleting their source files.
+Selecting existing empty steps keeps keyboard
+focus on the canvas. On an expanded generation card, enter the prompt and
+choose Generate below it. See |morph-web-canvas|.
 Chat is the only entry point for generation execution. Canvas submits creative
 intent to its owning conversation; every new step/variant executes in an existing
 Chat child-agent turn. The root Chat agent coordinates and may reuse completed

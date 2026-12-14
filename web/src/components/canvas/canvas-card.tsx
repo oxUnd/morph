@@ -19,6 +19,7 @@ export function CanvasCard({
   selected,
   locked,
   frame,
+  generation,
   movable,
   resizable,
   onPointerDown,
@@ -38,6 +39,7 @@ export function CanvasCard({
   selected: boolean;
   locked?: boolean;
   frame?: boolean;
+  generation?: boolean;
   movable: boolean;
   resizable: boolean;
   onPointerDown: (event: PointerEvent) => void;
@@ -70,6 +72,7 @@ export function CanvasCard({
       data-canvas-item={id}
       className={cn(
         "group/canvas-item absolute flex flex-col rounded border bg-card text-card-foreground shadow-sm",
+        generation && "rounded-xl",
         selected ? "border-primary ring-2 ring-primary/25" : "border-border",
         frame ? "z-0 border-dashed bg-primary/5 shadow-none" : "z-10",
       )}
@@ -85,16 +88,20 @@ export function CanvasCard({
         aria-label={selectionLabel ?? `Select ${title}`}
         aria-pressed={selected}
         title={title}
-        style={{ height: CANVAS_CARD_HEADER_HEIGHT, fontSize: CANVAS_CARD_TITLE_SIZE }}
+        style={{
+          height: generation ? 36 : CANVAS_CARD_HEADER_HEIGHT,
+          fontSize: generation ? 12 : CANVAS_CARD_TITLE_SIZE,
+        }}
         className={cn(
-          "flex shrink-0 touch-none items-center gap-1 rounded-t px-1.5 text-left font-normal leading-none text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex shrink-0 touch-none items-center gap-1 rounded-t px-1.5 text-left font-normal leading-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          generation && "gap-2 rounded-t-xl px-3 font-medium text-foreground",
           movable && "cursor-grab active:cursor-grabbing",
         )}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
         onDoubleClick={onDoubleClick}
       >
-        <Icon className="size-3 shrink-0" />
+        <Icon className={generation ? "size-4 shrink-0 text-primary" : "size-3 shrink-0"} />
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {locked ? (
           <Lock className="size-3" />

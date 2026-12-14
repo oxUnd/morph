@@ -24,6 +24,7 @@ import {
 import {
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -34,6 +35,7 @@ import { errorMessage } from "@/lib/api";
 import {
   bounds,
   CANVAS_LIMIT,
+  type CanvasDocument,
   type CanvasItem,
   canvasObjectCount,
   canvasSelection,
@@ -48,11 +50,13 @@ import {
 import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
 import {
   canvasBoardItems,
+  canvasLayoutConnections,
   canvasReferenceLabel,
   currentVersion,
   generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
+import { frameMembers, guideMove, reflowDrop, visibleLayout } from "@/lib/canvas-frames";
 import { tidyCanvas } from "@/lib/canvas-layout";
 import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
@@ -62,6 +66,8 @@ import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-frame";
 import { CanvasItemView } from "./canvas-item";
+import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
+import { useCanvasWires, WirePorts } from "./canvas-wires";
 import { CanvasZoom } from "./canvas-zoom";
 import { useCanvasClipboard } from "./use-canvas-clipboard";
 
@@ -76,6 +82,7 @@ interface Gesture {
   additive: string[];
   edge?: FrameEdge;
   dropIds: Set<string>;
+  copy?: CanvasDocument;
   frames: CanvasItem[];
 }
 
@@ -100,6 +107,7 @@ export function CanvasViewport({
   peers = [],
   onCursor,
   onLayout,
+  selectionToolbar,
 }: {
   sessionId: string;
   store: CanvasStore;
@@ -120,6 +128,7 @@ export function CanvasViewport({
   onError?: (message: string) => void;
   peers?: CanvasResource<CanvasPresence>[];
   onCursor?: (point: Point) => void;
+  selectionToolbar?: ReactNode;
   onLayout?: (items: CanvasItem[]) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -180,9 +189,31 @@ export function CanvasViewport({
     updateLayout((value) => value + 1);
   }, []);
   const allDisplayed = layout(preview ?? items);
-  const displayed = focusedIds
-    ? allDisplayed.filter((item) => focusedIds.includes(item.id))
-    : allDisplayed;
+  const readonly = store.getSnapshot().role === "viewer";
+  const reveal = selected.filter(
+    (id) => !allDisplayed.some((item) => item.id === id && item.kind === "frame" && item.collapsed),
+  );
+  const displayed = (readonly ? allDisplayed : visibleLayout(allDisplayed, reveal)).filter(
+    (item) => !focusedIds || focusedIds.includes(item.id),
+  );
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
+  const [wiringError, setWiringError] = useState("");
+  const wires = useCanvasWires(
+    store,
+    view,
+    displayed,
+    selected,
+    blockedIds,
+    onSelect,
+    onError ?? setWiringError,
+    () => root.current?.focus({ preventScroll: true }),
+  );
+  const shots = new Map<string, number>();
+  for (const frame of allDisplayed)
+    if (frame.kind === "frame" && frame.arrangement === "storyboard")
+      frameMembers(frame, allDisplayed).forEach((i, n) => {
+        shots.set(i.id, n + 1);
+      });
   useEffect(() => {
     onLayout?.(allDisplayed);
   }, [allDisplayed, onLayout]);
@@ -200,7 +231,7 @@ export function CanvasViewport({
         item.y * view.zoom + view.y < viewportSize.height + 300 &&
         (item.y + item.height) * view.zoom + view.y > -300),
   );
-  const readonly = store.getSnapshot().role === "viewer";
+
   const [context, setContext] = useState<{ point: Point; world: Point; ids: string[] } | null>(
     null,
   );
@@ -275,6 +306,7 @@ export function CanvasViewport({
           if (item.group === id) included.add(item.id);
           continue;
         }
+
         const rect = positions.get(item.id);
         if (
           rect &&
@@ -301,7 +333,9 @@ export function CanvasViewport({
     const fitWhenMeasured = () => {
       const size = element?.getBoundingClientRect();
       if (!size?.width || !size.height) return;
-      const next = layout(items).filter((item) => !focusedIds || focusedIds.includes(item.id));
+      const next = (readonly ? layout(items) : visibleLayout(layout(items))).filter(
+        (item) => !focusedIds || focusedIds.includes(item.id),
+      );
       setView(fitCanvas(next, size));
       fitRequest.current = fitVersion;
     };
@@ -310,7 +344,7 @@ export function CanvasViewport({
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitWhenMeasured);
     if (element && fitRequest.current !== fitVersion) observer?.observe(element);
     return () => observer?.disconnect();
-  }, [visible, fitVersion, items, layout, focusedIds]);
+  }, [visible, fitVersion, items, layout, focusedIds, readonly]);
 
   useEffect(() => {
     const element = root.current;
@@ -363,19 +397,38 @@ export function CanvasViewport({
     event.preventDefault();
     root.current?.focus({ preventScroll: true });
     root.current?.setPointerCapture(event.pointerId);
-    const moving = kind === "move" ? movementIds(ids) : ids;
-    const movingFrame = items.some((item) => item.kind === "frame" && moving.includes(item.id));
+    let moving = kind === "move" ? movementIds(ids) : ids;
+    let copy: CanvasDocument | undefined;
+    if (kind === "move" && event.altKey && tool !== "hand" && !space && event.button === 0) {
+      try {
+        copy = duplicateCanvasItems(document, moving);
+        const originals = items.filter((item) => moving.includes(item.id));
+        const copies = copy.items.slice(items.length);
+        copies.forEach((item, index) => {
+          item.x = originals[index].x;
+          item.y = originals[index].y;
+        });
+        moving = copies.map((i) => i.id);
+      } catch (error) {
+        (onError ?? setContextError)(errorMessage(error));
+        return;
+      }
+    }
+    const movingFrame = (copy?.items ?? items).some(
+      (item) => item.kind === "frame" && moving.includes(item.id),
+    );
     gesture.current = {
       pointerId: event.pointerId,
       kind: event.button === 1 || tool === "hand" || space ? "pan" : kind,
       start: point(event),
       view,
-      items,
-      layout: displayed,
+      copy,
+      items: copy?.items ?? items,
+      layout: copy ? layout(copy.items) : displayed,
       ids: moving,
       edge,
-      dropIds: new Set(kind === "move" && !movingFrame ? ids : []),
-      frames: displayed.filter((item) => item.kind === "frame" && !item.locked),
+      dropIds: new Set(kind === "move" && !movingFrame ? moving : []),
+      frames: displayed.filter((item) => item.kind === "frame" && !item.locked && !item.collapsed),
       additive: event.shiftKey ? selected : [],
     };
     setEditing(null);
@@ -387,10 +440,29 @@ export function CanvasViewport({
     let dx = (end.x - current.start.x) / current.view.zoom;
     let dy = (end.y - current.start.y) / current.view.zoom;
     const primary = current.items.find((item) => item.id === current.ids[0]);
-    if (current.kind === "move" && primary && store.getSnapshot().document.settings?.snap) {
+    if (
+      current.kind === "move" &&
+      primary &&
+      !event.altKey &&
+      store.getSnapshot().document.settings?.snap
+    ) {
       dx = Math.round((primary.x + dx) / 16) * 16 - primary.x;
       dy = Math.round((primary.y + dy) / 16) * 16 - primary.y;
     }
+    if (current.kind === "move" && !event.altKey && !store.getSnapshot().document.settings?.snap) {
+      const moving = bounds(current.layout.filter((i) => current.ids.includes(i.id)));
+      if (moving) {
+        const guides = guideMove(
+          moving,
+          current.layout.filter((i) => !current.ids.includes(i.id)),
+          { x: dx, y: dy },
+          current.view.zoom,
+        );
+        dx = guides.x.shift;
+        dy = guides.y.shift;
+        setGuides({ x: guides.x.line, y: guides.y.line });
+      }
+    } else setGuides({});
     if (current.kind === "pan") {
       setView({
         ...current.view,
@@ -442,11 +514,27 @@ export function CanvasViewport({
     }
   }
   function finish(cancelled = false) {
+    if (wires.active()) wires.cancel();
     const current = gesture.current;
     if (!current) return;
+    setGuides({});
     gesture.current = null;
     setDropTargets([]);
-    if (!cancelled && previewRef.current) store.edit(previewRef.current);
+    if (!cancelled && previewRef.current) {
+      try {
+        const next = previewRef.current;
+        const changed =
+          current.kind === "move"
+            ? reflowDrop(current.items, next, layout(next), current.dropIds)
+            : next;
+        if (current.copy) {
+          store.change({ ...current.copy, items: changed });
+          onSelect(current.ids);
+        } else store.edit(changed);
+      } catch (error) {
+        (onError ?? setContextError)(errorMessage(error));
+      }
+    }
     if (cancelled && current.kind === "pan") setView(current.view);
     previewRef.current = null;
     setPreview(null);
@@ -489,7 +577,29 @@ export function CanvasViewport({
     const delta = event.shiftKey ? 10 : 1;
     const dx = event.key === "ArrowLeft" ? -delta : event.key === "ArrowRight" ? delta : 0;
     const dy = event.key === "ArrowUp" ? -delta : event.key === "ArrowDown" ? delta : 0;
-    if (event.key === "Enter" && id) onSelect([id]);
+    if (!modifier && event.key.toLowerCase() === "f" && targetIds.length)
+      fitLayout(displayed.filter((i) => group.has(i.id)));
+    else if (!readonly && modifier && event.key.toLowerCase() === "g" && targetIds.length) {
+      try {
+        const chosen = items.filter((i) => targetIds.includes(i.id));
+        if (chosen.some((i) => i.locked)) throw new Error("Unlock the selection first.");
+        if (event.shiftKey) {
+          const frames = new Set(chosen.filter((i) => i.kind === "frame").map((i) => i.id));
+          store.edit(
+            items
+              .filter((i) => !frames.has(i.id))
+              .map((i) => (targetIds.includes(i.id) ? { ...i, group: undefined } : i)),
+          );
+          onSelect(chosen.filter((i) => i.kind !== "frame").map((i) => i.id));
+        } else {
+          const grouped = groupCanvasItems(document, targetIds);
+          store.change(grouped.document);
+          onSelect([grouped.id]);
+        }
+      } catch (error) {
+        (onError ?? setContextError)(errorMessage(error));
+      }
+    } else if (event.key === "Enter" && id) onSelect([id]);
     else if (event.key === "Escape") {
       finish(true);
       onSelect([]);
@@ -747,7 +857,7 @@ export function CanvasViewport({
       ]);
     }
   }
-  return (
+  const surface = (
     <div
       ref={root}
       role="application"
@@ -774,6 +884,17 @@ export function CanvasViewport({
         }
         start(event, "select", []);
       }}
+      onDoubleClick={(event) => {
+        if (
+          readonly ||
+          tool === "hand" ||
+          (event.target as HTMLElement).closest(
+            "[data-canvas-item],[data-canvas-control],[data-resize]",
+          )
+        )
+          return;
+        openContext({ x: event.clientX, y: event.clientY });
+      }}
       onContextMenu={(event) => {
         const target = event.target as HTMLElement;
         if (
@@ -790,7 +911,7 @@ export function CanvasViewport({
       }}
       onPointerMove={(event) => {
         pointer.current = point(event);
-        move(event);
+        if (!wires.update(event, point(event))) move(event);
         onCursor?.(toCanvas(point(event), view));
       }}
       onPointerLeave={() => {
@@ -798,7 +919,9 @@ export function CanvasViewport({
       }}
       onCopy={clipboard.onCopy}
       onPaste={clipboard.onPaste}
-      onPointerUp={() => finish()}
+      onPointerUp={(event) => {
+        if (!wires.update(event, point(event), true)) finish();
+      }}
       onPointerCancel={() => finish(true)}
       onLostPointerCapture={() => finish(true)}
       onKeyDown={(event) => keyboard(event)}
@@ -833,12 +956,83 @@ export function CanvasViewport({
             if (id) onSelect([]);
           }}
         />
+        {!readonly &&
+          selectedEdge &&
+          canvasLayoutConnections(document, displayed)
+            .filter(
+              (c) =>
+                c.id === selectedEdge &&
+                !c.source.locked &&
+                !c.target.locked &&
+                !blockedIds.includes(c.source.id) &&
+                !blockedIds.includes(c.target.id),
+            )
+            .flatMap((c) =>
+              ([true, false] as const).map((reverse) => (
+                <button
+                  type="button"
+                  data-canvas-control
+                  key={String(reverse)}
+                  aria-label={reverse ? "Reconnect source" : "Reconnect target"}
+                  className="absolute z-20 size-3 touch-none cursor-crosshair rounded-full border-2 border-primary bg-card ring-2 ring-background"
+                  style={{
+                    left: reverse ? c.x : c.endX,
+                    top: reverse ? c.y : c.endY,
+                    transform: `translate(-50%,-50%) scale(${1 / view.zoom})`,
+                  }}
+                  onPointerDown={(event) =>
+                    wires.begin(
+                      event,
+                      reverse ? c.target : c.source,
+                      reverse,
+                      c.id,
+                      reverse ? { x: c.endX, y: c.endY } : { x: c.x, y: c.y },
+                    )
+                  }
+                />
+              )),
+            )}
         {rendered.map((item) => (
           <CanvasItemView
             key={item.id}
             sessionId={sessionId}
             store={store}
             item={item}
+            ports={
+              <>
+                {item.kind === "frame" && item.collapsed && !readonly && (
+                  <button
+                    type="button"
+                    data-canvas-control
+                    className="absolute right-0 top-0 flex h-6 items-center rounded bg-card px-1.5 text-[10px] text-primary hover:bg-accent"
+                    aria-label={`Expand ${item.title}`}
+                    onClick={() =>
+                      store.edit(
+                        items.map((i) => (i.id === item.id ? { ...i, collapsed: false } : i)),
+                      )
+                    }
+                  >
+                    Expand
+                  </button>
+                )}
+                {shots.has(item.id) && (
+                  <span className="pointer-events-none absolute left-1 top-7 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">
+                    {String(shots.get(item.id)).padStart(2, "0")}
+                  </span>
+                )}
+                {!readonly &&
+                  !item.locked &&
+                  item.kind !== "frame" &&
+                  !blockedIds.includes(item.id) && (
+                    <WirePorts
+                      item={item}
+                      zoom={view.zoom}
+                      begin={wires.begin}
+                      active={selected.includes(item.id) || !!wires.line}
+                    />
+                  )}
+              </>
+            }
             autoHeight={autoHeight(item)}
             onMeasure={(size) => measureCard(item.id, size)}
             selected={selected.includes(item.id)}
@@ -877,6 +1071,64 @@ export function CanvasViewport({
             onKeyDown={(event) => keyboard(event, item.id)}
           />
         ))}
+        {guides.x !== undefined && (
+          <div
+            data-snap-guide="x"
+            className="pointer-events-none absolute z-30 bg-primary"
+            style={{
+              left: guides.x,
+              top: -view.y / view.zoom,
+              width: 1 / view.zoom,
+              height: viewportSize.height / view.zoom,
+            }}
+          />
+        )}
+        {guides.y !== undefined && (
+          <div
+            data-snap-guide="y"
+            className="pointer-events-none absolute z-30 bg-primary"
+            style={{
+              top: guides.y,
+              left: -view.x / view.zoom,
+              height: 1 / view.zoom,
+              width: viewportSize.width / view.zoom,
+            }}
+          />
+        )}
+        {wires.line && (
+          <svg
+            width="1"
+            height="1"
+            aria-hidden="true"
+            className="pointer-events-none absolute z-30 overflow-visible"
+          >
+            <line
+              x1={wires.line.from.x}
+              y1={wires.line.from.y}
+              x2={wires.line.to.x}
+              y2={wires.line.to.y}
+              stroke={wires.line.invalid ? "var(--destructive)" : "var(--primary)"}
+              strokeWidth={2 / view.zoom}
+              strokeDasharray={6 / view.zoom}
+            />
+          </svg>
+        )}
+        {wires.line &&
+          displayed
+            .filter((i) => i.id === wires.line?.hit)
+            .map((i) => (
+              <div
+                key={i.id}
+                className="pointer-events-none absolute z-20 rounded"
+                style={{
+                  left: i.x,
+                  top: i.y,
+                  width: i.width,
+                  height: i.height,
+                  outline: `${2 / view.zoom}px solid var(--${wires.line?.invalid ? "destructive" : "primary"})`,
+                }}
+              />
+            ))}
         {dropTargets.map((frame) => (
           <div
             key={frame.id}
@@ -895,6 +1147,7 @@ export function CanvasViewport({
           rendered.map(
             (item) =>
               item.kind === "frame" &&
+              !item.collapsed &&
               selected.includes(item.id) &&
               !item.locked && (
                 <FrameHandles
@@ -1030,6 +1283,43 @@ export function CanvasViewport({
               <Unplug />
               Disconnect
             </Button>
+            {!blocked && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                <Button
+                  variant="outline"
+                  className="touch-none cursor-crosshair"
+                  onPointerDown={(e) => wires.begin(e, target, true, edge.id)}
+                >
+                  Drag new source
+                </Button>
+                <Button
+                  variant="outline"
+                  className="touch-none cursor-crosshair"
+                  onPointerDown={(e) => wires.begin(e, source, false, edge.id)}
+                >
+                  Drag new target
+                </Button>
+                {edge.type !== "file" && (
+                  <Button
+                    variant="outline"
+                    onClick={(e) =>
+                      wires.setMenu({
+                        ids: [source.id],
+                        insert: edge.id,
+                        point: { x: e.clientX, y: e.clientY },
+                        world: {
+                          x: (source.x + target.x) / 2,
+                          y:
+                            (source.y + target.y) / 2 + Math.max(source.height, target.height) + 32,
+                        },
+                      })
+                    }
+                  >
+                    Insert step
+                  </Button>
+                )}
+              </div>
+            )}
             {blocked && (
               <p className="mt-1 text-[10px] text-muted-foreground">
                 Read-only, locked or participating in an active workflow.
@@ -1038,6 +1328,17 @@ export function CanvasViewport({
           </section>
         );
       })()}
+      {wires.menuView}
+      {wiringError && (
+        <button
+          type="button"
+          data-canvas-control
+          className="absolute left-2 top-12 z-40 rounded bg-card p-2 text-sm text-destructive"
+          onClick={() => setWiringError("")}
+        >
+          {wiringError} ×
+        </button>
+      )}
       {context && (
         <CanvasContextMenu
           point={context.point}
@@ -1100,14 +1401,33 @@ export function CanvasViewport({
       </div>
       <CanvasZoom zoom={view.zoom} onZoom={zoom} onFit={fitAll} />
       <p id="canvas-navigation-help" className="sr-only">
-        Drag item headers to move. Shift-click or drag empty space to select multiple items. Use
-        arrow keys to move or resize, Shift for larger steps. Hold Space to pan. Scroll to pan;
-        Control or Command-scroll to zoom. Delete removes selected items. Control or Command-Z
-        undoes. Control or Command-C copies selected cards; Control or Command-V pastes cards from
-        any canvas on this service. Right-click for canvas actions, or press Shift-F10.
-        Shift-right-click keeps the browser menu.
+        Drag ports to link cards or create a step. F fits selection. Control/Command-G groups, Shift
+        ungroups. Alt-drag a header to copy. Drag item headers to move. Shift-click or drag empty
+        space to select multiple items. Use arrow keys to move or resize, Shift for larger steps.
+        Hold Space to pan. Scroll to pan; Control or Command-scroll to zoom. Delete removes selected
+        items. Control or Command-Z undoes. Control or Command-C copies selected cards; Control or
+        Command-V pastes cards from any canvas on this service. Right-click for canvas actions, or
+        press Shift-F10. Shift-right-click keeps the browser menu.
       </p>
     </div>
+  );
+  const box = selectionToolbar
+    ? bounds(displayed.filter((item) => selected.includes(item.id)))
+    : null;
+  return (
+    <>
+      {surface}
+      {box && (
+        <CanvasSelectionToolbar
+          box={box}
+          view={view}
+          pane={viewportSize}
+          hidden={!!(preview || marquee || wires.line)}
+        >
+          {selectionToolbar}
+        </CanvasSelectionToolbar>
+      )}
+    </>
   );
 }
 
@@ -1134,8 +1454,22 @@ function CanvasMinimap({
       data-canvas-control
       type="button"
       aria-label="Canvas minimap; click to navigate"
-      title="Click to navigate"
-      className="absolute bottom-20 right-4 h-24 w-36 overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+      title="Click or drag to navigate"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        event.stopPropagation();
+        const size = event.currentTarget.getBoundingClientRect();
+        onCenter({
+          x: box.x + Math.max(0, Math.min(1, (event.clientX - size.left) / size.width)) * box.width,
+          y:
+            box.y + Math.max(0, Math.min(1, (event.clientY - size.top) / size.height)) * box.height,
+        });
+      }}
+      className="absolute bottom-20 right-4 h-24 w-36 touch-none overflow-hidden rounded-lg border border-border bg-card shadow-sm"
       onClick={(event) => {
         const size = event.currentTarget.getBoundingClientRect();
         onCenter({

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Flag, Play, RotateCcw, Square } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, Flag, RotateCcw, Square } from "lucide-react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { useSessionStreams } from "@/hooks/use-session-stream";
@@ -15,6 +15,7 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasFile } from "./canvas-file";
+import { OutputPreview, promptHints } from "./canvas-prompt";
 import { CanvasVersionReview } from "./canvas-versions";
 
 export function CanvasGeneration({
@@ -76,14 +77,19 @@ export function CanvasGeneration({
       setDetailsOpen(true);
     }
   }, [selected, node.prompt]);
+  // Only a newly mounted, selected step should take keyboard focus.
+  const focusOnMount = useRef(selected && !node.prompt);
   useEffect(() => {
-    if (selected && expanded && !node.prompt) prompt.current?.focus();
-  }, [selected, expanded, node.prompt]);
+    if (focusOnMount.current && expanded) {
+      focusOnMount.current = false;
+      prompt.current?.focus({ preventScroll: true });
+    }
+  }, [expanded]);
   return (
     <div
       data-canvas-control
       className={cn(
-        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b",
+        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b-xl",
         fitContent ? "shrink-0" : "flex-1 overflow-y-auto overscroll-contain",
       )}
     >
@@ -110,60 +116,8 @@ export function CanvasGeneration({
           )}
         </div>
       ) : (
-        <div className="flex min-h-12 flex-1 items-center justify-center p-2 text-[11px] text-muted-foreground">
-          {running || node.status === "running"
-            ? "Creating your result…"
-            : "Describe a direction, then generate."}
-        </div>
+        <OutputPreview modality={node.modality} busy={running || node.status === "running"} />
       )}
-      <div className="flex shrink-0 items-center gap-1 border-t border-border px-1.5 py-0.5">
-        <button
-          type="button"
-          aria-label={expanded ? "Collapse generation controls" : "Expand generation controls"}
-          aria-expanded={expanded}
-          aria-controls={controlsId}
-          title={expanded ? "Collapse generation controls" : "Expand generation controls"}
-          className="flex h-6 min-w-0 flex-1 items-center gap-1 rounded text-left text-[10px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
-          onClick={() => setDetailsOpen(!expanded)}
-        >
-          {expanded ? (
-            <ChevronDown className="size-3 shrink-0" />
-          ) : (
-            <ChevronRight className="size-3 shrink-0" />
-          )}
-          <span role="status" className="truncate" title={status}>
-            {status}
-          </span>
-        </button>
-        {versions.length > 0 && (
-          <CanvasVersionReview store={store} node={node} compact busy={participating} />
-        )}
-        {running ? (
-          <Button
-            size={expanded ? "sm" : "icon-sm"}
-            variant="outline"
-            aria-label={stopLabel}
-            title={stopLabel}
-            className="text-[10px]"
-            onClick={() => void runner.cancel(branchStop ? node.id : undefined)}
-          >
-            <Square />
-            {expanded && (branchStop ? "Stop branch" : "Stop workflow")}
-          </Button>
-        ) : (
-          <Button
-            size={expanded ? "sm" : "icon-sm"}
-            disabled={!canRun || readonly || progress.running || !node.prompt.trim()}
-            aria-label={`Generate ${node.modality}`}
-            title={current ? "Generate again" : "Generate"}
-            className="text-[10px]"
-            onClick={() => void runner.run([node.id])}
-          >
-            <Play />
-            {expanded && (current ? "Generate again" : "Generate")}
-          </Button>
-        )}
-      </div>
       {error && (
         <p
           role={step?.status === "cancelled" ? "status" : "alert"}
@@ -175,12 +129,12 @@ export function CanvasGeneration({
       <div
         id={controlsId}
         hidden={!expanded}
-        className={cn("min-w-0 max-w-full shrink-0 space-y-1 px-1.5 pb-1.5", !expanded && "hidden")}
+        className={cn("min-w-0 max-w-full shrink-0 space-y-2 px-3 pt-3", !expanded && "hidden")}
       >
         {inputs.length > 0 && (
           <details
             aria-label="Creation references"
-            className="group/references min-w-0 max-w-full text-[10px] text-muted-foreground"
+            className="group/references min-w-0 max-w-full text-[11px] text-muted-foreground"
           >
             <summary
               className="flex min-w-0 cursor-pointer list-none items-center gap-1 rounded outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
@@ -215,8 +169,8 @@ export function CanvasGeneration({
           disabled={readonly}
           maxLength={20_000}
           value={node.prompt}
-          placeholder={current ? "Describe the next change…" : "Describe what you want to create…"}
-          className="block h-12 w-full resize-none rounded border border-input bg-background p-1.5 text-[10px] leading-[1.4] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          placeholder={current ? "Describe the next change…" : promptHints[node.modality]}
+          className="block h-20 w-full resize-none rounded-lg bg-transparent text-[13px] leading-5 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
           onChange={(event) =>
             store.edit(
               document.items.map((item) =>
@@ -228,7 +182,7 @@ export function CanvasGeneration({
             )
           }
         />
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1 empty:hidden">
           {current && (
             <Button
               size="sm"
@@ -265,6 +219,54 @@ export function CanvasGeneration({
           <p className="text-[10px] text-muted-foreground">
             Open the conversation to generate and handle approvals.
           </p>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 py-2">
+        <button
+          type="button"
+          aria-label={expanded ? "Collapse generation controls" : "Expand generation controls"}
+          aria-expanded={expanded}
+          aria-controls={controlsId}
+          title={expanded ? "Collapse generation controls" : "Expand generation controls"}
+          className="flex h-7 min-w-8 flex-1 items-center gap-1 rounded text-left text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
+          onClick={() => setDetailsOpen(!expanded)}
+        >
+          {expanded ? (
+            <ChevronDown className="size-3 shrink-0" />
+          ) : (
+            <ChevronRight className="size-3 shrink-0" />
+          )}
+          <span role="status" className="truncate" title={status}>
+            {status}
+          </span>
+        </button>
+        {versions.length > 0 && (
+          <CanvasVersionReview store={store} node={node} compact busy={participating} />
+        )}
+        {running ? (
+          <Button
+            size={expanded ? "sm" : "icon-sm"}
+            variant="outline"
+            aria-label={stopLabel}
+            title={stopLabel}
+            className="h-7 rounded-lg px-2 text-[11px]"
+            onClick={() => void runner.cancel(branchStop ? node.id : undefined)}
+          >
+            <Square />
+            {expanded && (branchStop ? "Stop branch" : "Stop workflow")}
+          </Button>
+        ) : (
+          <Button
+            size={expanded ? "sm" : "icon-sm"}
+            disabled={!canRun || readonly || progress.running || !node.prompt.trim()}
+            aria-label={`Generate ${node.modality}`}
+            title={current ? "Generate again" : "Generate"}
+            className="h-7 rounded-lg px-2 text-[11px]"
+            onClick={() => void runner.run([node.id])}
+          >
+            {expanded && (current ? "Generate again" : "Generate")}
+            <ArrowUpRight />
+          </Button>
         )}
       </div>
     </div>

@@ -1,0 +1,39 @@
+import { AudioLines, Clapperboard, Image as ImageIcon, TextAlignStart } from "lucide-react";
+import type { CanvasGeneration } from "@/lib/canvas-creative";
+
+type Output = CanvasGeneration["modality"];
+
+export const outputIcons = {
+  image: ImageIcon,
+  video: Clapperboard,
+  text: TextAlignStart,
+  audio: AudioLines,
+};
+
+export const promptHints = {
+  image: "Describe the subject, setting and visual style…",
+  video: "Describe the scene, movement and camera direction…",
+  text: "What should the text say, and who is it for?",
+  audio: "Describe the sound, mood and timing…",
+};
+
+export function OutputPreview({ modality, busy }: { modality: Output; busy: boolean }) {
+  const Icon = outputIcons[modality];
+  return (
+    <div className="mx-2 flex min-h-16 flex-1 flex-col items-center justify-center gap-2 rounded-lg bg-primary/[0.055] text-primary">
+      <div className="relative flex h-12 w-24 items-center justify-center" aria-hidden="true">
+        <svg viewBox="0 0 96 48" fill="none" stroke="currentColor" className="absolute inset-0">
+          <title>Output preview</title>
+          <path
+            d="M1 12V5Q1 1 5 1H12M84 1H91Q95 1 95 5V12M95 36V43Q95 47 91 47H84M12 47H5Q1 47 1 43V36"
+            strokeWidth="1.5"
+            opacity=".42"
+          />
+          {busy && <path d="M4 24H92" className="motion-safe:animate-pulse" />}
+        </svg>
+        <Icon className="size-7" strokeWidth={1.5} />
+      </div>
+      {busy && <span className="pb-2 text-xs">Creating your result…</span>}
+    </div>
+  );
+}

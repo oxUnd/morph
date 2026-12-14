@@ -369,7 +369,7 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
         </Button>
       }
     >
-      <CanvasMenuHeading>{selection.length} selected</CanvasMenuHeading>
+      <CanvasMenuHeading>Selection actions</CanvasMenuHeading>
       <CanvasMenuAction
         icon={Group}
         disabled={readonly}
@@ -469,6 +469,19 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
           </div>
         </>
       )}
+      <CanvasMenuAction
+        icon={Trash2}
+        label="Remove selected items from canvas"
+        disabled={readonly}
+        description="Original files stay in Session files."
+        onClick={() => {
+          const ids = canvasSelection(items, selected);
+          store.edit(items.filter((item) => !ids.has(item.id) || item.locked));
+          onSelect([]);
+        }}
+      >
+        Remove from canvas
+      </CanvasMenuAction>
     </CanvasMenu>
   );
 }

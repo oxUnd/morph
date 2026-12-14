@@ -63,7 +63,14 @@ const itemSchema = z.discriminatedUnion("kind", [
     file: fileSchema,
     pinned: z.boolean().optional(),
   }),
-  z.object({ ...geometry, kind: z.literal("frame"), title: z.string().max(200) }),
+  z.object({
+    ...geometry,
+    kind: z.literal("frame"),
+    title: z.string().max(200),
+    collapsed: z.boolean().optional(),
+    arrangement: z.enum(["row", "column", "grid", "storyboard"]).optional(),
+    columns: z.number().int().min(1).max(12).optional(),
+  }),
   z.object({
     ...geometry,
     kind: z.literal("generation"),

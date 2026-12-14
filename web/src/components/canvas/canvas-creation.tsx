@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Copy, Flag, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Copy, Flag, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { errorMessage } from "@/lib/api";
@@ -14,6 +14,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
+import { outputIcons, promptHints } from "./canvas-prompt";
 import { CanvasSelect } from "./canvas-select";
 import { CanvasCreativeSettings } from "./canvas-settings";
 
@@ -35,6 +36,7 @@ export function CanvasCreation({
   const inputs = store
     .getSnapshot()
     .document.items.filter((item) => references.includes(item.id) && item.kind !== "frame");
+  const OutputIcon = outputIcons[modality];
   function create() {
     try {
       const next = creativeStep(
@@ -59,15 +61,15 @@ export function CanvasCreation({
     <form
       aria-label="Create with Morph"
       data-canvas-control
-      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-h-[calc(100%-6rem)] max-w-lg overflow-y-auto rounded-lg border border-border bg-card p-3 shadow-md"
+      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-h-[calc(100%-6rem)] max-w-xl overflow-y-auto rounded-2xl bg-card p-4 shadow-xl ring-1 ring-border focus-within:ring-primary/50"
       onSubmit={(event) => {
         event.preventDefault();
         if (direction.trim()) create();
       }}
     >
-      <div className="mb-2 flex items-center gap-1.5">
-        <Sparkles className="size-4 text-primary" />
-        <h3 className="flex-1 text-xs font-medium">What would you like to create?</h3>
+      <div className="mb-3 flex items-center gap-2">
+        <OutputIcon className="size-5 text-primary" />
+        <h3 className="flex-1 text-sm font-semibold">Create {modality}</h3>
         <Button
           type="button"
           size="icon-sm"
@@ -99,8 +101,8 @@ export function CanvasCreation({
         value={direction}
         maxLength={20_000}
         onChange={(event) => setDirection(event.target.value)}
-        placeholder="Describe your idea, or select references on the canvas first…"
-        className="h-16 w-full resize-none rounded border border-input bg-background p-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        placeholder={promptHints[modality]}
+        className="block h-24 w-full resize-none rounded-lg bg-muted/45 px-3 py-2.5 text-sm leading-6 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
@@ -108,7 +110,7 @@ export function CanvasCreation({
           }
         }}
       />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <CanvasSelect
           aria-label="Creation output type"
           value={modality}
@@ -128,14 +130,21 @@ export function CanvasCreation({
             label: type[0].toUpperCase() + type.slice(1),
           }))}
         />
-        <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">Choose what to create.</p>
-        <Button className="h-8 px-2.5" size="sm" type="submit" disabled={!direction.trim()}>
-          <Sparkles />
+        <Button
+          className="ml-auto h-8 gap-1.5 rounded-lg px-3 text-xs"
+          size="sm"
+          type="submit"
+          disabled={!direction.trim()}
+        >
           Generate
+          <ArrowUpRight />
         </Button>
       </div>
       <details className="mt-3 border-t border-border pt-2 text-[11px]">
-        <summary className="cursor-pointer text-muted-foreground">Creative settings</summary>
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
+          <SlidersHorizontal className="size-3.5" />
+          Creative settings
+        </summary>
         <div className="pt-3">
           <CanvasCreativeSettings
             sessionId={store.sessionId}

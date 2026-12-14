@@ -156,6 +156,11 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
          'versions': [{'id': 'draft', 'text': 'Warm, playful and clear.',
                        'prompt': 'A short creative brief', 'created_at': 1}],
          'active_version': 'draft', 'final_version': 'draft'}]}
+    board['items'].append({'id': 'shots', 'kind': 'frame', 'title': 'Shots',
+                           'x': -24, 'y': -48, 'width': 648, 'height': 292,
+                           'arrangement': 'storyboard', 'columns': 2, 'collapsed': True})
+    board['items'][0]['group'] = 'shots'
+    board['items'][1]['group'] = 'shots'
     (workspace / 'canvas-safe.txt').write_text('safe')
     (workspace / 'canvas-private.txt').write_text('private')
     status, _, _ = call(endpoint, 'GET', route, extra=member_auth)
@@ -182,6 +187,8 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     status, _, raw = call(endpoint, 'GET', route, extra=owner_auth)
     assert status == 200, (status, raw)
     current = json.loads(raw)
+    assert current['nodes'][0]['meta']['items'][3] == board['items'][3], current
+    assert current['nodes'][0]['meta']['items'][0]['group'] == 'shots', current
     assert current['nodes'][0]['meta']['items'][2]['final_version'] == 'draft', current
     assert current['nodes'][0]['meta']['items'][2]['versions'][0]['text'] == 'Warm, playful and clear.', current
     revision = current['nodes'][0]['revision']

@@ -9,7 +9,6 @@ import {
   Redo2,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   Undo2,
   Users,
   X,
@@ -28,7 +27,7 @@ import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
-import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasSelection } from "@/lib/canvas";
+import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
 import { duplicateCanvasItems } from "@/lib/canvas-commands";
 import { useCanvas } from "@/lib/canvas-context";
 import {
@@ -56,6 +55,7 @@ import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
 import { CanvasNavigator } from "./canvas-navigator";
+import { CanvasQuickTools } from "./canvas-quick-tools";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { CanvasViewport } from "./canvas-viewport";
 import {
@@ -339,6 +339,100 @@ export function CanvasPanel({
     void upload(files);
   }
 
+  const selectionToolbar = selection.length > 0 && !creating && (
+    <>
+      {selection.length > 1 && (
+        <span className="shrink-0 whitespace-nowrap px-1 text-[10px] text-muted-foreground">
+          {selection.length} selected
+        </span>
+      )}
+      {!shared && state.role === "owner" && selection.some((item) => item.kind !== "frame") && (
+        <Button size="sm" onClick={() => setCreating(true)} aria-label="Create from selection">
+          <Sparkles />
+          Create
+        </Button>
+      )}
+      {!shared && state.role === "owner" && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Use in message"
+          title="Use in message"
+          onClick={() => onUse(selection)}
+        >
+          <CornerDownLeft />
+          <span className="hidden @min-[760px]/canvas:inline">Use in message</span>
+        </Button>
+      )}
+      {inspected && (
+        <Button
+          size="sm"
+          variant={properties ? "secondary" : "ghost"}
+          aria-label="Open item properties"
+          title="Properties"
+          aria-pressed={properties}
+          onClick={() => setDismissed(properties ? inspected.id : null)}
+        >
+          <SlidersHorizontal />
+          <span className="hidden @min-[760px]/canvas:inline">Properties</span>
+        </Button>
+      )}
+      {!shared &&
+        state.role === "owner" &&
+        inspected &&
+        editSource?.file.mime.startsWith("image/") && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Edit selected image"
+            title="Edit image"
+            disabled={readonly || inspected.locked || run.running}
+            onClick={() =>
+              setEditingImage({
+                source: structuredClone(editSource),
+                referenceId: inspected.id,
+              })
+            }
+          >
+            <Pencil />
+          </Button>
+        )}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Duplicate selected canvas items"
+        title="Duplicate"
+        disabled={readonly}
+        onClick={duplicate}
+      >
+        <Copy />
+      </Button>
+      {!readonly && (
+        <CanvasQuickTools
+          key={selection.map((i) => i.id).join(":")}
+          store={store}
+          selection={selection}
+          layout={() => exportLayout.current}
+          media={!shared && state.role === "owner"}
+          blocked={blockedIds}
+          report={onError}
+          select={(id) => {
+            setBranchSeeds(null);
+            select([id]);
+            setFocusId(id);
+            setFocusRequest((n) => n + 1);
+          }}
+        />
+      )}
+      <CanvasSelectionMenu
+        store={store}
+        selected={selected}
+        onSelect={select}
+        onFit={() => setFit((value) => value + 1)}
+        onError={onError}
+      />
+    </>
+  );
   const collaboration = (
     <CanvasMenu
       label="Share and discuss canvas"
@@ -619,6 +713,7 @@ export function CanvasPanel({
           <div className="contents" inert={editingImage ? true : undefined}>
             {state.ready ? (
               <CanvasViewport
+                selectionToolbar={selectionToolbar}
                 onLayout={onLayout}
                 peers={presence.peers}
                 onCursor={presence.onCursor}
@@ -673,105 +768,6 @@ export function CanvasPanel({
                   }}
                 />
               )}
-            {selection.length > 0 && (
-              <div
-                role="toolbar"
-                aria-label="Selected canvas items"
-                className="absolute left-1/2 top-2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded border border-border bg-card px-1 py-0.5 shadow-sm"
-              >
-                <span className="hidden shrink-0 whitespace-nowrap px-1 text-[10px] text-muted-foreground @min-[600px]/canvas:inline">
-                  {selection.length} selected
-                </span>
-                {!shared &&
-                  state.role === "owner" &&
-                  selection.some((item) => item.kind !== "frame") && (
-                    <Button
-                      size="sm"
-                      onClick={() => setCreating(true)}
-                      aria-label="Create from selection"
-                    >
-                      <Sparkles />
-                      Create
-                    </Button>
-                  )}
-                {!shared && state.role === "owner" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label="Use in message"
-                    title="Use in message"
-                    onClick={() => onUse(selection)}
-                  >
-                    <CornerDownLeft />
-                    <span className="hidden @min-[760px]/canvas:inline">Use in message</span>
-                  </Button>
-                )}
-                {inspected && (
-                  <Button
-                    size="sm"
-                    variant={properties ? "secondary" : "ghost"}
-                    aria-label="Open item properties"
-                    title="Properties"
-                    aria-pressed={properties}
-                    onClick={() => setDismissed(properties ? inspected.id : null)}
-                  >
-                    <SlidersHorizontal />
-                    <span className="hidden @min-[760px]/canvas:inline">Properties</span>
-                  </Button>
-                )}
-                {!shared &&
-                  state.role === "owner" &&
-                  inspected &&
-                  editSource?.file.mime.startsWith("image/") && (
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="Edit selected image"
-                      title="Edit image"
-                      disabled={readonly || inspected.locked || run.running}
-                      onClick={() =>
-                        setEditingImage({
-                          source: structuredClone(editSource),
-                          referenceId: inspected.id,
-                        })
-                      }
-                    >
-                      <Pencil />
-                    </Button>
-                  )}
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Duplicate selected canvas items"
-                  title="Duplicate"
-                  disabled={readonly}
-                  onClick={duplicate}
-                >
-                  <Copy />
-                </Button>
-                <CanvasSelectionMenu
-                  store={store}
-                  selected={selected}
-                  onSelect={select}
-                  onFit={() => setFit((value) => value + 1)}
-                  onError={onError}
-                />
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Remove selected items from canvas"
-                  title="Remove from canvas; keep original files"
-                  disabled={readonly}
-                  onClick={() => {
-                    const ids = canvasSelection(items, selected);
-                    store.edit(items.filter((item) => !ids.has(item.id) || item.locked));
-                    onSelect([]);
-                  }}
-                >
-                  <Trash2 />
-                </Button>
-              </div>
-            )}
           </div>
           {editingImage && (
             <CanvasImageEdit
