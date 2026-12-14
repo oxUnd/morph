@@ -455,9 +455,11 @@ Numbered edits are stored as image settings.edits entries with sequential string
 IDs "1".."8", a percentage region {x,y,width,height}, and a nonblank label of at
 most 2,000 UTF-16 units. They require operation=inpaint, one result and one frozen
 image source, and cannot be combined with settings.region or a mask connection.
-The editor supplies the source dimensions/digest. Canonical img_inpaint arguments
-contain annotation.batch_regions=true and multiple labeled pixel-coordinate
-bboxes. The ordinary claim guard binds the complete annotation and source digest.
+The editor supplies source dimensions and a digest. The server builds img_gen
+regions with pixel bboxes and prompts. The claim guard binds the regions and
+source identity. Width, height and digest travel through the authorized
+execution context. The first reference supplies all coordinates and protected
+pixels. Up to nine additional image references can guide rectangle edits.
 The native tool builds one unified request, maps its candidate to source dimensions
 once, and restores every decoded source RGBA pixel outside the region union.
 Version review offers synchronized image zoom/pan, a before/after slider and
@@ -470,8 +472,12 @@ The Canvas model catalog reports video_depth_available when the media tool
 is registered and enabled. This check does not load the depth model. If the
 menu reports that the tool is unavailable, install or enable vid_depth in
 the server's extension directory and configuration, then restart Morph.
-On the owner's editable board, select one unlocked video, open Depth, choose
-480p or 720p and select Extract depth. Optional Start (s) accepts 0-86400.
+On the owner's editable board, select one unlocked video and open Depth.
+Alternatively, drag its output port to empty space and choose Extract video
+depth. This option requires a single video file or a step with a current video
+result and an idle workflow. Closing the settings leaves the board unchanged.
+Choose 480p or 720p and select Extract depth. A dragged connection places the
+new step at the drop point. Optional Start (s) accepts 0-86400.
 Duration (s) accepts 1-360. Leave both blank to process the whole video.
 For longer sources choose a short interval to fit the processing timeout.
 The action adds a Video depth step and submits it to Chat. It keeps the source.

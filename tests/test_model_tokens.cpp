@@ -185,9 +185,12 @@ TEST(ModelCloneTest, CopiesConfigurationAndResetsRequestState)
 	source->context_limit = 42000;
 	source->max_tokens = 512;
 	source->timeout_seconds = 7;
+	source->connect_timeout_seconds = 11;
+	source->idle_timeout_seconds = 42;
 	source->retry_count = 2;
 	source->poll_interval_seconds = 3;
 	source->poll_timeout_seconds = 17;
+	source->poll_idle_timeout_seconds = 23;
 	nb_cancel cancelled{};
 	model_usage_sink sink{};
 	source->http.cancel_token = &cancelled;
@@ -206,9 +209,12 @@ TEST(ModelCloneTest, CopiesConfigurationAndResetsRequestState)
 	EXPECT_EQ(copy->context_limit, 42000);
 	EXPECT_EQ(copy->max_tokens, 512);
 	EXPECT_EQ(copy->timeout_seconds, 7);
+	EXPECT_EQ(copy->connect_timeout_seconds, 11);
+	EXPECT_EQ(copy->idle_timeout_seconds, 42);
 	EXPECT_EQ(copy->retry_count, 2);
 	EXPECT_EQ(copy->poll_interval_seconds, 3);
 	EXPECT_EQ(copy->poll_timeout_seconds, 17);
+	EXPECT_EQ(copy->poll_idle_timeout_seconds, 23);
 	EXPECT_EQ(copy->http.cancel_token, nullptr);
 	EXPECT_EQ(copy->usage_sink, nullptr);
 	EXPECT_EQ(copy->last_error[0], '\0');

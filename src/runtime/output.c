@@ -68,32 +68,6 @@ static void add_reference_value(struct db *db, cJSON *references,
 	}
 }
 
-static void add_annotation_references(struct db *db, cJSON *references,
-				      cJSON *arguments)
-{
-	cJSON *annotation = cJSON_GetObjectItemCaseSensitive(arguments,
-						     "annotation");
-	cJSON *owned = NULL;
-	cJSON *images;
-	cJSON *image;
-
-	if (cJSON_IsString(annotation)) {
-		owned = cJSON_Parse(annotation->valuestring);
-		annotation = owned;
-	} else if (!cJSON_IsObject(annotation)) {
-		annotation = arguments;
-	}
-	images = cJSON_IsObject(annotation)
-		? cJSON_GetObjectItemCaseSensitive(annotation, "images") : NULL;
-	if (cJSON_IsArray(images)) {
-		cJSON_ArrayForEach(image, images) {
-			const char *path = json_string(image, "path");
-			add_reference(db, references, "image", path);
-		}
-	}
-	cJSON_Delete(owned);
-}
-
 static char *build_recipe(struct db *db, const char *tool_name,
 			  cJSON *arguments)
 {
@@ -124,9 +98,6 @@ static char *build_recipe(struct db *db, const char *tool_name,
 	add_reference_value(db, references,
 		cJSON_GetObjectItemCaseSensitive(arguments, "reference_audios"),
 		"audio");
-	if (!strcmp(tool_name, "img_inpaint") ||
-	    !strcmp(tool_name, "img_compose"))
-		add_annotation_references(db, references, arguments);
 	cJSON_AddItemToObject(recipe, "references", references);
 	json = cJSON_PrintUnformatted(recipe);
 	cJSON_Delete(recipe);

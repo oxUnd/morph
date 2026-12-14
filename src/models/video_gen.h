@@ -15,12 +15,17 @@ struct video_capabilities;
 #define VIDEO_GEN_MAX_REFERENCE_AUDIOS 3
 
 struct video_result {
+	char task_id[128];
+	int terminal_failure;
 	char path[PATH_MAX];
 	char url[PATH_MAX];
 	char error_msg[1024];
 	int duration_seconds;
 	int status;
 };
+
+int video_gen_resume(struct model *self, const char *id, int duration,
+		     const char *output_dir, struct video_result *result);
 
 int video_gen_create(struct model *self, const char *prompt,
 		    const char **image_paths, int num_images,

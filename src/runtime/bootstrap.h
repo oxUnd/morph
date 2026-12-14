@@ -4,7 +4,6 @@
 #include "agent/react.h"
 #include "agent/agent_control.h"
 #include "agent/tool_context.h"
-#include "agent/tools/img_annotate.h"
 #include "agent/tools/scheduled_tasks.h"
 #include "config/config.h"
 #include "persistence/orm/database.h"
@@ -52,13 +51,9 @@ struct runtime_bootstrap_profile {
 	struct scheduled_task_event_sink *task_events;
 	runtime_platform_tools_fn platform_tools_cb;
 	void *platform_tools_user_data;
-	img_annotate_pause_fn img_annotate_pause_cb;
-	img_annotate_resume_fn img_annotate_resume_cb;
-	void *img_annotate_user_data;
 	int enable_exec;
 	int enable_apply_patch;
 	int enable_config_validate;
-	int enable_img_annotate;
 	int enable_shell_exts;
 	int enable_multi_agent;
 	int allocate_skill_registry;

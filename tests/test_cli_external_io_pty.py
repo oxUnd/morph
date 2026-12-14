@@ -1,7 +1,5 @@
 """External GUI processes and local confirmations must preserve terminal ownership."""
 from loopback_http import LoopbackHTTPServer
-import base64
-import json
 import os
 from pathlib import Path
 import sqlite3
@@ -32,16 +30,10 @@ def exercise(driver, port, width):
                           "printf '\\033[HPLAYER_STDERR' >&2\n"
                           'printf played >> "$EXTERNAL_IO_PLAYED"\n')
         player.chmod(0o755)
-        editor = binaries / 'editor'
-        editor.write_text("#!/bin/sh\nif read answer; then exit 9; fi\n"
-                          "printf '\\033[2JEDITOR_STDERR' >&2\n"
-                          "printf '{\"images\":[],\"bboxes\":[],\"arrows\":[]}'\n")
-        editor.chmod(0o755)
         terminal = Terminal(
             driver, directory, port, hooks_enabled=False,
             extra_env={'PATH': str(binaries) + os.pathsep + os.environ['PATH'],
-                       'EXTERNAL_IO_PLAYED': str(directory / 'played'),
-                       'MORPH_EDITOR': str(editor)},
+                       'EXTERNAL_IO_PLAYED': str(directory / 'played')},
             extra_config='\n[permissions]\naccess = "full"\napproval = "never"\n'
                          'reviewer = "user"\n')
         terminal.child.setwinsize(32, width)
@@ -83,31 +75,21 @@ def exercise(driver, port, width):
             terminal.send('clear all\r')
             composer(terminal)
             assert grant_count(directory) == 0
-            image = directory / 'image.png'
-            image.write_bytes(base64.b64decode(
-                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/'
-                'x8AAwMCAO+jRZkAAAAASUVORK5CYII='))
-            terminal.send('Annotate the fixture image\r')
-            _, release = terminal.request()
-            release.delta = {'tool_calls': [{
-                'index': 0, 'id': 'annotate-io', 'type': 'function',
-                'function': {'name': 'img_annotate',
-                             'arguments': json.dumps({'path': str(image)})}}]}
-            terminal.send('draft中文')
-            release.set()
+            terminal.send('List available image capabilities\r')
             body, release = terminal.request()
-            result = next(message['content'] for message in reversed(body['messages'])
-                          if message['role'] == 'tool')
-            assert 'bboxes' in result, result
-            release.delta = {'content': 'ANNOTATION_COMPLETE'}
+            tools = {tool['function']['name'] for tool in body['tools']
+                     if tool.get('type') == 'function'}
+            assert 'img_gen' in tools
+            assert not tools.intersection({'img_annotate', 'img_inpaint', 'img_compose'})
+            terminal.send('draft中文')
+            release.delta = {'content': 'IMAGE_TOOLS_CHECKED'}
             release.set()
-            wait_for(terminal, lambda: 'ANNOTATION_COMPLETE' in
+            wait_for(terminal, lambda: 'IMAGE_TOOLS_CHECKED' in
                      '\n'.join(terminal.screen.display))
             composer(terminal, 'draft中文')
-            assert 'EDITOR_STDERR' not in terminal.raw
             terminal.send('\x15/quit\r')
             terminal.child.expect_exact(pexpect.EOF)
-            print(f'PASS: player/editor streams, native confirmations and drafts at {width} columns')
+            print(f'PASS: player streams and image tool discovery, native confirmations and drafts at {width} columns')
         except Exception:
             print('\n'.join(terminal.screen.display))
             raise

@@ -12,6 +12,15 @@ int media_output_download(const struct http_control *control, const char *url,
 	const char *output_dir, const char *prefix, const char *extension,
 	char *path, size_t path_size)
 {
+	return media_output_download_timed(control, url, output_dir, prefix, extension,
+		path, path_size, NULL);
+}
+
+int media_output_download_timed(
+	const struct http_control *control, const char *url,
+	const char *output_dir, const char *prefix, const char *extension,
+	char *path, size_t path_size, const nb_http_timeouts *timeouts)
+{
 	if (!url || !prefix || !path || !path_size)
 		return NB_ERR_INVAL;
 
@@ -21,6 +30,9 @@ int media_output_download(const struct http_control *control, const char *url,
 	nb_http_call *call NB_CLEANUP(http_call_cleanup) = NULL;
 	nb_http_request request;
 	http_request_init(&request, "GET", url);
+	if (timeouts)
+		request.timeouts = *timeouts;
+
 	int rc = http_client_open(control, &client);
 	if (rc == 0)
 		rc = http_request_run(control, client, &request, NULL, &call);

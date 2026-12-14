@@ -5,9 +5,6 @@ img_resize.c
 img_convert.c
 image_input.c
 image_output.c
-annotation.c
-img_inpaint.c
-img_compose.c
 vid_gen.c
 audio_gen.c
 file_read.c
@@ -20,7 +17,6 @@ skill_activate.c
 request_permissions.c
 plan.c
 ask_user.c
-img_annotate.c
 multi_agents.c
 scheduled_tasks.c
 runtime_query.c

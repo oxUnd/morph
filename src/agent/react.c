@@ -177,8 +177,7 @@ static const char *react_auth_backend_for_tool(const char *tool)
 		return NULL;
 	if (strcmp(tool, "img_qa") == 0 || strcmp(tool, "plan") == 0)
 		return "text";
-	if (strcmp(tool, "img_gen") == 0 || strcmp(tool, "img_inpaint") == 0 ||
-	    strcmp(tool, "img_compose") == 0)
+	if (strcmp(tool, "img_gen") == 0)
 		return "image";
 	if (strcmp(tool, "vid_gen") == 0)
 		return "video";
@@ -515,8 +514,10 @@ static int react_tool_call_timeout(struct react_context *ctx, const struct tool_
 	const cJSON *arg_timeout;
 
 	/* Question callbacks own their idle deadline, including user activity. */
-	if (strcmp(tc->name, "ask_user") == 0)
+	if (strcmp(tc->name, "ask_user") == 0 ||
+	    tool_has_flag(ctx->tools, tc->name, TOOL_FLAG_OWNS_TIMEOUT))
 		return 0;
+
 	timeout = tool_timeout_seconds(ctx->tools, tc->name);
 	if (timeout <= 0)
 		timeout = ctx->tool_timeout_seconds;
@@ -2374,10 +2375,16 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 			char timeout_msg[256];
 			struct tool_call *tc = &response->tool_calls[i];
 
-			snprintf(timeout_msg, sizeof(timeout_msg),
-				 "tool error: '%s' timed out after %ds; side effects are unknown; "
-				 "do not retry automatically",
-				 tc->name, react_tool_call_timeout(ctx, tc));
+			int timeout = react_tool_call_timeout(ctx, tc);
+			if (timeout > 0)
+				snprintf(timeout_msg, sizeof(timeout_msg),
+					 "tool error: '%s' timed out after %ds; side effects are unknown; "
+					 "do not retry automatically", tc->name, timeout);
+			else
+				snprintf(timeout_msg, sizeof(timeout_msg),
+					 "tool error: '%s' reached the caller deadline; "
+					 "check existing tasks before retrying", tc->name);
+
 			react_emit_tool_event(react_events_borrow(ctx), "tool.failed", "timeout",
 					      "tool timed out", tc->name,
 					      tc->arguments ? tc->arguments : "{}",

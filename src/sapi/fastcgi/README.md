@@ -496,11 +496,12 @@ Numbered steps retain percentage `settings.edits` entries `{id,region,label}`
 with sequential string IDs `"1"`…`"8"` and nonblank labels up to 2,000 UTF-16 units.
 They require image `operation:"inpaint"`, one frozen source and one result; legacy
 single-region settings and mask inputs cannot be mixed with them. The server
-creates exact `img_inpaint` arguments with `annotation.batch_regions:true` and
-multiple pixel-coordinate bboxes. The normal contract guards the annotation and
-source digest. Native batch mode makes one full-frame provider request and
-restores every decoded source RGBA pixel outside the rectangle union. Unflagged
-multi-box tool calls retain their existing sequential behavior.
+creates `img_gen` arguments with ordered `reference_images` and a `regions` array.
+Image#1 is the frozen source. Up to nine more images can guide the edit.
+The claim guard binds each pixel bbox, prompt and reference, and passes source
+dimensions and digest privately to the executing tool.
+One full-frame provider request supplies the candidate. Morph restores every
+decoded source RGBA pixel outside the rectangle union.
 
 Version-1 board JSON and membership/comments use the existing ORM canvas table;
 no schema/configuration migration. Canonical writes require If-Match (0 for

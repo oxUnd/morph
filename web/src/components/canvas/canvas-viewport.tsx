@@ -110,6 +110,7 @@ export function CanvasViewport({
   onDragPreview,
   onLayout,
   selectionToolbar,
+  onDepthCreated,
 }: {
   sessionId: string;
   store: CanvasStore;
@@ -132,6 +133,7 @@ export function CanvasViewport({
   onDragPreview?: (items: CanvasPresence["drag"]) => void;
   onCursor?: (point: Point) => void;
   selectionToolbar?: ReactNode;
+  onDepthCreated?: (id: string) => void;
   onLayout?: (items: CanvasItem[]) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -213,6 +215,7 @@ export function CanvasViewport({
     onSelect,
     onError ?? setWiringError,
     () => root.current?.focus({ preventScroll: true }),
+    onDepthCreated,
   );
   const shots = new Map<string, number>();
   for (const frame of allDisplayed)

@@ -539,3 +539,28 @@ TEST(RuntimeInternalTest, PartialTurnScopePreparationRestoresUsageBeforeRetry)
 	EXPECT_FALSE(scope.bound);
 	db_close(&db);
 }
+
+TEST_F(PromptLoadTest, BootstrapPreservesVideoPollingAndProviderInference)
+{
+	struct config config{};
+	struct tool_registry tools{};
+	struct runtime_models models{};
+	struct runtime_bootstrap_profile profile{};
+	config_set_defaults(nullptr, &config);
+	config.models.video.adapter[0] = 0;
+	config.models.video.poll_idle_timeout_seconds = 27;
+	profile.config = &config;
+	profile.tools = &tools;
+	profile.models = &models;
+	profile.process_replica = 1;
+	EXPECT_EQ(runtime_bootstrap_models(&profile), NB_OK);
+	EXPECT_NE(models.video, nullptr);
+	if (models.video) {
+		EXPECT_STREQ(models.video->adapter, "");
+		EXPECT_EQ(models.video->poll_idle_timeout_seconds, 27);
+		EXPECT_EQ(models.video->poll_timeout_seconds, 0);
+	}
+
+	runtime_bootstrap_cleanup_models(&models);
+	tool_registry_cleanup(&tools);
+}

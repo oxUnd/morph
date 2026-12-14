@@ -792,6 +792,26 @@ static int execution_validate_once(struct session_store *store,
 			if (!authorized)
 				return NB_OK;
 
+			if (!strcmp(tool, "img_gen")) {
+				const cJSON *settings =
+					cJSON_GetObjectItemCaseSensitive(step, "settings");
+				const char *hash = execution_text(settings, "source_sha256");
+				const cJSON *width = cJSON_GetObjectItemCaseSensitive(
+					settings, "source_width");
+				const cJSON *height = cJSON_GetObjectItemCaseSensitive(
+					settings, "source_height");
+				struct tool_image_source *source = runtime->image_source;
+				if (!source || (width && !height) || (height && !width))
+					return NB_ERR_INVAL;
+
+				if (nb_str_copy_to(nb_str_from_cstr(hash), source->sha256,
+						   sizeof(source->sha256)))
+					return NB_ERR_RANGE;
+
+				source->width = width ? width->valueint : 0;
+				source->height = height ? height->valueint : 0;
+			}
+
 			cJSON *calls = cJSON_GetObjectItemCaseSensitive(step, "tool_call_ids");
 			if (!calls || !runtime->tool_call_id || !*runtime->tool_call_id)
 				return NB_ERR_INVAL;
@@ -821,8 +841,7 @@ int canvas_execution_validate_call(struct session_store *store,
 				   const char *tool, const char *input, bool authorized)
 {
 	if (!runtime || !runtime->turn_id || !tool ||
-	    (strcmp(tool, "img_gen") && strcmp(tool, "img_inpaint") &&
-	     strcmp(tool, "img_compose") && strcmp(tool, "vid_gen") &&
+	    (strcmp(tool, "img_gen") && strcmp(tool, "vid_gen") &&
 	     strcmp(tool, "vid_depth") && strcmp(tool, "audio_gen")))
 		return NB_OK;
 

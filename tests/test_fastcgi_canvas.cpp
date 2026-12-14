@@ -994,6 +994,10 @@ TEST(CanvasContractTest, RejectsChangedOrOmittedHardParametersAndUnselectedRefer
 	ASSERT_NE(contract, nullptr);
 	ASSERT_NE(correct, nullptr);
 	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", correct), NB_OK);
+	cJSON *resume NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(correct, true);
+	cJSON_AddStringToObject(resume, "action", "resume");
+	cJSON_AddStringToObject(resume, "task_id", "unrelated");
+	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", resume), NB_ERR_INVAL);
 	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", correct), NB_ERR_INVAL);
 	const char *const keys[] = {"model_key", "resolution", "duration", "reference_images"};
 	for (const char *key : keys) {
@@ -1047,11 +1051,11 @@ TEST(CanvasContractTest, RejectsAmbiguousAndCaseVariantHardParameters)
 			NB_ERR_INVAL);
 	}
 
-	cJSON *rectangle NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"img_inpaint",
-"parameters":{"annotation":{"image":"/tmp/source.png","bbox":[0,0,10,10]}}})");
-	cJSON *duplicate NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"annotation":{
-"image":"/tmp/source.png","bbox":[0,0,10,10],"BBOX":[0,0,100,100]},"prompt":"Change"})");
-	EXPECT_EQ(canvas_run_contract_validate(rectangle, "img_inpaint", duplicate), NB_ERR_INVAL);
+	cJSON *rectangle NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"img_gen",
+"parameters":{"regions":[{"prompt":"Change","bbox":[0,0,10,10]}]}})");
+	cJSON *duplicate NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"regions":[{
+"prompt":"Change","bbox":[0,0,10,10],"BBOX":[0,0,100,100]}],"prompt":"Change"})");
+	EXPECT_EQ(canvas_run_contract_validate(rectangle, "img_gen", duplicate), NB_ERR_INVAL);
 }
 
 TEST(CanvasContractTest, PreservesTextReferenceIntentAndPinnedSourceHashInCanonicalParameters)
@@ -1073,12 +1077,9 @@ TEST(CanvasContractTest, PreservesTextReferenceIntentAndPinnedSourceHashInCanoni
 	EXPECT_NE(std::string(input).find("Keep the blue background"), std::string::npos);
 	cJSON *hard = cJSON_GetObjectItem(contract, "parameters");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(hard, "model_key")), "");
-	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(hard, "source_sha256")),
-		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+	EXPECT_FALSE(cJSON_HasObjectItem(hard, "source_sha256"));
 	cJSON *parameters NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(hard, true);
 	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters), NB_OK);
-	cJSON_DeleteItemFromObjectCaseSensitive(parameters, "source_sha256");
-	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters), NB_ERR_INVAL);
 	cJSON_AddStringToObject(parameters, "source_sha256",
 		"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", parameters), NB_ERR_INVAL);
@@ -1148,6 +1149,10 @@ TEST_F(FastcgiCanvasTest, AtomicResultCommitRejectsCancellationAndRollsBackRunOn
 
 static int canvas_contract_media_call(const char *, struct tool_result *result, void *data)
 {
+	EXPECT_STREQ(result->runtime->image_source->sha256,
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+	EXPECT_EQ(result->runtime->image_source->width, 800);
+	EXPECT_EQ(result->runtime->image_source->height, 600);
 	int *calls = static_cast<int *>(data);
 	(*calls)++;
 	return tool_result_success_text_copy(result, "Generated");
@@ -1163,9 +1168,9 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 	cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"status":"running",
 "turn_id":"parent","completed":0,"total":1,"request":{"node_ids":["image"]},
 "steps":[{"node_id":"image","status":"running","agent_id":"/root/image",
-"turn_id":"child","tool_call_ids":[],"contract":{"tool":"img_gen","modality":"image",
-"model_key":"picture","parameters":{"model_key":"picture","size":"1024x1024",
-"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}}]})");
+"turn_id":"child","tool_call_ids":[],"settings":{"source_width":800,"source_height":600,
+"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"contract":{"tool":"img_gen","modality":"image",
+"model_key":"picture","parameters":{"model_key":"picture","size":"1024x1024"}}}]})");
 	cJSON *request = cJSON_GetObjectItem(value, "request");
 	cJSON_AddStringToObject(request, "request_id", "contract-run");
 	cJSON_AddStringToObject(request, "revision", board.revision);
@@ -1197,14 +1202,13 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 		&result), NB_ERR_INVAL);
 	EXPECT_EQ(calls, 0);
 	EXPECT_EQ(tool_exec(&child, "img_gen",
-		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})", &result),
+		R"({"prompt":"Poster","model_key":"picture","source_sha256":"fake"})", &result),
 		NB_ERR_INVAL);
 	const struct permission_policy readonly = {PERMISSION_READ_ONLY, PERMISSION_NEVER,
 						   PERMISSION_USER};
 	ASSERT_EQ(tool_context_set_permission_policy(context, &readonly), NB_OK);
 	EXPECT_LT(tool_exec(&child, "img_gen",
-		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture",
-"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"})", &result), 0);
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})", &result), 0);
 	EXPECT_EQ(calls, 0);
 	char *denied NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "contract-run",
@@ -1213,8 +1217,7 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 	const struct permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
 	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
 	ASSERT_EQ(tool_exec(&child, "img_gen",
-		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture",
-"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"})",
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})",
 		&result), NB_OK);
 	EXPECT_EQ(calls, 1);
 	char *stored NB_CLEANUP(nb_charp_cleanup) = nullptr;
@@ -1231,8 +1234,7 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 		"image", "image/png",
 		"wrong.png", (prefix + "wrong.png").c_str(), 5,
 		R"({"turn_id":"child","agent_id":"/root/image","tool_call_id":"other-node",
-"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024",
-"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}})",
+"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024"}})",
 		wrong), NB_OK);
 	ASSERT_EQ(store_artifact_register_generated(store, owner, "canvas-session",
 		"image", "image/png", "changed.png", (prefix + "changed.png").c_str(), 5,
@@ -1244,8 +1246,7 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 		"image", "image/png",
 		"correct.png", (prefix + "correct.png").c_str(), 5,
 		R"({"turn_id":"child","agent_id":"/root/image","tool_call_id":"approved-image",
-"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024",
-"source_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}})",
+"tool":"img_gen","parameters":{"model_key":"picture","size":"1024x1024"}})",
 		correct), NB_OK);
 	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
 	char fingerprint[65];

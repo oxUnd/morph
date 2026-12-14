@@ -19,10 +19,8 @@
 #include "agent/tools/file_info.h"
 #include "agent/tools/file_list.h"
 #include "agent/tools/file_read.h"
-#include "agent/tools/img_compose.h"
 #include "agent/tools/img_convert.h"
 #include "agent/tools/img_gen.h"
-#include "agent/tools/img_inpaint.h"
 #include "agent/tools/img_info.h"
 #include "agent/tools/img_qa.h"
 #include "agent/tools/img_resize.h"
@@ -166,7 +164,10 @@ static void runtime_configure_model(struct model *model, const struct config_mod
 			model->extra_body_json, (sizeof(model->extra_body_json) - 1) + 1);
 	model->timeout_seconds = cfg->timeout_seconds;
 	model->retry_count = cfg->retry_count;
+	model->connect_timeout_seconds = cfg->connect_timeout_seconds;
+	model->idle_timeout_seconds = cfg->idle_timeout_seconds;
 	model->poll_interval_seconds = cfg->poll_interval_seconds;
+	model->poll_idle_timeout_seconds = cfg->poll_idle_timeout_seconds;
 	model->poll_timeout_seconds = cfg->poll_timeout_seconds;
 	if (cfg->max_tokens > 0)
 		model->max_tokens = cfg->max_tokens;
@@ -189,7 +190,7 @@ static struct model *runtime_create_model(struct nb_log *logger,
 	return model;
 }
 
-static void runtime_configure_audio_model(struct model *model,
+static void runtime_configure_media_model(struct model *model,
 					  const struct config_model_entry *config)
 {
 	if (!model)
@@ -467,7 +468,9 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 		}
 	}
 
-	runtime_configure_audio_model(models->audio, &config->models.audio);
+	runtime_configure_media_model(models->image, &config->models.image);
+	runtime_configure_media_model(models->video, &config->models.video);
+	runtime_configure_media_model(models->audio, &config->models.audio);
 	if (config->models.audio.model[0] && !models->audio)
 		return NB_ERR_NOMEM;
 
@@ -623,8 +626,6 @@ int runtime_bootstrap_tools(struct runtime_bootstrap_profile *profile)
 		nb_log_write(profile ? profile->logger : NULL, NB_LOG_INFO,
 			     "img_qa unavailable: [model.vision] is not configured");
 	img_gen_init(profile->tools, models->image, tctx);
-	img_inpaint_init(profile->tools, models->image, tctx);
-	img_compose_init(profile->tools, models->image, tctx);
 	img_info_init(profile->tools, tctx);
 	img_resize_init(profile->tools, tctx);
 	img_convert_init(profile->tools, tctx);
@@ -695,23 +696,6 @@ int runtime_bootstrap_tools(struct runtime_bootstrap_profile *profile)
 		nb_log_write(profile ? profile->logger : NULL, NB_LOG_WARN,
 			     "failed to register tasks tool: %s",
 			     nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
-#ifndef MORPH_NO_SHELL
-	if (profile->enable_img_annotate) {
-		img_annotate_init(profile->tools, profile->img_annotate_pause_cb,
-				  profile->img_annotate_resume_cb, profile->img_annotate_user_data,
-				  tctx);
-	} else {
-		nb_log_write(profile ? profile->logger : NULL, NB_LOG_INFO,
-			     "img_annotate disabled for this runtime profile");
-	}
-#else
-	if (profile->enable_img_annotate)
-		nb_log_write(profile->logger, NB_LOG_INFO,
-			     "img_annotate disabled for this runtime build");
-	else
-		nb_log_write(profile->logger, NB_LOG_INFO,
-			     "img_annotate disabled for this runtime profile");
-#endif
 	rc = runtime_discover_skills(profile);
 	if (rc < 0)
 		return rc;
@@ -853,7 +837,9 @@ static int runtime_child_tools(struct runtime_child_state *state, struct tool_re
 	state->image = runtime_create_model(model->http.logger, &runtime->config->models.image, 1);
 	state->video = runtime_create_model(model->http.logger, &runtime->config->models.video, 1);
 	state->audio = runtime_create_model(model->http.logger, &runtime->config->models.audio, 0);
-	runtime_configure_audio_model(state->audio, &runtime->config->models.audio);
+	runtime_configure_media_model(state->image, &runtime->config->models.image);
+	runtime_configure_media_model(state->video, &runtime->config->models.video);
+	runtime_configure_media_model(state->audio, &runtime->config->models.audio);
 	if ((runtime->config->models.vision.model[0] && !state->vision) ||
 	    (runtime->config->models.image.model[0] && !state->image) ||
 	    (runtime->config->models.video.model[0] && !state->video) ||
@@ -869,10 +855,6 @@ static int runtime_child_tools(struct runtime_child_state *state, struct tool_re
 	int rc = runtime_child_model_tool(tools, "img_qa", img_qa_init, state->vision);
 	if (rc == 0)
 		rc = runtime_child_model_tool(tools, "img_gen", img_gen_init, state->image);
-	if (rc == 0)
-		rc = runtime_child_model_tool(tools, "img_inpaint", img_inpaint_init, state->image);
-	if (rc == 0)
-		rc = runtime_child_model_tool(tools, "img_compose", img_compose_init, state->image);
 	if (rc == 0)
 		rc = runtime_child_model_tool(tools, "vid_gen", vid_gen_init, state->video);
 	if (rc == 0)
@@ -900,8 +882,6 @@ static int runtime_child_tools(struct runtime_child_state *state, struct tool_re
 		if (rc == 0 && disabled)
 			rc = tool_disable(tools, "ask_user");
 	}
-	if (rc == 0 && tool_borrow(tools, "img_annotate"))
-		rc = tool_disable(tools, "img_annotate");
 	return rc;
 }
 

@@ -24,6 +24,7 @@ extern "C" {
 #define TOOL_FLAG_READONLY 0x01
 #define TOOL_FLAG_INTERNAL_APPROVAL 0x02
 #define TOOL_FLAG_DYNAMIC 0x04
+#define TOOL_FLAG_OWNS_TIMEOUT 0x40
 #define TOOL_FLAG_MEDIA 0x08
 #define TOOL_FLAG_READONLY_CONFIGURED 0x10
 /* Runtime-owned session state/output only; not arbitrary workspace mutation.

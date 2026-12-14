@@ -65,6 +65,17 @@ struct runtime_store_turn_record {
 	int persistence_rc;
 };
 
+struct runtime_video_scope {
+	struct db *db;
+	int64_t session_id;
+	char key[65];
+};
+
+int runtime_video_save(const struct runtime_video_scope *owner, const char *id, int duration);
+int runtime_video_remove(const struct runtime_video_scope *owner, const char *id);
+int runtime_video_visit(const struct runtime_video_scope *owner,
+	int (*visit)(const char *, int, void *), void *data);
+
 int runtime_store_init(struct db *db);
 int runtime_store_session_update(struct db *db,
 	const struct runtime_store_session_update *update, struct session *out);

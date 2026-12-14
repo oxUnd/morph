@@ -215,6 +215,10 @@ int manifest_install_summary(const struct ext_manifest *manifest, nb_buf *out)
 	if (manifest->video_transform)
 		nb_buf_append_cstr(out, "Video transform: read input video, write output media\n");
 
+	if (manifest->idle_timeout_seconds)
+		nb_buf_printf(out, "Heartbeat idle: %ds, maximum: %ds (0 unlimited)\n",
+			manifest->idle_timeout_seconds, manifest->max_execution_seconds);
+
 	if (manifest->concurrency.group[0])
 		nb_buf_printf(out, "Concurrency group: %s\n", manifest->concurrency.group);
 
@@ -263,11 +267,33 @@ static int manifest_execution(const nb_toml_value *table, struct ext_manifest *m
 	    manifest->purpose != EXT_PURPOSE_TOOL)
 		return NB_ERR_INVAL;
 
+	int heartbeat = 0;
+	int configured = 0;
 	struct tool_concurrency_spec *spec = &manifest->concurrency;
 	for (size_t i = 0; i < nb_toml_table_size(table); i++) {
 		nb_str key = nb_toml_table_key_at(table, i);
 		const nb_toml_value *value = nb_toml_table_value_at(table, i);
-		if (nb_str_eq_cstr(key, "concurrency_group")) {
+		if (nb_str_eq_cstr(key, "timeout_mode")) {
+			nb_str mode;
+			if (!nb_toml_get_string(value, &mode) ||
+			    !nb_str_eq_cstr(mode, "heartbeat") || strcmp(manifest->type, "exec"))
+				return NB_ERR_INVAL;
+
+			heartbeat = 1;
+		} else if (nb_str_eq_cstr(key, "idle_timeout_seconds") ||
+			   nb_str_eq_cstr(key, "max_execution_seconds")) {
+			int64_t seconds;
+			int idle = nb_str_eq_cstr(key, "idle_timeout_seconds");
+			if (!nb_toml_get_integer(value, &seconds) || seconds < idle ||
+			    seconds > INT_MAX)
+				return NB_ERR_INVAL;
+
+			configured = 1;
+			if (idle)
+				manifest->idle_timeout_seconds = (int)seconds;
+			else
+				manifest->max_execution_seconds = (int)seconds;
+		} else if (nb_str_eq_cstr(key, "concurrency_group")) {
 			nb_str group;
 			if (!nb_toml_get_string(value, &group) ||
 			    !tool_concurrency_group_valid(group) ||
@@ -286,6 +312,12 @@ static int manifest_execution(const nb_toml_value *table, struct ext_manifest *m
 			return NB_ERR_INVAL;
 		}
 	}
+
+	if (configured && !heartbeat)
+		return NB_ERR_INVAL;
+
+	if (heartbeat && !manifest->idle_timeout_seconds)
+		manifest->idle_timeout_seconds = 180;
 
 	return NB_OK;
 }

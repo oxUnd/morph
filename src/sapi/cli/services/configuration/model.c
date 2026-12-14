@@ -131,10 +131,11 @@ void cli_setup_model_defaults(int kind, int selected, struct config_model_entry 
 	} else if (kind == CLI_SETUP_AUDIO) {
 		entry->timeout_seconds = 600;
 	} else if (kind == CLI_SETUP_IMAGE) {
-		entry->timeout_seconds = 300;
+		entry->connect_timeout_seconds = 30;
+		entry->idle_timeout_seconds = 300;
 	} else {
 		entry->poll_interval_seconds = 5;
-		entry->poll_timeout_seconds = 1800;
+		entry->poll_idle_timeout_seconds = 180;
 	}
 }
 

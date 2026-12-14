@@ -19,6 +19,8 @@ enum ext_purpose {
 
 struct ext_manifest {
 	struct tool_concurrency_spec concurrency;
+	int idle_timeout_seconds;
+	int max_execution_seconds;
 	char name[64];
 	char version[32];
 	char description[256];

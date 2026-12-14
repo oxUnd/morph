@@ -491,7 +491,10 @@ static void load_model_entry(const nb_toml_value *parent, const char *sub,
 		e->retry_count = 0;
 	else if (e->retry_count > 10)
 		e->retry_count = 10;
+	CFG_INT(t, "connect_timeout_seconds", e->connect_timeout_seconds);
+	CFG_INT(t, "idle_timeout_seconds", e->idle_timeout_seconds);
 	CFG_INT(t, "poll_interval_seconds", e->poll_interval_seconds);
+	CFG_INT(t, "poll_idle_timeout_seconds", e->poll_idle_timeout_seconds);
 	CFG_INT(t, "poll_timeout_seconds", e->poll_timeout_seconds);
 }
 

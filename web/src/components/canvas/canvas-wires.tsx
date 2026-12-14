@@ -1,11 +1,12 @@
-import { CirclePlus, Image as ImageIcon, Music, Type, Video } from "lucide-react";
-import { type PointerEvent, useRef, useState } from "react";
+import { CirclePlus, Image as ImageIcon, Layers, Music, Type, Video } from "lucide-react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { type CanvasItem, type Point, toCanvas, type Viewport } from "@/lib/canvas";
 import { canvasReferenceLabel } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { createLinked, type Wire, wireDocument, wireHit } from "@/lib/canvas-wiring";
 import { CanvasContextMenu } from "./canvas-context-menu";
+import { CanvasDepth, canExtractDepth } from "./canvas-depth";
 
 export const stepTypes = [
   ["image", ImageIcon],
@@ -23,6 +24,7 @@ export function useCanvasWires(
   select: (ids: string[]) => void,
   report: (error: string) => void,
   focus: () => void,
+  onDepthCreated?: (id: string) => void,
 ) {
   const drag = useRef<Drag | null>(null);
   const [line, setLine] = useState<Drag | null>(null);
@@ -31,6 +33,7 @@ export function useCanvasWires(
     world: Point;
     point: Point;
     insert?: string;
+    depth?: boolean;
   } | null>(null);
   function cancel() {
     drag.current = null;
@@ -98,41 +101,75 @@ export function useCanvasWires(
     }
     return true;
   }
-  const menuView = menu && (
-    <CanvasContextMenu
-      point={menu.point}
-      groups={[
-        stepTypes
-          .filter(([kind]) => {
-            if (!menu.insert) return true;
-            const edge = store
-              .getSnapshot()
-              .document.edges?.find((edge) => edge.id === menu.insert);
-            return !edge?.type || edge.type === kind;
-          })
-          .map(([kind, icon]) => ({
-            icon,
-            preserveFocus: true,
-            label: `${menu.insert ? "Insert" : "New"} ${kind} step`,
-            action: () => {
-              const next = createLinked(
-                store.getSnapshot().document,
-                menu.ids,
-                kind,
-                menu.world,
-                blocked,
-                menu.insert,
-              );
-              store.change(next.document);
-              select([next.id]);
-            },
-          })),
-      ]}
-      onClose={() => setMenu(null)}
-      onError={(e) => report(errorMessage(e))}
-      restoreFocus={focus}
-    />
-  );
+  const source = menu && !menu.insert && menu.ids.length === 1 ? menu.ids[0] : undefined;
+  const canOpenDepth =
+    !!source &&
+    !!onDepthCreated &&
+    !blocked.includes(source) &&
+    canExtractDepth(store.getSnapshot().document, source);
+  useEffect(() => {
+    if (menu?.depth && !canOpenDepth) setMenu(null);
+  }, [menu?.depth, canOpenDepth]);
+  const menuView =
+    menu &&
+    (menu.depth ? (
+      canOpenDepth && (
+        <CanvasDepth
+          store={store}
+          source={source}
+          disabled={false}
+          report={report}
+          created={onDepthCreated}
+          placement={{ point: menu.point, world: menu.world, close: () => setMenu(null) }}
+        />
+      )
+    ) : (
+      <CanvasContextMenu
+        point={menu.point}
+        groups={[
+          stepTypes
+            .filter(([kind]) => {
+              if (!menu.insert) return true;
+              const edge = store
+                .getSnapshot()
+                .document.edges?.find((edge) => edge.id === menu.insert);
+              return !edge?.type || edge.type === kind;
+            })
+            .map(([kind, icon]) => ({
+              icon,
+              preserveFocus: true,
+              label: `${menu.insert ? "Insert" : "New"} ${kind} step`,
+              action: () => {
+                const next = createLinked(
+                  store.getSnapshot().document,
+                  menu.ids,
+                  kind,
+                  menu.world,
+                  blocked,
+                  menu.insert,
+                );
+                store.change(next.document);
+                select([next.id]);
+              },
+            })),
+          ...(canOpenDepth
+            ? [
+                [
+                  {
+                    icon: Layers,
+                    label: "Extract video depth",
+                    preserveFocus: true,
+                    action: () => setMenu({ ...menu, depth: true }),
+                  },
+                ],
+              ]
+            : []),
+        ]}
+        onClose={() => setMenu(null)}
+        onError={(e) => report(errorMessage(e))}
+        restoreFocus={focus}
+      />
+    ));
   return { begin, cancel, update, line, menuView, setMenu, active: () => !!drag.current };
 }
 

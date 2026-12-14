@@ -461,6 +461,9 @@ describe("exact Canvas image editing", () => {
     );
     await userEvent.type(screen.getByLabelText("Instruction for annotation 2"), "Add a small star");
     expect(screen.getByText(/instructions will be interpreted together/)).toBeTruthy();
+    fireEvent.click(screen.getByText(/Reference images ·/));
+    fireEvent.click(screen.getByLabelText("second.png"));
+    expect(screen.getByText("image#2")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Generate edit" })).toHaveProperty("disabled", false);
     fireEvent.click(screen.getByRole("button", { name: "Generate edit" }));
     await waitFor(() => expect(runner.run).toHaveBeenCalledOnce());
@@ -485,6 +488,7 @@ describe("exact Canvas image editing", () => {
     expect(generated.settings).not.toHaveProperty("region");
     expect(view.get().edges?.filter((edge) => edge.target === generated.id)).toEqual([
       expect.objectContaining({ source: "first", role: "subject" }),
+      expect.objectContaining({ source: "second", role: "reference" }),
     ]);
     expect(api.uploadFile).not.toHaveBeenCalled();
   });

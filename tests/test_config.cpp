@@ -128,12 +128,15 @@ TEST_F(ConfigTest, DefaultValues) {
 	EXPECT_STREQ(cfg.models.vision.model, "");
 	EXPECT_EQ(cfg.models.vision.timeout_seconds, 300);
 	EXPECT_EQ(cfg.models.text.timeout_seconds, 300);
-	EXPECT_EQ(cfg.models.image.timeout_seconds, 290);
+	EXPECT_EQ(cfg.models.image.timeout_seconds, 0);
+	EXPECT_EQ(cfg.models.image.connect_timeout_seconds, 30);
+	EXPECT_EQ(cfg.models.image.idle_timeout_seconds, 300);
 	EXPECT_STREQ(cfg.models.video.provider, "volcengine");
 	EXPECT_STREQ(cfg.models.video.adapter, "");
 	EXPECT_STREQ(cfg.models.video.model, "doubao-seedance-2-0-260128");
 	EXPECT_EQ(cfg.models.video.poll_interval_seconds, 5);
-	EXPECT_EQ(cfg.models.video.poll_timeout_seconds, 600);
+	EXPECT_EQ(cfg.models.video.poll_timeout_seconds, 0);
+	EXPECT_EQ(cfg.models.video.poll_idle_timeout_seconds, 180);
 	EXPECT_EQ(cfg.models.text.retry_count, 3);
 	EXPECT_EQ(cfg.models.vision.retry_count, 3);
 	EXPECT_EQ(cfg.react.max_iterations, 2048);
@@ -348,6 +351,9 @@ retry_count = 10
 provider = "openai"
 adapter = "openai-images"
 model = "gpt-image-2"
+connect_timeout_seconds = 13
+idle_timeout_seconds = 49
+timeout_seconds = 87
 
 [model.video]
 provider = "volcengine"
@@ -415,6 +421,9 @@ include = ["config.toml", "output"]
 	EXPECT_STREQ(cfg.models.image.provider, "openai");
 	EXPECT_STREQ(cfg.models.image.adapter, "openai-images");
 	EXPECT_STREQ(cfg.models.image.model, "gpt-image-2");
+	EXPECT_EQ(cfg.models.image.connect_timeout_seconds, 13);
+	EXPECT_EQ(cfg.models.image.idle_timeout_seconds, 49);
+	EXPECT_EQ(cfg.models.image.timeout_seconds, 87);
 	EXPECT_STREQ(cfg.models.video.adapter, "volcengine-videos");
 	EXPECT_STREQ(cfg.models.video.model,
 		     "doubao-seedance-2-0-fast-260128");

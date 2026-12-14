@@ -16,6 +16,8 @@ enum image_payload_kind {
 	IMAGE_PAYLOAD_BASE64,
 };
 
+nb_http_timeouts image_provider_timeouts(const struct model *model);
+
 struct image_request {
 	const char *prompt;
 	const char *size;

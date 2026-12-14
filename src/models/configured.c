@@ -64,7 +64,10 @@ int model_configured_create(struct nb_log *logger, const char *type,
 	memcpy(model->extra_body_json, entry->extra_body_json, sizeof(model->extra_body_json));
 	model->timeout_seconds = entry->timeout_seconds;
 	model->retry_count = entry->retry_count;
+	model->connect_timeout_seconds = entry->connect_timeout_seconds;
+	model->idle_timeout_seconds = entry->idle_timeout_seconds;
 	model->poll_interval_seconds = entry->poll_interval_seconds;
+	model->poll_idle_timeout_seconds = entry->poll_idle_timeout_seconds;
 	model->poll_timeout_seconds = entry->poll_timeout_seconds;
 	if (entry->context_limit > 0)
 		model->context_limit = entry->context_limit;

@@ -3,7 +3,6 @@
 #include "sapi/cli/application.h"
 #include "sapi/cli/application_internal.h"
 #include "sapi/cli/adapters/runtime/events.h"
-#include "sapi/cli/adapters/runtime/observer.h"
 #include "sapi/cli/adapters/input/state.h"
 #include "sapi/cli/pages/chat.h"
 #include "sapi/cli/pages/approval.h"
@@ -438,15 +437,7 @@ static int cli_sessions_interaction(struct cli_application *ctx,
 		ctx->input->input_cancel_token = &ctx->sessions->interaction_job->cancel;
 
 	ctx->sessions->interaction_active = 1;
-	if (!strcmp(kind, "terminal.acquire")) {
-		cli_runtime_observer_pause(ctx);
-		if (!cJSON_AddBoolToObject(result, "ok", 1))
-			rc = NB_ERR_NOMEM;
-	} else if (!strcmp(kind, "terminal.release")) {
-		cli_runtime_observer_resume(ctx);
-		if (!cJSON_AddBoolToObject(result, "ok", 1))
-			rc = NB_ERR_NOMEM;
-	} else if (!strcmp(kind, "ask_user")) {
+	if (!strcmp(kind, "ask_user")) {
 		int optional = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(
 			request, "optional")) ||
 			!strcmp(cli_sessions_text(request, "response_policy"), "optional");
@@ -1185,7 +1176,6 @@ int cli_sessions_init(struct cli_application *ctx)
 	struct runtime_client_options options = {
 		.wakeup = cli_sessions_wakeup,
 		.wakeup_user_data = ctx,
-		.terminal_handoff = 1,
 	};
 	int rc = runtime_client_open(ctx->runtime, &options, &sessions->client);
 	if (rc) {

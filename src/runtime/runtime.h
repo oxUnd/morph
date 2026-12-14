@@ -21,7 +21,6 @@ extern "C" {
 #include "runtime/recap.h"
 #include "runtime/services.h"
 #include "runtime/model.h"
-#include "agent/tools/img_annotate.h"
 #include "agent/agent_control.h"
 #include "session.h"
 #include <stdint.h>
@@ -74,13 +73,9 @@ struct runtime_options {
 	runtime_after_models_fn after_models_cb;
 	void *after_models_user_data;
 	struct scheduled_task_event_sink *task_events;
-	img_annotate_pause_fn img_annotate_pause_cb;
-	img_annotate_resume_fn img_annotate_resume_cb;
-	void *img_annotate_user_data;
 	int enable_exec;
 	int enable_apply_patch;
 	int enable_config_validate;
-	int enable_img_annotate;
 	int enable_shell_exts;
 	int enable_multi_agent;
 	int allocate_skill_registry;

@@ -8,9 +8,10 @@
 #include "models/image_gen.h"
 #include "render/image.h"
 #include <nb/log.h>
+#include <nb/file.h>
 #include "errors.h"
 #include "media/image.h"
-#include "cJSON.h"
+#include <math.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,106 @@ static int img_gen_validate_public_size(const struct model *image_llm,
 		: image_gen_validate_size(size);
 }
 
+struct img_regions {
+	struct image_edit_region boxes[MORPH_IMAGE_EDIT_MAX_REGIONS];
+	size_t count;
+	nb_buf prompt;
+};
+
+static void img_regions_cleanup(struct img_regions *edit)
+{
+	nb_buf_cleanup(&edit->prompt);
+}
+
+static int img_region_parse(const cJSON *item, const struct image_input_snapshot *source,
+			    struct image_edit_region *out)
+{
+	const cJSON *bbox = cJSON_GetObjectItemCaseSensitive(item, "bbox");
+	if (!cJSON_IsObject(item) || cJSON_GetArraySize(item) != 2 ||
+	    !cJSON_IsArray(bbox) || cJSON_GetArraySize(bbox) != 4)
+		return NB_ERR_INVAL;
+
+	double x = cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 0));
+	double y = cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 1));
+	double width = cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 2));
+	double height = cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 3));
+	if (!(x >= 0 && y >= 0 && width > 0 && height > 0 &&
+	      x + width <= source->width + 1e-9 && y + height <= source->height + 1e-9))
+		return NB_ERR_INVAL;
+
+	out->x = (int)floor(x + 1e-9);
+	out->y = (int)floor(y + 1e-9);
+	out->width = (int)ceil(x + width - 1e-9) - out->x;
+	out->height = (int)ceil(y + height - 1e-9) - out->y;
+	return out->width > 0 && out->height > 0 ? NB_OK : NB_ERR_INVAL;
+}
+
+static int img_regions_prepare(struct img_regions *edit, const cJSON *items,
+	const struct image_input_snapshot *source, const char *common, struct tool_result *result)
+{
+	if (source->orientation != 1) {
+		tool_result_error_copy(result, "unsupported_orientation",
+			"Precise edits require normalized image orientation. Export a PNG first.");
+		return NB_ERR_UNSUPPORTED;
+	}
+
+	if (!nb_buf_printf(&edit->prompt, "Edit image#1 (%dx%d pixels) in one "
+		"generation. Use any other images as references only. Coordinates start "
+		"at the top left of image#1. Apply all region directions "
+		"together, including overlaps.\n", source->width, source->height))
+		return NB_ERR_NOMEM;
+
+	const cJSON *item;
+	cJSON_ArrayForEach(item, items) {
+		const char *direction = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(item, "prompt"));
+		struct image_edit_region *region = &edit->boxes[edit->count];
+		if (!direction || !nb_str_trim(nb_str_from_cstr(direction)).len ||
+		    img_region_parse(item, source, region)) {
+			tool_result_error_copy(result, "invalid_region",
+				"Each region needs a prompt and a positive in-bounds "
+				"bbox [x,y,width,height] in source pixels.");
+			return NB_ERR_INVAL;
+		}
+
+		edit->count++;
+		if (!nb_buf_printf(&edit->prompt,
+			"Region %zu: x=%d, y=%d, width=%d, height=%d pixels. Direction: %s\n",
+			edit->count, region->x, region->y, region->width, region->height,
+			direction))
+			return NB_ERR_NOMEM;
+	}
+
+	if (!nb_buf_printf(&edit->prompt, "Common direction for all regions: %s\n"
+		"Return the entire source frame. Keep lighting, perspective and style "
+		"consistent. Do not draw numbers or borders. Only pixels inside the "
+		"listed rectangles will be used.", common))
+		return NB_ERR_NOMEM;
+
+	return NB_OK;
+}
+
+static int img_regions_apply(const struct img_regions *edit,
+	const struct image_input_snapshot *source, struct image_result *image)
+{
+	nb_buf output NB_CLEANUP(nb_buf_cleanup) = {0};
+	int rc = NB_ERR_RANGE;
+	if (nb_buf_printf(&output, "%s.edit.png", image->path) &&
+	    nb_buf_len(&output) < sizeof(image->path))
+		rc = image_composite_edit_regions_file(source->path, image->path, edit->boxes,
+			edit->count, nb_buf_cstr(&output));
+
+	/* The provider candidate is private to this request, even on composite failure. */
+	nb_file_remove(image->path, NULL);
+	if (rc != NB_OK)
+		return rc;
+
+	image->width = source->width;
+	image->height = source->height;
+	image->protected_pixels_preserved = 1;
+	return nb_str_copy_to(nb_buf_str(&output), image->path, sizeof(image->path));
+}
+
 static int img_gen_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct img_gen_context local = {0};
@@ -51,6 +152,27 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		return NB_ERR_INVAL;
 
 	cJSON *root = cJSON_Parse(args_json);
+	const char *const keys[] = {"prompt", "model_key", "size", "seed", "background",
+				    "mask", "reference_images", "regions"};
+	const cJSON *field;
+	cJSON_ArrayForEach(field, root) {
+		bool known = false;
+		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+			if (cJSON_GetObjectItemCaseSensitive(root, keys[i]) == field) {
+				known = true;
+				break;
+			}
+		}
+
+		if (!known) {
+			cJSON_Delete(root);
+			tool_result_error_copy(result, "invalid_arguments",
+				"Unknown or duplicate image field. Use reference_images, "
+				"model_key and describe style in prompt.");
+			return NB_ERR_INVAL;
+		}
+	}
+
 	int selection_rc = tool_model_request_init(&model_request, "image", root,
 		result->runtime, local.image_llm);
 	if (selection_rc != NB_OK) {
@@ -68,7 +190,6 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	}
 
 	const char *prompt = NULL;
-	const char *style = NULL;
 	const char *size = "2k";
 	const char *reference_paths[IMAGE_GEN_MAX_REFERENCE_IMAGES] = {0};
 	const char *references_to_send[IMAGE_GEN_MAX_REFERENCE_IMAGES] = {0};
@@ -77,25 +198,11 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	if (root) {
 		cJSON *p = cJSON_GetObjectItem(root, "prompt");
 		if (cJSON_IsString(p)) prompt = p->valuestring;
-		cJSON *s = cJSON_GetObjectItem(root, "style");
-		if (cJSON_IsString(s)) style = s->valuestring;
 		cJSON *sz = cJSON_GetObjectItem(root, "size");
 		if (cJSON_IsString(sz) && sz->valuestring[0])
 			size = sz->valuestring;
-		cJSON *ri = cJSON_GetObjectItem(root, "reference_image");
 		cJSON *ris = cJSON_GetObjectItem(root, "reference_images");
-		if (ri && ris) {
-			reference_error = "use either 'reference_image' or "
-				"'reference_images', not both";
-		} else if (ri) {
-			if (!cJSON_IsString(ri) || !ri->valuestring[0]) {
-				reference_error = "'reference_image' must be a "
-					"non-empty file path";
-			} else {
-				reference_paths[0] = ri->valuestring;
-				reference_count = 1;
-			}
-		} else if (ris) {
+		if (ris) {
 			if (!cJSON_IsArray(ris)) {
 				reference_error = "'reference_images' must be an array";
 			} else if (cJSON_GetArraySize(ris) >
@@ -121,13 +228,13 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	}
 	if (!prompt) {
 		cJSON_Delete(root);
-		(void)tool_result_success_json_text_copy(
+		tool_result_success_json_text_copy(
 			result, "{\"error\":\"missing 'prompt' parameter. "
 				"Usage: img_gen({\\\"prompt\\\": \\\"a cat\\\"})\"}");
 		return NB_ERR_INVAL;
 	}
 	if (reference_error) {
-		(void)tool_result_success_format(result, "invalid reference images: %s",
+		tool_result_success_format(result, "invalid reference images: %s",
 						 reference_error);
 		cJSON_Delete(root);
 		return NB_ERR_INVAL;
@@ -136,7 +243,7 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	if (img_gen_validate_public_size(ctx ? ctx->image_llm : NULL,
 					 size) < 0) {
 		cJSON_Delete(root);
-		(void)tool_result_success_json_text_copy(
+		tool_result_success_json_text_copy(
 			result, "{\"error\":\"invalid size for the configured image model; "
 				"use a size supported by that model and adapter\"}");
 		return NB_ERR_INVAL;
@@ -155,10 +262,10 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 			if (rc < 0) {
 				cJSON_Delete(root);
 				if (rc == NB_ERR_NOT_FOUND)
-					(void)tool_result_success_format(
+					tool_result_success_format(
 						result, "reference image#%d not found", i + 1);
 				else
-					(void)tool_result_success_json_text_copy(
+					tool_result_success_json_text_copy(
 						result, "{\"error\":\"read path outside "
 							"workspace: permission denied\"}");
 				return rc;
@@ -169,19 +276,33 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 
 	struct image_result img_res = {0};
 	struct image_input_snapshot pinned_source NB_CLEANUP(image_input_snapshot_cleanup) = {0};
-	const cJSON *hash_value = cJSON_GetObjectItemCaseSensitive(root, "source_sha256");
-	const char *expected_hash = cJSON_GetStringValue(hash_value);
-	if (hash_value) {
-		if (reference_count != 1 || image_source_sha256_validate(expected_hash)) {
+	const struct tool_image_source *source =
+		result->runtime ? result->runtime->image_source : NULL;
+	const char *expected_hash = source && *source->sha256 ? source->sha256 : NULL;
+	const cJSON *regions = cJSON_GetObjectItemCaseSensitive(root, "regions");
+	struct img_regions edit NB_CLEANUP(img_regions_cleanup) = {0};
+	if (regions && (!cJSON_IsArray(regions) || cJSON_GetArraySize(regions) < 1 ||
+	    cJSON_GetArraySize(regions) > MORPH_IMAGE_EDIT_MAX_REGIONS || !reference_count ||
+	    cJSON_GetObjectItem(root, "mask") || cJSON_GetObjectItem(root, "background"))) {
+		cJSON_Delete(root);
+		tool_result_error_copy(result, "invalid_regions",
+			"Use 1..8 regions with image#1 as source and no mask or background override.");
+		return NB_ERR_INVAL;
+	}
+
+	if (expected_hash || regions || (source && source->width)) {
+		if (!reference_count ||
+		    (expected_hash && image_source_sha256_validate(expected_hash))) {
 			cJSON_Delete(root);
-			tool_result_error_copy(result, "invalid_source_hash",
-				"source_sha256 requires one source and a lowercase SHA-256 hash");
+			tool_result_error_copy(result, "invalid_source", "Invalid bound source");
 			return NB_ERR_INVAL;
 		}
 
 		int snapshot_rc = image_input_snapshot_create(references_to_send[0], output_dir,
 							     &pinned_source);
-		if (snapshot_rc || strcmp(expected_hash, pinned_source.sha256)) {
+		if (snapshot_rc || (expected_hash && strcmp(expected_hash, pinned_source.sha256)) ||
+		    (source && source->width && (source->width != pinned_source.width ||
+						source->height != pinned_source.height))) {
 			cJSON_Delete(root);
 			tool_result_error_copy(result, "source_changed",
 				"Source image changed since selection or could not be captured; reopen the editor");
@@ -189,6 +310,16 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		}
 
 		references_to_send[0] = pinned_source.path;
+	}
+
+	if (regions) {
+		int prepared = img_regions_prepare(&edit, regions, &pinned_source, prompt, result);
+		if (prepared) {
+			cJSON_Delete(root);
+			return prepared;
+		}
+
+		prompt = nb_buf_cstr(&edit.prompt);
 	}
 
 	const cJSON *mask_value = cJSON_GetObjectItemCaseSensitive(root, "mask");
@@ -210,7 +341,7 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		mask = mask_path;
 	}
 
-	int rc = image_gen_create_masked(ctx ? ctx->image_llm : NULL, prompt, style, size,
+	int rc = image_gen_create_masked(ctx ? ctx->image_llm : NULL, prompt, NULL, size,
 					 reference_count > 0 ? references_to_send : NULL,
 					 reference_count, mask, output_dir, &img_res);
 	cJSON_Delete(root);
@@ -218,12 +349,21 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	if (rc < 0) {
 		if (ctx && ctx->image_llm &&
 		    ctx->image_llm->last_error[0])
-			(void)tool_result_success_format(result, "image generation failed: %s",
+			tool_result_success_format(result, "image generation failed: %s",
 							 ctx->image_llm->last_error);
 		else
-			(void)tool_result_success_json_text_copy(
+			tool_result_success_json_text_copy(
 				result, "{\"error\":\"image generation failed\"}");
 		return rc;
+	}
+
+	if (edit.count) {
+		rc = img_regions_apply(&edit, &pinned_source, &img_res);
+		if (rc != NB_OK) {
+			tool_result_error_copy(result, "region_composite_failed",
+				"Could not preserve pixels outside the selected regions.");
+			return rc;
+		}
 	}
 
 	size_t msg_len = strlen(img_res.path) + 64;
@@ -258,12 +398,20 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		    !cJSON_AddNumberToObject(meta, "candidate_height", img_res.candidate_height))
 			return NB_ERR_NOMEM;
 
+		if (edit.count &&
+		    (!cJSON_AddNumberToObject(meta, "edits_applied", (double)edit.count) ||
+		     !cJSON_AddNumberToObject(meta, "provider_requests", 1)))
+			return NB_ERR_NOMEM;
+
 		int meta_rc = tool_result_set_meta_copy(result, meta);
 		if (meta_rc)
 			return meta_rc;
 	}
 
-	(void)tool_result_add_image_copy(result, img_res.path, img_res.width, img_res.height);
+	rc = tool_result_add_image_copy(result, img_res.path, img_res.width, img_res.height);
+	if (rc)
+		return rc;
+
 	nb_log_write(result && result->runtime ? result->runtime->http.logger : NULL, NB_LOG_DEBUG,
 		     "img_gen: %s", msg);
 
@@ -275,7 +423,7 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 {
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE | TOOL_FLAG_OWNS_TIMEOUT,
 		.name = "img_gen",
 		.description = "Generate an image from a text prompt, with optional "
 			       "reference_images for editing or composition. Pass all "
@@ -283,33 +431,40 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 			       "can refer to them as image#1, image#2, and so on. Up to "
 			       "10 reference images are supported. The configured adapter "
 			       "handles provider-specific generation, editing, output, and "
-			       "size rules. Provide prompt, optional style, and optional "
+			       "size rules. Include style in prompt. Specify optional "
 			       "size as 2k, 4k, WIDTHxHEIGHT, or auto when supported by "
 			       "the configured model. The adapter validates dimensions. Size "
-			       "defaults to 2k.",
+			       "defaults to 2k. For precise local edits use regions on "
+			       "image#1. Use image#2 onward as guides. For cross-image fusion "
+			       "pass the original references together and describe placement. "
+			       "If a request times out or a download fails, "
+			       "do not resubmit automatically. Check the provider first.",
 		.input_schema =
-			"{\"type\":\"object\",\"properties\":{" MODEL_IMAGE_OPTIONS_SCHEMA
+			"{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{"
+			MODEL_IMAGE_OPTIONS_SCHEMA
+			"\"regions\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":8,"
+			"\"description\":\"Edit image#1 only. Additional images guide the edit. "
+			"No mask or background. Pixels outside the union are preserved.\","
+			"\"items\":{\"type\":\"object\",\"additionalProperties\":false,"
+			"\"properties\":{\"bbox\":{\"type\":\"array\",\"minItems\":4,\"maxItems\":4,"
+			"\"items\":{\"type\":\"number\"},\"description\":\"[x,y,width,height] in "
+			"source pixels from top left\"},\"prompt\":{\"type\":\"string\"}},"
+			"\"required\":[\"bbox\",\"prompt\"]}},"
 			"\"mask\":{\"type\":\"string\",\"description\":\"PNG alpha mask: "
 			"transparent pixels are edited, opaque pixels retained. Requires one "
 			"reference image and an adapter supporting masks.\"},"
 			"\"prompt\":{\"type\":\"string\",\"description\":"
 			"\"Text description of the image to generate\"},"
-			"\"style\":{\"type\":\"string\",\"description\":"
-			"\"Image style (e.g. realistic, anime, oil_painting)\"},"
 			"\"size\":{\"type\":\"string\",\"description\":"
 			"\"Image size supported by the configured model: 2k, 4k, "
 			"WIDTHxHEIGHT, or auto when supported. Dimensions are validated "
 			"by the configured adapter. "
 			"Defaults to 2k\",\"default\":\"2k\"},"
-			"\"reference_image\":{\"type\":\"string\","
-			"\"description\":\"Legacy single reference image path. "
-			"Do not combine with reference_images\"},"
 			"\"reference_images\":{\"type\":\"array\","
 			"\"items\":{\"type\":\"string\"},\"maxItems\":10,"
 			"\"description\":\"Ordered reference image paths for "
 			"editing or composition. Pass all references in one call; "
-			"the prompt may identify them as image#1, image#2, etc. "
-			"Do not combine with reference_image\"}},"
+			"the prompt may identify them as image#1, image#2, etc.\"}},"
 			"\"required\":[\"prompt\"]}",
 		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 		.exec = img_gen_exec,

@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 #include "models/image_gen.h"
 #include "models/media_output.h"
-#include "agent/tools/annotation.h"
 #include "agent_http_test_support.hpp"
 #include <filesystem>
 #include <memory>
@@ -13,8 +12,6 @@
 #include "models/llm.h"
 #include "agent/tools/img_gen.h"
 #include "agent/tools/img_qa.h"
-#include "agent/tools/img_inpaint.h"
-#include "agent/tools/img_compose.h"
 #include "agent/tools/img_info.h"
 #include "agent/tools/img_resize.h"
 #include "agent/tools/image_input.h"
@@ -857,7 +854,7 @@ TEST_F(ImgGenToolTest, ExecRejectsSingularAndPluralReferencesTogether) {
 		"\"reference_images\":[\"two.png\"]}", &result);
 	EXPECT_EQ(rc, NB_ERR_INVAL);
 	ASSERT_NE(result.text.ptr, nullptr);
-	EXPECT_NE(strstr(result.text.ptr, "not both"), nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "reference_images"), nullptr);
 	tool_result_cleanup(&result);
 }
 
@@ -886,44 +883,6 @@ TEST_F(ImgGenToolTest, ExecRejectsInvalidReferenceArrayItem) {
 	EXPECT_EQ(rc, NB_ERR_INVAL);
 	ASSERT_NE(result.text.ptr, nullptr);
 	EXPECT_NE(strstr(result.text.ptr, "non-empty file path"), nullptr);
-	tool_result_cleanup(&result);
-}
-
-TEST_F(ImgGenToolTest, InpaintRegister) {
-	int rc = img_inpaint_init(&reg, NULL, NULL);
-	EXPECT_EQ(rc, 0);
-	struct tool_entry *e = tool_borrow(&reg, "img_inpaint");
-	ASSERT_NE(e, nullptr);
-	EXPECT_STREQ(e->desc.name, "img_inpaint");
-}
-
-TEST_F(ImgGenToolTest, InpaintExecBadJson) {
-	img_inpaint_init(&reg, NULL, NULL);
-	struct tool_result result;
-	tool_result_init(&result);
-	int rc = tool_exec(&reg, "img_inpaint", "not json", &result);
-	EXPECT_NE(rc, 0);
-	ASSERT_NE(result.text.ptr, nullptr);
-	EXPECT_TRUE(strstr(result.text.ptr, "error") != NULL);
-	tool_result_cleanup(&result);
-}
-
-TEST_F(ImgGenToolTest, ComposeRegister) {
-	int rc = img_compose_init(&reg, NULL, NULL);
-	EXPECT_EQ(rc, 0);
-	struct tool_entry *e = tool_borrow(&reg, "img_compose");
-	ASSERT_NE(e, nullptr);
-	EXPECT_STREQ(e->desc.name, "img_compose");
-}
-
-TEST_F(ImgGenToolTest, ComposeExecBadJson) {
-	img_compose_init(&reg, NULL, NULL);
-	struct tool_result result;
-	tool_result_init(&result);
-	int rc = tool_exec(&reg, "img_compose", "not json", &result);
-	EXPECT_NE(rc, 0);
-	ASSERT_NE(result.text.ptr, nullptr);
-	EXPECT_TRUE(strstr(result.text.ptr, "error") != NULL);
 	tool_result_cleanup(&result);
 }
 
@@ -1656,108 +1615,6 @@ TEST(MediaOutputTest, FailureLeavesNoPublishedOrTemporaryFile)
 	EXPECT_EQ(rmdir(directory), 0);
 }
 
-TEST(AnnotationTest, ParsedCopySurvivesSourceReleaseForAllEstablishedShapes)
-{
-	const char *body = "{\"images\":[{\"path\":\"input.png\",\"width\":200,\"height\":100}],"
-			   "\"bboxes\":[{\"image_index\":0,\"x\":20,\"y\":10,\"w\":40,\"h\":30,"
-			   "\"label\":\"cat\"}]}";
-	for (int shape = 0; shape < 3; shape++) {
-		cJSON *input = cJSON_Parse(body);
-		if (shape > 0) {
-			cJSON *wrapper = cJSON_CreateObject();
-			if (shape == 1)
-				cJSON_AddItemToObject(wrapper, "annotation", input);
-			else {
-				cJSON_AddStringToObject(wrapper, "annotation", body);
-				cJSON_Delete(input);
-			}
-			input = wrapper;
-		}
-		annotation parsed{};
-		ASSERT_EQ(annotation_parse_copy(input, &parsed), 0);
-		cJSON_Delete(input);
-		input = nullptr;
-		ASSERT_EQ(parsed.images.len, 1u);
-		ASSERT_EQ(parsed.bboxes.len, 1u);
-		const auto *image = annotation_image_borrow(&parsed, 0);
-		ASSERT_NE(image, nullptr);
-		EXPECT_STREQ(image->path, "input.png");
-		const auto *bbox =
-			static_cast<const annotation_bbox *>(nb_vec_at(&parsed.bboxes, 0));
-		annotation_rect normalized{};
-		ASSERT_EQ(annotation_rect_normalize(&bbox->rect, image->width, image->height,
-						    &normalized),
-			  0);
-		EXPECT_DOUBLE_EQ(normalized.x, 0.1);
-		EXPECT_DOUBLE_EQ(normalized.y, 0.1);
-		EXPECT_DOUBLE_EQ(normalized.width, 0.2);
-		EXPECT_DOUBLE_EQ(normalized.height, 0.3);
-		EXPECT_STREQ(bbox->label, "cat");
-		annotation_cleanup(&parsed);
-		cJSON_Delete(input);
-	}
-}
-
-TEST(AnnotationTest, OccupiedOutputPreservesExistingOwner)
-{
-	cJSON *input = cJSON_Parse("{\"images\":[{\"path\":\"source.png\"}]}");
-	ASSERT_NE(input, nullptr);
-	annotation parsed{};
-	ASSERT_EQ(annotation_parse_copy(input, &parsed), 0);
-	cJSON *owner = parsed.owned;
-	EXPECT_EQ(annotation_parse_copy(input, &parsed), NB_ERR_STATE);
-	EXPECT_EQ(parsed.owned, owner);
-	cJSON_Delete(input);
-	EXPECT_STREQ(annotation_image_borrow(&parsed, 0)->path, "source.png");
-	annotation_cleanup(&parsed);
-}
-
-TEST(AnnotationTest, RejectsInvalidCoordinatesAndImageIndices)
-{
-	for (const char *bbox : {"{\"image_index\":0,\"x\":-0.2,\"y\":0,\"w\":0.3,\"h\":0.3}",
-				 "{\"image_index\":0,\"x\":0,\"y\":0,\"w\":0,\"h\":0.3}",
-				 "{\"image_index\":1,\"x\":0,\"y\":0,\"w\":0.3,\"h\":0.3}",
-				 "{\"image_index\":0.5,\"x\":0,\"y\":0,\"w\":0.3,\"h\":0.3}",
-				 "{\"image_index\":0,\"x\":\"bad\",\"y\":0,\"w\":0.3,\"h\":0.3}"}) {
-		std::string json = "{\"images\":[{\"path\":\"input.png\"}],\"bboxes\":[";
-		json += bbox;
-		json += "]}";
-		cJSON *input = cJSON_Parse(json.c_str());
-		annotation parsed{};
-		EXPECT_EQ(annotation_parse_copy(input, &parsed), NB_ERR_INVAL);
-		annotation_cleanup(&parsed);
-		cJSON_Delete(input);
-	}
-	annotation_rect invalid{-0.1, 0, 0.5, 0.5};
-	annotation_rect out{};
-	EXPECT_EQ(annotation_rect_normalize(&invalid, 100, 100, &out), NB_ERR_INVAL);
-	annotation_rect normalized{0.1, 0.2, 0.3, 0.4};
-	ASSERT_EQ(annotation_rect_normalize(&normalized, 0, 0, &out), 0);
-	EXPECT_DOUBLE_EQ(out.width, 0.3);
-}
-
-TEST(AnnotationTest, MainImageUsesArrowCountThenSmallestIndex)
-{
-	cJSON *input = cJSON_Parse("{\"images\":[{\"path\":\"a\"},{\"path\":\"b\"}],\"arrows\":["
-				   "{\"from\":{\"image_index\":0,\"x\":0.2,\"y\":0.3},"
-				   "\"to\":{\"image_index\":1,\"x\":20,\"y\":30}},"
-				   "{\"from\":{\"image_index\":1,\"x\":0.2,\"y\":0.3},"
-				   "\"to\":{\"image_index\":0,\"x\":0.4,\"y\":0.5}}]}");
-	annotation parsed{};
-	ASSERT_EQ(annotation_parse_copy(input, &parsed), 0);
-	EXPECT_EQ(annotation_main_image(&parsed), 0);
-	const auto *arrow = static_cast<const annotation_arrow *>(nb_vec_at(&parsed.arrows, 0));
-	double x, y;
-	ASSERT_EQ(annotation_point_pixels(&arrow->from, 100, 100, &x, &y), 0);
-	EXPECT_DOUBLE_EQ(x, 20);
-	EXPECT_DOUBLE_EQ(y, 30);
-	ASSERT_EQ(annotation_point_pixels(&arrow->to, 100, 100, &x, &y), 0);
-	EXPECT_DOUBLE_EQ(x, 20);
-	EXPECT_DOUBLE_EQ(y, 30);
-	annotation_cleanup(&parsed);
-	cJSON_Delete(input);
-}
-
 TEST_F(ImgGenToolTest, QaRequestControlsDoNotMutateTheConfiguredModel)
 {
 	char directory[] = "/tmp/morph-image-control-XXXXXX";
@@ -2355,7 +2212,7 @@ TEST(ImageEdit, RejectsInvalidMasksAndRegionsBeforePublishingAnOutput)
 	std::filesystem::remove_all(directory);
 }
 
-TEST_F(ImgGenToolTest, InpaintCompositesTheMockProviderResultAtExactSourceCoordinates)
+TEST_F(ImgGenToolTest, SingleRegionCompositesTheMockProviderResultAtExactSourceCoordinates)
 {
 	char directory[] = "/tmp/morph-inpaint-strict-XXXXXX";
 	ASSERT_NE(mkdtemp(directory), nullptr);
@@ -2381,26 +2238,23 @@ TEST_F(ImgGenToolTest, InpaintCompositesTheMockProviderResultAtExactSourceCoordi
 	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
 	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
 				  sizeof(image_model.api_base)), NB_OK);
-	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
+	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
 	struct image_input_snapshot captured NB_CLEANUP(image_input_snapshot_cleanup) = {};
 	ASSERT_EQ(image_input_snapshot_create(source.c_str(), directory, &captured), NB_OK);
-	std::string arguments = "{\"size\":\"1024x1024\",\"source_sha256\":\"" +
-		std::string(captured.sha256) + "\",\"annotation\":{"
-		"\"coordinate_space\":\"pixels\",\"images\":[{\"path\":\"" +
-		source + "\",\"width\":8,\"height\":6}],\"bboxes\":[{\"image_index\":0,"
-		"\"x\":0,\"y\":0,\"w\":1,\"h\":1,\"label\":\"Red scarf\"}]}}";
+	std::string arguments = R"({"size":"1024x1024","prompt":"Edit the scarf",)"
+		R"("reference_images":[")" + source + R"("],)"
+		R"("regions":[{"bbox":[0,0,1,1],"prompt":"Red scarf"}]})";
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
-	ASSERT_EQ(tool_exec(&reg, "img_inpaint", arguments.c_str(), &result), NB_OK);
+	ASSERT_EQ(tool_exec(&reg, "img_gen", arguments.c_str(), &result), NB_OK);
 	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result.text.ptr);
-	const cJSON *entry = cJSON_GetArrayItem(
-		cJSON_GetObjectItem(cJSON_GetObjectItem(response, "data"), "results"), 0);
+	const cJSON *entry = cJSON_GetObjectItem(response, "meta");
 	ASSERT_NE(entry, nullptr) << result.text.ptr;
 	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "protected_pixels_preserved")));
 	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "normalized_full_frame")));
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(entry, "source_sha256")),
 		     captured.sha256);
-	const char *output = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "output_path"));
-	ASSERT_NE(output, nullptr);
+	ASSERT_EQ(result.artifacts.count, 1);
+	const char *output = result.artifacts.items[0].path;
 	int width = 0, height = 0, channels = 0;
 	unsigned char *pixels = stbi_load(output, &width, &height, &channels, 4);
 	ASSERT_NE(pixels, nullptr);
@@ -2419,11 +2273,11 @@ TEST_F(ImgGenToolTest, InpaintCompositesTheMockProviderResultAtExactSourceCoordi
 	ASSERT_EQ(requests.size(), 1U);
 	EXPECT_NE(requests[0].find("Return the entire source frame"), std::string::npos);
 	std::filesystem::remove(output);
-	std::filesystem::remove(std::string(output).substr(0, std::string(output).size() - 9));
+	EXPECT_FALSE(std::filesystem::exists(std::string(output).substr(0, strlen(output) - 9)));
 	std::filesystem::remove_all(directory);
 }
 
-TEST_F(ImgGenToolTest, InpaintBatchUsesOneEditOnlyProviderRequestAndPreservesTheFrozenUnion)
+TEST_F(ImgGenToolTest, RegionBatchUsesOneEditOnlyProviderRequestAndPreservesTheFrozenUnion)
 {
 	char directory[] = "/tmp/morph-batch-inpaint-XXXXXX";
 	ASSERT_NE(mkdtemp(directory), nullptr);
@@ -2460,32 +2314,26 @@ TEST_F(ImgGenToolTest, InpaintBatchUsesOneEditOnlyProviderRequestAndPreservesThe
 	ASSERT_EQ(image_gen_capabilities(&image_model, &capabilities), NB_OK);
 	ASSERT_TRUE(capabilities.supports_edit);
 	ASSERT_FALSE(capabilities.supports_mask);
-	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
-	std::string arguments = "{\"size\":\"2k\",\"source_sha256\":\"" +
-		std::string(captured.sha256) + "\",\"prompt\":\"Match the watercolor style\","
-		"\"annotation\":{\"batch_regions\":true,\"coordinate_space\":\"pixels\","
-		"\"images\":[{\"path\":\"" + source + "\",\"width\":8,\"height\":6}],\"bboxes\":["
-		"{\"image_index\":0,\"x\":1,\"y\":1,\"w\":3,\"h\":2,\"label\":\"1. Red scarf\"},"
-		"{\"image_index\":0,\"x\":2,\"y\":2,\"w\":3,\"h\":2,\"label\":\"2. Blue coat\"},"
-		"{\"image_index\":0,\"x\":6,\"y\":0,\"w\":2,\"h\":2,"
-		"\"label\":\"3. Yellow sun\"}]}}";
+	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
+	std::string arguments = R"({"size":"2k","prompt":"Match the watercolor style",)"
+		R"("reference_images":[")" + source + R"(",")" + candidate + R"("],)"
+		R"("regions":[{"bbox":[1,1,3,2],"prompt":"1. Red scarf"},)"
+		R"({"bbox":[2,2,3,2],"prompt":"2. Blue coat"},)"
+		R"({"bbox":[6,0,2,2],"prompt":"3. Yellow sun"}]})";
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
-	ASSERT_EQ(tool_exec(&reg, "img_inpaint", arguments.c_str(), &result), NB_OK)
+	ASSERT_EQ(tool_exec(&reg, "img_gen", arguments.c_str(), &result), NB_OK)
 		<< result.text.ptr;
 	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result.text.ptr);
-	const cJSON *entries =
-		cJSON_GetObjectItem(cJSON_GetObjectItem(response, "data"), "results");
-	ASSERT_EQ(cJSON_GetArraySize(entries), 1);
-	const cJSON *entry = cJSON_GetArrayItem(entries, 0);
+	const cJSON *entry = cJSON_GetObjectItem(response, "meta");
+	ASSERT_NE(entry, nullptr) << result.text.ptr;
 	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(entry, "edits_applied")), 3);
 	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(entry, "provider_requests")), 1);
-	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "batch_regions")));
 	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "protected_pixels_preserved")));
 	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(entry, "normalized_full_frame")));
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(entry, "source_sha256")),
 		     captured.sha256);
-	const char *output = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "output_path"));
-	ASSERT_NE(output, nullptr);
+	ASSERT_EQ(result.artifacts.count, 1);
+	const char *output = result.artifacts.items[0].path;
 	int width = 0, height = 0, channels = 0;
 	unsigned char *pixels = stbi_load(output, &width, &height, &channels, 4);
 	ASSERT_NE(pixels, nullptr);
@@ -2505,6 +2353,8 @@ TEST_F(ImgGenToolTest, InpaintBatchUsesOneEditOnlyProviderRequestAndPreservesThe
 	stbi_image_free(pixels);
 	const auto requests = server.snapshot();
 	ASSERT_EQ(requests.size(), 1U);
+	EXPECT_NE(requests[0].find("image#1"), std::string::npos);
+	EXPECT_NE(requests[0].find("\"image\":["), std::string::npos);
 	EXPECT_NE(requests[0].find("Region 1: x=1, y=1, width=3, height=2"), std::string::npos);
 	EXPECT_NE(requests[0].find("2. Blue coat"), std::string::npos);
 	EXPECT_NE(requests[0].find("3. Yellow sun"), std::string::npos);
@@ -2514,30 +2364,6 @@ TEST_F(ImgGenToolTest, InpaintBatchUsesOneEditOnlyProviderRequestAndPreservesThe
 	EXPECT_EQ(requests[0].find("\"mask\""), std::string::npos);
 	std::filesystem::remove(output);
 	std::filesystem::remove(std::string(output).substr(0, std::string(output).size() - 9));
-	ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4, original.data(), 8 * 4));
-	cJSON *legacy_arguments NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(arguments.c_str());
-	ASSERT_NE(legacy_arguments, nullptr);
-	cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItem(legacy_arguments, "annotation"),
-						 "batch_regions");
-	char *legacy_text NB_CLEANUP(cJSON_FreeTextOwner) =
-		cJSON_PrintUnformatted(legacy_arguments);
-	ASSERT_NE(legacy_text, nullptr);
-	struct tool_result legacy_result NB_CLEANUP(tool_result_cleanup) = {};
-	ASSERT_EQ(tool_exec(&reg, "img_inpaint", legacy_text, &legacy_result), NB_OK)
-		<< legacy_result.text.ptr;
-	EXPECT_EQ(server.snapshot().size(), 4U);
-	cJSON *legacy_response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(legacy_result.text.ptr);
-	const cJSON *legacy_entry = cJSON_GetArrayItem(cJSON_GetObjectItem(
-		cJSON_GetObjectItem(legacy_response, "data"), "results"), 0);
-	ASSERT_NE(legacy_entry, nullptr);
-	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(legacy_entry, "edits_applied")), 3);
-	EXPECT_EQ(cJSON_GetObjectItem(legacy_entry, "batch_regions"), nullptr);
-	const char *legacy_output =
-		cJSON_GetStringValue(cJSON_GetObjectItem(legacy_entry, "output_path"));
-	ASSERT_NE(legacy_output, nullptr);
-	std::filesystem::remove(legacy_output);
-	std::filesystem::remove(std::string(legacy_output).substr(
-		0, std::string(legacy_output).size() - 9));
 	std::filesystem::remove_all(directory);
 }
 
@@ -2561,55 +2387,51 @@ TEST_F(ImgGenToolTest, InvalidBatchRegionsAndChangedSourcesNeverReachTheProvider
 	std::string base = "http://127.0.0.1:" + std::to_string(server.port);
 	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
 				  sizeof(image_model.api_base)), NB_OK);
-	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
-	std::string valid = "{\"size\":\"2k\",\"source_sha256\":\"" +
-		std::string(captured.sha256) + "\",\"annotation\":{\"batch_regions\":true,"
-		"\"coordinate_space\":\"pixels\",\"images\":[{\"path\":\"" + source +
-		"\",\"width\":8,\"height\":6}],\"bboxes\":["
-		"{\"image_index\":0,\"x\":1,\"y\":1,\"w\":2,\"h\":2,\"label\":\"1. Scarf\"},"
-		"{\"image_index\":0,\"x\":5,\"y\":3,\"w\":2,\"h\":2,\"label\":\"2. Coat\"}]}}";
-	for (int invalid_case = 0; invalid_case < 10; invalid_case++) {
+	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
+	std::string valid = R"({"size":"2k","prompt":"Edit",)"
+		R"("reference_images":[")" + source + R"("],)"
+		R"("regions":[{"bbox":[1,1,2,2],"prompt":"1. Scarf"},)"
+		R"({"bbox":[5,3,2,2],"prompt":"2. Coat"}]})";
+	for (int invalid_case = 0; invalid_case < 12; invalid_case++) {
 		cJSON *arguments NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(valid.c_str());
 		ASSERT_NE(arguments, nullptr);
-		cJSON *annotation = cJSON_GetObjectItem(arguments, "annotation");
-		cJSON *boxes = cJSON_GetObjectItem(annotation, "bboxes");
+		cJSON *boxes = cJSON_GetObjectItem(arguments, "regions");
 		cJSON *second = cJSON_GetArrayItem(boxes, 1);
+		cJSON *bbox = cJSON_GetObjectItem(second, "bbox");
 		if (invalid_case == 0) {
-			cJSON_DeleteItemFromObjectCaseSensitive(arguments, "source_sha256");
+			cJSON_AddStringToObject(arguments, "mask", "mask.png");
 		} else if (invalid_case == 1) {
-			cJSON_ReplaceItemInObjectCaseSensitive(annotation, "batch_regions",
-							cJSON_CreateString("true"));
+			cJSON_AddStringToObject(arguments, "background", "transparent");
 		} else if (invalid_case == 2) {
-			cJSON_DeleteItemFromObjectCaseSensitive(annotation, "coordinate_space");
+			cJSON_AddNumberToObject(arguments, "source_height", 6);
 		} else if (invalid_case == 3) {
-			cJSON_ReplaceItemInObjectCaseSensitive(second, "label",
-							cJSON_CreateString("  \t"));
+			cJSON_ReplaceItemInObjectCaseSensitive(second, "prompt",
+				cJSON_CreateString("  \t"));
 		} else if (invalid_case == 4) {
-			cJSON_SetNumberValue(cJSON_GetObjectItem(second, "x"), 7);
+			cJSON_SetNumberValue(cJSON_GetArrayItem(bbox, 0), 7);
 		} else if (invalid_case == 5) {
-			cJSON *image =
-				cJSON_GetArrayItem(cJSON_GetObjectItem(annotation, "images"), 0);
-			cJSON_SetNumberValue(cJSON_GetObjectItem(image, "width"), 9);
+			cJSON_AddNumberToObject(arguments, "source_width", 9);
 		} else if (invalid_case == 6) {
-			cJSON_SetNumberValue(cJSON_GetObjectItem(second, "w"), 0);
+			cJSON_SetNumberValue(cJSON_GetArrayItem(bbox, 2), 0);
 		} else if (invalid_case == 7) {
 			for (int extra = 0; extra < 7; extra++)
 				ASSERT_TRUE(cJSON_AddItemToArray(boxes,
-								cJSON_Duplicate(second, true)));
+					cJSON_Duplicate(second, true)));
 		} else if (invalid_case == 8) {
-			cJSON *images = cJSON_GetObjectItem(annotation, "images");
-			ASSERT_TRUE(cJSON_AddItemToArray(images,
-				cJSON_Duplicate(cJSON_GetArrayItem(images, 0), true)));
+			cJSON *images = cJSON_GetObjectItem(arguments, "reference_images");
+			cJSON_DeleteItemFromArray(images, 0);
+		} else if (invalid_case == 9) {
+			cJSON_DeleteItemFromArray(bbox, 1);
+		} else if (invalid_case == 10) {
+			cJSON_AddObjectToObject(arguments, "annotation");
 		} else {
-			std::vector<unsigned char> overwritten(8 * 6 * 4, 150);
-			ASSERT_TRUE(stbi_write_png(source.c_str(), 8, 6, 4,
-						  overwritten.data(), 8 * 4));
+			cJSON_AddStringToObject(arguments, "source_sha256", captured.sha256);
 		}
 
 		char *text NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(arguments);
 		ASSERT_NE(text, nullptr);
 		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
-		EXPECT_NE(tool_exec(&reg, "img_inpaint", text, &result), NB_OK) << invalid_case;
+		EXPECT_NE(tool_exec(&reg, "img_gen", text, &result), NB_OK) << invalid_case;
 		EXPECT_EQ(server.snapshot().size(), 0U) << invalid_case;
 	}
 
@@ -2640,21 +2462,37 @@ TEST_F(ImgGenToolTest, RejectsSourceOverwriteAfterPreviewBeforeAnyProviderCall)
 	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
 				  sizeof(image_model.api_base)), NB_OK);
 	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
-	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
-	std::string common = "{\"size\":\"1024x1024\",\"source_sha256\":\"" +
-		std::string(captured.sha256) + "\",";
+	struct tool_spec guard = {};
+	guard.name = "source_guard";
+	guard.input_schema = "{\"type\":\"object\"}";
+	guard.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	guard.user_data = &captured;
+	guard.exec = [](const char *, struct tool_result *, void *) -> int { return NB_OK; };
+	guard.validate_call = [](void *data, const char *, const char *,
+				 const struct tool_runtime_context *runtime, bool authorized) -> int {
+		if (authorized) {
+			auto snapshot = static_cast<struct image_input_snapshot *>(data);
+			std::memcpy(runtime->image_source->sha256, snapshot->sha256,
+				sizeof(snapshot->sha256));
+		}
+
+		return NB_OK;
+	};
+	ASSERT_EQ(tool_register_borrow(&reg, &guard), NB_OK);
+	struct tool_runtime_context runtime = {};
+	std::string common = R"({"size":"1024x1024",)";
 	std::string generation = common + "\"prompt\":\"Change scarf\",\"reference_images\":[\"" +
 		source + "\"]}";
-	std::string inpaint = common + "\"annotation\":{\"coordinate_space\":\"pixels\","
-		"\"images\":[{\"path\":\"" + source + "\",\"width\":4,\"height\":3}],"
-		"\"bboxes\":[{\"image_index\":0,\"x\":0,\"y\":0,\"w\":1,\"h\":1,"
-		"\"label\":\"Change scarf\"}]}}";
+	std::string inpaint = common + R"("prompt":"Edit","reference_images":[")" +
+		source + R"("],"regions":[{"bbox":[0,0,1,1],"prompt":"Change scarf"}]})";
 	struct tool_result generation_result NB_CLEANUP(tool_result_cleanup) = {};
+	generation_result.runtime = &runtime;
 	EXPECT_NE(tool_exec(&reg, "img_gen", generation.c_str(), &generation_result), NB_OK);
 	ASSERT_NE(generation_result.text.ptr, nullptr);
 	EXPECT_NE(strstr(generation_result.text.ptr, "Source image changed"), nullptr);
 	struct tool_result inpaint_result NB_CLEANUP(tool_result_cleanup) = {};
-	EXPECT_NE(tool_exec(&reg, "img_inpaint", inpaint.c_str(), &inpaint_result), NB_OK);
+	inpaint_result.runtime = &runtime;
+	EXPECT_NE(tool_exec(&reg, "img_gen", inpaint.c_str(), &inpaint_result), NB_OK);
 	ASSERT_NE(inpaint_result.text.ptr, nullptr);
 	EXPECT_NE(strstr(inpaint_result.text.ptr, "Source image changed"), nullptr);
 	EXPECT_EQ(server.snapshot().size(), 0U);
@@ -2703,21 +2541,17 @@ TEST_F(ImgGenToolTest, RejectsAutoOrientedSourceBeforeStrictEditsReachTheProvide
 	ASSERT_EQ(nb_str_copy_to(nb_str_from_cstr(base.c_str()), image_model.api_base,
 				  sizeof(image_model.api_base)), NB_OK);
 	ASSERT_EQ(img_gen_init(&reg, &image_model, nullptr), NB_OK);
-	ASSERT_EQ(img_inpaint_init(&reg, &image_model, nullptr), NB_OK);
-	std::string common = "{\"size\":\"1024x1024\",\"source_sha256\":\"" +
-		std::string(captured.sha256) + "\",";
+	std::string common = R"({"size":"1024x1024",)";
 	std::string generation = common + "\"prompt\":\"Change scarf\",\"mask\":\"" + mask +
 		"\",\"reference_images\":[\"" + source + "\"]}";
-	std::string inpaint = common + "\"annotation\":{\"coordinate_space\":\"pixels\","
-		"\"images\":[{\"path\":\"" + source + "\",\"width\":4,\"height\":3}],"
-		"\"bboxes\":[{\"image_index\":0,\"x\":0,\"y\":0,\"w\":1,\"h\":1,"
-		"\"label\":\"Change scarf\"}]}}";
+	std::string inpaint = common + R"("prompt":"Edit","reference_images":[")" +
+		source + R"("],"regions":[{"bbox":[0,0,1,1],"prompt":"Change scarf"}]})";
 	struct tool_result generation_result NB_CLEANUP(tool_result_cleanup) = {};
 	EXPECT_NE(tool_exec(&reg, "img_gen", generation.c_str(), &generation_result), NB_OK);
 	ASSERT_NE(generation_result.text.ptr, nullptr);
 	EXPECT_NE(strstr(generation_result.text.ptr, "normalized image orientation"), nullptr);
 	struct tool_result inpaint_result NB_CLEANUP(tool_result_cleanup) = {};
-	EXPECT_NE(tool_exec(&reg, "img_inpaint", inpaint.c_str(), &inpaint_result), NB_OK);
+	EXPECT_NE(tool_exec(&reg, "img_gen", inpaint.c_str(), &inpaint_result), NB_OK);
 	ASSERT_NE(inpaint_result.text.ptr, nullptr);
 	EXPECT_NE(strstr(inpaint_result.text.ptr, "normalized image orientation"), nullptr);
 	EXPECT_EQ(server.snapshot().size(), 0U);
@@ -2817,4 +2651,149 @@ TEST(ImageGen, MaskedProviderResultRestoresProtectedPixelsAndRejectsMismatchedMa
 		references, 1, mask_path.c_str(), directory, &result), NB_ERR_INVAL);
 	EXPECT_EQ(server.snapshot().size(), 1U);
 	std::filesystem::remove_all(directory);
+}
+
+TEST_F(ImgGenToolTest, NetworkTimeoutPolicyOwnsGenerationAndEdits)
+{
+	ASSERT_EQ(img_gen_init(&reg, nullptr, nullptr), NB_OK);
+	EXPECT_TRUE(tool_has_flag(&reg, "img_gen", TOOL_FLAG_OWNS_TIMEOUT));
+	auto entry = tool_borrow(&reg, "img_gen");
+	ASSERT_NE(entry, nullptr);
+	cJSON *schema NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(entry->desc.input_schema);
+	cJSON *fields = cJSON_GetObjectItem(schema, "properties");
+	ASSERT_EQ(cJSON_GetArraySize(fields), 8);
+	for (const char *key : {"prompt", "reference_images", "regions", "size", "model_key",
+				"background", "mask", "seed"})
+		EXPECT_TRUE(cJSON_HasObjectItem(fields, key)) << key;
+
+	for (const char *key : {"style", "model", "reference_image", "source_sha256",
+				"source_width", "source_height"}) {
+		std::string args = std::string(R"({"prompt":"test",")") + key + R"(":"bad"})";
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		EXPECT_EQ(tool_exec(&reg, "img_gen", args.c_str(), &result), NB_ERR_INVAL);
+	}
+
+
+	model image{};
+	auto defaults = image_provider_timeouts(&image);
+	EXPECT_EQ(defaults.connect_ms, 30000);
+	EXPECT_EQ(defaults.idle_ms, 300000);
+	EXPECT_EQ(defaults.total_ms, 0);
+	EXPECT_EQ(defaults.response_ms, 0);
+}
+
+static void image_network_model(model *image, const AgentHttpServer &server)
+{
+	std::strcpy(image->provider, "volcengine");
+	std::strcpy(image->model_id, "doubao-seedream-5-0-flash-260915");
+	std::strcpy(image->api_key, "fixture");
+	std::snprintf(image->api_base, sizeof(image->api_base), "http://127.0.0.1:%d",
+		server.port);
+	image->idle_timeout_seconds = 1;
+}
+
+static std::string image_http_result(const std::string &body)
+{
+	return "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+		std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+TEST(ImageGen, ProgressExtendsGenerationAndDownloadBeyondIdleWindow)
+{
+	AgentHttpServer server;
+	server.chunk_delay = std::chrono::milliseconds(350);
+	server.respond_http = [&server](const std::string &request) {
+		if (request.find("GET /image.png ") == 0)
+			return image_http_result(std::string(160, 'a'));
+
+		return image_http_result("{\"data\":[{\"url\":\"http://127.0.0.1:" +
+			std::to_string(server.port) + "/image.png\"}]}");
+	};
+	server.start();
+	model image{};
+	image_network_model(&image, server);
+	image_result result{};
+	ASSERT_EQ(image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp", &result),
+		NB_OK) << image.last_error;
+	EXPECT_EQ(server.snapshot().size(), 2u);
+	EXPECT_EQ(unlink(result.path), 0);
+}
+
+TEST(ImageGen, IdleOrExplicitTotalStopsWithoutResubmitting)
+{
+	for (bool cap : {false, true}) {
+		AgentHttpServer server;
+		if (cap)
+			server.chunk_delay = std::chrono::milliseconds(350);
+
+		server.respond_http = [cap](const std::string &) {
+			if (!cap)
+				std::this_thread::sleep_for(std::chrono::milliseconds(1600));
+
+			return image_http_result(R"({"data":[{"b64_json":"YWJj"}]})");
+		};
+		server.start();
+		model image{};
+		image_network_model(&image, server);
+		if (cap) {
+			image.idle_timeout_seconds = 4;
+			image.timeout_seconds = 1;
+		}
+
+		image_result result{};
+		EXPECT_EQ(image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp",
+			&result), NB_ERR_TIMEOUT);
+		EXPECT_NE(strstr(image.last_error, "Do not resubmit"), nullptr);
+		EXPECT_EQ(server.snapshot().size(), 1u);
+		EXPECT_FALSE(result.path[0]);
+	}
+}
+
+TEST(ImageGen, DownloadStallRetainsGenerationOutcome)
+{
+	AgentHttpServer server;
+	server.respond_http = [&server](const std::string &request) {
+		if (request.find("GET /image.png ") == 0) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1600));
+			return image_http_result("late");
+		}
+
+		return image_http_result("{\"data\":[{\"url\":\"http://127.0.0.1:" +
+			std::to_string(server.port) + "/image.png\"}]}");
+	};
+	server.start();
+	model image{};
+	image_network_model(&image, server);
+	image_result result{};
+	EXPECT_EQ(image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp", &result),
+		NB_ERR_TIMEOUT);
+	EXPECT_NE(strstr(image.last_error, "download failed"), nullptr);
+	EXPECT_EQ(server.snapshot().size(), 2u);
+	EXPECT_FALSE(result.path[0]);
+}
+
+TEST(ImageGen, CancellationInterruptsSilentGeneration)
+{
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+		return image_http_result(R"({"data":[{"b64_json":"YWJj"}]})");
+	};
+	server.start();
+	model image{};
+	image_network_model(&image, server);
+	image.idle_timeout_seconds = 300;
+	nb_cancel token{};
+	image.http.cancel_token = &token;
+	std::thread cancel([&] {
+		if (server.await_requests(1))
+			nb_cancel_request(&token);
+	});
+	image_result result{};
+	auto start = std::chrono::steady_clock::now();
+	int rc = image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp", &result);
+	cancel.join();
+	EXPECT_EQ(rc, NB_ERR_CANCELLED);
+	EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+	EXPECT_EQ(server.snapshot().size(), 1u);
 }

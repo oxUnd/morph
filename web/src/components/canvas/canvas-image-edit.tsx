@@ -166,6 +166,14 @@ export function CanvasImageEdit({
   const [compare, setCompare] = useState(false);
   const [locate, setLocate] = useState<{ region: Crop; version: number }>();
   const boardDocument = store.getSnapshot().document;
+  const [guides, setGuides] = useState<string[]>([]);
+  const canGuide = action === "annotate" || (operation === "inpaint" && mode === "rectangle");
+  const guideOptions = boardDocument.items.filter(
+    (item): item is CanvasFileItem =>
+      item.kind === "file" &&
+      item.file.mime.startsWith("image/") &&
+      (item.file.root !== source.file.root || item.file.path !== source.file.path),
+  );
   const created = boardDocument.items.find((item) => item.id === createdId);
   const versions = created?.kind === "generation" ? generationVersions(boardDocument, created) : [];
   const [reviewId, setReviewId] = useState<string>();
@@ -359,6 +367,14 @@ export function CanvasImageEdit({
       let input = snapshot;
       let sourceSha256 = content.data.sha256;
       const references = [source.id];
+      if (canGuide) {
+        for (const id of guides) {
+          const guide = snapshot.items.find((item) => item.id === id);
+          if (guide?.kind !== "file" || !guide.file.mime.startsWith("image/"))
+            throw new Error("A reference image is unavailable. Reopen the editor.");
+          references.push(id);
+        }
+      }
       let maskId: string | undefined;
       if (operation === "inpaint" && mode === "brush" && action !== "annotate") {
         if (!selection.strokes.some((stroke) => !stroke.erase && stroke.points.length))
@@ -453,11 +469,22 @@ export function CanvasImageEdit({
               }
             : item,
         ),
-        edges: next.document.edges?.map((edge) =>
-          edge.target === next.id
-            ? { ...edge, role: edge.source === maskId ? ("mask" as const) : ("subject" as const) }
-            : edge,
-        ),
+        edges: [
+          ...(input.edges ?? []),
+          ...references.map((id) => {
+            const edge = next.document.edges?.find(
+              (item) => item.target === next.id && item.source === id,
+            );
+            if (!edge) throw new Error("A selected image is no longer on the canvas.");
+            const role =
+              id === maskId
+                ? ("mask" as const)
+                : id === references[0]
+                  ? ("subject" as const)
+                  : ("reference" as const);
+            return { ...edge, role };
+          }),
+        ],
       };
       if (operation === "crop") {
         if (region.width < 0.1 || region.height < 0.1)
@@ -952,6 +979,40 @@ export function CanvasImageEdit({
                     Output {expanded.width} × {expanded.height} px
                   </p>
                 </div>
+              )}
+              {canGuide && guideOptions.length > 0 && (
+                <details className="mb-4 rounded-lg border border-border p-3 text-xs">
+                  <summary className="cursor-pointer">Reference images · {guides.length}/9</summary>
+                  <p className="my-2 text-muted-foreground">
+                    Edit image#1 ({source.file.name}). Mention image#2 and later references in your
+                    instructions.
+                  </p>
+                  <div className="max-h-40 space-y-1 overflow-auto">
+                    {guideOptions.map(({ id, file }) => {
+                      const index = guides.indexOf(id);
+                      return (
+                        <label key={id} className="flex min-h-7 items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={index >= 0}
+                            disabled={index < 0 && guides.length >= 9}
+                            onChange={() =>
+                              setGuides((ids) =>
+                                ids.includes(id)
+                                  ? ids.filter((value) => value !== id)
+                                  : [...ids, id],
+                              )
+                            }
+                          />
+                          {index >= 0 && <span className="text-primary">image#{index + 2}</span>}
+                          <span className="truncate" title={file.path}>
+                            {file.name}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </details>
               )}
               {selecting && (
                 <Button

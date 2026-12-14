@@ -100,6 +100,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Local video depth extraction: `*morph-vid-depth*` and
   [Depth videos](references/configuration.md#depth-videos). Check that the
   optional `vid_depth` package is installed before offering extraction.
+  On Canvas, use **Depth** or drag a video's output to blank space and choose
+  **Extract video depth**.
 - Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
   Configure extensions by manifest name under `[ext.plugins.<name>]` (`enabled`)
   and `[ext.plugins.<name>.config]` (typed overrides of manifest defaults).
@@ -243,11 +245,22 @@ Do not assume an older installed binary supports unreleased source changes.
 - Distinguish text, vision understanding, image generation, video generation,
   and optional audio generation.
   Configuring one does not automatically configure the others.
+- Use the Web workbench to select image regions. For direct `img_gen` edits,
+  pass 1–8 `regions` with pixel bboxes on image#1 and prompts. Select up to
+  nine guides under Reference images. Use `reference_images` even for one file.
+  Put style in `prompt` and select a configured alias with `model_key`.
+- Image generation and edits use network idle timeouts. On timeout or a
+  failed image download, check the provider before resubmitting. An image
+  may already have been generated. See [image timeouts](references/configuration.md#image-timeouts).
 - For Seedream-to-Seedance portrait references, use the original PNG/JPEG file.
   Volcengine image and video requests preserve its bytes and metadata; reference
   images are not reduced to the requested output size. Check Ark's same-account,
   supported text-to-image model and 30-day rules; see
   [Model Roles and Adapters](references/configuration.md#model-roles-and-adapters).
+- For interrupted video generation, use `vid_gen` with `{"action":"list"}`
+  and then `{"action":"resume","task_id":"TASK_ID"}` in the original chat
+  with the same video model. Do not submit the prompt again. Local cancellation
+  may leave a remote job running. Only queued/running renew the idle window.
 - For Seedance reference videos, `vid_gen.reference_videos` accepts local MP4/MOV
   paths (up to 64 MiB) or HTTP(S) URLs. Local paths use workspace read permissions,
   then upload original bytes through Ark Files with the selected video connection.
@@ -392,8 +405,8 @@ after confirmation and preserves saved keys.
 
 The macOS Quick Setup checks Homebrew, Morph, a supported terminal and Python
 asynchronously on its own page within the session window. Missing dependencies
-offer installation steps; Morph installation taps oxund/morph and trusts the morph and morph-editor
-formulae before installing (skipping trust on older Homebrew).
+offer installation steps. Morph installation taps oxund/morph and trusts the
+Morph formula before installing (skipping trust on older Homebrew).
 After success and configuration/key inspection, the completed setup page slides
 left to New Session in the same window (crossfading with macOS Reduce Motion).
 Failed checks stay on Quick Setup. Click Ready to inspect and copy

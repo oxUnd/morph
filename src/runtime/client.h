@@ -30,8 +30,6 @@ struct runtime_client_options {
 	 * Callback data remains borrowed until runtime_client_close returns. */
 	void (*wakeup)(void *user_data);
 	void *wakeup_user_data;
-	/* Explicit host capability: this client can hand its terminal to an editor. */
-	int terminal_handoff;
 };
 
 int runtime_client_open(struct runtime *runtime,

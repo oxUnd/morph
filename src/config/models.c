@@ -26,6 +26,8 @@ static const struct model_config_field model_fields[] = {
 	MODEL_STRING_FIELD(extra_body_json), MODEL_INTEGER_FIELD(context_limit),
 	MODEL_INTEGER_FIELD(max_tokens), MODEL_INTEGER_FIELD(timeout_seconds),
 	MODEL_INTEGER_FIELD(retry_count), MODEL_INTEGER_FIELD(poll_interval_seconds),
+	MODEL_INTEGER_FIELD(connect_timeout_seconds), MODEL_INTEGER_FIELD(idle_timeout_seconds),
+	MODEL_INTEGER_FIELD(poll_idle_timeout_seconds),
 	MODEL_INTEGER_FIELD(poll_timeout_seconds),
 };
 
@@ -110,7 +112,8 @@ void config_model_entry_defaults(const char *type, struct config_model_entry *ou
 			out->retry_count = 3;
 		} else {
 			strcpy(out->model, "dall-e-3");
-			out->timeout_seconds = 290;
+			out->connect_timeout_seconds = 30;
+			out->idle_timeout_seconds = 300;
 		}
 	} else if (!strcmp(type, "video")) {
 		strcpy(out->provider, "volcengine");
@@ -118,7 +121,7 @@ void config_model_entry_defaults(const char *type, struct config_model_entry *ou
 		strcpy(out->api_base, "https://ark.cn-beijing.volces.com/api/v3");
 		strcpy(out->api_key_env, "VOLCENGINE_API_KEY");
 		out->poll_interval_seconds = 5;
-		out->poll_timeout_seconds = 600;
+		out->poll_idle_timeout_seconds = 180;
 	} else if (!strcmp(type, "audio")) {
 		out->timeout_seconds = 600;
 	} else {

@@ -2,6 +2,10 @@
 
 extern "C" {
 #include "agent/tool.h"
+#include "agent/tool_runtime.h"
+#include "persistence/orm/runtime_store.h"
+#include "persistence/orm/session.h"
+#include "persistence/orm/database.h"
 #include "agent/tools/vid_gen.h"
 #include "cJSON.h"
 #include "models/llm.h"
@@ -153,7 +157,7 @@ TEST(VideoAdapterTest, ValidatesReferenceAudioCombination)
 	EXPECT_NE(std::strstr(result.error_msg, "generate_audio=true"), nullptr);
 }
 
-TEST(VideoToolTest, SchemaExposesAudioInputs)
+TEST(VideoToolTest, SchemaExposesAudioInputsAndReferenceClipGuidance)
 {
 	struct tool_registry registry;
 
@@ -161,6 +165,9 @@ TEST(VideoToolTest, SchemaExposesAudioInputs)
 	ASSERT_EQ(vid_gen_init(&registry, nullptr, nullptr), 0);
 	struct tool_entry *entry = tool_borrow(&registry, "vid_gen");
 	ASSERT_NE(entry, nullptr);
+	EXPECT_NE(std::strstr(entry->desc.description, "15 seconds total"), nullptr);
+	EXPECT_NE(std::strstr(entry->desc.description, "FFmpeg"), nullptr);
+	EXPECT_NE(std::strstr(entry->desc.description, "retry once"), nullptr);
 	EXPECT_NE(std::strstr(entry->desc.input_schema, "reference_audios"),
 		  nullptr);
 	EXPECT_NE(std::strstr(entry->desc.input_schema, "generate_audio"),
@@ -196,8 +203,9 @@ TEST(VideoAdapterTest, RejectsOversizedLocalVideoBeforeNetworkRequest)
 class VideoTaskServer
 {
       public:
-	enum Mode { WAITING, BLOCK_QUERY, FAILED, SUCCESS, UPLOAD_FAILED, MISSING_URL,
+	enum Mode { RECOVER, STALE, WAITING, BLOCK_QUERY, FAILED, SUCCESS, UPLOAD_FAILED, MISSING_URL,
 		DEFERRED_URL, BLOCK_UPLOAD, PROCESSING_UPLOAD };
+	std::atomic<int> posts{0}, polls{0};
 	std::atomic<bool> submitted{false};
 	std::atomic<bool> queried{false};
 	std::atomic<int> uploads{0}, metadata_reads{0}, deletes{0};
@@ -287,8 +295,10 @@ class VideoTaskServer
 			bool metadata = request.rfind("GET /files/", 0) == 0;
 			bool remove = request.rfind("DELETE /files/", 0) == 0;
 			bool output = request.rfind("GET /output.mp4 ", 0) == 0;
-			if (post && !upload)
+			if (post && !upload) {
+				++posts;
 				submitted_body = request.substr(request.find("\r\n\r\n") + 4);
+			}
 
 			std::string body = "{\"id\":\"task\",\"status\":\"running\"}";
 			int status = 200;
@@ -331,6 +341,17 @@ class VideoTaskServer
 					"\"video_url\":\"" + base + "/output.mp4\"}}";
 			} else if (!post) {
 				queried = true;
+				++polls;
+				if (mode == STALE)
+					body = R"({"id":"other","status":"running"})";
+				if (mode == RECOVER && polls == 1)
+					status = 503;
+				if (mode == RECOVER && polls == 2)
+					body = R"({"id":"task","status":"queued"})";
+				if (mode == RECOVER && polls >= 4)
+					body = R"({"status":"succeeded","content":{"video_url":")" +
+						base + R"(/output.mp4"}})";
+
 				if (mode == BLOCK_QUERY) {
 					while (!stop)
 						std::this_thread::sleep_for(
@@ -632,4 +653,80 @@ TEST(VideoPollingTest, ProviderFailureRetainsItsDetails)
 		  MORPH_ERR_API);
 	EXPECT_NE(strstr(result.error_msg, "bad_task"), nullptr);
 	EXPECT_NE(strstr(result.error_msg, "provider rejected task"), nullptr);
+}
+
+TEST(VideoPollingTest, WrongTaskCannotRenewIdleDeadline)
+{
+	VideoTaskServer server(VideoTaskServer::STALE);
+	ASSERT_TRUE(server.start());
+	model model = video_poll_model(server);
+	model.poll_idle_timeout_seconds = 1;
+	model.poll_timeout_seconds = 0;
+	video_result result{};
+	EXPECT_EQ(video_gen_resume(&model, "task", 5, nullptr, &result), NB_ERR_TIMEOUT);
+	EXPECT_NE(strstr(result.error_msg, "no valid status"), nullptr);
+	EXPECT_GE(server.polls.load(), 1);
+	EXPECT_EQ(server.posts.load(), 0);
+	EXPECT_EQ(video_gen_resume(&model, "../task", 5, nullptr, &result), NB_ERR_INVAL);
+}
+
+TEST(VideoPollingTest, ReopenResumeAndRenewWithoutAnotherSubmission)
+{
+	VideoTaskServer server(VideoTaskServer::RECOVER);
+	ASSERT_TRUE(server.start());
+	model model = video_poll_model(server);
+	model.poll_interval_seconds = 2;
+	model.poll_timeout_seconds = 1;
+	char file[] = "/tmp/morph_video_XXXXXX";
+	int fd = mkstemp(file);
+	ASSERT_GE(fd, 0);
+	close(fd);
+	struct db db NB_CLEANUP(db_close) = {};
+	struct session current{};
+	ASSERT_EQ(db_open(nullptr, &db, file), NB_OK);
+	ASSERT_EQ(db_init_schema(&db), NB_OK);
+	ASSERT_EQ(runtime_store_init(&db), NB_OK);
+	ASSERT_EQ(session_create(&db, "video", "mock", &current), NB_OK);
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	ASSERT_EQ(vid_gen_init(&registry, &model, nullptr), NB_OK);
+	auto entry = tool_borrow(&registry, "vid_gen");
+	ASSERT_NE(entry, nullptr);
+	EXPECT_TRUE(entry->flags & TOOL_FLAG_OWNS_TIMEOUT);
+	struct tool_runtime_context runtime{};
+	runtime.db = &db;
+	runtime.user_id = "owner";
+	runtime.memory_session_id = current.id;
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	auto invoke = [&](const char *args) {
+		tool_result_clear(&result);
+		result.runtime = &runtime;
+		return entry->exec(args, &result, entry->user_data);
+	};
+	ASSERT_EQ(invoke(R"({"prompt":"test"})"), NB_ERR_TIMEOUT);
+	ASSERT_EQ(server.posts.load(), 1);
+	db_close(&db);
+	ASSERT_EQ(db_open(nullptr, &db, file), NB_OK);
+	ASSERT_EQ(runtime_store_init(&db), NB_OK);
+	model.poll_interval_seconds = 1;
+	model.poll_timeout_seconds = 0;
+	model.poll_idle_timeout_seconds = 3;
+	const char *resume = R"({"action":"resume","task_id":"task"})";
+	runtime.user_id = "stranger";
+	EXPECT_EQ(invoke(resume), NB_ERR_INVAL);
+	EXPECT_EQ(server.polls.load(), 0);
+	runtime.user_id = "owner";
+	ASSERT_EQ(invoke(R"({"action":"list"})"), NB_OK);
+	ASSERT_EQ(tool_result_finalize(&result), NB_OK);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "task (5s)"), nullptr);
+	ASSERT_EQ(invoke(resume), NB_OK);
+	ASSERT_EQ(result.artifacts.count, 1);
+	unlink(result.artifacts.items[0].path);
+	EXPECT_EQ(invoke(resume), NB_ERR_INVAL);
+	EXPECT_EQ(server.posts.load(), 1);
+	EXPECT_EQ(server.polls.load(), 4);
+	db_close(&db);
+	unlink(file);
 }

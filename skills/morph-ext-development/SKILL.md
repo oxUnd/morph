@@ -25,6 +25,9 @@ not to the user's extension directory or to the installed skill directory.
 They are maintainer examples, not prerequisites for SDK scaffolding. Inspect a
 checkout's `AGENTS.md` when changing host repository files.
 
+For long-running executable tools, see “Heartbeat timeouts” in the guide.
+Only emit the documented stderr signal after validating activity.
+
 ## Scaffold a native extension or pin its SDK
 
 This skill package includes the SDK itself in `assets/sdk/<version>/`, including

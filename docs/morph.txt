@@ -70,8 +70,7 @@ macOS launcher installation: omit --binary when creating a distributable App.
 It immediately shows a window and checks Homebrew, Morph and Python in the
 background on the Quick Setup page. If Homebrew is
 missing, open brew.sh and install it first. Install Morph… runs
-brew tap oxund/morph, trusts only oxund/morph/morph and
-oxund/morph/morph-editor using brew trust --formula, then runs
+brew tap oxund/morph, trusts oxund/morph/morph using brew trust --formula, then runs
 brew install oxund/morph/morph. Older Homebrew versions without trust skip
 that step. Custom --formula values use brew install directly.
 Install Python installs python@3.14 if Python is missing. Click Check Again after installing.
@@ -309,17 +308,20 @@ Important sections:
 	[model.audio]	Optional audio generation model.
 
 Named text/image/video/audio options are described in |morph-model-options|.
-Media tools accept model_key for a complete configured option, or a legacy
-model on the already configured provider; these fields are exclusive. An explicit
+Media tools accept model_key for a configured option. Video and audio also
+accept a raw model on the same provider, exclusive with model_key. An explicit
 model_key="" selects the original configured default; omitting model_key keeps
 the current session binding. Canvas passes the empty key explicitly for Default.
-Request views do not change saved defaults, endpoints or credentials. Image tools also
-accept a preset or freeform style, seed (0..2147483647, Volcengine image adapter),
-and background
-(auto/opaque/transparent, supported GPT image adapters). img_gen accepts a PNG
+Request views do not change saved defaults, endpoints or credentials. For img_gen,
+describe style in prompt. Optional seed (0..2147483647) requires Volcengine.
+Supported GPT image adapters accept background (auto/opaque/transparent).
+For transparent output without a mask, Morph requests PNG and checks that the
+result contains at least one non-opaque pixel. The provider extracts the subject.
+Morph does not assess edge quality or remove a solid background locally.
+img_gen accepts a PNG
 alpha mask with one reference image: transparent pixels are edited and opaque
 pixels retained. Masks must match the source dimensions. Masked edits and
-img_inpaint normalize the generated candidate to the source dimensions and
+rectangle edits normalize the generated candidate to the source dimensions and
 composite only the selected pixels into a lossless PNG; decoded source RGBA
 outside the selected rectangle union or under an opaque mask stays exact.
 Partial mask alpha blends the boundary. The image editor displays one frozen source download and
@@ -404,10 +406,17 @@ Optional common direction applies to all regions. One submission creates one
 Chat-owned edit step and one provider request for a shared result. Overlapping
 or nested regions are allowed; conflicting directions have no implicit priority.
 Only pixels inside their rectangle union are used from the generated candidate.
-img_inpaint enables this mode with annotation.batch_regions=true, one source with
-its width/height, explicit pixels/normalized coordinate_space, 1-8 labeled boxes
-and a top-level source_sha256 matching the frozen source bytes. Unflagged multi-box requests
-retain their existing sequential behavior.
+img_gen requires prompt. Its optional fields are reference_images, regions,
+size, seed, model_key, background and mask. Pass even one file as an array.
+For example, to edit the first image using a second as a guide:
+  {"reference_images":["source.png","vase.png"],"prompt":"Match the light",
+   "regions":[{"bbox":[20,40,100,80],"prompt":"Add the vase from image#2"}]}
+Each bbox is [left,top,width,height] in image#1 pixels. Use 1-8 regions without
+a mask or background override. In the Web editor, open Reference images for a
+rectangle or numbered edit. Select up to nine other canvas images in order.
+The source stays image#1. Deselecting a guide renumbers later references.
+Canvas verifies the first image's digest and dimensions internally before
+generation. For whole-image composition, omit regions.
 Canvas exposes these options, separate variants and direct image editing; see
 |morph-web-canvas| for durable workflows, recovery and media-package export.
 Canvas text results render Markdown in cards and version previews while retaining
@@ -570,10 +579,10 @@ bar shows the selected text alias and actual model. /model status and /model lis
 to finish. Noninteractive /model prints status instead of opening a picker.
 Vision stays under [model.vision] and has no CLI alias picker.
 
-img_gen, img_inpaint, img_compose, vid_gen and audio_gen accept model_key for one
+img_gen, vid_gen and audio_gen accept model_key for one
 call. These calls own independent clients under normal permissions and quotas,
 without changing session selections. model_key="" selects the original configured
-default; omitting it retains the session's current model binding. Raw model
+default; omitting it retains the session's current model binding. Raw video and audio model
 overrides retain their current-provider semantics. The Web Canvas selector retains
 only configured choices, read from model.get's credential-free model_catalog.
 Creation/settings selectors open a page-owned list below the field, aligned to
@@ -596,7 +605,7 @@ Morph uses separate configuration roles for each model workload:
 
 	[model.text]	Chat, planning, tool selection, and text answers.
 	[model.vision]	Optional image understanding, OCR, and img_qa.
-	[model.image]	img_gen, img_inpaint, img_compose.
+	[model.image]	img_gen.
 	[model.video]	vid_gen.
 	[model.audio]	Optional audio_gen; independent credentials and timeout.
 
@@ -708,6 +717,19 @@ Volcengine Seedream example:
 	model = "doubao-seedream-5-0-260128"
 	api_base = "https://ark.cn-beijing.volces.com/api/v3"
 	api_key_env = "VOLCENGINE_API_KEY"
+	timeout_seconds = 0
+	connect_timeout_seconds = 30
+	idle_timeout_seconds = 300
+
+These image defaults apply to img_gen, including
+image downloads. A connection has 30 seconds for DNS, TCP and TLS. After
+connecting, upload or response progress renews the 300-second idle window.
+Silent provider computation can still time out. A positive timeout_seconds
+caps each HTTP request separately. Zero removes that cap. The generic tool
+timer does not cut off these calls. Cancellation and caller deadlines still
+apply. The image adapter sends one generation request per operation. If the
+outcome is uncertain or the result download fails, check the provider before
+requesting another generation. Image requests have no resumable task ID.
 
 Image models use a protocol adapter because generation, editing, output
 encoding, and size rules differ by provider. Morph infers openai-images from
@@ -738,7 +760,24 @@ Volcengine Seedance 2.0 Mini video example (setup default):
 	api_base = "https://ark.cn-beijing.volces.com/api/v3"
 	api_key_env = "VOLCENGINE_API_KEY"
 	poll_interval_seconds = 5
-	poll_timeout_seconds = 600
+	poll_idle_timeout_seconds = 180
+	poll_timeout_seconds = 0
+
+By default, queued and running renew the 180-second idle window indefinitely.
+A positive poll_timeout_seconds caps each polling session, including retries.
+The idle setting falls back to 180 when zero. Status requests take at most
+30 seconds each and back off after errors. Waits are capped at half the idle
+window. User cancellation and caller deadlines still stop local waiting.
+Cancellation does not cancel a remote generation.
+
+After acceptance, Morph saves the remote ID in the conversation database.
+Use vid_gen with {"action":"list"} in the same conversation and select the
+original model. Use {"action":"resume","task_id":"TASK_ID"} to poll and
+download without another submission. Include the original model_key if needed.
+Resume explicitly in Chat after interruption or restart. Canvas generation
+steps require their original inputs. A failed task or successful download
+clears its pending record. Jobs accepted before this feature or without a
+returned ID cannot be recovered this way.
 
 Mini supports 480p/720p output and durations from 4 to 15 seconds.
 Morph requests 5 seconds by default. API credentials and polling settings
@@ -776,6 +815,12 @@ retain original local references, so reruns upload again rather than reuse an
 expired link. Local videos remain limited to 64 MiB. For Seedance 2.0, use
 2-15 second reference clips, at most 3 videos and 15 seconds combined; these
 input limits are independent of the requested output duration.
+For long local references, the agent is instructed to honor requested ranges
+or select relevant motion, check duration with ffprobe and use FFmpeg via
+exec to write a new clip. It should verify the result, preserve originals
+and reference order, and retry once after correcting an explicit rejection.
+Do not resubmit an accepted or uncertain task. A claimed Canvas step requires
+the exact reference paths. Connect a replacement before starting a new run.
 Reference audio supports local MP3/WAV files or
 HTTP(S) URLs, requires at least one image or video reference, and enables
 generate_audio. Models that support audio generation default to
@@ -1092,10 +1137,7 @@ Inspection and session tools include:
 Creative and processing tools include:
 
 	img_qa		Answer questions about an image.
-	img_gen		Create or transform images.
-	img_annotate	Ask the user to mark an image.
-	img_inpaint	Edit labeled boxes; batch_regions applies 1-8 in one request.
-	img_compose	Blend labeled objects between images.
+	img_gen		Create, combine or edit images, including 1-8 regions.
 	img_resize	Resize images.
 	img_convert	Convert image formats.
 	vid_gen		Generate video.
@@ -1652,6 +1694,11 @@ letters, digits, underscores and hyphens. Configure at most 32 groups and 32
 tool overrides. Misspelled fields inside concurrency are errors. Restart each
 affected process after changing configuration.
 
+An executable tool can set timeout_mode = "heartbeat" in [execution].
+Use idle_timeout_seconds = 180 and max_execution_seconds = 0 for the defaults.
+Only explicit morph:heartbeat queued or morph:heartbeat running lines on
+stderr renew the idle timer. See docs/extension-development.md.
+
 A manifest [execution] can declare concurrency_group and max_concurrency.
 The user setting group overrides the declared group. Both group and tool
 limits apply. User limits may lower an extension's ceiling. A tool limit
@@ -1694,7 +1741,8 @@ Set device under [ext.plugins.vid_depth.config] to "auto" (default), "cuda",
 "mps" or "cpu". Auto selects CUDA, then MPS, then CPU by availability.
 The host checks read and write access. Processing uses the shared gpu group
 with a one-call tool ceiling. On your editable Canvas select an unlocked
-video, open Depth, choose settings and click Extract depth. This creates
+video and open Depth, or drag its output port to empty space and choose
+Extract video depth. Choose settings and click Extract depth. This creates
 a separate step and runs it through the owning Chat. Connect the resulting
 video as a reference to a video generation step, optionally
 adding a character image. The original stays available.

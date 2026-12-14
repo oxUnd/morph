@@ -302,6 +302,7 @@ describe("canvas interaction", () => {
       { source: note.id, target: target.id },
     ]);
     draw(640);
+    expect(screen.queryByRole("menuitem", { name: "Extract video depth" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "New video step" }));
     expect(store.getSnapshot().document.items[2]).toMatchObject({
       modality: "video",

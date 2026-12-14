@@ -57,7 +57,10 @@ struct config_model_entry {
 	int max_tokens;
 	int timeout_seconds;
 	int retry_count;
+	int connect_timeout_seconds;
+	int idle_timeout_seconds;
 	int poll_interval_seconds;
+	int poll_idle_timeout_seconds;
 	int poll_timeout_seconds;
 };
 

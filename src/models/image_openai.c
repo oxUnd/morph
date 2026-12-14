@@ -224,7 +224,7 @@ static int openai_post_edit(struct model *model,
 	http_request.body = NB_STR_NULL;
 	http_request.headers =
 		(nb_http_headers){(const nb_http_header *)native_headers.data, native_headers.len};
-	http_request.timeouts.total_ms = http_timeout_ms(model->timeout_seconds);
+	http_request.timeouts = image_provider_timeouts(model);
 	http_request.parts = parts;
 	http_request.part_count = (size_t)idx;
 	if (rc == NB_OK)

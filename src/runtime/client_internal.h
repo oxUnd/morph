@@ -81,7 +81,6 @@ struct runtime_client_turn {
 	char *error_detail;
 	struct runtime_client *controller;
 	unsigned controller_capabilities;
-	int terminal_handoff;
 };
 
 struct runtime_client_prompt {
@@ -209,8 +208,6 @@ int runtime_client_claim_interactions(struct runtime_client_request_node *reques
 int runtime_client_interaction_progress(struct runtime_client_request_node *request);
 int runtime_client_mutation_begin(void *data, const char *tool);
 void runtime_client_mutation_release_locked(struct runtime_client_lane *lane);
-int runtime_client_terminal_acquire(void *data);
-void runtime_client_terminal_release(void *data);
 int runtime_client_turn_store_locked(struct runtime_client_lane *lane);
 cJSON *runtime_client_turn_read(struct runtime_client_service *service,
 	int64_t session_id, const char *turn_id);

@@ -307,10 +307,13 @@ TEST_F(CliSetupTest, ConfigureBothMediaModels) {
 	EXPECT_STREQ(cfg.models.image.adapter, "volcengine-images");
 	EXPECT_STREQ(cfg.models.video.adapter, "volcengine-videos");
 	EXPECT_STREQ(cfg.models.image.model, "doubao-seedream-5-0-flash-260915");
-	EXPECT_EQ(cfg.models.image.timeout_seconds, 300);
+	EXPECT_EQ(cfg.models.image.timeout_seconds, 0);
+	EXPECT_EQ(cfg.models.image.connect_timeout_seconds, 30);
+	EXPECT_EQ(cfg.models.image.idle_timeout_seconds, 300);
 	EXPECT_STREQ(cfg.models.video.model, "doubao-seedance-2-0-mini-260615");
 	EXPECT_EQ(cfg.models.video.poll_interval_seconds, 5);
-	EXPECT_EQ(cfg.models.video.poll_timeout_seconds, 1800);
+	EXPECT_EQ(cfg.models.video.poll_timeout_seconds, 0);
+	EXPECT_EQ(cfg.models.video.poll_idle_timeout_seconds, 180);
 }
 
 TEST_F(CliSetupTest, CustomAndInvalidInputsRoundTrip) {

@@ -7,8 +7,7 @@ enum tool_media_operation tool_media_operation_for_name(const char *name)
 	if (!name)
 		return TOOL_MEDIA_NONE;
 
-	if (!strcmp(name, "img_gen") || !strcmp(name, "img_inpaint") ||
-	    !strcmp(name, "img_compose") || !strcmp(name, "vid_gen") || !strcmp(name, "audio_gen"))
+	if (!strcmp(name, "img_gen") || !strcmp(name, "vid_gen") || !strcmp(name, "audio_gen"))
 		return TOOL_MEDIA_GENERATION;
 
 	if (!strcmp(name, "img_resize") || !strcmp(name, "img_convert") ||

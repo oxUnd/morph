@@ -339,12 +339,6 @@ controller disconnects. It must have the interaction capability and the same
 trusted identity. Passive subscription does not steal the controller; handed-off
 pending requests retain their interaction IDs.
 
-Enabled tools that need an exclusive native terminal interaction can request
-`terminal.acquire` and `terminal.release`. The host adapter yields or restores
-its own terminal and acknowledges with `{"ok":true}`. These are optional host
-interaction requests enabled by the client's `terminal_handoff` option; runtime
-owns no terminal layout or frontend state.
-
 Runtime permission policy remains authoritative. Ask, Auto, Full and Read Only
 keep their existing access, approval and reviewer semantics. Full execution does
 not require a human approval callback for operations already authorized by Full

@@ -403,13 +403,9 @@ static int cli_application_initialize(struct cli_application *ctx, const char *c
 	options.ask_user_user_data = ctx;
 	options.operation_approval_cb = cli_approval_operation_callback;
 	options.operation_approval_user_data = ctx;
-	options.img_annotate_pause_cb = cli_runtime_observer_pause;
-	options.img_annotate_resume_cb = cli_runtime_observer_resume;
-	options.img_annotate_user_data = ctx;
 	options.enable_exec = 1;
 	options.enable_apply_patch = 1;
 	options.enable_config_validate = 1;
-	options.enable_img_annotate = 1;
 	options.enable_shell_exts = 1;
 	options.enable_multi_agent = 1;
 	options.allocate_skill_registry = 1;

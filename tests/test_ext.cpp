@@ -638,3 +638,46 @@ TEST(ExtManifestTest, RejectsInvalidConcurrencyDeclarations)
 		EXPECT_NE(manifest_parse(nullptr, text, &manifest), NB_OK);
 	}
 }
+
+TEST(ExtManifestTest, HeartbeatRequiresExplicitExecMode)
+{
+	struct ext_manifest manifest NB_CLEANUP(ext_manifest_cleanup) = {};
+	EXPECT_EQ(manifest_parse(nullptr,
+		"type='so'\n[execution]\ntimeout_mode='heartbeat'\n", &manifest), NB_ERR_INVAL);
+	EXPECT_EQ(manifest_parse(nullptr,
+		"[execution]\nidle_timeout_seconds=1\n", &manifest), NB_ERR_INVAL);
+	ASSERT_EQ(manifest_parse(nullptr,
+		"type='exec'\n[execution]\ntimeout_mode='heartbeat'\n", &manifest), NB_OK);
+	EXPECT_EQ(manifest.idle_timeout_seconds, 180);
+	EXPECT_EQ(manifest.max_execution_seconds, 0);
+}
+
+TEST(ExtRuntimeTest, HeartbeatRenewsOnlyExplicitSignalsAndHonorsMaximum)
+{
+	char directory[] = "/tmp/morph_watch_XXXXXX";
+	ASSERT_NE(mkdtemp(directory), nullptr);
+	std::string path = std::string(directory) + "/run.sh";
+	write_text(std::string(directory) + "/manifest.toml",
+		"name='watch'\nentry='run.sh'\ntype='exec'\nfronts=['cli']\n"
+		"sandbox_capabilities=['exec']\n[execution]\ntimeout_mode='heartbeat'\n"
+		"idle_timeout_seconds=1\nmax_execution_seconds=0\n");
+	for (int mode = 0; mode < 3; mode++) {
+		std::string line = mode == 1 ? "running" : "morph:heartbeat running";
+		write_text(path, "#!/bin/sh\nread request\nfor i in 1 2 3 4; do\n"
+			"echo '" + line + "' >&2\nsleep 0.4\ndone\n"
+			"echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}'\n");
+		ASSERT_EQ(chmod(path.c_str(), 0700), 0);
+		struct ext extension NB_CLEANUP(ext_unload) = {};
+		ASSERT_EQ(ext_load(nullptr, &extension, directory), NB_OK);
+		if (mode == 2)
+			extension.manifest.max_execution_seconds = 1;
+
+		char *result NB_CLEANUP(nb_charp_cleanup) = nullptr;
+		EXPECT_EQ(ext_run(&extension, "{}", &result), mode ? NB_ERR_TIMEOUT : NB_OK)
+			<< (result ? result : "");
+	}
+
+	unlink(path.c_str());
+	unlink((std::string(directory) + "/manifest.toml").c_str());
+	rmdir(directory);
+}

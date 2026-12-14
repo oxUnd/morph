@@ -6,6 +6,7 @@ import { CanvasButton as Button } from "./canvas-button";
 export function CanvasMenu({
   label,
   trigger,
+  anchor,
   children,
   align = "start",
   open,
@@ -14,6 +15,7 @@ export function CanvasMenu({
 }: {
   label: string;
   trigger: ReactNode;
+  anchor?: { x: number; y: number };
   children: ReactNode;
   align?: "start" | "end";
   open?: boolean;
@@ -22,9 +24,19 @@ export function CanvasMenu({
 }) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+      {anchor ? (
+        <Popover.Anchor
+          virtualRef={{
+            current: { getBoundingClientRect: () => new DOMRect(anchor.x, anchor.y, 0, 0) },
+          }}
+        />
+      ) : (
+        <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+      )}
       <Popover.Portal>
         <Popover.Content
+          data-canvas-control
+          onKeyDown={(event) => event.stopPropagation()}
           aria-label={label}
           onCloseAutoFocus={onCloseAutoFocus}
           align={align}

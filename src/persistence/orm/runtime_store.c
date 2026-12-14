@@ -311,6 +311,103 @@ void runtime_store_instances_cleanup(struct runtime_store_instances *instances)
 	memset(instances, 0, sizeof(*instances));
 }
 
+struct runtime_video_row {
+	int64_t session_id;
+	nb_str scope;
+	nb_str task;
+	int32_t duration;
+};
+
+static const struct norm_field runtime_video_fields[] = {
+	NORM_FIELD(struct runtime_video_row, session_id, NORM_TYPE_I64, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct runtime_video_row, scope, 64, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct runtime_video_row, task, 127, NORM_FIELD_PRIMARY_KEY),
+	NORM_FIELD(struct runtime_video_row, duration, NORM_TYPE_I32, 0),
+};
+static const size_t runtime_video_session = 0;
+static const struct norm_foreign_key runtime_video_keys[] = {
+	{.name = NB_STR_LIT("runtime_video_session_fk"),
+	 .fields = &runtime_video_session,
+	 .field_count = 1,
+	 .references = &session_model,
+	 .reference_fields = &runtime_session_id,
+	 .on_delete = NORM_FK_CASCADE},
+};
+static const struct norm_model runtime_video_model =
+	NORM_MODEL_WITH(struct runtime_video_row, "runtime_video_tasks",
+		runtime_video_fields, NORM_FOREIGN_KEYS(runtime_video_keys));
+
+int runtime_video_save(const struct runtime_video_scope *owner, const char *id, int duration)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	const struct runtime_video_row row = {
+		.session_id = owner->session_id,
+		.scope = nb_str_from_cstr(owner->key),
+		.task = nb_str_from_cstr(id),
+		.duration = duration,
+	};
+	int rc = orm_scope_begin(owner->db, &scope);
+	if (rc != NB_OK)
+		return rc;
+
+	return orm_status(owner->db, norm_insert(scope.connection, &runtime_video_model,
+		&row, NULL, orm_scope_call(&scope), NULL, &error), &error);
+}
+
+int runtime_video_remove(const struct runtime_video_scope *owner, const char *id)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_col(&runtime_video_model, 0), norm_i64(owner->session_id)),
+		norm_eq(norm_col(&runtime_video_model, 1), orm_string(owner->key)),
+		norm_eq(norm_col(&runtime_video_model, 2), orm_string(id)),
+	};
+	const struct norm_delete_query query = {
+		.where = norm_and(conditions, NB_ARRAY_SIZE(conditions)),
+	};
+	int rc = orm_scope_begin(owner->db, &scope);
+	if (rc != NB_OK)
+		return rc;
+
+	struct norm_write_result write = {0};
+	rc = orm_status(owner->db, norm_delete(scope.connection, &runtime_video_model,
+		&query, orm_scope_call(&scope), &write, &error), &error);
+	return rc || write.affected_rows ? rc : NB_ERR_NO_DATA;
+}
+
+int runtime_video_visit(const struct runtime_video_scope *owner,
+	int (*visit)(const char *, int, void *), void *data)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_col(&runtime_video_model, 0), norm_i64(owner->session_id)),
+		norm_eq(norm_col(&runtime_video_model, 1), orm_string(owner->key)),
+	};
+	const struct norm_select_query query = {
+		.where = norm_and(conditions, NB_ARRAY_SIZE(conditions)),
+		.max_rows = SIZE_MAX, .max_bytes = SIZE_MAX,
+	};
+	int rc = orm_scope_begin(owner->db, &scope);
+	if (rc != NB_OK)
+		return rc;
+
+	rc = orm_status(owner->db, norm_select(scope.connection, &runtime_video_model,
+		&query, orm_scope_call(&scope), &rows, &error), &error);
+	for (size_t i = 0; rc == NB_OK && i < norm_rows_count(rows); i++) {
+		const struct runtime_video_row *row = norm_rows_at(rows, i);
+		char id[128];
+		rc = nb_str_copy_to(row->task, id, sizeof(id));
+		if (rc == NB_OK)
+			rc = visit(id, row->duration, data);
+	}
+
+	return rc;
+}
+
 int runtime_store_init(struct db *db)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
@@ -318,7 +415,7 @@ int runtime_store_init(struct db *db)
 	const struct norm_schema_options options = {.if_not_exists = true};
 	const struct norm_model *const models[] = {
 		&runtime_turn_model, &runtime_instance_model, &runtime_settings_model,
-		&runtime_turn_order_model, &runtime_model_choice_model};
+		&runtime_turn_order_model, &runtime_model_choice_model, &runtime_video_model};
 	int rc = orm_scope_begin(db, &scope);
 
 	if (rc != NB_OK)

@@ -9,18 +9,6 @@
 #include "sapi/cli/presentation/feed_block.h"
 #include <nb/cleanup.h>
 
-void cli_runtime_observer_pause(void *user_data)
-{
-	(void)user_data;
-	fflush(stdout);
-}
-
-void cli_runtime_observer_resume(void *user_data)
-{
-	(void)user_data;
-	fflush(stdout);
-}
-
 struct cli_runtime_observer_credit_warning {
 	int64_t credits;
 	int daily_limit;

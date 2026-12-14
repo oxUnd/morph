@@ -1171,7 +1171,10 @@ struct model *model_llm_clone(const struct model *source, struct nb_log *logger)
 	copy->max_tokens = source->max_tokens;
 	copy->timeout_seconds = source->timeout_seconds;
 	copy->retry_count = source->retry_count;
+	copy->connect_timeout_seconds = source->connect_timeout_seconds;
+	copy->idle_timeout_seconds = source->idle_timeout_seconds;
 	copy->poll_interval_seconds = source->poll_interval_seconds;
+	copy->poll_idle_timeout_seconds = source->poll_idle_timeout_seconds;
 	copy->poll_timeout_seconds = source->poll_timeout_seconds;
 	return copy;
 }

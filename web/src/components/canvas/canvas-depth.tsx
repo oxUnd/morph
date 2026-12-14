@@ -2,8 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "@/lib/api";
-import { type CanvasGeneration, creativeStep } from "@/lib/canvas-creative";
+import type { CanvasDocument, Point } from "@/lib/canvas";
+import {
+  type CanvasGeneration,
+  creativeStep,
+  currentVersion,
+  versionFile,
+} from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { createLinked } from "@/lib/canvas-wiring";
 import { CanvasButton } from "./canvas-button";
 import { CanvasMenu } from "./canvas-menu";
 
@@ -73,20 +80,34 @@ export function DepthSettings({
   );
 }
 
+export function canExtractDepth(document: CanvasDocument, id: string) {
+  const item = document.items.find((item) => item.id === id);
+  if (!item || item.locked) return false;
+  const source =
+    item.kind === "generation" ? versionFile(document, currentVersion(document, item)) : item;
+  return source?.kind === "file" && source.file.mime.startsWith("video/");
+}
+
 export function CanvasDepth({
   store,
   source,
   disabled,
   created,
   report,
+  placement,
 }: {
   store: CanvasStore;
   source: string;
   disabled: boolean;
   created: (id: string) => void;
   report: (message: string) => void;
+  placement?: { point: Point; world: Point; close: () => void };
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!placement);
+  function toggle(next: boolean) {
+    setOpen(next);
+    if (!next) placement?.close();
+  }
   const capability = useQuery({
     queryKey: ["canvas-models", store.sessionId],
     queryFn: () => api.canvasModels(store.sessionId),
@@ -100,7 +121,8 @@ export function CanvasDepth({
     <CanvasMenu
       label="Video depth"
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={toggle}
+      anchor={placement?.point}
       trigger={
         <CanvasButton
           variant="ghost"
@@ -118,23 +140,28 @@ export function CanvasDepth({
           event.preventDefault();
           if (disabled || unavailable || capability.isPending || capability.isError) return;
           try {
-            const next = creativeStep(
-              store.getSnapshot().document,
-              [source],
-              "video",
-              "Extract a grayscale depth video for motion and camera reference.",
-            );
+            const { document, role, serverRuns } = store.getSnapshot();
+            if (role !== "owner" || !serverRuns || !canExtractDepth(document, source))
+              throw new Error("Choose an unlocked video on your canvas.");
+            const next = placement
+              ? createLinked(document, [source], "video", placement.world, [])
+              : creativeStep(document, [source], "video", "");
             store.change({
               ...next.document,
               items: next.document.items.map((item) =>
                 item.id === next.id && item.kind === "generation"
-                  ? { ...item, title: "Video depth", settings }
+                  ? {
+                      ...item,
+                      title: "Video depth",
+                      prompt: "Extract a grayscale depth video for motion and camera reference.",
+                      settings,
+                    }
                   : item,
               ),
             });
             const error = store.getSnapshot().error;
             if (error) throw new Error(error);
-            setOpen(false);
+            toggle(false);
             created(next.id);
           } catch (e) {
             report(errorMessage(e));

@@ -135,7 +135,10 @@ provider    = "volcengine"
 model       = "doubao-seedream-5-0-flash-260915"
 api_base    = "https://ark.cn-beijing.volces.com/api/v3"
 api_key_env = "VOLCENGINE_API_KEY"
-timeout_seconds = 300
+# Allow continuous transfer, but bound connection time and network silence.
+timeout_seconds = 0
+connect_timeout_seconds = 30
+idle_timeout_seconds = 300
 
 # ──────────────────────────────────────────────
 # Video generation model
@@ -150,7 +153,9 @@ model               = "doubao-seedance-2-0-mini-260615"
 api_base            = "https://ark.cn-beijing.volces.com/api/v3"
 api_key_env         = "VOLCENGINE_API_KEY"
 poll_interval_seconds = 5
-poll_timeout_seconds  = 1800
+# Only queued/running renew the idle window. Zero total permits long jobs.
+poll_idle_timeout_seconds = 180
+poll_timeout_seconds = 0
 
 # Alternative Seedance 2.0 variant:
 # model = "doubao-seedance-2-0-fast-260128"
@@ -411,8 +416,8 @@ guardrail_max_llm_checks = 8
 # ext_entry = "/path/to/guardrail-script"
 # action_text = "Revise your answer to pass the custom check."
 # Disable specific tools by name. Supported tool names:
-# credits, memory, img_gen, img_qa, img_inpaint, img_compose, img_info,
-# img_resize, img_convert, img_annotate, vid_gen, audio_gen, file_read, file_list,
+# credits, memory, img_gen, img_qa, img_info,
+# img_resize, img_convert, vid_gen, audio_gen, file_read, file_list,
 # file_info, config_validate, apply_patch, exec, process
 # This example disables apply_patch. Remove it from this array to enable the
 # Codex-style source editing tool on fronts that support it, such as the CLI.

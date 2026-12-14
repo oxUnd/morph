@@ -67,6 +67,7 @@ struct schema_entry {
 	INT("model." name ".timeout_seconds", 0, INT_MAX), \
 	INT("model." name ".retry_count", 0, 10), \
 	INT("model." name ".poll_interval_seconds", 0, INT_MAX), \
+	INT("model." name ".poll_idle_timeout_seconds", 0, INT_MAX), \
 	INT("model." name ".poll_timeout_seconds", 0, INT_MAX)
 
 #define HOOK_EVENT(name) \
@@ -122,6 +123,8 @@ static const struct schema_entry schema[] = {
 	MODEL_FIELDS("text"),
 	MODEL_FIELDS("vision"),
 	MODEL_FIELDS("image"),
+	INT("model.image.connect_timeout_seconds", 1, INT_MAX / 1000),
+	INT("model.image.idle_timeout_seconds", 1, INT_MAX / 1000),
 	MODEL_FIELDS("video"),
 	MODEL_FIELDS("audio"),
 	MODEL_FIELDS("approval"),

@@ -9656,3 +9656,36 @@ TEST(ModelReconnectTest, ConnectionBackoffSaturatesWithoutOverflow)
 	EXPECT_EQ(model_connection_retry_delay_ms(4), 60000u);
 	EXPECT_EQ(model_connection_retry_delay_ms(INT_MAX), 60000u);
 }
+
+TEST_F(MockLlmTest, OwnedTimeoutOutlivesGenericToolDeadline)
+{
+	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {};
+	spec.origin = TOOL_ORIGIN_BUILTIN;
+	spec.name = "slow_tool";
+	spec.description = "Provider with an idle timeout";
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.input_schema = TOOL_EMPTY_INPUT_SCHEMA;
+	spec.flags = TOOL_FLAG_OWNS_TIMEOUT;
+	spec.exec = slow_tool_fn;
+	ASSERT_EQ(tool_register_take(&tools, &spec), NB_OK);
+	const char *responses[] = {
+		"Thought: call slow.\nAction: slow_tool({})", "Final: done"
+	};
+	llm = create_multi_mock_llm(responses, 2);
+	ASSERT_NE(llm, nullptr);
+	auto ctx = react_context_create(&tools, tok, &cfg, nullptr);
+	ASSERT_NE(ctx, nullptr);
+	ctx->llm_model = llm;
+	ctx->tool_timeout_seconds = 1;
+	bool late = false;
+	auto cb = [](const struct react_output_event *event, void *user) -> int {
+		if (event->type == REACT_STEP_OBSERVATION && event->text &&
+		    strstr(event->text, "late"))
+			*static_cast<bool *>(user) = true;
+
+		return 0;
+	};
+	EXPECT_EQ(react_run(ctx, "run slow tool", cb, &late), NB_OK);
+	EXPECT_TRUE(late);
+	react_context_destroy(ctx);
+}

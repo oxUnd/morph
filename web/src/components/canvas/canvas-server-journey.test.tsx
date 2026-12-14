@@ -375,9 +375,14 @@ describe("current Chat-owned Canvas server journey", () => {
   );
 });
 
-it.each([true, false])(
-  "checks depth availability (%s) before submitting a selected video and range",
-  async (available) => {
+it.each([
+  { available: true, wire: false },
+  { available: false, wire: false },
+  { available: true, wire: true },
+  { available: false, wire: true },
+])(
+  "checks depth availability ($available) before submitting a selected video and range (wire=$wire)",
+  async ({ available, wire }) => {
     vi.mocked(api.canvasModels).mockResolvedValue({
       video_depth_available: available,
       model_catalog: { text: [], image: [], video: [], audio: [] },
@@ -407,7 +412,30 @@ it.each([true, false])(
     fireEvent.keyDown(await screen.findByRole("button", { name: "Select walk.mp4" }), {
       key: "Enter",
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Extract video depth" }));
+    if (wire) {
+      const area = screen.getByRole("application", { name: "Creative canvas" });
+      area.setPointerCapture = vi.fn();
+      area.hasPointerCapture = vi.fn(() => false);
+      const [x, y, zoom] =
+        (area.querySelector("[data-canvas-world]") as HTMLElement).style.transform
+          .match(/-?[\d.]+/g)
+          ?.map(Number) ?? [];
+      const port = screen.getByRole("button", { name: /Connect from walk.mp4/ });
+      const draw = () => {
+        fireEvent.pointerDown(port, { button: 0, pointerId: 1 });
+        const end = { clientX: x + 480 * zoom, clientY: y + 90 * zoom, pointerId: 1 };
+        fireEvent.pointerMove(area, end);
+        fireEvent.pointerUp(area, end);
+        fireEvent.click(screen.getByRole("menuitem", { name: "Extract video depth" }));
+      };
+      draw();
+      await screen.findByRole("dialog", { name: "Video depth" });
+      fireEvent.keyDown(window.document.body, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Video depth" })).toBeNull());
+      expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
+      expect(run).not.toHaveBeenCalled();
+      draw();
+    } else fireEvent.click(await screen.findByRole("button", { name: "Extract video depth" }));
     if (!available) {
       await screen.findByText(/Install or enable vid_depth/);
       expect(screen.getByRole("button", { name: "Extract depth" }).hasAttribute("disabled")).toBe(
@@ -417,12 +445,13 @@ it.each([true, false])(
       expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
       return;
     }
-    fireEvent.click(await screen.findByRole("button", { name: "480p" }));
+    await userEvent.click(await screen.findByRole("button", { name: "480p" }));
     fireEvent.change(screen.getByLabelText("Start (s)"), { target: { value: "1.5" } });
     fireEvent.change(screen.getByLabelText("Duration (s)"), { target: { value: "6" } });
     fireEvent.click(screen.getByRole("button", { name: "Extract depth" }));
     const board = stream.canvas.getSnapshot().document;
     const depth = generation(board);
+    if (wire) expect(depth).toMatchObject({ x: 480, y: 90 });
     expect(depth.settings).toEqual({
       operation: "depth",
       size: "480p",

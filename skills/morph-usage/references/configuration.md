@@ -76,8 +76,7 @@ The launcher immediately shows a window and checks Homebrew, Morph and Python
 in the background on the Quick Setup page.
 Missing Homebrew opens an installation guide at https://brew.sh; install it and
 click Check Again. Missing Morph offers Install Morph…, running
-`brew tap oxund/morph`, trusting only `oxund/morph/morph` and
-`oxund/morph/morph-editor` with `brew trust --formula`, then running
+`brew tap oxund/morph`, trusting `oxund/morph/morph` with `brew trust --formula`, then running
 `brew install oxund/morph/morph`. Older Homebrew versions without `trust` skip
 that step. Custom `--formula` values use `brew install` directly. Missing Python
 offers `brew install python@3.14`. Finish installation and click Check Again;
@@ -413,7 +412,8 @@ visible as unavailable until explicitly replaced or reset. No credentials are
 saved with selections. Text selection switches the full connection, adapter,
 generation parameters and tokenizer/context/compression budget.
 
-Media tools accept a per-call `model_key`, exclusive with legacy raw `model`.
+Media tools accept a per-call `model_key`. Only video and audio also accept
+a legacy raw `model`, exclusive with `model_key`.
 Each call gets an independent client under normal access, approval and quota
 checks, without changing session selections. Explicit `model_key=""` selects the
 original configured default; omission preserves the session's current binding.
@@ -1267,17 +1267,30 @@ bottom edges must remain within 100. Each label is nonblank and at most 2,000
 UTF-16 units, matching the other text fields. The editor supplies the frozen
 source dimensions and digest. A numbered step requires one source and one result;
 do not combine it with a single `region` or mask input.
-The canonical `img_inpaint` annotation sets `batch_regions:true`, one source in
-`images`, explicit `coordinate_space:"pixels"`, and one labeled bbox per entry.
-The whole annotation and source digest are enforced by the normal claim guard.
-Native `img_inpaint` combines all directions and optional common `prompt` in one
-provider request, normalizes one full-frame candidate, and composites only the
-rectangle union. Overlapping pixels share that candidate; there is no sequential
-priority. The result remains a source-sized lossless PNG with exact decoded RGBA
-outside the union. Direct batch tool calls require top-level `source_sha256` and explicit
-`pixels` or `normalized` coordinates, one source and 1–8 nonblank labeled boxes;
-arrows are unsupported. Without `batch_regions:true`, existing multi-box
-`img_inpaint` calls keep their sequential editing behavior.
+The eight `img_gen` inputs are `prompt` (required), `reference_images`, `regions`,
+`model_key`, `size`, `seed`, `background` and `mask`. Include style in the prompt.
+Canvas converts either rectangle format to 1–8 `regions` entries. Each has a
+nonblank `prompt` and a `bbox` in image#1 pixels ordered left, top, width, height.
+In Reference images choose up to nine additional canvas images in order.
+Mention them as image#2, image#3, etc. Only image#1 is edited. Do not include
+a mask or background override with regions. Canvas binds the source digest and
+dimensions in the execution context. One provider request produces
+one shared candidate, including overlaps. The source-sized PNG preserves
+decoded source RGBA outside the rectangle union.
+
+#### Image timeouts
+
+Under `[model.image]` or a named image option, `connect_timeout_seconds = 30`
+bounds connection setup. `idle_timeout_seconds = 300` bounds network inactivity
+after connection, including silent computation. Both values must be positive.
+The default `timeout_seconds = 0` removes the total request timer. Set a
+positive value to cap each HTTP request, including the separate image download.
+`img_gen` uses these limits instead of
+`react.tool_timeout_seconds`. Cancellation and caller deadlines still apply.
+The provider may have accepted a timed-out request. Do not automatically
+resubmit it. Image generation has no task ID recovery. Vision QA, video and
+audio use separate settings.
+
 Image tools accept `model`, `seed` and `background` overrides; `img_gen`
 accepts a `mask` PNG path, with transparent pixels edited. Video/audio tools accept
 `model` on their configured provider. Overrides preserve credentials/defaults.
@@ -1297,7 +1310,10 @@ A typical tool request is
 
 `resolution` accepts `480p` or `720p` (default). Optional `start_time` and
 `duration` use seconds. On the owner's editable Canvas, select one unlocked
-video and open **Depth**. If extraction is unavailable, check that the server
+video and open **Depth**. Alternatively, drag one video's output to blank
+space and choose **Extract video depth**. Confirm to place the linked step
+at the drop point. Dismissing the settings creates nothing.
+If extraction is unavailable, check that the server
 has registered and enabled `vid_depth` and restart Morph after installation.
 Set **Start (s)** (0–86400) and **Duration (s)**
 (1–360) or leave both blank for the full source. For long clips, select a
@@ -1313,6 +1329,30 @@ no video generation provider. Subsequent generation may upload the depth
 clip and incur provider charges. See `*morph-vid-depth*`.
 
 ### Video references
+
+For Seedance 2.0, check local inputs with ffprobe via `exec`. Use the requested
+range or choose relevant action within the 15-second total. Use `vid_depth`
+time parameters for new depth clips, or FFmpeg to trim existing clips to new
+files. Verify the result and preserve reference order. Retry once after
+correcting an explicit input rejection. Avoid duplicated submissions when
+the previous job was accepted or its status is unclear. Claimed Canvas steps
+require exact paths. Rebind any replacement clip before a new run.
+
+Under `[model.video]`, `poll_interval_seconds = 5` sets the normal poll delay.
+`poll_idle_timeout_seconds = 180` bounds time without a valid queued or running
+status (zero selects 180). Each query has a 30-second cap and failed queries
+back off. Delays are limited to half the idle window. `poll_timeout_seconds = 0`
+disables the total polling cap. Positive values cap each polling session.
+Caller deadlines and cancellation remain effective. After a restart or loss of
+contact, use `vid_gen` with `{"action":"list"}` then
+`{"action":"resume","task_id":"TASK_ID"}` in Chat with the original user,
+conversation and model connection. Resume only queries and downloads. Local
+cancellation leaves the remote state unchanged.
+
+Executable extension manifests can opt into `[execution]` with
+`timeout_mode = "heartbeat"`, `idle_timeout_seconds = 180` and
+`max_execution_seconds = 0`. Only explicit heartbeat lines on stderr renew
+the timer. See the extension development guide for the wire format.
 
 `vid_gen.reference_videos` accepts local MP4/MOV paths (up to 64 MiB) or HTTP(S)
 URLs. Local files are authorized by the existing workspace read policy and

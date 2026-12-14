@@ -30,6 +30,8 @@ class AgentHttpServer
 	std::function<std::string(const std::string &)> respond;
 	std::function<std::string(const std::string &)> respond_http;
 
+	std::chrono::milliseconds chunk_delay{0};
+
 	void start()
 	{
 		listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -106,8 +108,21 @@ class AgentHttpServer
 
 				size_t offset = 0;
 				while (offset < response.size()) {
-					ssize_t n = send(client, response.data() + offset,
-							 response.size() - offset, 0);
+					size_t size = response.size() - offset;
+					if (chunk_delay.count()) {
+						if (offset)
+							std::this_thread::sleep_for(chunk_delay);
+
+						size_t chunk = response.size() / 5 + 1;
+						if (size > chunk)
+							size = chunk;
+					}
+
+					int flags = 0;
+#ifdef MSG_NOSIGNAL
+					flags = MSG_NOSIGNAL;
+#endif
+					ssize_t n = send(client, response.data() + offset, size, flags);
 					if (n <= 0)
 						break;
 					offset += static_cast<size_t>(n);

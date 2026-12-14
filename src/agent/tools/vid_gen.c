@@ -1,4 +1,7 @@
 #include "vid_gen.h"
+#include "persistence/orm/runtime_store.h"
+#include <nb/hash.h>
+#include <nb/encoding.h>
 #include "cJSON.h"
 #include <nb/cleanup.h>
 #include "agent/tool_runtime.h"
@@ -52,6 +55,115 @@ static int is_supported_audio_path(const char *path)
 		       strcasecmp(ext, ".wav") == 0);
 }
 
+struct video_pending {
+	struct runtime_video_scope owner;
+	const char *id;
+	int duration;
+	int saved;
+	nb_buf *list;
+};
+
+static int video_pending_save(void *context, const char *id, int duration)
+{
+	struct video_pending *pending = context;
+	int rc = runtime_video_save(&pending->owner, id, duration);
+	pending->saved = rc == NB_OK;
+	return rc;
+}
+
+static int video_pending_remove(void *context, const char *id)
+{
+	struct video_pending *pending = context;
+	if (!pending->saved)
+		return NB_OK;
+
+	int rc = runtime_video_remove(&pending->owner, id);
+	if (rc == NB_OK || rc == NB_ERR_NO_DATA)
+		pending->saved = 0;
+
+	return rc;
+}
+
+static int video_pending_visit(const char *id, int duration, void *data)
+{
+	struct video_pending *pending = data;
+	if (!pending->id)
+		return nb_buf_printf(pending->list, "%s (%ds)\n", id, duration)
+			? NB_OK : NB_ERR_NOMEM;
+
+	if (!strcmp(id, pending->id)) {
+		pending->duration = duration;
+		pending->saved = 1;
+	}
+
+	return NB_OK;
+}
+
+static int video_pending_init(struct video_pending *pending, struct model *model,
+	const struct tool_runtime_context *runtime)
+{
+	if (!runtime || !runtime->db || !model)
+		return NB_OK;
+
+	pending->owner.session_id = runtime->root_session_id > 0 ?
+		runtime->root_session_id : runtime->memory_session_id;
+	if (pending->owner.session_id <= 0)
+		return NB_OK;
+
+	pending->owner.db = runtime->db;
+	const char *parts[] = {runtime->user_id ? runtime->user_id : "", model->provider,
+		model->adapter, model->api_base, model->model_id};
+	nb_sha256_ctx hash;
+	unsigned char digest[32];
+	nb_buf encoded NB_CLEANUP(nb_buf_cleanup) = {0};
+	nb_sha256_init(&hash);
+	for (size_t i = 0; i < NB_ARRAY_SIZE(parts); i++)
+		nb_sha256_update(&hash, parts[i], strlen(parts[i]) + 1);
+
+	nb_sha256_final(&hash, digest);
+	int rc = nb_hex_encode(digest, sizeof(digest), false, &encoded, NULL);
+	if (rc != NB_OK)
+		return rc;
+
+	model->video_accepted = video_pending_save;
+	model->video_collected = video_pending_remove;
+	model->video_context = pending;
+	return nb_str_copy_to(nb_buf_str(&encoded), pending->owner.key, sizeof(pending->owner.key));
+}
+
+static int video_complete(struct tool_result *result, struct video_pending *pending,
+	int rc, const struct video_result *video)
+{
+	if (pending->saved && (rc == NB_OK || video->terminal_failure)) {
+		int removed = runtime_video_remove(&pending->owner, video->task_id);
+		if (removed != NB_OK)
+			nb_log_write(result->runtime->http.logger, NB_LOG_WARN,
+				"vid_gen: could not clear task %s", video->task_id);
+	}
+
+	if (rc != NB_OK) {
+		const char *message = video->error_msg[0] ? video->error_msg :
+			nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc);
+		if (video->task_id[0] && !video->terminal_failure)
+			tool_result_error_format(result, "video_pending",
+				"%s. Remote task %s may still be running. Do not resubmit. %s",
+				message, video->task_id, pending->saved ?
+				"Use action=resume with this task_id and the same model." :
+				"Task was not saved. Check the provider using this ID.");
+		else
+			tool_result_error_copy(result, "video_failed", message);
+
+		return rc;
+	}
+
+	int status = tool_result_success_format(result, "video generated: %s (%ds)",
+		video->path, video->duration_seconds);
+	if (status != NB_OK)
+		return status;
+
+	return tool_result_add_video_copy(result, video->path, video->duration_seconds);
+}
+
 static int vid_gen_exec(const char *args_json, struct tool_result *result, void *user_data)
 {
 	struct vid_gen_context local = {0};
@@ -87,6 +199,49 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		cJSON_Delete(root);
 		return vid_gen_setting_error(result, "invalid_resolution",
 			"The selected video model does not support this resolution");
+	}
+
+	const char *output_dir = tctx ? tool_context_output_dir_borrow(tctx) : NULL;
+	struct video_pending pending = {0};
+	int prepared = video_pending_init(&pending, local.video_llm, result->runtime);
+	const cJSON *operation = cJSON_GetObjectItemCaseSensitive(root, "action");
+	const cJSON *task = cJSON_GetObjectItemCaseSensitive(root, "task_id");
+	const char *action = operation ? cJSON_GetStringValue(operation) : "generate";
+	int resume = action && !strcmp(action, "resume");
+	int list = action && !strcmp(action, "list");
+	pending.id = cJSON_GetStringValue(task);
+	if (prepared || !action || (!list && !resume && strcmp(action, "generate")) ||
+	    (resume ? !pending.id || !*pending.id : task != NULL)) {
+		cJSON_Delete(root);
+		return vid_gen_setting_error(result, "invalid_action",
+			"Use generate, list or resume with a saved task_id");
+	}
+
+	if (resume || list) {
+		nb_buf tasks NB_CLEANUP(nb_buf_cleanup) = {0};
+		pending.list = &tasks;
+		int rc = pending.owner.db ? runtime_video_visit(&pending.owner,
+			video_pending_visit, &pending) : NB_ERR_NO_DATA;
+		if (list && rc == NB_OK)
+			rc = tool_result_success_text_copy(result, tasks.len ?
+				nb_buf_cstr(&tasks) : "No pending video tasks");
+
+		if (rc || (resume && !pending.saved)) {
+			cJSON_Delete(root);
+			return vid_gen_setting_error(result, "video_task_unavailable",
+				"No matching task for this conversation and model");
+		}
+
+		if (list) {
+			cJSON_Delete(root);
+			return NB_OK;
+		}
+
+		struct video_result resumed = {0};
+		rc = video_gen_resume(local.video_llm, pending.id, pending.duration,
+			output_dir, &resumed);
+		cJSON_Delete(root);
+		return video_complete(result, &pending, rc, &resumed);
 	}
 
 	const char *prompt = NULL;
@@ -276,7 +431,7 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		}
 	}
 
-	const char *output_dir = tctx ? tool_context_output_dir_borrow(tctx) : NULL;
+
 	struct video_result vid_res = {0};
 	int rc = video_gen_create(ctx ? ctx->video_llm : NULL, prompt,
 				  num_images > 0 ? image_paths_to_send : NULL,
@@ -288,40 +443,7 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 				  duration, output_dir, &vid_res);
 	cJSON_Delete(root);
 
-	if (rc < 0) {
-		if (vid_res.error_msg[0]) {
-			char *buf NB_CLEANUP(nb_charp_cleanup) =
-				malloc(strlen(vid_res.error_msg) + 64);
-			if (buf) {
-				snprintf(buf, strlen(vid_res.error_msg) + 64,
-					 "{\"error\":\"%s\"}", vid_res.error_msg);
-				(void)tool_result_success_json_text_copy(result, buf);
-			} else {
-				(void)tool_result_success_json_text_copy(
-					result, "{\"error\":\"video generation failed\"}");
-			}
-		} else {
-			char err_buf[256];
-			snprintf(err_buf, sizeof(err_buf),
-				 "{\"error\":\"video generation failed: %s\"}",
-				 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
-			(void)tool_result_success_json_text_copy(result, err_buf);
-		}
-		return rc;
-	}
-
-	size_t msg_len = strlen(vid_res.path) + 64;
-	char *msg NB_CLEANUP(nb_charp_cleanup) = malloc(msg_len);
-	if (!msg)
-		return NB_ERR_NOMEM;
-	snprintf(msg, msg_len, "video generated: %s (%ds)",
-		 vid_res.path, vid_res.duration_seconds);
-	(void)tool_result_success_json_text_copy(result, msg);
-	(void)tool_result_add_video_copy(result, vid_res.path, vid_res.duration_seconds);
-	nb_log_write(result && result->runtime ? result->runtime->http.logger : NULL, NB_LOG_DEBUG,
-		     "vid_gen: %s", msg);
-
-	return 0;
+	return video_complete(result, &pending, rc, &vid_res);
 }
 
 int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
@@ -340,16 +462,28 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"Generate a video from a text prompt with optional reference "
 		"images, videos, and audios. IMPORTANT: Always pass ALL reference "
 		"assets in a single call via the reference_images, reference_videos, "
-		"and reference_audios arrays. Never call vid_gen multiple times for "
-		"the same video. Assets are labeled image#1, video#1, audio#1, etc., "
+		"and reference_audios arrays. Avoid duplicate submissions. Assets "
+		"are labeled image#1, video#1, audio#1, etc., "
 		"in order. Use these labels in the prompt to reference specific "
 		"assets. Reference videos and audios require Seedance 2.0+. "
 		"Local MP4/MOV reference videos are uploaded automatically through "
 		"Ark Files using the selected video model connection; HTTP(S) "
-		"reference URLs are used directly. Use at least 2 seconds per "
-		"reference video for Seedance 2.0.";
+		"reference URLs are used directly. Seedance 2.0 accepts up to 3 "
+		"reference videos, 2-15 seconds each and 15 seconds total. Output "
+		"duration does not trim inputs. Check local clips with ffprobe via exec. "
+		"For excess duration, honor the requested interval or select a relevant "
+		"segment. Use FFmpeg via exec to trim to a new MP4, verify it and keep "
+		"all originals and reference order. If explicitly rejected for input "
+		"limits, retry once with corrected inputs. Never resubmit an accepted "
+		"or uncertain job. Respect exact Canvas bindings. If a bound path must "
+		"change, report the required replacement for a new run. "
+		"Generate requires prompt. After interruption use action=list then "
+		"action=resume with task_id and the same model_key in this conversation. "
+		"Resume only queries an existing task. Cancellation stops local waiting.";
 	const char *input_schema =
 		"{\"type\":\"object\",\"properties\":{" MODEL_MEDIA_OPTIONS_SCHEMA
+		"\"action\":{\"type\":\"string\",\"enum\":[\"generate\",\"list\",\"resume\"]},"
+		"\"task_id\":{\"type\":\"string\"},"
 		"\"prompt\":{\"type\":\"string\",\"description\":\"Text description "
 		"of the video. Use image#1, video#1, audio#1, etc. to reference "
 		"assets\"},"
@@ -365,14 +499,14 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"\"generate_audio\":{\"type\":\"boolean\",\"description\":\"Generate "
 		"synchronized audio; defaults true when supported and is required "
 		"with reference_audios\"},"
-		"\"duration\":{\"type\":\"integer\",\"description\":\"Video duration "
-		"in seconds\"},\"resolution\":{\"type\":\"string\",\"enum\":[\"480p\","
+		"\"duration\":{\"type\":\"integer\",\"description\":\"Output duration "
+		"in seconds, independent of reference clip length\"},\"resolution\":{\"type\":\"string\",\"enum\":[\"480p\","
 		"\"720p\",\"1080p\",\"4k\"],\"description\":\"Output resolution; only "
 		"values supported by the selected model are accepted\"}},"
-		"\"required\":[\"prompt\"]}";
+		"\"required\":[]}";
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
-		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
+		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE | TOOL_FLAG_OWNS_TIMEOUT,
 		.name = "vid_gen",
 		.description = description,
 		.input_schema = input_schema,
@@ -381,8 +515,5 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		.user_data = ctx,
 		.user_data_destroy = vid_gen_context_destroy,
 	};
-	int rc = tool_register_take(reg, &spec);
-	if (rc == 0)
-		tool_set_timeout(reg, "vid_gen", 600);
-	return rc;
+	return tool_register_take(reg, &spec);
 }

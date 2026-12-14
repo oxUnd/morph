@@ -60,7 +60,15 @@ struct tool_concurrency_permit {
 	int (*track_child)(void *lease, int64_t pid);
 };
 
+struct tool_image_source {
+	char sha256[65];
+	int width;
+	int height;
+};
+
 struct tool_runtime_context {
+	/* Per-call output of authorized guards. Never shared across workers. */
+	struct tool_image_source *image_source;
 	void *concurrency;
 	const struct tool_concurrency_permit *concurrency_permit;
 	int (*concurrency_queue_seconds)(const struct tool_runtime_context *,

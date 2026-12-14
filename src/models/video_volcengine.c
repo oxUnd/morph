@@ -1,4 +1,5 @@
 #include "video_provider.h"
+#include "tool_liveness.h"
 #include <nb/str.h>
 #include <nb/utf8.h>
 #include "video_gen.h"
@@ -162,36 +163,49 @@ static void video_report_usage(struct model *self, const char *model_id, const c
 	model_report_usage(self, &usage);
 }
 
+static int video_task_valid(const char *id)
+{
+	const char *valid = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+	return id && *id && id[strspn(id, valid)] == 0;
+}
+
+static int video_terminal_failure(const char *status)
+{
+	return !strcmp(status, "failed") || !strcmp(status, "expired") ||
+		!strcmp(status, "cancelled") || !strcmp(status, "canceled");
+}
+
 static int volcengine_video_poll(struct model *self, const char *query_url, const char **hdrs,
-				 const char *task_id, int poll_interval, int poll_timeout,
-				 char *video_url, size_t video_url_size,
 				 struct video_result *result, int *remote_in_use)
 {
+	int idle = self->poll_idle_timeout_seconds > 0 ? self->poll_idle_timeout_seconds : 180;
+	int64_t interval = self->poll_interval_seconds > 0 ? self->poll_interval_seconds : 5;
 	int64_t now = nb_time_monotonic_ms();
-	int64_t deadline;
+	struct tool_liveness timer = tool_liveness_start(now, idle, self->poll_timeout_seconds);
+	int64_t delay = interval * 1000;
+	const char *task_id = result->task_id;
 
 	if (now <= 0)
 		return NB_ERR_IO;
-	deadline = now + (int64_t)poll_timeout * 1000;
-	for (;;) {
-		int64_t remaining;
-		int64_t wait_ms = (int64_t)poll_interval * 1000;
-		int wait_rc;
 
-		now = nb_time_monotonic_ms();
-		if (now <= 0)
-			return NB_ERR_IO;
-		remaining = deadline - now;
+	for (;;) {
+		int64_t remaining = tool_liveness_remaining(&timer, nb_time_monotonic_ms());
 		if (remaining <= 0)
 			break;
-		if (wait_ms > remaining)
-			wait_ms = remaining;
-		if (wait_ms > UINT_MAX)
-			wait_ms = UINT_MAX;
-		wait_rc = http_wait_cancelable(&self->http, (unsigned int)wait_ms);
-		if (wait_rc != 0)
-			return wait_rc;
-		if (remaining <= wait_ms)
+
+		int64_t wait = delay < remaining ? delay : remaining;
+		if (wait > timer.idle_ms / 2)
+			wait = timer.idle_ms / 2;
+
+		if (wait > UINT_MAX)
+			wait = UINT_MAX;
+
+		int rc = http_wait_cancelable(&self->http, (unsigned int)wait);
+		if (rc != NB_OK)
+			return rc;
+
+		remaining = tool_liveness_remaining(&timer, nb_time_monotonic_ms());
+		if (remaining <= 0)
 			break;
 
 		nb_buf qresp_body NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -207,8 +221,9 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 		http_request.body = NB_STR_NULL;
 		http_request.headers = (nb_http_headers){
 			(const nb_http_header *)native_headers.data, native_headers.len};
-		http_request.timeouts.total_ms =
-			http_timeout_ms((long)((remaining - wait_ms + 999) / 1000));
+		if (remaining < http_request.timeouts.total_ms)
+			http_request.timeouts.total_ms = (int)remaining;
+
 		if (qrc == NB_OK)
 			qrc = http_client_open(&self->http, &http_client);
 
@@ -221,75 +236,115 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 		if (qrc == NB_OK)
 			qrc = nb_http_call_take_body(http_call, &qresp_body, NULL);
 
-		if (qrc < 0) {
-			if (qrc == NB_ERR_CANCELLED)
-				return qrc;
-			nb_log_write(self ? self->http.logger : NULL, NB_LOG_WARN,
-				     "video_gen: query request failed, retrying...");
-			continue;
-		}
+		if (qrc == NB_ERR_CANCELLED)
+			return qrc;
 
-		if (qresp->status_code != 200 || !qresp_body.ptr) {
-			continue;
-		}
-
-		cJSON *qroot = cJSON_Parse(qresp_body.ptr);
-		if (!qroot) {
-			continue;
-		}
-
-		cJSON *status_item = cJSON_GetObjectItem(qroot, "status");
-		const char *st = cJSON_IsString(status_item) ? status_item->valuestring : "";
-
-		if (strcmp(st, "succeeded") == 0 || strcmp(st, "completed") == 0) {
-			*remote_in_use = 0;
-			cJSON *vcontent = cJSON_GetObjectItem(qroot, "content");
-			if (cJSON_IsObject(vcontent)) {
-				cJSON *vurl = cJSON_GetObjectItem(vcontent, "video_url");
-				if (cJSON_IsString(vurl) && vurl->valuestring)
-					(void)nb_str_copy_to(
-						nb_str_from_parts(
-							vurl->valuestring,
-							nb_utf8_clamp_bytes(vurl->valuestring,
-									    video_url_size - 1)),
-						video_url, (video_url_size - 1) + 1);
-			}
-			cJSON_Delete(qroot);
+		now = nb_time_monotonic_ms();
+		if (tool_liveness_remaining(&timer, now) <= 0)
 			break;
+
+		delay = delay < 15000 ? delay * 2 : 30000;
+		if (qrc != NB_OK || !qresp || qresp->status_code != 200 || !qresp_body.ptr)
+			continue;
+
+		cJSON *root NB_CLEANUP(cJSON_DeleteOwner) =
+			cJSON_ParseWithOpts(nb_buf_cstr(&qresp_body), NULL, true);
+		cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "id");
+		const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+			root, "status"));
+		if (!status || (id && (!cJSON_IsString(id) || strcmp(id->valuestring, task_id))))
+			continue;
+
+		if (!strcmp(status, "running") || !strcmp(status, "queued")) {
+			tool_liveness_renew(&timer, now);
+			delay = interval * 1000;
+			nb_log_write(self->http.logger, NB_LOG_INFO,
+				"video_gen: task %s status=%s", task_id, status);
+			continue;
 		}
 
-		if (strcmp(st, "failed") == 0) {
+		if (!strcmp(status, "succeeded") || !strcmp(status, "completed")) {
 			*remote_in_use = 0;
-			cJSON *err_obj = cJSON_GetObjectItem(qroot, "error");
-			const char *err_code =
-				cJSON_IsObject(err_obj)
-					? cJSON_GetStringValue(cJSON_GetObjectItem(err_obj, "code"))
-					: "";
-			const char *err_msg = cJSON_IsObject(err_obj)
-						      ? cJSON_GetStringValue(cJSON_GetObjectItem(
-								err_obj, "message"))
-						      : "";
+			cJSON *content = cJSON_GetObjectItem(root, "content");
+			const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(
+				content, "video_url"));
+			if (url && *url && nb_str_copy_to(nb_str_from_cstr(url), result->url,
+							 sizeof(result->url)) == NB_OK)
+				return NB_OK;
+
 			snprintf(result->error_msg, sizeof(result->error_msg),
-				 "video_gen: task %s failed: %s %s", task_id, err_code, err_msg);
-			nb_log_write(self ? self->http.logger : NULL, NB_LOG_ERROR, "%s",
-				     result->error_msg);
-			nb_log_write(self ? self->http.logger : NULL, NB_LOG_DEBUG,
-				     "video_gen: poll response body:\n%s", qresp_body.ptr);
-			cJSON_Delete(qroot);
+				"video_gen: invalid result URL for task %s", task_id);
+			return NB_ERR_PROTOCOL;
+		}
+
+		if (video_terminal_failure(status)) {
+			*remote_in_use = 0;
+			result->terminal_failure = 1;
+			cJSON *error = cJSON_GetObjectItem(root, "error");
+			const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(error, "code"));
+			const char *msg = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+			snprintf(result->error_msg, sizeof(result->error_msg),
+				"video_gen: task %s %s: %s %s", task_id, status,
+				code ? code : "", msg ? msg : "");
 			return MORPH_ERR_API;
 		}
-
-		nb_log_write(self ? self->http.logger : NULL, NB_LOG_INFO,
-			     "video_gen: task %s status=%s", task_id, st);
-
-		cJSON_Delete(qroot);
 	}
 
-	if (video_url[0])
-		return 0;
-	snprintf(result->error_msg, sizeof(result->error_msg), "video_gen: timed out for task: %s",
-		 task_id);
+	snprintf(result->error_msg, sizeof(result->error_msg),
+		"video_gen: timed out for task %s (%s)", task_id,
+		timer.limit <= timer.expires ? "configured total limit" : "no valid status");
 	return NB_ERR_TIMEOUT;
+}
+
+static int video_finish(struct model *self, const char **hdrs, int duration,
+	const char *output_dir, struct video_result *result, int *remote_in_use)
+{
+	int rc = NB_OK;
+	if (!result->url[0]) {
+		char query_url[sizeof(self->api_base) + sizeof(result->task_id) + 64];
+		snprintf(query_url, sizeof(query_url), "%s/contents/generations/tasks/%s",
+			 self->api_base, result->task_id);
+		rc = volcengine_video_poll(self, query_url, hdrs, result, remote_in_use);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	*remote_in_use = 0;
+	rc = media_output_download(&self->http, result->url, output_dir, "vid", "mp4",
+		result->path, sizeof(result->path));
+	if (rc != NB_OK)
+		return rc;
+
+	result->duration_seconds = duration > 0 ? duration : 5;
+	result->status = 1;
+	/* Concurrent collectors share a single remote generation. */
+	if (!self->video_collected ||
+	    self->video_collected(self->video_context, result->task_id) != NB_ERR_NO_DATA)
+		video_report_usage(self, self->model_id, result->task_id, result);
+
+	return NB_OK;
+}
+
+int video_gen_resume(struct model *self, const char *id, int duration,
+		     const char *output_dir, struct video_result *result)
+{
+	if (!self || !result || !video_task_valid(id) || !self->api_base[0] ||
+	    !model_api_key_borrow(self)[0] || !video_gen_adapter_name(self) ||
+	    strcmp(video_gen_adapter_name(self), VIDEO_VOLCENGINE_ADAPTER))
+		return NB_ERR_INVAL;
+
+	memset(result, 0, sizeof(*result));
+	if (nb_str_copy_to(nb_str_from_cstr(id), result->task_id, sizeof(result->task_id)))
+		return NB_ERR_RANGE;
+
+	nb_buf auth NB_CLEANUP(nb_buf_cleanup) = {0};
+	int rc = model_authorization_header_create(self, &auth);
+	if (rc != NB_OK)
+		return rc;
+
+	int remote_in_use = 1;
+	const char *headers[] = {nb_buf_cstr(&auth)};
+	return video_finish(self, headers, duration, output_dir, result, &remote_in_use);
 }
 
 static int volcengine_video_execute(struct model *self, const char *prompt,
@@ -305,11 +360,6 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 	const char *api_base = self ? self->api_base : "";
 	const char *api_key = model_api_key_borrow(self);
 	const char *model_id = self ? self->model_id : "";
-	int poll_interval =
-		self && self->poll_interval_seconds > 0 ? self->poll_interval_seconds : 5;
-	int poll_timeout =
-		self && self->poll_timeout_seconds > 0 ? self->poll_timeout_seconds : 600;
-
 	if (!api_key[0]) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "video_gen: no api_key configured");
@@ -506,9 +556,9 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		return rc;
 	}
 
-	char task_id[128] = {0};
+	char *task_id = result->task_id;
 	char task_status[32] = {0};
-	char video_url[2048] = {0};
+
 
 	if (resp->status_code == 200 && resp_body.ptr) {
 		nb_log_write(self ? self->http.logger : NULL, NB_LOG_DEBUG,
@@ -517,12 +567,11 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		cJSON *root = cJSON_Parse(resp_body.ptr);
 		if (root) {
 			cJSON *id_item = cJSON_GetObjectItem(root, "id");
-			if (cJSON_IsString(id_item) && id_item->valuestring)
-				(void)nb_str_copy_to(
-					nb_str_from_parts(id_item->valuestring,
-							  nb_utf8_clamp_bytes(id_item->valuestring,
-									      sizeof(task_id) - 1)),
-					task_id, (sizeof(task_id) - 1) + 1);
+			if (cJSON_IsString(id_item) && video_task_valid(id_item->valuestring) &&
+			    nb_str_copy_to(nb_str_from_cstr(id_item->valuestring), task_id,
+					   sizeof(result->task_id)) != NB_OK)
+				task_id[0] = 0;
+
 			cJSON *status_item = cJSON_GetObjectItem(root, "status");
 			if (cJSON_IsString(status_item) && status_item->valuestring)
 				(void)nb_str_copy_to(
@@ -534,14 +583,12 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 			cJSON *content = cJSON_GetObjectItem(root, "content");
 			if (cJSON_IsObject(content)) {
 				cJSON *vurl = cJSON_GetObjectItem(content, "video_url");
-				if (cJSON_IsString(vurl) && vurl->valuestring)
-					(void)nb_str_copy_to(
-						nb_str_from_parts(
-							vurl->valuestring,
-							nb_utf8_clamp_bytes(vurl->valuestring,
-									    sizeof(video_url) - 1)),
-						video_url, (sizeof(video_url) - 1) + 1);
+				if (cJSON_IsString(vurl) &&
+				    nb_str_copy_to(nb_str_from_cstr(vurl->valuestring),
+						   result->url, sizeof(result->url)) != NB_OK)
+					result->url[0] = 0;
 			}
+
 			cJSON_Delete(root);
 		} else {
 			nb_log_write(self ? self->http.logger : NULL, NB_LOG_ERROR,
@@ -572,43 +619,22 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		nb_log_write(self ? self->http.logger : NULL, NB_LOG_INFO,
 			     "video_gen: task submitted: %s", task_id);
 
-	if (!video_url[0]) {
-		char query_url[640];
-
-		snprintf(query_url, sizeof(query_url), "%s/contents/generations/tasks/%s", api_base,
-			 task_id);
-		rc = volcengine_video_poll(self, query_url, hdrs, task_id, poll_interval,
-					   poll_timeout, video_url, sizeof(video_url), result,
-					   &uploads.remote_in_use);
+	if (video_terminal_failure(task_status)) {
+		uploads.remote_in_use = 0;
+		result->terminal_failure = 1;
+		snprintf(result->error_msg, sizeof(result->error_msg),
+			 "video_gen: task %s %s", task_id, task_status);
+		return MORPH_ERR_API;
 	}
 
-	if (rc != 0)
-		return rc;
+	if (self->video_accepted) {
+		rc = self->video_accepted(self->video_context, task_id, duration);
+		if (rc != NB_OK)
+			nb_log_write(self->http.logger, NB_LOG_ERROR,
+				"video_gen: cannot persist task %s", task_id);
+	}
 
-	uploads.remote_in_use = 0;
-	(void)nb_str_copy_to(
-		nb_str_from_parts(video_url,
-				  nb_utf8_clamp_bytes(video_url, sizeof(result->url) - 1)),
-		result->url, (sizeof(result->url) - 1) + 1);
-
-	char out_path[PATH_MAX];
-
-	rc = media_output_download(&self->http, result->url, output_dir, "vid", "mp4",
-		out_path, sizeof(out_path));
-	if (rc < 0)
-		return rc;
-
-	(void)nb_str_copy_to(
-		nb_str_from_parts(out_path,
-				  nb_utf8_clamp_bytes(out_path, sizeof(result->path) - 1)),
-		result->path, (sizeof(result->path) - 1) + 1);
-	result->duration_seconds = duration > 0 ? duration : 5;
-	result->status = 1;
-
-	nb_log_write(self ? self->http.logger : NULL, NB_LOG_DEBUG, "video generated: %s (%ds)",
-		     out_path, result->duration_seconds);
-	video_report_usage(self, model_id, task_id, result);
-	return 0;
+	return video_finish(self, hdrs, duration, output_dir, result, &uploads.remote_in_use);
 }
 
 static const struct video_provider_ops volcengine_video_provider = {

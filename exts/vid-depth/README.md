@@ -72,7 +72,8 @@ about 108 MiB for ten seconds of 16:9 video at 24 fps at the 720p setting.
 Choose shorter intervals for long videos to fit the host's tool deadline
 and 300-second executable exchange timeout. CPU inference can be slower.
 
-On Canvas, select one video, open **Depth**, choose a resolution and optional
+On Canvas, open **Depth** on one video, or drag its output port to blank
+space and choose **Extract video depth**. Choose a resolution and optional
 time range, then **Extract depth**. Chat runs the extraction. Connect the
 resulting video to a generation step together with the desired image references.
 

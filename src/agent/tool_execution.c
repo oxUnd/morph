@@ -43,7 +43,8 @@ static void permit_cleanup(struct tool_concurrency_permit *permit)
 }
 
 static int tool_execute_admitted(const struct tool_handle *handle, const char *name,
-				 const char *args_json, struct tool_result *result)
+				 const char *args_json, struct tool_result *result,
+				 struct tool_image_source *source)
 {
 	const struct tool_runtime_context *saved = result->runtime;
 	struct tool_runtime_context execution = {0};
@@ -52,6 +53,7 @@ static int tool_execute_admitted(const struct tool_handle *handle, const char *n
 	if (saved)
 		execution = *saved;
 
+	execution.image_source = source;
 	if (handle->permission_context)
 		execution.permission_context = handle->permission_context;
 
@@ -219,8 +221,12 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	    strcmp(name, "apply_patch") && strcmp(name, "exec") && strcmp(name, "monitor"))
 		rc = result->runtime->mutation_begin(result->runtime->mutation_user_data, name);
 
+	struct tool_image_source source = {0};
 	if (rc == 0 && result->runtime) {
 		struct tool_runtime_context validation = *result->runtime;
+		if (!strcmp(name, "img_gen"))
+			validation.image_source = &source;
+
 		if (handle.permission_context)
 			validation.permission_context = handle.permission_context;
 
@@ -228,7 +234,8 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	}
 
 	if (rc == 0)
-		rc = tool_execute_admitted(&handle, name, args_json, result);
+		rc = tool_execute_admitted(&handle, name, args_json, result,
+			!strcmp(name, "img_gen") ? &source : NULL);
 
 	tool_handle_release(&handle);
 	if (rc > 0) {

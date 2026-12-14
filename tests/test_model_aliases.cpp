@@ -223,7 +223,9 @@ TEST_F(ModelAliasTest, AliasInstancesAreIndependentAndCannotBeCombinedWithRawMod
 {
 	auto config = Load(
 		"[model.image]\nmodels=['edit']\napi_key='parent-key'\n"
+		"connect_timeout_seconds=19\nidle_timeout_seconds=48\n"
 		"[model.image.edit]\nmodel='image-v2'\nadapter='openai-images'\n"
+		"idle_timeout_seconds=51\n"
 		"api_key='selected-key'\nextra_body_json='{\"quality\":\"high\"}'\n");
 	struct model *fallback NB_CLEANUP(model_owner_cleanup) = nullptr;
 	ASSERT_EQ(model_configured_create(nullptr, "image", &config->models.image,
@@ -242,6 +244,9 @@ TEST_F(ModelAliasTest, AliasInstancesAreIndependentAndCannotBeCombinedWithRawMod
 			ASSERT_NE(request.owned, nullptr);
 			EXPECT_STREQ(model_api_key_borrow(request.model), "selected-key");
 			EXPECT_STREQ(request.model->model_id, "image-v2");
+			EXPECT_EQ(request.model->connect_timeout_seconds, 19);
+			EXPECT_EQ(request.model->idle_timeout_seconds, 51);
+			EXPECT_EQ(request.model->timeout_seconds, 0);
 			strcpy(request.model->model_id, "request-local-change");
 			EXPECT_STREQ(request.owned->model_id, "image-v2");
 		});

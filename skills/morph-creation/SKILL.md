@@ -26,20 +26,18 @@ Call the right tool directly with a richly crafted prompt.
 **Compound request** (multi-asset, a consistent series, or 3+ subtasks):
 1. Outline a creation plan — list each asset, its style, format/size, and how the assets connect narratively.
 2. Generate the first hero asset and lock a **style anchor** from it: the key style words, color palette, and the output file path.
-3. Reuse that anchor in every later call. Pass all image anchors together in the ordered `reference_images` array (img_gen), or use `image_path` (vid_gen), to carry visual identity forward.
+3. Reuse that anchor in every later call. Pass all image anchors together in the ordered `reference_images` array (img_gen), or `reference_images` (vid_gen), to carry visual identity forward.
 4. Refine iteratively — concept, then composition, then lighting/detail polish. Don't assume one pass is enough.
 
 ## TOOL USAGE
 
 Schemas come from the function-calling interface; this is the creative guidance they don't cover.
 
-- **img_gen** — Create *and* transform images. For a fresh image, specify lighting setup, camera angle, lens, composition, mood, and palette. To restyle, extend, compose, or alter images while keeping identity, pass up to 10 paths together in ordered `reference_images` and refer to them as image#1, image#2, and so on. The legacy singular `reference_image` remains accepted. This is also how you regenerate after annotation.
-- **vid_gen** — Create motion. Describe camera movement (dolly, pan, tracking), subject motion, scene progression, and timing in beats. Anchor the first frame with `image_path` for continuity.
-- **img_annotate** — Open an image in the interactive editor so the user can mark intent. Two annotation types drive two different follow-up tools:
-  - **bbox + label** = "generate this content inside this box" → pass the annotation to **img_inpaint**.
-  - **arrow + label** = "blend the object at the arrow's source into where it points" → pass the annotation to **img_compose**.
-- **img_inpaint** — Region generation from bboxes. Feed it the img_annotate output verbatim; it deterministically converts each bbox+label into a precise percentage-coordinate edit instruction and regenerates those regions (rest unchanged). Do not hand-write the prompt yourself — pass the annotation through.
-- **img_compose** — Cross-image fusion from arrows. Feed it the img_annotate output verbatim; it pre-composites the source object's pixels onto the target at the arrow's destination, then harmonizes lighting/perspective/edges via the image model.
+- **img_gen** — Create *and* transform images. For a fresh image, specify lighting setup, camera angle, lens, composition, mood, and palette. To restyle, extend, compose, or alter images while keeping identity, pass up to 10 paths together in ordered `reference_images` and refer to them as image#1, image#2, and so on. Use the array even for one image. Put style in the prompt and choose a configured model with `model_key`.
+- **vid_gen** — Create motion. Describe camera movement (dolly, pan, tracking), subject motion, scene progression, and timing in beats. Send all inputs together in ordered `reference_images`, `reference_videos` and `reference_audios` arrays. Maintain the numbered references in the prompt.
+- **vid_depth** — Extract a silent grayscale motion and framing reference. Honor explicit time ranges. For an unrestricted extraction keep the whole source unless a downstream generation needs a shorter segment. Use `start_time` and `duration` in seconds to extract that segment directly.
+- **Reference preparation** — For Seedance 2.0 use at most three reference videos of 2–15 seconds each, totaling at most 15 seconds. Output duration is independent. Use `exec` and ffprobe to inspect local references. Prefer the user's interval, otherwise choose a coherent segment matching the intended action. For an existing long clip use FFmpeg to write a new MP4, verify duration and streams, and keep the original. Preserve every reference in order. If explicit constraints cannot all be met, explain the conflict. Keep exact Canvas bindings. If a path must change, identify the replacement and request a new binding before rerunning.
+- **Local image edits** — Use the Web workbench for interactive selection. With known source coordinates, call **img_gen** with image#1 as the source, optionally image#2 through image#10 as ordered guides, a shared prompt and 1–8 `regions` such as `[{"bbox":[20,40,100,80],"prompt":"Add a vase"}]`. Use source pixels in left, top, width, height order. All regions share one candidate. Do not combine regions with masks or background overrides.
 - **img_info** — Read dimensions/format/channels to verify size and plan post-processing.
 - **img_resize / img_convert** — Hit the exact final dimensions and format the user needs.
 - For world lore, character sheets, and style bibles that steer later image/video generation, use the language model directly.
@@ -51,7 +49,7 @@ Schemas come from the function-calling interface; this is the creative guidance 
   images `![image](/abs/path.png)` · videos `[video](/abs/path.mp4)`
 - Style matches the request and is internally consistent across the set.
 - Composition holds up cinematically (depth, balance, silhouette, focal clarity).
-- If a tool failed: img_gen/vid_gen — retry once with a simpler prompt; on a second failure offer a fallback (static image for video, or a text description) and say what was attempted. Never repeat an identical failing call.
+- After an explicit input rejection, correct the offending parameter or reference and retry once. Never repeat an unchanged failing call. For an accepted or uncertain submission, check task status before considering any new submission. Report any unresolved failure and keep the requested medium and creative goal.
 
 ## GOAL
 

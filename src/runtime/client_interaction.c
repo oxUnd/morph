@@ -99,9 +99,8 @@ int runtime_client_interaction_request(struct runtime_client_lane *lane,
 	interaction->request = cJSON_Duplicate(request, 1);
 	nb_mutex_lock(service->lock);
 	int turn_active = lane->turn && lane->turn->active;
-	int releasing = !strcmp(kind, "terminal.release");
 	if ((!lane->turn && !lane->management_controller && !lane->interaction_controller) ||
-	    (turn_active && lane->turn->cancelled && !releasing) || service->stopping) {
+	    (turn_active && lane->turn->cancelled) || service->stopping) {
 		nb_mutex_unlock(service->lock);
 		interaction_destroy(interaction);
 		return NB_ERR_CANCELLED;
@@ -117,13 +116,6 @@ int runtime_client_interaction_request(struct runtime_client_lane *lane,
 		nb_mutex_unlock(service->lock);
 		interaction_destroy(interaction);
 		return NB_ERR_NOT_PERMITTED;
-	}
-
-	if (!strncmp(kind, "terminal.", 9) && interaction->controller &&
-	    !interaction->controller->options.terminal_handoff) {
-		nb_mutex_unlock(service->lock);
-		interaction_destroy(interaction);
-		return NB_ERR_UNSUPPORTED;
 	}
 
 	snprintf(id, sizeof(id), "interaction_%s_%llu", service->epoch,
@@ -144,7 +136,7 @@ int runtime_client_interaction_request(struct runtime_client_lane *lane,
 	int64_t deadline = timeout_seconds > 0 ? nb_time_monotonic_ns() +
 		(int64_t)timeout_seconds * INT64_C(1000000000) : 0;
 	while (rc == 0 && !interaction->resolved) {
-		if (service->stopping || (turn_active && lane->turn->cancelled && !releasing) ||
+		if (service->stopping || (turn_active && lane->turn->cancelled) ||
 		    nb_cancel_requested(cancel)) {
 			rc = NB_ERR_CANCELLED;
 			break;
@@ -185,9 +177,6 @@ static int interaction_reply_valid(const struct runtime_client_interaction *inte
 {
 	if (!cJSON_IsObject(reply))
 		return 0;
-
-	if (!strncmp(interaction->kind, "terminal.", 9))
-		return cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(reply, "ok"));
 
 	if (!strcmp(interaction->kind, "ask_user")) {
 		const cJSON *answers = cJSON_GetObjectItemCaseSensitive(reply, "answers");
@@ -357,19 +346,6 @@ int runtime_client_claim_interactions(struct runtime_client_request_node *reques
 	else if (rc == 0 && controller && controller != request->client && !controller->closed)
 		rc = NB_ERR_BUSY;
 
-	if (rc == 0 && !request->client->options.terminal_handoff) {
-		nb_queue *entry;
-		NB_QUEUE_FOREACH(entry, &lane->interactions) {
-			struct runtime_client_interaction *interaction =
-				NB_QUEUE_DATA(entry, struct runtime_client_interaction, node);
-
-			if (!interaction->resolved && !strncmp(interaction->kind, "terminal.", 9)) {
-				rc = NB_ERR_UNSUPPORTED;
-				break;
-			}
-		}
-	}
-
 	if (rc == 0) {
 		if (lane->turn && lane->turn->active)
 			lane->turn->controller = request->client;
@@ -397,35 +373,6 @@ int runtime_client_claim_interactions(struct runtime_client_request_node *reques
 
 	nb_mutex_unlock(service->lock);
 	return rc;
-}
-
-int runtime_client_terminal_acquire(void *data)
-{
-	struct runtime_client_lane *lane = data;
-	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	cJSON *reply NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-
-	if (!request)
-		return NB_ERR_NOMEM;
-
-	int rc = runtime_client_interaction_request(lane, "terminal.acquire", request,
-		NULL, 30, &reply);
-	if (rc != 0)
-		return rc;
-
-	return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(reply, "ok")) ?
-		0 : NB_ERR_NOT_PERMITTED;
-}
-
-void runtime_client_terminal_release(void *data)
-{
-	struct runtime_client_lane *lane = data;
-	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	cJSON *reply NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-
-	if (request)
-		(void)runtime_client_interaction_request(lane, "terminal.release", request,
-			NULL, 5, &reply);
 }
 
 static void approval_decisions(cJSON *request)

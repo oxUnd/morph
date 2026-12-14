@@ -321,12 +321,13 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(step, "versions")), 1);
 }
 
-TEST_F(FastcgiRuntimeTest, NumberedEditsBindOneBatchAnnotationAndRejectChangedInstructions)
+TEST_F(FastcgiRuntimeTest, NumberedEditsBindRegionsAndRejectChangedInstructions)
 {
 	char workspace[PATH_MAX], output[PATH_MAX];
 	ASSERT_EQ(fcgi_bridge_file_roots(bridge, "alice", workspace, output, sizeof(output)), NB_OK);
 	std::filesystem::create_directories(output);
 	std::ofstream(std::string(output) + "/source.png") << "fixture";
+	std::ofstream(std::string(output) + "/guide.png") << "fixture";
 	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
 "format":"morph.canvas","version":1,"items":[{"id":"source","kind":"file",
 "x":0,"y":0,"width":360,"height":440,"file":{"root":"output","path":"source.png",
@@ -346,48 +347,89 @@ TEST_F(FastcgiRuntimeTest, NumberedEditsBindOneBatchAnnotationAndRejectChangedIn
 	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
 	ASSERT_EQ(canvas_run_input(bridge, "alice", document, node, request, &input, &contract), NB_OK);
 	EXPECT_NE(std::string(input).find("Preserve face and lighting"), std::string::npos);
-	EXPECT_NE(std::string(input).find("one img_inpaint call"), std::string::npos);
-	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(contract, "tool")), "img_inpaint");
+	EXPECT_NE(std::string(input).find("one img_gen call"), std::string::npos);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(contract, "tool")), "img_gen");
 	cJSON *hard = cJSON_GetObjectItem(contract, "parameters");
-	cJSON *annotation = cJSON_GetObjectItem(hard, "annotation");
-	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(annotation, "batch_regions")));
-	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(annotation, "coordinate_space")),
-		"pixels");
-	ASSERT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(annotation, "images")), 1);
-	cJSON *image = cJSON_GetArrayItem(cJSON_GetObjectItem(annotation, "images"), 0);
-	EXPECT_EQ(cJSON_GetStringValue(cJSON_GetObjectItem(image, "path")),
+	cJSON *images = cJSON_GetObjectItem(hard, "reference_images");
+	ASSERT_EQ(cJSON_GetArraySize(images), 1);
+	EXPECT_EQ(cJSON_GetStringValue(cJSON_GetArrayItem(images, 0)),
 		std::filesystem::canonical(std::string(output) + "/source.png").string());
-	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(hard, "source_sha256")),
-		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-	cJSON *boxes = cJSON_GetObjectItem(annotation, "bboxes");
+	for (const char *field : {"source_width", "source_height", "source_sha256"}) {
+		EXPECT_FALSE(cJSON_HasObjectItem(hard, field));
+		EXPECT_EQ(strstr(input, field), nullptr);
+	}
+
+	cJSON *boxes = cJSON_GetObjectItem(hard, "regions");
 	ASSERT_EQ(cJSON_GetArraySize(boxes), 2);
 	cJSON *first = cJSON_GetArrayItem(boxes, 0);
-	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(first, "label")), "1. Make jacket blue");
-	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "x")), 100);
-	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "y")), 100);
-	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "w")), 300);
-	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(first, "h")), 200);
-	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(boxes, 1), "label")),
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(first, "prompt")), "1. Make jacket blue");
+	cJSON *bbox = cJSON_GetObjectItem(first, "bbox");
+	ASSERT_EQ(cJSON_GetArraySize(bbox), 4);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 0)), 100);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 1)), 100);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 2)), 300);
+	EXPECT_DOUBLE_EQ(cJSON_GetNumberValue(cJSON_GetArrayItem(bbox, 3)), 200);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(boxes, 1), "prompt")),
 		"2. Make buttons gold");
-	EXPECT_EQ(canvas_run_contract_validate(contract, "img_inpaint", hard), NB_OK);
-	for (const char *field : {"batch_regions", "bboxes", "images"}) {
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", hard), NB_OK);
+	for (const char *field : {"regions", "reference_images"}) {
 		cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(hard, true);
-		cJSON_DeleteItemFromObjectCaseSensitive(cJSON_GetObjectItem(changed, "annotation"),
-			field);
-		EXPECT_EQ(canvas_run_contract_validate(contract, "img_inpaint", changed), NB_ERR_INVAL);
+		cJSON_DeleteItemFromObjectCaseSensitive(changed, field);
+		EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", changed), NB_ERR_INVAL);
 	}
 
 	cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(hard, true);
-	cJSON *changed_box = cJSON_GetArrayItem(cJSON_GetObjectItem(
-		cJSON_GetObjectItem(changed, "annotation"), "bboxes"), 0);
-	cJSON_ReplaceItemInObjectCaseSensitive(changed_box, "label", cJSON_CreateString("Ignored"));
-	EXPECT_EQ(canvas_run_contract_validate(contract, "img_inpaint", changed), NB_ERR_INVAL);
+	cJSON *changed_box = cJSON_GetArrayItem(cJSON_GetObjectItem(changed, "regions"), 0);
+	cJSON_ReplaceItemInObjectCaseSensitive(changed_box, "prompt", cJSON_CreateString("Ignored"));
+	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", changed), NB_ERR_INVAL);
 	cJSON *edge = cJSON_GetArrayItem(cJSON_GetObjectItem(document, "edges"), 0);
 	cJSON_ReplaceItemInObjectCaseSensitive(edge, "role", cJSON_CreateString("mask"));
 	char *masked_input NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	cJSON *masked_contract NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
 	EXPECT_EQ(canvas_run_input(bridge, "alice", document, node, request, &masked_input,
 		&masked_contract), NB_ERR_INVAL);
+
+	/* Rebuild the original single-rectangle board without rewriting stored settings. */
+	cJSON_ReplaceItemInObjectCaseSensitive(edge, "role", cJSON_CreateString("subject"));
+	cJSON *settings = cJSON_GetObjectItem(node, "settings");
+	cJSON_DeleteItemFromObjectCaseSensitive(settings, "edits");
+	ASSERT_TRUE(cJSON_AddItemToObject(settings, "region",
+		cJSON_Parse(R"({"x":10,"y":20,"width":30,"height":40})")));
+	ASSERT_EQ(canvas_document_validate(document), NB_OK);
+	char *single_input NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	cJSON *single_contract NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_input(bridge, "alice", document, node, request, &single_input,
+		&single_contract), NB_OK);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(single_contract, "tool")), "img_gen");
+	cJSON *parameters = cJSON_GetObjectItem(single_contract, "parameters");
+	cJSON *regions = cJSON_GetObjectItem(parameters, "regions");
+	ASSERT_EQ(cJSON_GetArraySize(regions), 1);
+	cJSON *single = cJSON_GetArrayItem(regions, 0);
+	EXPECT_TRUE(cJSON_Compare(cJSON_GetObjectItem(single, "bbox"), bbox, true));
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(single, "prompt")),
+		"Preserve face and lighting");
+	EXPECT_EQ(canvas_run_contract_validate(single_contract, "img_gen", parameters), NB_OK);
+
+	cJSON *items = cJSON_GetObjectItem(document, "items");
+	cJSON *guide = cJSON_Duplicate(cJSON_GetArrayItem(items, 0), true);
+	ASSERT_TRUE(cJSON_AddItemToArray(items, guide));
+	cJSON_ReplaceItemInObject(guide, "id", cJSON_CreateString("guide"));
+	cJSON *file = cJSON_GetObjectItem(guide, "file");
+	cJSON_ReplaceItemInObject(file, "path", cJSON_CreateString("guide.png"));
+	ASSERT_TRUE(cJSON_AddItemToArray(cJSON_GetObjectItem(document, "edges"),
+		cJSON_Parse(R"({"id":"guide-edit","source":"guide","target":"edit",
+"type":"image","role":"reference"})")));
+	ASSERT_EQ(canvas_document_validate(document), NB_OK);
+	char *guided_input NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	cJSON *guided NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_input(bridge, "alice", document, node, request, &guided_input,
+		&guided), NB_OK);
+	cJSON *args = cJSON_GetObjectItem(guided, "parameters");
+	cJSON *refs = cJSON_GetObjectItem(args, "reference_images");
+	ASSERT_EQ(cJSON_GetArraySize(refs), 2);
+	EXPECT_TRUE(cJSON_Compare(cJSON_GetArrayItem(refs, 0), cJSON_GetArrayItem(images, 0), true));
+	EXPECT_EQ(cJSON_GetStringValue(cJSON_GetArrayItem(refs, 1)),
+		std::filesystem::canonical(std::string(output) + "/guide.png").string());
 }
 
 TEST_F(FastcgiRuntimeTest, SharingBoundsMemoryHeavyRequestsAndReleasesAdmission)

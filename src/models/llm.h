@@ -175,7 +175,13 @@ struct model {
 	int max_tokens;
 	long timeout_seconds;
 	int retry_count;
+	int connect_timeout_seconds;
+	int idle_timeout_seconds;
 	int poll_interval_seconds;
+	int (*video_accepted)(void *context, const char *id, int duration);
+	int (*video_collected)(void *context, const char *id);
+	void *video_context;
+	int poll_idle_timeout_seconds;
 	int poll_timeout_seconds;
 	void *handle;
 	int (*chat)(struct model *self, const char *system_prompt, const char **messages, int n,
@@ -223,16 +229,15 @@ struct model *model_request_view_init(const struct model *source,
 				      const struct http_control *control, struct model *storage);
 /* Applies bounded public media overrides to a request view, never its source. */
 int model_media_options_apply(struct model *view, const cJSON *parameters);
-#define MODEL_MEDIA_OPTIONS_SCHEMA                                                                 \
+#define MODEL_KEY_SCHEMA                                                                 \
 	"\"model_key\":{\"type\":\"string\",\"maxLength\":63,"                                   \
 	"\"description\":\"Configured media alias; empty selects configured default, omitted keeps " \
-	"current model; exclusive with model\"},"                                                   \
+	"current model\"},"
+#define MODEL_MEDIA_OPTIONS_SCHEMA MODEL_KEY_SCHEMA \
 	"\"model\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":127,"                        \
 	"\"description\":\"Model on the configured provider; does not change defaults\"},"
 #define MODEL_IMAGE_OPTIONS_SCHEMA                                                                 \
-	MODEL_MEDIA_OPTIONS_SCHEMA                                                                 \
-	"\"source_sha256\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\","               \
-	"\"description\":\"Expected SHA-256 of the single source image; abort if its bytes changed\"}," \
+	MODEL_KEY_SCHEMA \
 	"\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":2147483647,"                     \
 	"\"description\":\"Reproducible seed; requires the Volcengine image adapter\"},"           \
 	"\"background\":{\"type\":\"string\",\"enum\":[\"auto\",\"opaque\",\"transparent\"],"      \

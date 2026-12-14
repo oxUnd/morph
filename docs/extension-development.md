@@ -620,7 +620,7 @@ Success and error responses use the same request ID:
 
 Write one JSON response to stdout, diagnostics to stderr, and terminate after
 the response. stdout is a protocol channel, so banners/progress/logs must not
-be mixed into it. An ordinary successful invocation should exit zero. Current
+be mixed into it. An ordinary successful invocation should exit zero. Default
 execution uses a 300-second exchange timeout and a 1 MiB stdout capture limit;
 larger tool data should be saved to an authorized file with a path in the result.
 The host supports cancellation of the subprocess exchange.
@@ -628,6 +628,26 @@ The host supports cancellation of the subprocess exchange.
 Executable extensions link nbase normally when they use it. Their separate
 process cannot resolve functions from Morph's executable. A script needs no
 nbase dependency unless it launches or loads code that uses the library.
+
+## Heartbeat timeouts
+
+Executable tools may opt into a rolling deadline in their manifest. Combine
+these fields with concurrency settings in a single table.
+
+```toml
+[execution]
+timeout_mode = "heartbeat"
+idle_timeout_seconds = 180
+max_execution_seconds = 0
+```
+
+The two durations above are defaults. Idle must be positive. A positive
+maximum bounds the whole exchange even during healthy progress. Send exactly
+`morph:heartbeat queued` or `morph:heartbeat running` followed by LF to stderr
+and flush after validating an active job. Ordinary diagnostics do not renew
+the deadline. Keep stdout reserved for the final JSON-RPC response. A caller
+deadline or cancellation still terminates the exchange. Native tools and
+guardrails cannot opt in.
 
 ## Tool concurrency
 

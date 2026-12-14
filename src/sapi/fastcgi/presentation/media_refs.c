@@ -218,7 +218,8 @@ int fcgi_media_track_event(struct fcgi_turn_job *job, const char *name, const ch
 				"video", "start_time", "duration", "resolution", "background",
 				"reference_images",
 				"reference_image", "reference_videos", "reference_video",
-				"reference_audios", "mask", "annotation", "source_sha256"};
+				"reference_audios", "mask", "regions", "source_sha256",
+				"source_width", "source_height"};
 			for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
 				const cJSON *value =
 					cJSON_GetObjectItemCaseSensitive(args, names[index]);

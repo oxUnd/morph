@@ -500,13 +500,9 @@ static int runtime_start_components(struct runtime *runtime)
 	profile.platform_tools_cb = runtime->options.platform_tools_cb;
 	profile.platform_tools_user_data = runtime->options.platform_tools_user_data;
 	profile.task_events = runtime->options.task_events;
-	profile.img_annotate_pause_cb = runtime->options.img_annotate_pause_cb;
-	profile.img_annotate_resume_cb = runtime->options.img_annotate_resume_cb;
-	profile.img_annotate_user_data = runtime->options.img_annotate_user_data;
 	profile.enable_exec = runtime->options.enable_exec;
 	profile.enable_apply_patch = runtime->options.enable_apply_patch;
 	profile.enable_config_validate = runtime->options.enable_config_validate;
-	profile.enable_img_annotate = runtime->options.enable_img_annotate;
 	profile.enable_shell_exts = runtime->options.enable_shell_exts;
 	profile.allocate_skill_registry = runtime->options.allocate_skill_registry;
 	runtime_emit_startup(runtime, "startup.tools", "begin",

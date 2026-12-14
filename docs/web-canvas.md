@@ -378,8 +378,10 @@ Create, Finals and Close stay on the single-row top bar.
   image `operation:"inpaint"`, with one result and one frozen source; a legacy
   single `region` and mask inputs cannot be mixed into that step. Source dimensions
   and digest come from the editor. The server converts these entries into exact
-  `img_inpaint` arguments with `annotation.batch_regions:true` and pixel-coordinate
-  bboxes, binding them to the same claim/provenance guard. The native tool combines
+  `img_gen.regions` entries with pixel-coordinate `bbox` and `prompt` fields.
+  Reference images lets users select up to nine guides in order after image#1,
+  the frozen edit source. The claim guard binds these entries and passes the
+  original dimensions and digest internally. The native tool combines
   all labels and optional common direction in one request and preserves every
   decoded source RGBA pixel outside their union, including with overlapping boxes.
 - Version review includes a selectable history, recorded settings/tool parameters,

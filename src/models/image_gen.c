@@ -252,6 +252,17 @@ int image_provider_build_request_meta(const struct model *model, const char *pat
 	return 0;
 }
 
+nb_http_timeouts image_provider_timeouts(const struct model *model)
+{
+	return (nb_http_timeouts){
+		.connect_ms = http_timeout_ms(model->connect_timeout_seconds > 0 ?
+			model->connect_timeout_seconds : 30),
+		.idle_ms = http_timeout_ms(model->idle_timeout_seconds > 0 ?
+			model->idle_timeout_seconds : 300),
+		.total_ms = http_timeout_ms(model->timeout_seconds),
+	};
+}
+
 int image_provider_post_json(struct model *model, const char *path, const char *label,
 			     const char *body, struct image_payload *payload)
 {
@@ -287,7 +298,7 @@ int image_provider_post_json(struct model *model, const char *path, const char *
 	http_request.body = nb_str_from_cstr(body);
 	http_request.headers =
 		(nb_http_headers){(const nb_http_header *)native_headers.data, native_headers.len};
-	http_request.timeouts.total_ms = http_timeout_ms(model->timeout_seconds);
+	http_request.timeouts = image_provider_timeouts(model);
 	if (rc == NB_OK)
 		rc = http_client_open(&model->http, &http_client);
 
@@ -553,7 +564,7 @@ int image_provider_parse_response(struct model *model, const char *response_json
 	return 0;
 }
 
-static int image_materialize(const struct http_control *control,
+static int image_materialize(struct model *model,
 			     const struct image_payload *payload, const char *output_dir,
 			     struct image_result *result)
 {
@@ -582,8 +593,14 @@ static int image_materialize(const struct http_control *control,
 		return rc;
 	if (payload->kind == IMAGE_PAYLOAD_URL) {
 		snprintf(result->url, sizeof(result->url), "%s", payload->data);
-		rc = media_output_download(control, payload->data, out_dir, "img", NULL,
-			out_path, sizeof(out_path));
+		nb_http_timeouts timeouts = image_provider_timeouts(model);
+		rc = media_output_download_timed(&model->http, payload->data, out_dir, "img",
+			NULL, out_path, sizeof(out_path), &timeouts);
+		if (rc != NB_OK)
+			snprintf(model->last_error, sizeof(model->last_error),
+				"Image generated but download failed (%s). Do not resubmit.",
+				nb_status_str(rc));
+
 		if (rc != 0)
 			return rc;
 	} else {
@@ -835,13 +852,19 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		request.seed = (int)number;
 	}
 
+	self->last_error[0] = 0;
 	rc = ops->execute(self, &request, &payload);
+	if (rc == NB_ERR_TIMEOUT || rc == NB_ERR_CANCELLED || (rc && !self->last_error[0]))
+		snprintf(self->last_error, sizeof(self->last_error),
+			"Image request failed (%s). Remote outcome unknown. Do not resubmit.",
+			nb_status_str(rc));
+
 	nb_buf_cleanup(&prompt_buf);
 	if (rc != 0) {
 		image_payload_cleanup(&payload);
 		return rc;
 	}
-	rc = image_materialize(&self->http, &payload, output_dir, result);
+	rc = image_materialize(self, &payload, output_dir, result);
 	if (rc == 0)
 		image_report_usage(self, &payload, result);
 

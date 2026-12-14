@@ -1,6 +1,6 @@
 name = "vid_depth"
 version = "1.0.0"
-description = "Extract an audio-free grayscale depth MP4 from a local video for motion and framing reference. Pass the result as a reference video to vid_gen. Use start_time and duration in seconds to select a clip."
+description = "Extract a silent grayscale depth MP4 from local video. Honor requested start_time and duration in seconds. For vid_gen.reference_videos, select relevant motion within model limits (Seedance 2.0: 2-15s per clip, 15s total). Keep full clips on request."
 type = "exec"
 entry = "run.sh"
 fronts = ["cli", "fastcgi"]
@@ -8,7 +8,7 @@ categories = ["media", "video"]
 sandbox_capabilities = ["exec", "gpu"]
 exec_context = true
 video_transform = true
-input_schema = '{"type":"object","properties":{"video":{"type":"string","description":"Local source video path"},"resolution":{"type":"string","enum":["480p","720p"],"default":"720p"},"start_time":{"type":"number","minimum":0},"duration":{"type":"number","exclusiveMinimum":0}},"required":["video"],"additionalProperties":false}'
+input_schema = '{"type":"object","properties":{"video":{"type":"string","description":"Local source video path"},"resolution":{"type":"string","enum":["480p","720p"],"default":"720p"},"start_time":{"type":"number","minimum":0,"description":"Start offset in seconds, default 0"},"duration":{"type":"number","exclusiveMinimum":0,"description":"Seconds to extract, default through end. Independent of vid_gen output duration."}},"required":["video"],"additionalProperties":false}'
 output_schema = '{"type":"object","properties":{"kind":{"const":"video"},"path":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"duration_seconds":{"type":"number"},"size_bytes":{"type":"integer"},"mime":{"const":"video/mp4"},"fps":{"type":"number"},"device":{"type":"string"}},"required":["kind","path","width","height","duration_seconds","size_bytes","mime","fps","device"]}'
 
 [execution]

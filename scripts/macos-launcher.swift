@@ -1372,7 +1372,7 @@ final class EnvironmentSetup: NSObject {
                 let brewCommand = shellQuote(brew ?? "brew")
                 command = brewCommand + " tap oxund/morph && "
                     + "if " + brewCommand + " help trust >/dev/null 2>&1; then "
-                    + brewCommand + " trust --formula oxund/morph/morph oxund/morph/morph-editor; "
+                    + brewCommand + " trust --formula oxund/morph/morph; "
                     + "else true; fi && " + installCommand
             } else {
                 command = installCommand
@@ -1398,7 +1398,7 @@ final class EnvironmentSetup: NSObject {
                 self.install.isHidden = self.ready
                 self.retry.isHidden = self.ready && !self.preview
                 let explanations = ["Required to install Morph and Kitty.",
-                    "Trust the Morph and morph-editor Homebrew formulae, then install Morph.",
+                    "Trust the Morph Homebrew formula, then install Morph.",
                     "A terminal for your Morph sessions.",
                     "Required to read configuration files."]
                 self.detail.stringValue = current.map { explanations[$0] } ?? "Continue to choose a configuration and workspace."

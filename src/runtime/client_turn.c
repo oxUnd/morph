@@ -471,10 +471,6 @@ int runtime_client_lane_ensure_actor(struct runtime_client_lane *lane)
 	options.usage_observer = NULL;
 	options.usage_observer_user_data = NULL;
 	options.startup_error = NULL;
-	options.img_annotate_pause_cb = NULL;
-	options.img_annotate_resume_cb = NULL;
-	options.img_annotate_user_data = NULL;
-	options.enable_img_annotate = 0;
 	struct runtime *actor = NULL;
 	int rc = connection_rc != NB_OK ? connection_rc :
 		runtime_open_controlled(owner, &options, runtime_client_service_interrupted,
@@ -635,17 +631,6 @@ static void lane_run_turn(struct runtime_client_lane *lane)
 		rc = NB_ERR_CANCELLED;
 
 	nb_mutex_unlock(service->lock);
-	if (rc == 0) {
-		if (tool_borrow(&lane->actor->context.tools, "img_annotate"))
-			(void)tool_unregister(&lane->actor->context.tools, "img_annotate");
-
-		if (turn->terminal_handoff && service->owner->options.enable_img_annotate)
-			rc = img_annotate_init_host(&lane->actor->context.tools,
-				runtime_client_terminal_acquire, runtime_client_terminal_release,
-				lane,
-				lane->actor->context.tctx);
-	}
-
 	if (rc == 0) {
 		struct runtime_request request = {
 			.session_id = lane->session.id,
@@ -900,7 +885,6 @@ static struct runtime_client_turn *turn_create_locked(struct runtime_client_lane
 	turn->status = strdup("queued");
 	turn->controller = request->client;
 	turn->controller_capabilities = request->client->options.capabilities;
-	turn->terminal_handoff = request->client->options.terminal_handoff;
 	lane->interaction_controller = request->client;
 	turn->active = 1;
 	turn->generate_title = runtime_client_json_bool(request->params, "generate_session_title");

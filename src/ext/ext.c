@@ -1,4 +1,6 @@
 #include <nb/signal.h>
+#include <nb/time.h>
+#include "tool_liveness.h"
 #include "sandbox/permission.h"
 #include <nb/process.h>
 #include <nb/cleanup.h>
@@ -388,6 +390,60 @@ int ext_run_with_context(struct ext *ex, const struct ext_context *context,
 	return ext_run_with_permit(ex, context, args_json, result_json, cancelled, user, limits, NULL);
 }
 
+struct ext_watch {
+	struct tool_liveness timer;
+	int (*cancelled)(void *);
+	void *user;
+	nb_buf *errors;
+	int skip_partial;
+	int expired;
+};
+
+/* Exchange drains stderr on this thread before each cancellation check. */
+static int ext_watch_cancelled(void *data)
+{
+	struct ext_watch *watch = data;
+	if (watch->cancelled && watch->cancelled(watch->user))
+		return 1;
+
+	int64_t now = nb_time_monotonic_ms();
+	if (tool_liveness_remaining(&watch->timer, now) <= 0) {
+		watch->expired = 1;
+		return 1;
+	}
+
+	nb_str bytes = nb_buf_str(watch->errors);
+	size_t scanned = 0;
+	while (scanned < bytes.len) {
+		const char *start = bytes.ptr + scanned;
+		const char *end = memchr(start, '\n', bytes.len - scanned);
+		if (!end) {
+			if (bytes.len - scanned > BUFSIZ) {
+				watch->skip_partial = 1;
+				scanned = bytes.len;
+			}
+
+			break;
+		}
+
+		nb_str line = nb_str_from_parts(start, (size_t)(end - start));
+		if (!watch->skip_partial && (nb_str_eq_cstr(line, "morph:heartbeat running") ||
+		    nb_str_eq_cstr(line, "morph:heartbeat queued")))
+			tool_liveness_renew(&watch->timer, now);
+
+		watch->skip_partial = 0;
+		scanned += line.len + 1;
+	}
+
+	/* Keep room for new signals even after long diagnostic streams. */
+	if (scanned) {
+		nb_buf_consume(watch->errors, scanned);
+		nb_buf_compact(watch->errors);
+	}
+
+	return 0;
+}
+
 int ext_run_with_permit(struct ext *ex, const struct ext_context *context,
 			const char *args_json, char **result_json, int (*cancelled)(void *),
 			void *user, const struct sandbox_config *limits,
@@ -522,6 +578,9 @@ int ext_run_with_permit(struct ext *ex, const struct ext_context *context,
 		cJSON_FreeTextOwner(&request_str);
 		int status = 0;
 		bool truncated = false;
+		struct ext_watch watch = {
+			.cancelled = cancelled, .user = user, .errors = &errors,
+		};
 		nb_process_exchange_options exchange = {
 			.timeout_ms = 300000,
 			.max_output = 1024u * 1024u,
@@ -529,9 +588,23 @@ int ext_run_with_permit(struct ext *ex, const struct ext_context *context,
 			.cancel_ctx = user,
 			.stdout_truncated = &truncated,
 		};
+		if (ex->manifest.idle_timeout_seconds) {
+			watch.timer = tool_liveness_start(nb_time_monotonic_ms(),
+				ex->manifest.idle_timeout_seconds, ex->manifest.max_execution_seconds);
+			exchange.timeout_ms = -1;
+			exchange.cancelled = ext_watch_cancelled;
+			exchange.cancel_ctx = &watch;
+		}
+
 		if (rc == NB_OK)
 			rc = nb_process_exchange(child, nb_buf_cstr(&request), nb_buf_len(&request),
 						 &exchange, &output, &errors, &status, NULL);
+
+		if (watch.expired) {
+			*result_json = strdup("{\"error\":\"Extension heartbeat or execution timeout\"}");
+			return *result_json ? NB_ERR_TIMEOUT : NB_ERR_NOMEM;
+		}
+
 		if (rc == NB_OK && truncated) {
 			*result_json = strdup("{\"error\":\"Extension output exceeds the 1 MiB "
 				"capture limit; save large data to a file and return its path\"}");

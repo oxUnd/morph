@@ -185,6 +185,9 @@ int runtime_extensions_load(struct runtime_context *ctx, const char *front_name)
 
 		spec.concurrency = owned->manifest.concurrency;
 		spec.flags = TOOL_FLAG_INTERNAL_APPROVAL;
+		if (owned->manifest.idle_timeout_seconds)
+			spec.flags |= TOOL_FLAG_OWNS_TIMEOUT;
+
 		/* Output-only transforms use a per-call media directory. Extensions
 		 * with general write grants still require a writable workspace. */
 		if (owned->manifest.video_transform &&

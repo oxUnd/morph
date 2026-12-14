@@ -343,6 +343,12 @@ export function CanvasPanel({
     void upload(files);
   }
 
+  const depthCreated = (id: string) => {
+    select([id]);
+    setFocusId(id);
+    setDismissed(id);
+    void runner.run([id]);
+  };
   const selectionToolbar = selection.length > 0 && !creating && (
     <>
       {selection.length > 1 && (
@@ -392,12 +398,7 @@ export function CanvasPanel({
             source={inspected.id}
             disabled={!!(readonly || inspected.locked || run.running)}
             report={onError}
-            created={(id) => {
-              select([id]);
-              setFocusId(id);
-              setDismissed(id);
-              void runner.run([id]);
-            }}
+            created={depthCreated}
           />
         )}
       {!shared &&
@@ -747,6 +748,11 @@ export function CanvasPanel({
             {state.ready ? (
               <CanvasViewport
                 selectionToolbar={selectionToolbar}
+                onDepthCreated={
+                  !shared && state.serverRuns && state.role === "owner" && !run.running && !creating
+                    ? depthCreated
+                    : undefined
+                }
                 onLayout={onLayout}
                 peers={presence.peers}
                 onCursor={presence.onCursor}
