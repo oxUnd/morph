@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { type CanvasDocument, type CanvasItem, emptyCanvas } from "./canvas";
 import { type CanvasGeneration, chooseVersion, recordVersions } from "./canvas-creative";
+import { createTask, taskInputs } from "./canvas-tasks";
 import { workflowFingerprint } from "./canvas-workflow";
 import type { ManagedFile } from "./files";
 import { SessionStream } from "./session-streams";
@@ -17,6 +18,7 @@ vi.mock("./api", () => ({
     listArtifacts: vi.fn(),
     fileMeta: vi.fn(),
     runCanvas: vi.fn(),
+    processMedia: vi.fn(),
     canvasRuns: vi.fn(),
     cancelCanvasRun: vi.fn(),
   },
@@ -145,6 +147,95 @@ async function setup(hold = false) {
 }
 
 describe("executable canvas workflows", () => {
+  it("submits an Agent task to the owning Chat with the retained version, without generating dependencies", async () => {
+    remote = recordVersions(remote, image.id, [file], "", "original", image.prompt);
+    const task = createTask(remote, [image.id], "agent", []);
+    remote = task.document;
+    const node = remote.items.find((item) => item.id === task.id);
+    if (node?.kind !== "generation") throw new Error("Task missing");
+    node.prompt = "Inspect the existing image";
+    vi.mocked(api.listCanvas).mockResolvedValueOnce({
+      workflow_api: true,
+      role: "owner",
+      nodes: [{ id: "board", meta: remote, updated_at: 1, revision: "saved" }],
+    });
+    const { runner, submit } = await setup();
+    const pending = runner.run([task.id]);
+    await vi.advanceTimersByTimeAsync(100);
+    await pending;
+    expect(runner.getSnapshot().error).toBeNull();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0][0]).toContain(node.prompt);
+    expect(submit.mock.calls[0][1]).toEqual([file]);
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    expect(remote.items.find((item) => item.id === task.id)).toMatchObject({
+      status: "completed",
+      output_text: "Generated creative brief",
+      run_turn_id: "turn-1",
+    });
+  });
+  it("uses only the two chosen media files and retains successive local results", async () => {
+    const video = { ...file, name: "source.mp4", path: "source.mp4", mime: "video/mp4" };
+    const audio = {
+      ...file,
+      name: "audio.m4a",
+      path: "audio.m4a",
+      mime: "audio/mp4",
+      type: "file" as const,
+    };
+    const input = { ...image, modality: "video" as const };
+    remote = recordVersions(
+      {
+        ...remote,
+        items: [input, { ...image, kind: "file", id: "sound", file: audio }],
+        edges: [],
+      },
+      input.id,
+      [video],
+      "",
+      "old",
+      input.prompt,
+    );
+    const task = createTask(remote, ["sound", input.id], "replace_audio", []);
+    remote = task.document;
+    expect(taskInputs(remote, task.id).map((item) => item.id)).toEqual([input.id, "sound"]);
+    const { runner, submit } = await setup();
+    vi.mocked(api.processMedia)
+      .mockResolvedValueOnce({ ...video, path: "result.mp4" })
+      .mockResolvedValueOnce({ ...video, path: "second.mp4" });
+    await runner.run([task.id]);
+    expect(runner.getSnapshot().error).toBeNull();
+    expect(api.processMedia).toHaveBeenCalledWith(
+      "session",
+      { operation: "replace_audio" },
+      [video, audio],
+      expect.any(AbortSignal),
+    );
+    await runner.run([task.id]);
+    const result = remote.items.find((item) => item.id === task.id);
+    if (result?.kind !== "generation") throw new Error("No processed video");
+    expect(result.versions).toHaveLength(2);
+    expect(result.status).toBe("completed");
+    expect(submit).not.toHaveBeenCalled();
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    expect(remote.items.find((item) => item.id === input.id)).toMatchObject({
+      versions: [{ turn_id: "old" }],
+    });
+  });
+  it("does not regenerate missing inputs or let errors fall through to the model", async () => {
+    const task = createTask(
+      { ...remote, items: [{ ...image, modality: "video" }], edges: [] },
+      [image.id],
+      "extract_audio",
+      [],
+    );
+    remote = task.document;
+    const { runner, submit } = await setup();
+    await runner.run([task.id]);
+    expect(runner.getSnapshot().error).toMatch(/saved result/);
+    expect(api.processMedia).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it("retains previous versions and the final choice when a new attempt is cancelled", async () => {
     remote = recordVersions(
       { ...remote, items: [image], edges: [] },

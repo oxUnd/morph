@@ -182,6 +182,21 @@ visible when collapsed. Check output size, length and result count beside
 Creative settings when available. Choose Generate or press Control/Command-Enter
 in the prompt after uploads finish and any excess references are resolved.
 
+
+Select existing cards and right-click, or drag a connection to empty space.
+For dubbing, drag the sound source onto the video and choose Replace audio.
+Check Picture and Audio, use Swap for two videos, then click Process. Local
+FFmpeg tasks can also mix sound, add a separate track, extract audio or a
+frame, trim, convert or join two videos. They use no model. Originals stay
+intact. Run tasks individually, using the selected results of upstream cards.
+Missing results must be produced separately. Repeating a task keeps versions.
+Stopping a local request stops waiting. A file may still appear in Files.
+
+Choose Ask Agent for a free-form instruction and click Run task. The owning
+Chat handles the text model, tools and approvals. The task keeps the reply.
+Turn artifacts can appear as file cards. For other files use the links in
+Chat. Batch generation skips task execution.
+
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
 still. During generation a scan line crosses the icon and a soft light moves
@@ -287,7 +302,7 @@ of the source type. Replacing a source preserves the input type, role and
 strength. Escape cancels the drag.
 Canvas options contains Snap, minimap, following results, tidy layout, import,
 exports and narrow-screen undo/redo. Run targets selected generation steps and
-recursively expands selected frames; with no selection it targets all steps.
+recursively expands selected frames; with no selection it targets all generation steps.
 Selecting only notes/files or an empty frame disables the primary Run instead of
 running the board. Its menu lists targets and connected dependencies, which Chat
 reuses only when their completed fingerprints match. Run entire workflow remains
@@ -490,6 +505,15 @@ Version review offers synchronized image zoom/pan, a before/after slider and
 synchronized video/audio playback, with history/settings and original prompts.
 It initially pairs the current version with another available version in one
 shared preview area.
+
+POST /api/sessions/:id/files/process accepts an owner request with operation
+and files (ordered root/path references with optional version). Use
+extract_audio, extract_frame, replace_audio, mix_audio, add_audio, trim_video,
+convert_video or merge_video. For audio edits supply the picture first.
+Frame and trim accept start_time in seconds (0 to 86400). Trim uses duration
+(1 to 360 seconds). Joining requires matching dimensions and both audio
+tracks. Install ffmpeg on the service PATH. The timeout is 120 seconds.
+Each input and the new output are limited to 64 MiB and storage quotas apply.
 
 Video depth extraction needs the optional vid_depth package on the server.
 The Canvas model catalog reports video_depth_available when the media tool

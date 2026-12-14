@@ -115,6 +115,21 @@ counts priority over long model aliases. **Model default** follows the selected
 model's recommendation. **Generate** and Ctrl/Cmd+Enter in the prompt
 require a nonblank prompt, finished uploads and valid reference counts.
 
+
+Select existing cards and right-click, or drag a connection to empty space.
+For dubbing, drag the sound source onto the video and choose Replace audio.
+Check Picture and Audio, use Swap for two videos, then click Process. Local
+FFmpeg tasks can also mix sound, add a separate track, extract audio or a
+frame, trim, convert or join two videos. They use no model. Originals stay
+intact. Run tasks individually, using the selected results of upstream cards.
+Missing results must be produced separately. Repeating a task keeps versions.
+Stopping a local request stops waiting. A file may still appear in Files.
+
+Choose Ask Agent for a free-form instruction and click Run task. The owning
+Chat handles the text model, tools and approvals. The task keeps the reply.
+Turn artifacts can appear as file cards. For other files use the links in
+Chat. Batch generation skips task execution.
+
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
 still. During generation a scan line crosses the icon and a soft light moves
@@ -245,7 +260,7 @@ Role, strength, percentage and disconnect stay within the panel width.
 **Canvas options** contains Snap, minimap, following results, tidy layout,
 JSON/media-package import and JSON, PNG, SVG, PDF and ZIP exports. Undo/redo remain available there on
 narrow layouts. **Run** recursively expands selected frames into generation steps;
-with no selection it targets all steps. Selecting only notes/files or an empty
+with no selection it targets all generation steps. Selecting only notes/files or an empty
 frame disables primary Run, never promoting that selection to the whole board.
 Its menu lists exact targets and connected dependencies, without promising reuse
 until matching fingerprints are checked. **Run entire workflow** remains explicit.

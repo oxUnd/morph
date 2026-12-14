@@ -41,6 +41,13 @@ static bool run_contains(const cJSON *array, const char *id)
 	return false;
 }
 
+static bool run_task(const cJSON *item)
+{
+	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(item, "settings");
+	return !strcmp(run_text(item, "kind"), "generation") &&
+	       canvas_task_modality(run_text(settings, "operation"));
+}
+
 static int run_dependencies(const cJSON *document, const char *id, cJSON *visited,
 			    cJSON *dependencies)
 {
@@ -56,6 +63,9 @@ static int run_dependencies(const cJSON *document, const char *id, cJSON *visite
 			continue;
 
 		const char *source = run_text(edge, "source");
+		if (run_task(run_item(document, source)))
+			continue;
+
 		if (!strcmp(run_text(run_item(document, source), "kind"), "generation")) {
 			if (!run_contains(dependencies, source) &&
 			    !cJSON_AddItemToArray(dependencies, cJSON_CreateString(source)))
@@ -72,6 +82,16 @@ static int run_dependencies(const cJSON *document, const char *id, cJSON *visite
 
 static int run_visit(const cJSON *document, const char *id, cJSON *visited, cJSON *steps)
 {
+	/* Tasks are materialized inputs. Never run their upstream graph again. */
+	const cJSON *input = run_item(document, id);
+	if (run_task(input)) {
+		if (!strcmp(run_text(input, "modality"), "text"))
+			return *run_text(input, "output_text") ? NB_OK : NB_ERR_NOT_FOUND;
+
+		return cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(input, "output_ids"))
+			? NB_OK : NB_ERR_NOT_FOUND;
+	}
+
 	if (run_contains(visited, id))
 		return NB_OK;
 
@@ -134,7 +154,7 @@ int canvas_run_plan(const cJSON *document, const cJSON *request, cJSON **out)
 	for (const cJSON *target = targets->child; target; target = target->next) {
 		const char *id = cJSON_GetStringValue(target);
 		const cJSON *node = id ? run_item(document, id) : NULL;
-		if (!node || strcmp(run_text(node, "kind"), "generation"))
+		if (!node || run_task(node) || strcmp(run_text(node, "kind"), "generation"))
 			return NB_ERR_INVAL;
 
 		rc = run_visit(document, id, visited, steps);

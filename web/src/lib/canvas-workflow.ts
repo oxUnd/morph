@@ -1,5 +1,5 @@
 import { api, errorMessage } from "./api";
-import type { CanvasDocument, CanvasItem } from "./canvas";
+import { type CanvasDocument, type CanvasItem, canvasFile } from "./canvas";
 import {
   currentVersion,
   generationVersions,
@@ -10,6 +10,9 @@ import {
 import { workflowOrder } from "./canvas-document";
 import { canvasDeadline, canvasRequest } from "./canvas-request";
 import type { CanvasResource, CanvasRunState } from "./canvas-resources";
+import { canvasSelectionContext } from "./canvas-selection";
+import { editFiles, taskInputs, taskOf } from "./canvas-tasks";
+import type { ManagedFile } from "./files";
 import type { SessionStream } from "./session-streams";
 
 type Generation = Extract<CanvasItem, { kind: "generation" }>;
@@ -42,6 +45,9 @@ export async function workflowFingerprint(document: CanvasDocument, id: string):
             }),
           }
         : {}),
+      roles: taskOf(item)
+        ? document.edges?.filter((edge) => edge.target === id).map((edge) => edge.role)
+        : undefined,
       inputs: (document.edges ?? [])
         .filter((edge) => edge.target === id)
         .map((edge) => input(edge.source, next, true)),
@@ -54,6 +60,7 @@ export async function workflowFingerprint(document: CanvasDocument, id: string):
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 interface WorkflowSnapshot {
+  taskTurn?: string;
   remoteStatus?: CanvasRunState["status"];
   queues?: Record<string, { call: string; text: string }>;
   running: boolean;
@@ -119,11 +126,22 @@ export class CanvasWorkflow {
     );
   }
   run = async (targets: string[], revision?: { nodeId: string; versionId: string }) => {
-    if (this.stream.canvas.getSnapshot().serverRuns) {
+    if (this.state.running) return;
+    const snapshot = this.stream.canvas.getSnapshot();
+    const task = targets.some((id) =>
+      taskOf(snapshot.document.items.find((item) => item.id === id)),
+    );
+    if (task && (targets.length !== 1 || revision)) {
+      this.update({
+        error:
+          "Run each task separately using its saved inputs. Select only generation steps for a batch.",
+      });
+      return;
+    }
+    if (snapshot.serverRuns && !task) {
       await this.runRemote(targets, revision);
       return;
     }
-    if (this.state.running) return;
     const store = this.stream.canvas;
     const session = this.stream.getSnapshot();
     if (store.getSnapshot().role !== "owner") {
@@ -162,7 +180,16 @@ export class CanvasWorkflow {
     const signal = this.controller.signal;
     let stepDeadline: ReturnType<typeof canvasDeadline> | undefined;
     const release = this.stream.retain();
-    this.update({ running: true, completed: 0, total: order.length, error: null });
+    this.remoteEpoch++;
+    this.update({
+      running: true,
+      completed: 0,
+      total: order.length,
+      error: null,
+      steps: [],
+      remoteStatus: undefined,
+      active: [],
+    });
     try {
       for (const id of order) {
         stepDeadline?.dispose();
@@ -170,13 +197,15 @@ export class CanvasWorkflow {
         const stepSignal = stepDeadline.signal;
         signal.throwIfAborted();
         const node = this.node(id);
+        const operation = taskOf(node);
+        if (task !== !!operation) throw new Error("The task changed. Review its inputs and retry.");
         if (
           node.settings?.model ||
           node.settings?.model_key ||
           node.settings?.style ||
           node.settings?.seed !== undefined ||
           (node.settings?.count ?? 1) > 1 ||
-          (node.settings?.operation && node.settings.operation !== "generate")
+          (!operation && node.settings?.operation && node.settings.operation !== "generate")
         )
           throw new Error(
             "Update the canvas server to use structured model settings, batches and local model edits.",
@@ -199,12 +228,34 @@ export class CanvasWorkflow {
             "This step reached its 300-version limit. Create a new step to continue.",
           );
         this.update({ current: id });
-        this.patch(id, { status: "running", error: undefined, run_turn_id: undefined });
+        if (!operation)
+          this.patch(id, { status: "running", error: undefined, run_turn_id: undefined });
         await canvasRequest(store.flush(), stepSignal);
         signal.throwIfAborted();
         if (store.getSnapshot().dirty || store.getSnapshot().error)
           throw new Error("Save the canvas and resolve synchronization conflicts before running.");
         const current = store.getSnapshot().document;
+        if (operation) {
+          if (
+            store.getSnapshot().conflicts.length ||
+            store.getSnapshot().role !== "owner" ||
+            this.node(id).locked ||
+            (await workflowFingerprint(current, id)) !== fingerprint
+          )
+            throw new Error("Task inputs changed. Review and run again.");
+          stepSignal.throwIfAborted();
+          if (operation !== "agent") {
+            const files = editFiles(current, node, operation);
+            const output = await canvasRequest(
+              api.processMedia(this.stream.id, node.settings ?? {}, files, stepSignal),
+              stepSignal,
+            );
+            if (!output.mime.startsWith(`${node.modality}/`))
+              throw new Error("Unexpected processed file type.");
+            await this.finishTask(node, fingerprint, [output], "", stepSignal);
+            continue;
+          }
+        }
         const inputs = (current.edges ?? [])
           .filter((edge) => edge.target === id)
           .map((edge) => current.items.find((item) => item.id === edge.source))
@@ -240,28 +291,46 @@ export class CanvasWorkflow {
               ? [item.output_text]
               : [],
         );
-        const prompt = [
-          `Run this ${node.modality} generation step using the configured ${node.modality} model and normal tool permissions.`,
-          `Requested result:\n${node.prompt}`,
-          revising
-            ? "Revise the selected previous result according to the requested direction. Use it as the starting point and preserve the previous file."
-            : "",
-          revising?.text ? `Selected previous result:\n${revising.text}` : "",
-          node.settings?.size ? `Requested size: ${node.settings.size}` : "",
-          node.settings?.duration ? `Requested duration: ${node.settings.duration} seconds.` : "",
-          text.length ? `Connected input text:\n${text.join("\n\n")}` : "",
-          "Return the generated content or files. Keep original reference files unchanged.",
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-        const submitted = this.stream.submitCanvasPrompt(prompt, files).then((id) => {
-          if (id && stepSignal.aborted)
-            void api.postAction(this.stream.id, "cancel", { turn_id: id }).catch(() => {});
-          return id;
-        });
+        const selected =
+          operation === "agent"
+            ? canvasSelectionContext(current, taskInputs(current, id))
+            : undefined;
+        const prompt = selected
+          ? [
+              node.prompt,
+              "Work on these existing Canvas inputs in this Chat. Preserve the originals and do not run upstream steps. Use local tools such as FFmpeg for media editing. Do not call generation models unless explicitly requested. Return Markdown links to each new file using morph-file://workspace/ or morph-file://output/ with a relative path.",
+              selected.context,
+              selected.notes,
+            ]
+              .filter(Boolean)
+              .join("\n\n")
+          : [
+              `Run this ${node.modality} generation step using the configured ${node.modality} model and normal tool permissions.`,
+              `Requested result:\n${node.prompt}`,
+              revising
+                ? "Revise the selected previous result according to the requested direction. Use it as the starting point and preserve the previous file."
+                : "",
+              revising?.text ? `Selected previous result:\n${revising.text}` : "",
+              node.settings?.size ? `Requested size: ${node.settings.size}` : "",
+              node.settings?.duration
+                ? `Requested duration: ${node.settings.duration} seconds.`
+                : "",
+              text.length ? `Connected input text:\n${text.join("\n\n")}` : "",
+              "Return the generated content or files. Keep original reference files unchanged.",
+            ]
+              .filter(Boolean)
+              .join("\n\n");
+        const submitted = this.stream
+          .submitCanvasPrompt(prompt, selected?.files ?? files)
+          .then((id) => {
+            if (id && stepSignal.aborted)
+              void api.postAction(this.stream.id, "cancel", { turn_id: id }).catch(() => {});
+            return id;
+          });
         this.turnId = (await canvasRequest(submitted, stepSignal)) ?? null;
         if (!this.turnId) throw new Error("The workflow turn was not accepted.");
-        this.patch(id, { run_turn_id: this.turnId });
+        if (!operation) this.patch(id, { run_turn_id: this.turnId });
+        else this.update({ taskTurn: this.turnId });
         await canvasRequest(this.waitForTurn(this.turnId, stepSignal), stepSignal);
         signal.throwIfAborted();
         const turnId = this.turnId;
@@ -287,13 +356,29 @@ export class CanvasWorkflow {
         }
         const outputs = [];
         for (const artifact of results) {
-          if (node.modality === "text" || !artifact.mime.startsWith(`${node.modality}/`)) continue;
+          if (
+            !operation &&
+            (node.modality === "text" || !artifact.mime.startsWith(`${node.modality}/`))
+          )
+            continue;
           outputs.push(
             await canvasRequest(
               api.fileMeta(this.stream.id, { path: "", artifact: artifact.id }, stepSignal),
               stepSignal,
             ),
           );
+        }
+        if (operation === "agent") {
+          if (!outputs.length && !final.trim())
+            throw new Error("No response was returned. Check Chat before retrying.");
+          await this.finishTask(
+            node,
+            fingerprint,
+            outputs,
+            final || "Files saved to the canvas.",
+            stepSignal,
+          );
+          continue;
         }
         if (node.modality !== "text" && !outputs.length)
           throw new Error(
@@ -320,16 +405,24 @@ export class CanvasWorkflow {
       }
     } catch (error) {
       const cancelled = signal.aborted;
+      const local =
+        task &&
+        !this.turnId &&
+        taskOf(document.items.find((item) => item.id === this.state.current)) !== "agent";
       if (this.state.current)
         this.patch(this.state.current, {
           status: cancelled ? "cancelled" : "failed",
           error: cancelled
-            ? "Cancellation requested; completed outputs remain in the conversation."
+            ? local
+              ? "Stopped waiting. The file may still be saved in Files."
+              : "Cancellation requested; completed outputs remain in the conversation."
             : errorMessage(error).slice(0, 2000),
         });
       this.update({
         error: cancelled
-          ? "Workflow stopped. Completed effects and files are retained."
+          ? local
+            ? "Stopped waiting. Check Files before retrying."
+            : "Workflow stopped. Completed effects and files are retained."
           : errorMessage(error),
       });
       if (this.turnId && this.stream.getSnapshot().state.turnId === this.turnId)
@@ -338,11 +431,62 @@ export class CanvasWorkflow {
       stepDeadline?.dispose();
       this.controller = null;
       this.turnId = null;
-      this.update({ running: false, current: null });
+      this.update({ running: false, current: null, taskTurn: undefined });
       release();
       void store.flush();
     }
   };
+  private async finishTask(
+    node: Generation,
+    fingerprint: string,
+    files: ManagedFile[],
+    text: string,
+    signal: AbortSignal,
+  ) {
+    const store = this.stream.canvas;
+    const current = store.getSnapshot().document;
+    const changed = (await workflowFingerprint(current, node.id)) !== fingerprint;
+    signal.throwIfAborted();
+    if (
+      changed ||
+      store.getSnapshot().document !== current ||
+      this.node(node.id).locked ||
+      store.getSnapshot().role !== "owner"
+    )
+      throw new Error("Task changed. Files remain in the session.");
+    const turn = this.turnId ?? undefined;
+    const result = recordVersions(current, node.id, files, text, turn, node.prompt);
+    if (node.modality === "text") {
+      let offset = 0;
+      for (const file of files) {
+        if (result.items.some((item) => item.kind === "file" && sameCanvasFile(item.file, file)))
+          continue;
+        result.items.push({
+          id: crypto.randomUUID(),
+          kind: "file",
+          file: canvasFile(file),
+          provenance: { turn_id: turn, prompt: node.prompt },
+          x: Math.min(100000, node.x + node.width + 48 + (offset % 3) * 312),
+          y: Math.min(100000, node.y + Math.floor(offset / 3) * 272),
+          width: 280,
+          height: 240,
+        });
+        offset++;
+      }
+    }
+    store.change({
+      ...result,
+      items: result.items.map((item) =>
+        item.id === node.id && item.kind === "generation"
+          ? { ...item, status: "completed", error: undefined, run_turn_id: turn, fingerprint }
+          : item,
+      ),
+    });
+    await canvasRequest(store.flush(), signal);
+    if (store.getSnapshot().error || store.getSnapshot().dirty)
+      throw new Error(store.getSnapshot().error || "Could not save the task result.");
+    this.update({ completed: 1 });
+  }
   cancel = async (nodeId?: string) => {
     this.remoteEpoch++;
     if (!nodeId) this.controller?.abort();
@@ -408,6 +552,7 @@ export class CanvasWorkflow {
       !store.getSnapshot().serverRuns ||
       store.getSnapshot().role !== "owner" ||
       this.remoteSubmitting ||
+      this.controller ||
       this.remoteSyncing
     )
       return;

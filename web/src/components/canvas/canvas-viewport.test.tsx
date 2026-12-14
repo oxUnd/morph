@@ -274,6 +274,68 @@ describe("canvas interaction", () => {
     expect(screen.queryByRole("region", { name: "Selected connection" })).toBeNull();
   });
 
+  it("offers a connected Agent task from a note without changing the source", async () => {
+    const { store, header } = await setup();
+    fireEvent.contextMenu(header, { clientX: 300, clientY: 200 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Ask Agent" }));
+    const doc = store.getSnapshot().document;
+    expect(doc.items[0]).toEqual(note);
+    expect(doc.items[1]).toMatchObject({
+      settings: { operation: "agent" },
+      prompt: "",
+      status: "idle",
+    });
+    expect(doc.edges).toMatchObject([{ source: note.id, target: doc.items[1].id }]);
+  });
+  it("offers audio editing when dragging a soundtrack onto a finished video", async () => {
+    const { area, store } = await setup();
+    const video: CanvasItem = {
+      kind: "generation",
+      title: "Picture",
+      id: "main",
+      modality: "video",
+      prompt: "Film",
+      x: 350,
+      y: 0,
+      width: 220,
+      height: 200,
+      versions: [{ id: "v", file_id: "clip", created_at: 1, prompt: "Film" }],
+      active_version: "v",
+    };
+    const audio: CanvasItem = {
+      kind: "generation",
+      title: "Sound",
+      id: "sound",
+      modality: "audio",
+      prompt: "Piano",
+      x: 0,
+      y: 0,
+      width: 220,
+      height: 200,
+    };
+    act(() => store.edit([video, audio]));
+    const world = area.querySelector("[data-canvas-world]") as HTMLElement;
+    const [x, y, zoom] = world.style.transform.match(/-?[\d.]+/g)?.map(Number) ?? [];
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Connect from Sound" }), {
+      button: 0,
+      pointerId: 1,
+    });
+    const end = { clientX: x + 365 * zoom, clientY: y + 40 * zoom, pointerId: 1 };
+    fireEvent.pointerMove(area, end);
+    fireEvent.pointerUp(area, end);
+    expect(screen.getByRole("menuitem", { name: "Connect as reference" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Replace audio" }));
+    const doc = store.getSnapshot().document;
+    expect(doc.items[2]).toMatchObject({
+      modality: "video",
+      settings: { operation: "replace_audio" },
+    });
+    expect(doc.edges).toMatchObject([
+      { source: "main", role: "subject" },
+      { source: "sound", role: "reference" },
+    ]);
+  });
+
   it("draws a connection to a step, then creates one on empty space without running it", async () => {
     const { area, store } = await setup();
     const target: CanvasItem = {

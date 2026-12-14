@@ -1,0 +1,178 @@
+import { ArrowDownUp, Check, Loader2, TriangleAlert } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { useSessionStreams } from "@/hooks/use-session-stream";
+import { canvasOutputType } from "@/lib/canvas";
+import {
+  type CanvasGeneration,
+  canvasReferenceLabel,
+  currentVersion,
+  versionFile,
+} from "@/lib/canvas-creative";
+import type { CanvasStore } from "@/lib/canvas-store";
+import { availableTasks, type Task, taskInputs, tasks } from "@/lib/canvas-tasks";
+import { toolDisplayName } from "@/lib/tool-labels";
+import { CanvasButton as Button } from "./canvas-button";
+import { CanvasInput } from "./canvas-fields";
+
+export function TaskActivity({ sessionId, turn }: { sessionId: string; turn: string }) {
+  const stream = useSessionStreams().get(sessionId);
+  const { state } = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
+  const calls = new Map<string, { name: string; status: string }>();
+  for (const item of state.items) {
+    if (item.turnId !== turn || item.kind !== "tool") continue;
+    calls.set(item.toolCallId, {
+      name: toolDisplayName(item.tool, item.args),
+      status: item.status,
+    });
+  }
+  return (
+    <section
+      className="min-h-16 flex-1 overflow-y-auto px-3 py-1 text-xs"
+      aria-label="Task activity"
+    >
+      {state.pending.some((item) => item.turnId === turn) && (
+        <p className="text-primary">Waiting for input in Chat</p>
+      )}
+      {!calls.size && <span className="text-muted-foreground">Working in Chat…</span>}
+      {[...calls.entries()].slice(-4).map(([id, call]) => (
+        <div key={id} className="flex items-center gap-2 py-1">
+          {call.status === "running" ? (
+            <Loader2 className="size-3 motion-safe:animate-spin" />
+          ) : call.status === "done" ? (
+            <Check className="size-3 text-primary" />
+          ) : (
+            <TriangleAlert className="size-3 text-warning" />
+          )}
+          <span className="truncate">{call.name}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function TaskControls({
+  task,
+  node,
+  store,
+  disabled,
+  onReference,
+}: {
+  task: Task;
+  node: CanvasGeneration;
+  store: CanvasStore;
+  disabled: boolean;
+  onReference: (id: string) => void;
+}) {
+  const doc = store.getSnapshot().document;
+  const inputs = taskInputs(doc, node.id);
+  const pair = inputs.length === 2 && task !== "agent";
+  const swap = pair && inputs.every((item) => canvasOutputType(item) === "video");
+  function update(key: "duration" | "start_time", value: number) {
+    if (!Number.isFinite(value)) return;
+    store.edit(
+      doc.items.map((item) =>
+        item.id === node.id ? { ...node, settings: { ...node.settings, [key]: value } } : item,
+      ),
+      `timing:${node.id}:${key}`,
+    );
+  }
+  return (
+    <div className="space-y-2 text-[11px]">
+      <div className="flex items-center gap-2 text-primary">
+        <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium">
+          {task === "agent" ? "Chat agent" : "Local · FFmpeg"}
+        </span>
+        <span className="text-muted-foreground">
+          {inputs.length} input{inputs.length === 1 ? "" : "s"}
+        </span>
+        {swap && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto h-6 text-[11px]"
+            disabled={disabled}
+            onClick={() =>
+              store.change({
+                ...doc,
+                edges: doc.edges?.map((edge) =>
+                  edge.target !== node.id
+                    ? edge
+                    : { ...edge, role: edge.source === inputs[1].id ? "subject" : "reference" },
+                ),
+              })
+            }
+          >
+            <ArrowDownUp />
+            Swap
+          </Button>
+        )}
+      </div>
+      <div className="max-h-24 space-y-1 overflow-y-auto">
+        {inputs.map((item, index) => {
+          const file =
+            item.kind === "generation"
+              ? versionFile(doc, currentVersion(doc, item))?.file
+              : undefined;
+          const label = item.title?.trim() || file?.name || canvasReferenceLabel(item);
+          const role = pair
+            ? task === "merge_video"
+              ? index
+                ? "Second"
+                : "First"
+              : index
+                ? "Audio"
+                : "Picture"
+            : `Input ${index + 1}`;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onReference(item.id)}
+              className="flex w-full items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
+              aria-label={`${role} ${label}`}
+              title={label}
+            >
+              <span className="w-12 shrink-0 text-muted-foreground">{role}</span>
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="leading-4 text-muted-foreground">
+        {availableTasks(inputs).includes(task)
+          ? tasks[task].hint
+          : "Connect compatible inputs in Properties."}
+      </p>
+      {(task === "trim_video" || task === "extract_frame") && (
+        <div className="flex gap-2">
+          <label>
+            Start (s)
+            <CanvasInput
+              disabled={disabled}
+              type="number"
+              min={0}
+              max={86400}
+              step="any"
+              value={node.settings?.start_time ?? 0}
+              onChange={(e) => update("start_time", e.target.valueAsNumber)}
+            />
+          </label>
+          {task === "trim_video" && (
+            <label>
+              Length (s)
+              <CanvasInput
+                disabled={disabled}
+                type="number"
+                min={1}
+                max={360}
+                step="any"
+                value={node.settings?.duration ?? 5}
+                onChange={(e) => update("duration", e.target.valueAsNumber)}
+              />
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

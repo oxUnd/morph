@@ -548,6 +548,29 @@ static bool canvas_numbered_edits(const cJSON *settings)
 	return true;
 }
 
+/* Explicit tasks use selected results as inputs, never implicit generation. */
+const char *canvas_task_modality(const char *operation)
+{
+	if (!operation)
+		return NULL;
+
+	if (!strcmp(operation, "agent"))
+		return "text";
+
+	if (!strcmp(operation, "extract_audio"))
+		return "audio";
+
+	if (!strcmp(operation, "extract_frame"))
+		return "image";
+
+	if (!strcmp(operation, "replace_audio") || !strcmp(operation, "mix_audio") ||
+	    !strcmp(operation, "add_audio") || !strcmp(operation, "trim_video") ||
+	    !strcmp(operation, "merge_video") || !strcmp(operation, "convert_video"))
+		return "video";
+
+	return NULL;
+}
+
 static bool canvas_creative_settings(const cJSON *settings)
 {
 	if (!settings)
@@ -608,6 +631,24 @@ static bool canvas_creative_settings(const cJSON *settings)
 	}
 
 	const char *operation = json_text(settings, "operation");
+	if (canvas_task_modality(operation)) {
+		bool trim = !strcmp(operation, "trim_video");
+		bool timed = trim || !strcmp(operation, "extract_frame");
+		for (const cJSON *field = settings->child; field; field = field->next) {
+			if (!strcmp(field->string, "operation"))
+				continue;
+
+			if (timed && !strcmp(field->string, "start_time") &&
+			    canvas_number(settings, "start_time", 0, 86400))
+				continue;
+
+			if (!trim || strcmp(field->string, "duration"))
+				return false;
+		}
+
+		return !trim || cJSON_HasObjectItem(settings, "duration");
+	}
+
 	if (cJSON_GetObjectItemCaseSensitive(settings, "operation") &&
 	    (!operation || (strcmp(operation, "generate") && strcmp(operation, "inpaint") &&
 			    strcmp(operation, "expand") && strcmp(operation, "remove_background") &&
@@ -736,7 +777,8 @@ int canvas_document_validate(const cJSON *document)
 			const cJSON *parameters =
 				cJSON_GetObjectItemCaseSensitive(item, "settings");
 			const char *operation = json_text(parameters, "operation");
-			if (!canvas_creative_settings(parameters) ||
+			const char *task = canvas_task_modality(operation);
+			if (!canvas_creative_settings(parameters) || (task && strcmp(task, modality)) ||
 			    (operation && !strcmp(operation, "depth") && strcmp(modality, "video")) ||
 			    (cJSON_GetObjectItemCaseSensitive(parameters, "edits") &&
 			     strcmp(modality, "image")))

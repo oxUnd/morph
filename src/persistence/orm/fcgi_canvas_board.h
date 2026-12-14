@@ -12,6 +12,7 @@ struct session_store;
 #define FCGI_CANVAS_ITEM_LIMIT 3300
 #define FCGI_CANVAS_BYTES_LIMIT (8U * 1024U * 1024U)
 
+const char *canvas_task_modality(const char *operation);
 int canvas_document_validate(const cJSON *document);
 bool canvas_document_references_retained(const cJSON *before, const cJSON *after);
 int canvas_document_object_count(const cJSON *items);

@@ -12,11 +12,14 @@ import {
   versionFile,
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { GenerationElapsed, GenerationGlow, OutputPreview, promptHints } from "./canvas-prompt";
+import { taskIcons } from "./canvas-task-actions";
+import { TaskActivity, TaskControls } from "./canvas-task-controls";
 import { CanvasTextarea } from "./canvas-textarea";
 import { CanvasVersionReview } from "./canvas-versions";
 
@@ -48,9 +51,14 @@ export function CanvasGeneration({
   const versions = generationVersions(document, node);
   const current = currentVersion(document, node);
   const file = versionFile(document, current);
-  const inputs = (document.edges ?? [])
-    .filter((edge) => edge.target === node.id)
-    .flatMap((edge) => document.items.find((item) => item.id === edge.source) ?? []);
+  const task = taskOf(node);
+  const local = task && task !== "agent";
+  const TaskIcon = task ? taskIcons[task] : undefined;
+  const inputs = task
+    ? taskInputs(document, node.id)
+    : (document.edges ?? [])
+        .filter((edge) => edge.target === node.id)
+        .flatMap((edge) => document.items.find((item) => item.id === edge.source) ?? []);
   const referenceLabels = inputs.map(canvasReferenceLabel);
   const prompt = useRef<HTMLTextAreaElement>(null);
   const controlsId = useId();
@@ -59,8 +67,14 @@ export function CanvasGeneration({
   const running =
     progress.running && (progress.current === node.id || progress.active.includes(node.id));
   const branchStop = !!step && step.agent_id !== "/root";
-  const stopLabel = branchStop ? "Stop this branch" : "Stop entire workflow";
-  const error = step?.error || node.error;
+  const stopLabel = local
+    ? "Stop waiting"
+    : task
+      ? "Stop task"
+      : branchStop
+        ? "Stop this branch"
+        : "Stop entire workflow";
+  const error = running && task ? undefined : step?.error || node.error;
   const depth = node.settings?.operation === "depth";
   const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
   const busy = running || (participating && !!step) || (!step && node.status === "running");
@@ -81,23 +95,42 @@ export function CanvasGeneration({
     }
     lastVersion.current = current?.id;
   }, [busy, current?.id]);
+  const action = task
+    ? current
+      ? "Run again"
+      : local
+        ? "Process"
+        : "Run task"
+    : depth
+      ? "Extract depth"
+      : current
+        ? "Generate again"
+        : "Generate";
   const status = stopping
     ? "Stopping…"
     : waiting
       ? (queue ?? "Queued…")
       : animating
-        ? depth
-          ? "Extracting depth…"
-          : "Generating…"
+        ? task
+          ? local
+            ? "Processing…"
+            : "Working in Chat…"
+          : depth
+            ? "Extracting depth…"
+            : "Generating…"
         : step?.status === "cancelled"
           ? "Branch stopped"
           : error
-            ? "Generation failed"
+            ? task
+              ? "Task failed"
+              : "Generation failed"
             : node.status === "stale"
               ? "Direction changed"
               : current
                 ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
-                : "Ready to create";
+                : task
+                  ? "Ready to run"
+                  : "Ready to create";
   useEffect(() => {
     if (selected && !node.prompt) {
       setDetailsOpen(true);
@@ -147,8 +180,19 @@ export function CanvasGeneration({
             </span>
           )}
         </div>
+      ) : task && TaskIcon ? (
+        <div className="relative mx-3 flex min-h-6 flex-1 items-center justify-center overflow-hidden rounded-lg bg-primary/5 text-primary">
+          {animating && <GenerationGlow />}
+          <div className="flex items-center gap-2 text-xs">
+            <TaskIcon className="size-4" />
+            {local ? "No model required" : "Use existing inputs"}
+          </div>
+        </div>
       ) : (
         <OutputPreview modality={node.modality} busy={animating} />
+      )}
+      {running && task === "agent" && progress.taskTurn && (
+        <TaskActivity sessionId={store.sessionId} turn={progress.taskTurn} />
       )}
       {error && (
         <p
@@ -163,7 +207,16 @@ export function CanvasGeneration({
         hidden={!expanded}
         className={cn("min-w-0 max-w-full shrink-0 space-y-2 px-3 pt-3", !expanded && "hidden")}
       >
-        {inputs.length > 0 && (
+        {task && (
+          <TaskControls
+            task={task}
+            node={node}
+            store={store}
+            disabled={!!readonly}
+            onReference={onReference}
+          />
+        )}
+        {!task && inputs.length > 0 && (
           <details
             aria-label="Creation references"
             className="min-w-0 max-w-full text-[11px] text-muted-foreground"
@@ -195,27 +248,35 @@ export function CanvasGeneration({
             </ol>
           </details>
         )}
-        <CanvasTextarea
-          inputRef={prompt}
-          aria-label="Generation node prompt"
-          disabled={readonly}
-          maxLength={20_000}
-          value={node.prompt}
-          placeholder={current ? "Describe the next change…" : promptHints[node.modality]}
-          className="block h-20 w-full resize-none rounded-lg bg-transparent text-[13px] leading-5 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
-          onText={(text) =>
-            store.edit(
-              document.items.map((item) =>
-                item.id === node.id && item.kind === "generation"
-                  ? { ...item, prompt: text }
-                  : item,
-              ),
-              `direction:${node.id}`,
-            )
-          }
-        />
+        {!local && (
+          <CanvasTextarea
+            inputRef={prompt}
+            aria-label={task ? "Agent task instructions" : "Generation node prompt"}
+            disabled={readonly}
+            maxLength={20_000}
+            value={node.prompt}
+            placeholder={
+              task
+                ? "What should the agent do with these inputs?"
+                : current
+                  ? "Describe the next change…"
+                  : promptHints[node.modality]
+            }
+            className="block h-20 w-full resize-none rounded-lg bg-transparent text-[13px] leading-5 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+            onText={(text) =>
+              store.edit(
+                document.items.map((item) =>
+                  item.id === node.id && item.kind === "generation"
+                    ? { ...item, prompt: text }
+                    : item,
+                ),
+                `direction:${node.id}`,
+              )
+            }
+          />
+        )}
         <div className="flex flex-wrap items-center gap-1 empty:hidden">
-          {current && !depth && (
+          {current && !depth && !task && (
             <Button
               size="sm"
               variant="outline"
@@ -287,18 +348,34 @@ export function CanvasGeneration({
             onClick={() => void runner.cancel(branchStop ? node.id : undefined)}
           >
             <Square />
-            {expanded && (branchStop ? "Stop branch" : "Stop workflow")}
+            {expanded && (task ? stopLabel : branchStop ? "Stop branch" : "Stop workflow")}
           </Button>
         ) : (
           <Button
             size={expanded ? "sm" : "icon-sm"}
-            disabled={!canRun || readonly || progress.running || !node.prompt.trim()}
-            aria-label={depth ? "Run depth extraction" : `Generate ${node.modality}`}
-            title={depth ? "Run depth extraction" : current ? "Generate again" : "Generate"}
+            disabled={
+              !canRun ||
+              readonly ||
+              progress.running ||
+              !node.prompt.trim() ||
+              (!!task && !availableTasks(inputs).includes(task))
+            }
+            aria-label={
+              task ? action : depth ? "Run depth extraction" : `Generate ${node.modality}`
+            }
+            title={
+              task
+                ? action
+                : depth
+                  ? "Run depth extraction"
+                  : current
+                    ? "Generate again"
+                    : "Generate"
+            }
             className="h-7 rounded-lg px-2 text-[11px]"
             onClick={() => void runner.run([node.id])}
           >
-            {expanded && (depth ? "Extract depth" : current ? "Generate again" : "Generate")}
+            {expanded && action}
             <ArrowUpRight />
           </Button>
         )}

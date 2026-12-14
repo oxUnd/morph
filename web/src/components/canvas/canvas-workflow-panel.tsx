@@ -19,6 +19,7 @@ import { useCanvas } from "@/lib/canvas-context";
 import { canvasInputLabel, canvasReferenceLabel } from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { taskOf, tasks } from "@/lib/canvas-tasks";
 import { CanvasButton as Button } from "./canvas-button";
 import { DepthSettings } from "./canvas-depth";
 import { CanvasInput, CanvasSummary } from "./canvas-fields";
@@ -40,10 +41,14 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
   const nodes = state.document.items.filter((item) => item.kind === "generation");
   if (!nodes.length) return null;
   const targets = canvasRunSelection(state.document, selected);
-  const effective = selected.length ? targets : nodes.map((item) => item.id);
+  const batch = nodes.filter((node) => !taskOf(node)).map((node) => node.id);
+  const effective = selected.length ? targets : batch;
+  const hasTask = nodes.some((node) => targets.includes(node.id) && taskOf(node));
+  const mixed = hasTask && targets.length > 1;
+  const single = hasTask && !mixed;
   const scope = canvasRunScope(state.document, effective);
   const disabled = state.role !== "owner" || !state.ready || shared;
-  const selectionUnavailable = selected.length > 0 && !targets.length;
+  const selectionUnavailable = !effective.length || mixed;
   if (progress.running)
     return (
       <Button
@@ -65,13 +70,21 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         size="sm"
         className="rounded-r-none shadow-none"
         disabled={disabled || selectionUnavailable}
-        aria-label={selected.length ? "Run selected" : "Run all"}
+        aria-label={
+          selected.length
+            ? "Run selected"
+            : nodes.length !== batch.length
+              ? "Run generation steps"
+              : "Run all"
+        }
         title={
-          selectionUnavailable
-            ? "Select a generation step or a frame containing steps to run."
-            : selected.length
-              ? `Run ${targets.length} selected steps${scope.dependencies.length ? ` with ${scope.dependencies.length} connected dependencies` : ""}`
-              : `Run all ${nodes.length} steps`
+          mixed
+            ? "Run one task at a time."
+            : selectionUnavailable
+              ? "Select a generation step or a frame containing steps to run."
+              : selected.length
+                ? `Run ${targets.length} selected steps${scope.dependencies.length ? ` with ${scope.dependencies.length} connected dependencies` : ""}`
+                : `Run all ${batch.length} generation steps`
         }
         onClick={() => {
           if (effective.length) void runner.run(effective);
@@ -95,8 +108,17 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         }
       >
         <section aria-label="Workflow execution scope" className="px-2 py-2 text-[11px]">
+          {nodes.length !== batch.length && (
+            <p className="mb-1 text-muted-foreground">
+              Run tasks individually. Batch runs only include generation steps.
+            </p>
+          )}
           {selectionUnavailable ? (
-            <p className="text-muted-foreground">This selection has no generation steps.</p>
+            <p className="text-muted-foreground">
+              {mixed
+                ? "Select one task or only generation steps."
+                : "This selection has no generation steps."}
+            </p>
           ) : (
             <>
               <p className="font-medium">
@@ -131,18 +153,19 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         </section>
         <CanvasMenuAction
           icon={Play}
-          disabled={!targets.length}
+          disabled={!targets.length || mixed}
           onClick={() => void runner.run(targets)}
-          description="Include connected dependencies"
+          description={single ? "Use current results only" : "Include connected dependencies"}
         >
           Run selected steps
         </CanvasMenuAction>
         <CanvasMenuAction
           icon={Play}
-          onClick={() => void runner.run(nodes.map((item) => item.id))}
-          description={`Rerun all ${nodes.length} generation steps`}
+          disabled={!batch.length}
+          onClick={() => void runner.run(batch)}
+          description={`Rerun all ${batch.length} generation steps`}
         >
-          Run entire workflow
+          {batch.length === nodes.length ? "Run entire workflow" : "Run generation steps"}
         </CanvasMenuAction>
       </CanvasMenu>
     </div>
@@ -159,15 +182,22 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
     !!progress.error &&
     progress.steps.some((step) => !["completed", "reused"].includes(step.status));
   if (!progress.error && !progress.running) return null;
+  const task = taskOf(
+    store.getSnapshot().document.items.find((item) => item.id === progress.current),
+  );
   return (
     <p
       role={progress.error ? "alert" : "status"}
       className={`px-3 py-2 text-xs ${progress.error ? "text-destructive" : "text-muted-foreground"}`}
     >
       {progress.error ??
-        (store.getSnapshot().serverRuns
-          ? `Chat is running this workflow · ${progress.completed} of ${progress.total} completed · ${progress.active.length} active steps. Follow progress and approvals in the conversation; results stay in their steps.`
-          : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
+        (task
+          ? task === "agent"
+            ? "Working in Chat. Check the conversation for approvals."
+            : "Processing locally with FFmpeg. No model call."
+          : store.getSnapshot().serverRuns
+            ? `Chat is running this workflow · ${progress.completed} of ${progress.total} completed · ${progress.active.length} active steps. Follow progress and approvals in the conversation; results stay in their steps.`
+            : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
       {canRetry && (
         <Button
           size="sm"
@@ -240,6 +270,7 @@ export function CanvasWorkflowPanel({
   const Icon = node.kind === "frame" ? Layers : itemIcon(node);
   const inputs = (document.edges ?? []).filter((edge) => edge.target === node.id);
   const usage = stepUsage(catalog, document, node);
+  const task = taskOf(node);
   const downstream = new Set([node.id]);
   for (let pass = 0; pass < items.length; pass++) {
     const count = downstream.size;
@@ -263,7 +294,9 @@ export function CanvasWorkflowPanel({
         <Icon className="size-4 text-primary" />
         <h3 className="min-w-0 flex-1 truncate text-xs font-medium">
           {node.kind === "generation"
-            ? `${node.modality[0].toUpperCase()}${node.modality.slice(1)} generation`
+            ? task
+              ? tasks[task].title
+              : `${node.modality[0].toUpperCase()}${node.modality.slice(1)} generation`
             : node.kind === "frame"
               ? "Frame"
               : "Reference"}
@@ -361,112 +394,120 @@ export function CanvasWorkflowPanel({
                         >
                           <Unplug />
                         </Button>
-                        <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
-                          Role
-                          <CanvasSelect
-                            aria-label={`Reference role for ${name}`}
-                            value={edge.role ?? "reference"}
-                            className="flex-1"
-                            onValueChange={(value) =>
-                              store.change({
-                                ...document,
-                                edges: document.edges?.map((current) =>
-                                  current.id === edge.id
-                                    ? { ...current, role: value as typeof edge.role }
-                                    : current,
-                                ),
-                              })
-                            }
-                            options={[
-                              "reference",
-                              "style",
-                              "composition",
-                              "subject",
-                              "mask",
-                              "first_frame",
-                              "last_frame",
-                            ].map((value) => ({ value, label: value.replaceAll("_", " ") }))}
-                          />
-                        </label>
-                        <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
-                          Strength
-                          <CanvasInput
-                            aria-label={`Reference strength for ${name}`}
-                            type="range"
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={edge.strength ?? 1}
-                            onChange={(event) =>
-                              store.change({
-                                ...document,
-                                edges: document.edges?.map((current) =>
-                                  current.id === edge.id
-                                    ? { ...current, strength: Number(event.target.value) }
-                                    : current,
-                                ),
-                              })
-                            }
-                            className="min-w-0 flex-1"
-                          />
-                          <span className="w-9 shrink-0 text-right tabular-nums">
-                            {Math.round((edge.strength ?? 1) * 100)}%
-                          </span>
-                        </label>
+                        {!task && (
+                          <>
+                            <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
+                              Role
+                              <CanvasSelect
+                                aria-label={`Reference role for ${name}`}
+                                value={edge.role ?? "reference"}
+                                className="flex-1"
+                                onValueChange={(value) =>
+                                  store.change({
+                                    ...document,
+                                    edges: document.edges?.map((current) =>
+                                      current.id === edge.id
+                                        ? { ...current, role: value as typeof edge.role }
+                                        : current,
+                                    ),
+                                  })
+                                }
+                                options={[
+                                  "reference",
+                                  "style",
+                                  "composition",
+                                  "subject",
+                                  "mask",
+                                  "first_frame",
+                                  "last_frame",
+                                ].map((value) => ({ value, label: value.replaceAll("_", " ") }))}
+                              />
+                            </label>
+                            <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
+                              Strength
+                              <CanvasInput
+                                aria-label={`Reference strength for ${name}`}
+                                type="range"
+                                min={0}
+                                max={1}
+                                step={0.05}
+                                value={edge.strength ?? 1}
+                                onChange={(event) =>
+                                  store.change({
+                                    ...document,
+                                    edges: document.edges?.map((current) =>
+                                      current.id === edge.id
+                                        ? { ...current, strength: Number(event.target.value) }
+                                        : current,
+                                    ),
+                                  })
+                                }
+                                className="min-w-0 flex-1"
+                              />
+                              <span className="w-9 shrink-0 text-right tabular-nums">
+                                {Math.round((edge.strength ?? 1) * 100)}%
+                              </span>
+                            </label>
+                          </>
+                        )}
                       </li>
                     );
                   })}
                 </ul>
               </section>
-              <details className="border-t border-border pt-3">
-                <CanvasSummary>Settings</CanvasSummary>
-                <div className="mt-3 space-y-3">
-                  {node.settings?.operation === "depth" ? (
-                    <DepthSettings
-                      settings={node.settings}
-                      change={(settings) => patch({ settings })}
-                    />
-                  ) : (
-                    <>
-                      <CanvasCreativeSettings
-                        sessionId={store.sessionId}
-                        modality={node.modality}
+              {!task && (
+                <details className="border-t border-border pt-3">
+                  <CanvasSummary>Settings</CanvasSummary>
+                  <div className="mt-3 space-y-3">
+                    {node.settings?.operation === "depth" ? (
+                      <DepthSettings
                         settings={node.settings}
-                        onChange={(settings) => patch({ settings })}
-                        disabled={readonly}
-                        server={state.serverRuns && state.role === "owner"}
+                        change={(settings) => patch({ settings })}
                       />
-                      <label className="block text-muted-foreground">
-                        Output
-                        <CanvasSelect
-                          aria-label="Generation output type"
-                          value={node.modality}
-                          className="mt-1 w-full"
-                          onValueChange={(value) =>
-                            patch({
-                              modality: value as "text" | "image" | "video" | "audio",
-                              settings: {
-                                ...node.settings,
-                                model: undefined,
-                                model_key: undefined,
-                                size: undefined,
-                                duration: undefined,
-                              },
-                            })
-                          }
-                          options={["text", "image", "video", "audio"].map((value) => ({
-                            value,
-                            label: value,
-                          }))}
+                    ) : (
+                      <>
+                        <CanvasCreativeSettings
+                          sessionId={store.sessionId}
+                          modality={node.modality}
+                          settings={node.settings}
+                          onChange={(settings) => patch({ settings })}
+                          disabled={readonly}
+                          server={state.serverRuns && state.role === "owner"}
                         />
-                      </label>
-                    </>
-                  )}
-                </div>
-              </details>
+                        <label className="block text-muted-foreground">
+                          Output
+                          <CanvasSelect
+                            aria-label="Generation output type"
+                            value={node.modality}
+                            className="mt-1 w-full"
+                            onValueChange={(value) =>
+                              patch({
+                                modality: value as "text" | "image" | "video" | "audio",
+                                settings: {
+                                  ...node.settings,
+                                  model: undefined,
+                                  model_key: undefined,
+                                  size: undefined,
+                                  duration: undefined,
+                                },
+                              })
+                            }
+                            options={["text", "image", "video", "audio"].map((value) => ({
+                              value,
+                              label: value,
+                            }))}
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                </details>
+              )}
             </fieldset>
             <p className="mt-4 text-[11px] leading-5 text-muted-foreground">
-              {node.settings?.operation === "depth" ? (
+              {task ? (
+                tasks[task].hint
+              ) : node.settings?.operation === "depth" ? (
                 "Uses the local vid_depth extension and one connected video."
               ) : (
                 <>

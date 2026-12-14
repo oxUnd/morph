@@ -1049,6 +1049,21 @@ settings**. **Model default** follows the model's recommended size or video
 length. Choose **Generate** or press Ctrl/Cmd+Enter in the prompt after
 uploads finish and reference counts are valid.
 
+
+Select existing cards and right-click, or drag a connection to empty space.
+For dubbing, drag the sound source onto the video and choose Replace audio.
+Check Picture and Audio, use Swap for two videos, then click Process. Local
+FFmpeg tasks can also mix sound, add a separate track, extract audio or a
+frame, trim, convert or join two videos. They use no model. Originals stay
+intact. Run tasks individually, using the selected results of upstream cards.
+Missing results must be produced separately. Repeating a task keeps versions.
+Stopping a local request stops waiting. A file may still appear in Files.
+
+Choose Ask Agent for a free-form instruction and click Run task. The owning
+Chat handles the text model, tools and approvals. The task keeps the reply.
+Turn artifacts can appear as file cards. For other files use the links in
+Chat. Batch generation skips task execution.
+
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
 still. During generation a scan line crosses the icon and a soft light moves
@@ -1186,7 +1201,7 @@ tiles and 32 megapixels per input. Uploaded files survive undo or partial failur
 follow-results, tidy layout, imports/exports and narrow-screen undo/redo.
 **Run selected** recursively includes generation steps inside selected frames.
 Selecting only a note/file or an empty frame disables the primary Run instead of
-expanding to the whole board. With no selection, Run targets all steps. Its menu
+expanding to the whole board. With no selection, Run targets all generation steps. Its menu
 lists target cards and connected dependencies; only matching completed inputs are
 reused by Chat. **Run entire workflow** remains an explicit command.
 

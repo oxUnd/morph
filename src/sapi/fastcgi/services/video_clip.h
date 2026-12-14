@@ -18,4 +18,13 @@ struct fcgi_video_clip {
 int fcgi_video_clip_write(request_t *request, const struct fcgi_video_clip *clip,
 			  int source, int destination, size_t max_bytes);
 
+struct fcgi_media_edit {
+	const char *operation;
+	double start;
+	double duration;
+};
+
+int fcgi_media_edit_write(request_t *request, const struct fcgi_media_edit *edit,
+			  int source, int extra, int destination, size_t max_bytes);
+
 #endif

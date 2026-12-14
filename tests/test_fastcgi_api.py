@@ -264,6 +264,51 @@ def verify_video_clip(endpoint, files, user, workspace, database):
             '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'
         ], timeout=5)
         assert len(pixel) == 3 and pixel[1] > pixel[0] + 50 and pixel[1] > pixel[2] + 50, pixel
+        def process(operation, inputs, expected=201, **settings):
+            status, _, raw = call(endpoint, 'POST', files + '/process',
+                                  dict(operation=operation, files=inputs, **settings), user)
+            assert status == expected, (operation, status, raw)
+            if status == 201:
+                result = json.loads(raw)
+                path = workspace / result['path']
+                assert path.is_file() and path.stat().st_size == result['size_bytes'] > 0
+                return result
+
+        def tracks(item):
+            return json.loads(subprocess.check_output([
+                ffprobe, '-v', 'error', '-show_entries', 'stream=codec_type,duration',
+                '-of', 'json', str(workspace / item['path'])], timeout=5))['streams']
+
+        original = saved.read_bytes()
+        sound = process('extract_audio', [metadata])
+        assert [t['codec_type'] for t in tracks(sound)] == ['audio']
+        status, _, raw = call(endpoint, 'POST', files, content, user, query='name=main.mp4',
+                              extra={'CONTENT_TYPE': 'application/octet-stream'})
+        assert status == 201, raw
+        main = json.loads(raw)
+        for operation in ('replace_audio', 'mix_audio', 'add_audio'):
+            result = process(operation, [main, sound])
+            streams = tracks(result)
+            assert [s['codec_type'] for s in streams] == (
+                ['video', 'audio', 'audio'] if operation == 'add_audio' else ['video', 'audio'])
+            assert abs(float(streams[0]['duration']) - 3) < .1, streams
+        replaced = process('replace_audio', [metadata, main])
+        assert abs(float(tracks(replaced)[1]['duration']) - .5) < .15
+        assert process('extract_frame', [main], start_time=1)['mime'] == 'image/png'
+        assert process('convert_video', [main])['mime'] == 'video/mp4'
+        cut = process('trim_video', [main], start_time=1, duration=1)
+        assert abs(float(tracks(cut)[0]['duration']) - 1) < .1
+        joined = process('merge_video', [main, cut])
+        assert abs(float(tracks(joined)[0]['duration']) - 4) < .15
+        assert saved.read_bytes() == original
+        before = set((workspace / 'uploads').iterdir())
+        process('replace_audio', [main], 400)
+        process('extract_audio', [dict(main, version='stale')], 409)
+        process('extract_frame', [main], 400, start_time=100)
+        process('convert_video', [sound], 400)
+        process('unknown', [main], 400)
+        assert set((workspace / 'uploads').iterdir()) == before
+        print('PASS: local media editing without a model, source retention and rollback')
         before = set((workspace / 'uploads').iterdir())
         for changes in [
                 {'clip_start': '-1'}, {'clip_start': 'nan'}, {'clip_end': 'inf'},

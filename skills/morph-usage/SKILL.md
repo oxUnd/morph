@@ -137,6 +137,9 @@ Do not assume an older installed binary supports unreleased source changes.
   output-specific prompt hints and inline generation, **Add references** from
   uploads, session files or board cards, draft retention while adding files,
   expandable **Media limits** and output summaries in **Creative settings**,
+  right-click **Ask Agent** tasks via Chat and local FFmpeg processing of
+  selected versions (drag sound onto video, check Picture/Audio, then
+  **Replace audio** and **Process** without regenerating sources),
   queue and generation indicators with elapsed time in the current view,
   collapsible generation controls, image-fitting card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,

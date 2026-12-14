@@ -22,6 +22,7 @@ import { CanvasButton as Button } from "./canvas-button";
 import { CanvasInput } from "./canvas-fields";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 import { CanvasSelect } from "./canvas-select";
+import { taskActions } from "./canvas-task-actions";
 import { stepTypes } from "./canvas-wires";
 
 function Count({ title, value, set }: { title: string; value: number; set: (v: number) => void }) {
@@ -154,6 +155,16 @@ export function CanvasQuickTools({
       >
         {!frame && selection.every((i) => i.kind !== "frame") && (
           <>
+            <CanvasMenuHeading>Use selected inputs</CanvasMenuHeading>
+            {taskActions(store, selection, blocked, select).map((action) => (
+              <CanvasMenuAction
+                key={action.label}
+                icon={action.icon}
+                onClick={() => perform(action.action)}
+              >
+                {action.label}
+              </CanvasMenuAction>
+            ))}
             <CanvasMenuHeading>Create connected step</CanvasMenuHeading>
             <div className="grid grid-cols-2">
               {stepTypes.map(([kind, icon]) => (

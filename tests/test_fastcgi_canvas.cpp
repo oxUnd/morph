@@ -924,6 +924,38 @@ TEST_F(FastcgiCanvasTest, SyncedTemplatesRespectPrivacyAcrossBoardsAndResourceRe
 	EXPECT_STREQ(root, "canvas-session");
 }
 
+TEST_F(FastcgiCanvasTest, TasksUseOnlyMaterializedInputsInGenerationPlans)
+{
+	const char *document = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"source","kind":"generation","modality":"video","prompt":"Keep",
+"x":0,"y":0,"width":360,"height":440},
+{"id":"task","kind":"generation","modality":"audio","prompt":"Extract audio",
+"settings":{"operation":"extract_audio"},"output_ids":["sound"],
+"x":400,"y":0,"width":360,"height":440},
+{"id":"sound","kind":"file","file":{"root":"workspace","path":"sound.m4a",
+"name":"sound.m4a","mime":"audio/mp4","type":"file","size_bytes":99,"modified_at":10},
+"x":400,"y":0,"width":360,"height":440},
+{"id":"next","kind":"generation","modality":"text","prompt":"Describe",
+"x":800,"y":0,"width":360,"height":440}],
+"edges":[{"id":"input","source":"source","target":"task","type":"video"},
+{"id":"output","source":"task","target":"next","type":"audio"}]})";
+	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
+	ASSERT_EQ(canvas_document_validate(parsed), NB_OK);
+	cJSON *direct NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"node_ids":["task"]})");
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"node_ids":["next"]})");
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	EXPECT_EQ(canvas_run_plan(parsed, direct, &plan), NB_ERR_INVAL);
+	ASSERT_EQ(canvas_run_plan(parsed, request, &plan), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(plan, "steps")), 1);
+	cJSON *task = cJSON_GetArrayItem(cJSON_GetObjectItem(parsed, "items"), 1);
+	cJSON_DeleteItemFromObject(task, "output_ids");
+	cJSON *missing NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	EXPECT_EQ(canvas_run_plan(parsed, request, &missing), NB_ERR_NOT_FOUND);
+	cJSON *settings = cJSON_GetObjectItem(task, "settings");
+	ASSERT_TRUE(cJSON_AddStringToObject(settings, "model_key", "video"));
+	EXPECT_EQ(canvas_document_validate(parsed), NB_ERR_INVAL);
+}
+
 TEST_F(FastcgiCanvasTest, DurablePlanAndResultSelectionRetainTheChosenTurnAsset)
 {
 	const char *document = R"({"format":"morph.canvas","version":1,"items":[

@@ -3,6 +3,7 @@ import { type ReactNode, useId, useState } from "react";
 import type { api } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
+import { taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 
@@ -69,7 +70,7 @@ export function stepUsage(
   doc: CanvasDocument,
   node?: CanvasItem,
 ) {
-  if (node?.kind !== "generation" || node.settings?.operation === "depth") return;
+  if (node?.kind !== "generation" || node.settings?.operation === "depth" || taskOf(node)) return;
   const ids = new Set(
     doc.edges
       ?.filter((edge) => edge.target === node.id && edge.role !== "mask")

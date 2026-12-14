@@ -1,4 +1,5 @@
 import { type CanvasDocument, type CanvasItem, canvasSchema } from "./canvas";
+import { taskOf } from "./canvas-tasks";
 
 const equal = (left: unknown, right: unknown) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
@@ -260,6 +261,10 @@ export function workflowOrder(document: CanvasDocument, targets: string[]): stri
   function visit(id: string) {
     if (visited.has(id)) return;
     visited.add(id);
+    if (taskOf(items.get(id))) {
+      if (targets.includes(id)) order.push(id);
+      return;
+    }
     for (const edge of document.edges ?? []) if (edge.target === id) visit(edge.source);
     if (items.get(id)?.kind === "generation") order.push(id);
   }

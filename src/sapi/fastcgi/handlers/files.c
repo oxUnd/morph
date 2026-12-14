@@ -1069,6 +1069,48 @@ void handle_copy_canvas_files(request_t *request)
 		file_error(request, rc);
 }
 
+static void file_upload_reply(request_t *request, struct file_upload *upload, int rc)
+{
+	struct stat info = {0};
+	if (!rc && fstat(upload->descriptor, &info))
+		rc = nb_status_from_errno(errno, NULL);
+
+	if (!rc && (info.st_size < 0 || info.st_size > upload->reserved_bytes))
+		rc = NB_ERR_STATE;
+
+	nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!rc && !nb_buf_printf(&path, "uploads/%s/%s", upload->id, upload->name))
+		rc = NB_ERR_NOMEM;
+
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
+		rc ? NULL : file_metadata("workspace", nb_buf_cstr(&path), &info,
+					 file_created_at(upload->descriptor, "", &info));
+	char *body NB_CLEANUP(nb_charp_cleanup) = metadata ? cJSON_PrintUnformatted(metadata) : NULL;
+	if (rc || !body) {
+		reply_500(request, "file upload failed");
+		return;
+	}
+
+	if (upload->reserved_bytes > info.st_size) {
+		rc = store_quota_release_storage(request->store, request->user_id,
+			upload->reserved_bytes - info.st_size);
+		if (rc) {
+			/* An uncertain commit may already have released these bytes. Keep
+			 * conservative accounting rather than releasing another owner's charge. */
+			if (rc == MORPH_ERR_DB_OUTCOME_UNKNOWN)
+				upload->reserved_bytes = 0;
+
+			reply_500(request, "storage accounting failed");
+			return;
+		}
+
+		upload->reserved_bytes = info.st_size;
+	}
+
+	upload->committed = 1;
+	reply_201_json(request, body);
+}
+
 void handle_upload_file(request_t *request)
 {
 	const char *session = path_param_borrow(request, "id");
@@ -1157,44 +1199,150 @@ void handle_upload_file(request_t *request)
 		return;
 	}
 
+	file_upload_reply(request, &upload, rc);
+}
+
+static int edit_source(request_t *request, const cJSON *input, struct managed_file *file,
+		       bool allow_audio)
+{
+	if (!cJSON_IsObject(input))
+		return NB_ERR_INVAL;
+
+	int rc = file_resolve_reference(request, file, input);
+	if (rc)
+		return rc;
+
+	const char *mime = file_mime(file->path);
+	if (!S_ISREG(file->info.st_mode) || file->info.st_nlink != 1 ||
+	    (strncmp(mime, "video/", 6) && (!allow_audio || strncmp(mime, "audio/", 6))))
+		return NB_ERR_INVAL;
+
+	if (file->info.st_size > FILE_UPLOAD_MAX_BYTES)
+		return NB_ERR_TOO_BIG;
+
+	const cJSON *version = cJSON_GetObjectItemCaseSensitive(input, "version");
+	if (version) {
+		cJSON *meta NB_CLEANUP(cJSON_DeleteOwner) =
+			file_metadata(file->root, file->path, &file->info, 0);
+		const char *actual = cJSON_GetStringValue(cJSON_GetObjectItem(meta, "version"));
+		if (!actual || !cJSON_IsString(version) || strcmp(actual, version->valuestring))
+			return NB_ERR_AGAIN;
+	}
+
+	return NB_OK;
+}
+
+static int edit_source_check(const struct managed_file *file)
+{
+	struct stat latest = {0};
+	if (fstat(file->fd, &latest))
+		return nb_status_from_errno(errno, NULL);
+
+	return file_snapshot_changed(&file->info, &latest) ? NB_ERR_AGAIN : NB_OK;
+}
+
+static int edit_media(request_t *request, const cJSON *body, struct file_upload *upload)
+{
+	const char *op = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "operation"));
+	const char *type = canvas_task_modality(op);
+	if (!type || !strcmp(type, "text"))
+		return NB_ERR_INVAL;
+
+	const cJSON *files = cJSON_GetObjectItemCaseSensitive(body, "files");
+	bool pair = !strcmp(op, "replace_audio") || !strcmp(op, "mix_audio") ||
+		    !strcmp(op, "add_audio") || !strcmp(op, "merge_video");
+	if (!cJSON_IsArray(files) || cJSON_GetArraySize(files) != (pair ? 2 : 1))
+		return NB_ERR_INVAL;
+
+	struct fcgi_media_edit edit = {.operation = op};
+	bool trim = !strcmp(op, "trim_video");
+	if (trim || !strcmp(op, "extract_frame")) {
+		edit.start = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body,
+			"start_time"));
+		if (!isfinite(edit.start) || edit.start < 0 || edit.start > 86400)
+			return NB_ERR_INVAL;
+	}
+
+	if (trim) {
+		edit.duration = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(body,
+			"duration"));
+		if (!isfinite(edit.duration) || edit.duration < 1 || edit.duration > 360)
+			return NB_ERR_INVAL;
+	}
+
+	struct managed_file source NB_CLEANUP(file_cleanup) = {.fd = -1};
+	struct managed_file extra NB_CLEANUP(file_cleanup) = {.fd = -1};
+	int rc = edit_source(request, cJSON_GetArrayItem(files, 0), &source,
+			     !strcmp(op, "extract_audio"));
+	if (!rc && pair)
+		rc = edit_source(request, cJSON_GetArrayItem(files, 1), &extra,
+				 strcmp(op, "merge_video") != 0);
+
+	if (rc)
+		return rc;
+
+	const char *suffix = !strcmp(type, "audio") ? "m4a" :
+			     !strcmp(type, "image") ? "png" : "mp4";
+	snprintf(upload->name, sizeof(upload->name), "%s.%s", op, suffix);
+	rc = store_quota_reserve_storage(request->store, request->user_id,
+		1, FILE_UPLOAD_MAX_BYTES, &upload->reserved_bytes);
+	if (!rc)
+		rc = file_upload_open(request, upload);
+
+	if (!rc)
+		rc = fcgi_media_edit_write(request, &edit, source.fd, extra.fd,
+			upload->descriptor, (size_t)upload->reserved_bytes);
+
+	if (!rc)
+		rc = edit_source_check(&source);
+
+	if (!rc && pair)
+		rc = edit_source_check(&extra);
+
 	struct stat info = {0};
-	if (!rc && fstat(upload.descriptor, &info))
-		rc = nb_status_from_errno(errno, NULL);
+	if (!rc && fstat(upload->descriptor, &info))
+		return nb_status_from_errno(errno, NULL);
 
-	if (!rc && (info.st_size < 0 || info.st_size > upload.reserved_bytes))
-		rc = NB_ERR_STATE;
+	if (!rc && !info.st_size)
+		return NB_ERR_INVAL;
 
-	nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
-	if (!rc && !nb_buf_printf(&path, "uploads/%s/%s", upload.id, upload.name))
-		rc = NB_ERR_NOMEM;
+	if (!rc && info.st_size > upload->reserved_bytes)
+		return NB_ERR_TOO_BIG;
 
-	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
-		rc ? NULL : file_metadata("workspace", nb_buf_cstr(&path), &info,
-					 file_created_at(upload.descriptor, "", &info));
-	char *body NB_CLEANUP(nb_charp_cleanup) = metadata ? cJSON_PrintUnformatted(metadata) : NULL;
-	if (rc || !body) {
-		reply_500(request, "file upload failed");
-		return;
-	}
+	if (!rc && renameat(upload->directory, ".partial", upload->directory, upload->name))
+		return nb_status_from_errno(errno, NULL);
 
-	if (upload.reserved_bytes > info.st_size) {
-		rc = store_quota_release_storage(request->store, request->user_id,
-			upload.reserved_bytes - info.st_size);
-		if (rc) {
-			/* An uncertain commit may already have released these bytes. Keep
-			 * conservative accounting rather than releasing another owner's charge. */
-			if (rc == MORPH_ERR_DB_OUTCOME_UNKNOWN)
-				upload.reserved_bytes = 0;
+	return rc;
+}
 
-			reply_500(request, "storage accounting failed");
-			return;
-		}
+void handle_process_file(request_t *request)
+{
+	struct file_upload upload NB_CLEANUP(file_upload_cleanup) = {
+		.request = request, .parent = -1, .directory = -1, .descriptor = -1,
+	};
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	int rc = fcgi_request_object(request, &body);
+	if (!rc)
+		rc = edit_media(request, body, &upload);
 
-		upload.reserved_bytes = info.st_size;
-	}
-
-	upload.committed = 1;
-	reply_201_json(request, body);
+	if (!rc)
+		file_upload_reply(request, &upload, rc);
+	else if (rc == NB_ERR_NO_SPACE ||
+		 (rc == NB_ERR_TOO_BIG && upload.reserved_bytes > 0 &&
+		  upload.reserved_bytes < FILE_UPLOAD_MAX_BYTES))
+		reply_json(request, 429, "{\"error\":\"storage_quota_exceeded\"}");
+	else if (rc == NB_ERR_TOO_BIG)
+		reply_json(request, 413, "{\"error\":\"Media is limited to 64 MiB per file.\"}");
+	else if (rc == NB_ERR_AGAIN)
+		reply_json(request, 409, "{\"error\":\"Source changed. Refresh the file.\"}");
+	else if (rc == NB_ERR_NOT_FOUND && upload.descriptor >= 0)
+		reply_json(request, 501, "{\"error\":\"FFmpeg with fd support is required.\"}");
+	else if (rc == NB_ERR_INVAL)
+		reply_400(request, "Check the input formats, audio tracks and time range.");
+	else if (rc == NB_ERR_CANCELLED || rc == NB_ERR_TIMEOUT)
+		reply_runtime_error(request, rc);
+	else
+		file_error(request, rc);
 }
 
 void handle_file_media(request_t *request)

@@ -614,6 +614,22 @@ export const api = {
     );
   },
 
+  processMedia(
+    sessionId: string,
+    settings: { operation?: string; start_time?: number; duration?: number },
+    files: ManagedFile[],
+    signal: AbortSignal,
+  ) {
+    return request<ManagedFile>(`/api/sessions/${encodeURIComponent(sessionId)}/files/process`, {
+      method: "POST",
+      signal,
+      body: JSON.stringify({
+        ...settings,
+        files: files.map(({ root, path, version }) => ({ root, path, version })),
+      }),
+    });
+  },
+
   uploadFile(sessionId: string, file: File, clip?: VideoClip): Promise<ManagedFile> {
     const query = new URLSearchParams({
       name: clip

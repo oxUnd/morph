@@ -68,6 +68,7 @@ import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-f
 import { CanvasItemView } from "./canvas-item";
 import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
+import { taskActions } from "./canvas-task-actions";
 import { useCanvasWires, WirePorts } from "./canvas-wires";
 import { CanvasZoom } from "./canvas-zoom";
 import { useCanvasClipboard } from "./use-canvas-clipboard";
@@ -710,6 +711,10 @@ export function CanvasViewport({
       },
     ]);
     if (selection.length) {
+      const tasks = readonly
+        ? []
+        : taskActions(store, selection, blockedIds, (id) => onSelect([id]));
+      if (tasks.length) commands.push(tasks);
       commands.push([
         ...(onUse
           ? [{ label: "Use in message", icon: CornerDownLeft, action: () => onUse(selection) }]
@@ -830,6 +835,10 @@ export function CanvasViewport({
           },
         })),
       );
+      if (!readonly)
+        commands[commands.length - 1].push(
+          ...taskActions(store, [], blockedIds, (id) => onSelect([id]), context.world),
+        );
       if (onUpload)
         commands[commands.length - 1].push({
           label: "Upload files…",

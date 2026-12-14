@@ -7,12 +7,14 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 struct video_clip_job {
 	request_t *request;
 	int output;
+	int extra;
 	size_t max_bytes;
 	int failure;
 	int64_t deadline;
@@ -54,7 +56,9 @@ static int video_clip_run(struct video_clip_job *job, const char *const *argv,
 		.stdin_fd = input,
 		.stdout_mode = output >= 0 ? NB_PROCESS_FD : NB_PROCESS_PIPE,
 		.stdout_fd = output,
-		.stderr_mode = NB_PROCESS_PIPE,
+		/* A second read-only input occupies descriptor 2 in quiet mode. */
+		.stderr_mode = job->extra >= 0 ? NB_PROCESS_FD : NB_PROCESS_PIPE,
+		.stderr_fd = job->extra,
 	};
 	nb_process *child NB_CLEANUP(nb_process_cleanup) = NULL;
 	int rc = nb_process_spawn(&options, &child, NULL);
@@ -123,6 +127,7 @@ int fcgi_video_clip_write(request_t *request, const struct fcgi_video_clip *clip
 	struct video_clip_job job = {
 		.request = request,
 		.output = destination,
+		.extra = -1,
 		.max_bytes = max_bytes,
 		.deadline = nb_time_deadline_after_ns(INT64_C(120000000000)),
 	};
@@ -155,6 +160,93 @@ int fcgi_video_clip_write(request_t *request, const struct fcgi_video_clip *clip
 	};
 	nb_buf result NB_CLEANUP(nb_buf_cleanup) = {0};
 	rc = video_clip_run(&job, argv, source, destination, &result);
+	if (!rc && video_clip_cancelled(&job))
+		rc = job.failure;
+
+	return rc;
+}
+
+/* No user strings, network protocols or filesystem paths enter the command. */
+#define EDIT_START "ffmpeg", "-nostdin", "-v", "quiet", "-filter_complex_threads", "2"
+#define EDIT_INPUT(number) "-threads", "2", "-protocol_whitelist", "fd", \
+	"-format_whitelist", "mov,matroska,ogg,avi,mp3,wav,aac,flac", "-fd", number, "-i", "fd:"
+#define EDIT_OUTPUT(format) "-map_metadata", "-1", "-map_chapters", "-1", \
+	"-threads", "2", "-f", format, "-fd", "1", "fd:", NULL
+#define EDIT_VIDEO "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac"
+
+int fcgi_media_edit_write(request_t *request, const struct fcgi_media_edit *edit,
+			  int source, int extra, int destination, size_t max_bytes)
+{
+	struct video_clip_job job = {
+		.request = request,
+		.output = destination,
+		.extra = extra,
+		.max_bytes = max_bytes,
+		.deadline = nb_time_deadline_after_ns(INT64_C(120000000000)),
+	};
+	char start[64], length[64];
+	snprintf(start, sizeof(start), "%.6f", edit->start);
+	snprintf(length, sizeof(length), "%.6f", edit->duration);
+	const char *const extract[] = {
+		EDIT_START, EDIT_INPUT("0"), "-map", "0:a:0", "-c:a", "aac", EDIT_OUTPUT("ipod"),
+	};
+	const char *const replace[] = {
+		EDIT_START, EDIT_INPUT("0"), EDIT_INPUT("2"), "-map", "0:v:0", "-map", "1:a:0",
+		"-c:v", "copy", "-af", "apad", "-shortest", "-c:a", "aac", EDIT_OUTPUT("mp4"),
+	};
+	const char *const mix[] = {
+		EDIT_START, EDIT_INPUT("0"), EDIT_INPUT("2"),
+		"-filter_complex", "[0:a:0][1:a:0]amix=inputs=2:duration=longest,apad[a]",
+		"-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-shortest",
+		"-c:a", "aac", EDIT_OUTPUT("mp4"),
+	};
+	const char *const add[] = {
+		EDIT_START, EDIT_INPUT("0"), EDIT_INPUT("2"), "-map", "0:v:0",
+		"-map", "0:a:0", "-map", "1:a:0", "-c:v", "copy", "-af", "apad",
+		"-shortest", "-c:a", "aac", EDIT_OUTPUT("mp4"),
+	};
+	const char *const frame[] = {
+		EDIT_START, "-ss", start, EDIT_INPUT("0"), "-map", "0:v:0", "-frames:v", "1",
+		"-c:v", "png", EDIT_OUTPUT("image2pipe"),
+	};
+	const char *const trim[] = {
+		EDIT_START, "-ss", start, EDIT_INPUT("0"), "-t", length,
+		"-map", "0:v:0", "-map", "0:a:0?", EDIT_VIDEO, EDIT_OUTPUT("mp4"),
+	};
+	const char *const convert[] = {
+		EDIT_START, EDIT_INPUT("0"), "-map", "0:v:0", "-map", "0:a:0?",
+		EDIT_VIDEO, EDIT_OUTPUT("mp4"),
+	};
+	const char *const merge[] = {
+		EDIT_START, EDIT_INPUT("0"), EDIT_INPUT("2"), "-filter_complex",
+		"[0:v:0]setpts=PTS-STARTPTS,setsar=1[v];"
+		"[1:v:0]setpts=PTS-STARTPTS,setsar=1[w];"
+		"[v][0:a:0][w][1:a:0]concat=n=2:v=1:a=1[video][audio]",
+		"-map", "[video]", "-map", "[audio]", EDIT_VIDEO, EDIT_OUTPUT("mp4"),
+	};
+	const char *op = edit->operation;
+	const char *const *args = NULL;
+	if (!strcmp(op, "extract_audio"))
+		args = extract;
+	else if (!strcmp(op, "replace_audio"))
+		args = replace;
+	else if (!strcmp(op, "mix_audio"))
+		args = mix;
+	else if (!strcmp(op, "add_audio"))
+		args = add;
+	else if (!strcmp(op, "trim_video"))
+		args = trim;
+	else if (!strcmp(op, "extract_frame"))
+		args = frame;
+	else if (!strcmp(op, "convert_video"))
+		args = convert;
+	else if (!strcmp(op, "merge_video"))
+		args = merge;
+	else
+		return NB_ERR_INVAL;
+
+	nb_buf result NB_CLEANUP(nb_buf_cleanup) = {0};
+	int rc = video_clip_run(&job, args, source, destination, &result);
 	if (!rc && video_clip_cancelled(&job))
 		rc = job.failure;
 

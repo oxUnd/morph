@@ -281,6 +281,44 @@ describe("creative workspace integration", () => {
       },
     ],
   });
+  it("swaps picture and sound sources without submitting either video", async () => {
+    const video = (id: string) => ({
+      ...completedText(id),
+      title: id,
+      modality: "video" as const,
+      versions: [],
+      active_version: undefined,
+      status: "idle" as const,
+    });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "updated" });
+    const { stream, unmount } = await serverBoard(
+      [
+        video("A"),
+        video("B"),
+        {
+          ...video("replace"),
+          title: "Replace audio",
+          prompt: "Replace audio",
+          settings: { operation: "replace_audio" },
+        },
+      ],
+      [
+        { id: "picture", source: "A", target: "replace", role: "subject" },
+        { id: "sound", source: "B", target: "replace", role: "reference" },
+      ],
+    );
+    expect(screen.getByRole("button", { name: "Picture A" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Swap" }));
+    expect(screen.getByRole("button", { name: "Picture B" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Audio A" })).toBeTruthy();
+    await act(() => stream.canvas.flush());
+    expect(
+      stream.canvas.getSnapshot().document.edges?.find((edge) => edge.role === "subject")?.source,
+    ).toBe("B");
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
   it.each(["text", "image", "video", "audio"] as const)(
     "shows motion only during active %s generation",
     async (modality) => {

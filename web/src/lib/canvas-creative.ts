@@ -305,7 +305,7 @@ export function recordVersions(
   nodeId: string,
   files: ManagedFile[],
   text: string,
-  turnId: string,
+  turnId: string | undefined,
   prompt: string,
   preferredArtifact?: string,
 ): CanvasDocument {

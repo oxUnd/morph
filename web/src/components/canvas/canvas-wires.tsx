@@ -2,12 +2,14 @@ import { CirclePlus, Image as ImageIcon, Layers, Music, Type, Video } from "luci
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { type CanvasItem, type Point, toCanvas, type Viewport } from "@/lib/canvas";
-import { canvasReferenceLabel } from "@/lib/canvas-creative";
+import { canvasReferenceLabel, currentVersion } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { availableTasks } from "@/lib/canvas-tasks";
 import { createLinked, type Wire, wireDocument, wireHit } from "@/lib/canvas-wiring";
 import { CanvasContextMenu } from "./canvas-context-menu";
 import { CanvasDepth, canExtractDepth } from "./canvas-depth";
 import { type ModelCatalog, stepUsage } from "./canvas-reference-limits";
+import { taskActions } from "./canvas-task-actions";
 
 export const stepTypes = [
   ["image", ImageIcon],
@@ -36,6 +38,7 @@ export function useCanvasWires(
     point: Point;
     insert?: string;
     depth?: boolean;
+    pair?: boolean;
   } | null>(null);
   function cancel() {
     drag.current = null;
@@ -82,6 +85,30 @@ export function useCanvasWires(
       }
       current.hit = hit.id;
       current.invalid = false;
+      const origin = displayed.find((item) => item.id === current.ids[0]);
+      if (
+        !current.reverse &&
+        !current.replace &&
+        current.ids.length === 1 &&
+        origin &&
+        origin.id !== hit.id &&
+        !hit.locked &&
+        !blocked.includes(hit.id) &&
+        (hit.kind === "file" ||
+          (hit.kind === "generation" &&
+            currentVersion(doc, hit) &&
+            availableTasks([hit, origin]).length > 1))
+      ) {
+        if (release)
+          setMenu({
+            ids: [hit.id, origin.id],
+            world: to,
+            point: { x: event.clientX, y: event.clientY },
+            pair: true,
+          });
+        else setLine({ ...current, to, hit: hit.id, invalid: false });
+        return true;
+      }
       try {
         const next = wireDocument(doc, current, hit.id, blocked);
         for (const id of current.reverse ? current.ids : [hit.id]) {
@@ -120,6 +147,40 @@ export function useCanvasWires(
   useEffect(() => {
     if (menu?.depth && !canOpenDepth) setMenu(null);
   }, [menu?.depth, canOpenDepth]);
+  const picked = menu?.ids.flatMap((id) => displayed.find((item) => item.id === id) ?? []) ?? [];
+  const actions =
+    menu && !menu.insert
+      ? taskActions(
+          store,
+          picked,
+          blocked,
+          (id) => select([id]),
+          menu.pair ? undefined : menu.world,
+        )
+      : [];
+  if (menu?.pair && picked[0]?.kind === "generation") {
+    actions.push({
+      label: "Connect as reference",
+      icon: CirclePlus,
+      action: () => {
+        const [target, source] = menu.ids;
+        const next = wireDocument(
+          store.getSnapshot().document,
+          { ids: [source], reverse: false },
+          target,
+          blocked,
+        );
+        const usage = stepUsage(
+          catalog,
+          next,
+          next.items.find((item) => item.id === target),
+        );
+        if (usage?.error) throw new Error(usage.error);
+        store.change(next);
+        select([target]);
+      },
+    });
+  }
   const menuView =
     menu &&
     (menu.depth ? (
@@ -136,54 +197,59 @@ export function useCanvasWires(
     ) : (
       <CanvasContextMenu
         point={menu.point}
-        groups={[
-          stepTypes
-            .filter(([kind]) => {
-              if (!menu.insert) return true;
-              const edge = store
-                .getSnapshot()
-                .document.edges?.find((edge) => edge.id === menu.insert);
-              return !edge?.type || edge.type === kind;
-            })
-            .map(([kind, icon]) => ({
-              icon,
-              preserveFocus: true,
-              label: `${menu.insert ? "Insert" : "New"} ${kind} step`,
-              action: () => {
-                const next = createLinked(
-                  store.getSnapshot().document,
-                  menu.ids,
-                  kind,
-                  menu.world,
-                  blocked,
-                  menu.insert,
-                );
-                const usage = stepUsage(
-                  catalog,
-                  next.document,
-                  next.document.items.find((node) => node.id === next.id),
-                );
-                if (usage?.error) {
-                  report(usage.error);
-                  return;
-                }
-                store.change(next.document);
-                select([next.id]);
-              },
-            })),
-          ...(canOpenDepth
-            ? [
-                [
-                  {
-                    icon: Layers,
-                    label: "Extract video depth",
+        groups={
+          menu.pair
+            ? [actions]
+            : [
+                ...(actions.length ? [actions] : []),
+                stepTypes
+                  .filter(([kind]) => {
+                    if (!menu.insert) return true;
+                    const edge = store
+                      .getSnapshot()
+                      .document.edges?.find((edge) => edge.id === menu.insert);
+                    return !edge?.type || edge.type === kind;
+                  })
+                  .map(([kind, icon]) => ({
+                    icon,
                     preserveFocus: true,
-                    action: () => setMenu({ ...menu, depth: true }),
-                  },
-                ],
+                    label: `${menu.insert ? "Insert" : "New"} ${kind} step`,
+                    action: () => {
+                      const next = createLinked(
+                        store.getSnapshot().document,
+                        menu.ids,
+                        kind,
+                        menu.world,
+                        blocked,
+                        menu.insert,
+                      );
+                      const usage = stepUsage(
+                        catalog,
+                        next.document,
+                        next.document.items.find((node) => node.id === next.id),
+                      );
+                      if (usage?.error) {
+                        report(usage.error);
+                        return;
+                      }
+                      store.change(next.document);
+                      select([next.id]);
+                    },
+                  })),
+                ...(canOpenDepth
+                  ? [
+                      [
+                        {
+                          icon: Layers,
+                          label: "Extract video depth",
+                          preserveFocus: true,
+                          action: () => setMenu({ ...menu, depth: true }),
+                        },
+                      ],
+                    ]
+                  : []),
               ]
-            : []),
-        ]}
+        }
         onClose={() => setMenu(null)}
         onError={(e) => report(errorMessage(e))}
         restoreFocus={focus}

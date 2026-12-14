@@ -91,7 +91,23 @@ const itemSchema = z.discriminatedUnion("kind", [
         count: z.number().int().min(1).max(8).optional(),
         seed: z.number().int().min(0).max(2147483647).optional(),
         operation: z
-          .enum(["generate", "inpaint", "expand", "remove_background", "crop", "depth"])
+          .enum([
+            "generate",
+            "inpaint",
+            "expand",
+            "remove_background",
+            "crop",
+            "depth",
+            "agent",
+            "extract_audio",
+            "replace_audio",
+            "mix_audio",
+            "add_audio",
+            "trim_video",
+            "convert_video",
+            "merge_video",
+            "extract_frame",
+          ])
           .optional(),
         region: z
           .object({

@@ -3,10 +3,12 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRe
 import { Markdown } from "@/components/markdown";
 import type { CanvasItem as Item } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { taskOf } from "@/lib/canvas-tasks";
 import { CanvasCard } from "./canvas-card";
 import { CanvasFile } from "./canvas-file";
 import { CanvasGeneration } from "./canvas-generation";
 import { outputIcons } from "./canvas-prompt";
+import { taskIcons } from "./canvas-task-actions";
 import { CanvasTextarea } from "./canvas-textarea";
 
 export function CanvasItemView({
@@ -55,8 +57,10 @@ export function CanvasItemView({
   useEffect(() => {
     if (editing) textarea.current?.focus();
   }, [editing]);
-  const icon =
-    item.kind === "note"
+  const task = taskOf(item);
+  const icon = task
+    ? taskIcons[task]
+    : item.kind === "note"
       ? StickyNote
       : item.kind === "frame"
         ? Layers
@@ -77,7 +81,7 @@ export function CanvasItemView({
           ? "Canvas note"
           : item.kind === "file"
             ? `Canvas file: ${item.file.name}`
-            : `Canvas ${item.kind}: ${name}`
+            : `Canvas ${task ? "task" : item.kind}: ${name}`
       }
       title={name}
       selectionLabel={`Select ${item.kind === "note" ? item.title || "note" : name}`}
