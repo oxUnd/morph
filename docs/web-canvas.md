@@ -24,7 +24,7 @@ checks. Existing documents and original media must remain recoverable.
 
 | ID | Requirement | Acceptance scenario |
 | --- | --- | --- |
-| C1 | Start with an intention | An empty board offers a visible direction form with output type and Generate. A selected file/note can be used as a reference from the selection toolbar, without visiting Properties or returning to chat. |
+| C1 | Start with an intention | The empty board and **Create** share a form for choosing the output type, writing a direction, adding optional references and generating. **Create from selection** includes the selected cards. |
 | C2 | Create in place | A creation step shows its editable direction, connected references, Generate/Stop, errors and current result on the board. Advanced graph/settings controls remain secondary. Normal model permissions, quotas and approvals still apply. |
 | C3 | Keep results with their step | A run producing several artifacts adds versions to its owning step. It does not add one visible standalone card per artifact. Re-running preserves previous versions and original files. |
 | C4 | Revise a selected result | Select a version, enter a new direction and choose Revise. The selected file/text is explicitly included as input; the previous result and its prompt remain available. Ordinary regeneration reuses the step's original references. |
@@ -103,8 +103,18 @@ arrows, Home/End, Enter, Escape and owning-canvas focus restoration. Shift-F10 o
 Menu key opens them from the keyboard; Shift-right-click and text editors keep the
 browser menu. Shared viewers can navigate but mutation commands remain disabled.
 
-The persistent chrome is one compact header. **Create** opens the direction form;
-select references and choose **Create from selection** to attach them explicitly.
+The persistent chrome is one compact header. **Create** opens the direction form.
+Choose the output type at the top and write a prompt. **Add references** offers
+uploads, **Session files** and visible board cards. The form retains its draft
+when the first file arrives. Each batch adds the successful uploads to the
+current selection once, including drops and files pasted into the prompt.
+Remove a reference to deselect it without deleting its source. Both input
+pickers identify generation cards by title or a short prompt excerpt.
+The **Creative settings** summary gives size, duration and multiple-result
+counts priority over long model aliases. **Model default** follows the selected
+model's recommendation. **Generate** and Ctrl/Cmd+Enter in the prompt
+require a nonblank prompt, finished uploads and valid reference counts.
+
 Each step keeps its result and a compact status/action row. A chevron expands
 or collapses its direction, references, revision and final-choice controls.
 The reference summary stays within the card width and prefers card titles over
@@ -659,4 +669,8 @@ The agent reads the active profile and named options, and the public model
 catalog projects numeric controls without private instructions. Canvas counts
 media edges except masks, keeps over-limit selections on model changes and
 rejects invalid plans before starting Chat. The provider boundary checks the
-actual counts again. Clip length hints guide preparation and never trim files.
+actual counts again. **Media limits** in Create and Inputs shows the combined
+count. Expand it to see all supported media types and duration guidance.
+Selected clip rules and all excess counts remain visible when collapsed.
+Identical video and audio rules share a line, with a separate budget per type.
+Clip length hints guide preparation and never trim files.

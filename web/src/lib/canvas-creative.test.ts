@@ -5,6 +5,7 @@ import { duplicateCanvasItems } from "./canvas-commands";
 import {
   type CanvasGeneration,
   canvasBoardItems,
+  canvasInputLabel,
   chooseVersion,
   creativeStep,
   currentVersion,
@@ -37,6 +38,12 @@ const node: CanvasGeneration = {
 const board: CanvasDocument = { ...emptyCanvas(), items: [node] };
 
 describe("primary creative journey data", () => {
+  it("distinguishes untitled inputs using the prompt while preferring explicit titles", () => {
+    expect(canvasInputLabel(node)).toBe("Warm studio poster");
+    expect(canvasInputLabel({ ...node, title: "  Cover  " })).toBe("Cover");
+    expect(canvasInputLabel({ ...node, prompt: " " })).toBe("image generation");
+  });
+
   it("consolidates incidental aliases while retaining an explicitly duplicated placement", () => {
     const reference = {
       id: "reference",

@@ -1037,9 +1037,19 @@ bar without changing its height. This uses no configuration key.
 On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 
-The primary canvas flow is **Create from selection → direction → Generate →
-Revise → Versions → Mark final**. Empty boards expose a direction form; **Create**
-reopens it. Each step shows its result and a compact status/action row. Use the
+The primary canvas flow is **Create → direction → Generate → Revise → Versions →
+Mark final**. Use the form on an empty board or choose **Create from selection**
+to start with selected cards. Pick the output type beside **Create**. Use
+**Add references** for uploads, session files or existing cards. Dropping files
+and pasting files into the prompt also work. The open form keeps its draft and
+combines the successful uploads with earlier selections. Removing a reference
+leaves the source card intact. Input lists identify generation cards by title
+or the beginning of their prompt. Check the output summary beside **Creative
+settings**. **Model default** follows the model's recommended size or video
+length. Choose **Generate** or press Ctrl/Cmd+Enter in the prompt after
+uploads finish and reference counts are valid.
+
+Each step shows its result and a compact status/action row. Use the
 row's chevron to expand/collapse its prompt, references, **Revise** and final
 choice. Existing results start collapsed; new steps start expanded, and explicit
 choices remain while the card is mounted. Folding preserves prompts, results and
@@ -1206,8 +1216,9 @@ surface when needed.
 Creative settings select a configured model, recognizable image format or
 supported video quality/length presets, and 1–8 results (one recommended).
 Audio has no picture size and labels its length as an approximate target, up to
-six minutes for Seed Audio 1.5. Model/output-type changes clear size/length
-choices; unsupported saved parameters can be reset to recommendations, and the
+six minutes for Seed Audio 1.5. Changing the model clears size and length.
+Switching the creation output type preserves the result count and resets
+type-specific settings. Unsupported saved parameters can be reset to recommendations, and the
 server checks settings before admitting a workflow. Optional style/seed controls
 are grouped separately. Each variant is its own turn; seeds increment and
 require the Volcengine image adapter. Reference roles/strengths encode intent.
@@ -1286,7 +1297,10 @@ agent. Both `[prompt]` modes (`append` and `replace`) retain these limits and
 model-specific instructions for enabled tools. For a per-call `model_key`,
 apply only that option's guidance. Web
 reads the same counts and duration hints from `model_catalog.controls`.
-The editor retains selections when switching models and flags excess files.
+Expand **Media limits** in Create or Inputs for the per-type counts and clip
+rules. Video and audio duration totals are independent. Selected clip rules
+and excess counts stay visible when collapsed. Switching models preserves
+the selection. Remove excess references or choose a compatible model.
 Morph checks counts before a provider request. Durations are preparation
 guidance for the agent. Inspect and trim local files as needed.
 

@@ -1,13 +1,12 @@
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowUpRight, Copy, Flag, SlidersHorizontal, X } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, ChevronDown, Copy, Flag, SlidersHorizontal, X } from "lucide-react";
+import { useId, useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import {
   type CanvasGeneration,
-  canvasReferenceLabel,
   creativeStep,
   generationVersions,
   versionFile,
@@ -15,21 +14,48 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
-import { CanvasSummary } from "./canvas-fields";
+import { CanvasCreationReferences } from "./canvas-creation-references";
 import { outputIcons, promptHints } from "./canvas-prompt";
-import { type ModelCatalog, ReferenceMeter, selectedUsage } from "./canvas-reference-limits";
+import { type ModelCatalog, referenceUsage, selectedModel } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
-import { CanvasCreativeSettings } from "./canvas-settings";
+import { CanvasCreativeSettings, outputSizeLabel } from "./canvas-settings";
+
+function settingsSummary(
+  model: ModelCatalog["image"][number] | undefined,
+  settings: CanvasGeneration["settings"],
+) {
+  const controls = model?.controls;
+  const size = settings?.size || controls?.default_size;
+  const duration = settings?.duration || controls?.default_duration;
+  return [
+    size && outputSizeLabel(size),
+    duration ? `${controls?.duration_mode === "target" ? "≈" : ""}${duration}s` : "",
+    settings?.count && settings.count > 1 ? `${settings.count} results` : "",
+    model?.key,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function CanvasCreation({
   catalog,
   store,
   references,
+  onReferencesChange,
+  onStart,
+  onUpload,
+  onFiles,
+  uploading,
   onCreated,
   onClose,
 }: {
   store: CanvasStore;
   references: string[];
+  onReferencesChange: (ids: string[]) => void;
+  onStart: () => void;
+  onUpload: () => void;
+  onFiles: () => void;
+  uploading: boolean;
   catalog?: ModelCatalog;
   onCreated: (id: string) => void;
   onClose: () => void;
@@ -38,12 +64,19 @@ export function CanvasCreation({
   const [modality, setModality] = useState<CanvasGeneration["modality"]>("image");
   const [error, setError] = useState("");
   const [settings, setSettings] = useState<CanvasGeneration["settings"]>();
-  const inputs = store
-    .getSnapshot()
-    .document.items.filter((item) => references.includes(item.id) && item.kind !== "frame");
-  const usage = selectedUsage(catalog, modality, settings, inputs);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsId = useId();
+  const { document, serverRuns } = store.getSnapshot();
+  const inputs = document.items.filter(
+    (item) => references.includes(item.id) && item.kind !== "frame",
+  );
+  const model = selectedModel(catalog, modality, settings);
+  const usage = referenceUsage(model?.controls, inputs);
+  const summary = settingsSummary(model, settings);
+  const canCreate = !!direction.trim() && !usage?.error && !uploading;
   const OutputIcon = outputIcons[modality];
   function create() {
+    if (!canCreate) return;
     try {
       const next = creativeStep(
         store.getSnapshot().document,
@@ -67,101 +100,130 @@ export function CanvasCreation({
     <form
       aria-label="Create with Morph"
       data-canvas-control
-      className="absolute inset-x-4 bottom-16 z-20 mx-auto max-h-[calc(100%-6rem)] max-w-xl overflow-y-auto rounded-2xl bg-card p-4 shadow-xl ring-1 ring-border focus-within:ring-primary/50"
+      className="@container/create absolute inset-x-3 bottom-16 z-20 mx-auto grid max-h-[calc(100%-6rem)] max-w-xl grid-cols-1 gap-2.5 overflow-y-auto overscroll-contain rounded-xl bg-card p-3 shadow-xl ring-1 ring-border focus-within:ring-primary/50 @min-[480px]/canvas:p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (direction.trim() && !usage?.error) create();
+        create();
       }}
     >
-      <div className="mb-3 flex items-center gap-2">
-        <OutputIcon className="size-5 text-primary" />
-        <h3 className="flex-1 text-sm font-semibold">Create {modality}</h3>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Close creation form"
-          onClick={onClose}
-        >
-          <X />
-        </Button>
-      </div>
-      {inputs.length > 0 && (
-        <fieldset
-          aria-label="Selected creation references"
-          className="mb-2 flex min-w-0 flex-wrap gap-1"
-        >
-          {inputs.map((item) => (
-            <span
-              key={item.id}
-              className="max-w-40 truncate rounded bg-muted px-2 py-1 text-[11px]"
-              title={canvasReferenceLabel(item)}
-            >
-              {canvasReferenceLabel(item)}
-            </span>
-          ))}
-        </fieldset>
-      )}
-      <ReferenceMeter usage={usage} />
-      <Textarea
-        aria-label="Creative direction"
-        value={direction}
-        maxLength={20_000}
-        onChange={(event) => setDirection(event.target.value)}
-        placeholder={promptHints[modality]}
-        className="block h-24 w-full resize-none rounded-lg bg-muted/45 px-3 py-2.5 text-sm leading-6 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            if (direction.trim() && !usage?.error) create();
-          }
-        }}
-      />
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2">
+        <OutputIcon className="size-4 text-primary" />
+        <h3 className="text-sm font-semibold" aria-label={`Create ${modality}`}>
+          Create
+        </h3>
         <CanvasSelect
           aria-label="Creation output type"
           value={modality}
           onValueChange={(value) => {
+            onStart();
             setModality(value as CanvasGeneration["modality"]);
-            setSettings((current) => ({
-              ...current,
-              model: undefined,
-              model_key: undefined,
-              size: undefined,
-              duration: undefined,
-            }));
+            setSettings((current) => (current?.count ? { count: current.count } : undefined));
           }}
-          className="w-24 shrink-0"
+          className="w-24 [&>button]:h-7 [&>button]:border-border [&>button]:text-xs"
           options={["image", "text", "video", "audio"].map((type) => ({
             value: type,
             label: type[0].toUpperCase() + type.slice(1),
           }))}
         />
         <Button
-          className="ml-auto h-8 gap-1.5 rounded-lg px-3 text-xs"
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="ml-auto"
+          aria-label="Close creation form"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      </div>
+      <Textarea
+        aria-label="Creative direction"
+        data-creation-prompt
+        value={direction}
+        maxLength={20_000}
+        onChange={(event) => {
+          onStart();
+          setDirection(event.target.value);
+        }}
+        placeholder={promptHints[modality]}
+        className="block h-24 w-full resize-none rounded-lg bg-muted/45 px-3 py-2.5 text-sm leading-6 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+        onKeyDown={(event) => {
+          if (
+            !event.nativeEvent.isComposing &&
+            event.key === "Enter" &&
+            (event.metaKey || event.ctrlKey)
+          ) {
+            event.preventDefault();
+            create();
+          }
+        }}
+      />
+      <CanvasCreationReferences
+        document={document}
+        inputs={inputs}
+        usage={usage}
+        uploading={uploading}
+        onChange={(ids) => {
+          onStart();
+          onReferencesChange(ids);
+        }}
+        onUpload={() => {
+          onStart();
+          onUpload();
+        }}
+        onFiles={() => {
+          onStart();
+          onFiles();
+        }}
+      />
+      <div className="flex items-center gap-2 border-t border-border pt-2.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+          <Button
+            type="button"
+            variant="ghost"
+            aria-expanded={settingsOpen}
+            aria-controls={settingsId}
+            aria-label="Creative settings"
+            className="h-8 gap-1.5 text-xs text-muted-foreground"
+            onClick={() => {
+              onStart();
+              setSettingsOpen(!settingsOpen);
+            }}
+          >
+            <SlidersHorizontal />
+            <span className="hidden @min-[320px]/create:inline">Creative settings</span>
+            <span className="@min-[320px]/create:hidden">Settings</span>
+            <ChevronDown aria-hidden className={settingsOpen ? "rotate-180" : undefined} />
+          </Button>
+          {summary && (
+            <span
+              className="min-w-0 max-w-full truncate text-[11px] text-muted-foreground"
+              title={summary}
+            >
+              {summary}
+            </span>
+          )}
+        </div>
+        <Button
+          className="h-8 gap-1.5 rounded-md px-3 text-xs"
           size="sm"
           type="submit"
-          disabled={!direction.trim() || !!usage?.error}
+          disabled={!canCreate}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
         >
           Generate
           <ArrowUpRight />
         </Button>
       </div>
-      <details className="mt-3 border-t border-border pt-2 text-[11px]">
-        <CanvasSummary>
-          <SlidersHorizontal className="size-3.5" />
-          Creative settings
-        </CanvasSummary>
-        <div className="pt-3">
-          <CanvasCreativeSettings
-            sessionId={store.sessionId}
-            modality={modality}
-            settings={settings}
-            onChange={setSettings}
-            server={store.getSnapshot().serverRuns}
-          />
-        </div>
-      </details>
+      <div id={settingsId} hidden={!settingsOpen}>
+        <CanvasCreativeSettings
+          sessionId={store.sessionId}
+          modality={modality}
+          settings={settings}
+          onChange={setSettings}
+          server={serverRuns}
+        />
+      </div>
       {error && (
         <p role="alert" className="mt-2 text-xs text-destructive">
           {error}

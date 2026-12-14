@@ -24,6 +24,7 @@ vi.mock("@/lib/api", () => ({
     fileContent: vi.fn(),
     canvasFile: vi.fn(),
     listFiles: vi.fn(),
+    listFileMessages: vi.fn(),
     listArtifacts: vi.fn(),
     sendTurn: vi.fn(),
   },
@@ -109,6 +110,97 @@ function generation(document: CanvasDocument): Generation {
 }
 
 describe("current Chat-owned Canvas server journey", () => {
+  it("keeps session references and the draft visible when a new model cannot accept them", async () => {
+    const controls = {
+      sizes: [{ value: "720p", label: "720p" }],
+      default_size: "720p",
+      durations: [5, 10],
+      duration_mode: "exact" as const,
+      default_duration: 5,
+      min_duration: 5,
+      max_duration: 10,
+      max_reference_images: 1,
+      max_reference_videos: 2,
+      max_total_references: 3,
+    };
+    const model = {
+      key: "",
+      model: "video",
+      provider: "test",
+      adapter: "test-video",
+      seed: false,
+      configured: true,
+      estimated_cost: null,
+      estimated_credits: null,
+      controls,
+    };
+    vi.mocked(api.canvasModels).mockResolvedValue({
+      model_catalog: {
+        image: [],
+        text: [],
+        audio: [],
+        video: [
+          model,
+          { ...model, key: "clip-only", controls: { ...controls, max_reference_images: 0 } },
+        ],
+      },
+      media: [],
+    });
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "initial" });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "saved" });
+    vi.mocked(api.canvasRuns).mockResolvedValue({ items: [] });
+    vi.mocked(api.fileMeta).mockResolvedValue(reference);
+    vi.mocked(api.listArtifacts).mockResolvedValue({
+      items: [],
+      offset: 0,
+      limit: 50,
+      has_more: false,
+    });
+    vi.mocked(api.listFileMessages).mockResolvedValue({ items: [], limit: 50, has_more: false });
+    const { stream } = mount("session-references");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Canvas" }));
+    const form = within(await screen.findByRole("form", { name: "Create with Morph" }));
+    async function choose(name: string, label: string) {
+      await user.click(form.getByRole("combobox", { name }));
+      await user.click(await screen.findByRole("option", { name: label }));
+    }
+    await choose("Creation output type", "Video");
+    await form.findByText("720p · 5s");
+    const prompt = form.getByLabelText<HTMLTextAreaElement>("Creative direction");
+    fireEvent.change(prompt, { target: { value: "Pan left" } });
+    const settings = form.getByRole("button", { name: "Creative settings" });
+    await user.click(settings);
+    await choose("Generation duration", "10 seconds");
+    await user.click(settings);
+    await user.click(form.getByRole("button", { name: "Add references" }));
+    await user.click(screen.getByRole("button", { name: "Session files" }));
+    const files = within(await screen.findByRole("region", { name: "Canvas session files" }));
+    const add = await files.findByRole("button", { name: "Add reference.png to canvas" });
+    await user.click(add);
+    await user.click(add);
+    await user.click(files.getByRole("button", { name: "Close session files" }));
+    expect(form.getByText("720p · 10s")).toBeTruthy();
+    expect(form.getByText("Image 1/1")).toBeTruthy();
+    expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
+    await user.click(settings);
+    await choose("Generation model", "clip-only");
+    await user.click(settings);
+    expect(form.getByText("720p · 5s · clip-only")).toBeTruthy();
+    expect(form.getByRole("alert").textContent).toContain("Remove 1 image reference");
+    const generate = form.getByRole<HTMLButtonElement>("button", { name: "Generate" });
+    expect(generate.disabled).toBe(true);
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    await user.click(form.getByRole("button", { name: "Remove reference reference.png" }));
+    expect(form.queryByRole("alert")).toBeNull();
+    expect(generate.disabled).toBe(false);
+    expect(prompt.value).toBe("Pan left");
+    expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
+    await act(() => stream.canvas.flush());
+  });
+
   it.each(["text", "image", "video", "audio"] as const)(
     "%s: references → server run → exact revision → compare/current/final → reload",
     async (modality) => {

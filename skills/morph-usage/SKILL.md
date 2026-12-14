@@ -134,7 +134,9 @@ Do not assume an older installed binary supports unreleased source changes.
   session creative canvases (frame resizing, movement and drag-to-group,
   floating selection toolbar, selection shortcuts and prompt focus, port connections, automatic layout, folding, storyboard grids, PNG splitting
   and merging, reference-to-generation flow,
-  output-specific prompt hints and inline generation,
+  output-specific prompt hints and inline generation, **Add references** from
+  uploads, session files or board cards, draft retention while adding files,
+  expandable **Media limits** and output summaries in **Creative settings**,
   collapsible generation controls, image-fitting card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,

@@ -30,6 +30,13 @@ export function canvasReferenceLabel(item: CanvasItem): string {
   return "Group";
 }
 
+export function canvasInputLabel(item: CanvasItem): string {
+  if (item.kind === "generation" && !item.title?.trim() && item.prompt.trim()) {
+    return item.prompt.trim().slice(0, 48);
+  }
+  return canvasReferenceLabel(item);
+}
+
 export function sameCanvasFile(left: ManagedFile, right: ManagedFile): boolean {
   return (
     !!(left.artifact && right.artifact && left.artifact === right.artifact) ||

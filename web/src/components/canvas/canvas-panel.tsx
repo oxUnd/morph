@@ -169,6 +169,8 @@ export function CanvasPanel({
   visible,
   selected,
   onSelect,
+  creating,
+  onCreatingChange,
   fitVersion,
   referenceFocus,
   onAddFiles,
@@ -183,6 +185,8 @@ export function CanvasPanel({
   visible: boolean;
   selected: string[];
   onSelect: (ids: string[]) => void;
+  creating: boolean;
+  onCreatingChange: (creating: boolean) => void;
   fitVersion: number;
   referenceFocus?: { id?: string; template?: string; version: number };
   onAddFiles: (files: ManagedFile[]) => Promise<void>;
@@ -201,8 +205,14 @@ export function CanvasPanel({
   }).data?.model_catalog;
   const runner = useSessionStreams().get(sessionId).canvasWorkflow;
   const run = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
-  const [creating, setCreating] = useState(false);
   const [starterDismissed, setStarterDismissed] = useState(false);
+  function startCreation() {
+    if (!creating) onCreatingChange(true);
+  }
+  function closeCreation() {
+    onCreatingChange(false);
+    setStarterDismissed(true);
+  }
   const [focusId, setFocusId] = useState<string>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [branchSeeds, setBranchSeeds] = useState<string[] | null>(null);
@@ -322,21 +332,30 @@ export function CanvasPanel({
       onError(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
       return;
     }
+    if (!starterDismissed && !canvasBoardItems(state.document).length) startCreation();
     uploadLock.current = true;
     setUploading(true);
     setFailedUploads([]);
     onError("");
     const failures: File[] = [];
     const messages: string[] = [];
+    const uploaded: ManagedFile[] = [];
     for (const file of files) {
       try {
         if (file.size > 64 * 1024 * 1024)
           throw new Error("Uploads are limited to 64 MiB per file.");
-        await onAddFiles([await api.uploadFile(sessionId, file)]);
-        void client.invalidateQueries({ queryKey: ["session-files", sessionId] });
+        uploaded.push(await api.uploadFile(sessionId, file));
       } catch (error) {
         failures.push(file);
         messages.push(`${file.name}: ${errorMessage(error)}`);
+      }
+    }
+    if (uploaded.length) {
+      void client.invalidateQueries({ queryKey: ["session-files", sessionId] });
+      try {
+        await onAddFiles(uploaded);
+      } catch (error) {
+        messages.push(`Files uploaded. Add them from Session files. ${errorMessage(error)}`);
       }
     }
     setFailedUploads(failures);
@@ -364,7 +383,7 @@ export function CanvasPanel({
         </span>
       )}
       {!shared && state.role === "owner" && selection.some((item) => item.kind !== "frame") && (
-        <Button size="sm" onClick={() => setCreating(true)} aria-label="Create from selection">
+        <Button size="sm" onClick={startCreation} aria-label="Create from selection">
           <Sparkles />
           Create
         </Button>
@@ -496,7 +515,11 @@ export function CanvasPanel({
         void upload(Array.from(event.dataTransfer.files));
       }}
       onPaste={(event) => {
-        if ((event.target as HTMLElement).closest("textarea, input, [contenteditable=true]"))
+        if (
+          (event.target as HTMLElement).closest(
+            "textarea:not([data-creation-prompt]), input, [contenteditable=true]",
+          )
+        )
           return;
         const files = Array.from(event.clipboardData.files);
         if (!files.length) return;
@@ -513,7 +536,7 @@ export function CanvasPanel({
           <Button
             size="sm"
             disabled={readonly}
-            onClick={() => setCreating(true)}
+            onClick={startCreation}
             aria-label="Start a creation"
           >
             <Sparkles />
@@ -803,13 +826,14 @@ export function CanvasPanel({
                   catalog={catalog}
                   store={store}
                   references={selected}
-                  onClose={() => {
-                    setCreating(false);
-                    setStarterDismissed(true);
-                  }}
+                  onReferencesChange={onSelect}
+                  onStart={startCreation}
+                  uploading={uploading}
+                  onUpload={() => input.current?.click()}
+                  onFiles={() => setGallery(true)}
+                  onClose={closeCreation}
                   onCreated={(id) => {
-                    setCreating(false);
-                    setStarterDismissed(true);
+                    closeCreation();
                     onSelect([id]);
                     setDismissed(id);
                     setFocusId(id);

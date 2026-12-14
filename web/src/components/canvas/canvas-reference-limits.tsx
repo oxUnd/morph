@@ -1,10 +1,31 @@
+import { ChevronDown } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import type { api } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
+import { cn } from "@/lib/utils";
+import { CanvasButton as Button } from "./canvas-button";
 
 export type ModelCatalog = Awaited<ReturnType<typeof api.canvasModels>>["model_catalog"];
 type Controls = ModelCatalog["image"][number]["controls"];
 const kinds = ["image", "video", "audio"] as const;
+
+function excessReferences(rows: { used: number; max: number; kind: string }[], overTotal: number) {
+  const removals: string[] = [];
+  for (const { used, max, kind } of rows) {
+    if (used <= max) continue;
+    const count = used - max;
+    removals.push(`${count} ${kind} reference${count === 1 ? "" : "s"}`);
+    overTotal -= count;
+  }
+  if (overTotal > 0) {
+    const more = removals.length ? "more " : "";
+    removals.push(`${overTotal} ${more}reference${overTotal === 1 ? "" : "s"}`);
+  }
+  return removals.length
+    ? `Remove ${new Intl.ListFormat("en").format(removals)} or change model.`
+    : "";
+}
 
 export function referenceUsage(controls: Controls, inputs: CanvasItem[]) {
   if (controls?.max_total_references === undefined) return;
@@ -16,15 +37,9 @@ export function referenceUsage(controls: Controls, inputs: CanvasItem[]) {
   }));
   const total = rows.reduce((sum, row) => sum + row.used, 0);
   const maximum = controls.max_total_references;
-  const overflow = rows.find((row) => row.used > row.max);
-  const excess = Math.max(overflow ? overflow.used - overflow.max : 0, total - maximum);
-  const subject = overflow && excess === overflow.used - overflow.max ? `${overflow.kind} ` : "";
-  const error =
-    excess > 0
-      ? `Remove ${excess} ${subject}reference${excess === 1 ? "" : "s"} or change model.`
-      : "";
-  const clips = kinds.slice(1).flatMap((kind) => {
-    if (kind === "image" || !controls[`max_reference_${kind}s`]) return [];
+  const error = excessReferences(rows, total - maximum);
+  const clips = rows.flatMap(({ kind, used, max: limit }) => {
+    if (kind === "image" || !limit) return [];
     const min = controls[`reference_${kind}_min_seconds`];
     const max = controls[`reference_${kind}_max_seconds`];
     const sum = controls[`reference_${kind}_total_seconds`];
@@ -34,7 +49,7 @@ export function referenceUsage(controls: Controls, inputs: CanvasItem[]) {
       sum && `${sum}s total`,
       edit && `edits ≥ ${edit}s`,
     ].filter(Boolean);
-    return parts.length ? [`${kind === "audio" ? "Audio" : "Video"} · ${parts.join(", ")}`] : [];
+    return parts.length ? [{ kind, used, hint: parts.join(", "), sum }] : [];
   });
   return {
     rows: rows.filter((row) => row.max || row.used),
@@ -60,49 +75,88 @@ export function stepUsage(
       ?.filter((edge) => edge.target === node.id && edge.role !== "mask")
       .map((edge) => edge.source),
   );
-  return selectedUsage(
-    catalog,
-    node.modality,
-    node.settings,
+  const model = selectedModel(catalog, node.modality, node.settings);
+  return referenceUsage(
+    model?.controls,
     doc.items.filter((item) => ids.has(item.id)),
   );
 }
 
-export function selectedUsage(
+export function selectedModel(
   catalog: ModelCatalog | undefined,
   modality: CanvasGeneration["modality"],
   settings: CanvasGeneration["settings"],
-  items: CanvasItem[],
 ) {
-  const model = catalog?.[modality]?.find((choice) => choice.key === (settings?.model_key ?? ""));
-  return referenceUsage(model?.controls, items);
+  return catalog?.[modality]?.find((choice) => choice.key === (settings?.model_key ?? ""));
 }
 
-export function ReferenceMeter({ usage }: { usage: ReturnType<typeof referenceUsage> }) {
-  if (!usage) return null;
+export type ReferenceUsage = ReturnType<typeof referenceUsage>;
+
+function clipHints(usage: NonNullable<ReferenceUsage>, expanded: boolean) {
+  const clips = usage.clips.filter((clip) => expanded || clip.used > 0);
+  if (clips.length === 2 && clips[0].hint === clips[1].hint) {
+    return [`Video and audio · ${clips[0].hint}${clips[0].sum ? " per type" : ""}`];
+  }
+  return clips.map(({ kind, hint }) => `${kind === "audio" ? "Audio" : "Video"} · ${hint}`);
+}
+
+export function ReferenceMeter({ usage, action }: { usage: ReferenceUsage; action?: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  if (!usage) return action ?? null;
+  const hints = clipHints(usage, expanded);
+  const counts = usage.rows.filter(
+    (row) => expanded || (row.used > 0 && (row.max !== usage.maximum || row.used > row.max)),
+  );
   return (
-    <div
-      className="space-y-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[11px] tabular-nums"
-      aria-live="polite"
-    >
-      <div className="flex items-center justify-between font-medium">
-        <span>References</span>
-        <span className={usage.error ? "text-destructive" : "text-primary"}>
-          {usage.total} / {usage.maximum}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1">
-        {usage.rows.map(({ kind, used, max }) => (
-          <span key={kind} className={used > max ? "text-destructive" : "text-muted-foreground"}>
-            {kind[0].toUpperCase() + kind.slice(1)} {used}/{max}
+    <div className="grid min-w-0 grid-cols-1 gap-1.5 text-[11px] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        {action}
+        <Button
+          type="button"
+          variant="ghost"
+          className={cn("h-7 gap-1.5 text-muted-foreground", !action && "w-full justify-start")}
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          Media limits{" "}
+          <span
+            aria-live="polite"
+            aria-atomic="true"
+            className={cn(
+              "font-medium",
+              !action && "ml-auto",
+              usage.total > usage.maximum && "text-destructive",
+            )}
+          >
+            {usage.total}/{usage.maximum}
           </span>
+          <ChevronDown aria-hidden className={expanded ? "rotate-180" : undefined} />
+        </Button>
+      </div>
+      <div
+        id={detailsId}
+        hidden={!expanded && !hints.length && !counts.length}
+        className={cn(
+          "space-y-1 text-muted-foreground",
+          expanded && "rounded-md bg-muted/60 px-2.5 py-2",
+        )}
+      >
+        {(expanded || counts.length > 0) && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1 font-medium text-foreground">
+            {counts.map(({ kind, used, max }) => (
+              <span key={kind} className={used > max ? "text-destructive" : undefined}>
+                {kind[0].toUpperCase() + kind.slice(1)} {used}/{max}
+              </span>
+            ))}
+            {!usage.rows.length && "This model accepts no media references."}
+          </div>
+        )}
+        {hints.map((text) => (
+          <p key={text}>{text}</p>
         ))}
       </div>
-      {usage.clips.map((text) => (
-        <p key={text} className="text-muted-foreground">
-          {text}
-        </p>
-      ))}
       {usage.error && (
         <p role="alert" className="font-medium text-destructive">
           {usage.error}

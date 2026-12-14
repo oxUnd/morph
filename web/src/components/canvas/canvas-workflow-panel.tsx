@@ -16,7 +16,7 @@ import { useSyncExternalStore } from "react";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
-import { canvasReferenceLabel } from "@/lib/canvas-creative";
+import { canvasInputLabel, canvasReferenceLabel } from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasButton as Button } from "./canvas-button";
@@ -182,18 +182,6 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
   );
 }
 
-function label(item: CanvasItem) {
-  return (
-    item.title ||
-    (item.kind === "file"
-      ? item.file.name
-      : item.kind === "note"
-        ? item.text.slice(0, 48) || "Untitled note"
-        : item.kind === "frame"
-          ? item.title
-          : item.prompt.slice(0, 48) || `${item.modality} generation`)
-  );
-}
 function itemIcon(item: CanvasItem) {
   const type = canvasOutputType(item);
   return type === "image"
@@ -293,8 +281,8 @@ export function CanvasWorkflowPanel({
         {node.kind === "generation" && (
           <>
             <fieldset disabled={readonly} className="min-w-0 space-y-3">
-              <section aria-label="Generation inputs">
-                <div className="mb-2 flex items-center gap-2">
+              <section aria-label="Generation inputs" className="space-y-2">
+                <div className="flex items-center gap-2">
                   <h4 className="flex-1 font-medium">
                     Inputs <span className="ml-1 text-muted-foreground">{inputs.length}</span>
                   </h4>
@@ -334,7 +322,7 @@ export function CanvasWorkflowPanel({
                         }
                         description={canvasOutputType(item)}
                       >
-                        {label(item)}
+                        {canvasInputLabel(item)}
                       </CanvasMenuAction>
                     ))}
                   </CanvasMenu>
@@ -350,19 +338,20 @@ export function CanvasWorkflowPanel({
                     const input = items.find((item) => item.id === edge.source);
                     if (!input) return null;
                     const InputIcon = itemIcon(input);
+                    const name = canvasInputLabel(input);
                     return (
                       <li
                         key={edge.id}
                         className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md bg-muted px-2 py-1"
                       >
                         <InputIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate" title={label(input)}>
-                          {label(input)}
+                        <span className="truncate" title={name}>
+                          {name}
                         </span>
                         <Button
                           size="icon-sm"
                           variant="ghost"
-                          aria-label={`Disconnect ${label(input)}`}
+                          aria-label={`Disconnect ${name}`}
                           onClick={() =>
                             store.change({
                               ...document,
@@ -375,7 +364,7 @@ export function CanvasWorkflowPanel({
                         <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
                           Role
                           <CanvasSelect
-                            aria-label={`Reference role for ${label(input)}`}
+                            aria-label={`Reference role for ${name}`}
                             value={edge.role ?? "reference"}
                             className="flex-1"
                             onValueChange={(value) =>
@@ -402,7 +391,7 @@ export function CanvasWorkflowPanel({
                         <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
                           Strength
                           <CanvasInput
-                            aria-label={`Reference strength for ${label(input)}`}
+                            aria-label={`Reference strength for ${name}`}
                             type="range"
                             min={0}
                             max={1}

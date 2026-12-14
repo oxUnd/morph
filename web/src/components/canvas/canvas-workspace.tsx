@@ -42,7 +42,13 @@ export function CanvasWorkspace({
   const seenArtifacts = useRef(new Set<string>());
   const [visible, setVisible] = useState(shared);
   const [visited, setVisited] = useState(shared);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [{ ids: selected, creating }, setSelection] = useState({
+    ids: [] as string[],
+    creating: false,
+  });
+  const setSelected = useCallback((ids: string[]) => {
+    setSelection((current) => ({ ...current, ids }));
+  }, []);
   const [fitVersion, setFitVersion] = useState(0);
   const [referenceFocus, setReferenceFocus] = useState<{
     id?: string;
@@ -176,7 +182,10 @@ export function CanvasWorkspace({
         ...added,
       ]);
       if (reveal) {
-        setSelected(selection);
+        setSelection((current) => ({
+          ...current,
+          ids: current.creating ? [...new Set([...current.ids, ...selection])] : selection,
+        }));
         setFitVersion((value) => value + 1);
       }
       setError("");
@@ -283,6 +292,12 @@ export function CanvasWorkspace({
                 visible={visible}
                 selected={selected}
                 onSelect={setSelected}
+                creating={creating}
+                onCreatingChange={(creating) =>
+                  setSelection((current) =>
+                    current.creating === creating ? current : { ...current, creating },
+                  )
+                }
                 fitVersion={fitVersion}
                 referenceFocus={referenceFocus}
                 onAddFiles={addFiles}

@@ -6,6 +6,10 @@ import { CanvasButton as Button } from "./canvas-button";
 import { CanvasInput, CanvasSummary } from "./canvas-fields";
 import { CanvasSelect } from "./canvas-select";
 
+export function outputSizeLabel(size: string) {
+  return size.replace(/^(\d+)x(\d+)$/, "$1 × $2");
+}
+
 export function CanvasCreativeSettings({
   sessionId,
   modality,
@@ -141,7 +145,12 @@ export function CanvasCreativeSettings({
             onValueChange={(value) => onChange({ ...settings, size: value || undefined })}
             className="mt-1"
             options={[
-              { value: "", label: `Recommended: ${defaultFormat?.label || "model default"}` },
+              {
+                value: "",
+                label: defaultFormat
+                  ? `Model default · ${outputSizeLabel(defaultFormat.value)}`
+                  : "Model default",
+              },
               ...(invalidSize
                 ? [{ value: "__unavailable__", label: "Choose a supported format", disabled: true }]
                 : []),
@@ -251,7 +260,7 @@ export function CanvasCreativeSettings({
                 label:
                   controls?.duration_mode === "target"
                     ? "Automatic - follow the script"
-                    : `Recommended: ${controls?.default_duration} seconds`,
+                    : `Model default · ${controls?.default_duration} seconds`,
               },
               ...(invalidDuration
                 ? [{ value: "__unavailable__", label: "Choose a supported length", disabled: true }]

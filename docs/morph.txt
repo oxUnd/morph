@@ -379,6 +379,14 @@ sets the position. Deleted cards stay deleted. Undo targets your own changes.
 An amber dot indicates HTTP fallback. Keep the page open during an outage.
 Drafts reconcile on reconnect. Review unresolved conflicts before running.
 Viewers see the saved board. Reopen with edit access to recover a local draft.
+In Create, choose the output type beside the heading and enter a direction.
+Add references lets you upload files, browse Session files or select cards.
+You can also drop files or paste them into the prompt. The open form keeps
+the direction, settings and earlier references as you add files. Removing a
+reference leaves its card on the board. Check Creative settings for output
+options and Media limits for input limits. Model default follows the selected
+model's recommended size or video length. Generate or Control/Command-Enter
+in the prompt starts the request once uploads finish and counts are valid.
 Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.
@@ -759,8 +767,10 @@ Reference limits                                              *morph-reference-l
 
 Morph counts images, videos and audio clips separately and checks the combined
 count before uploading or generating. The first image consumes one slot during
-region editing. A mask consumes no reference slot. Changing models on Canvas
-keeps existing references. Remove excess inputs or select another model.
+region editing. A mask consumes no reference slot. On Canvas, expand Media
+limits for the count by type and the model's clip length guidance. Video and
+audio totals apply separately. Changing models keeps existing references.
+Remove excess inputs or select another model.
 
 Model                         Images   Videos   Audios   Combined
 GPT Image                        16        0        0        16

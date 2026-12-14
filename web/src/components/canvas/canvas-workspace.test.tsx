@@ -19,6 +19,8 @@ vi.mock("@/lib/api", () => ({
     fileMeta: vi.fn(),
     fileContent: vi.fn(),
     listFiles: vi.fn(),
+    listFileMessages: vi.fn(),
+    uploadFile: vi.fn(),
     canvasFile: vi.fn(),
     listArtifacts: vi.fn(),
     runCanvas: vi.fn(),
@@ -93,6 +95,133 @@ function mockCanvasSize() {
 }
 
 describe("creative workspace integration", () => {
+  async function starter() {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "initial" });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "saved" });
+    vi.mocked(api.uploadFile)
+      .mockReset()
+      .mockImplementation(async (_, input) => ({
+        ...file,
+        name: input.name,
+        path: input.name,
+        mime: input.type,
+      }));
+    const view = setup();
+    const run = vi.spyOn(view.stream.canvasWorkflow, "run").mockResolvedValue();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    const form = await screen.findByRole("form", { name: "Create with Morph" });
+    const controls = within(form);
+    const prompt = controls.getByLabelText<HTMLTextAreaElement>("Creative direction");
+    const generate = controls.getByRole<HTMLButtonElement>("button", { name: "Generate" });
+    return { ...view, form, controls, prompt, generate, run };
+  }
+
+  it("retains an empty-board video draft as the first file is added and lets the owner change references", async () => {
+    const { stream, unmount, form, prompt, controls, run } = await starter();
+    fireEvent.click(controls.getByRole("combobox", { name: "Creation output type" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Video" }));
+    fireEvent.change(prompt, { target: { value: "A slow camera pan" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
+    await controls.findByText("reference.png");
+    expect(screen.getByRole("form", { name: "Create with Morph" })).toBe(form);
+    expect(prompt.value).toBe("A slow camera pan");
+    expect(controls.getByRole("heading", { name: "Create video" })).toBeTruthy();
+    fireEvent.click(controls.getByRole("button", { name: "Remove reference reference.png" }));
+    expect(controls.queryByText("reference.png")).toBeNull();
+    expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
+    const add = controls.getByRole("button", { name: "Add references" });
+    await userEvent.click(add);
+    const picker = within(await screen.findByRole("dialog", { name: "Add references" }));
+    const option = picker.getByRole("button", { name: "reference.png" });
+    await userEvent.click(option);
+    expect(option.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.keyboard("{Escape}");
+    expect(document.activeElement).toBe(add);
+    expect(controls.getByText("reference.png")).toBeTruthy();
+    fireEvent.keyDown(prompt, { key: "Enter", metaKey: true, isComposing: true });
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.keyDown(prompt, { key: "Enter", metaKey: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    const board = stream.canvas.getSnapshot().document;
+    expect(board.items[1]).toMatchObject({
+      kind: "generation",
+      modality: "video",
+      prompt: "A slow camera pan",
+    });
+    expect(board.edges).toMatchObject([{ source: board.items[0].id, target: board.items[1].id }]);
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    await act(() => stream.canvas.flush());
+    unmount();
+  });
+
+  it("combines dropped, pasted and picked files without submitting an upload in progress", async () => {
+    const { stream, unmount, form, prompt, generate, controls, run } = await starter();
+    let finishUpload!: (file: ManagedFile) => void;
+    vi.mocked(api.uploadFile).mockReturnValueOnce(
+      new Promise<ManagedFile>((resolve) => {
+        finishUpload = resolve;
+      }),
+    );
+    const image = (name: string) => new File(["image"], name, { type: "image/png" });
+    fireEvent.change(prompt, { target: { value: "Keep all references" } });
+    expect(fireEvent.paste(prompt, { clipboardData: { files: [] } })).toBe(true);
+    expect(api.uploadFile).not.toHaveBeenCalled();
+    expect(generate.disabled).toBe(false);
+    fireEvent.drop(form, {
+      dataTransfer: { types: ["Files"], files: [image(file.name), image("second.png")] },
+    });
+    expect(generate.disabled).toBe(true);
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    fireEvent.submit(form);
+    expect(run).not.toHaveBeenCalled();
+    finishUpload(file);
+    await controls.findByText("second.png");
+    expect(controls.getByText(file.name)).toBeTruthy();
+    expect(generate.disabled).toBe(false);
+    fireEvent.paste(prompt, { clipboardData: { files: [image("third.png")] } });
+    await controls.findByText("third.png");
+    const picker = screen.getByLabelText("Upload canvas files");
+    const pick = vi.spyOn(picker, "click");
+    await userEvent.click(controls.getByRole("button", { name: "Add references" }));
+    await userEvent.click(screen.getByRole("button", { name: "Upload files" }));
+    expect(pick).toHaveBeenCalledOnce();
+    fireEvent.change(picker, { target: { files: [image("fourth.png"), image("fifth.png")] } });
+    await userEvent.click(await controls.findByRole("button", { name: "+1 more" }));
+    expect(controls.getByText("fifth.png")).toBeTruthy();
+    expect(controls.getAllByRole("button", { name: /Remove reference / })).toHaveLength(5);
+    expect(prompt.value).toBe("Keep all references");
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(generate);
+    expect(run).toHaveBeenCalledOnce();
+    expect(stream.canvas.getSnapshot().document.edges).toHaveLength(5);
+    await act(() => stream.canvas.flush());
+    unmount();
+  });
+
+  it("retains successful files and only retries failed uploads in the active draft", async () => {
+    const { form, controls, prompt, stream, run, unmount } = await starter();
+    vi.mocked(api.uploadFile).mockRejectedValueOnce(new Error("Offline"));
+    const files = ["retry.png", "ready.png"].map(
+      (name) => new File(["x"], name, { type: "image/png" }),
+    );
+    fireEvent.drop(form, { dataTransfer: { types: ["Files"], files } });
+    await controls.findByText("ready.png");
+    fireEvent.change(prompt, { target: { value: "Keep my draft" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry failed uploads" }));
+    await controls.findByText("retry.png");
+    expect(vi.mocked(api.uploadFile).mock.calls.map(([, item]) => item.name)).toEqual([
+      "retry.png",
+      "ready.png",
+      "retry.png",
+    ]);
+    expect(controls.getByText("ready.png")).toBeTruthy();
+    expect(prompt.value).toBe("Keep my draft");
+    expect(run).not.toHaveBeenCalled();
+    await act(() => stream.canvas.flush());
+    unmount();
+  });
+
   async function serverBoard(items: CanvasItem[], edges: CanvasDocument["edges"] = []) {
     mockCanvasSize();
     vi.mocked(api.runCanvas).mockClear();

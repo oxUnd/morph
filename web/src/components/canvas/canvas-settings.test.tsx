@@ -146,6 +146,7 @@ describe("configured canvas model choices", () => {
     const change = setup();
     await openChoices("Generation size");
     await screen.findByRole("option", { name: /Mobile portrait/ });
+    expect(screen.getByRole("option", { name: "Model default · 2048 × 2048" })).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Generation size" })).toBeNull();
     expect(screen.queryByLabelText("Generation duration")).toBeNull();
     expect(screen.queryByRole("spinbutton", { name: "Generation variant count" })).toBeNull();
@@ -160,10 +161,12 @@ describe("configured canvas model choices", () => {
     const change = setup({}, "video");
     await openChoices("Generation size");
     await screen.findByRole("option", { name: "720p - recommended" });
+    expect(screen.getByRole("option", { name: "Model default · 720p" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /1080p/ })).toBeNull();
     expect(screen.queryByRole("option", { name: "30 seconds" })).toBeNull();
     expect(screen.getByText("This model supports 4-15 seconds.")).toBeTruthy();
     await userEvent.keyboard("{Escape}");
+    expect(screen.getByText("Model default · 5 seconds")).toBeTruthy();
     await choose("Generation duration", "10 seconds");
     expect(change).toHaveBeenCalledWith({ duration: 10 });
   });

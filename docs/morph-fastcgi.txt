@@ -162,12 +162,24 @@ without changing its height.
 
 CREATIVE CANVAS					*morph-web-canvas*
 
-Open Canvas for the creative journey: choose references, describe a direction,
-generate, revise, compare versions and finalize. The existing Files manager
-continues to browse all session files. Create opens a visible direction form;
-Create from selection connects selected notes/files/results as references.
-Choose text/image/video/audio and Generate. Each creation step keeps its result
-and a compact status/action row on the board. Click that row's chevron to expand
+Open Canvas and choose Create, or use the form on an empty board. Pick Image,
+Text, Video or Audio beside Create and describe the result. References are
+optional. Create from selection starts with the selected notes, files and steps.
+Use Add references to pick cards, upload files or open Session files. Look for
+the title or the start of the prompt to identify a generation card. You can
+also drop files on the board or paste them into the prompt. Adding files keeps
+your direction, settings and earlier selections in the open form. Each successful
+upload joins the selection. Retry failed files separately. Remove a reference
+with its X to leave the original card and file in place.
+
+Expand Media limits for the model's counts and clip lengths. Video and audio
+have separate duration budgets. Selected clip guidance and excess counts remain
+visible when collapsed. Check output size, length and result count beside
+Creative settings when available. Choose Generate or press Control/Command-Enter
+in the prompt after uploads finish and any excess references are resolved.
+
+Each creation step keeps its result and a compact status/action row on the
+board. Click that row's chevron to expand
 or collapse the prompt, references, Revise and final-choice controls. Steps with
 results start collapsed; new steps start expanded. Each card retains an explicit
 choice while mounted. Folding keeps results and prompts, does not cancel work,
@@ -387,12 +399,14 @@ space below. Arrow keys, Home/End, typeahead and Escape remain available. Model 
 and provider beneath the field. The creation panel uses one scroll area.
 Creative settings use the selected model's controls metadata: image formats
 with recognizable square/landscape/mobile labels, supported video resolutions,
-and length presets with a recommended default. Number of results is a 1-8 select,
+and length presets. Model default follows the selected model's recommendation.
+Number of results is a 1-8 select,
 with one recommended; each result is a separate generation and consumes usage.
 Audio has no image size control. Seed Audio 1.5 target lengths range up to six
 minutes and are prompt-guided, not an exact duration guarantee. Unknown models
 offer defaults only. Style and seed are optional advanced image settings.
-Changing models/output types clears size/length choices; incompatible saved
+Changing models clears size and length choices. Changing output type keeps
+the result count and resets type-specific settings. Incompatible saved
 values offer Use recommended settings. The server rejects unsupported settings
 before admitting a run. Image seeds require Volcengine; each variant gets a
 separate turn with an incremented seed. Reference roles and 0-1 strengths express
