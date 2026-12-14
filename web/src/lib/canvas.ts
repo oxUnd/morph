@@ -175,7 +175,7 @@ export const canvasSchema = z
     edges: z
       .array(
         z.object({
-          id: z.string().max(200),
+          id: z.string().min(1).max(200),
           source: z.string().max(200),
           target: z.string().max(200),
           type: z.enum(["text", "image", "video", "audio", "file"]).optional(),
@@ -237,8 +237,12 @@ export const canvasSchema = z
     if (items.size !== document.items.length)
       context.addIssue({ code: "custom", message: "Canvas item IDs must be unique." });
     const connections = new Set<string>();
+    const connectionIds = new Set<string>();
     for (const edge of document.edges ?? []) {
-      const key = `${edge.source}:${edge.target}`;
+      if (connectionIds.has(edge.id))
+        context.addIssue({ code: "custom", message: "Canvas connection IDs must be unique." });
+      connectionIds.add(edge.id);
+      const key = JSON.stringify([edge.source, edge.target]);
       const target = items.get(edge.target);
       if (edge.role === "mask" && target?.kind === "generation" && target.settings?.edits)
         context.addIssue({ code: "custom", message: "Numbered regions do not use a pixel mask." });
@@ -350,6 +354,8 @@ export interface CanvasComment {
   created_at: number;
 }
 export interface CanvasResponse {
+  seq?: number;
+  operation_api?: boolean;
   nodes: CanvasRecord[];
   role?: "owner" | "editor" | "viewer";
   owner_id?: string;

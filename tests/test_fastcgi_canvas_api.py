@@ -125,7 +125,84 @@ def verify_canvas_tools(call, endpoint, user, auth):
     assert status == 204, status
 
 
+def verify_canvas_operations(call, endpoint, owner_auth, member_auth):
+    status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=owner_auth)
+    assert status == 201, (status, raw)
+    session = json.loads(raw)['id']
+    route = f'/api/canvas/{session}'
+    journal = route + '/operations'
+
+    def read(after, auth=owner_auth):
+        status, _, raw = call(endpoint, 'GET', journal, query=f'after={after}', extra=auth)
+        assert status == 200, (status, raw)
+        return json.loads(raw)
+
+    def save(op_id, x, revision, auth=owner_auth, expected=200, delta=None):
+        document = {'format': 'morph.canvas', 'version': 1, 'items': [
+            {'id': 'brief', 'kind': 'note', 'text': 'Canvas brief',
+             'x': x, 'y': 0, 'width': 280, 'height': 220}]}
+        op = {'id': op_id, 'delta': {'x': x} if delta is None else delta}
+        status, _, raw = call(endpoint, 'PUT', route, {'document': document, 'operation': op},
+                              extra={**auth, 'HTTP_IF_MATCH': revision})
+        assert status == expected, (status, raw)
+        return json.loads(raw)
+
+    def grant(role):
+        status, _, raw = call(endpoint, 'POST', route + '/members',
+                              {'username': 'other-user', 'role': role}, extra=owner_auth)
+        assert status == 204, (status, raw)
+
+    assert call(endpoint, 'GET', journal, extra=member_auth)[0] == 403
+    assert call(endpoint, 'GET', journal, query='after=-1', extra=owner_auth)[0] == 400
+    assert read(0)['seq'] == 0
+    save('same', 10, '0', expected=400, delta=['invalid'])
+    save('huge', 10, '0', expected=400, delta={'text': 'x' * 524288})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda _: save('same', 10, '0'), range(2)))
+    assert sorted(r['replayed'] for r in replies) == [False, True], replies
+    assert {r['seq'] for r in replies} == {1}
+    first = replies[0]['revision']
+    save('same', 20, '0', expected=409)
+    save('same', 10, '0', expected=409, delta={'x': 20})
+    save('stale', 20, '0', expected=409)
+    assert read(0)['items'] == [{'seq': 1, 'id': 'same', 'base_revision': '0',
+                                 'revision': first, 'delta': {'x': 10}}]
+    grant('viewer')
+    assert read(0, member_auth)['reset'] and not read(0, member_auth)['items']
+    save('same', 20, first, member_auth, expected=403)
+    grant('editor')
+    second = save('same', 20, first, member_auth)
+    assert second['seq'] == 2 and not second['replayed']
+    page = read(1, member_auth)
+    assert page['role'] == 'editor' and page['username'] == 'other-user', page
+    assert page['seq'] == 2 and page['revision'] == second['revision'] and not page['reset']
+    assert page['items'] == [{'seq': 2, 'id': 'same', 'delta': {'x': 20},
+                              'base_revision': first, 'revision': second['revision']}]
+    assert not read(2)['items'] and read(3)['reset']
+    assert save('same', 10, '0')['seq'] == 1
+    status, _, raw = call(endpoint, 'GET', route, extra=owner_auth)
+    snapshot = json.loads(raw)
+    assert status == 200 and snapshot['seq'] == 2 and snapshot['operation_api']
+    assert snapshot['nodes'][0]['meta']['items'][0]['x'] == 20
+    grant('viewer')
+    save('same', 20, first, member_auth, expected=403)
+    grant('remove')
+    assert call(endpoint, 'GET', journal, extra=member_auth)[0] == 403
+
+    # Force compaction without large requests. A gap signals a snapshot reload.
+    revision = second['revision']
+    for seq in range(3, 258):
+        result = save(f'move-{seq}', seq, revision)
+        assert result['seq'] == seq
+        revision = result['revision']
+    assert read(0)['reset'] and not read(0)['items']
+    assert [item['seq'] for item in read(1)['items']] == list(range(2, 258))
+    assert read(257)['revision'] == revision
+    assert call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=owner_auth)[0] == 204
+
+
 def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
+    verify_canvas_operations(call, endpoint, owner_auth, member_auth)
     status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=owner_auth)
     assert status == 201, (status, raw)
     session = json.loads(raw)['id']

@@ -7,6 +7,7 @@ import { CanvasCard } from "./canvas-card";
 import { CanvasFile } from "./canvas-file";
 import { CanvasGeneration } from "./canvas-generation";
 import { outputIcons } from "./canvas-prompt";
+import { CanvasTextarea } from "./canvas-textarea";
 
 export function CanvasItemView({
   sessionId,
@@ -96,17 +97,18 @@ export function CanvasItemView({
       onResize={onResize}
     >
       {item.kind === "note" ? (
-        editing ? (
-          <textarea
-            ref={textarea}
+        editing && !readonly && !item.locked ? (
+          <CanvasTextarea
+            inputRef={textarea}
             aria-label="Edit canvas note"
             value={item.text}
             maxLength={20_000}
             className="min-h-0 w-full flex-1 resize-none rounded-b-lg bg-primary/5 p-3 text-[11px] leading-4 outline-none"
-            onChange={(event) => onText(event.target.value)}
+            onText={onText}
             onBlur={() => onEdit(false)}
             onKeyDown={(event) => {
               event.stopPropagation();
+              if (event.nativeEvent.isComposing) return;
               if (
                 event.key === "Escape" ||
                 (event.key === "Enter" && (event.metaKey || event.ctrlKey))
@@ -117,7 +119,8 @@ export function CanvasItemView({
         ) : (
           <button
             type="button"
-            aria-label="Edit note"
+            aria-label={readonly || item.locked ? "Read-only note" : "Edit note"}
+            aria-disabled={readonly || item.locked}
             className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
             onClick={() => !readonly && !item.locked && onEdit(true)}
@@ -126,7 +129,9 @@ export function CanvasItemView({
               <Markdown className="canvas-markdown" content={item.text} interactive={false} />
             ) : (
               <span className="text-muted-foreground">
-                Write a brief, collect an idea, or leave a direction…
+                {readonly || item.locked
+                  ? "Empty note"
+                  : "Write a brief, collect an idea, or leave a direction…"}
               </span>
             )}
           </button>

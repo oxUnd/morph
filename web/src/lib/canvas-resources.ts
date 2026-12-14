@@ -38,6 +38,7 @@ export interface CanvasRunState {
 }
 
 export interface CanvasPresence {
+  drag?: { id: string; x: number; y: number; width: number; height: number }[];
   username: string;
   selected: string[];
   cursor?: { x: number; y: number };

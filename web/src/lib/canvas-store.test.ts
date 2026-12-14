@@ -337,3 +337,60 @@ it("accepts a complete server dependency chain without marking its new results s
   ).toEqual(["completed", "completed"]);
   expect(store.getSnapshot().dirty).toBe(false);
 });
+
+describe("shared canvas races", () => {
+  it("waits for a pending poll before saving a new board", async () => {
+    const store = new CanvasStore("session");
+    await store.load();
+    let release = () => {};
+    vi.mocked(api.listCanvas).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ nodes: [] });
+        }),
+    );
+    const poll = store.sync();
+    store.edit([note]);
+    const saving = store.flush();
+    expect(api.createCanvas).not.toHaveBeenCalled();
+    release();
+    await Promise.all([poll, saving]);
+    expect(api.createCanvas).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
+  it("drops pending edits and undo on downgrade even at the same revision", async () => {
+    const store = new CanvasStore("session");
+    await store.load();
+    store.edit([note]);
+    vi.mocked(api.listCanvas).mockResolvedValueOnce({ nodes: [], role: "viewer" });
+    await store.sync();
+    expect(store.getSnapshot()).toMatchObject({
+      role: "viewer",
+      dirty: false,
+      canUndo: false,
+      document: { items: [] },
+    });
+    await store.sync();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.createCanvas).not.toHaveBeenCalled();
+  });
+
+  it("preserves a peer's text during a drag and never revives a deleted card", async () => {
+    remote = [{ id: "board", meta: { ...emptyCanvas(), items: [note] }, updated_at: 1 }];
+    const store = new CanvasStore("session");
+    await store.load();
+    const base = store.getSnapshot().document;
+    const next = { ...base, items: [{ ...note, x: 80 }] };
+    remote[0].meta = { ...base, items: [{ ...note, text: "peer" }] };
+    await store.sync();
+    store.applyGesture(base, next);
+    expect(store.getSnapshot().document.items[0]).toMatchObject({ text: "peer", x: 80 });
+    await store.flush();
+    remote[0].meta = emptyCanvas();
+    await store.sync();
+    expect(() => store.applyGesture(base, next)).toThrow(/changed during the drag/);
+    expect(store.getSnapshot().document.items).toEqual([]);
+  });
+});

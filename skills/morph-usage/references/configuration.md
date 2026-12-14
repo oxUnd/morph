@@ -1304,14 +1304,33 @@ storage, so Chat child agents do not need workspace write claims for them. Norma
 Full/Read Only/Ask/Auto authorization still applies; this grants no arbitrary
 workspace write authority and never bypasses explicit denials or human review.
 
-Saves debounce 500 ms and sync every 1.5 seconds/on focus. If-Match conflicts
-return 409, missing revisions 428. Independent changes merge and undo history is
-rebased; conflicts require resolution. IndexedDB recovers unsaved account/session/
-tab drafts (10 per account/board) for up to 30 days, including offline initial load; reconnect merges
-before saving. Storage failures are visible. Project history retains 20 snapshots.
-Presence shows authenticated cursors/selections and expires at 30 seconds; this
-is not keystroke CRDT collaboration. Undo (50), selection and viewport remain
-tab-local. Limits: 300 visible objects, 3,000 retained files, 8 MiB JSON,
+Build the SPA and relay with `npm ci` and `npm run build` in web (Node 22+).
+Start `npm run relay` with `MORPH_CANVAS_ORIGIN` pointing to the trusted FastCGI
+HTTP origin (default `http://127.0.0.1:5173`). The single relay listens on
+loopback on `MORPH_CANVAS_PORT` (5184). Proxy `/api/canvas/live` with Upgrade and
+original Host as in `web/deploy/nginx.conf`. Vite uses `MORPH_CANVAS_RELAY`
+(default `ws://127.0.0.1:5184`). The relay does not run generation tasks.
+
+Teal indicates live collaboration. Cursor, selection and drag previews are
+temporary and deduplicated per other account. Live edits batch for 120 ms
+(up to 500 ms during typing). Amber indicates HTTP fallback during reconnect.
+Check relay health and proxy upgrades. HTTP saves debounce 500 ms and refresh
+every 1.5 seconds and on focus. Legacy HTTP presence expires after 30 seconds.
+FastCGI validates If-Match (409 stale, 428 missing), permissions and graph
+invariants. Journal replay uses a per-board sequence and operation UUIDs.
+A snapshot replaces missing history after compaction, external changes or
+room restart. Retention is 256 operations and 8 MiB per board.
+
+Independent cards, individual connections and settings merge automatically.
+Concurrent live moves use the last accepted position. Deletion beats stale
+updates. Prompt and note text use Yjs. Review unresolved conflicts before
+saving or running. Undo/redo selectively rebases up to 50 local entries.
+Project history retains 20 snapshots. IndexedDB keeps up to 10 drafts per
+account/board for 30 days and compresses larger pending changes when supported.
+Reconnect reconciles pending edits. Viewers see the saved board and lose
+undo/redo. Reopen with edit access to recover a local draft.
+
+Limits: 300 visible objects, 3,000 retained files, 8 MiB JSON,
 300 versions/step, 20,000 characters/note, 64 invited accounts, 500 comments.
 Resources use revision-checked `/api/canvas/:session/resources/{template,history,presence}`;
 owner-only `/plan`, `/models` and `/runs` expose previews/capabilities/runs, with

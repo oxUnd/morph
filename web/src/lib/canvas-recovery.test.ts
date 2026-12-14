@@ -75,3 +75,15 @@ describe("durable canvas drafts", () => {
     expect((await recovery.read())?.document).toEqual(draft("Recover"));
   });
 });
+
+it("recovers compressed operation checkpoints and their retry identity", async () => {
+  const recovery = new CanvasRecovery("collab");
+  const text = "shared content ".repeat(700);
+  const pending = { operationId: "op-test", revision: "base", seq: 7 };
+  await recovery.write(draft(`${text}!`), draft(text), true, pending);
+  expect(await recovery.read()).toMatchObject({
+    ...pending,
+    document: draft(`${text}!`),
+    base: draft(text),
+  });
+});

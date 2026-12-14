@@ -22,7 +22,7 @@ RUN cmake -S . -B build \
  && cmake --build build -j --target morph-fastcgi morph-js-runner
 
 # Stage 2 — compile the React SPA with the locked dependency graph.
-FROM node:22-alpine AS web-build
+FROM node:22-bookworm-slim AS web-build
 
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
@@ -49,6 +49,9 @@ COPY --from=build /src/build/bin/morph-fastcgi /usr/local/bin/morph-fastcgi
 COPY --from=build /src/build/bin/morph-js-runner /usr/local/bin/morph-js-runner
 COPY --from=build /src/build/share/morph /usr/local/share/morph
 COPY --from=web-build /web/dist /var/www/morph
+COPY --from=web-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=web-build /web/relay-dist/morph-canvas.cjs /usr/local/lib/morph-canvas.cjs
+ENV MORPH_CANVAS_ORIGIN=http://127.0.0.1
 COPY web/deploy/nginx.conf /etc/nginx/sites-available/morph
 
 RUN ln -sf /etc/nginx/sites-available/morph /etc/nginx/sites-enabled/default \
@@ -68,4 +71,5 @@ CMD ["/bin/bash", "-c", \
      MORPH_FCGI_OUTPUT_DIR=/var/lib/morph/output \
      MORPH_FCGI_LOG_FILE=/var/lib/morph/log/fastcgi.log \
     && exec su -s /bin/sh morph -c 'exec /usr/local/bin/morph-fastcgi' & \
+     su -s /bin/sh morph -c 'exec /usr/local/bin/node /usr/local/lib/morph-canvas.cjs' & \
      nginx -g 'daemon off;'"]

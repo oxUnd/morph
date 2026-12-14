@@ -340,6 +340,21 @@ export const api = {
     );
   },
 
+  saveCanvasOperation(
+    sessionId: string,
+    document: CanvasDocument,
+    revision: string,
+    id: string,
+    delta: unknown,
+  ): Promise<{ id: string; revision: string; seq: number; replayed: boolean }> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}`, {
+      method: "PUT",
+      headers: { "If-Match": revision },
+      body: jsonBody({ document, operation: { id, delta } }),
+      signal: canvasSignal(),
+    });
+  },
+
   createCanvas(
     sessionId: string,
     document: CanvasDocument,

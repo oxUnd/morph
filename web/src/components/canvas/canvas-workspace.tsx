@@ -84,15 +84,18 @@ export function CanvasWorkspace({
     if (shared) void store.load();
   }, [shared, store]);
   useEffect(() => {
+    if (visible && state.ready && state.operations) return store.connect();
+  }, [visible, state.ready, state.operations, store]);
+  useEffect(() => {
     if (!visible || !state.ready) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "hidden") {
-        void store.sync();
+        if (!store.getSnapshot().live) void store.sync();
         void stream.canvasWorkflow.syncRemote();
       }
     }, 1500);
     const synchronize = () => {
-      void store.sync();
+      if (!store.getSnapshot().live) void store.sync();
       void stream.canvasWorkflow.syncRemote();
     };
     void stream.canvasWorkflow.syncRemote();

@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**/*.ts", "src/**/*.tsx", "*.ts", "*.json"]
+    "includes": ["relay/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "*.ts", "*.json"]
   },
   "formatter": {
     "enabled": true,

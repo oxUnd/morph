@@ -45,6 +45,19 @@ struct orm_fcgi_canvas_nodes_row {
 };
 extern const struct norm_model orm_fcgi_canvas_nodes;
 
+struct orm_fcgi_canvas_operation_row {
+	nb_str id;
+	nb_str session_id;
+	nb_str actor_id;
+	int64_t sequence;
+	nb_str operation_id;
+	nb_str base_revision;
+	nb_str revision;
+	nb_str delta_json;
+	int64_t delta_bytes;
+};
+extern const struct norm_model orm_fcgi_canvas_operation;
+
 struct orm_fcgi_canvas_command_row {
 	nb_str id;
 	nb_str session_id;

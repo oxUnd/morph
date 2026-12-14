@@ -1,0 +1,17 @@
+[Unit]
+Description=Morph canvas WebSocket relay
+After=network.target morph-fastcgi.service nginx.service
+
+[Service]
+User=morph
+Group=www-data
+Environment=MORPH_CANVAS_PORT=5184
+Environment=MORPH_CANVAS_ORIGIN=http://127.0.0.1
+ExecStart=/usr/bin/node /usr/local/lib/morph-canvas.cjs
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

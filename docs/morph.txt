@@ -368,6 +368,13 @@ them and F fits the selection. The toolbar follows the selected cards or frame,
 hides during a drag and moves below the selection near the top edge. Tall
 selections can use space at the side. Choose
 More selection actions to remove cards without deleting their source files.
+The teal dot beside Saved indicates live collaboration. Other users' cursors,
+selections and drag previews appear on the board. Independent edits merge,
+including concurrent text edits in notes and prompts. The last accepted move
+sets the position. Deleted cards stay deleted. Undo targets your own changes.
+An amber dot indicates HTTP fallback. Keep the page open during an outage.
+Drafts reconcile on reconnect. Review unresolved conflicts before running.
+Viewers see the saved board. Reopen with edit access to recover a local draft.
 Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.

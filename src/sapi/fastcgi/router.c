@@ -65,6 +65,7 @@ static const route_t ROUTES[] = {
 	{"GET", "/api/canvases/shared", handle_shared_canvases, 1, 0},
 	{"GET", "/api/canvas/:id", handle_canvas_workspace, 1, 0},
 	{"PUT", "/api/canvas/:id", handle_canvas_workspace, 1, 0},
+	{"GET", "/api/canvas/:id/operations", handle_canvas_operations, 1, 0},
 	{"POST", "/api/canvas/:id/plan", handle_canvas_runs, 1, 0},
 	{"GET", "/api/canvas/:id/models", handle_canvas_runs, 1, 0},
 	{"POST", "/api/canvas/:id/runs", handle_canvas_runs, 1, 0},

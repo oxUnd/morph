@@ -3,6 +3,7 @@
 #include "sapi/fastcgi/agent_bridge.h"
 #include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_canvas_board.h"
+#include "persistence/orm/fcgi_canvas_operation.h"
 #include <nb/cleanup.h>
 #include <nb/str.h>
 #include <string.h>
@@ -19,6 +20,21 @@ static void canvas_error(request_t *request, int rc)
 			   "before editing with an outdated client.\"}");
 	else
 		reply_runtime_error(request, rc);
+}
+
+void handle_canvas_operations(request_t *request)
+{
+	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int64_t after = 0;
+	int rc = fcgi_query_i64(request, "after", 0, &after);
+	if (!rc)
+		rc = canvas_operation_list(request->store, path_param_borrow(request, "id"),
+					   request->user_id, request->username, after, &json);
+
+	if (rc)
+		canvas_error(request, rc);
+	else
+		reply_200_json(request, json);
 }
 
 void handle_canvas_workspace(request_t *request)
@@ -44,7 +60,17 @@ void handle_canvas_workspace(request_t *request)
 	size_t length = 0;
 	int rc = fcgi_read_body(request, &json, &length);
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
-	if (!rc)
+	struct canvas_operation_ack ack = {0};
+	if (!rc && strlen(json) != length)
+		rc = NB_ERR_INVAL;
+
+	cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) =
+		rc ? NULL : cJSON_ParseWithOpts(json, NULL, true);
+	bool journal = cJSON_GetObjectItemCaseSensitive(payload, "operation") != NULL;
+	if (!rc && journal)
+		rc = canvas_operation_commit(request->store, session, request->user_id, revision,
+					     payload, &ack);
+	else if (!rc)
 		rc = canvas_board_put(request->store, session, request->user_id, revision, json,
 				      &board);
 
@@ -54,8 +80,11 @@ void handle_canvas_workspace(request_t *request)
 	}
 
 	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	if (!response || !cJSON_AddStringToObject(response, "id", board.id) ||
-	    !cJSON_AddStringToObject(response, "revision", board.revision)) {
+	if (!response || !cJSON_AddStringToObject(response, "id", journal ? ack.id : board.id) ||
+	    !cJSON_AddStringToObject(response, "revision",
+				     journal ? ack.revision : board.revision) ||
+	    (journal && (!cJSON_AddNumberToObject(response, "seq", (double)ack.sequence) ||
+			 !cJSON_AddBoolToObject(response, "replayed", ack.replayed)))) {
 		reply_runtime_error(request, NB_ERR_NOMEM);
 		return;
 	}
@@ -66,7 +95,9 @@ void handle_canvas_workspace(request_t *request)
 		return;
 	}
 
-	events_publish(request->store, session, "canvas.updated", body);
+	if (!ack.replayed)
+		events_publish(request->store, session, "canvas.updated", body);
+
 	reply_200_json(request, body);
 }
 

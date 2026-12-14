@@ -48,6 +48,7 @@ import { tidyCanvas } from "@/lib/canvas-layout";
 import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey, type ManagedFile } from "@/lib/files";
+import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
@@ -242,6 +243,8 @@ export function CanvasPanel({
     sessionId,
     visible && state.ready && state.serverRuns,
     selected,
+    state.live,
+    state.operations,
   );
   const [fit, setFit] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -543,6 +546,14 @@ export function CanvasPanel({
           className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
           title={state.error ? "Not saved" : state.dirty ? "Unsaved changes" : "Saved"}
         >
+          {state.operations && state.ready && (
+            <span
+              role="img"
+              aria-label={state.live ? "Live collaboration" : "Polling for changes"}
+              title={state.live ? "Live collaboration" : "Reconnecting to live collaboration"}
+              className={cn("size-1.5 rounded-full", state.live ? "bg-teal-500" : "bg-amber-500")}
+            />
+          )}
           {state.saving || state.loading || uploading ? (
             <Loader2 className="size-3 animate-spin" />
           ) : !state.dirty && state.ready ? (
@@ -717,6 +728,7 @@ export function CanvasPanel({
                 onLayout={onLayout}
                 peers={presence.peers}
                 onCursor={presence.onCursor}
+                onDragPreview={presence.onDrag}
                 sessionId={sessionId}
                 store={store}
                 items={items}

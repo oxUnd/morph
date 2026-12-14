@@ -408,7 +408,7 @@ export class CanvasWorkflow {
           ["queued", "running", "cancelling"].includes(item.value.status),
         ) ?? result.items[0];
       if (record && epoch === this.remoteEpoch) this.acceptRemote(record);
-      await store.sync();
+      if (!store.getSnapshot().live || record) await store.sync();
     } catch (error) {
       if (this.remoteId) {
         this.update({

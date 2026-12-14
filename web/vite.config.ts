@@ -14,6 +14,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      "/api/canvas/live": {
+        target: process.env.MORPH_CANVAS_RELAY ?? "ws://127.0.0.1:5184",
+        ws: true,
+      },
       "/api": {
         target: process.env.MORPH_FCGI_ORIGIN ?? "http://127.0.0.1:8080",
         changeOrigin: true,

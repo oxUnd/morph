@@ -1,4 +1,4 @@
-import { api, errorMessage, isApiError } from "./api";
+import { ApiError, api, errorMessage, isApiError } from "./api";
 import { getToken } from "./auth";
 import {
   type CanvasComment,
@@ -10,10 +10,15 @@ import {
   emptyCanvas,
   isCanvasRecord,
 } from "./canvas";
-import { invalidateCanvas, mergeCanvas } from "./canvas-document";
+import { invalidateCanvas, mergeCanvas, mergeOrderedCanvas } from "./canvas-document";
+import { CanvasLive, type Head, type LiveUpdate } from "./canvas-live";
+import { diffCanvas, rebaseHistory } from "./canvas-operations";
 import { CanvasRecovery } from "./canvas-recovery";
+import { rebaseConcurrentText, replaceRebasedText, type TextStates } from "./canvas-text";
 
 interface CanvasSnapshot {
+  operations: boolean;
+  live: CanvasLive | null;
   document: CanvasDocument;
   ready: boolean;
   loading: boolean;
@@ -36,6 +41,8 @@ interface CanvasSnapshot {
    Saves are serialized; an older response never replaces a newer local edit. */
 export class CanvasStore {
   private snapshot: CanvasSnapshot = {
+    operations: false,
+    live: null,
     document: emptyCanvas(),
     ready: false,
     loading: false,
@@ -59,8 +66,14 @@ export class CanvasStore {
   private recordId: string | null = null;
   private saved = JSON.stringify(emptyCanvas());
   private revision = "0";
+  private seq = 0;
+  private states: TextStates = {};
+  private epoch = "";
+  private queued?: LiveUpdate;
+  private operationId: string = crypto.randomUUID();
+  private retryable = false;
   private base = emptyCanvas();
-  private remote: { document: CanvasDocument; revision: string } | null = null;
+  private remote: Head | null = null;
   private syncing: Promise<void> | null = null;
   private owner: string | null = null;
   private loading: Promise<void> | null = null;
@@ -68,12 +81,43 @@ export class CanvasStore {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private historyGroup: string | undefined;
   private historyTime = 0;
+  private batchStarted?: number;
 
   private readonly recovery: CanvasRecovery;
   constructor(readonly sessionId: string) {
     this.recovery = new CanvasRecovery(sessionId);
   }
   getRevision = () => this.revision;
+
+  connect = () => {
+    const live = new CanvasLive(this.sessionId, {
+      // During conflict review the local merge base can predate the server
+      // cursor. Only resume patches from its actual saved document.
+      head: () =>
+        this.remote ?? {
+          document: this.base,
+          seq: this.seq,
+          revision: this.revision,
+          states: this.states,
+          epoch: this.epoch,
+        },
+      status: (connected) => this.update({ live: connected ? live : null }),
+      update: (next) => {
+        if (this.saving || this.syncing) this.queued = next;
+        else this.reconcile(next.board, next);
+      },
+      denied: () => {
+        void this.sync();
+      },
+    });
+    live.start();
+    return live.stop;
+  };
+  private drain() {
+    const next = this.queued;
+    this.queued = undefined;
+    if (next && this.snapshot.ready && next.seq >= this.seq) this.reconcile(next.board, next);
+  }
 
   getSnapshot = () => this.snapshot;
   subscribe = (listener: () => void) => {
@@ -106,19 +150,33 @@ export class CanvasStore {
         this.saved = JSON.stringify(document);
         this.revision = record?.revision ?? (record ? JSON.stringify(record.meta) : "0");
         this.base = document;
+        this.seq = response.seq ?? 0;
+        this.epoch = "";
+        this.states = {};
         let recovered = document;
         let conflicts: string[] = [];
         try {
-          const draft = await this.recovery.read();
+          const draft = response.role === "viewer" ? null : await this.recovery.read();
           if (draft) {
             const base = canvasSchema.parse(draft.base);
             const local = canvasSchema.parse(draft.document);
-            const merged = mergeCanvas(base, local, document);
+            const changes = response.operation_api
+              ? rebaseConcurrentText(base, local, document)
+              : { base, local };
+            const merged = mergeCanvas(changes.base, changes.local, document);
+            if (draft.operationId && JSON.stringify(base) === this.saved)
+              this.operationId = draft.operationId;
             recovered = merged.document;
             conflicts = merged.conflicts;
             if (conflicts.length) {
               this.base = base;
-              this.remote = { document, revision: this.revision };
+              this.remote = {
+                document,
+                revision: this.revision,
+                seq: this.seq,
+                states: {},
+                epoch: "",
+              };
               recovered = local;
             }
           }
@@ -135,6 +193,7 @@ export class CanvasStore {
           error: conflicts.length
             ? "A recovered draft conflicts with saved changes. Choose which changes to keep."
             : null,
+          operations: response.operation_api ?? false,
           role: response.role ?? "owner",
           members: response.members ?? [],
           comments: response.comments ?? [],
@@ -153,6 +212,9 @@ export class CanvasStore {
               const local = canvasSchema.parse(draft.document);
               this.base = canvasSchema.parse(draft.base);
               this.saved = JSON.stringify(this.base);
+              this.operationId = draft.operationId ?? crypto.randomUUID();
+              this.revision = draft.revision ?? "0";
+              this.seq = draft.seq ?? 0;
               this.update({
                 document: local,
                 ready: true,
@@ -176,6 +238,33 @@ export class CanvasStore {
         this.update({ loading: false });
       });
     return this.loading;
+  };
+
+  applyGesture = (base: CanvasDocument, next: CanvasDocument) => {
+    const latest = this.snapshot.document;
+    if (base === latest) return this.change(next);
+    if (this.snapshot.live) {
+      const original = new Map(base.items.map((item) => [item.id, item]));
+      const current = new Map(latest.items.map((item) => [item.id, item]));
+      for (const item of next.items) {
+        const before = original.get(item.id);
+        if (
+          !before ||
+          (item.x === before.x &&
+            item.y === before.y &&
+            item.width === before.width &&
+            item.height === before.height)
+        )
+          continue;
+        const target = current.get(item.id);
+        if (!target || target.locked)
+          throw new Error("This card changed during the drag. Try again.");
+      }
+      return this.change(mergeOrderedCanvas(base, next, latest));
+    }
+    const merged = mergeCanvas(base, next, latest);
+    if (merged.conflicts.length) throw new Error("This card changed during the drag. Try again.");
+    this.change(merged.document);
   };
 
   edit = (items: CanvasItem[], group?: string) => {
@@ -216,6 +305,7 @@ export class CanvasStore {
   };
 
   private replace(document: CanvasDocument) {
+    this.operationId = crypto.randomUUID();
     this.update({
       document,
       dirty: JSON.stringify(document) !== this.saved,
@@ -228,9 +318,18 @@ export class CanvasStore {
 
   private persistRecovery() {
     const snapshot = this.snapshot;
-    void this.recovery.write(snapshot.document, this.base, snapshot.dirty).catch((error) => {
-      this.update({ recoveryError: `Local recovery unavailable: ${errorMessage(error)}` });
-    });
+    void this.recovery
+      .write(
+        snapshot.document,
+        this.base,
+        snapshot.dirty,
+        this.snapshot.operations
+          ? { operationId: this.operationId, revision: this.revision, seq: this.seq }
+          : undefined,
+      )
+      .catch((error) => {
+        this.update({ recoveryError: `Local recovery unavailable: ${errorMessage(error)}` });
+      });
   }
 
   undo = () => {
@@ -252,8 +351,15 @@ export class CanvasStore {
 
   private schedule() {
     if (this.timer) clearTimeout(this.timer);
-    if (this.snapshot.dirty && !this.snapshot.error)
-      this.timer = setTimeout(() => void this.flush(), 500);
+    if (!this.snapshot.dirty || this.snapshot.error || this.snapshot.role === "viewer") {
+      this.batchStarted = undefined;
+      return;
+    }
+    this.batchStarted ??= Date.now();
+    const delay = this.snapshot.live
+      ? Math.max(0, Math.min(120, 500 - (Date.now() - this.batchStarted)))
+      : 500;
+    this.timer = setTimeout(() => void this.flush(), delay);
   }
 
   flush = (): Promise<void> => {
@@ -261,7 +367,9 @@ export class CanvasStore {
       return this.sync().then(() => (this.snapshot.offline ? undefined : this.flush()));
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.batchStarted = undefined;
     if (this.saving) return this.saving;
+    if (this.syncing) return this.syncing.then(() => this.flush());
     if (
       !this.snapshot.ready ||
       !this.snapshot.dirty ||
@@ -275,20 +383,31 @@ export class CanvasStore {
     }
     const document = this.snapshot.document;
     const serialized = JSON.stringify(document);
+    this.retryable = false;
     this.update({ saving: true, error: null });
     this.saving = this.save(document)
       .then((response) => {
+        if (this.owner !== getToken()) return;
         this.saved = serialized;
         this.base = document;
         this.revision = response?.revision ?? serialized;
+        this.retryable = false;
         this.update({ dirty: JSON.stringify(this.snapshot.document) !== serialized });
         this.persistRecovery();
       })
       .catch(async (error: unknown) => {
         try {
-          if (isApiError(error) && error.status === 409)
-            this.reconcile(await api.listCanvas(this.sessionId));
-          else this.update({ error: `Canvas not saved: ${errorMessage(error)}` });
+          if (isApiError(error) && [409, 403].includes(error.status)) {
+            if (this.queued) this.drain();
+            else this.reconcile(await api.listCanvas(this.sessionId));
+            if (error.status === 403 && this.snapshot.role !== "viewer") {
+              this.update({ error: "Canvas not saved: permission denied for this edit." });
+            }
+          } else {
+            this.retryable =
+              this.snapshot.operations && (!isApiError(error) || error.status >= 500);
+            this.update({ error: `Canvas not saved: ${errorMessage(error)}` });
+          }
         } catch (failure) {
           this.update({ error: `Canvas not saved: ${errorMessage(failure)}` });
         }
@@ -296,12 +415,45 @@ export class CanvasStore {
       .finally(() => {
         this.saving = null;
         this.update({ saving: false });
+        this.drain();
         this.schedule();
       });
     return this.saving;
   };
 
   private async save(document: CanvasDocument) {
+    if (this.snapshot.operations) {
+      const delta = diffCanvas(this.base, document);
+      if (this.snapshot.live) {
+        const result = await this.snapshot.live.edit(
+          this.operationId,
+          this.revision,
+          this.seq,
+          delta,
+        );
+        this.seq = result.seq;
+        this.states = result.states;
+        this.epoch = result.epoch;
+        return result;
+      }
+      const payload =
+        new TextEncoder().encode(JSON.stringify(delta)).length > 500 * 1024
+          ? { v: 1, snapshot: true }
+          : delta;
+      const response = await api.saveCanvasOperation(
+        this.sessionId,
+        document,
+        this.revision,
+        this.operationId,
+        payload,
+      );
+      if (response.replayed) throw new ApiError(409, "Reconcile replayed operation.");
+      this.seq = response.seq;
+      this.recordId = response.id;
+      this.states = {};
+      this.epoch = "";
+      return response;
+    }
     if (this.revision === "0") {
       const response = await api.createCanvas(this.sessionId, document);
       this.recordId = response.id;
@@ -339,24 +491,63 @@ export class CanvasStore {
       })
       .finally(() => {
         this.syncing = null;
+        this.drain();
       });
     return this.syncing;
   };
 
-  private reconcile(response: CanvasResponse) {
+  private reconcile(response: CanvasResponse, live?: LiveUpdate) {
     if (getToken() !== this.owner) return;
     const record = response.nodes.find(isCanvasRecord);
     const remote = record ? canvasSchema.parse(record.meta) : emptyCanvas();
     const revision = record?.revision ?? (record ? JSON.stringify(record.meta) : "0");
+    const wasViewer = this.snapshot.role === "viewer";
+    const wasOffline = this.snapshot.offline;
+    const oldStates = this.states;
+    const same = revision === this.revision && (response.seq ?? 0) === this.seq;
+    const states = live?.states ?? (same ? oldStates : {});
+    const advance = () => {
+      this.states = states;
+      this.epoch = live?.epoch ?? (same ? this.epoch : "");
+      this.seq = response.seq ?? 0;
+    };
     this.update({
+      operations: response.operation_api ?? false,
       role: response.role ?? "owner",
       members: response.members ?? [],
       comments: response.comments ?? [],
       serverRuns: response.workflow_api ?? false,
       offline: false,
     });
-    if (revision === this.revision) {
+    if (response.role === "viewer" && (!wasViewer || !same)) {
+      // Keep any outstanding draft in recovery storage, outside the read-only board.
+      advance();
+      this.base = remote;
+      this.saved = JSON.stringify(remote);
+      this.revision = revision;
+      this.recordId = record?.id ?? null;
+      this.remote = null;
+      this.past = [];
+      this.future = [];
+      this.historyGroup = undefined;
+      this.update({
+        document: remote,
+        dirty: false,
+        recovered: false,
+        conflicts: [],
+        canUndo: false,
+        canRedo: false,
+        error: this.snapshot.dirty
+          ? "Editing access changed. Reopen with edit access to recover unsaved changes."
+          : null,
+      });
+      this.schedule();
+      return;
+    }
+    if (same && !this.remote) {
+      advance();
       if (
+        this.retryable ||
         this.snapshot.error?.startsWith("Canvas synchronization failed:") ||
         this.snapshot.error?.startsWith("Offline draft recovered.")
       )
@@ -364,10 +555,33 @@ export class CanvasStore {
       this.schedule();
       return;
     }
-    const merged = mergeCanvas(this.base, this.snapshot.document, remote);
+    const text = response.operation_api
+      ? rebaseConcurrentText(this.base, this.snapshot.document, remote, oldStates, states)
+      : { base: this.base, local: this.snapshot.document };
+    const merged = mergeCanvas(text.base, text.local, remote);
+    if (
+      live &&
+      this.snapshot.dirty &&
+      !wasOffline &&
+      !this.remote &&
+      !merged.conflicts.some((key) => key.endsWith(".text") || key.endsWith(".prompt"))
+    ) {
+      try {
+        merged.document = mergeOrderedCanvas(text.base, text.local, remote);
+        merged.conflicts = [];
+      } catch {
+        // Invalid graphs need explicit review before publishing.
+      }
+    }
     merged.document = invalidateCanvas(remote, merged.document);
     if (merged.conflicts.length) {
-      this.remote = { document: remote, revision };
+      this.remote = {
+        document: remote,
+        revision,
+        seq: response.seq ?? 0,
+        states,
+        epoch: live?.epoch ?? "",
+      };
       this.update({
         conflicts: merged.conflicts,
         error: "Some canvas items changed in another editor. Choose which changes to keep.",
@@ -375,16 +589,33 @@ export class CanvasStore {
       return;
     }
     const previousBase = this.base;
+    advance();
+    this.operationId = crypto.randomUUID();
+    this.retryable = false;
     this.revision = revision;
     this.recordId = record?.id ?? null;
     this.base = remote;
     this.saved = JSON.stringify(remote);
     this.remote = null;
-    const rebase = (history: CanvasDocument[]) =>
-      history.flatMap((entry) => {
-        const merged = mergeCanvas(previousBase, entry, remote);
-        return merged.conflicts.length ? [] : [invalidateCanvas(remote, merged.document)];
-      });
+    const rebase = (history: CanvasDocument[]) => {
+      let previous = JSON.stringify(merged.document);
+      const rebased: CanvasDocument[] = [];
+      for (const entry of [...history].reverse()) {
+        try {
+          const restored = rebaseHistory(previousBase, entry, remote);
+          const next = response.operation_api
+            ? replaceRebasedText(previousBase, entry, remote, restored, oldStates, states)
+            : restored;
+          const valid = invalidateCanvas(remote, canvasSchema.parse(next));
+          const serialized = JSON.stringify(valid);
+          if (previous !== serialized) rebased.push(valid);
+          previous = serialized;
+        } catch {
+          // Drop an undo entry that can no longer form a valid graph.
+        }
+      }
+      return rebased.reverse();
+    };
     this.past = rebase(this.past);
     this.future = rebase(this.future);
     this.update({
@@ -402,10 +633,24 @@ export class CanvasStore {
   resolveConflict = (keepLocal: boolean) => {
     if (!this.remote) return;
     const remote = this.remote;
+    const text =
+      keepLocal && this.snapshot.operations
+        ? rebaseConcurrentText(
+            this.base,
+            this.snapshot.document,
+            remote.document,
+            this.states,
+            remote.states,
+          )
+        : { base: this.base, local: this.snapshot.document };
     const resolved = keepLocal
-      ? mergeCanvas(this.base, this.snapshot.document, remote.document, true).document
+      ? mergeCanvas(text.base, text.local, remote.document, true).document
       : remote.document;
-    const document = invalidateCanvas(this.base, resolved);
+    const document = invalidateCanvas(remote.document, resolved);
+    this.operationId = crypto.randomUUID();
+    this.states = remote.states;
+    this.epoch = remote.epoch;
+    this.seq = remote.seq;
     this.revision = remote.revision;
     this.base = remote.document;
     this.saved = JSON.stringify(remote.document);
@@ -420,6 +665,7 @@ export class CanvasStore {
       canUndo: false,
       canRedo: false,
     });
+    this.persistRecovery();
     this.schedule();
   };
 }

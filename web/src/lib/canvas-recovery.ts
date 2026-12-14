@@ -1,13 +1,43 @@
 import { getAuthSnapshot } from "./auth";
 import type { CanvasDocument } from "./canvas";
 
-export interface CanvasDraft {
+import { applyDelta, type CanvasDelta, diffCanvas } from "./canvas-operations";
+
+interface Pending {
+  operationId: string;
+  revision: string;
+  seq: number;
+}
+export interface CanvasDraft extends Partial<Pending> {
   key: string;
   account: string;
   session: string;
   document: CanvasDocument;
   base: CanvasDocument;
   updated_at: number;
+}
+
+type Checkpoint = Omit<CanvasDraft, "document" | "base"> & { compressed: Uint8Array };
+async function checkpoint(base: CanvasDocument, document: CanvasDocument) {
+  if (typeof CompressionStream === "undefined" || typeof DecompressionStream === "undefined")
+    return { document, base };
+  const json = JSON.stringify({ base, delta: diffCanvas(base, document) });
+  if (json.length < 4096) return { document, base };
+  const data = new Response(json).body;
+  if (!data) return { document, base };
+  const compressed = await new Response(
+    data.pipeThrough(new CompressionStream("gzip")),
+  ).arrayBuffer();
+  return { compressed: new Uint8Array(compressed) };
+}
+async function decode(draft: CanvasDraft | Checkpoint | null): Promise<CanvasDraft | null> {
+  if (!draft || !("compressed" in draft)) return draft;
+  const { compressed, ...info } = draft;
+  const stream = new Response(new Uint8Array(compressed)).body;
+  if (!stream) throw new Error("Invalid canvas checkpoint.");
+  const json = await new Response(stream.pipeThrough(new DecompressionStream("gzip"))).text();
+  const { base, delta }: { base: CanvasDocument; delta: CanvasDelta } = JSON.parse(json);
+  return { ...info, base, document: applyDelta(base, delta) };
 }
 
 export class CanvasRecovery {
@@ -55,7 +85,7 @@ export class CanvasRecovery {
     if (!database) return null;
     try {
       const { key, account } = this.identity();
-      return await new Promise((resolve, reject) => {
+      return await new Promise<CanvasDraft | Checkpoint | null>((resolve, reject) => {
         const request = database
           .transaction("drafts")
           .objectStore("drafts")
@@ -73,15 +103,20 @@ export class CanvasRecovery {
           resolve(drafts.find((draft) => draft.key === key) ?? drafts[0] ?? null);
         };
         request.onerror = () => reject(request.error);
-      });
+      }).then(decode);
     } finally {
       database.close();
     }
   }
-  async write(document: CanvasDocument, base: CanvasDocument, dirty: boolean) {
+  async write(document: CanvasDocument, base: CanvasDocument, dirty: boolean, pending?: Pending) {
     if (typeof indexedDB === "undefined") return;
     const generation = ++this.generation;
     const identity = this.identity();
+    const snapshot =
+      dirty && pending
+        ? await checkpoint(base, document).catch(() => ({ document, base }))
+        : { document, base };
+    if (generation !== this.generation) return;
     const database = await this.database();
     if (!database) return;
     try {
@@ -93,11 +128,11 @@ export class CanvasRecovery {
         const store = transaction.objectStore("drafts");
         if (dirty)
           store.put({
+            ...pending,
             key,
             account,
             session: this.session,
-            document,
-            base,
+            ...snapshot,
             updated_at: Date.now(),
           });
         else store.delete(key);

@@ -502,16 +502,62 @@ Older runs without frozen dependency metadata cannot claim more steps or use
 branch Stop. Already-owned results may finish; use Stop entire workflow and start
 a new run for the remaining steps.
 
-Saves debounce 500 ms; boards synchronize every 1.5 seconds and on focus. Atomic
-If-Match rejects stale writes (409) and missing revisions (428). Independent
-fields merge, with undo/redo rebased onto remote changes. Conflicts require an
-explicit choice before saves/runs. IndexedDB retains unsaved per-account/session/
-tab drafts (10 per account/board) for up to 30 days, including recovery after an offline initial load.
-Reconnect reconciles before saving. Storage errors are visible. Project history
-retains 20 previous snapshots; restore is a normal undoable revision-checked edit.
-Presence shows authenticated cursor/selection updates and expires after 30 seconds.
-Undo history (50), selection and viewport remain tab-local; presence is not a
-keystroke CRDT. Limits: 300 visible objects plus 3,000 file records, 8 MiB JSON,
+Live collaboration uses /api/canvas/live on the Web origin. The teal dot
+beside Saved indicates a live connection. The amber dot means the browser is
+using HTTP while reconnecting. Live edits batch for 120 ms, up to 500 ms while
+typing. HTTP fallback saves after 500 ms and checks the board every 1.5 seconds
+and on focus. The relay checks roles, comments and external changes every
+2.5 seconds. Chat remains the sole execution path for generation.
+
+Each live edit carries a UUID, base revision, board sequence and a v1 change
+set. The relay serializes edits per room. FastCGI validates the materialized
+board under the caller's credentials and commits the document and journal
+entry in one transaction. An HTTP PUT to /api/canvas/:session accepts either
+the original document or {document, operation:{id,delta}} with If-Match.
+Missing revisions return 428, stale writes return 409. Retained retries are
+scoped to actor and board. Reusing an ID with a different payload fails.
+GET /api/canvas/:session advertises operation_api and seq.
+GET /api/canvas/:session/operations?after=N returns seq, revision, items and
+reset. A reset requires a new snapshot. No replay precedes the membership
+watermark. Treat journal deltas as untrusted input. The relay replays only
+its own verified chain in the same room epoch. Cold rooms, compaction and
+external writes fall back to a snapshot. Empty rooms expire after 30 seconds.
+The latest saved board is the durable checkpoint. Up to 256 operations and
+8 MiB of deltas are retained per board. A delta larger than 500 KiB uses a
+snapshot marker in the journal. Project history separately retains 20 previous
+snapshots. Restoring a snapshot is an undoable revision-checked edit.
+
+Independent cards, wires and settings merge by ID or field. Live concurrent
+moves use the last accepted coordinate pair. A deletion beats a stale patch.
+A drag stops if its target was removed or locked. Notes and generation prompts
+use Yjs text updates. The relay derives these from accepted text changes.
+Plain text remains in durable snapshots. Text checkpoints compact above
+256 KiB per field or 4 MiB per room. Review incompatible merges explicitly
+before saving or running. Keep my conflicting changes favors local fields.
+Use saved board discards the local draft. Undo/redo rebases up to 50 tab-local
+entries and skips overwritten effects. Selection and viewport stay local.
+
+IndexedDB keeps up to ten drafts per account and board for up to 30 days.
+Unsent edits coalesce into one retryable change set. Supported browsers gzip
+larger draft checkpoints. A loaded page can keep editing during a network
+outage. Reconnect reconciles against the saved board before publishing.
+Storage failures are visible. Switching to viewer clears local undo/redo and
+shows the saved board. Reopen with edit access to recover a local draft.
+Live cursors, selections and drag outlines are temporary. Only the latest
+active tab per other user is shown. Legacy HTTP presence expires in 30 seconds.
+
+Run npm ci and npm run build in web with Node 22 or newer. This produces dist/
+and relay-dist/morph-canvas.cjs. Run npm run relay alongside FastCGI. Set
+MORPH_CANVAS_ORIGIN to the trusted HTTP origin serving the FastCGI API
+(default http://127.0.0.1:5173). The relay binds 127.0.0.1 on MORPH_CANVAS_PORT
+(default 5184). Use one relay per deployment. See web/deploy/nginx.conf and
+web/deploy/morph-canvas.service. Forward Upgrade and the original Host. Use
+HTTPS/WSS outside local development. The first join frame carries the token.
+Vite proxies this route to MORPH_CANVAS_RELAY (default ws://127.0.0.1:5184).
+If the dot stays amber, check the relay /health endpoint on loopback, the
+WebSocket upgrade and the API origin. Standalone HTTP saves remain available.
+
+Limits: 300 visible objects plus 3,000 file records, 8 MiB JSON,
 300 versions/step, 20,000 characters/note, 64 invited accounts, 500 comments.
 Synced resources use /api/canvas/:session/resources/{template,history,presence}
 and /:resource with If-Match writes; history is server-written, not viewer-readable.

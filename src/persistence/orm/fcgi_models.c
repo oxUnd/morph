@@ -806,6 +806,34 @@ static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 	return rc;
 }
 
+static const struct norm_field canvas_operation_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, id, 232, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, session_id, 64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, actor_id, 64, 0),
+	NORM_FIELD(struct orm_fcgi_canvas_operation_row, sequence, NORM_TYPE_I64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, operation_id, 100, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, base_revision, 64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, revision, 64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_canvas_operation_row, delta_json, 512U * 1024U, 0),
+	NORM_FIELD(struct orm_fcgi_canvas_operation_row, delta_bytes, NORM_TYPE_I64, 0),
+};
+static const size_t canvas_operation_order[] = {1, 3};
+static const struct norm_index canvas_operation_indexes[] = {
+	{.name = NB_STR_LIT("idx_canvas_operation_order"),
+	 .fields = canvas_operation_order,
+	 .field_count = NB_ARRAY_SIZE(canvas_operation_order),
+	 .unique = true},
+};
+const struct norm_model orm_fcgi_canvas_operation = {
+	.table = NB_STR_LIT("fcgi_canvas_operations"),
+	.size = sizeof(struct orm_fcgi_canvas_operation_row),
+	.alignment = _Alignof(struct orm_fcgi_canvas_operation_row),
+	.fields = canvas_operation_fields,
+	.field_count = NB_ARRAY_SIZE(canvas_operation_fields),
+	.indexes = canvas_operation_indexes,
+	.index_count = NB_ARRAY_SIZE(canvas_operation_indexes),
+};
+
 static const struct norm_field canvas_command_fields[] = {
 	{.column = NB_STR_LIT("id"), .type = NORM_TYPE_TEXT,
 	 .max_length = 64,
@@ -976,7 +1004,7 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_invitation,	     &orm_fcgi_invitation_use,
 		&orm_fcgi_response_feedback, &orm_fcgi_share,
 		&orm_fcgi_canvas_command,    &orm_fcgi_canvas_resource,
-		&orm_fcgi_canvas_lane,
+		&orm_fcgi_canvas_lane,       &orm_fcgi_canvas_operation,
 	};
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_error error = {0};

@@ -21,7 +21,7 @@ static const char *json_text(const cJSON *value, const char *key)
 	return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(value, key));
 }
 
-static int canvas_digest(const char *text, char out[65])
+int orm_fcgi_canvas_digest(const char *text, char out[65])
 {
 	unsigned char digest[32];
 	nb_buf encoded NB_CLEANUP(nb_buf_destroy) = {0};
@@ -37,7 +37,7 @@ static int canvas_key(const char *session, const char *member, char out[40])
 	if (!nb_buf_printf(&key, "%s:%s", session, member ? member : "board"))
 		return NB_ERR_NOMEM;
 
-	int rc = canvas_digest(nb_buf_cstr(&key), digest);
+	int rc = orm_fcgi_canvas_digest(nb_buf_cstr(&key), digest);
 	if (rc)
 		return rc;
 
@@ -104,14 +104,24 @@ int canvas_board_get(struct session_store *store, const char *session, const cha
 	const char *role = owner ? "owner" : NULL;
 	for (size_t i = 0; i < norm_rows_count(rows); i++) {
 		const struct orm_fcgi_canvas_nodes_row *row = norm_rows_at(rows, i);
+		cJSON *meta NB_CLEANUP(cJSON_DeleteOwner) =
+			row->missing_meta ? NULL : cJSON_Parse(row->meta.ptr);
 		if (!strcmp(row->kind.ptr, "canvas_member") && !row->missing_content_ref &&
 		    !strcmp(row->content_ref.ptr, actor) && !row->missing_parent_id &&
 		    (!strcmp(row->parent_id.ptr, "editor") ||
-		     !strcmp(row->parent_id.ptr, "viewer")))
-			role = row->parent_id.ptr;
+		     !strcmp(row->parent_id.ptr, "viewer"))) {
+			if (!meta)
+				return NB_ERR_STATE;
 
-		cJSON *meta NB_CLEANUP(cJSON_DeleteOwner) =
-			row->missing_meta ? NULL : cJSON_Parse(row->meta.ptr);
+			const cJSON *since = cJSON_GetObjectItemCaseSensitive(meta, "since_seq");
+			if (since && (!cJSON_IsNumber(since) || since->valuedouble < 0 ||
+				      since->valuedouble > 9007199254740991.0))
+				return NB_ERR_STATE;
+
+			board.member_since = since ? (int64_t)since->valuedouble : 0;
+			role = row->parent_id.ptr;
+		}
+
 		const char *format = json_text(meta, "format");
 		if (!format || strcmp(format, "morph.canvas"))
 			continue;
@@ -125,7 +135,7 @@ int canvas_board_get(struct session_store *store, const char *session, const cha
 
 		rc = nb_str_copy_to(row->id, board.id, sizeof(board.id));
 		if (!rc)
-			rc = canvas_digest(board.document, board.revision);
+			rc = orm_fcgi_canvas_digest(board.document, board.revision);
 
 		if (rc)
 			return rc;
@@ -883,7 +893,7 @@ static cJSON *canvas_auxiliary(const struct norm_rows *rows, const char *kind)
 	return result;
 }
 
-int canvas_board_snapshot(struct session_store *store, const char *session, const char *actor,
+static int canvas_snapshot_read(struct session_store *store, const char *session, const char *actor,
 			  char **out)
 {
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
@@ -899,6 +909,11 @@ int canvas_board_snapshot(struct session_store *store, const char *session, cons
 	if (rc)
 		return rc;
 
+	int64_t sequence = 0;
+	rc = orm_fcgi_canvas_sequence(store, session, &sequence);
+	if (rc)
+		return rc;
+
 	cJSON *nodes = json ? cJSON_AddArrayToObject(json, "nodes") : NULL;
 	cJSON *node NB_CLEANUP(cJSON_DeleteOwner) = nodes ? cJSON_CreateObject() : NULL;
 	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
@@ -906,6 +921,8 @@ int canvas_board_snapshot(struct session_store *store, const char *session, cons
 	cJSON *comments NB_CLEANUP(cJSON_DeleteOwner) = canvas_auxiliary(rows, "canvas_comment");
 	if (!node || !cJSON_AddStringToObject(node, "id", board.id) ||
 	    !cJSON_AddBoolToObject(json, "workflow_api", true) ||
+	    !cJSON_AddBoolToObject(json, "operation_api", true) ||
+	    !cJSON_AddNumberToObject(json, "seq", (double)sequence) ||
 	    !cJSON_AddStringToObject(node, "revision", board.revision) ||
 	    !canvas_json_attach(node, "meta", &document) ||
 	    !canvas_json_attach(nodes, NULL, &node) ||
@@ -917,6 +934,25 @@ int canvas_board_snapshot(struct session_store *store, const char *session, cons
 
 	*out = cJSON_PrintUnformatted(json);
 	return *out ? NB_OK : NB_ERR_NOMEM;
+}
+
+int canvas_board_snapshot(struct session_store *store, const char *session, const char *actor,
+			  char **out)
+{
+	char *snapshot NB_CLEANUP(nb_charp_cleanup) = NULL;
+	if (!store || !out || *out)
+		return NB_ERR_INVAL;
+
+	/* Read the cursor, document and grants from the same snapshot. */
+	int rc = orm_write_begin(&store->db, NORM_SQLITE_DEFERRED);
+	if (!rc)
+		rc = orm_write_finish(&store->db,
+				      canvas_snapshot_read(store, session, actor, &snapshot));
+
+	if (!rc)
+		*out = nb_charp_steal(&snapshot);
+
+	return rc;
 }
 
 static int canvas_aux_put(struct session_store *store, const char *session, const char *id,
@@ -1023,7 +1059,14 @@ static int canvas_members_write(struct session_store *store, const char *session
 	if (rc)
 		return rc;
 
-	if (!meta || !cJSON_AddStringToObject(meta, "user_id", user->user_id.ptr) ||
+	/* A new or changed grant must not expose the earlier editing log. */
+	int64_t sequence = 0;
+	rc = orm_fcgi_canvas_sequence(store, session, &sequence);
+	if (rc)
+		return rc;
+
+	if (!meta || !cJSON_AddNumberToObject(meta, "since_seq", (double)sequence) ||
+	    !cJSON_AddStringToObject(meta, "user_id", user->user_id.ptr) ||
 	    !cJSON_AddStringToObject(meta, "username", user->username.ptr) ||
 	    !cJSON_AddStringToObject(meta, "role", role))
 		return NB_ERR_NOMEM;
@@ -1174,7 +1217,7 @@ static int canvas_command_key(const char *session, const char *actor, const char
 	if (!nb_buf_printf(&key, "%s:%s:%s", session, actor, request))
 		return NB_ERR_NOMEM;
 
-	return canvas_digest(nb_buf_cstr(&key), out);
+	return orm_fcgi_canvas_digest(nb_buf_cstr(&key), out);
 }
 
 static int canvas_command_rows(struct session_store *store, const char *key, struct norm_rows **out)

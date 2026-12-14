@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasFile } from "./canvas-file";
 import { OutputPreview, promptHints } from "./canvas-prompt";
+import { CanvasTextarea } from "./canvas-textarea";
 import { CanvasVersionReview } from "./canvas-versions";
 
 export function CanvasGeneration({
@@ -163,19 +164,19 @@ export function CanvasGeneration({
             </ol>
           </details>
         )}
-        <textarea
-          ref={prompt}
+        <CanvasTextarea
+          inputRef={prompt}
           aria-label="Generation node prompt"
           disabled={readonly}
           maxLength={20_000}
           value={node.prompt}
           placeholder={current ? "Describe the next change…" : promptHints[node.modality]}
           className="block h-20 w-full resize-none rounded-lg bg-transparent text-[13px] leading-5 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
-          onChange={(event) =>
+          onText={(text) =>
             store.edit(
               document.items.map((item) =>
                 item.id === node.id && item.kind === "generation"
-                  ? { ...item, prompt: event.target.value }
+                  ? { ...item, prompt: text }
                   : item,
               ),
               `direction:${node.id}`,

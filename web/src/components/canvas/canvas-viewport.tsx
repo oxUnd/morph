@@ -82,6 +82,7 @@ interface Gesture {
   additive: string[];
   edge?: FrameEdge;
   dropIds: Set<string>;
+  base: CanvasDocument;
   copy?: CanvasDocument;
   frames: CanvasItem[];
 }
@@ -106,6 +107,7 @@ export function CanvasViewport({
   onError,
   peers = [],
   onCursor,
+  onDragPreview,
   onLayout,
   selectionToolbar,
 }: {
@@ -127,6 +129,7 @@ export function CanvasViewport({
   onUpload?: () => void;
   onError?: (message: string) => void;
   peers?: CanvasResource<CanvasPresence>[];
+  onDragPreview?: (items: CanvasPresence["drag"]) => void;
   onCursor?: (point: Point) => void;
   selectionToolbar?: ReactNode;
   onLayout?: (items: CanvasItem[]) => void;
@@ -190,6 +193,9 @@ export function CanvasViewport({
   }, []);
   const allDisplayed = layout(preview ?? items);
   const readonly = store.getSnapshot().role === "viewer";
+  useEffect(() => {
+    if (readonly) setEditing(null);
+  }, [readonly]);
   const reveal = selected.filter(
     (id) => !allDisplayed.some((item) => item.id === id && item.kind === "frame" && item.collapsed),
   );
@@ -422,6 +428,7 @@ export function CanvasViewport({
       kind: event.button === 1 || tool === "hand" || space ? "pan" : kind,
       start: point(event),
       view,
+      base: document,
       copy,
       items: copy?.items ?? items,
       layout: copy ? layout(copy.items) : displayed,
@@ -509,6 +516,12 @@ export function CanvasViewport({
         return item.group === target?.id ? moved : { ...moved, group: target?.id };
       });
       if (current.dropIds.size) setDropTargets([...targets]);
+      onDragPreview?.(
+        next
+          .filter((item) => current.ids.includes(item.id))
+          .slice(0, 300)
+          .map(({ id, x, y, width, height }) => ({ id, x, y, width, height })),
+      );
       previewRef.current = next;
       setPreview(next);
     }
@@ -527,15 +540,14 @@ export function CanvasViewport({
           current.kind === "move"
             ? reflowDrop(current.items, next, layout(next), current.dropIds)
             : next;
-        if (current.copy) {
-          store.change({ ...current.copy, items: changed });
-          onSelect(current.ids);
-        } else store.edit(changed);
+        store.applyGesture(current.base, { ...(current.copy ?? current.base), items: changed });
+        if (current.copy) onSelect(current.ids);
       } catch (error) {
         (onError ?? setContextError)(errorMessage(error));
       }
     }
     if (cancelled && current.kind === "pan") setView(current.view);
+    if (previewRef.current) onDragPreview?.(undefined);
     previewRef.current = null;
     setPreview(null);
     setMarquee(null);
@@ -1159,6 +1171,23 @@ export function CanvasViewport({
                 />
               ),
           )}
+        {peers.flatMap(
+          (peer) =>
+            peer.value.drag?.map((rect) => (
+              <div
+                aria-hidden="true"
+                key={`preview:${peer.id}:${rect.id}`}
+                className="pointer-events-none absolute z-20 rounded-lg border-2 border-teal-500 bg-teal-500/10"
+                style={{
+                  left: rect.x,
+                  top: rect.y,
+                  width: rect.width,
+                  height: rect.height,
+                  borderWidth: 2 / view.zoom,
+                }}
+              />
+            )) ?? [],
+        )}
         {peers.flatMap((peer) =>
           displayed
             .filter((item) => peer.value.selected.includes(item.id))

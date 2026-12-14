@@ -152,7 +152,9 @@ Do not assume an older installed binary supports unreleased source changes.
   frozen-source image previews/digests with capability-filtered configured models,
   deterministic region/mask compositing and normalized-orientation requirements,
   synchronized comparisons, SVG/multipage PDF/media ZIP,
-  offline drafts/history/presence, atomic revisions, sharing/comments,
+  WebSocket relay deployment, operation replay, Yjs note and prompt editing,
+  offline drafts, selective undo, drag previews and viewer access,
+  atomic revisions, sharing/comments,
   canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
   unified panel headers and card frames, right-side file-manager previews, compact Add menu,
   contextual selection/properties, right-click actions, draft context, autosave, retry

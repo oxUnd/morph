@@ -3,6 +3,7 @@
 
 #include "cJSON.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 struct session_store;
 
@@ -21,6 +22,7 @@ struct fcgi_canvas_board {
 	char role[16];
 	char revision[65];
 	char *document;
+	int64_t member_since;
 };
 
 void fcgi_canvas_board_cleanup(struct fcgi_canvas_board *board);
