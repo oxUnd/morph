@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import { useRef } from "react";
 import { MenuAction } from "@/components/ui/menu-action";
 import { PopoverContent } from "@/components/ui/popover";
+import { useMessages } from "@/i18n";
 
 export interface CanvasContextCommand {
   label: string;
@@ -27,6 +28,8 @@ export function CanvasContextMenu({
   onError: (error: unknown) => void;
   restoreFocus: () => void;
 }) {
+  const t = useMessages();
+
   const content = useRef<HTMLDivElement>(null);
   const focusCanvas = useRef(true);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) });
@@ -54,7 +57,7 @@ export function CanvasContextMenu({
       <PopoverContent
         ref={content}
         role="menu"
-        aria-label="Canvas context menu"
+        aria-label={t("canvas.canvasContextMenu")}
         data-canvas-control
         side="bottom"
         align="start"

@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { ApiError } from "./api";
 import { getToken } from "./auth";
 import { type CanvasDocument, type CanvasResponse, canvasSchema, isCanvasRecord } from "./canvas";
@@ -125,7 +126,7 @@ export class CanvasLive {
     clearTimeout(this.timeout);
     clearTimeout(this.sendTimer);
     this.sendTimer = undefined;
-    this.pending?.reject(new ApiError(503, "Live connection interrupted."));
+    this.pending?.reject(new ApiError(503, msg("canvas.liveConnectionInterrupted")));
     this.pending = undefined;
     this.publish([]);
     this.hooks.status(false);
@@ -148,17 +149,17 @@ export class CanvasLive {
       case "rejected":
         if (this.pending?.id === message.id) {
           clearTimeout(this.timeout);
-          this.pending.reject(new ApiError(message.status, "Canvas edit rejected."));
+          this.pending.reject(new ApiError(message.status, msg("canvas.canvasEditRejected")));
           this.pending = undefined;
         }
         return;
       case "commit": {
         if (head.seq + 1 !== message.seq || head.revision !== message.base)
-          throw new Error("Missing operation.");
+          throw new Error(msg("canvas.missingOperation"));
         const next = applyDelta(head.document, message.delta);
         const merged = mergeText(head.document, next, message.updates, head.states);
         if (JSON.stringify(merged.document) !== JSON.stringify(next))
-          throw new Error("Mismatched text checkpoint.");
+          throw new Error(msg("canvas.mismatchedTextCheckpoint"));
         Object.assign(head, {
           seq: message.seq,
           revision: message.revision,
@@ -173,7 +174,7 @@ export class CanvasLive {
       case "snapshot": {
         this.client = message.client;
         const record = message.board.nodes.find(isCanvasRecord);
-        if (!record?.revision) throw new Error("Invalid snapshot.");
+        if (!record?.revision) throw new Error(msg("canvas.invalidSnapshot"));
         Object.assign(head, {
           board: message.board,
           document: canvasSchema.parse(record.meta),
@@ -187,13 +188,13 @@ export class CanvasLive {
       case "ready":
         this.client = message.client;
         if (head.revision !== message.revision || head.seq !== message.meta.seq)
-          throw new Error("Invalid cursor.");
+          throw new Error(msg("canvas.invalidCursor"));
         head.epoch = message.epoch;
         if (message.states) head.states = message.states;
         Object.assign(head.board, message.meta);
         break;
       default:
-        throw new Error("Unknown live message.");
+        throw new Error(msg("canvas.unknownLiveMessage"));
     }
     if (!this.active) {
       if (message.type !== "ready" && message.type !== "snapshot") return;
@@ -229,7 +230,7 @@ export class CanvasLive {
   edit(id: string, base: string, seq: number, delta: CanvasDelta) {
     return new Promise<LiveUpdate>((resolve, reject) => {
       if (!this.active || this.pending || !this.send({ type: "edit", id, base, seq, delta })) {
-        reject(new ApiError(503, "Canvas disconnected."));
+        reject(new ApiError(503, msg("canvas.canvasDisconnected")));
         return;
       }
       this.pending = { id, resolve, reject };

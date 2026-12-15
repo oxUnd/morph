@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { api, errorMessage } from "./api";
 import { type CanvasDocument, type CanvasItem, canvasFile } from "./canvas";
 import {
@@ -7,11 +8,10 @@ import {
   sameCanvasFile,
   versionFile,
 } from "./canvas-creative";
-import { workflowOrder } from "./canvas-document";
 import { canvasDeadline, canvasRequest } from "./canvas-request";
 import type { CanvasResource, CanvasRunState } from "./canvas-resources";
 import { canvasSelectionContext } from "./canvas-selection";
-import { editFiles, taskInputs, taskOf } from "./canvas-tasks";
+import { editFiles, taskInputs, taskOf, workflowOrder } from "./canvas-tasks";
 import type { ManagedFile } from "./files";
 import type { SessionStream } from "./session-streams";
 
@@ -19,9 +19,9 @@ type Generation = Extract<CanvasItem, { kind: "generation" }>;
 
 export async function workflowFingerprint(document: CanvasDocument, id: string): Promise<string> {
   function input(id: string, active: Set<string>, includeOutput = false): unknown {
-    if (active.has(id)) throw new Error("Workflow connections contain a cycle.");
+    if (active.has(id)) throw new Error(msg("canvas.workflowConnectionsContainACycle"));
     const item = document.items.find((item) => item.id === id);
-    if (!item) throw new Error("A workflow input was removed.");
+    if (!item) throw new Error(msg("canvas.aWorkflowInputWasRemoved"));
     if (item.kind === "note") return { id, text: item.text };
     if (item.kind === "file") return { id, file: item.file };
     if (item.kind !== "generation") return { id };
@@ -113,7 +113,7 @@ export class CanvasWorkflow {
   private node(id: string): Generation {
     const item = this.stream.canvas.getSnapshot().document.items.find((item) => item.id === id);
     if (item?.kind !== "generation")
-      throw new Error("A workflow node was removed during execution.");
+      throw new Error(msg("canvas.aWorkflowNodeWasRemovedDuringExecution"));
     return item;
   }
   private patch(id: string, patch: Partial<Generation>) {
@@ -133,8 +133,7 @@ export class CanvasWorkflow {
     );
     if (task && (targets.length !== 1 || revision)) {
       this.update({
-        error:
-          "Run each task separately using its saved inputs. Select only generation steps for a batch.",
+        error: msg("canvas.runEachTaskSeparatelyUsingItsSavedInputs"),
       });
       return;
     }
@@ -145,11 +144,11 @@ export class CanvasWorkflow {
     const store = this.stream.canvas;
     const session = this.stream.getSnapshot();
     if (store.getSnapshot().role !== "owner") {
-      this.update({ error: "Only the conversation owner can execute model workflows." });
+      this.update({ error: msg("canvas.onlyTheConversationOwnerCanExecuteModelWorkflows") });
       return;
     }
     if (session.state.turnId || session.sending || session.stopping) {
-      this.update({ error: "Finish the active conversation turn before starting a workflow." });
+      this.update({ error: msg("canvas.finishTheActiveConversationTurnBeforeStartingA") });
       return;
     }
     const document = store.getSnapshot().document;
@@ -168,12 +167,12 @@ export class CanvasWorkflow {
         !sourceVersion ||
         (sourceVersion.file_id && !versionFile(document, sourceVersion)))
     ) {
-      this.update({ error: "Choose an available result before revising it." });
+      this.update({ error: msg("canvas.chooseAnAvailableResultBeforeRevisingIt") });
       return;
     }
     const order = workflowOrder(document, targets);
     if (!order.length) {
-      this.update({ error: "Select a generation node, or add one first." });
+      this.update({ error: msg("canvas.selectAGenerationNodeOrAddOneFirst") });
       return;
     }
     this.controller = new AbortController();
@@ -198,7 +197,8 @@ export class CanvasWorkflow {
         signal.throwIfAborted();
         const node = this.node(id);
         const operation = taskOf(node);
-        if (task !== !!operation) throw new Error("The task changed. Review its inputs and retry.");
+        if (task !== !!operation)
+          throw new Error(msg("canvas.theTaskChangedReviewItsInputsAndRetry"));
         if (
           node.settings?.model ||
           node.settings?.model_key ||
@@ -207,11 +207,9 @@ export class CanvasWorkflow {
           (node.settings?.count ?? 1) > 1 ||
           (!operation && node.settings?.operation && node.settings.operation !== "generate")
         )
-          throw new Error(
-            "Update the canvas server to use structured model settings, batches and local model edits.",
-          );
+          throw new Error(msg("canvas.updateTheCanvasServerToUseStructuredModel"));
         if (!node.prompt.trim())
-          throw new Error("Enter a prompt before running this generation node.");
+          throw new Error(msg("canvas.enterAPromptBeforeRunningThisGenerationNode"));
         const fingerprint = await workflowFingerprint(store.getSnapshot().document, id);
         signal.throwIfAborted();
         if (
@@ -222,18 +220,16 @@ export class CanvasWorkflow {
           this.update({ completed: this.state.completed + 1 });
           continue;
         }
-        if (node.locked) throw new Error("Unlock this creation step before running it.");
+        if (node.locked) throw new Error(msg("canvas.unlockThisCreationStepBeforeRunningIt"));
         if (generationVersions(store.getSnapshot().document, node).length >= 300)
-          throw new Error(
-            "This step reached its 300-version limit. Create a new step to continue.",
-          );
+          throw new Error(msg("canvas.thisStepReachedIts300VersionLimitCreate"));
         this.update({ current: id });
         if (!operation)
           this.patch(id, { status: "running", error: undefined, run_turn_id: undefined });
         await canvasRequest(store.flush(), stepSignal);
         signal.throwIfAborted();
         if (store.getSnapshot().dirty || store.getSnapshot().error)
-          throw new Error("Save the canvas and resolve synchronization conflicts before running.");
+          throw new Error(msg("canvas.saveTheCanvasAndResolveSynchronizationConflictsBefore"));
         const current = store.getSnapshot().document;
         if (operation) {
           if (
@@ -242,7 +238,7 @@ export class CanvasWorkflow {
             this.node(id).locked ||
             (await workflowFingerprint(current, id)) !== fingerprint
           )
-            throw new Error("Task inputs changed. Review and run again.");
+            throw new Error(msg("canvas.taskInputsChangedReviewAndRunAgain"));
           stepSignal.throwIfAborted();
           if (operation !== "agent") {
             const files = editFiles(current, node, operation);
@@ -251,7 +247,7 @@ export class CanvasWorkflow {
               stepSignal,
             );
             if (!output.mime.startsWith(`${node.modality}/`))
-              throw new Error("Unexpected processed file type.");
+              throw new Error(msg("canvas.unexpectedProcessedFileType"));
             await this.finishTask(node, fingerprint, [output], "", stepSignal);
             continue;
           }
@@ -264,9 +260,7 @@ export class CanvasWorkflow {
           if (input.kind === "generation") {
             const version = currentVersion(current, input);
             if (version?.file_id && !versionFile(current, version))
-              throw new Error(
-                "A connected step's selected result was removed. Restore it or select another version before generating.",
-              );
+              throw new Error(msg("canvas.aConnectedStepSSelectedResultWasRemoved"));
           }
         }
         const references = inputs.flatMap((item) =>
@@ -282,8 +276,7 @@ export class CanvasWorkflow {
         const files = references.filter(
           (file, index) => references.findIndex((other) => sameCanvasFile(file, other)) === index,
         );
-        if (files.length > 16)
-          throw new Error("A generation node can have up to 16 reference files.");
+        if (files.length > 16) throw new Error(msg("canvas.aGenerationNodeCanHaveUpTo16"));
         const text = inputs.flatMap((item) =>
           item.kind === "note"
             ? [item.text]
@@ -328,7 +321,7 @@ export class CanvasWorkflow {
             return id;
           });
         this.turnId = (await canvasRequest(submitted, stepSignal)) ?? null;
-        if (!this.turnId) throw new Error("The workflow turn was not accepted.");
+        if (!this.turnId) throw new Error(msg("canvas.theWorkflowTurnWasNotAccepted"));
         if (!operation) this.patch(id, { run_turn_id: this.turnId });
         else this.update({ taskTurn: this.turnId });
         await canvasRequest(this.waitForTurn(this.turnId, stepSignal), stepSignal);
@@ -370,24 +363,20 @@ export class CanvasWorkflow {
         }
         if (operation === "agent") {
           if (!outputs.length && !final.trim())
-            throw new Error("No response was returned. Check Chat before retrying.");
+            throw new Error(msg("canvas.noResponseWasReturnedCheckChatBeforeRetrying"));
           await this.finishTask(
             node,
             fingerprint,
             outputs,
-            final || "Files saved to the canvas.",
+            final || msg("canvas.filesSavedToTheCanvas"),
             stepSignal,
           );
           continue;
         }
         if (node.modality !== "text" && !outputs.length)
-          throw new Error(
-            "This turn produced no matching media files. Check the conversation for model or tool errors.",
-          );
+          throw new Error(msg("canvas.thisTurnProducedNoMatchingMediaFilesCheck"));
         if (node.modality === "text" && !final.trim())
-          throw new Error(
-            "This turn produced no final text. Check the conversation before retrying.",
-          );
+          throw new Error(msg("canvas.thisTurnProducedNoFinalTextCheckThe"));
         store.change(
           recordVersions(store.getSnapshot().document, id, outputs, final, turnId, node.prompt),
         );
@@ -414,15 +403,15 @@ export class CanvasWorkflow {
           status: cancelled ? "cancelled" : "failed",
           error: cancelled
             ? local
-              ? "Stopped waiting. The file may still be saved in Files."
-              : "Cancellation requested; completed outputs remain in the conversation."
+              ? msg("canvas.stoppedWaitingTheFileMayStillBeSaved")
+              : msg("canvas.cancellationRequestedCompletedOutputsRemainInTheConversation")
             : errorMessage(error).slice(0, 2000),
         });
       this.update({
         error: cancelled
           ? local
-            ? "Stopped waiting. Check Files before retrying."
-            : "Workflow stopped. Completed effects and files are retained."
+            ? msg("canvas.stoppedWaitingCheckFilesBeforeRetrying")
+            : msg("canvas.workflowStoppedCompletedEffectsAndFilesAreRetained")
           : errorMessage(error),
       });
       if (this.turnId && this.stream.getSnapshot().state.turnId === this.turnId)
@@ -453,7 +442,7 @@ export class CanvasWorkflow {
       this.node(node.id).locked ||
       store.getSnapshot().role !== "owner"
     )
-      throw new Error("Task changed. Files remain in the session.");
+      throw new Error(msg("canvas.taskChangedFilesRemainInTheSession"));
     const turn = this.turnId ?? undefined;
     const result = recordVersions(current, node.id, files, text, turn, node.prompt);
     if (node.modality === "text") {
@@ -484,7 +473,7 @@ export class CanvasWorkflow {
     });
     await canvasRequest(store.flush(), signal);
     if (store.getSnapshot().error || store.getSnapshot().dirty)
-      throw new Error(store.getSnapshot().error || "Could not save the task result.");
+      throw new Error(store.getSnapshot().error || msg("canvas.couldNotSaveTheTaskResult"));
     this.update({ completed: 1 });
   }
   cancel = async (nodeId?: string) => {
@@ -499,15 +488,17 @@ export class CanvasWorkflow {
         );
       } catch (error) {
         this.update({
-          error: `Could not confirm ${nodeId ? "branch" : "workflow"} cancellation: ${errorMessage(error)}`,
+          error: msg("canvas.couldNotConfirmCancellation", {
+            0: nodeId ? "branch" : "workflow",
+            1: errorMessage(error),
+          }),
         });
       }
       return;
     }
     if (nodeId) {
       this.update({
-        error:
-          "Branch cancellation requires an accepted Chat-owned workflow. Use Stop entire workflow to stop this request.",
+        error: msg("canvas.branchCancellationRequiresAnAcceptedChatOwnedWorkflow"),
       });
       return;
     }
@@ -569,7 +560,9 @@ export class CanvasWorkflow {
     } catch (error) {
       if (this.remoteId) {
         this.update({
-          error: `Connection interrupted; the workflow remains on the server. ${errorMessage(error)}`,
+          error: msg("canvas.connectionInterruptedTheWorkflowRemainsOnTheServer", {
+            0: errorMessage(error),
+          }),
         });
         this.remoteTimer = setTimeout(() => void this.syncRemote(), 3000);
       }
@@ -588,12 +581,12 @@ export class CanvasWorkflow {
     const store = this.stream.canvas;
     if (this.state.running || this.remoteSubmitting) return;
     if (store.getSnapshot().role !== "owner") {
-      this.update({ error: "Only the conversation owner can execute model workflows." });
+      this.update({ error: msg("canvas.onlyTheConversationOwnerCanExecuteModelWorkflows") });
       return;
     }
     const session = this.stream.getSnapshot();
     if (session.state.turnId || session.sending || session.stopping) {
-      this.update({ error: "Finish the active conversation turn before starting a workflow." });
+      this.update({ error: msg("canvas.finishTheActiveConversationTurnBeforeStartingA") });
       return;
     }
     this.controller = new AbortController();
@@ -617,7 +610,7 @@ export class CanvasWorkflow {
         store.getSnapshot().error ||
         store.getSnapshot().conflicts.length
       )
-        throw new Error("Save the canvas and resolve conflicts before running.");
+        throw new Error(msg("canvas.saveTheCanvasAndResolveConflictsBeforeRunning"));
       const request = api
         .runCanvas(this.stream.id, {
           request_id: crypto.randomUUID(),
@@ -640,7 +633,7 @@ export class CanvasWorkflow {
         running: false,
         current: null,
         error: signal.aborted
-          ? "Workflow stopped. A late acceptance will receive a cancellation request."
+          ? msg("canvas.workflowStoppedALateAcceptanceWillReceiveA")
           : errorMessage(error),
       });
     } finally {
@@ -656,7 +649,7 @@ export class CanvasWorkflow {
       const timer = setInterval(check, 250);
       const cancel = () => {
         cleanup();
-        reject(new DOMException("Workflow cancelled", "AbortError"));
+        reject(new DOMException(msg("canvas.workflowCancelled"), "AbortError"));
       };
       function cleanup() {
         clearInterval(timer);
@@ -673,11 +666,11 @@ export class CanvasWorkflow {
           cleanup();
           const outcome = stream.turnOutcome(id) ?? "completed";
           if (/cancel|error|fail|stop/i.test(outcome))
-            reject(new Error(`The generation turn ended with status: ${outcome}`));
+            reject(new Error(msg("canvas.theGenerationTurnEndedWithStatus", { 0: outcome })));
           else resolve();
         } else if (performance.now() >= deadline) {
           cleanup();
-          reject(new Error("The generation step exceeded its 15 minute deadline."));
+          reject(new Error(msg("canvas.theGenerationStepExceededIts15MinuteDeadline")));
         }
       }
       unsubscribe = stream.subscribe(check);

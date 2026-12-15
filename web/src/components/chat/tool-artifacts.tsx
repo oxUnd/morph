@@ -1,5 +1,6 @@
 import { FileText } from "lucide-react";
 import { FileLink } from "@/components/files/file-link";
+import { useMessages } from "@/i18n";
 import type { ArtifactItem } from "@/lib/tool-presentation";
 import { shortId } from "@/lib/utils";
 
@@ -12,9 +13,11 @@ export function ToolArtifacts({
   tool?: string;
   separate?: boolean;
 }) {
+  const t = useMessages();
+
   return (
     <ul
-      aria-label={tool ? `${tool} generated files` : "Generated files"}
+      aria-label={tool ? t("chat.generatedFiles", { 0: tool }) : t("chat.generatedFilesLabel")}
       className="ml-5 mt-1 flex min-w-0 flex-wrap gap-x-4 gap-y-1 border-l border-border py-1 pl-3 text-xs"
     >
       {items.map((item) => {
@@ -26,9 +29,9 @@ export function ToolArtifacts({
             {separate && (
               <span
                 className="shrink-0 text-muted-foreground"
-                title={call ? `Tool call ${call}` : undefined}
+                title={call ? t("chat.toolCall", { 0: call }) : undefined}
               >
-                {owner || "Generated file"}
+                {owner || t("chat.generatedFile")}
                 {call ? ` #${shortId(call)}` : ""}:
               </span>
             )}

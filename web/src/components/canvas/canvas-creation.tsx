@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { displayName, msg, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import {
@@ -33,7 +34,7 @@ function settingsSummary(
   return [
     size && outputSizeLabel(size),
     duration ? `${controls?.duration_mode === "target" ? "≈" : ""}${duration}s` : "",
-    settings?.count && settings.count > 1 ? `${settings.count} results` : "",
+    settings?.count && settings.count > 1 ? msg("common.results", { 0: settings.count }) : "",
     model?.key,
   ]
     .filter(Boolean)
@@ -63,6 +64,8 @@ export function CanvasCreation({
   onCreated: (id: string) => void;
   onClose: () => void;
 }) {
+  const t = useMessages();
+
   const [direction, setDirection] = useState("");
   const [modality, setModality] = useState<CanvasGeneration["modality"]>("image");
   const [error, setError] = useState("");
@@ -103,7 +106,7 @@ export function CanvasCreation({
   }
   return (
     <form
-      aria-label="Create with Morph"
+      aria-label={t("canvas.createWithMorph")}
       data-canvas-control
       className="@container/create absolute inset-x-3 bottom-16 z-20 mx-auto grid max-h-[calc(100%-6rem)] max-w-xl grid-cols-1 gap-2.5 overflow-y-auto overscroll-contain rounded-xl bg-card p-3 shadow-xl ring-1 ring-border focus-within:ring-primary/50 @min-[480px]/canvas:p-4"
       onSubmit={(event) => {
@@ -113,11 +116,14 @@ export function CanvasCreation({
     >
       <div className="flex items-center gap-2">
         <OutputIcon className="size-4 text-primary" />
-        <h3 className="text-sm font-semibold" aria-label={`Create ${modality}`}>
-          Create
+        <h3
+          className="text-sm font-semibold"
+          aria-label={t("common.create", { 0: valueLabel(modality) })}
+        >
+          {t("common.createLabel")}
         </h3>
         <CanvasSelect
-          aria-label="Creation output type"
+          aria-label={t("canvas.creationOutputType")}
           value={modality}
           onValueChange={(value) => {
             onStart();
@@ -127,18 +133,18 @@ export function CanvasCreation({
           className="w-24"
           options={["image", "text", "video", "audio"].map((type) => ({
             value: type,
-            label: type[0].toUpperCase() + type.slice(1),
+            label: displayName(type),
           }))}
         />
         <CloseButton
           size="icon-xs"
           className="ml-auto"
-          aria-label="Close creation form"
+          aria-label={t("canvas.closeCreationForm")}
           onClick={onClose}
         />
       </div>
       <Textarea
-        aria-label="Creative direction"
+        aria-label={t("canvas.creativeDirection")}
         data-creation-prompt
         value={direction}
         maxLength={20_000}
@@ -194,7 +200,7 @@ export function CanvasCreation({
             variant="ghost"
             aria-expanded={settingsOpen}
             aria-controls={settingsId}
-            aria-label="Creative settings"
+            aria-label={t("canvas.creativeSettings")}
             className="gap-1.5 text-muted-foreground"
             onClick={() => {
               onStart();
@@ -202,8 +208,10 @@ export function CanvasCreation({
             }}
           >
             <SlidersHorizontal />
-            <span className="hidden @min-[320px]/create:inline">Creative settings</span>
-            <span className="@min-[320px]/create:hidden">Settings</span>
+            <span className="hidden @min-[320px]/create:inline">
+              {t("canvas.creativeSettings")}
+            </span>
+            <span className="@min-[320px]/create:hidden">{t("common.settings")}</span>
             <ChevronDown aria-hidden className={settingsOpen ? "rotate-180" : undefined} />
           </Button>
           {summary && !follow?.error && !follow?.pending && (
@@ -222,7 +230,7 @@ export function CanvasCreation({
           disabled={!canCreate}
           aria-keyshortcuts="Control+Enter Meta+Enter"
         >
-          Generate
+          {t("common.generate")}
           <ArrowUpRight />
         </Button>
       </div>
@@ -252,6 +260,8 @@ export function CanvasFinals({
   store: CanvasStore;
   onUse?: (items: CanvasItem[]) => void;
 }) {
+  const t = useMessages();
+
   const document = store.getSnapshot().document;
   const finals = document.items.flatMap((item) => {
     if (item.kind !== "generation" || !item.final_version) return [];
@@ -266,25 +276,25 @@ export function CanvasFinals({
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <Button size="toolbar" variant="ghost" aria-label="Final deliverables">
+        <Button size="toolbar" variant="ghost" aria-label={t("canvas.finalDeliverables")}>
           <Flag />
-          <span className="hidden @min-[600px]/canvas:inline">Finals</span>
+          <span className="hidden @min-[600px]/canvas:inline">{t("common.finals")}</span>
           {finals.length || ""}
         </Button>
       </Popover.Trigger>
       <PopoverContent
         data-canvas-control
-        aria-label="Final deliverables"
+        aria-label={t("canvas.finalDeliverables")}
         align="end"
         className="w-[min(24rem,calc(100vw-2rem))] p-4"
       >
-        <h3 className="text-sm font-medium">Final deliverables</h3>
+        <h3 className="text-sm font-medium">{t("canvas.finalDeliverables")}</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Only versions you explicitly mark as final appear here.
+          {t("canvas.onlyVersionsYouExplicitlyMarkAsFinalAppear")}
         </p>
         {!finals.length && (
           <p className="py-5 text-sm text-muted-foreground">
-            Review a step’s results and mark a version final.
+            {t("canvas.reviewAStepSResultsAndMarkA")}
           </p>
         )}
         {finals.map(({ node, version }) => {
@@ -294,7 +304,7 @@ export function CanvasFinals({
             <section key={node.id} className="mt-4 border-t border-border pt-3">
               <h4 className="truncate text-xs font-medium">
                 {file?.file.name ??
-                  `${node.modality} · Version ${generationVersions(document, node).findIndex((entry) => entry.id === version.id) + 1}`}
+                  `${valueLabel(node.modality)} · ${t("common.version", { 0: generationVersions(document, node).findIndex((entry) => entry.id === version.id) + 1 })}`}
               </h4>
               {version.text !== undefined ? (
                 <Markdown
@@ -308,7 +318,7 @@ export function CanvasFinals({
               )}
               {!available && (
                 <p role="alert" className="mt-2 text-xs text-destructive">
-                  The referenced file is unavailable.
+                  {t("canvas.theReferencedFileIsUnavailable")}
                 </p>
               )}
               <div className="mt-2 flex flex-wrap gap-1">
@@ -318,7 +328,7 @@ export function CanvasFinals({
                     variant="outline"
                     onClick={() => manager?.openCanvas?.({ itemId: file.id, file: file.file })}
                   >
-                    Open / download
+                    {t("canvas.openDownload")}
                   </Button>
                 )}
                 {version.text !== undefined && (
@@ -333,7 +343,7 @@ export function CanvasFinals({
                     }}
                   >
                     <Copy />
-                    {copied === version.id ? "Copied" : "Copy text"}
+                    {copied === version.id ? t("common.copied") : t("common.copyText")}
                   </Button>
                 )}
                 {onUse && available && (
@@ -358,7 +368,7 @@ export function CanvasFinals({
                       )
                     }
                   >
-                    Use final in message
+                    {t("canvas.useFinalInMessage")}
                   </Button>
                 )}
               </div>

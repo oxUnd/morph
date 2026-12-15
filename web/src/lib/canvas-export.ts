@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import {
   bounds,
   CANVAS_CARD_HEADER_HEIGHT,
@@ -54,7 +55,7 @@ export function canvasExportItems(document: CanvasDocument, options: CanvasExpor
     if (!changed) break;
   }
   const chosen = items.filter((item) => included.has(item.id));
-  if (!chosen.length) throw new Error("Select at least one canvas item to export.");
+  if (!chosen.length) throw new Error(msg("canvas.selectAtLeastOneCanvasItemToExport"));
   return chosen;
 }
 
@@ -83,7 +84,7 @@ async function dataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Could not read export media."));
+    reader.onerror = () => reject(new Error(msg("canvas.couldNotReadExportMedia")));
     reader.readAsDataURL(blob);
   });
 }
@@ -112,7 +113,7 @@ async function svgPage(
         ? item.file.name
         : item.kind === "generation"
           ? `${item.modality} · ${item.status ?? "idle"}`
-          : "Note");
+          : msg("common.note"));
     const header = CANVAS_CARD_HEADER_HEIGHT;
     const size = CANVAS_CARD_TITLE_SIZE;
     fragments.push(
@@ -139,7 +140,7 @@ async function svgPage(
           raster.width = Math.max(1, Math.round(image.naturalWidth * factor));
           raster.height = Math.max(1, Math.round(image.naturalHeight * factor));
           const context = raster.getContext("2d");
-          if (!context) throw new Error("SVG conversion unavailable.");
+          if (!context) throw new Error(msg("canvas.svgConversionUnavailable"));
           context.drawImage(image, 0, 0, raster.width, raster.height);
           safe = await canvasBlob(raster);
         } finally {
@@ -195,7 +196,7 @@ async function rasterPage(page: { blob: Blob; rect: Rect }, scale = 2): Promise<
   canvas.width = Math.max(1, Math.ceil(page.rect.width * factor));
   canvas.height = Math.max(1, Math.ceil(page.rect.height * factor));
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas export is unavailable in this browser.");
+  if (!context) throw new Error(msg("canvas.canvasExportIsUnavailableInThisBrowser"));
   const image = new Image();
   const url = URL.createObjectURL(page.blob);
   try {
@@ -211,7 +212,7 @@ async function rasterPage(page: { blob: Blob; rect: Rect }, scale = 2): Promise<
 function canvasBlob(canvas: HTMLCanvasElement, mime = "image/png"): Promise<Blob> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(
-      (value) => (value ? resolve(value) : reject(new Error("Image export failed."))),
+      (value) => (value ? resolve(value) : reject(new Error(msg("canvas.imageExportFailed")))),
       mime,
       0.95,
     ),
@@ -235,7 +236,7 @@ export function canvasPdf(jpeg: Uint8Array, width: number, height: number): Blob
 
 export function canvasPdfPages(pages: { jpeg: Uint8Array; width: number; height: number }[]): Blob {
   if (!pages.length || pages.length > 300)
-    throw new Error("PDF exports require between 1 and 300 pages.");
+    throw new Error(msg("canvas.pdfExportsRequireBetween1And300Pages"));
   const encoder = new TextEncoder();
   const parts: Uint8Array[] = [];
   const offsets = [0];
@@ -301,7 +302,7 @@ export async function exportCanvas(
           .sort((left, right) => left.y - right.y || left.x - right.x)
       : [];
   if (options.scope === "frames" && !frames.length)
-    throw new Error("Add frames before exporting a page per frame.");
+    throw new Error(msg("canvas.addFramesBeforeExportingAPagePerFrame"));
   const pages = [];
   let total = 0;
   for (const frame of frames.length ? frames : [undefined]) {
@@ -320,7 +321,7 @@ export async function exportCanvas(
     if (format === "png") return blob;
     total += blob.size;
     if (total > 128 * 1024 * 1024)
-      throw new Error("This PDF exceeds 128 MiB. Export fewer frames or lower the resolution.");
+      throw new Error(msg("canvas.thisPDFExceeds128MiBExportFewerFrames"));
     pages.push({
       jpeg: new Uint8Array(await blob.arrayBuffer()),
       width: canvas.width,

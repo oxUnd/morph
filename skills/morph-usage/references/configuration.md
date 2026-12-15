@@ -958,6 +958,13 @@ Its information hint explains that the browser remembers sign-in: the raw token
 is kept in `localStorage`, while its hash, identity and expiry stay in the Web
 database and are validated by the server.
 
+Click your username at the bottom of the sidebar to open Settings (/settings).
+Language follows the browser by default. Choose English, Simplified Chinese or
+Traditional Chinese to override it in this browser (localStorage morph_locale).
+Follow browser clears the override. The interface and known tool labels switch
+immediately. Messages, model replies and technical identifiers keep their
+original text. This preference does not change the model or server configuration.
+
 The light theme shares semantic colors across the homepage and workspace:
 off-white pages, white inputs/popovers, mist-gray sidebar/code blocks, and deep
 teal primary actions, selected conversations and keyboard focus. Errors and
@@ -1753,8 +1760,7 @@ timing is unavailable, **Process** appears instead of a fabricated duration.
 Plan and update_plan invocation rows and derived completion records are hidden
 only in the feed. Tool execution, interfaces, persisted records and Plan state
 updates are preserved. Agent reports remain inside the collapsed process.
-Tool names use centralized readable English labels to match the Web interface,
-independently of browser language. Known Exa MCP search/fetch tools and
+Tool names use centralized labels in the selected Web interface language. Known Exa MCP search/fetch tools and
 `deepseek_web` use functional labels with the provider name; DeepSeek's label and
 icon distinguish its `search` and `fetch` actions. Unmapped tools retain their
 original names. Hovering a row reveals its original technical identifier.

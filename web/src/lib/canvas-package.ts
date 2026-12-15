@@ -1,4 +1,5 @@
 import { unzip, zip } from "fflate";
+import { msg } from "@/i18n";
 import { type CanvasDocument, canvasSchema } from "./canvas";
 import type { ManagedFile } from "./files";
 
@@ -18,9 +19,7 @@ export async function canvasPackage(
     const blob = await load(item.id);
     bytes += blob.size;
     if (blob.size > FILE_LIMIT || bytes > PACKAGE_LIMIT)
-      throw new Error(
-        "Media packages support 64 MiB per file and 128 MiB in total. Export fewer frames or versions.",
-      );
+      throw new Error(msg("canvas.mediaPackagesSupport64MiBPerFileAnd"));
     const path = `media/${Object.keys(media).length}`;
     entries[path] = new Uint8Array(await blob.arrayBuffer());
     media[item.id] = path;
@@ -42,7 +41,7 @@ export async function importCanvasPackage(
   upload: (file: File) => Promise<ManagedFile>,
 ): Promise<CanvasDocument> {
   if (file.size > PACKAGE_LIMIT + 9 * 1024 * 1024)
-    throw new Error("This media package exceeds 137 MiB.");
+    throw new Error(msg("canvas.thisMediaPackageExceeds137MiB"));
   return readPackage(file, upload);
 }
 
@@ -76,7 +75,7 @@ async function readPackage(
     ),
   );
   if (invalid || !entries["canvas.json"])
-    throw new Error("The package contains invalid paths or exceeds the media limits.");
+    throw new Error(msg("canvas.thePackageContainsInvalidPathsOrExceedsThe"));
   const manifest = JSON.parse(
     new TextDecoder("utf-8", { fatal: true }).decode(entries["canvas.json"]),
   );
@@ -89,25 +88,25 @@ async function readPackage(
     !manifest.integrity ||
     typeof manifest.integrity !== "object"
   )
-    throw new Error("This is not a Morph canvas media package.");
+    throw new Error(msg("canvas.thisIsNotAMorphCanvasMediaPackage"));
   const document = canvasSchema.parse(manifest.document);
   const files = document.items.filter((item) => item.kind === "file");
   if (Object.keys(manifest.media).length !== files.length)
-    throw new Error("The package media manifest is incomplete.");
+    throw new Error(msg("canvas.thePackageMediaManifestIsIncomplete"));
   const paths = new Set<string>();
   for (const item of files) {
     const path = manifest.media[item.id];
     if (typeof path !== "string" || !/^media\/\d+$/.test(path) || !entries[path] || paths.has(path))
-      throw new Error(`Missing or duplicate package media: ${item.file.name}`);
+      throw new Error(msg("canvas.missingOrDuplicatePackageMedia", { 0: item.file.name }));
     if (
       entries[path].length > FILE_LIMIT ||
       manifest.integrity[path] !== (await digest(entries[path]))
     )
-      throw new Error(`Corrupt package media: ${item.file.name}`);
+      throw new Error(msg("canvas.corruptPackageMedia", { 0: item.file.name }));
     paths.add(path);
   }
   if (Object.keys(entries).length !== paths.size + 1)
-    throw new Error("The package contains unlisted media.");
+    throw new Error(msg("canvas.thePackageContainsUnlistedMedia"));
   const replacements = new Map<string, ManagedFile>();
   for (const item of files) {
     const content = entries[manifest.media[item.id]];

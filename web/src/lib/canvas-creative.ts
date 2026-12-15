@@ -1,3 +1,4 @@
+import { msg, valueLabel } from "@/i18n";
 import {
   bounds,
   CANVAS_ASSET_LIMIT,
@@ -24,10 +25,10 @@ export function canvasReferenceLabel(item: CanvasItem): string {
       item.text
         .trim()
         .split("\n", 1)[0]
-        .replace(/^#{1,6}\s+/, "") || "Note"
+        .replace(/^#{1,6}\s+/, "") || msg("common.note")
     );
-  if (item.kind === "generation") return `${item.modality} generation`;
-  return "Group";
+  if (item.kind === "generation") return msg("canvas.generation", { 0: valueLabel(item.modality) });
+  return msg("common.group");
 }
 
 export function canvasInputLabel(item: CanvasItem): string {
@@ -224,7 +225,7 @@ export function creativeStep(
   prompt: string,
 ): { document: CanvasDocument; id: string } {
   if (canvasObjectCount(document.items) >= CANVAS_LIMIT)
-    throw new Error("Canvas item limit reached. Remove a step or start another board.");
+    throw new Error(msg("canvas.canvasItemLimitReachedRemoveAStepOr"));
   const inputs = document.items.filter(
     (item) => references.includes(item.id) && item.kind !== "frame",
   );
@@ -240,7 +241,7 @@ export function creativeStep(
     files.filter((file, index) => files.findIndex((other) => sameCanvasFile(file, other)) === index)
       .length > capacity
   )
-    throw new Error(`A creation step can use up to ${capacity} reference files.`);
+    throw new Error(msg("canvas.aCreationStepCanUseUpToReference", { 0: capacity }));
   const rect = bounds(canvasBoardItems(document));
   const id = crypto.randomUUID();
   const node: CanvasGeneration = {
@@ -285,9 +286,7 @@ export function chooseVersion(
       const versions = generationVersions(document, item);
       const version = versions.find((version) => version.id === versionId);
       if (!version || (version.file_id && !versionFile(document, version)))
-        throw new Error(
-          "This version's output is no longer on the board. Restore it or choose another version.",
-        );
+        throw new Error(msg("canvas.thisVersionSOutputIsNoLongerOn"));
       return {
         ...item,
         versions,
@@ -311,16 +310,14 @@ export function recordVersions(
 ): CanvasDocument {
   const node = document.items.find((item) => item.id === nodeId);
   if (node?.kind !== "generation")
-    throw new Error("The creation step was removed during generation.");
+    throw new Error(msg("canvas.theCreationStepWasRemovedDuringGeneration"));
   const unique = (node.modality === "text" ? [] : files).filter(
     (file, index) => files.findIndex((other) => sameCanvasFile(file, other)) === index,
   );
   const versions = generationVersions(document, node);
   const count = node.modality === "text" ? 1 : unique.length;
   if (versions.length + count > 300)
-    throw new Error(
-      "This step reached its 300-version limit. Generated files remain in the conversation; create a new step to continue.",
-    );
+    throw new Error(msg("canvas.thisStepReachedIts300VersionLimitGenerated"));
   const items = [...document.items];
   const added: CanvasVersion[] = [];
   for (const file of [...unique].reverse()) {
@@ -356,12 +353,9 @@ export function recordVersions(
       turn_id: turnId,
       created_at: Date.now(),
     });
-  if (!added.length)
-    throw new Error("No matching result was produced. Check the conversation and retry.");
+  if (!added.length) throw new Error(msg("canvas.noMatchingResultWasProducedCheckTheConversation"));
   if (items.filter((item) => item.kind === "file").length > CANVAS_ASSET_LIMIT)
-    throw new Error(
-      "Canvas item limit reached. Generated files remain available in the conversation.",
-    );
+    throw new Error(msg("canvas.canvasItemLimitReachedGeneratedFilesRemainAvailable"));
   /* Artifact pages arrive newest first; an explicit choice takes precedence. */
   const preferred = preferredArtifact
     ? unique.find((file) => file.artifact === preferredArtifact)

@@ -4,10 +4,13 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PanelTitle } from "@/components/ui/panel-header";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 
 export function ConversationTitle({ sessionId, title }: { sessionId: string; title: string }) {
+  const t = useMessages();
+
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(title);
@@ -38,7 +41,7 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
           }}
         >
           <Input
-            aria-label="Conversation title"
+            aria-label={t("chat.conversationTitle")}
             value={name}
             disabled={saving}
             maxLength={120}
@@ -55,7 +58,7 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Save conversation title"
+            aria-label={t("chat.saveConversationTitle")}
             disabled={saving || !name.trim()}
           >
             {saving ? <Loader2 className="animate-spin" /> : <Check />}
@@ -64,7 +67,7 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="Cancel title editing"
+            aria-label={t("chat.cancelTitleEditing")}
             disabled={saving}
             onClick={() => {
               setEditing(false);
@@ -77,14 +80,14 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
       ) : (
         <div className="group/title flex min-w-0 items-center gap-1">
           <PanelTitle as="h1" title={title}>
-            {title || "Conversation"}
+            {title || t("common.conversation")}
           </PanelTitle>
           <Button
             size="icon-compact"
             variant="ghost"
             className="shrink-0 text-muted-foreground sm:opacity-50 sm:group-hover/title:opacity-100 focus-visible:opacity-100"
-            aria-label="Rename conversation"
-            title="Rename conversation"
+            aria-label={t("chat.renameConversation")}
+            title={t("chat.renameConversation")}
             onClick={() => {
               setName(title);
               setError("");

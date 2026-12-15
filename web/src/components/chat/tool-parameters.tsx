@@ -3,6 +3,7 @@ import { Braces } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
+import { useMessages } from "@/i18n";
 import { formatMaybeJson } from "@/lib/utils";
 
 function ParameterLines({ text }: { text: string }) {
@@ -29,6 +30,8 @@ function ParameterLines({ text }: { text: string }) {
 }
 
 export function ToolParameters({ tool, args }: { tool: string; args: unknown }) {
+  const t = useMessages();
+
   const [mode, setMode] = useState<"closed" | "hover" | "pinned">("closed");
   const closeTimer = useRef<number | undefined>(undefined);
   const cancelClose = () => window.clearTimeout(closeTimer.current);
@@ -48,7 +51,7 @@ export function ToolParameters({ tool, args }: { tool: string; args: unknown }) 
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label="Tool call parameters"
+          aria-label={t("chat.toolCallParameters")}
           className="relative inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-ring data-[state=open]:bg-primary/10 data-[state=open]:text-primary"
           onPointerEnter={(event) => {
             if (event.pointerType === "touch" || event.buttons) return;
@@ -66,7 +69,7 @@ export function ToolParameters({ tool, args }: { tool: string; args: unknown }) 
         </button>
       </Popover.Trigger>
       <PopoverContent
-        aria-label={`${tool} parameters`}
+        aria-label={t("chat.parameters", { 0: tool })}
         sideOffset={4}
         align="start"
         onOpenAutoFocus={(event) => {
@@ -88,9 +91,11 @@ export function ToolParameters({ tool, args }: { tool: string; args: unknown }) 
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs">
           <Braces aria-hidden="true" className="size-4 shrink-0 text-primary" />
-          <strong className="truncate">{tool} parameters</strong>
+          <strong className="truncate">
+            {tool} {t("common.parameters")}
+          </strong>
           <Popover.Close asChild>
-            <CloseButton className="ml-auto" aria-label="Close parameters" />
+            <CloseButton className="ml-auto" aria-label={t("chat.closeParameters")} />
           </Popover.Close>
         </div>
         <pre
@@ -99,7 +104,7 @@ export function ToolParameters({ tool, args }: { tool: string; args: unknown }) 
           className="tool-parameters min-h-0 select-text overflow-y-auto overscroll-contain whitespace-pre-wrap p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] [scrollbar-gutter:stable]"
         >
           {mode !== "closed" && (
-            <ParameterLines text={formatMaybeJson(args) || "Parameters unavailable."} />
+            <ParameterLines text={formatMaybeJson(args) || t("chat.parametersUnavailable")} />
           )}
         </pre>
       </PopoverContent>

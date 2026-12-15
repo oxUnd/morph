@@ -13,6 +13,7 @@ import {
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { displayName, useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
 import { canvasBoardItems } from "@/lib/canvas-creative";
@@ -57,6 +58,8 @@ export function CanvasQuickTools({
   report: (message: string) => void;
   blocked: string[];
 }) {
+  const t = useMessages();
+
   const doc = store.getSnapshot().document;
   const frame = selection.length === 1 && selection[0].kind === "frame" ? selection[0] : null;
   const images = media ? sheetSources(doc, selection) : [];
@@ -81,13 +84,13 @@ export function CanvasQuickTools({
   function arrange(mode: Arrangement) {
     const measured = layout().length ? layout() : canvasBoardItems(doc);
     if (!frame && canvasObjectCount(doc.items) >= CANVAS_LIMIT)
-      throw new Error("Canvas item limit reached.");
+      throw new Error(t("canvas.canvasItemLimitReached"));
     const rect = bounds(selection);
     if (!rect) return;
     const box: Frame = frame ?? {
       kind: "frame",
       id: crypto.randomUUID(),
-      title: mode === "storyboard" ? "Storyboard" : "Untitled frame",
+      title: mode === "storyboard" ? t("common.storyboard") : t("canvas.untitledFrame"),
       x: Math.max(-100000, rect.x - 24),
       y: Math.max(-100000, rect.y - 48),
       width: 600,
@@ -100,7 +103,7 @@ export function CanvasQuickTools({
           .map((item) => ({ ...item, group: box.id }));
     store.edit(arrangeFrame(frame ? doc.items : [...doc.items, box], placed, box, mode, columns));
     if (store.getSnapshot().error)
-      throw new Error(store.getSnapshot().error ?? "Could not arrange cards.");
+      throw new Error(store.getSnapshot().error ?? t("canvas.couldNotArrangeCards"));
     select(box.id);
   }
   async function sheet(resolution: number) {
@@ -118,20 +121,20 @@ export function CanvasQuickTools({
       setOpen(false);
       select(id);
     } catch (e) {
-      report(`${errorMessage(e)} Any uploaded tiles remain in Session files.`);
+      report(t("canvas.anyUploadedTilesRemainInSessionFiles", { 0: errorMessage(e) }));
     } finally {
       setBusy(false);
     }
   }
-  const trigger = frame ? "Frame tools" : "Quick actions";
+  const trigger = frame ? t("common.frameTools") : t("common.quickActions");
   return (
     <>
       {frame && (
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={frame.collapsed ? "Expand frame" : "Collapse frame"}
-          title={frame.collapsed ? "Expand frame" : "Collapse frame"}
+          aria-label={frame.collapsed ? t("common.expandFrame") : t("canvas.collapseFrame")}
+          title={frame.collapsed ? t("common.expandFrame") : t("canvas.collapseFrame")}
           onClick={() => {
             store.edit(
               doc.items.map((item) =>
@@ -150,13 +153,15 @@ export function CanvasQuickTools({
         trigger={
           <Button size="xs" variant="ghost" aria-label={trigger} title={trigger}>
             <Grid2X2 />
-            <span className="hidden @min-[600px]/canvas:inline">{frame ? "Layout" : "Tools"}</span>
+            <span className="hidden @min-[600px]/canvas:inline">
+              {frame ? t("common.layout") : t("common.tools")}
+            </span>
           </Button>
         }
       >
         {!frame && selection.every((i) => i.kind !== "frame") && (
           <>
-            <CanvasMenuHeading>Use selected inputs</CanvasMenuHeading>
+            <CanvasMenuHeading>{t("canvas.useSelectedInputs")}</CanvasMenuHeading>
             {taskActions(store, selection, blocked, select).map((action) => (
               <CanvasMenuAction
                 key={action.label}
@@ -166,7 +171,7 @@ export function CanvasQuickTools({
                 {action.label}
               </CanvasMenuAction>
             ))}
-            <CanvasMenuHeading>Create connected step</CanvasMenuHeading>
+            <CanvasMenuHeading>{t("canvas.createConnectedStep")}</CanvasMenuHeading>
             <div className="grid grid-cols-2">
               {stepTypes.map(([kind, icon]) => (
                 <CanvasMenuAction
@@ -181,7 +186,7 @@ export function CanvasQuickTools({
                     })
                   }
                 >
-                  {kind[0].toUpperCase() + kind.slice(1)}
+                  {displayName(kind)}
                 </CanvasMenuAction>
               ))}
             </div>
@@ -189,22 +194,24 @@ export function CanvasQuickTools({
         )}
         {(frame || selection.length > 1 || images.length === 1) && (
           <div className="grid grid-cols-2 gap-3 border-t px-2 py-2">
-            <Count title="Columns" value={columns} set={setColumns} />
-            {images.length === 1 && <Count title="Rows" value={rows} set={setRows} />}
+            <Count title={t("common.columns")} value={columns} set={setColumns} />
+            {images.length === 1 && <Count title={t("common.rows")} value={rows} set={setRows} />}
           </div>
         )}
         {(frame || selection.length > 1) && (
           <>
-            <CanvasMenuHeading>{frame ? "Frame layout" : "Group and arrange"}</CanvasMenuHeading>
+            <CanvasMenuHeading>
+              {frame ? t("common.frameLayout") : t("canvas.groupAndArrange")}
+            </CanvasMenuHeading>
             <div className="grid grid-cols-2">
               {(
                 [
-                  ["column", "Vertical", GalleryVertical],
-                  ["row", "Horizontal", GalleryHorizontal],
-                  ["grid", "Grid", Columns3],
-                  ["storyboard", "Storyboard", Film],
-                  ["fit", "Fit content", Maximize],
-                  ["free", "Free layout", Layers],
+                  ["column", t("common.vertical"), GalleryVertical],
+                  ["row", t("common.horizontal"), GalleryHorizontal],
+                  ["grid", t("common.grid"), Columns3],
+                  ["storyboard", t("common.storyboard"), Film],
+                  ["fit", t("common.fitContent"), Maximize],
+                  ["free", t("common.freeLayout"), Layers],
                 ] as const
               ).map(([mode, label, icon]) =>
                 !frame && (mode === "free" || mode === "fit") ? null : (
@@ -224,7 +231,7 @@ export function CanvasQuickTools({
           <div className="border-t p-2">
             {images.length > columns * 6 && (
               <p className="text-xs text-muted-foreground">
-                Increase columns or select fewer images. Maximum six rows.
+                {t("canvas.increaseColumnsOrSelectFewerImagesMaximumSix")}
               </p>
             )}
             {images.length === 1 ? (
@@ -235,14 +242,18 @@ export function CanvasQuickTools({
                 onClick={() => void sheet(0)}
               >
                 <Scan />
-                {busy ? "Splitting…" : `Split image into ${rows * columns} tiles`}
+                {busy
+                  ? t("common.splitting")
+                  : t("canvas.splitImageIntoTiles", { 0: rows * columns })}
               </Button>
             ) : (
               <>
-                <CanvasMenuHeading>Combine {images.length} images</CanvasMenuHeading>
+                <CanvasMenuHeading>
+                  {t("common.combine")} {images.length} {t("common.images")}
+                </CanvasMenuHeading>
                 <div className="mb-2 flex justify-between text-xs">
                   <CanvasSelect
-                    aria-label="Shot aspect ratio"
+                    aria-label={t("canvas.shotAspectRatio")}
                     value={ratio}
                     className="w-24"
                     onValueChange={(value) => setRatio(Number(value))}
@@ -261,7 +272,7 @@ export function CanvasQuickTools({
                       checked={numbered}
                       onChange={(e) => setNumbered(e.target.checked)}
                     />
-                    Number shots
+                    {t("common.numberShots")}
                   </label>
                 </div>
                 <div className="flex gap-2">
@@ -273,7 +284,7 @@ export function CanvasQuickTools({
                       disabled={busy || images.length > columns * 6}
                       onClick={() => void sheet(n)}
                     >
-                      {busy ? "Combining…" : `Merge ${n / 1024}K PNG`}
+                      {busy ? t("common.combining") : t("canvas.mergeKPNG", { 0: n / 1024 })}
                     </Button>
                   ))}
                 </div>

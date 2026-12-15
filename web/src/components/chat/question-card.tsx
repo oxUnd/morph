@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import {
   type ActionRequest,
@@ -33,6 +34,8 @@ export function AskUserCard({
   busy: boolean;
   onSubmit: (action: ActionRequest) => Promise<void>;
 }) {
+  const t = useMessages();
+
   const data = interaction.data;
   const [selected, setSelected] = useState<string[]>([]);
   const [custom, setCustom] = useState("");
@@ -81,16 +84,16 @@ export function AskUserCard({
     <InteractionCard
       tone="primary"
       icon={MessageCircleQuestion}
-      label="Input requested"
+      label={t("chat.inputRequested")}
       badges={
         <>
           <Badge variant={data.response_policy === "optional" ? "outline" : "warning"}>
-            {data.response_policy === "optional" ? "Optional" : "Required"}
+            {data.response_policy === "optional" ? t("common.optional") : t("common.required")}
           </Badge>
-          {multiselect && <Badge variant="secondary">Multi-select</Badge>}
+          {multiselect && <Badge variant="secondary">{t("common.multiSelect")}</Badge>}
         </>
       }
-      prompt={<Markdown content={data.question || "The agent needs your input."} />}
+      prompt={<Markdown content={data.question || t("chat.theAgentNeedsYourInput")} />}
       status={
         remaining !== null &&
         !expired && (
@@ -115,7 +118,7 @@ export function AskUserCard({
               variant="ghost"
               onClick={() => void submit([])}
             >
-              Skip
+              {t("common.skip")}
             </Button>
           )}
           <Button
@@ -125,7 +128,7 @@ export function AskUserCard({
             onClick={() => void submit()}
           >
             {busy ? <Loader2 className="animate-spin" /> : <Send />}
-            Send answer
+            {t("common.sendAnswer")}
           </Button>
         </>
       }
@@ -136,7 +139,7 @@ export function AskUserCard({
             "mt-4 grid gap-2",
             data.choices.length > 3 ? "sm:grid-cols-2" : "grid-cols-1",
           )}
-          aria-label="Answer choices"
+          aria-label={t("chat.answerChoices")}
         >
           {data.choices.map((choice, index) => {
             const active = selected.includes(choice);
@@ -178,7 +181,7 @@ export function AskUserCard({
                 {recommended.has(index) && (
                   <Badge className="mt-0.5 shrink-0" variant="success">
                     <Sparkles className="size-2.5" />
-                    Recommended
+                    {t("common.recommended")}
                   </Badge>
                 )}
               </button>
@@ -189,9 +192,9 @@ export function AskUserCard({
 
       <div className="mt-4">
         <Input
-          aria-label="Custom answer"
+          aria-label={t("common.customAnswer")}
           disabled={busy || expired}
-          placeholder={multiselect ? "Add your own answer…" : "Or type a custom answer…"}
+          placeholder={multiselect ? t("chat.addYourOwnAnswer") : t("chat.orTypeACustomAnswer")}
           value={custom}
           onChange={(event) => {
             setCustom(event.target.value);
@@ -207,11 +210,16 @@ export function AskUserCard({
         <div className="mt-1.5 text-caption leading-4 text-muted-foreground">
           {custom.trim()
             ? multiselect
-              ? "Your text is added to the selected answers."
-              : "Your text replaces the selected choice for a single-select prompt."
+              ? t("chat.yourTextIsAddedToTheSelectedAnswers")
+              : t("chat.yourTextReplacesTheSelectedChoiceForA")
             : min > 0 || max > 0
-              ? `${min > 1 ? `At least ${min}` : "Choose"}${max > 0 ? `, up to ${max}` : ""} · ${selected.length} selected`
-              : "Optional prompt — you can skip it."}
+              ? t("chat.selection", {
+                  limits:
+                    (min > 1 ? t("chat.atLeast", { 0: min }) : t("common.choose")) +
+                    (max > 0 ? t("chat.upTo", { max }) : ""),
+                  count: selected.length,
+                })
+              : t("chat.optionalPromptYouCanSkipIt")}
         </div>
       </div>
 
@@ -220,7 +228,7 @@ export function AskUserCard({
       )}
       {expired && (
         <Notice tone="warning" className="mt-3">
-          This prompt timed out. The agent is continuing on its own.
+          {t("chat.thisPromptTimedOutTheAgentIsContinuing")}
         </Notice>
       )}
     </InteractionCard>

@@ -13,6 +13,7 @@ import { AdminPage } from "@/pages/admin-page";
 import { HomePage } from "@/pages/home-page";
 import { IndexPage } from "@/pages/index-page";
 import { SessionPage } from "@/pages/session-page";
+import { SettingsPage } from "@/pages/settings-page";
 import { SharePage } from "@/pages/share-page";
 import { SharedCanvasPage } from "@/pages/shared-canvas-page";
 
@@ -54,6 +55,11 @@ const sessionRoute = createRoute({
   component: SessionPage,
 });
 
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+});
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin",
@@ -83,6 +89,7 @@ const routeTree = rootRoute.addChildren([
   workspaceRoute,
   sessionRoute,
   sharedCanvasRoute,
+  settingsRoute,
   adminRoute,
   signInRoute,
   shareRoute,

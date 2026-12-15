@@ -1,6 +1,7 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useMessages } from "@/i18n";
 import { type ProcessGroup, processDuration } from "@/lib/process-presentation";
 import { currentToolActivity } from "@/lib/tool-activity";
 import { isPlanTool, type TranscriptRow } from "@/lib/tool-presentation";
@@ -19,6 +20,8 @@ export function ExecutionProcess({
   onInspect: () => void;
   renderRecord: (row: Exclude<TranscriptRow, { kind: "tool_run" }>) => ReactNode;
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   const records = group.rows.filter(
@@ -45,10 +48,12 @@ export function ExecutionProcess({
   }, [active]);
   const seconds = processDuration(group, active ? now : undefined);
   const label = active
-    ? `Working${seconds === undefined ? "…" : ` ${seconds}s`}`
+    ? t("common.workingWithValue", {
+        0: seconds === undefined ? "…" : ` ${t("common.shortSeconds", { s: seconds })}`,
+      })
     : seconds === undefined
-      ? "Process"
-      : `Took ${seconds}s`;
+      ? t("common.process")
+      : t("common.tookS", { 0: seconds });
   if (planOnly && !active) return null;
   return (
     <Collapsible.Root
@@ -63,7 +68,7 @@ export function ExecutionProcess({
       <Collapsible.Trigger asChild>
         <button
           type="button"
-          aria-label={`Execution process: ${label}`}
+          aria-label={t("chat.executionProcess", { 0: label })}
           className="inline-flex min-h-8 items-center gap-1 rounded py-1 text-sm leading-6 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className={cn("tabular-nums", active && "working-label")}>{label}</span>
@@ -89,7 +94,7 @@ export function ExecutionProcess({
         )}
         {!records.length && (
           <p className="py-2 text-xs text-muted-foreground">
-            {active ? "Waiting for tool output…" : "No tool calls."}
+            {active ? t("chat.waitingForToolOutput") : t("chat.noToolCalls")}
           </p>
         )}
       </Collapsible.Content>

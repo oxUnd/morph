@@ -1,26 +1,33 @@
 import { ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleMinus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useMessages } from "@/i18n";
 import type { ToolActivity } from "@/lib/tool-activity";
 import { cn } from "@/lib/utils";
 
 const statusPresentation = {
-  running: { icon: CircleDot, label: "Running", color: "text-primary", badge: "bg-primary/10" },
-  done: { icon: CircleCheck, label: "Done", color: "text-success", badge: "bg-success/10" },
+  running: {
+    icon: CircleDot,
+    label: "common.running",
+    color: "text-primary",
+    badge: "bg-primary/10",
+  },
+  done: { icon: CircleCheck, label: "common.done", color: "text-success", badge: "bg-success/10" },
   error: {
     icon: CircleAlert,
-    label: "Failed",
+    label: "common.failed",
     color: "text-destructive",
     badge: "bg-destructive/10",
   },
   stopped: {
     icon: CircleMinus,
-    label: "Stopped",
+    label: "common.stopped",
     color: "text-muted-foreground",
     badge: "bg-muted",
   },
 } as const;
 
 function ActivityBlock({ activity }: { activity: ToolActivity }) {
+  const t = useMessages();
   const status = statusPresentation[activity.status];
   const Icon = status.icon;
   return (
@@ -41,7 +48,7 @@ function ActivityBlock({ activity }: { activity: ToolActivity }) {
             status.badge,
           )}
         >
-          {status.label}
+          {t(status.label)}
         </span>
         {activity.detail && (
           <span className="min-w-0 flex-1 truncate text-muted-foreground" title={activity.detail}>
@@ -50,7 +57,7 @@ function ActivityBlock({ activity }: { activity: ToolActivity }) {
         )}
         {activity.additionalRunning > 0 && (
           <span className="ml-auto shrink-0 text-caption text-muted-foreground">
-            +{activity.additionalRunning} running
+            +{activity.additionalRunning} {t("common.runningLabel")}
           </span>
         )}
         <ChevronRight
@@ -77,6 +84,7 @@ export function ToolActivityPreview({
   activity: ToolActivity;
   onExpand: () => void;
 }) {
+  const t = useMessages();
   const latest = useRef(activity);
   const [outgoing, setOutgoing] = useState<ToolActivity>();
   useLayoutEffect(() => {
@@ -91,12 +99,12 @@ export function ToolActivityPreview({
   }, [outgoing]);
   return (
     <section
-      aria-label="Tool activity preview"
+      aria-label={t("chat.toolActivityPreview")}
       className="tool-activity-preview min-w-0 pb-1 text-xs leading-6"
     >
       <button
         type="button"
-        aria-label="Expand tool activity"
+        aria-label={t("chat.expandToolActivity")}
         className="grid w-full min-w-0 overflow-hidden rounded-md border border-border/80 bg-muted/40 px-3 py-1.5 text-left transition-colors hover:bg-muted/80 focus-visible:bg-muted/80"
         onClick={onExpand}
       >

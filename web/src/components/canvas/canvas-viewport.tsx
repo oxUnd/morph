@@ -32,6 +32,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
+import { useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import {
   bounds,
@@ -159,6 +160,8 @@ export function CanvasViewport({
   onDepthCreated?: (id: string) => void;
   onLayout?: (items: CanvasItem[]) => void;
 }) {
+  const t = useMessages();
+
   const root = useRef<HTMLDivElement>(null);
   // Keep a real layout box here. With display: contents Chromium can zoom the page
   // before our non-passive wheel listener gets a cancelable pinch event.
@@ -715,7 +718,7 @@ export function CanvasViewport({
     else if (!readonly && modifier && event.key.toLowerCase() === "g" && targetIds.length) {
       try {
         const chosen = items.filter((i) => targetIds.includes(i.id));
-        if (chosen.some((i) => i.locked)) throw new Error("Unlock the selection first.");
+        if (chosen.some((i) => i.locked)) throw new Error(t("canvas.unlockTheSelectionFirst"));
         if (event.shiftKey) {
           const frames = new Set(chosen.filter((i) => i.kind === "frame").map((i) => i.id));
           store.edit(
@@ -797,7 +800,7 @@ export function CanvasViewport({
       ...(selection.length
         ? [
             {
-              label: "Copy",
+              label: t("common.copy"),
               icon: Copy,
               hotkey: "copy" as const,
               action: () => {
@@ -805,7 +808,7 @@ export function CanvasViewport({
               },
             },
             {
-              label: "Copy with upstream workflow",
+              label: t("canvas.copyWithUpstreamWorkflow"),
               icon: Copy,
               action: () => {
                 void clipboard.copy(context.ids, true);
@@ -814,7 +817,7 @@ export function CanvasViewport({
           ]
         : []),
       {
-        label: "Paste",
+        label: t("common.paste"),
         icon: ClipboardPaste,
         hotkey: "paste",
         disabled: readonly,
@@ -830,19 +833,25 @@ export function CanvasViewport({
       if (tasks.length) commands.push(tasks);
       commands.push([
         ...(onUse
-          ? [{ label: "Use in message", icon: CornerDownLeft, action: () => onUse(selection) }]
+          ? [
+              {
+                label: t("canvas.useInMessage"),
+                icon: CornerDownLeft,
+                action: () => onUse(selection),
+              },
+            ]
           : []),
         ...(onProperties && selection.length === 1 && selection[0].kind !== "note"
           ? [
               {
-                label: "Properties",
+                label: t("common.properties"),
                 icon: SlidersHorizontal,
                 action: onProperties,
               },
             ]
           : []),
         {
-          label: "Duplicate",
+          label: t("common.duplicate"),
           icon: Copy,
           hotkey: "duplicate",
           disabled: readonly || canvasObjectCount(items) + included.size > CANVAS_LIMIT,
@@ -860,7 +869,7 @@ export function CanvasViewport({
         ...(selection.length > 1
           ? [
               {
-                label: "Group in frame",
+                label: t("canvas.groupInFrame"),
                 icon: Group,
                 disabled:
                   readonly ||
@@ -877,7 +886,7 @@ export function CanvasViewport({
         ...(frames.size || selection.some((item) => item.group)
           ? [
               {
-                label: "Ungroup",
+                label: t("common.ungroup"),
                 icon: Ungroup,
                 disabled: readonly || selection.some((item) => item.locked),
                 action: () => {
@@ -896,7 +905,7 @@ export function CanvasViewport({
             ]
           : []),
         {
-          label: selection.every((item) => item.locked) ? "Unlock" : "Lock",
+          label: selection.every((item) => item.locked) ? t("common.unlock") : t("common.lock"),
           icon: selection.every((item) => item.locked) ? Unlock : Lock,
           disabled: readonly,
           action: () =>
@@ -909,7 +918,7 @@ export function CanvasViewport({
             ),
         },
         {
-          label: "Remove from canvas",
+          label: t("canvas.removeFromCanvas"),
           icon: Trash2,
           hotkey: "remove",
           destructive: true,
@@ -922,7 +931,7 @@ export function CanvasViewport({
       ]);
       commands.push([
         {
-          label: "Fit selection",
+          label: t("common.fitSelection"),
           icon: Maximize,
           action: () => fitLayout(items.filter((item) => included.has(item.id))),
         },
@@ -931,9 +940,9 @@ export function CanvasViewport({
       commands.push(
         (
           [
-            { kind: "note", label: "New note", icon: StickyNote },
-            { kind: "image", label: "New image step", icon: ImageIcon },
-            { kind: "frame", label: "New frame", icon: Layers },
+            { kind: "note", label: t("common.newNote"), icon: StickyNote },
+            { kind: "image", label: t("canvas.newImageStep"), icon: ImageIcon },
+            { kind: "frame", label: t("common.newFrame"), icon: Layers },
           ] as const
         ).map(({ kind, label, icon }) => ({
           label,
@@ -954,21 +963,21 @@ export function CanvasViewport({
         );
       if (onUpload)
         commands[commands.length - 1].push({
-          label: "Upload files…",
+          label: t("common.uploadFilesProgress"),
           icon: Upload,
           action: onUpload,
           disabled: readonly || canvasObjectCount(items) >= CANVAS_LIMIT,
         });
       commands.push([
         {
-          label: "Undo",
+          label: t("common.undo"),
           icon: Undo2,
           hotkey: "undo",
           disabled: readonly || !state.canUndo,
           action: store.undo,
         },
         {
-          label: "Redo",
+          label: t("common.redo"),
           icon: Redo2,
           hotkey: "redo",
           disabled: readonly || !state.canRedo,
@@ -977,7 +986,7 @@ export function CanvasViewport({
       ]);
       commands.push([
         {
-          label: "Tidy layout",
+          label: t("common.tidyLayout"),
           icon: AlignCenter,
           disabled: readonly || arranging || items.length < 2,
           action: () => {
@@ -988,9 +997,9 @@ export function CanvasViewport({
               .finally(() => setArranging(false));
           },
         },
-        { label: "Fit all", icon: Maximize, disabled: !items.length, action: fitAll },
+        { label: t("common.fitAll"), icon: Maximize, disabled: !items.length, action: fitAll },
         {
-          label: "Select all",
+          label: t("common.selectAll"),
           icon: MousePointer2,
           disabled: !items.length,
           action: () => onSelect(displayed.map((item) => item.id)),
@@ -1002,7 +1011,7 @@ export function CanvasViewport({
     <div
       ref={root}
       role="application"
-      aria-label="Creative canvas"
+      aria-label={t("canvas.creativeCanvas")}
       aria-describedby="canvas-navigation-help"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas application owns keyboard navigation and selection
       tabIndex={0}
@@ -1114,7 +1123,7 @@ export function CanvasViewport({
                   type="button"
                   data-canvas-control
                   key={String(reverse)}
-                  aria-label={reverse ? "Reconnect source" : "Reconnect target"}
+                  aria-label={reverse ? t("canvas.reconnectSource") : t("canvas.reconnectTarget")}
                   className="absolute z-20 size-3 touch-none cursor-crosshair hover:bg-accent rounded-full border-2 border-primary bg-card ring-2 ring-background"
                   style={{
                     left: reverse ? c.x : c.endX,
@@ -1148,14 +1157,14 @@ export function CanvasViewport({
                     type="button"
                     data-canvas-control
                     className="absolute right-0 top-0 bg-card text-primary"
-                    aria-label={`Expand ${item.title}`}
+                    aria-label={t("common.expandWithValue", { 0: item.title })}
                     onClick={() =>
                       store.edit(
                         items.map((i) => (i.id === item.id ? { ...i, collapsed: false } : i)),
                       )
                     }
                   >
-                    Expand
+                    {t("common.expand")}
                   </Button>
                 )}
                 {shots.has(item.id) && (
@@ -1349,7 +1358,7 @@ export function CanvasViewport({
               >
                 <MousePointer2 aria-hidden="true" className="size-4" />
                 <span className="rounded bg-card px-1 text-caption">
-                  {peer.value.username || "Collaborator"}
+                  {peer.value.username || t("common.collaborator")}
                 </span>
               </div>
             ),
@@ -1381,7 +1390,7 @@ export function CanvasViewport({
         return (
           <section
             data-canvas-control
-            aria-label="Selected connection"
+            aria-label={t("canvas.selectedConnection")}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.stopPropagation();
@@ -1411,13 +1420,13 @@ export function CanvasViewport({
                   {canvasReferenceLabel(target)}
                 </Button>
                 <p className="mt-1 text-caption text-muted-foreground">
-                  {edge.role?.replaceAll("_", " ") ?? "reference"} ·{" "}
-                  {Math.round((edge.strength ?? 1) * 100)}% intent strength
+                  {valueLabel(edge.role ?? "reference")} · {Math.round((edge.strength ?? 1) * 100)}
+                  {t("canvas.intentStrength")}
                 </p>
               </div>
               <CloseButton
                 size="icon-xs"
-                aria-label="Close connection details"
+                aria-label={t("canvas.closeConnectionDetails")}
                 onClick={() => {
                   setSelectedEdge(null);
                   root.current?.focus();
@@ -1429,7 +1438,7 @@ export function CanvasViewport({
               variant="outline"
               className="mt-2"
               disabled={blocked}
-              aria-label="Disconnect selected connection"
+              aria-label={t("canvas.disconnectSelectedConnection")}
               onClick={() => {
                 store.change({
                   ...document,
@@ -1440,7 +1449,7 @@ export function CanvasViewport({
               }}
             >
               <Unplug />
-              Disconnect
+              {t("common.disconnect")}
             </Button>
             {!blocked && (
               <div className="mt-1 flex flex-wrap gap-1">
@@ -1450,7 +1459,7 @@ export function CanvasViewport({
                   className="touch-none cursor-crosshair"
                   onPointerDown={(e) => wires.begin(e, target, true, edge.id)}
                 >
-                  Drag new source
+                  {t("canvas.dragNewSource")}
                 </Button>
                 <Button
                   size="xs"
@@ -1458,7 +1467,7 @@ export function CanvasViewport({
                   className="touch-none cursor-crosshair"
                   onPointerDown={(e) => wires.begin(e, source, false, edge.id)}
                 >
-                  Drag new target
+                  {t("canvas.dragNewTarget")}
                 </Button>
                 {edge.type !== "file" && (
                   <Button
@@ -1477,14 +1486,14 @@ export function CanvasViewport({
                       })
                     }
                   >
-                    Insert step
+                    {t("common.insertStep")}
                   </Button>
                 )}
               </div>
             )}
             {blocked && (
               <p className="mt-1 text-caption text-muted-foreground">
-                Read-only, locked or participating in an active workflow.
+                {t("canvas.readOnlyLockedOrParticipatingInAnActive")}
               </p>
             )}
           </section>
@@ -1545,8 +1554,8 @@ export function CanvasViewport({
         <Button
           size="icon-xs"
           variant={tool === "select" ? "secondary" : "ghost"}
-          aria-label="Select tool"
-          title="Select (V)"
+          aria-label={t("common.selectTool")}
+          title={t("common.selectV")}
           aria-pressed={tool === "select"}
           onClick={() => setTool("select")}
         >
@@ -1555,8 +1564,8 @@ export function CanvasViewport({
         <Button
           size="icon-xs"
           variant={tool === "hand" ? "secondary" : "ghost"}
-          aria-label="Hand tool"
-          title="Pan (H or hold Space)"
+          aria-label={t("common.handTool")}
+          title={t("canvas.panHOrHoldSpace")}
           aria-pressed={tool === "hand"}
           onClick={() => setTool("hand")}
         >
@@ -1565,13 +1574,7 @@ export function CanvasViewport({
       </div>
       <CanvasZoom zoom={view.zoom} onZoom={zoom} onFit={fitAll} />
       <p id="canvas-navigation-help" className="sr-only">
-        Drag ports to link cards or create a step. F fits selection. Control/Command-G groups, Shift
-        ungroups. Alt-drag a header to copy. Drag item headers to move. Shift-click or drag empty
-        space to select multiple items. Use arrow keys to move or resize, Shift for larger steps.
-        Hold Space to pan. Scroll to pan; Control or Command-scroll to zoom. Delete removes selected
-        items. Control or Command-Z undoes. Control or Command-C copies selected cards; Control or
-        Command-V pastes cards from any canvas on this service. Right-click for canvas actions, or
-        press Shift-F10. Shift-right-click keeps the browser menu.
+        {t("canvas.dragPortsToLinkCardsOrCreateA")}
       </p>
     </div>
   );
@@ -1604,6 +1607,8 @@ function CanvasMinimap({
   view: Viewport;
   onCenter: (point: Point) => void;
 }) {
+  const t = useMessages();
+
   const rect = bounds(items);
   if (!rect) return null;
   const padding = 40;
@@ -1617,8 +1622,8 @@ function CanvasMinimap({
     <button
       data-canvas-control
       type="button"
-      aria-label="Canvas minimap; click to navigate"
-      title="Click or drag to navigate"
+      aria-label={t("canvas.canvasMinimapClickToNavigate")}
+      title={t("canvas.clickOrDragToNavigate")}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -1647,9 +1652,9 @@ function CanvasMinimap({
         preserveAspectRatio="none"
         className="size-full"
         role="img"
-        aria-label={`Overview at ${Math.round(view.zoom * 100)} percent`}
+        aria-label={t("canvas.overviewAtPercent", { 0: Math.round(view.zoom * 100) })}
       >
-        <title>Canvas overview</title>
+        <title>{t("canvas.canvasOverview")}</title>
         {items.map((item) => (
           <rect
             key={item.id}

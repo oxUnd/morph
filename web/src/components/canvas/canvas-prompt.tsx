@@ -1,5 +1,6 @@
 import { AudioLines, Clapperboard, Image as ImageIcon, TextAlignStart } from "lucide-react";
 import { useEffect, useState } from "react";
+import { msg, useMessages } from "@/i18n";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
 
 type Output = CanvasGeneration["modality"];
@@ -12,13 +13,23 @@ export const outputIcons = {
 };
 
 export const promptHints = {
-  image: "Describe the subject, setting and visual style…",
-  video: "Describe the scene, movement and camera direction…",
-  text: "What should the text say, and who is it for?",
-  audio: "Describe the sound, mood and timing…",
+  get image() {
+    return msg("canvas.describeTheSubjectSettingAndVisualStyle");
+  },
+  get video() {
+    return msg("canvas.describeTheSceneMovementAndCameraDirection");
+  },
+  get text() {
+    return msg("canvas.whatShouldTheTextSayAndWhoIs");
+  },
+  get audio() {
+    return msg("canvas.describeTheSoundMoodAndTiming");
+  },
 };
 
 export function GenerationElapsed() {
+  const t = useMessages();
+
   const [start] = useState(() => performance.now());
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -32,7 +43,7 @@ export function GenerationElapsed() {
     <span
       aria-hidden="true"
       className="shrink-0 tabular-nums"
-      title="Elapsed time in this view, including queue time"
+      title={t("canvas.elapsedTimeInThisViewIncludingQueueTime")}
     >
       {pad(Math.floor(seconds / 60))}:{pad(seconds % 60)}
     </span>
@@ -49,13 +60,15 @@ export function GenerationGlow() {
 }
 
 export function OutputPreview({ modality, busy }: { modality: Output; busy: boolean }) {
+  const t = useMessages();
+
   const Icon = outputIcons[modality];
   return (
     <div className="relative mx-2 flex min-h-16 flex-1 flex-col items-center justify-center gap-2 rounded-lg bg-primary/[0.055] text-primary">
       {busy && <GenerationGlow />}
       <div className="relative flex h-12 w-24 items-center justify-center" aria-hidden="true">
         <svg viewBox="0 0 96 48" fill="none" stroke="currentColor" className="absolute inset-0">
-          <title>Output preview</title>
+          <title>{t("canvas.outputPreview")}</title>
           <path
             d="M1 12V5Q1 1 5 1H12M84 1H91Q95 1 95 5V12M95 36V43Q95 47 91 47H84M12 47H5Q1 47 1 43V36"
             strokeWidth="1.5"

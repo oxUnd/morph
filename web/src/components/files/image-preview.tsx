@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { Dialog } from "@/components/ui/dialog";
+import { useMessages } from "@/i18n";
 import type { MediaInfo } from "@/lib/files";
 
 type Point = { x: number; y: number };
@@ -21,6 +22,8 @@ function ImageViewport({
   onInfo,
   onExpand,
 }: ImageProps & { onExpand?: () => void }) {
+  const t = useMessages();
+
   const viewport = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const help = useId();
@@ -112,7 +115,7 @@ function ImageViewport({
       <div
         ref={viewport}
         role="application"
-        aria-label={`${name} image viewport`}
+        aria-label={t("files.imageViewport", { 0: name })}
         aria-describedby={help}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: image viewport owns keyboard zoom and pan
         tabIndex={0}
@@ -170,10 +173,10 @@ function ImageViewport({
         {!ready && (
           <span
             role="status"
-            aria-label="Loading image"
+            aria-label={t("common.loadingImage")}
             className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"
           >
-            Loading image…
+            {t("files.loadingImage")}
           </span>
         )}
         <img
@@ -198,18 +201,17 @@ function ImageViewport({
         />
       </div>
       <p id={help} className="sr-only">
-        Drag or use arrow keys to pan. Plus and minus zoom. 0 fits the image; 1 shows actual pixels.
-        Pinch or Control-scroll to zoom.
+        {t("files.dragOrUseArrowKeysToPanPlus")}
       </p>
       <fieldset
-        aria-label="Image view controls"
+        aria-label={t("files.imageViewControls")}
         className="flex shrink-0 items-center justify-center gap-1 border-t border-border bg-background px-2 py-1.5"
       >
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Zoom out"
-          title="Zoom out (−)"
+          aria-label={t("common.zoomOut")}
+          title={t("common.zoomOutLabel")}
           disabled={!ready || scale <= Math.min(fit, 0.01)}
           onClick={() => zoom(scale / 1.25)}
         >
@@ -219,8 +221,8 @@ function ImageViewport({
           size="sm"
           variant="ghost"
           className="w-14 px-1 tabular-nums"
-          aria-label="Actual size (100%)"
-          title="Actual size (1)"
+          aria-label={t("files.actualSize100")}
+          title={t("files.actualSize1")}
           disabled={!ready}
           onClick={() => setView({ x: 0, y: 0, scale: 1 })}
         >
@@ -229,8 +231,8 @@ function ImageViewport({
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Zoom in"
-          title="Zoom in (+)"
+          aria-label={t("common.zoomIn")}
+          title={t("common.zoomInLabel")}
           disabled={!ready || scale >= 8}
           onClick={() => zoom(scale * 1.25)}
         >
@@ -240,8 +242,8 @@ function ImageViewport({
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Fit image"
-          title="Fit image (0)"
+          aria-label={t("common.fitImage")}
+          title={t("common.fitImage0")}
           disabled={!ready}
           onClick={() => setView({ x: 0, y: 0, scale: null })}
         >
@@ -251,8 +253,8 @@ function ImageViewport({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Open focused image view"
-            title="Open focused view"
+            aria-label={t("files.openFocusedImageView")}
+            title={t("files.openFocusedView")}
             onClick={onExpand}
           >
             <Expand />
@@ -264,6 +266,8 @@ function ImageViewport({
 }
 
 function FocusedImage({ onClose, ...image }: ImageProps & { onClose: () => void }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   useEffect(() => {
@@ -306,7 +310,11 @@ function FocusedImage({ onClose, ...image }: ImageProps & { onClose: () => void 
           <h2 id={title} title={image.name} className="min-w-0 flex-1 truncate text-sm font-medium">
             {image.name}
           </h2>
-          <CloseButton aria-label="Close focused view" title="Close (Escape)" onClick={onClose} />
+          <CloseButton
+            aria-label={t("files.closeFocusedView")}
+            title={t("files.closeEscape")}
+            onClick={onClose}
+          />
         </div>
         <div className="relative min-h-0 flex-1">
           <ImageViewport {...image} />

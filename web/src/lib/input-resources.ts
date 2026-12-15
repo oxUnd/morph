@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { type CanvasDocument, type CanvasItem, canvasSelection } from "./canvas";
 import {
   canvasBoardItems,
@@ -126,7 +127,7 @@ export function resourceMentions(text: string, session = "") {
     const name =
       match[1]?.replace(/\\([\\[\]])/g, "$1") ??
       reference.item ??
-      (reference.template ? "Canvas template" : "Entire canvas");
+      (reference.template ? msg("chat.canvasTemplate") : msg("common.entireCanvas"));
     mentions.push({
       start,
       end: start + raw.length,
@@ -162,7 +163,9 @@ export function canvasInputResources(
       const file = item.kind === "file" ? item.file : versionFile(document, version)?.file;
       if (selected && version?.file_id && !file)
         throw new Error(
-          `The selected result for ${canvasReferenceLabel(item)} is unavailable. Restore it or choose another version.`,
+          msg("canvas.theSelectedResultForIsUnavailableRestoreIt", {
+            0: canvasReferenceLabel(item),
+          }),
         );
       if (file && !media.some((other) => sameCanvasFile(file, other))) media.push(file);
     }

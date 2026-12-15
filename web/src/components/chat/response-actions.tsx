@@ -2,6 +2,7 @@ import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Quote, Share2, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot, useAuth } from "@/lib/auth";
 import { queryKeys } from "@/lib/query-keys";
@@ -24,6 +25,8 @@ export function ResponseActions({
   content: string;
   onQuote: (quote: QuotedReply) => void;
 }) {
+  const t = useMessages();
+
   const { username, token } = useAuth();
   const queryClient = useQueryClient();
   const key = JSON.stringify([username, token, sessionId, feedbackId]);
@@ -81,7 +84,7 @@ export function ResponseActions({
           },
       );
     } catch (cause) {
-      if (stillCurrent()) setError(`Feedback could not be saved. ${errorMessage(cause)}`);
+      if (stillCurrent()) setError(t("chat.feedbackCouldNotBeSaved", { 0: errorMessage(cause) }));
     } finally {
       if (pending.current === key) pending.current = null;
       setSavingKey((active) => (active === key ? null : active));
@@ -92,22 +95,22 @@ export function ResponseActions({
     <div className="mt-3">
       <fieldset
         aria-busy={saving}
-        aria-label="Response actions"
+        aria-label={t("chat.responseActions")}
         className="flex items-center gap-1"
       >
         <Button
           variant="ghost"
           size="icon-sm"
           className={buttonClass}
-          aria-label="Copy response"
-          title={copied ? "Copied" : "Copy response"}
+          aria-label={t("common.copyResponse")}
+          title={copied ? t("common.copied") : t("common.copyResponse")}
           onClick={async () => {
             setError("");
             try {
               await navigator.clipboard.writeText(content);
               setCopied(true);
             } catch {
-              setError("Could not copy. Check clipboard permissions and try again.");
+              setError(t("chat.couldNotCopyCheckClipboardPermissionsAndTry"));
             }
           }}
         >
@@ -117,8 +120,8 @@ export function ResponseActions({
           variant="ghost"
           size="icon-sm"
           className={buttonClass}
-          aria-label="Quote entire response"
-          title="Quote entire response"
+          aria-label={t("chat.quoteEntireResponse")}
+          title={t("chat.quoteEntireResponse")}
           onClick={() => onQuote({ id: responseId, text: content })}
         >
           <Quote />
@@ -127,8 +130,8 @@ export function ResponseActions({
           variant="ghost"
           size="icon-sm"
           className={buttonClass}
-          aria-label="Share response"
-          title="Share response"
+          aria-label={t("chat.shareResponse")}
+          title={t("chat.shareResponse")}
           onClick={() => setSharing(true)}
         >
           <Share2 />
@@ -138,9 +141,9 @@ export function ResponseActions({
           variant="ghost"
           size="icon-sm"
           className={buttonClass}
-          aria-label="Helpful response"
+          aria-label={t("chat.helpfulResponse")}
           aria-pressed={rating === "up"}
-          title={feedbackId ? "Helpful" : "Available after the response is saved"}
+          title={feedbackId ? t("common.helpful") : t("chat.availableAfterTheResponseIsSaved")}
           disabled={!feedbackId || !token || saving}
           onClick={() => rate("up")}
         >
@@ -150,9 +153,9 @@ export function ResponseActions({
           variant="ghost"
           size="icon-sm"
           className={buttonClass}
-          aria-label="Unhelpful response"
+          aria-label={t("chat.unhelpfulResponse")}
           aria-pressed={rating === "down"}
-          title={feedbackId ? "Unhelpful" : "Available after the response is saved"}
+          title={feedbackId ? t("common.unhelpful") : t("chat.availableAfterTheResponseIsSaved")}
           disabled={!feedbackId || !token || saving}
           onClick={() => rate("down")}
         >
@@ -160,7 +163,7 @@ export function ResponseActions({
         </Button>
         {copied && (
           <span role="status" className="ml-1 text-caption text-muted-foreground">
-            Copied
+            {t("common.copied")}
           </span>
         )}
       </fieldset>

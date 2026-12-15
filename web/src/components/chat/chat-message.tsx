@@ -1,5 +1,6 @@
 import { FileLink } from "@/components/files/file-link";
 import { Markdown } from "@/components/markdown";
+import { useMessages, valueLabel } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import { messageResources, resourceMentions } from "@/lib/input-resources";
 import { fileMessageDisplay, messageFiles } from "@/lib/message-files";
@@ -53,6 +54,8 @@ export function ChatMessage({
   feedbackRating?: ResponseRating;
   onQuote?: (quote: QuotedReply) => void;
 }) {
+  const t = useMessages();
+
   if (!content) return null;
   const user = author === "user";
   return (
@@ -63,16 +66,16 @@ export function ChatMessage({
       )}
     >
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">
-        <span className="font-medium">{label || (user ? "You" : "Morph")}</span>
+        <span className="font-medium">{label || (user ? t("common.you") : "Morph")}</span>
         {user && delivery && (delivery !== "delivered" || feedback) && (
           <span className="text-caption text-muted-foreground">
             {delivery === "delivered"
-              ? "Added to model context"
+              ? t("chat.addedToModelContext")
               : delivery === "sending"
-                ? "Sending…"
+                ? t("common.sending")
                 : delivery === "queued"
-                  ? "Queued for this turn"
-                  : "Turn ended · delivery unconfirmed"}
+                  ? t("chat.queuedForThisTurn")
+                  : t("chat.turnEndedDeliveryUnconfirmed")}
           </span>
         )}
       </div>
@@ -106,6 +109,8 @@ export function UserMessageBody({
   sessionId?: string;
   compact?: boolean;
 }) {
+  const t = useMessages();
+
   const canvas = useCanvas();
   const resources = messageResources(fileMessageDisplay(content), sessionId ?? canvas?.sessionId);
   const message = messageFiles(resources.text);
@@ -114,7 +119,7 @@ export function UserMessageBody({
     <div>
       {input?.quote && (
         <details className="mb-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer">Quoted Morph response</summary>
+          <summary className="cursor-pointer">{t("chat.quotedMorphResponse")}</summary>
           <blockquote className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
             {input.quote}
           </blockquote>
@@ -131,7 +136,7 @@ export function UserMessageBody({
         </p>
       )}
       {!!message?.files.length && (
-        <ul aria-label="Message attachments" className="mt-3 flex flex-wrap gap-3 text-xs">
+        <ul aria-label={t("chat.messageAttachments")} className="mt-3 flex flex-wrap gap-3 text-xs">
           {message.files.map(({ name, reference }) => (
             <li key={`${reference.root}:${reference.path}`}>
               <FileLink reference={reference}>{name}</FileLink>
@@ -140,7 +145,10 @@ export function UserMessageBody({
         </ul>
       )}
       {!!resources?.resources.length && (
-        <ul aria-label="Message resource attachments" className="mt-3 flex flex-wrap gap-2 text-xs">
+        <ul
+          aria-label={t("chat.messageResourceAttachments")}
+          className="mt-3 flex flex-wrap gap-2 text-xs"
+        >
           {resources.resources.map((resource) => (
             <li
               key={resource.uri}
@@ -149,7 +157,9 @@ export function UserMessageBody({
               <ResourceLink resource={resource}>
                 <ResourceIcon kind={resource.kind} />
                 <span className="truncate">{resource.name}</span>
-                <span className="text-caption text-muted-foreground">{resource.kind}</span>
+                <span className="text-caption text-muted-foreground">
+                  {valueLabel(resource.kind)}
+                </span>
               </ResourceLink>
             </li>
           ))}

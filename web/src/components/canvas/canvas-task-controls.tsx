@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { quantity, useMessages } from "@/i18n";
 import { canvasOutputType } from "@/lib/canvas";
 import {
   type CanvasGeneration,
@@ -15,6 +16,8 @@ import { availableTasks, type Task, taskInputs, tasks } from "@/lib/canvas-tasks
 import { toolDisplayName } from "@/lib/tool-labels";
 
 export function TaskActivity({ sessionId, turn }: { sessionId: string; turn: string }) {
+  const t = useMessages();
+
   const stream = useSessionStreams().get(sessionId);
   const { state } = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
   const calls = new Map<string, { name: string; status: string }>();
@@ -28,12 +31,12 @@ export function TaskActivity({ sessionId, turn }: { sessionId: string; turn: str
   return (
     <section
       className="min-h-16 flex-1 overflow-y-auto px-3 py-1 text-xs"
-      aria-label="Task activity"
+      aria-label={t("common.taskActivity")}
     >
       {state.pending.some((item) => item.turnId === turn) && (
-        <p className="text-primary">Waiting for input in Chat</p>
+        <p className="text-primary">{t("canvas.waitingForInputInChat")}</p>
       )}
-      {!calls.size && <span className="text-muted-foreground">Working in Chat…</span>}
+      {!calls.size && <span className="text-muted-foreground">{t("canvas.workingInChat")}</span>}
       {[...calls.entries()].slice(-4).map(([id, call]) => (
         <div key={id} className="flex items-center gap-2 py-1">
           {call.status === "running" ? (
@@ -65,6 +68,8 @@ export function TaskControls({
   hideInputs?: boolean;
   onReference: (id: string) => void;
 }) {
+  const t = useMessages();
+
   const doc = store.getSnapshot().document;
   const inputs = taskInputs(doc, node.id);
   const pair = inputs.length === 2 && task !== "agent";
@@ -82,10 +87,10 @@ export function TaskControls({
     <div className="space-y-2 text-caption">
       <div className="flex items-center gap-2 text-primary">
         <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium">
-          {task === "agent" ? "Chat agent" : "Local · FFmpeg"}
+          {task === "agent" ? t("common.chatAgent") : t("canvas.localFFmpeg")}
         </span>
         <span className="text-muted-foreground">
-          {inputs.length} input{inputs.length === 1 ? "" : "s"}
+          {quantity("canvas.inputCount", inputs.length)}
         </span>
         {swap && (
           <Button
@@ -105,7 +110,7 @@ export function TaskControls({
             }
           >
             <ArrowDownUp />
-            Swap
+            {t("common.swap")}
           </Button>
         )}
       </div>
@@ -120,12 +125,12 @@ export function TaskControls({
             const role = pair
               ? task === "merge_video"
                 ? index
-                  ? "Second"
-                  : "First"
+                  ? t("common.second")
+                  : t("common.first")
                 : index
-                  ? "Audio"
-                  : "Picture"
-              : `Input ${index + 1}`;
+                  ? t("common.audio")
+                  : t("common.picture")
+              : t("common.inputWithValue", { 0: index + 1 });
             return (
               <button
                 key={item.id}
@@ -145,12 +150,12 @@ export function TaskControls({
       <p className="leading-4 text-muted-foreground">
         {availableTasks(inputs).includes(task)
           ? tasks[task].hint
-          : "Connect compatible inputs in Properties."}
+          : t("canvas.connectCompatibleInputsInProperties")}
       </p>
       {(task === "trim_video" || task === "extract_frame") && (
         <div className="flex gap-2">
           <label>
-            Start (s)
+            {t("common.startS")}
             <Input
               density="compact"
               disabled={disabled}
@@ -164,7 +169,7 @@ export function TaskControls({
           </label>
           {task === "trim_video" && (
             <label>
-              Length (s)
+              {t("common.lengthS")}
               <Input
                 density="compact"
                 disabled={disabled}

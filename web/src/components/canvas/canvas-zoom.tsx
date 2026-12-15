@@ -2,6 +2,7 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMessages } from "@/i18n";
 import { CANVAS_ZOOM_MAX, CANVAS_ZOOM_MIN } from "@/lib/canvas";
 
 const zoomLevels = [CANVAS_ZOOM_MIN, 0.25, 0.5, 1, 2, CANVAS_ZOOM_MAX] as const;
@@ -21,6 +22,8 @@ export function CanvasZoom({
   onZoom: (zoom: number) => void;
   onFit: () => void;
 }) {
+  const t = useMessages();
+
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
   const changed = useRef(false);
@@ -35,7 +38,7 @@ export function CanvasZoom({
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label="Zoom out"
+        aria-label={t("common.zoomOut")}
         disabled={smaller === undefined}
         onClick={() => smaller !== undefined && onZoom(smaller)}
       >
@@ -46,8 +49,8 @@ export function CanvasZoom({
           type="text"
           density="inline"
           inputMode="decimal"
-          aria-label="Canvas zoom percentage"
-          title="Zoom (15–300%) · Enter to apply · Escape to cancel"
+          aria-label={t("canvas.canvasZoomPercentage")}
+          title={t("canvas.zoom15300EnterToApplyEscapeTo")}
           value={draft ?? percentage}
           className="w-12 pl-1 text-right"
           onFocus={(event) => {
@@ -89,7 +92,7 @@ export function CanvasZoom({
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label="Zoom in"
+        aria-label={t("common.zoomIn")}
         disabled={larger === undefined}
         onClick={() => larger !== undefined && onZoom(larger)}
       >
@@ -98,8 +101,8 @@ export function CanvasZoom({
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label="Fit all canvas items"
-        title="Fit all (0)"
+        aria-label={t("canvas.fitAllCanvasItems")}
+        title={t("common.fitAll0")}
         onClick={onFit}
       >
         <Maximize />

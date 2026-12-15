@@ -1,17 +1,19 @@
 import { ArrowUpRight } from "lucide-react";
+import { useMessages } from "@/i18n";
 
-const suggestions = [
-  "Inspect the repository and explain its architecture.",
-  "Review the current changes for bugs and missing tests.",
-  "Help me plan and implement a new feature.",
-];
 export function EmptyState({ onPick }: { onPick: (prompt: string) => void }) {
+  const t = useMessages();
+  const suggestions = [
+    t("chat.inspectTheRepositoryAndExplainItsArchitecture"),
+    t("chat.reviewTheCurrentChangesForBugsAndMissing"),
+    t("chat.helpMePlanAndImplementANewFeature"),
+  ];
+
   return (
     <div className="my-auto max-w-xl py-14 sm:py-24">
-      <h2 className="text-2xl font-medium tracking-[-0.02em]">What are we working on?</h2>
+      <h2 className="text-2xl font-medium tracking-[-0.02em]">{t("chat.whatAreWeWorkingOn")}</h2>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        Start a task here. Follow its progress in the conversation, or open another session while it
-        runs.
+        {t("chat.startATaskHereFollowItsProgressIn")}
       </p>
       <div className="mt-8 space-y-1">
         {suggestions.map((prompt) => (

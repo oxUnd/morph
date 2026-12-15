@@ -9,6 +9,7 @@ import {
   Scissors,
   Volume2,
 } from "lucide-react";
+import { msg } from "@/i18n";
 import type { CanvasItem, Point } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, createTask, type Task, tasks } from "@/lib/canvas-tasks";
@@ -36,7 +37,7 @@ export function taskActions(
     return [];
   return availableTasks(items).map((task: Task) => ({
     icon: taskIcons[task],
-    label: task === "agent" ? "Ask Agent" : tasks[task].title,
+    label: task === "agent" ? msg("common.askAgent") : tasks[task].title,
     preserveFocus: true,
     action: () => {
       const next = createTask(

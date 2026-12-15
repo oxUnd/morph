@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useMessages } from "@/i18n";
 import type { Rect, Viewport } from "@/lib/canvas";
 
 type Size = Pick<Rect, "width" | "height">;
@@ -48,6 +49,8 @@ export function CanvasSelectionToolbar({
   hidden: boolean;
   children: ReactNode;
 }) {
+  const t = useMessages();
+
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -65,7 +68,7 @@ export function CanvasSelectionToolbar({
     <div
       ref={ref}
       role="toolbar"
-      aria-label="Selected canvas items"
+      aria-label={t("canvas.selectedCanvasItems")}
       style={{
         ...position,
         visibility: hidden || !position ? "hidden" : undefined,

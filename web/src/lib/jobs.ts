@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 export interface ProcessJob {
   session_id: string;
   turn_id?: string;
@@ -26,29 +27,33 @@ export function jobRunning(job: ProcessJob): boolean {
 export function jobLabel(job: ProcessJob): string {
   switch (job.status) {
     case "starting":
-      return "Starting";
+      return msg("common.startingLabel");
     case "running":
-      return "Running";
+      return msg("common.running");
     case "exited":
-      return job.exit_code === 0 ? "Completed" : job.exit_code === undefined ? "Exited" : "Failed";
+      return job.exit_code === 0
+        ? msg("common.completed")
+        : job.exit_code === undefined
+          ? msg("common.exited")
+          : msg("common.failed");
     case "signaled":
-      return "Signaled";
+      return msg("common.signaled");
     case "timed_out":
-      return "Timed out";
+      return msg("common.timedOut");
     case "killed":
-      return "Stopped";
+      return msg("common.stopped");
     case "unavailable":
-      return "Unavailable";
+      return msg("common.unavailable");
     default:
-      return "Unknown";
+      return msg("common.unknown");
   }
 }
 
 export function jobDuration(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
-  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 60) return msg("common.shortSeconds", { s: seconds });
   const minutes = Math.floor(seconds / 60);
   return minutes < 60
-    ? `${minutes}m ${seconds % 60}s`
-    : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+    ? msg("common.shortMinutes", { m: minutes, s: seconds % 60 })
+    : msg("common.shortHours", { h: Math.floor(minutes / 60), m: minutes % 60 });
 }

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useManagedFile } from "@/hooks/use-managed-file";
+import { useMessages } from "@/i18n";
 import type { CanvasFileItem } from "@/lib/canvas-creative";
 import { useFileManager } from "@/lib/file-context";
 
@@ -17,6 +18,8 @@ export function CanvasComparison({
   left: CanvasFileItem;
   right: CanvasFileItem;
 }) {
+  const t = useMessages();
+
   const manager = useFileManager();
   const first = useManagedFile(sessionId, left.file, {
     canvasFile: manager?.canvasOnly ? { itemId: left.id, file: left.file } : undefined,
@@ -55,18 +58,21 @@ export function CanvasComparison({
         player?.pause();
       });
       setPlaying(false);
-      setError("Playback failed. Check browser format support and file access.");
+      setError(t("canvas.playbackFailedCheckBrowserFormatSupportAndFile"));
     }
   }
   const preview = (index: number) =>
     images ? (
       <img
         src={urls[index]}
-        alt={`${index ? "Right" : "Left"} comparison: ${index ? right.file.name : left.file.name}`}
+        alt={t("canvas.comparison", {
+          0: index ? t("common.right") : t("common.left"),
+          1: index ? right.file.name : left.file.name,
+        })}
         draggable={false}
         className="h-full w-full object-contain"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
-        onError={() => setError("Could not display comparison media.")}
+        onError={() => setError(t("canvas.couldNotDisplayComparisonMedia"))}
       />
     ) : (
       (() => {
@@ -77,7 +83,9 @@ export function CanvasComparison({
               players.current[index] = element;
             }}
             src={urls[index]}
-            aria-label={`${index ? "Right" : "Left"} synchronized playback`}
+            aria-label={t("canvas.synchronizedPlayback", {
+              0: index ? t("common.right") : t("common.left"),
+            })}
             className="h-full w-full object-contain"
             preload="metadata"
             onLoadedMetadata={() => {
@@ -106,20 +114,23 @@ export function CanvasComparison({
               });
               setPlaying(false);
             }}
-            onError={() => setError("This browser cannot play one of these results.")}
+            onError={() => setError(t("canvas.thisBrowserCannotPlayOneOfTheseResults"))}
           />
         );
       })()
     );
   return (
-    <section aria-label="Synchronized comparison" className="shrink-0 border-b border-border">
+    <section
+      aria-label={t("canvas.synchronizedComparison")}
+      className="shrink-0 border-b border-border"
+    >
       <div className="flex flex-wrap items-center gap-1 px-2 py-1">
         {images ? (
           <>
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Zoom out comparison"
+              aria-label={t("canvas.zoomOutComparison")}
               onClick={() => zoom(1 / 1.25)}
             >
               <ZoomOut />
@@ -128,7 +139,7 @@ export function CanvasComparison({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Zoom in comparison"
+              aria-label={t("canvas.zoomInComparison")}
               onClick={() => zoom(1.25)}
             >
               <ZoomIn />
@@ -136,20 +147,20 @@ export function CanvasComparison({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Reset comparison view"
+              aria-label={t("canvas.resetComparisonView")}
               onClick={() => setView({ zoom: 1, x: 0, y: 0 })}
             >
               <RotateCcw />
             </Button>
 
             <CanvasSelect
-              aria-label="Image comparison mode"
+              aria-label={t("canvas.imageComparisonMode")}
               value={mode}
               className="ml-auto w-40"
               onValueChange={(value) => setMode(value as typeof mode)}
               options={[
-                { value: "side", label: "Side by side" },
-                { value: "slider", label: "Before / after slider" },
+                { value: "side", label: t("common.sideBySide") },
+                { value: "slider", label: t("canvas.beforeAfterSlider") },
               ]}
             />
           </>
@@ -158,7 +169,7 @@ export function CanvasComparison({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={playing ? "Pause both versions" : "Play both versions"}
+              aria-label={playing ? t("canvas.pauseBothVersions") : t("canvas.playBothVersions")}
               disabled={urls.some((url) => !url)}
               onClick={() => void play()}
             >
@@ -167,7 +178,7 @@ export function CanvasComparison({
             <Input
               density="compact"
               type="range"
-              aria-label="Synchronized playback position"
+              aria-label={t("canvas.synchronizedPlaybackPosition")}
               min={0}
               max={duration || 1}
               step={0.01}
@@ -183,7 +194,7 @@ export function CanvasComparison({
               className="min-w-0 flex-1"
             />
             <span className="text-caption">
-              {time.toFixed(1)} / {duration.toFixed(1)} s
+              {time.toFixed(1)} / {duration.toFixed(1)} {t("common.s")}
             </span>
           </>
         )}
@@ -225,7 +236,7 @@ export function CanvasComparison({
               preview(index)
             ) : (
               <p role="status" className="p-4 text-xs">
-                Loading comparison…
+                {t("canvas.loadingComparison")}
               </p>
             )}
           </div>
@@ -241,7 +252,7 @@ export function CanvasComparison({
         <Input
           density="compact"
           type="range"
-          aria-label="Before after split"
+          aria-label={t("canvas.beforeAfterSplit")}
           min={0}
           max={100}
           value={split}
@@ -255,7 +266,7 @@ export function CanvasComparison({
       second.metadata.error ||
       second.content.error ? (
         <p role="alert" className="p-2 text-xs text-destructive">
-          {error || "Comparison files could not be loaded. Restore file access and retry."}
+          {error || t("canvas.comparisonFilesCouldNotBeLoadedRestoreFile")}
         </p>
       ) : null}
     </section>

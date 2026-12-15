@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 export interface MediaImageRequest {
   kind: "heif" | "audio" | "video";
   url: string;
@@ -91,7 +92,7 @@ export class MediaImageQueue {
         return;
       }
       if (this.pending.length >= 64) {
-        reject(new Error("Media preview queue is full."));
+        reject(new Error(msg("common.mediaPreviewQueueIsFull")));
         return;
       }
       const cancellation = new AbortController();
@@ -115,8 +116,14 @@ export class MediaImageQueue {
         this.drain();
       };
       const abort = () =>
-        finish(null, signal.reason ?? new DOMException("Preview cancelled", "AbortError"));
-      const timer = setTimeout(() => finish(null, new Error("Media preview timed out.")), 30_000);
+        finish(
+          null,
+          signal.reason ?? new DOMException(msg("common.previewCancelled"), "AbortError"),
+        );
+      const timer = setTimeout(
+        () => finish(null, new Error(msg("common.mediaPreviewTimedOut"))),
+        30_000,
+      );
       const job: Job = {
         request,
         start: () => {
@@ -126,7 +133,7 @@ export class MediaImageQueue {
           try {
             worker = this.createWorker();
             worker.onerror = () =>
-              finish(null, new Error("Could not load the media preview worker."));
+              finish(null, new Error(msg("common.couldNotLoadTheMediaPreviewWorker")));
             worker.onmessage = async (
               event: MessageEvent<{ blob?: Blob | null; error?: string }>,
             ) => {

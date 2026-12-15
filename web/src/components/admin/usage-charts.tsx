@@ -1,15 +1,18 @@
 import { useId, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { locale, useMessages } from "@/i18n";
 import { dateEpoch, utcDate } from "@/lib/usage-dates";
 import { cn } from "@/lib/utils";
 import type { TokenUsageDay } from "@/types/admin";
 
 const count = (day: TokenUsageDay) => BigInt(day.usage.total_tokens);
-const format = (value: string) => BigInt(value).toLocaleString();
+const format = (value: string) => BigInt(value).toLocaleString(locale());
 const colors = ["bg-muted", "bg-primary/20", "bg-primary/40", "bg-primary/70", "bg-primary"];
 
 export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; partial: boolean }) {
+  const t = useMessages();
+
   const id = useId();
   const [inspected, setInspected] = useState(-1);
   if (!days.length) return null;
@@ -35,7 +38,8 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
     <figure className="mb-5 rounded-xl border border-border p-4" aria-labelledby={id}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <figcaption id={id} className="text-sm font-medium">
-          Daily token usage{partial && " · partial"}
+          {t("admin.dailyTokenUsage")}
+          {partial && " · partial"}
         </figcaption>
         <span className="text-xs text-muted-foreground">
           {days[0]?.date} – {days.at(-1)?.date} · UTC
@@ -44,23 +48,23 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
       <div className="flex items-center gap-4 text-caption text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-primary" />
-          Input
+          {t("common.input")}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-chart-output" />
-          Output
+          {t("common.output")}
         </span>
         <span className="ml-auto">
-          Peak{" "}
+          {t("common.peak")}{" "}
           {maximum === 1n && days.every((item) => count(item) === 0n)
             ? "0"
-            : maximum.toLocaleString()}{" "}
-          tokens
+            : maximum.toLocaleString(locale())}{" "}
+          {t("common.tokens")}
         </span>
       </div>
       <svg
         role="img"
-        aria-label="Daily input and output token trend"
+        aria-label={t("admin.dailyInputAndOutputTokenTrend")}
         viewBox="0 0 1000 200"
         preserveAspectRatio="none"
         className="mt-2 h-44 w-full overflow-visible"
@@ -75,7 +79,7 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
             );
         }}
       >
-        <title>Daily token consumption. Use the date slider below for exact counts.</title>
+        <title>{t("admin.dailyTokenConsumptionUseTheDateSliderBelow")}</title>
         {[20, 100, 180].map((line) => (
           <line
             key={line}
@@ -106,21 +110,29 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
         />
       </svg>
       <Input
-        aria-label="Inspect daily token usage"
+        aria-label={t("admin.inspectDailyTokenUsage")}
         type="range"
         min="0"
         max={days.length - 1}
         value={selected}
-        aria-valuetext={day ? `${day.date}: ${format(day.usage.total_tokens)} tokens` : ""}
+        aria-valuetext={
+          day ? `${day.date}: ${format(day.usage.total_tokens)} ${t("common.tokens")}` : ""
+        }
         onChange={(event) => setInspected(Number(event.target.value))}
         className="mb-2 h-1 w-full accent-primary"
       />
       {day && (
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
           <span className="font-medium text-foreground">{day.date}</span>
-          <span>{format(day.usage.total_tokens)} total</span>
-          <span>{format(day.usage.input_tokens)} input</span>
-          <span>{format(day.usage.output_tokens)} output</span>
+          <span>
+            {format(day.usage.total_tokens)} {t("common.total")}
+          </span>
+          <span>
+            {format(day.usage.input_tokens)} {t("common.inputLabel")}
+          </span>
+          <span>
+            {format(day.usage.output_tokens)} {t("common.outputLabel")}
+          </span>
         </p>
       )}
     </figure>
@@ -142,6 +154,8 @@ export function UsageHeatmap({
   onYearChange: (year: number) => void;
   onSelectDay: (date: string) => void;
 }) {
+  const t = useMessages();
+
   const id = useId();
   const [inspected, setInspected] = useState(-1);
   const [focused, setFocused] = useState(-1);
@@ -161,7 +175,7 @@ export function UsageHeatmap({
       ? [
           {
             index,
-            label: new Date(dateEpoch(item.date)).toLocaleDateString(undefined, {
+            label: new Date(dateEpoch(item.date)).toLocaleDateString(locale(), {
               month: "short",
               timeZone: "UTC",
             }),
@@ -173,10 +187,11 @@ export function UsageHeatmap({
     <section className="mb-6 rounded-xl border border-border p-4" aria-labelledby={id}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 id={id} className="text-sm font-medium">
-          Usage activity{partial && " · partial"}
+          {t("admin.usageActivity")}
+          {partial && " · partial"}
         </h3>
         <NativeSelect
-          aria-label="Activity year"
+          aria-label={t("common.activityYear")}
           value={year}
           onChange={(event) => {
             setInspected(-1);
@@ -210,15 +225,23 @@ export function UsageHeatmap({
           <div className="flex gap-2">
             <div className="grid grid-rows-7 gap-[3px] text-caption leading-3 text-muted-foreground">
               <span />
-              <span>Mon</span>
+              <span>{t("common.mon")}</span>
               <span />
-              <span>Wed</span>
+              <span>{t("common.wed")}</span>
               <span />
-              <span>Fri</span>
+              <span>{t("common.fri")}</span>
               <span />
             </div>
             <div className="grid grid-flow-col auto-cols-[12px] grid-rows-[repeat(7,12px)] gap-[3px]">
-              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+              {[
+                t("common.sun"),
+                t("common.mon"),
+                t("common.tue"),
+                t("common.wed"),
+                t("common.thu"),
+                t("common.fri"),
+                t("common.sat"),
+              ]
                 .slice(0, firstWeekday)
                 .map((weekday) => (
                   <span key={weekday} aria-hidden="true" />
@@ -226,7 +249,7 @@ export function UsageHeatmap({
               {days.map((item, index) => {
                 const value = count(item);
                 const level = value > 0n ? Number((value * 3n) / maximum) + 1 : 0;
-                const label = `${item.date}: ${format(item.usage.total_tokens)} tokens`;
+                const label = `${item.date}: ${format(item.usage.total_tokens)} ${t("common.tokens")}`;
                 return (
                   <button
                     key={item.date}
@@ -283,22 +306,24 @@ export function UsageHeatmap({
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
         <p className="tabular-nums">
-          {day ? `${day.date} · ${format(day.usage.total_tokens)} tokens` : "No recorded activity"}{" "}
+          {day
+            ? `${day.date} · ${format(day.usage.total_tokens)} ${t("common.tokens")}`
+            : t("admin.noRecordedActivity")}{" "}
           · UTC
         </p>
         <span className="flex items-center gap-1">
-          Less
+          {t("common.less")}
           {colors.map((color) => (
             <span
               key={color}
               className={cn("size-3 rounded-[3px] border border-foreground/5", color)}
             />
           ))}
-          More
+          {t("common.more")}
         </span>
       </div>
       <p className="mt-2 text-caption text-muted-foreground">
-        Click a day to filter usage. Each square represents one day.
+        {t("admin.clickADayToFilterUsageEachSquare")}
       </p>
     </section>
   );

@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import {
   type CanvasDocument,
   type CanvasItem,
@@ -16,12 +17,12 @@ export interface Wire {
 export function wireDocument(doc: CanvasDocument, wire: Wire, id: string, blocked: string[]) {
   const edges = doc.edges ?? [];
   const old = edges.find((edge) => edge.id === wire.replace);
-  if (wire.replace && !old) throw new Error("The connection has changed.");
+  if (wire.replace && !old) throw new Error(msg("canvas.theConnectionHasChanged"));
   const nodes = new Map(doc.items.map((item) => [item.id, item]));
   for (const key of [...wire.ids, id, ...(old ? [old.source, old.target] : [])]) {
     const item = nodes.get(key);
     if (!item || item.locked || blocked.includes(key))
-      throw new Error("Choose unlocked cards outside the active workflow.");
+      throw new Error(msg("canvas.chooseUnlockedCardsOutsideTheActiveWorkflow"));
   }
   const retained = edges.filter((edge) => edge !== old);
   const added = wire.ids.map((key) => {
@@ -29,7 +30,7 @@ export function wireDocument(doc: CanvasDocument, wire: Wire, id: string, blocke
     const target = wire.reverse ? key : id;
     const type = canvasOutputType(nodes.get(source));
     if (old?.type && wire.reverse && type !== old.type)
-      throw new Error("Choose an input of the same type.");
+      throw new Error(msg("canvas.chooseAnInputOfTheSameType"));
 
     return { ...old, id: old?.id ?? crypto.randomUUID(), source, target, type };
   });
@@ -47,10 +48,10 @@ export function createLinked(
   insert?: string,
 ) {
   const old = doc.edges?.find((edge) => edge.id === insert);
-  if (insert && !old) throw new Error("The connection has changed.");
+  if (insert && !old) throw new Error(msg("canvas.theConnectionHasChanged"));
   const created = creativeStep(doc, ids, modality, "");
   const node = created.document.items.at(-1);
-  if (!node) throw new Error("Cannot add step.");
+  if (!node) throw new Error(msg("canvas.cannotAddStep"));
   node.x = Math.max(-100000, Math.min(100000, point.x));
   node.y = Math.max(-100000, Math.min(100000, point.y));
   const next = wireDocument(

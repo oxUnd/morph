@@ -1,5 +1,6 @@
 import { type IRangeRequestClient, parseContentRange, tokenizer } from "@tokenizer/range";
 import { parseFromTokenizer, selectCover } from "music-metadata";
+import { msg } from "@/i18n";
 
 export async function mediaCover(
   url: string,
@@ -16,7 +17,7 @@ export async function mediaCover(
     getHeadInfo: async () => ({ size, mimeType: mime, acceptPartialRequests: true, url }),
     async getResponse(method, range) {
       if (++requests > 64 || !range || range[1] - range[0] + 1 > limit - bytes)
-        throw new Error("Cover metadata exceeds the preview limit.");
+        throw new Error(msg("common.coverMetadataExceedsThePreviewLimit"));
       const response = await fetch(url, {
         method,
         headers: { ...headers, Range: `bytes=${range[0]}-${range[1]}` },
@@ -24,7 +25,7 @@ export async function mediaCover(
       });
       if (response.status !== 206) {
         await response.body?.cancel();
-        throw new Error("File cover preview requires authorized byte-range reads.");
+        throw new Error(msg("common.fileCoverPreviewRequiresAuthorizedByteRangeReads"));
       }
       const contentRange = parseContentRange(response.headers.get("Content-Range") ?? "");
       const length = Number(response.headers.get("Content-Length"));
@@ -35,7 +36,7 @@ export async function mediaCover(
         length > range[1] - range[0] + 1
       ) {
         await response.body?.cancel();
-        throw new Error("Invalid cover metadata range.");
+        throw new Error(msg("common.invalidCoverMetadataRange"));
       }
       bytes += length;
       return {

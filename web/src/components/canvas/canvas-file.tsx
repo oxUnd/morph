@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { VideoBadge } from "@/components/files/video-badge";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
+import { useMessages } from "@/i18n";
 import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
@@ -21,6 +22,8 @@ export function CanvasFile({
   item: Extract<CanvasItem, { kind: "file" }>;
   fitContent?: boolean;
 }) {
+  const t = useMessages();
+
   const shared = useCanvas()?.shared;
   const manager = useFileManager();
   const container = useRef<HTMLDivElement>(null);
@@ -82,7 +85,7 @@ export function CanvasFile({
     >
       <button
         type="button"
-        aria-label={`Preview ${file.name}`}
+        aria-label={t("common.preview", { 0: file.name })}
         className="group/poster relative flex size-full items-center justify-center bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() =>
           manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file)
@@ -115,7 +118,7 @@ export function CanvasFile({
           <>
             <VideoBadge large />
             <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-caption font-medium tabular-nums text-white">
-              {duration && duration > 0 ? mediaClock(duration) : "Video"}
+              {duration && duration > 0 ? mediaClock(duration) : t("common.video")}
             </span>
           </>
         )}

@@ -6,6 +6,7 @@ import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { agentRunning, type SessionAgents } from "@/hooks/use-session-agents";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
+import { useMessages } from "@/i18n";
 import { plansFromTranscript } from "@/lib/plan-state";
 import { streamReducer } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,8 @@ export function AgentFeed({
   agents: SessionAgents;
   active: boolean;
 }) {
+  const t = useMessages();
+
   const streams = useSessionStreams();
   const stream = streams.get(sessionId).getAgent(agent.agent_id);
   const view = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
@@ -49,7 +52,8 @@ export function AgentFeed({
   );
   return (
     <section
-      aria-label={`Agent feed ${agent.agent_id}`}
+      aria-label={t("chat.agentFeed", { 0: agent.agent_id })}
+      data-agent-feed=""
       aria-hidden={!active}
       inert={!active}
       className={cn("absolute inset-0 flex min-h-0 flex-col bg-background", !active && "invisible")}
@@ -58,7 +62,8 @@ export function AgentFeed({
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Back to main conversation"
+          data-focus="back"
+          aria-label={t("chat.backToMainConversation")}
           onClick={() => agents.select(null)}
         >
           <ArrowLeft />
@@ -72,7 +77,7 @@ export function AgentFeed({
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Refresh agent feed"
+          aria-label={t("chat.refreshAgentFeed")}
           onClick={() => void stream.refresh()}
         >
           <RefreshCw />
@@ -90,17 +95,17 @@ export function AgentFeed({
             className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-4 px-5 py-6 @min-[640px]/chat:px-10"
           >
             <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer">Assignment</summary>
+              <summary className="cursor-pointer">{t("common.assignment")}</summary>
               <p className="mt-2 whitespace-pre-wrap break-words">{agent.description}</p>
             </details>
             {view.loading && (
               <p role="status" className="text-xs text-muted-foreground">
-                Loading agent execution…
+                {t("chat.loadingAgentExecution")}
               </p>
             )}
             {view.error && (
               <p role="alert" className="break-words text-xs text-destructive">
-                Could not load agent execution: {view.error}
+                {t("chat.couldNotLoadAgentExecution")} {view.error}
               </p>
             )}
             <Transcript
@@ -112,17 +117,19 @@ export function AgentFeed({
               pending={[]}
               actionBusy={null}
               respond={async () => {}}
-              inputLabel="Assignment"
+              inputLabel={t("common.assignment")}
               assistantLabel={agent.name || agent.agent_id}
             />
             {!state.items.some((item) => item.kind === "final") && agent.result && (
-              <section aria-label="Retained agent report">
-                <p className="mb-2 text-xs text-muted-foreground">Agent report</p>
+              <section aria-label={t("chat.retainedAgentReport")}>
+                <p className="mb-2 text-xs text-muted-foreground">{t("common.agentReport")}</p>
                 <Markdown content={agent.result} />
               </section>
             )}
             {!view.loading && !view.error && !state.items.length && !agent.result && (
-              <p className="text-xs text-muted-foreground">No execution events recorded yet.</p>
+              <p className="text-xs text-muted-foreground">
+                {t("chat.noExecutionEventsRecordedYet")}
+              </p>
             )}
           </div>
         </div>

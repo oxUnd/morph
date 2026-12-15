@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { Input } from "@/components/ui/input";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { displayName, useMessages, valueLabel } from "@/i18n";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import {
@@ -52,6 +53,8 @@ function useWorkflow(store: CanvasStore) {
 }
 
 export function CanvasRunControls({ store, selected }: { store: CanvasStore; selected: string[] }) {
+  const t = useMessages();
+
   const { runner, progress } = useWorkflow(store);
   const shared = useCanvas()?.shared;
   const state = store.getSnapshot();
@@ -72,13 +75,13 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         size="toolbar"
         variant="outline"
         onClick={() => void runner.cancel()}
-        aria-label="Stop workflow"
+        aria-label={t("common.stopWorkflow")}
       >
         <Square className="size-3" />
         <span>
           {progress.completed}/{progress.total}
         </span>
-        <span className="hidden @min-[480px]/canvas:inline">Stop</span>
+        <span className="hidden @min-[480px]/canvas:inline">{t("common.stop")}</span>
       </Button>
     );
   return (
@@ -89,57 +92,63 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         disabled={disabled || selectionUnavailable}
         aria-label={
           selected.length
-            ? "Run selected"
+            ? t("common.runSelected")
             : nodes.length !== batch.length
-              ? "Run generation steps"
-              : "Run all"
+              ? t("canvas.runGenerationSteps")
+              : t("common.runAll")
         }
         title={
           mixed
-            ? "Run one task at a time."
+            ? t("canvas.runOneTaskAtATime")
             : selectionUnavailable
-              ? "Select a generation step or a frame containing steps to run."
+              ? t("canvas.selectAGenerationStepOrAFrameContaining")
               : selected.length
-                ? `Run ${targets.length} selected steps${scope.dependencies.length ? ` with ${scope.dependencies.length} connected dependencies` : ""}`
-                : `Run all ${batch.length} generation steps`
+                ? t("canvas.runSelectedSteps", {
+                    0: targets.length,
+                    1: scope.dependencies.length
+                      ? t("canvas.withDependencies", { count: scope.dependencies.length })
+                      : "",
+                  })
+                : t("canvas.runAllGenerationSteps", { 0: batch.length })
         }
         onClick={() => {
           if (effective.length) void runner.run(effective);
         }}
       >
         <Play />
-        <span className="hidden @min-[480px]/canvas:inline">Run</span>
+        <span className="hidden @min-[480px]/canvas:inline">{t("common.run")}</span>
       </Button>
       <CanvasMenu
-        label="Run workflow"
+        label={t("common.runWorkflow")}
         align="end"
         trigger={
           <Button
             size="toolbar-icon"
             className="rounded-l-none border-l border-primary-foreground/20 shadow-none"
             disabled={disabled}
-            aria-label="Workflow run options"
+            aria-label={t("canvas.workflowRunOptions")}
           >
             <ChevronDown />
           </Button>
         }
       >
-        <section aria-label="Workflow execution scope" className="px-2 py-2 text-caption">
+        <section aria-label={t("canvas.workflowExecutionScope")} className="px-2 py-2 text-caption">
           {nodes.length !== batch.length && (
             <p className="mb-1 text-muted-foreground">
-              Run tasks individually. Batch runs only include generation steps.
+              {t("canvas.runTasksIndividuallyBatchRunsOnlyIncludeGeneration")}
             </p>
           )}
           {selectionUnavailable ? (
             <p className="text-muted-foreground">
               {mixed
-                ? "Select one task or only generation steps."
-                : "This selection has no generation steps."}
+                ? t("canvas.selectOneTaskOrOnlyGenerationSteps")
+                : t("canvas.thisSelectionHasNoGenerationSteps")}
             </p>
           ) : (
             <>
               <p className="font-medium">
-                {selected.length ? "Selected targets" : "All targets"} · {scope.targets.length}
+                {selected.length ? t("canvas.selectedTargets") : t("common.allTargets")} ·{" "}
+                {scope.targets.length}
               </p>
               <ul className="mt-1 max-h-24 space-y-0.5 overflow-auto text-muted-foreground">
                 {scope.targets.map((item) => (
@@ -151,7 +160,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
               {scope.dependencies.length > 0 && (
                 <>
                   <p className="mt-2 font-medium">
-                    Connected dependencies · {scope.dependencies.length}
+                    {t("canvas.connectedDependencies")} {scope.dependencies.length}
                   </p>
                   <ul className="mt-1 max-h-24 space-y-0.5 overflow-auto text-muted-foreground">
                     {scope.dependencies.map((item) => (
@@ -161,7 +170,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
                     ))}
                   </ul>
                   <p className="mt-1 text-muted-foreground">
-                    Chat reuses matching completed inputs and runs dependencies that need updates.
+                    {t("canvas.chatReusesMatchingCompletedInputsAndRunsDependencies")}
                   </p>
                 </>
               )}
@@ -172,17 +181,21 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
           icon={Play}
           disabled={!targets.length || mixed}
           onClick={() => void runner.run(targets)}
-          description={single ? "Use current results only" : "Include connected dependencies"}
+          description={
+            single ? t("canvas.useCurrentResultsOnly") : t("canvas.includeConnectedDependencies")
+          }
         >
-          Run selected steps
+          {t("canvas.runSelectedStepsLabel")}
         </CanvasMenuAction>
         <CanvasMenuAction
           icon={Play}
           disabled={!batch.length}
           onClick={() => void runner.run(batch)}
-          description={`Rerun all ${batch.length} generation steps`}
+          description={t("canvas.rerunAllGenerationSteps", { 0: batch.length })}
         >
-          {batch.length === nodes.length ? "Run entire workflow" : "Run generation steps"}
+          {batch.length === nodes.length
+            ? t("canvas.runEntireWorkflow")
+            : t("canvas.runGenerationSteps")}
         </CanvasMenuAction>
       </CanvasMenu>
     </div>
@@ -190,6 +203,8 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
 }
 
 export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
+  const t = useMessages();
+
   const { runner, progress } = useWorkflow(store);
   const shared = useCanvas()?.shared;
   const canRetry =
@@ -210,11 +225,18 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
       {progress.error ??
         (task
           ? task === "agent"
-            ? "Working in Chat. Check the conversation for approvals."
-            : "Processing locally with FFmpeg. No model call."
+            ? t("canvas.workingInChatCheckTheConversationForApprovals")
+            : t("canvas.processingLocallyWithFFmpegNoModelCall")
           : store.getSnapshot().serverRuns
-            ? `Chat is running this workflow · ${progress.completed} of ${progress.total} completed · ${progress.active.length} active steps. Follow progress and approvals in the conversation; results stay in their steps.`
-            : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
+            ? t("canvas.chatIsRunningThisWorkflowOfCompletedActive", {
+                0: progress.completed,
+                1: progress.total,
+                2: progress.active.length,
+              })
+            : t("canvas.runningOfApprovalsAndLiveOutputAppearIn", {
+                0: Math.min(progress.total, progress.completed + 1),
+                1: progress.total,
+              }))}
       {canRetry && (
         <Button
           size="xs"
@@ -222,7 +244,7 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
           className="ml-2"
           onClick={() => void runner.retryIncomplete()}
         >
-          Retry incomplete steps
+          {t("canvas.retryIncompleteSteps")}
         </Button>
       )}
     </p>
@@ -257,6 +279,8 @@ export function CanvasWorkflowPanel({
   onSelect: (ids: string[]) => void;
   catalog?: ModelCatalog;
 }) {
+  const t = useMessages();
+
   const { runner, progress } = useWorkflow(store);
   const shared = useCanvas()?.shared;
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -333,18 +357,18 @@ export function CanvasWorkflowPanel({
     step?.status === "queued";
   const error = step?.error || generation?.error;
   const action = error
-    ? "Retry"
+    ? t("common.retry")
     : depth
-      ? "Extract depth"
+      ? t("common.extractDepth")
       : task
         ? current
-          ? "Run again"
+          ? t("common.runAgain")
           : local
-            ? "Process"
-            : "Run task"
+            ? t("common.process")
+            : t("common.runTask")
         : current
-          ? "Regenerate"
-          : "Generate";
+          ? t("common.regenerate")
+          : t("common.generate");
   const invalid = !!(
     readonly ||
     progress.running ||
@@ -376,7 +400,7 @@ export function CanvasWorkflowPanel({
   );
   return (
     <aside
-      aria-label="Canvas properties"
+      aria-label={t("canvas.canvasProperties")}
       data-canvas-control
       className="absolute inset-x-3 bottom-16 z-30 flex max-h-[66%] flex-col overflow-hidden rounded border border-border bg-card shadow-lg @min-[760px]/canvas:static @min-[760px]/canvas:max-h-full @min-[760px]/canvas:w-72 @min-[900px]/canvas:w-[332px] @min-[760px]/canvas:shrink-0 @min-[760px]/canvas:rounded-none @min-[760px]/canvas:border-y-0 @min-[760px]/canvas:border-r-0 @min-[760px]/canvas:shadow-none"
     >
@@ -387,18 +411,18 @@ export function CanvasWorkflowPanel({
             ? task
               ? tasks[task].title
               : depth
-                ? "Video depth"
-                : `${node.modality[0].toUpperCase()}${node.modality.slice(1)} generation`
+                ? t("common.videoDepth")
+                : t("canvas.generation", { 0: displayName(node.modality) })
             : node.kind === "frame"
-              ? "Frame"
-              : "Reference"}
+              ? t("common.frame")
+              : t("common.referenceLabel")}
         </h3>
-        <CloseButton size="icon-xs" aria-label="Close properties" onClick={onClose} />
+        <CloseButton size="icon-xs" aria-label={t("canvas.closeProperties")} onClick={onClose} />
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain p-3 text-xs">
         {node.locked && (
           <p className="mb-3 rounded-md bg-muted p-2 text-muted-foreground">
-            Locked. Unlock this item to edit its properties.
+            {t("canvas.lockedUnlockThisItemToEditItsProperties")}
           </p>
         )}
         {node.kind === "generation" && (
@@ -406,36 +430,39 @@ export function CanvasWorkflowPanel({
             <div className="space-y-3">
               {!local && !depth && (
                 <div className="block font-medium">
-                  {task ? "Instructions" : "Prompt"}
+                  {task ? t("common.instructions") : t("common.prompt")}
                   <CanvasTextarea
                     inputRef={prompt}
-                    aria-label="Properties prompt"
+                    aria-label={t("canvas.propertiesPrompt")}
                     className="mt-1.5 min-h-20 resize-y text-xs font-normal leading-5"
                     disabled={readonly}
                     value={node.prompt}
                     onText={(prompt) => patch({ prompt })}
                     maxLength={20000}
-                    placeholder={task ? "What should the agent do?" : promptHints[node.modality]}
+                    placeholder={
+                      task ? t("canvas.whatShouldTheAgentDo") : promptHints[node.modality]
+                    }
                   />
                 </div>
               )}
-              <section aria-label="Generation inputs" className="space-y-2">
+              <section aria-label={t("canvas.generationInputs")} className="space-y-2">
                 <div className="flex items-center gap-2">
                   <h4 className="flex-1 font-medium">
-                    Inputs <span className="ml-1 text-muted-foreground">{inputs.length}</span>
+                    {t("common.inputs")}{" "}
+                    <span className="ml-1 text-muted-foreground">{inputs.length}</span>
                   </h4>
                   <CanvasMenu
-                    label="Choose workflow input"
+                    label={t("canvas.chooseWorkflowInput")}
                     align="end"
                     trigger={
                       <Button
                         size="xs"
                         variant="ghost"
                         disabled={readonly || !candidates.length}
-                        aria-label="Add workflow input"
+                        aria-label={t("canvas.addWorkflowInput")}
                       >
                         <Plus />
-                        Add
+                        {t("common.add")}
                       </Button>
                     }
                   >
@@ -472,7 +499,7 @@ export function CanvasWorkflowPanel({
 
                 {!inputs.length && (
                   <p className="rounded-lg border border-dashed border-border p-3 leading-5 text-muted-foreground">
-                    Connect a note, reference or previous step to guide this result.
+                    {t("canvas.connectANoteReferenceOrPreviousStepTo")}
                   </p>
                 )}
                 <InspectorInputs
@@ -500,7 +527,7 @@ export function CanvasWorkflowPanel({
                 ) : depth ? (
                   <>
                     <p className="text-caption text-muted-foreground">
-                      Local · vid_depth · Requires one video
+                      {t("canvas.localVidDepthRequiresOneVideo")}
                     </p>
                     <DepthSettings
                       settings={node.settings ?? {}}
@@ -529,11 +556,11 @@ export function CanvasWorkflowPanel({
                       server={state.serverRuns && state.role === "owner"}
                     />
                     <details>
-                      <CanvasSummary>Advanced</CanvasSummary>{" "}
+                      <CanvasSummary>{t("common.advanced")}</CanvasSummary>{" "}
                       <label className="block text-muted-foreground">
-                        Output
+                        {t("common.output")}
                         <CanvasSelect
-                          aria-label="Generation output type"
+                          aria-label={t("canvas.generationOutputType")}
                           value={node.modality}
                           className="mt-1 w-full"
                           onValueChange={(value) =>
@@ -553,7 +580,7 @@ export function CanvasWorkflowPanel({
                           }
                           options={["text", "image", "video", "audio"].map((value) => ({
                             value,
-                            label: value,
+                            label: valueLabel(value),
                           }))}
                         />
                       </label>
@@ -569,18 +596,18 @@ export function CanvasWorkflowPanel({
             {node.status === "running" && !progress.running && (
               <p role="status" className="mt-3 text-muted-foreground">
                 {state.serverRuns
-                  ? "Refresh the server workflow status before retrying this saved step. Completed files remain available."
-                  : "This saved step was running in another page. Check chat before retrying; reloading does not resume the remaining workflow."}
+                  ? t("canvas.refreshTheServerWorkflowStatusBeforeRetryingThis")
+                  : t("canvas.thisSavedStepWasRunningInAnotherPage")}
               </p>
             )}
           </>
         )}
         {node.kind === "frame" && (
           <label className="block font-medium">
-            Frame name
+            {t("common.frameName")}
             <Input
               density="compact"
-              aria-label="Frame name"
+              aria-label={t("common.frameName")}
               maxLength={200}
               disabled={readonly}
               value={node.title}
@@ -633,18 +660,20 @@ export function CanvasWorkflowPanel({
                 onSelect([id]);
               }}
             >
-              Create variant step
+              {t("canvas.createVariantStep")}
             </Button>
             {(node.provenance || node.file.generation) && (
               <details className="mt-5 border-t border-border pt-3">
-                <CanvasSummary>Source & prompt</CanvasSummary>
+                <CanvasSummary>{t("canvas.sourcePrompt")}</CanvasSummary>
                 <p className="mt-3 whitespace-pre-wrap break-words leading-5 text-muted-foreground">
-                  {node.provenance?.prompt ?? node.file.generation?.prompt ?? "Prompt unavailable"}
+                  {node.provenance?.prompt ??
+                    node.file.generation?.prompt ??
+                    t("canvas.promptUnavailable")}
                 </p>
                 <p className="mt-2 break-all text-caption text-muted-foreground">
                   {node.provenance?.parent_id
-                    ? `Parent: ${node.provenance.parent_id}`
-                    : (node.file.generation?.tool ?? "Generated result")}
+                    ? t("common.parent", { 0: node.provenance.parent_id })
+                    : (node.file.generation?.tool ?? t("canvas.generatedResult"))}
                 </p>
               </details>
             )}
@@ -657,12 +686,12 @@ export function CanvasWorkflowPanel({
             <div className="flex items-center gap-2">
               <span role="status" className="min-w-0 flex-1 truncate text-primary">
                 {stopping
-                  ? "Stopping…"
+                  ? t("common.stopping")
                   : waiting
-                    ? queue || "Queued…"
+                    ? queue || t("common.queued")
                     : task
-                      ? "Processing…"
-                      : "Generating…"}
+                      ? t("common.processing")
+                      : t("common.generating")}
               </span>
               <GenerationElapsed />
               <Button
@@ -673,12 +702,12 @@ export function CanvasWorkflowPanel({
               >
                 <Square />
                 {local
-                  ? "Stop waiting"
+                  ? t("common.stopWaiting")
                   : task
-                    ? "Stop task"
+                    ? t("common.stopTask")
                     : branch
-                      ? "Stop branch"
-                      : "Stop workflow"}
+                      ? t("common.stopBranch")
+                      : t("common.stopWorkflow")}
               </Button>
             </div>
           ) : (
@@ -689,16 +718,16 @@ export function CanvasWorkflowPanel({
               {!error && (
                 <p className="text-muted-foreground">
                   {progress.running
-                    ? "Another step is running"
+                    ? t("canvas.anotherStepIsRunning")
                     : follow?.pending
-                      ? "Reading references…"
+                      ? t("canvas.readingReferences")
                       : cost !== undefined
-                        ? `≈ ${cost} media credits · Excludes reasoning and retries`
+                        ? t("canvas.credits", { cost })
                         : creative
-                          ? "Runs in Chat · Model usage applies"
+                          ? t("canvas.runsInChatModelUsageApplies")
                           : local || depth
-                            ? "Local processing"
-                            : "Runs in Chat"}
+                            ? t("canvas.localProcessing")
+                            : t("common.runsInChat")}
                 </p>
               )}
               <div className="flex gap-2">
@@ -706,19 +735,19 @@ export function CanvasWorkflowPanel({
                   <Button
                     variant="outline"
                     size="xs"
-                    aria-label="Revise from properties"
+                    aria-label={t("canvas.reviseFromProperties")}
                     disabled={invalid || (!!current.file_id && !versionFile(document, current))}
                     onClick={() =>
                       void runner.run([node.id], { nodeId: node.id, versionId: current.id })
                     }
                   >
-                    Revise
+                    {t("common.revise")}
                   </Button>
                 )}
                 <Button
                   size="sm"
                   className="flex-1"
-                  aria-label={`${action} from properties`}
+                  aria-label={t("canvas.fromProperties", { 0: action })}
                   disabled={invalid}
                   onClick={() => void runner.run([node.id])}
                 >

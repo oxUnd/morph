@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { Crop } from "./media-selection";
 
 export type ImagePoint = { x: number; y: number };
@@ -19,12 +20,42 @@ export const initialImageSelection: ImageSelection = {
   padding: { left: 25, top: 25, right: 25, bottom: 25 },
 };
 export const imageRatios = [
-  { value: "free", label: "Free" },
-  { value: "1:1", label: "Square · 1:1" },
-  { value: "4:5", label: "Portrait · 4:5" },
-  { value: "3:2", label: "Photo · 3:2" },
-  { value: "16:9", label: "Landscape · 16:9" },
-  { value: "9:16", label: "Vertical · 9:16" },
+  {
+    value: "free",
+    get label() {
+      return msg("common.free");
+    },
+  },
+  {
+    value: "1:1",
+    get label() {
+      return msg("common.square11");
+    },
+  },
+  {
+    value: "4:5",
+    get label() {
+      return msg("common.portrait45");
+    },
+  },
+  {
+    value: "3:2",
+    get label() {
+      return msg("common.photo32");
+    },
+  },
+  {
+    value: "16:9",
+    get label() {
+      return msg("common.landscape169");
+    },
+  },
+  {
+    value: "9:16",
+    get label() {
+      return msg("common.vertical916");
+    },
+  },
 ];
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 

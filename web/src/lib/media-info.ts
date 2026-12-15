@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { MediaInfo } from "./files";
 
 export function mediaAspectRatio(info: MediaInfo) {
@@ -17,11 +18,11 @@ export function audioFormat(mime: string) {
         "audio/mpeg": "MP3",
         "audio/mp4": "M4A",
         "audio/ogg": "Ogg",
-        "audio/webm": "WebM audio",
+        "audio/webm": msg("common.webmAudio"),
       } as Record<string, string>
     )[mime] ??
     mime.split("/")[1]?.toUpperCase() ??
-    "Audio"
+    msg("common.audio")
   );
 }
 
@@ -38,7 +39,11 @@ export function mediaSampleRate(rate?: number) {
 
 export function mediaChannels(channels?: number) {
   if (!channels || !Number.isSafeInteger(channels) || channels < 1) return "";
-  return channels === 1 ? "Mono" : channels === 2 ? "Stereo" : `${channels} channels`;
+  return channels === 1
+    ? msg("common.mono")
+    : channels === 2
+      ? msg("common.stereo")
+      : msg("common.channelsWithValue", { 0: channels });
 }
 
 export function mediaBitRate(rate?: number) {
@@ -55,7 +60,7 @@ export function mediaFrameRate(rate?: number) {
 
 export function mediaDuration(seconds?: number) {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return "";
-  return `${Number(seconds.toFixed(2))} s`;
+  return msg("common.sWithValue", { 0: Number(seconds.toFixed(2)) });
 }
 
 export function mediaCodec(codec: string) {
@@ -73,7 +78,7 @@ export class MediaInfoQueue {
   run<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) return reject(signal.reason);
-      if (this.pending.length >= 64) return reject(new Error("Media detail queue is full."));
+      if (this.pending.length >= 64) return reject(new Error(msg("common.mediaDetailQueueIsFull")));
       const abort = () => {
         this.pending = this.pending.filter((entry) => entry !== start);
         reject(signal.reason);

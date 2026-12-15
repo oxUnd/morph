@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { ArtifactData, SessionMessage } from "@/types/api";
 import { api, isApiError } from "./api";
 import { type FileReference, fileKey, type ManagedFile } from "./files";
@@ -85,9 +86,9 @@ export async function listSessionFiles(
       (!messages.next_before_sequence ||
         (next.before !== undefined && messages.next_before_sequence >= next.before))
     )
-      throw new Error("Could not load earlier conversation files.");
+      throw new Error(msg("common.couldNotLoadEarlierConversationFiles"));
     if (artifacts?.has_more && (!artifacts.limit || artifacts.offset !== next.artifactOffset))
-      throw new Error("Could not load earlier generated files.");
+      throw new Error(msg("common.couldNotLoadEarlierGeneratedFiles"));
     const references = [
       ...new Map(
         [

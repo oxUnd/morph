@@ -1,12 +1,13 @@
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { msg, useMessages } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { HighlightedCode } from "./highlighted-code";
 
 export function CodeBlock({
   value,
-  label = "Output",
+  label = msg("common.output"),
   language,
   className,
   variant = "output",
@@ -19,6 +20,8 @@ export function CodeBlock({
   variant?: "output" | "document";
   fill?: boolean;
 }) {
+  const t = useMessages();
+
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const lines = value.split("\n");
@@ -37,7 +40,7 @@ export function CodeBlock({
           {label}
         </span>
         <Button
-          aria-label={`Copy ${label.toLowerCase()}`}
+          aria-label={t("common.copyWithValue", { 0: label.toLowerCase() })}
           variant="ghost"
           size="icon-xs"
           onClick={async () => {
@@ -54,7 +57,7 @@ export function CodeBlock({
         </Button>
       </div>
       <section
-        aria-label={fill ? `${label} contents` : undefined}
+        aria-label={fill ? t("files.contents", { 0: label }) : undefined}
         tabIndex={fill ? 0 : undefined}
         className={cn(
           "min-w-0 overflow-auto",
@@ -71,7 +74,7 @@ export function CodeBlock({
           type="button"
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? "Show less" : `Show full output (${lines.length} lines)`}
+          {expanded ? t("common.showLess") : t("common.showFullOutputLines", { 0: lines.length })}
         </button>
       )}
     </div>

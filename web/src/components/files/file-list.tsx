@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useMessages } from "@/i18n";
 import type { FileReference, ManagedFile } from "@/lib/files";
 import { cn, formatBytes } from "@/lib/utils";
 import { FileThumbnail } from "./file-thumbnail";
@@ -30,6 +31,8 @@ export function FileList({
   onDirectory: (path: string) => void;
   children?: ReactNode;
 }) {
+  const t = useMessages();
+
   const rowId = useId();
   const viewport = useRef<HTMLDivElement>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -100,7 +103,7 @@ export function FileList({
       className="@container min-h-0 flex-1 overflow-y-auto p-2"
     >
       <ul
-        aria-label="Files"
+        aria-label={t("common.files")}
         className="relative m-0 w-full list-none p-0"
         style={{ height: virtual.getTotalSize(), overflowAnchor: "none" }}
       >

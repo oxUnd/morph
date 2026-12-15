@@ -1,6 +1,7 @@
 import { ArrowDown } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useMessages } from "@/i18n";
 
 const OVERLAY_GAP = 12;
 
@@ -13,6 +14,8 @@ export function TranscriptOverlays({
   onLatest: () => void;
   dock?: ReactNode;
 }) {
+  const t = useMessages();
+
   const canvas = useRef<HTMLDivElement>(null);
   const panels = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLButtonElement>(null);
@@ -65,7 +68,7 @@ export function TranscriptOverlays({
             onClick={onLatest}
           >
             <ArrowDown />
-            Latest messages
+            {t("chat.latestMessages")}
           </Button>
         )}
         {dock && (

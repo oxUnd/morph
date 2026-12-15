@@ -5,6 +5,7 @@ import { useState } from "react";
 import { defaultUrlTransform } from "react-markdown";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
+import { useMessages } from "@/i18n";
 import { api, errorMessage, isApiError } from "@/lib/api";
 import { fileKey, fileReference } from "@/lib/files";
 import { responseFiles } from "@/lib/response-files";
@@ -17,6 +18,8 @@ import {
 } from "@/lib/shares";
 
 export function SharedResponseContent({ response }: { response: SharedResponse }) {
+  const t = useMessages();
+
   const [error, setError] = useState("");
   const inline = new Set(
     responseFiles(response.content)
@@ -45,7 +48,7 @@ export function SharedResponseContent({ response }: { response: SharedResponse }
             return image ? (
               <img src={image} alt={alt ?? file.name} referrerPolicy="no-referrer" />
             ) : (
-              <span>[{alt || "Image unavailable"}]</span>
+              <span>[{alt || t("common.imageUnavailable")}]</span>
             );
           },
           a: ({ href, children }) => {
@@ -76,7 +79,7 @@ export function SharedResponseContent({ response }: { response: SharedResponse }
         }}
       />
       {response.files.length > 0 && (
-        <section aria-label="Shared files" className="mt-8 space-y-6">
+        <section aria-label={t("common.sharedFiles")} className="mt-8 space-y-6">
           {response.files.map((file, index) => {
             const image = !inline.has(fileKey(file.reference)) && sharedImageUrl(file);
             return (
@@ -123,6 +126,8 @@ export function SharedResponseContent({ response }: { response: SharedResponse }
 }
 
 export function SharePage() {
+  const t = useMessages();
+
   const hash = useRouterState({ select: (state) => state.location.hash });
   const id = hash.replace(/^#/, "");
   const valid = shareIdValid(id);
@@ -139,7 +144,7 @@ export function SharePage() {
     !valid || (snapshot.isError && isApiError(snapshot.error) && snapshot.error.status === 404);
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <title>Shared response · Morph</title>
+      <title>{t("common.sharedResponseMorph")}</title>
       <meta name="robots" content="noindex,nofollow,noarchive" />
       <meta name="referrer" content="no-referrer" />
       <header className="border-b border-border">
@@ -147,22 +152,24 @@ export function SharePage() {
           <Link to="/" className="text-lg font-medium">
             Morph
           </Link>
-          <span className="text-xs text-muted-foreground">Shared response · Read only</span>
+          <span className="text-xs text-muted-foreground">
+            {t("common.sharedResponseReadOnly")}
+          </span>
         </div>
       </header>
       <main className="mx-auto max-w-[880px] px-5 py-8 sm:px-8 sm:py-12">
         {unavailable ? (
           <div className="py-12">
-            <h1 className="text-xl font-medium">This sharing link is unavailable</h1>
+            <h1 className="text-xl font-medium">{t("common.thisSharingLinkIsUnavailable")}</h1>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              The link may be incomplete or revoked. Ask the sender for a new link.
+              {t("common.theLinkMayBeIncompleteOrRevokedAsk")}
             </p>
           </div>
         ) : snapshot.isError ? (
           <div className="py-12">
-            <h1 className="text-xl font-medium">Could not load this shared response</h1>
+            <h1 className="text-xl font-medium">{t("common.couldNotLoadThisSharedResponse")}</h1>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              The server may be busy or offline. Please try again.
+              {t("common.theServerMayBeBusyOrOfflinePlease")}
             </p>
             <Button
               className="mt-4"
@@ -170,7 +177,7 @@ export function SharePage() {
               disabled={snapshot.isFetching}
               onClick={() => snapshot.refetch()}
             >
-              Retry
+              {t("common.retry")}
             </Button>
           </div>
         ) : snapshot.isPending ? (
@@ -179,11 +186,11 @@ export function SharePage() {
             className="flex items-center gap-2 py-12 text-sm text-muted-foreground"
           >
             <Loader2 className="size-4 animate-spin" />
-            Loading shared response…
+            {t("common.loadingSharedResponse")}
           </div>
         ) : (
           <>
-            <h1 className="mb-6 text-sm text-muted-foreground">Shared response</h1>
+            <h1 className="mb-6 text-sm text-muted-foreground">{t("common.sharedResponse")}</h1>
             <SharedResponseContent response={snapshot.data} />
           </>
         )}

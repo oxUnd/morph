@@ -1,5 +1,6 @@
 import { type ComponentPropsWithoutRef, type RefObject, useLayoutEffect, useRef } from "react";
 import { Textarea } from "@/components/ui/textarea";
+import { useMessages } from "@/i18n";
 import { finishComposition, textChanges } from "@/lib/canvas-text";
 
 type Props = Omit<
@@ -45,6 +46,8 @@ function update(input: HTMLTextAreaElement, value: string) {
 }
 
 export function CanvasTextarea({ inputRef, value, onText, ...props }: Props) {
+  const t = useMessages();
+
   const initial = useRef(value);
   const composing = useRef(false);
   const pending = useRef<string | null>(null);
@@ -65,7 +68,7 @@ export function CanvasTextarea({ inputRef, value, onText, ...props }: Props) {
       } catch {
         // Keep the preedit and its original base while the author shortens
         // an oversized merge. Never publish the stale local value directly.
-        input.setCustomValidity("The combined text is too long. Shorten the text and try again.");
+        input.setCustomValidity(t("canvas.theCombinedTextIsTooLongShortenThe"));
         input.reportValidity();
         return;
       }

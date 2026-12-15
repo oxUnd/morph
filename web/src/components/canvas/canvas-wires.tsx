@@ -1,5 +1,6 @@
 import { CirclePlus, Image as ImageIcon, Layers, Music, Type, Video } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { msg, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { type CanvasItem, type Point, toCanvas, type Viewport } from "@/lib/canvas";
 import { canvasReferenceLabel, currentVersion } from "@/lib/canvas-creative";
@@ -160,7 +161,7 @@ export function useCanvasWires(
       : [];
   if (menu?.pair && picked[0]?.kind === "generation") {
     actions.push({
-      label: "Connect as reference",
+      label: msg("canvas.connectAsReference"),
       icon: CirclePlus,
       action: () => {
         const [target, source] = menu.ids;
@@ -213,7 +214,9 @@ export function useCanvasWires(
                   .map(([kind, icon]) => ({
                     icon,
                     preserveFocus: true,
-                    label: `${menu.insert ? "Insert" : "New"} ${kind} step`,
+                    label: msg(menu.insert ? "canvas.insertStep" : "canvas.newStep", {
+                      kind: valueLabel(kind),
+                    }),
                     action: () => {
                       const next = createLinked(
                         store.getSnapshot().document,
@@ -241,7 +244,7 @@ export function useCanvasWires(
                       [
                         {
                           icon: Layers,
-                          label: "Extract video depth",
+                          label: msg("canvas.extractVideoDepth"),
                           preserveFocus: true,
                           action: () => setMenu({ ...menu, depth: true }),
                         },
@@ -269,6 +272,8 @@ export function WirePorts({
   begin: ReturnType<typeof useCanvasWires>["begin"];
   active: boolean;
 }) {
+  const t = useMessages();
+
   return (
     <>
       {(item.kind === "generation" ? [true, false] : [false]).map((reverse) => (
@@ -276,8 +281,8 @@ export function WirePorts({
           key={String(reverse)}
           type="button"
           data-canvas-control
-          aria-label={`${reverse ? "Connect input to" : "Connect from"} ${canvasReferenceLabel(item)}`}
-          title={reverse ? "Drag to an input card" : "Drag to a step or empty space"}
+          aria-label={`${reverse ? msg("canvas.connectInputTo") : msg("common.connectFrom")} ${canvasReferenceLabel(item)}`}
+          title={reverse ? t("canvas.dragToAnInputCard") : t("canvas.dragToAStepOrEmptySpace")}
           className={`absolute top-1/2 z-20 flex size-5 touch-none cursor-crosshair items-center justify-center rounded-full bg-card text-primary shadow-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/canvas-item:opacity-100 ${active ? "opacity-100" : "opacity-0"}`}
           style={{
             left: reverse ? 0 : "100%",

@@ -3,6 +3,7 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { quantity, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import {
   type Crop,
@@ -28,13 +29,15 @@ function useObjectUrl(file: File) {
 }
 
 function FrameThumbnail({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const t = useMessages();
+
   const url = useObjectUrl(file);
   return (
     <li className="relative w-28 shrink-0">
       <img src={url || undefined} alt={file.name} className="h-20 w-full rounded object-contain" />
       <button
         type="button"
-        aria-label={`Remove ${file.name}`}
+        aria-label={t("common.removeWithValue", { 0: file.name })}
         onClick={onRemove}
         className="absolute right-0 top-0 rounded bg-background p-1"
       >
@@ -56,16 +59,18 @@ function CropField({
   value: number;
   onChange: (value: number) => void;
 }) {
+  const t = useMessages();
+
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(value));
   const extent = name === "width" || name === "height";
   return (
     <label className="text-xs capitalize">
-      {name}
+      {valueLabel(name)}
       <Input
         density="compact"
         type="number"
-        aria-label={`Crop ${name} percent`}
+        aria-label={t("chat.cropPercent", { 0: valueLabel(name) })}
         min={extent ? 0.1 : 0}
         max={extent ? 100 : 99.9}
         step={0.1}
@@ -97,6 +102,8 @@ function AttachmentEditor({
   onUpload: (files: File[], clip?: VideoClip) => Promise<void>;
   onClose: () => void;
 }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -151,12 +158,12 @@ function AttachmentEditor({
     setError("");
     try {
       const source = kind === "video" ? video.current : image.current;
-      if (!source) throw new Error("Media is unavailable.");
+      if (!source) throw new Error(t("chat.mediaIsUnavailable"));
       if (source instanceof HTMLVideoElement) {
         preview.current = null;
         source.pause();
         if (source.seeking || source.readyState < 2)
-          throw new Error("Wait for the selected video frame to finish loading.");
+          throw new Error(t("chat.waitForTheSelectedVideoFrameToFinish"));
       }
       const name =
         source instanceof HTMLVideoElement
@@ -210,14 +217,14 @@ function AttachmentEditor({
             {file.name}
           </h2>
           <p className="text-xs text-muted-foreground">
-            {remaining > 1 ? `${remaining} files remaining · ` : ""}
+            {remaining > 1 ? t("chat.filesRemaining", { 0: remaining }) : ""}
             {(file.size / 1024 / 1024).toFixed(2)} MiB
           </p>
         </div>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Skip attachment"
+          aria-label={t("chat.skipAttachment")}
           disabled={busy}
           onClick={onClose}
         >
@@ -227,11 +234,11 @@ function AttachmentEditor({
       {kind === "image" && (
         <>
           <p className="mb-2 text-xs text-muted-foreground">
-            Drag over the image to select a region, or enter percentages below.
+            {t("chat.dragOverTheImageToSelectARegion")}
           </p>
           <button
             type="button"
-            aria-label="Select image region by dragging"
+            aria-label={t("chat.selectImageRegionByDragging")}
             disabled={busy || !ready}
             className="relative mx-auto block max-w-full touch-none overflow-hidden"
             onPointerDown={(event) => {
@@ -258,13 +265,11 @@ function AttachmentEditor({
             <img
               ref={image}
               src={url || undefined}
-              alt={`Preview of ${file.name}`}
+              alt={t("chat.previewOf", { 0: file.name })}
               draggable={false}
               className="max-h-[42dvh] max-w-full select-none object-contain"
               onLoad={() => setReady(true)}
-              onError={() =>
-                setError("This image cannot be previewed. You can still attach the original.")
-              }
+              onError={() => setError(t("chat.thisImageCannotBePreviewedYouCanStill"))}
             />
             <span
               className="pointer-events-none absolute border-2 border-primary bg-primary/15"
@@ -309,11 +314,7 @@ function AttachmentEditor({
             onEnded={() => {
               preview.current = null;
             }}
-            onError={() =>
-              setError(
-                "This video cannot be previewed by your browser. You can still attach the original.",
-              )
-            }
+            onError={() => setError(t("chat.thisVideoCannotBePreviewedByYourBrowser"))}
           />
           {clipRange && (
             <VideoClipRange
@@ -329,9 +330,9 @@ function AttachmentEditor({
             />
           )}
           <label className="mt-3 block text-xs">
-            Frame position: {time.toFixed(3)} s
+            {t("chat.framePosition")} {time.toFixed(3)} {t("common.s")}
             <Input
-              aria-label="Video frame position"
+              aria-label={t("chat.videoFramePosition")}
               type="range"
               min={0}
               max={duration}
@@ -353,8 +354,7 @@ function AttachmentEditor({
             />
           </label>
           <p className="mt-2 text-xs text-muted-foreground">
-            Pause at a moment and add its frame. Repeat to select several frames. Percentages below
-            can crop each captured frame or the exported video clip.
+            {t("chat.pauseAtAMomentAndAddItsFrame")}
           </p>
         </>
       )}
@@ -363,7 +363,7 @@ function AttachmentEditor({
           disabled={busy || !ready || retry !== null}
           className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
         >
-          <legend className="mb-1 text-xs">Capture region (%)</legend>
+          <legend className="mb-1 text-xs">{t("chat.captureRegion")}</legend>
           {(["x", "y", "width", "height"] as const).map((key) => (
             <CropField
               key={key}
@@ -388,7 +388,7 @@ function AttachmentEditor({
         </fieldset>
       )}
       {frames.length > 0 && (
-        <ul aria-label="Selected video frames" className="my-3 flex gap-2 overflow-x-auto">
+        <ul aria-label={t("chat.selectedVideoFrames")} className="my-3 flex gap-2 overflow-x-auto">
           {frames.map((frame, index) => (
             <FrameThumbnail
               key={frame.name}
@@ -410,21 +410,23 @@ function AttachmentEditor({
         {busy ? (
           <span role="status" className="flex items-center gap-2 text-xs">
             <Loader2 className="size-4 animate-spin" />
-            Preparing attachment…
+            {t("chat.preparingAttachment")}
           </span>
         ) : retry ? (
-          <Button onClick={() => void upload(retry, retryClip)}>Retry remaining uploads</Button>
+          <Button onClick={() => void upload(retry, retryClip)}>
+            {t("chat.retryRemainingUploads")}
+          </Button>
         ) : (
           <>
             <Button variant="outline" onClick={() => void upload([file])}>
-              Attach original
+              {t("chat.attachOriginal")}
             </Button>
             {kind === "image" && (
               <Button
                 disabled={!ready || crop.width <= 0 || crop.height <= 0}
                 onClick={() => void capture()}
               >
-                Attach selected region
+                {t("chat.attachSelectedRegion")}
               </Button>
             )}
             {kind === "video" && (
@@ -444,7 +446,7 @@ function AttachmentEditor({
                     void upload([file], { ...clipRange, crop });
                   }}
                 >
-                  Attach selected clip
+                  {t("chat.attachSelectedClip")}
                 </Button>
                 <Button
                   variant="outline"
@@ -453,10 +455,12 @@ function AttachmentEditor({
                   }
                   onClick={() => void capture()}
                 >
-                  Add current frame
+                  {t("chat.addCurrentFrame")}
                 </Button>
                 <Button disabled={!frames.length} onClick={() => void upload([...frames])}>
-                  Attach {frames.length || "selected"} {frames.length === 1 ? "frame" : "frames"}
+                  {frames.length
+                    ? quantity("chat.attachFrames", frames.length)
+                    : t("chat.attachSelected")}
                 </Button>
               </>
             )}
@@ -474,6 +478,8 @@ export function AttachmentPicker({
   disabled: boolean;
   onUpload: (files: File[], clip?: VideoClip) => Promise<void>;
 }) {
+  const t = useMessages();
+
   const input = useRef<HTMLInputElement>(null);
   const [queue, setQueue] = useState<File[]>([]);
   return (
@@ -483,7 +489,7 @@ export function AttachmentPicker({
         type="file"
         multiple
         className="hidden"
-        aria-label="Choose files, images or videos"
+        aria-label={t("chat.chooseFilesImagesOrVideos")}
         onChange={(event) => {
           setQueue(Array.from(event.target.files ?? []));
           event.target.value = "";
@@ -493,7 +499,7 @@ export function AttachmentPicker({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Upload files, images or videos"
+        aria-label={t("chat.uploadFilesImagesOrVideos")}
         disabled={disabled || queue.length > 0}
         onClick={() => input.current?.click()}
       >

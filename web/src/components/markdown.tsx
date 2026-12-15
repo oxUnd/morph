@@ -16,6 +16,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { FileLink, FileMedia } from "@/components/files/file-link";
 import { CodeBlock } from "@/components/ui/code-block";
+import { msg, useMessages } from "@/i18n";
 import { useFileBase, useFileManager } from "@/lib/file-context";
 import { fileReference } from "@/lib/files";
 import { cn } from "@/lib/utils";
@@ -30,13 +31,15 @@ function MarkdownCode({
   children?: ReactNode;
   variant: "output" | "document";
 }) {
+  const t = useMessages();
+
   const child = Children.toArray(children)[0];
   if (isValidElement(child)) {
     const code = child as ReactElement<{ children?: string; className?: string }>;
     const language = code.props.className?.match(/(?:^|\s)language-([^\s]+)/)?.[1];
     return (
       <CodeBlock
-        label={language || "Code"}
+        label={language || t("common.code")}
         language={language}
         value={String(code.props.children ?? "").replace(/\n$/, "")}
         variant={variant}
@@ -122,7 +125,7 @@ const components: Components = {
     const inLink = useContext(MarkdownTableLinkScope);
     const reference = manager && typeof src === "string" ? fileReference(src, base) : null;
     if (inTable) {
-      const label = alt || reference?.path.split("/").pop() || "Image";
+      const label = alt || reference?.path.split("/").pop() || msg("common.image");
       if (inLink) return <span>{label}</span>;
       return reference ? (
         <FileLink reference={reference}>{label}</FileLink>

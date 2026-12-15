@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, useRef } from "react";
+import { useMessages } from "@/i18n";
 import { moveVideoRange, type VideoRange } from "@/lib/media-selection";
 
 export function VideoClipRange({
@@ -14,6 +15,8 @@ export function VideoClipRange({
   onChange: (value: VideoRange) => void;
   onPreview: () => void;
 }) {
+  const t = useMessages();
+
   const track = useRef<HTMLFieldSetElement>(null);
   const drag = useRef<{
     mode: "start" | "end" | "move";
@@ -55,19 +58,16 @@ export function VideoClipRange({
   const end = duration > 0 ? (value.end / duration) * 100 : 100;
   return (
     <fieldset disabled={disabled} className="my-4 rounded border border-border p-3">
-      <legend className="px-1 text-xs font-medium">Video clip</legend>
-      <p className="text-xs text-muted-foreground">
-        Drag the two handles to choose any time range. Drag the selected area to move the whole
-        clip.
-      </p>
+      <legend className="px-1 text-xs font-medium">{t("common.videoClip")}</legend>
+      <p className="text-xs text-muted-foreground">{t("files.dragTheTwoHandlesToChooseAnyTime")}</p>
       <fieldset
         ref={track}
-        aria-label="Video clip timeline"
+        aria-label={t("files.videoClipTimeline")}
         className="relative mx-2 my-4 h-8 rounded bg-muted"
       >
         <button
           type="button"
-          aria-label="Move selected video range"
+          aria-label={t("files.moveSelectedVideoRange")}
           className="absolute inset-y-0 min-w-px touch-none bg-primary/25 focus-visible:outline-2 focus-visible:outline-ring"
           style={{ left: `${start}%`, width: `${end - start}%` }}
           onPointerDown={(event) => begin(event, "move")}
@@ -85,11 +85,11 @@ export function VideoClipRange({
             key={mode}
             type="button"
             role="slider"
-            aria-label={`Clip ${mode}`}
+            aria-label={t("common.clip", { 0: mode })}
             aria-valuemin={mode === "start" ? 0 : value.start + 0.05}
             aria-valuemax={mode === "start" ? value.end - 0.05 : duration}
             aria-valuenow={value[mode]}
-            aria-valuetext={`${value[mode].toFixed(3)} seconds`}
+            aria-valuetext={t("common.seconds", { 0: value[mode].toFixed(3) })}
             className="absolute inset-y-[-4px] w-4 -translate-x-1/2 touch-none rounded border-2 border-background bg-primary shadow focus-visible:outline-2 focus-visible:outline-ring"
             style={{ left: `${mode === "start" ? start : end}%` }}
             onPointerDown={(event) => begin(event, mode)}
@@ -106,15 +106,15 @@ export function VideoClipRange({
       </fieldset>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
         <span>
-          {value.start.toFixed(3)} s → {value.end.toFixed(3)} s ·{" "}
-          {(value.end - value.start).toFixed(3)} s selected
+          {value.start.toFixed(3)} {t("common.sLabel")} {value.end.toFixed(3)}{" "}
+          {t("common.sLabelText")} {(value.end - value.start).toFixed(3)} {t("common.sSelected")}
         </span>
         <button
           type="button"
           className="rounded border border-input px-2 py-1 hover:bg-muted"
           onClick={onPreview}
         >
-          Preview selected clip
+          {t("files.previewSelectedClip")}
         </button>
       </div>
     </fieldset>

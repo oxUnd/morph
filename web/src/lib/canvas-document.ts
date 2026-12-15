@@ -1,5 +1,4 @@
 import { type CanvasDocument, type CanvasItem, canvasSchema } from "./canvas";
-import { taskOf } from "./canvas-tasks";
 
 const equal = (left: unknown, right: unknown) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
@@ -252,22 +251,4 @@ export function mergeCanvasHistory(
   remote: CanvasDocument,
 ): CanvasDocument {
   return combine(previousBase, entry, remote, "history").document;
-}
-
-export function workflowOrder(document: CanvasDocument, targets: string[]): string[] {
-  const items = new Map(document.items.map((item) => [item.id, item]));
-  const order: string[] = [];
-  const visited = new Set<string>();
-  function visit(id: string) {
-    if (visited.has(id)) return;
-    visited.add(id);
-    if (taskOf(items.get(id))) {
-      if (targets.includes(id)) order.push(id);
-      return;
-    }
-    for (const edge of document.edges ?? []) if (edge.target === id) visit(edge.source);
-    if (items.get(id)?.kind === "generation") order.push(id);
-  }
-  for (const id of targets) visit(id);
-  return order;
 }

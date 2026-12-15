@@ -5,20 +5,38 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { locale, msg, useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { presetRange, rangeLabel, utcDate, validRange } from "@/lib/usage-dates";
 import type { TokenCounts } from "@/types/admin";
 import { DailyUsageChart, UsageHeatmap } from "./usage-charts";
 
 const columns: { key: keyof TokenCounts; label: string }[] = [
-  { key: "total_tokens", label: "Total tokens" },
-  { key: "input_tokens", label: "Input tokens" },
-  { key: "output_tokens", label: "Output tokens" },
+  {
+    key: "total_tokens",
+    get label() {
+      return msg("common.totalTokens");
+    },
+  },
+  {
+    key: "input_tokens",
+    get label() {
+      return msg("common.inputTokens");
+    },
+  },
+  {
+    key: "output_tokens",
+    get label() {
+      return msg("common.outputTokens");
+    },
+  },
 ];
 const cell = "px-4 py-3 text-right align-middle tabular-nums";
-const tokens = (value: string) => BigInt(value).toLocaleString();
+const tokens = (value: string) => BigInt(value).toLocaleString(locale());
 
 export function TokenUsagePanel() {
+  const t = useMessages();
+
   const id = useId();
   const [offset, setOffset] = useState(0);
   const [preset, setPreset] = useState("30");
@@ -47,12 +65,12 @@ export function TokenUsagePanel() {
   });
   const data = query.data;
   return (
-    <section aria-label="Token usage">
+    <section aria-label={t("common.tokenUsage")}>
       <div className="mb-5 flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-medium">Token usage</h2>
+          <h2 className="text-base font-medium">{t("common.tokenUsage")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Recorded consumption across all accounts · {rangeLabel(filter)}
+            {t("admin.recordedConsumptionAcrossAllAccounts")} {rangeLabel(filter)}
           </p>
         </div>
         <Button
@@ -62,7 +80,7 @@ export function TokenUsagePanel() {
           onClick={() => void query.refetch()}
         >
           <RefreshCw />
-          Refresh usage
+          {t("common.refreshUsage")}
         </Button>
       </div>
       <form
@@ -70,7 +88,7 @@ export function TokenUsagePanel() {
         onSubmit={(event) => {
           event.preventDefault();
           if (!validRange(draft.from, draft.to) || draft.to > today) {
-            setRangeError("Choose a valid range of up to 366 days, ending today or earlier.");
+            setRangeError(t("admin.chooseAValidRangeOfUpTo366"));
             return;
           }
           setPreset("custom");
@@ -80,7 +98,7 @@ export function TokenUsagePanel() {
         <label className="grid gap-1.5 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <CalendarDays className="size-3.5" />
-            Date range
+            {t("common.dateRange")}
           </span>
           <NativeSelect
             value={preset}
@@ -89,15 +107,15 @@ export function TokenUsagePanel() {
               if (event.target.value !== "custom") applyRange(presetRange(event.target.value));
             }}
           >
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="month">This month</option>
-            <option value="all">All time</option>
-            <option value="custom">Custom</option>
+            <option value="7">{t("common.last7Days")}</option>
+            <option value="30">{t("common.last30Days")}</option>
+            <option value="month">{t("common.thisMonth")}</option>
+            <option value="all">{t("common.allTime")}</option>
+            <option value="custom">{t("common.custom")}</option>
           </NativeSelect>
         </label>
         <label htmlFor={`${id}-from`} className="grid gap-1.5 text-xs text-muted-foreground">
-          From (UTC)
+          {t("common.fromUTC")}
           <Input
             id={`${id}-from`}
             type="date"
@@ -112,7 +130,7 @@ export function TokenUsagePanel() {
           />
         </label>
         <label htmlFor={`${id}-to`} className="grid gap-1.5 text-xs text-muted-foreground">
-          To (UTC)
+          {t("common.toUTC")}
           <Input
             id={`${id}-to`}
             type="date"
@@ -127,7 +145,7 @@ export function TokenUsagePanel() {
           />
         </label>
         <Button type="submit" variant="outline" size="default" disabled={query.isFetching}>
-          Apply dates
+          {t("common.applyDates")}
         </Button>
       </form>
       {rangeError && (
@@ -137,7 +155,7 @@ export function TokenUsagePanel() {
       )}
       {query.error && (
         <p role="alert" className="mb-4 text-sm text-destructive">
-          Could not refresh usage: {errorMessage(query.error)}
+          {t("admin.couldNotRefreshUsage")} {errorMessage(query.error)}
         </p>
       )}
       {query.isPending ? (
@@ -150,9 +168,9 @@ export function TokenUsagePanel() {
                 role="alert"
                 className="mb-4 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm text-warning"
               >
-                Usage is unavailable for {data.unavailable_users}{" "}
-                {data.unavailable_users === 1 ? "account" : "accounts"}. Totals include readable
-                accounts only. Refresh to try again.
+                {t("admin.usageIsUnavailableFor")} {data.unavailable_users}{" "}
+                {data.unavailable_users === 1 ? "account" : "accounts"}
+                {t("admin.totalsIncludeReadableAccountsOnlyRefreshToTry")}
               </p>
             )}
             <dl className="mb-6 grid gap-3 sm:grid-cols-3">
@@ -191,11 +209,11 @@ export function TokenUsagePanel() {
             />
             <div className="relative overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-sm">
-                <caption className="sr-only">Recorded token consumption by user</caption>
+                <caption className="sr-only">{t("admin.recordedTokenConsumptionByUser")}</caption>
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3 text-left" scope="col">
-                      Account
+                      {t("common.account")}
                     </th>
                     {columns.map(({ key, label }) => (
                       <th key={key} className={cell} scope="col">
@@ -210,7 +228,7 @@ export function TokenUsagePanel() {
                       <th scope="row" className="px-4 py-3 text-left font-normal">
                         <span className="block font-medium">{user.username}</span>
                         <span className="mt-1 block text-xs text-muted-foreground">
-                          {user.role === "admin" ? "Administrator" : "User"}
+                          {user.role === "admin" ? t("common.administrator") : t("common.user")}
                           {user.disabled && " · Disabled"}
                         </span>
                       </th>
@@ -222,7 +240,7 @@ export function TokenUsagePanel() {
                         ))
                       ) : (
                         <td colSpan={3} className={`${cell} text-muted-foreground`}>
-                          Usage unavailable
+                          {t("admin.usageUnavailable")}
                         </td>
                       )}
                     </tr>
@@ -230,13 +248,15 @@ export function TokenUsagePanel() {
                 </tbody>
               </table>
               {!data.items.length && (
-                <p className="p-4 text-sm text-muted-foreground">No accounts on this page.</p>
+                <p className="p-4 text-sm text-muted-foreground">
+                  {t("admin.noAccountsOnThisPage")}
+                </p>
               )}
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
               <p>
-                {data.user_count} {data.user_count === 1 ? "account" : "accounts"} · Updated{" "}
-                {new Date(data.as_of * 1000).toLocaleString()}
+                {data.user_count} {data.user_count === 1 ? "account" : "accounts"}{" "}
+                {t("common.updated")} {new Date(data.as_of * 1000).toLocaleString(locale())}
               </p>
               {(offset > 0 || data.has_more) && (
                 <div className="flex gap-2">
@@ -246,7 +266,7 @@ export function TokenUsagePanel() {
                     disabled={!offset || query.isFetching}
                     onClick={() => setOffset(Math.max(0, offset - data.limit))}
                   >
-                    Previous users
+                    {t("admin.previousUsers")}
                   </Button>
                   <Button
                     size="sm"
@@ -254,14 +274,13 @@ export function TokenUsagePanel() {
                     disabled={!data.has_more || query.isFetching}
                     onClick={() => setOffset(offset + data.limit)}
                   >
-                    Next users
+                    {t("common.nextUsers")}
                   </Button>
                 </div>
               )}
             </div>
             <p className="mt-4 text-xs leading-5 text-muted-foreground">
-              Input includes cached tokens. Active responses appear after their usage is recorded.
-              Updates every 30 seconds while this page is open.
+              {t("admin.inputIncludesCachedTokensActiveResponsesAppearAfter")}
             </p>
           </>
         )

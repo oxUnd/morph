@@ -15,6 +15,7 @@ import {
 } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { useFilePages } from "@/hooks/use-file-pages";
+import { useMessages, valueLabel } from "@/i18n";
 import { api } from "@/lib/api";
 import { fileMentionQuery } from "@/lib/file-mentions";
 import { fileUri, type ManagedFile } from "@/lib/files";
@@ -143,6 +144,8 @@ function MentionOptions({
   pending?: boolean;
   error?: boolean;
 }) {
+  const t = useMessages();
+
   const [selected, setSelected] = useState(0);
   const candidates = new Map<string, { resource: InputResource; attached: boolean }>();
   for (const { file } of files)
@@ -201,7 +204,7 @@ function MentionOptions({
       <div
         id={id}
         role="listbox"
-        aria-label="Mention a resource"
+        aria-label={t("chat.mentionAResource")}
         className="max-h-64 overflow-auto p-1"
       >
         {options.map(({ resource, attached }, index) => (
@@ -228,9 +231,9 @@ function MentionOptions({
             <span className="min-w-0 flex-1">
               <span className="block truncate">{resource.name}</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {attached ? "Attached · " : ""}
-                {resource.file?.type === "directory" ? "folder" : resource.kind}
-                {resource.count !== undefined ? ` · ${resource.count} cards` : ""} ·{" "}
+                {attached ? t("common.attached") : ""}
+                {valueLabel(resource.file?.type === "directory" ? "folder" : resource.kind)}
+                {resource.count !== undefined ? t("canvas.cards", { count: resource.count }) : ""} ·{" "}
                 {resource.file ? `${resource.file.root}/${resource.file.path}` : resource.uri}
               </span>
             </span>
@@ -239,16 +242,16 @@ function MentionOptions({
         {!options.length && (
           <p role="status" className="px-2 py-3 text-xs text-muted-foreground">
             {pending
-              ? "Loading conversation files…"
+              ? t("chat.loadingConversationFiles")
               : error
-                ? "Could not load conversation files."
-                : "No matching resources."}
+                ? t("chat.couldNotLoadConversationFiles")
+                : t("chat.noMatchingResources")}
           </p>
         )}
       </div>
       {(loadMore || matches.length > options.length) && (
         <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-          {matches.length > options.length && <p>Type more to narrow the results.</p>}
+          {matches.length > options.length && <p>{t("chat.typeMoreToNarrowTheResults")}</p>}
           {loadMore && (
             <button
               type="button"
@@ -257,7 +260,7 @@ function MentionOptions({
               onMouseDown={(event) => event.preventDefault()}
               onClick={loadMore}
             >
-              {pending ? "Loading…" : "Load earlier files"}
+              {pending ? t("common.loading") : t("chat.loadEarlierFiles")}
             </button>
           )}
         </div>
@@ -267,6 +270,8 @@ function MentionOptions({
 }
 
 function SessionMentionOptions(props: PickerProps & { sessionId: string }) {
+  const t = useMessages();
+
   const streams = useContext(SessionStreamContext);
   const store = streams?.get(props.sessionId).canvas;
   const empty = () => undefined;
@@ -307,7 +312,7 @@ function SessionMentionOptions(props: PickerProps & { sessionId: string }) {
     ? [
         {
           uri: canvasUri({ session: props.sessionId }),
-          name: "Entire canvas",
+          name: t("common.entireCanvas"),
           kind: "canvas" as const,
           count: canvasInputResources(state.document, props.sessionId).length,
         },
@@ -315,7 +320,7 @@ function SessionMentionOptions(props: PickerProps & { sessionId: string }) {
         ...(templates.data?.items.flatMap((template) => [
           {
             uri: canvasUri({ session: props.sessionId, template: template.id }),
-            name: template.name ?? template.value?.name ?? "Canvas template",
+            name: template.name ?? template.value?.name ?? t("chat.canvasTemplate"),
             kind: "template" as const,
             count: template.value?.document?.items.length,
           },
@@ -373,6 +378,8 @@ export function FileMentionInput({
   onPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   onSubmit: () => void;
 }) {
+  const t = useMessages();
+
   const editor = useRef<HTMLDivElement>(null);
   const picker = useRef<PickerHandle>(null);
   const composing = useRef(false);
@@ -479,7 +486,7 @@ export function FileMentionInput({
       <div
         ref={editor}
         role="textbox"
-        aria-label={running ? "Feedback for current turn" : "Message"}
+        aria-label={running ? t("chat.feedbackForCurrentTurn") : t("common.message")}
         aria-multiline="true"
         aria-disabled={disabled}
         aria-autocomplete="list"
@@ -488,7 +495,7 @@ export function FileMentionInput({
         contentEditable={!disabled}
         suppressContentEditableWarning
         tabIndex={disabled ? -1 : 0}
-        data-placeholder={running ? "Add a correction or more context…" : "Message Morph…"}
+        data-placeholder={running ? t("chat.addACorrectionOrMoreContext") : t("chat.messageMorph")}
         className="max-h-[180px] min-h-[38px] overflow-y-auto whitespace-pre-wrap break-words px-2 py-2 text-sm leading-6 outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
         onInput={() => {
           if (editor.current?.innerHTML === "<br>") editor.current.replaceChildren();

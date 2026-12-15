@@ -1,11 +1,27 @@
 import { Brain, ChevronRight, MessageSquareText, ScanSearch } from "lucide-react";
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { msg } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 const processNotes = {
-  reasoning: { label: "Reasoning", Icon: Brain },
-  thought: { label: "Thinking", Icon: MessageSquareText },
-  reflection: { label: "Reflection", Icon: ScanSearch },
+  reasoning: {
+    get label() {
+      return msg("common.reasoning");
+    },
+    Icon: Brain,
+  },
+  thought: {
+    get label() {
+      return msg("common.thinking");
+    },
+    Icon: MessageSquareText,
+  },
+  reflection: {
+    get label() {
+      return msg("common.reflection");
+    },
+    Icon: ScanSearch,
+  },
 } as const;
 
 export const ReasoningBlock = memo(function ReasoningBlock({
@@ -57,7 +73,7 @@ export const ReasoningBlock = memo(function ReasoningBlock({
       {expandable && (
         <button
           type="button"
-          aria-label={streaming ? `${label} In progress` : label}
+          aria-label={streaming ? msg("chat.inProgress", { 0: label }) : label}
           aria-expanded={open}
           aria-controls={id}
           className={cn(

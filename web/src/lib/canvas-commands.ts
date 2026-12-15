@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import {
   bounds,
   CANVAS_LIMIT,
@@ -14,7 +15,7 @@ export function duplicateCanvasItems(document: CanvasDocument, selected: string[
   const ids = canvasSelection(document.items, selected);
   const source = document.items.filter((item) => ids.has(item.id));
   if (canvasObjectCount(document.items) + source.length > CANVAS_LIMIT)
-    throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+    throw new Error(msg("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
   const replacements = new Map(source.map((item) => [item.id, crypto.randomUUID()]));
   const copies = source.map((item) => ({
     ...item,
@@ -71,7 +72,7 @@ export function createCanvasItem(kind: "note" | "image" | "frame", point: Point)
   return kind === "note"
     ? { ...geometry, kind, text: "" }
     : kind === "frame"
-      ? { ...geometry, kind, title: "Untitled frame" }
+      ? { ...geometry, kind, title: msg("canvas.untitledFrame") }
       : { ...geometry, kind: "generation", modality: "image", prompt: "", status: "idle" };
 }
 
@@ -82,7 +83,7 @@ export function groupCanvasItems(
   const members = document.items.filter((item) => selected.includes(item.id));
   const rect = bounds(members);
   if (!rect || rect.width > 2352 || rect.height > 2328)
-    throw new Error("Select a smaller group of items to fit in one frame.");
+    throw new Error(msg("canvas.selectASmallerGroupOfItemsToFit"));
   const frame = {
     ...createCanvasItem("frame", { x: rect.x - 24, y: rect.y - 48 }),
     width: rect.width + 48,

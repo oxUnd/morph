@@ -1,15 +1,18 @@
+import { locale, useMessages } from "@/i18n";
 import type { ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 
 function Timestamp({ value, label }: { value: number | null | undefined; label: string }) {
+  const t = useMessages();
+
   const date = typeof value === "number" && value > 0 ? new Date(value * 1000) : null;
   const valid = date && Number.isFinite(date.getTime());
   return (
     <span className="flex items-baseline justify-between gap-2 whitespace-nowrap">
       <span>{label}</span>
       {valid ? (
-        <time dateTime={date.toISOString()} title={date.toLocaleString()}>
-          {date.toLocaleString(undefined, {
+        <time dateTime={date.toISOString()} title={date.toLocaleString(locale())}>
+          {date.toLocaleString(locale(), {
             year: "numeric",
             month: "2-digit",
             day: "2-digit",
@@ -19,7 +22,7 @@ function Timestamp({ value, label }: { value: number | null | undefined; label: 
           })}
         </time>
       ) : (
-        <span title={`${label} time unavailable`}>—</span>
+        <span title={t("files.timeUnavailable", { 0: label })}>—</span>
       )}
     </span>
   );
@@ -34,6 +37,8 @@ export function FileTimestamps({
   id: string;
   className?: string;
 }) {
+  const t = useMessages();
+
   return (
     <span
       id={id}
@@ -42,8 +47,8 @@ export function FileTimestamps({
         className,
       )}
     >
-      <Timestamp label="Created" value={file.created_at} />
-      <Timestamp label="Modified" value={file.modified_at} />
+      <Timestamp label={t("common.created")} value={file.created_at} />
+      <Timestamp label={t("common.modified")} value={file.modified_at} />
     </span>
   );
 }

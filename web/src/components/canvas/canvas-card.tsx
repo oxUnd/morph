@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import { useMessages } from "@/i18n";
 import { CANVAS_CARD_HEADER_HEIGHT, CANVAS_CARD_TITLE_SIZE, type Rect } from "@/lib/canvas";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +49,8 @@ export function CanvasCard({
   autoHeight?: boolean;
   onMeasure?: (size: { width: number; height: number }) => void;
 }) {
+  const t = useMessages();
+
   const element = useRef<HTMLElement>(null);
   const measured = useRef(onMeasure);
   measured.current = onMeasure;
@@ -82,7 +85,7 @@ export function CanvasCard({
     >
       <button
         type="button"
-        aria-label={selectionLabel ?? `Select ${title}`}
+        aria-label={selectionLabel ?? t("common.select", { 0: title })}
         aria-pressed={selected}
         title={title}
         style={{
@@ -114,8 +117,8 @@ export function CanvasCard({
       {resizable && (
         <button
           type="button"
-          aria-label="Resize canvas item"
-          title="Drag to resize; use arrow keys for precise sizing"
+          aria-label={t("canvas.resizeCanvasItem")}
+          title={t("canvas.dragToResizeUseArrowKeysForPrecise")}
           className="absolute -bottom-2 -right-2 flex size-5 cursor-nwse-resize touch-none items-center justify-center rounded border border-primary bg-card text-primary shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onPointerDown={onResize}
           onKeyDown={onKeyDown}

@@ -1,6 +1,7 @@
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { msg } from "@/i18n";
 import { type FileReference, fileKey, fileReference } from "./files";
 
 interface MarkdownNode {
@@ -51,7 +52,7 @@ export function responseFiles(content: string): ResponseFile[] {
     const previous = files.get(key);
     files.set(key, {
       reference,
-      label: image ? node.alt || "Image" : (previous?.label ?? "File"),
+      label: image ? node.alt || msg("common.image") : (previous?.label ?? msg("common.file")),
       image: image || !!previous?.image,
     });
   }

@@ -3,6 +3,7 @@ import { History, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { locale, useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { canvasSchema, canvasSelection } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
@@ -22,6 +23,8 @@ export function CanvasCloudTemplates({
   onSelect: (ids: string[]) => void;
   onError: (error: string) => void;
 }) {
+  const t = useMessages();
+
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [visibility, setVisibility] = useState("personal");
@@ -47,12 +50,11 @@ export function CanvasCloudTemplates({
   }
   return (
     <section
-      aria-label="Synced workflow templates"
+      aria-label={t("canvas.syncedWorkflowTemplates")}
       className="mb-3 space-y-2 border-b border-border pb-3 text-xs"
     >
       <p className="text-muted-foreground">
-        Synced templates are available across devices. Board templates are visible to invited
-        members.
+        {t("canvas.syncedTemplatesAreAvailableAcrossDevicesBoardTemplates")}
       </p>
       {templates.data?.items.map((template) => (
         <div key={template.id} className="flex gap-1">
@@ -74,19 +76,17 @@ export function CanvasCloudTemplates({
                 if (store.getSnapshot().error) throw new Error(store.getSnapshot().error as string);
                 onSelect(merged.items.slice(snapshot.items.length).map((item) => item.id));
                 if (resource.value.references_cleared)
-                  onError(
-                    "Template reused. Its files belonged to another owner; add your own references before running.",
-                  );
+                  onError(t("canvas.templateReusedItsFilesBelongedToAnotherOwner"));
               })
             }
           >
             <Sparkles />
-            {template.name || "Untitled template"}
+            {template.name || t("canvas.untitledTemplate")}
           </Button>
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={`Delete synced template ${template.name}`}
+            aria-label={t("canvas.deleteSyncedTemplate", { 0: template.name })}
             disabled={busy || store.getSnapshot().role === "viewer"}
             onClick={() =>
               void perform(() =>
@@ -105,9 +105,9 @@ export function CanvasCloudTemplates({
       ))}
       {templates.isError && (
         <p role="alert">
-          Could not load synced templates.{" "}
+          {t("canvas.couldNotLoadSyncedTemplates")}{" "}
           <Button size="xs" variant="ghost" onClick={() => void templates.refetch()}>
-            Retry
+            {t("common.retry")}
           </Button>
         </p>
       )}
@@ -142,25 +142,25 @@ export function CanvasCloudTemplates({
         >
           <Input
             density="compact"
-            aria-label="Synced template name"
+            aria-label={t("canvas.syncedTemplateName")}
             maxLength={200}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Template name"
+            placeholder={t("common.templateName")}
           />
           <div className="flex gap-2">
             <CanvasSelect
-              aria-label="Template visibility"
+              aria-label={t("canvas.templateVisibility")}
               value={visibility}
               className="flex-1"
               onValueChange={(value) => setVisibility(value)}
               options={[
-                { value: "personal", label: "Only me · all devices" },
-                { value: "board", label: "This board's members" },
+                { value: "personal", label: t("canvas.onlyMeAllDevices") },
+                { value: "board", label: t("canvas.thisBoardSMembers") },
               ]}
             />
             <Button size="xs" disabled={busy || !name.trim()}>
-              Save synced template
+              {t("canvas.saveSyncedTemplate")}
             </Button>
           </div>
         </form>
@@ -176,6 +176,8 @@ export function CanvasProjectHistory({
   store: CanvasStore;
   onError: (error: string) => void;
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const history = useQuery({
@@ -187,7 +189,7 @@ export function CanvasProjectHistory({
   if (!store.getSnapshot().serverRuns || store.getSnapshot().role === "viewer") return null;
   return (
     <CanvasMenu
-      label="Canvas project history"
+      label={t("canvas.canvasProjectHistory")}
       align="end"
       open={open}
       onOpenChange={setOpen}
@@ -195,20 +197,19 @@ export function CanvasProjectHistory({
         <Button
           size="toolbar-icon"
           variant="ghost"
-          aria-label="Project history"
-          title="Project history"
+          aria-label={t("canvas.projectHistory")}
+          title={t("canvas.projectHistory")}
         >
           <History />
         </Button>
       }
     >
       <p className="p-2 text-xs text-muted-foreground">
-        Restore a saved board snapshot. The current board is retained in history when the
-        restoration saves.
+        {t("canvas.restoreASavedBoardSnapshotTheCurrentBoard")}
       </p>
       {history.isPending && (
         <p role="status" className="p-2 text-xs">
-          Loading history…
+          {t("canvas.loadingHistory")}
         </p>
       )}
       {history.data?.items.map((entry) => (
@@ -232,20 +233,22 @@ export function CanvasProjectHistory({
               .finally(() => setBusy(false));
           }}
         >
-          {new Date(entry.updated_at).toLocaleString()}
-          <span>Restore</span>
+          {new Date(entry.updated_at).toLocaleString(locale())}
+          <span>{t("common.restore")}</span>
         </Button>
       ))}
       {history.isError && (
         <p role="alert" className="p-2 text-xs">
-          Could not load history.{" "}
+          {t("canvas.couldNotLoadHistory")}{" "}
           <Button size="xs" variant="ghost" onClick={() => void history.refetch()}>
-            Retry
+            {t("common.retry")}
           </Button>
         </p>
       )}
       {history.data && !history.data.items.length && (
-        <p className="p-2 text-xs text-muted-foreground">Previous saved boards will appear here.</p>
+        <p className="p-2 text-xs text-muted-foreground">
+          {t("canvas.previousSavedBoardsWillAppearHere")}
+        </p>
       )}
     </CanvasMenu>
   );

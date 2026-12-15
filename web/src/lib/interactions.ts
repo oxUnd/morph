@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { AskUserData } from "@/types/api";
 
 export type ApprovalDecision = "approve" | "reject" | "always";
@@ -11,12 +12,12 @@ export function interactionLabel(message: string): string {
   switch (message.trim()) {
     case "tool_approval":
     case "approval_required":
-      return "Tool approval requested.";
+      return msg("common.toolApprovalRequested");
     case "operation_approval":
     case "operation_approval_required":
-      return "Operation approval requested.";
+      return msg("common.operationApprovalRequested");
     case "interaction_required":
-      return "Input requested.";
+      return msg("common.inputRequested");
     default:
       return message;
   }
@@ -64,15 +65,16 @@ export function validateAskUser(
   if (answers.length < min) {
     return {
       valid: false,
-      reason: min === 1 ? "Choose one answer." : `Choose at least ${min} answers.`,
+      reason:
+        min === 1 ? msg("common.chooseOneAnswer") : msg("common.chooseAtLeastAnswers", { 0: min }),
       answers,
     };
   }
   if (max > 0 && answers.length > max) {
-    return { valid: false, reason: `Choose no more than ${max} answers.`, answers };
+    return { valid: false, reason: msg("common.chooseNoMoreThanAnswers", { 0: max }), answers };
   }
   if (data.selection_mode !== "multi" && answers.length > 1) {
-    return { valid: false, reason: "Choose only one answer.", answers };
+    return { valid: false, reason: msg("common.chooseOnlyOneAnswer"), answers };
   }
   return { valid: true, reason: null, answers };
 }

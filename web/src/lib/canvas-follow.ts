@@ -1,3 +1,4 @@
+import { locale, msg, valueLabel } from "@/i18n";
 import type { api } from "./api";
 import type { CanvasGeneration } from "./canvas-creative";
 import type { ManagedFile, MediaInfo } from "./files";
@@ -16,6 +17,7 @@ export type Source = {
 };
 type Choice = { value: string; label: string };
 type Field = {
+  duration: boolean;
   label: string;
   display: string;
   value: string;
@@ -50,12 +52,24 @@ function clipLimit(
     for (const s of clips) {
       const length = s.info?.duration_seconds;
       if (!length)
-        return { error: `Cannot read the length of ${s.label}. Check the file or replace it.` };
+        return { error: msg("canvas.cannotReadTheLengthOfCheckTheFile", { 0: s.label }) };
       if (length < min)
-        return { error: `${s.label} is ${length}s. Reference ${kind} must be at least ${min}s.` };
+        return {
+          error: msg("canvas.isSReferenceMustBeAtLeastS", {
+            0: s.label,
+            1: length,
+            2: valueLabel(kind),
+            3: min,
+          }),
+        };
       if (max && length > max)
         return {
-          error: `${s.label} is ${length}s. Reference limit: ${max}s per ${kind}. Trim the source or change model.`,
+          error: msg("canvas.isSReferenceLimitSPerTrimThe", {
+            0: s.label,
+            1: length,
+            2: max,
+            3: valueLabel(kind),
+          }),
           trim: kind === "video" ? { source: s, length: max, minimum: min } : undefined,
         };
     }
@@ -65,7 +79,11 @@ function clipLimit(
         .sort((a, b) => (b.info?.duration_seconds ?? 0) - (a.info?.duration_seconds ?? 0))[0];
       const length = Math.floor(((source.info?.duration_seconds ?? 0) - sum + total) * 1000) / 1000;
       return {
-        error: `Combined ${kind} length is ${Number(sum.toFixed(3))}s. Limit: ${total}s. Trim or remove a reference.`,
+        error: msg("canvas.combinedLengthIsSLimitSTrimOr", {
+          0: valueLabel(kind),
+          1: Number(sum.toFixed(3)),
+          2: total,
+        }),
         trim:
           kind === "video" && length >= Math.max(1, min)
             ? { source, length, minimum: min }
@@ -119,9 +137,10 @@ export function followSettings(
           ? v
           : mediaAspectRatio({ width: Number(v.split("x")[0]), height: Number(v.split("x")[1]) }) ||
             v;
-    const name = duration ? "length" : "aspect ratio";
+    const name = duration ? msg("common.length") : msg("common.ratio");
     const options: Choice[] = [];
-    if (primary) options.push({ value: "auto", label: `Follow reference · ${primary.label}` });
+    if (primary)
+      options.push({ value: "auto", label: msg("canvas.followReference", { 0: primary.label }) });
     for (const s of choices)
       options.push({
         value: `node:${s.id}`,
@@ -130,16 +149,18 @@ export function followSettings(
     const fallback = duration
       ? `${controls.default_duration}s`
       : video
-        ? "Auto"
+        ? msg("common.autoLabel")
         : format(controls.default_size);
     options.push({
       value: "model",
-      label: `Model default${fallback && fallback !== "0s" ? ` · ${fallback}` : ""}`,
+      label: msg("canvas.modelDefaultWithValue", {
+        0: fallback && fallback !== "0s" ? ` · ${fallback}` : "",
+      }),
     });
     options.push(
       ...supported.map((v) => ({
         value: `set:${v}`,
-        label: duration ? `${v} seconds` : video ? v : `${format(v)} · ${v}`,
+        label: duration ? msg("common.seconds", { 0: v }) : video ? v : `${format(v)} · ${v}`,
       })),
     );
     const value = manual !== undefined ? `set:${manual}` : chosen || (primary ? "auto" : "model");
@@ -147,24 +168,25 @@ export function followSettings(
       manual !== undefined
         ? format(String(manual))
         : fallback === "0s"
-          ? "Default"
-          : fallback || "Default";
+          ? msg("common.default")
+          : fallback || msg("common.default");
     if (
       manual !== undefined &&
       !supported.includes(String(manual)) &&
       !(key === "size" && manual === "2k" && controls.default_size === "2048x2048")
     )
-      errors.push(`Unsupported ${name}. Choose another value or model.`);
+      errors.push(msg("canvas.unsupportedChooseAnotherValueOrModel", { 0: name }));
     if (linked) {
-      display = "Pending";
+      display = msg("common.pending");
       if (!selected) {
-        errors.push(`Linked ${name} source removed. Choose another reference.`);
-        display = "Missing";
+        errors.push(msg("canvas.linkedSourceRemovedChooseAnotherReference", { 0: name }));
+        display = msg("common.missing");
       } else if (selected.file) {
         const target = raw(selected);
         const match = duration ? supported.find((v) => v === target) : nearest(supported, target);
-        display = target ? format(target) : "Unknown";
-        if (!target) errors.push(`Cannot read ${name} from ${selected.label}. Choose a value.`);
+        display = target ? format(target) : msg("common.unknown");
+        if (!target)
+          errors.push(msg("canvas.cannotReadFromChooseAValue", { 0: name, 1: selected.label }));
         else if (
           !match ||
           (!duration && Math.abs(ratioOf(target) / ratioOf(match) - 1) > 0.0300001)
@@ -176,12 +198,19 @@ export function followSettings(
             if (above) alternatives.push(Number(above));
           }
           const nearby = duration
-            ? alternatives.map((v) => `${v}s`).join(" or ")
+            ? new Intl.ListFormat(locale(), { type: "disjunction" }).format(
+                alternatives.map((v) => msg("common.shortSeconds", { s: v })),
+              )
             : match
               ? format(match)
               : "";
           errors.push(
-            `${display} is unavailable for this model. ${nearby ? `Choose ${nearby} or change model.` : "Choose model default or change model."}`,
+            msg("canvas.isUnavailableForThisModel", {
+              0: display,
+              1: nearby
+                ? msg("canvas.chooseOrChangeModel", { 0: nearby })
+                : msg("canvas.chooseModelDefaultOrChangeModel"),
+            }),
           );
         } else {
           display = format(match);
@@ -193,7 +222,8 @@ export function followSettings(
     }
     if (!options.some((o) => o.value === value)) options.unshift({ value, label: display });
     fields.push({
-      label: duration ? "Generation duration" : "Generation aspect ratio",
+      duration,
+      label: duration ? msg("canvas.generationDuration") : msg("canvas.generationAspectRatio"),
       linked,
       display,
       value,

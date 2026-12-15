@@ -1,4 +1,5 @@
 import type { KeyboardEvent, PointerEvent } from "react";
+import { useMessages, valueLabel } from "@/i18n";
 import type { CanvasItem, Rect } from "@/lib/canvas";
 
 const handles = [
@@ -25,6 +26,8 @@ export function FrameHandles({
   onResize: (event: PointerEvent, edge: FrameEdge) => void;
   onKeyDown: (event: KeyboardEvent, edge: FrameEdge) => void;
 }) {
+  const t = useMessages();
+
   return (
     <div
       className="pointer-events-none absolute z-20"
@@ -39,8 +42,11 @@ export function FrameHandles({
             key={edge}
             type="button"
             data-resize={edge}
-            aria-label={`Resize ${frame.title || "frame"} ${label}`}
-            title={`Resize ${label}`}
+            aria-label={t("canvas.resize", {
+              0: frame.title || valueLabel("frame"),
+              1: valueLabel(label.replace(" ", "_")),
+            })}
+            title={t("common.resize", { 0: valueLabel(label.replace(" ", "_")) })}
             className="pointer-events-auto absolute flex touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{
               cursor: `${cursor}-resize`,

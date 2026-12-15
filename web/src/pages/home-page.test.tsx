@@ -158,3 +158,26 @@ it.each(["sidebar", "header"])(
     expect(screen.queryByRole("button", { name: "Close navigation" })).toBeNull();
   },
 );
+
+it("opens language settings from the signed-in name and remembers the override", async () => {
+  vi.spyOn(api, "me").mockResolvedValue({ user_id: "tester", username: "tester", role: "user" });
+  vi.spyOn(api, "listSessions").mockResolvedValue({
+    items: [],
+    limit: 50,
+    offset: 0,
+    has_more: false,
+  });
+  setAuth("fixture-token", "tester");
+  const app = mount("/workspace");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "tester · Settings" }));
+  const language = await screen.findByRole("combobox", { name: "Language" });
+  expect(app.state.location.pathname).toBe("/settings");
+  expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+  expect(screen.getAllByRole("option")).toHaveLength(4);
+  await user.selectOptions(language, "English");
+  expect(localStorage.getItem("morph_locale")).toBe("en");
+  await user.selectOptions(language, "Follow browser");
+  expect(localStorage.getItem("morph_locale")).toBeNull();
+  app.unmount();
+});

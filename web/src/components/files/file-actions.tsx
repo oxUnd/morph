@@ -1,4 +1,5 @@
 import { CornerDownLeft, PanelsTopLeft } from "lucide-react";
+import { useMessages } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import { useFileManager } from "@/lib/file-context";
 import { fileKey, type ManagedFile } from "@/lib/files";
@@ -18,6 +19,8 @@ export function FileActions({
   menu?: boolean;
   onAction?: () => void;
 }) {
+  const t = useMessages();
+
   const manager = useFileManager();
   const canvas = useCanvas();
   return (
@@ -33,8 +36,8 @@ export function FileActions({
           icon={PanelsTopLeft}
           menu={menu}
           viewer={viewer}
-          aria-label={`Add ${file.name} to canvas`}
-          label="Add to canvas"
+          aria-label={t("canvas.addToCanvas", { 0: file.name })}
+          label={t("common.addToCanvas")}
           onClick={() =>
             void canvas.addFile(file).then(() => {
               manager?.close();
@@ -54,8 +57,8 @@ export function FileActions({
           icon={CornerDownLeft}
           menu={menu}
           viewer={viewer}
-          aria-label={`Use ${file.name} in next message`}
-          label="Use in message"
+          aria-label={t("files.useInNextMessage", { 0: file.name })}
+          label={t("canvas.useInMessage")}
           onClick={() => {
             manager.attach?.(file);
             onAction?.();

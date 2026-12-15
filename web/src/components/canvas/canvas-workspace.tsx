@@ -16,6 +16,7 @@ import { PanelToggle } from "@/components/ui/panel-toggle";
 import { usePanelPreference } from "@/hooks/use-panel-preference";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile, canvasObjectCount } from "@/lib/canvas";
 import { CanvasContext, useCanvas } from "@/lib/canvas-context";
@@ -36,6 +37,8 @@ export function CanvasWorkspace({
   shared?: boolean;
   onExit?: () => void;
 }) {
+  const t = useMessages();
+
   const stream = useSessionStreams().get(sessionId);
   const store = stream.canvas;
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -134,7 +137,7 @@ export function CanvasWorkspace({
       if (reveal) open();
       await store.load();
       const state = store.getSnapshot();
-      if (!state.ready) throw new Error("Open the canvas successfully before adding files.");
+      if (!state.ready) throw new Error(t("canvas.openTheCanvasSuccessfullyBeforeAddingFiles"));
       const items = state.document.items;
       const additions = files.filter(
         (file, index) =>
@@ -148,7 +151,7 @@ export function CanvasWorkspace({
           ).length >
         CANVAS_LIMIT
       )
-        throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+        throw new Error(t("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
       const rect = bounds(items);
       const added: CanvasItem[] = [];
       const selection: string[] = [];
@@ -193,7 +196,7 @@ export function CanvasWorkspace({
       }
       setError("");
     },
-    [open, store],
+    [open, store, t],
   );
   useEffect(() => {
     if (visible && !state.ready) return;
@@ -214,7 +217,7 @@ export function CanvasWorkspace({
         .fileMeta(sessionId, { path: "", artifact: item.artifact.id })
         .then((file) => addFiles([file], false))
         .catch((error: unknown) =>
-          setError(`Could not add generated result: ${errorMessage(error)}`),
+          setError(t("canvas.couldNotAddGeneratedResult", { 0: errorMessage(error) })),
         );
     }
   }, [
@@ -227,6 +230,7 @@ export function CanvasWorkspace({
     stream,
     sessionId,
     addFiles,
+    t,
   ]);
   const context = useMemo(
     () => ({
@@ -270,7 +274,7 @@ export function CanvasWorkspace({
             {children}
             {visible && !shared && (
               <PanelResizeHandle
-                label="Resize conversation and canvas"
+                label={t("canvas.resizeConversationAndCanvas")}
                 controls={chatId}
                 edge="right"
                 width={panel.width}
@@ -318,7 +322,7 @@ export function CanvasWorkspace({
                     if (!stream.attachResources(resources)) {
                       setError(
                         stream.getSnapshot().error ??
-                          "Selection exceeds the message limit of 64 resources. Select fewer cards.",
+                          t("canvas.selectionExceedsTheMessageLimitOf64Resources"),
                       );
                       return;
                     }
@@ -343,12 +347,14 @@ export function CanvasWorkspace({
 }
 
 export function CanvasButton() {
+  const t = useMessages();
+
   const canvas = useCanvas();
   if (!canvas) return null;
   return (
     <PanelToggle
       icon={PanelsTopLeft}
-      label="Canvas"
+      label={t("common.canvas")}
       open={canvas.visible}
       onClick={() => (canvas.visible ? canvas.close() : canvas.open())}
     />

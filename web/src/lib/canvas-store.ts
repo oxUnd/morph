@@ -1,3 +1,4 @@
+import { diagnostic, msg } from "@/i18n";
 import { ApiError, api, errorMessage, isApiError } from "./api";
 import { getToken } from "./auth";
 import {
@@ -138,14 +139,14 @@ export class CanvasStore {
       .listCanvas(this.sessionId)
       .then(async (response) => {
         const { nodes } = response;
-        if (getToken() !== this.owner) throw new Error("The signed-in account changed.");
+        if (getToken() !== this.owner) throw new Error(msg("canvas.theSignedInAccountChanged"));
         const records = nodes.filter(isCanvasRecord);
         if (records.length > 1)
-          throw new Error("Multiple saved boards were found. Export them before editing.");
+          throw new Error(msg("canvas.multipleSavedBoardsWereFoundExportThemBefore"));
         const record = records[0];
         const document = record ? canvasSchema.parse(record.meta) : emptyCanvas();
         if (new Set(document.items.map((item) => item.id)).size !== document.items.length)
-          throw new Error("The saved canvas contains duplicate item IDs.");
+          throw new Error(msg("canvas.theSavedCanvasContainsDuplicateItemIDs"));
         this.recordId = record?.revision === "0" ? null : (record?.id ?? null);
         this.saved = JSON.stringify(document);
         this.revision = record?.revision ?? (record ? JSON.stringify(record.meta) : "0");
@@ -181,9 +182,11 @@ export class CanvasStore {
             }
           }
         } catch (error) {
-          this.update({ recoveryError: `Local recovery unavailable: ${errorMessage(error)}` });
+          this.update({
+            recoveryError: msg("canvas.localRecoveryUnavailable", { 0: errorMessage(error) }),
+          });
         }
-        if (getToken() !== this.owner) throw new Error("The signed-in account changed.");
+        if (getToken() !== this.owner) throw new Error(msg("canvas.theSignedInAccountChanged"));
         this.update({
           document: recovered,
           ready: true,
@@ -191,7 +194,7 @@ export class CanvasStore {
           recovered: JSON.stringify(recovered) !== this.saved,
           conflicts,
           error: conflicts.length
-            ? "A recovered draft conflicts with saved changes. Choose which changes to keep."
+            ? msg("canvas.aRecoveredDraftConflictsWithSavedChangesChoose")
             : null,
           operations: response.operation_api ?? false,
           role: response.role ?? "owner",
@@ -222,8 +225,7 @@ export class CanvasStore {
                 dirty: true,
                 recovered: true,
                 offline: true,
-                error:
-                  "Offline draft recovered. Changes stay on this device until the saved board reconnects.",
+                error: msg("canvas.offlineDraftRecoveredChangesStayOnThisDevice"),
               });
               return;
             }
@@ -231,7 +233,7 @@ export class CanvasStore {
             this.update({ recoveryError: errorMessage(failure) });
           }
         }
-        this.update({ error: `Could not open canvas: ${errorMessage(error)}` });
+        this.update({ error: msg("canvas.couldNotOpenCanvas", { 0: errorMessage(error) }) });
       })
       .finally(() => {
         this.loading = null;
@@ -258,12 +260,13 @@ export class CanvasStore {
           continue;
         const target = current.get(item.id);
         if (!target || target.locked)
-          throw new Error("This card changed during the drag. Try again.");
+          throw new Error(msg("canvas.thisCardChangedDuringTheDragTryAgain"));
       }
       return this.change(mergeOrderedCanvas(base, next, latest));
     }
     const merged = mergeCanvas(base, next, latest);
-    if (merged.conflicts.length) throw new Error("This card changed during the drag. Try again.");
+    if (merged.conflicts.length)
+      throw new Error(msg("canvas.thisCardChangedDuringTheDragTryAgain"));
     this.change(merged.document);
   };
 
@@ -291,7 +294,9 @@ export class CanvasStore {
     if (!this.snapshot.ready || this.snapshot.role === "viewer") return;
     const parsed = canvasSchema.safeParse(next);
     if (!parsed.success) {
-      this.update({ error: `Canvas not changed: ${parsed.error.issues[0].message}` });
+      this.update({
+        error: msg("canvas.canvasNotChanged", { 0: diagnostic(parsed.error.issues[0].message) }),
+      });
       return;
     }
     const document = invalidateCanvas(this.snapshot.document, parsed.data);
@@ -328,7 +333,9 @@ export class CanvasStore {
           : undefined,
       )
       .catch((error) => {
-        this.update({ recoveryError: `Local recovery unavailable: ${errorMessage(error)}` });
+        this.update({
+          recoveryError: msg("canvas.localRecoveryUnavailable", { 0: errorMessage(error) }),
+        });
       });
   }
 
@@ -378,7 +385,7 @@ export class CanvasStore {
     )
       return Promise.resolve();
     if (getToken() !== this.owner) {
-      this.update({ error: "Sign in to the original account before saving this canvas." });
+      this.update({ error: msg("canvas.signInToTheOriginalAccountBeforeSaving") });
       return Promise.resolve();
     }
     const document = this.snapshot.document;
@@ -401,15 +408,15 @@ export class CanvasStore {
             if (this.queued) this.drain();
             else this.reconcile(await api.listCanvas(this.sessionId));
             if (error.status === 403 && this.snapshot.role !== "viewer") {
-              this.update({ error: "Canvas not saved: permission denied for this edit." });
+              this.update({ error: msg("canvas.canvasNotSavedPermissionDeniedForThisEdit") });
             }
           } else {
             this.retryable =
               this.snapshot.operations && (!isApiError(error) || error.status >= 500);
-            this.update({ error: `Canvas not saved: ${errorMessage(error)}` });
+            this.update({ error: msg("canvas.canvasNotSaved", { 0: errorMessage(error) }) });
           }
         } catch (failure) {
-          this.update({ error: `Canvas not saved: ${errorMessage(failure)}` });
+          this.update({ error: msg("canvas.canvasNotSaved", { 0: errorMessage(failure) }) });
         }
       })
       .finally(() => {
@@ -447,7 +454,7 @@ export class CanvasStore {
         this.operationId,
         payload,
       );
-      if (response.replayed) throw new ApiError(409, "Reconcile replayed operation.");
+      if (response.replayed) throw new ApiError(409, msg("canvas.reconcileReplayedOperation"));
       this.seq = response.seq;
       this.recordId = response.id;
       this.states = {};
@@ -478,7 +485,7 @@ export class CanvasStore {
             comments: [],
             conflicts: [],
             dirty: false,
-            error: "Canvas access is no longer available.",
+            error: msg("canvas.canvasAccessIsNoLongerAvailable"),
             canUndo: false,
             canRedo: false,
           });
@@ -487,7 +494,10 @@ export class CanvasStore {
           this.base = emptyCanvas();
           this.remote = null;
           void this.recovery.write(emptyCanvas(), emptyCanvas(), false).catch(() => {});
-        } else this.update({ error: `Canvas synchronization failed: ${errorMessage(error)}` });
+        } else
+          this.update({
+            error: msg("canvas.canvasSynchronizationFailed", { 0: errorMessage(error) }),
+          });
       })
       .finally(() => {
         this.syncing = null;
@@ -538,7 +548,7 @@ export class CanvasStore {
         canUndo: false,
         canRedo: false,
         error: this.snapshot.dirty
-          ? "Editing access changed. Reopen with edit access to recover unsaved changes."
+          ? msg("canvas.editingAccessChangedReopenWithEditAccessTo")
           : null,
       });
       this.schedule();
@@ -548,8 +558,8 @@ export class CanvasStore {
       advance();
       if (
         this.retryable ||
-        this.snapshot.error?.startsWith("Canvas synchronization failed:") ||
-        this.snapshot.error?.startsWith("Offline draft recovered.")
+        this.snapshot.error?.startsWith(msg("canvas.canvasSynchronizationFailedLabel")) ||
+        this.snapshot.error?.startsWith(msg("canvas.offlineDraftRecovered"))
       )
         this.update({ error: null });
       this.schedule();
@@ -584,7 +594,7 @@ export class CanvasStore {
       };
       this.update({
         conflicts: merged.conflicts,
-        error: "Some canvas items changed in another editor. Choose which changes to keep.",
+        error: msg("canvas.someCanvasItemsChangedInAnotherEditorChoose"),
       });
       return;
     }

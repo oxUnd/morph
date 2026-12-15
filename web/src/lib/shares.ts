@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { type FileReference, fileKey } from "./files";
 
 export interface ShareLink {
@@ -22,7 +23,7 @@ export interface SharedResponse {
 export const shareIdValid = (id: string) => /^shr_[a-f0-9]{64}$/.test(id);
 
 export function shareUrl(id: string): string {
-  if (!shareIdValid(id)) throw new Error("The server returned an invalid sharing link.");
+  if (!shareIdValid(id)) throw new Error(msg("common.theServerReturnedAnInvalidSharingLink"));
   return new URL(`/share#${id}`, window.location.origin).href;
 }
 

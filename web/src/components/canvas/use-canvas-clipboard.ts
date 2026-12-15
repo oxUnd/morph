@@ -1,4 +1,5 @@
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
+import { msg, quantity } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import type { Point } from "@/lib/canvas";
@@ -19,12 +20,8 @@ function nativeClipboard(target: EventTarget) {
   );
 }
 
-function quantity(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
 function referenceNotice(value: CanvasFragment) {
-  return value.references ? ` with ${quantity(value.references, "frozen reference")}` : "";
+  return value.references ? quantity("canvas.frozen", value.references) : "";
 }
 
 export function useCanvasClipboard({
@@ -68,7 +65,12 @@ export function useCanvasClipboard({
     );
   }
   function copied(value: CanvasFragment) {
-    setNotice(`Copied ${quantity(value.selected.length, "card")}${referenceNotice(value)}.`);
+    setNotice(
+      msg("canvas.copied", {
+        0: quantity("canvas.card", value.selected.length),
+        1: referenceNotice(value),
+      }),
+    );
   }
   function onCopy(event: ClipboardEvent) {
     if (nativeClipboard(event.target) || !window.getSelection()?.isCollapsed || !selected.length)
@@ -104,16 +106,17 @@ export function useCanvasClipboard({
     const active = () => owner && lifecycle.current === owner && token === getToken();
     try {
       onError("");
-      if (store.getSnapshot().role === "viewer") throw new Error("This canvas is read only.");
+      if (store.getSnapshot().role === "viewer")
+        throw new Error(msg("canvas.thisCanvasIsReadOnly"));
       if (value.origin !== window.location.origin)
-        throw new Error("Copy cards from this Morph service before pasting.");
+        throw new Error(msg("canvas.copyCardsFromThisMorphServiceBeforePasting"));
       const files = value.document.items.flatMap((item) =>
         item.kind === "file"
           ? [{ id: item.id, source_id: value.sources[item.id] ?? item.id, file: item.file }]
           : [],
       );
       if (files.length && store.getSnapshot().role !== "owner")
-        throw new Error("Only the conversation owner can paste media into this shared canvas.");
+        throw new Error(msg("canvas.onlyTheConversationOwnerCanPasteMediaInto"));
       const serialized = JSON.stringify(value);
       const previous = repeated.current;
       const count =
@@ -132,13 +135,16 @@ export function useCanvasClipboard({
       );
       busy.current = true;
       setNotice(
-        files.length ? `Copying ${quantity(files.length, "media file")}…` : "Pasting cards…",
+        files.length
+          ? msg("canvas.copying", { 0: quantity("canvas.media", files.length) })
+          : msg("canvas.pastingCards"),
       );
       const transferred = files.length
         ? await api.copyCanvasFiles(sessionId, value.session, files)
         : [];
       if (!active()) return;
-      if (store.getSnapshot().role === "viewer") throw new Error("This canvas is read only.");
+      if (store.getSnapshot().role === "viewer")
+        throw new Error(msg("canvas.thisCanvasIsReadOnly"));
       const pasted = pasteCanvasFragment(
         store.getSnapshot().document,
         value,
@@ -149,7 +155,10 @@ export function useCanvasClipboard({
       onSelect(pasted.selected);
       repeated.current = { value: serialized, point: position, count };
       setNotice(
-        `Pasted ${quantity(pasted.selected.length, "card")}${referenceNotice(value)}. Undo removes this paste.`,
+        msg("canvas.pastedUndoRemovesThisPaste", {
+          0: quantity("canvas.card", pasted.selected.length),
+          1: referenceNotice(value),
+        }),
       );
     } catch (error) {
       if (active()) {
@@ -177,7 +186,7 @@ export function useCanvasClipboard({
     try {
       const value = await readCanvasClipboard();
       if (!lifecycle.current) return;
-      if (!value) throw new Error("Copy canvas cards first, then paste them here.");
+      if (!value) throw new Error(msg("canvas.copyCanvasCardsFirstThenPasteThemHere"));
       await paste(value, position);
     } catch (error) {
       if (lifecycle.current) onError(errorMessage(error));

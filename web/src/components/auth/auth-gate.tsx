@@ -1,11 +1,14 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useMessages } from "@/i18n";
 import { isApiError } from "@/lib/api";
 import { clearAuth, useAuth } from "@/lib/auth";
 import { AuthScreen } from "./auth-screen";
 
 export function AuthGate({ children }: { children: ReactNode }) {
+  const t = useMessages();
+
   const auth = useAuth();
   const user = useCurrentUser();
   if (!auth.token) return <AuthScreen />;
@@ -15,7 +18,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         role="status"
         className="flex min-h-dvh items-center justify-center text-sm text-muted-foreground"
       >
-        Checking your account…
+        {t("common.checkingYourAccount")}
       </div>
     );
   const accessRejected =
@@ -27,14 +30,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6">
         <p role="alert" className="text-sm text-destructive">
-          Could not verify your account.
+          {t("common.couldNotVerifyYourAccount")}
         </p>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => void user.refetch()}>
-            Retry
+            {t("common.retry")}
           </Button>
           <Button variant="ghost" onClick={clearAuth}>
-            Sign out
+            {t("common.signOut")}
           </Button>
         </div>
       </div>

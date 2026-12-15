@@ -4,11 +4,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
+import { useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { useFileManager } from "@/lib/file-context";
 import type { ManagedFile } from "@/lib/files";
 
 export function GenerationPrompt({ file }: { file: ManagedFile }) {
+  const t = useMessages();
+
   const manager = useFileManager();
   const titleId = useId();
   const [open, setOpen] = useState(false);
@@ -29,7 +32,7 @@ export function GenerationPrompt({ file }: { file: ManagedFile }) {
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
     } catch {
-      setError("Could not copy. Check clipboard permissions and try again.");
+      setError(t("chat.couldNotCopyCheckClipboardPermissionsAndTry"));
     }
   }
   async function retry() {
@@ -50,7 +53,7 @@ export function GenerationPrompt({ file }: { file: ManagedFile }) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="View generation prompt">
+        <Button variant="ghost" size="icon-sm" aria-label={t("files.viewGenerationPrompt")}>
           <CircleHelp className="size-4" />
         </Button>
       </Popover.Trigger>
@@ -63,32 +66,32 @@ export function GenerationPrompt({ file }: { file: ManagedFile }) {
       >
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-2">
           <span id={titleId} className="mr-auto text-sm font-medium">
-            Generation prompt
+            {t("files.generationPrompt")}
           </span>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            aria-label="Copy generation prompt"
+            aria-label={t("files.copyGenerationPrompt")}
             disabled={!available}
             onClick={() => void copy()}
           >
             {copied ? <Check /> : <Copy />}
-            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+            <span aria-live="polite">{copied ? t("common.copied") : t("common.copy")}</span>
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            aria-label="Retry generation"
+            aria-label={t("files.retryGeneration")}
             disabled={!available || !manager?.retryGeneration || retrying}
             onClick={() => void retry()}
           >
             <RotateCw />
-            {retrying ? "Sending…" : "Retry"}
+            {retrying ? t("common.sending") : t("common.retry")}
           </Button>
           <Popover.Close asChild>
-            <CloseButton aria-label="Close generation prompt" />
+            <CloseButton aria-label={t("files.closeGenerationPrompt")} />
           </Popover.Close>
         </div>
         {error && (
@@ -97,7 +100,7 @@ export function GenerationPrompt({ file }: { file: ManagedFile }) {
           </p>
         )}
         <div className="min-h-0 overflow-auto overscroll-contain whitespace-pre-wrap break-words p-3 text-sm leading-6 [overflow-wrap:anywhere]">
-          {available ? prompt : "The generation prompt is unavailable for this file."}
+          {available ? prompt : t("files.theGenerationPromptIsUnavailableForThisFile")}
         </div>
       </PopoverContent>
     </Popover.Root>

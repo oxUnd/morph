@@ -2,6 +2,7 @@ import * as Collapsible from "@radix-ui/react-collapsible";
 import { ChevronRight, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "@/components/markdown";
+import { useMessages } from "@/i18n";
 import { toolDisplayName } from "@/lib/tool-labels";
 import { asRecord, spawnedAgentId, toolOutput, toolSummary } from "@/lib/tool-output";
 import { type ToolRun, toolPhase } from "@/lib/tool-presentation";
@@ -12,6 +13,8 @@ import { toolIcon } from "./tool-icons";
 import { ToolParameters } from "./tool-parameters";
 
 export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () => void }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const request = run.events.find((event) => toolPhase(event) === "call");
   const streams = run.events.filter((event) => toolPhase(event) === "stream");
@@ -37,13 +40,13 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
   const label =
     current.status === "running"
       ? streams.length
-        ? "Running"
-        : "Requested"
+        ? t("common.running")
+        : t("common.requested")
       : current.status === "error"
-        ? "Failed"
+        ? t("common.failed")
         : current.status === "stopped"
-          ? "Stopped"
-          : "Done";
+          ? t("common.stopped")
+          : t("common.done");
   const Icon =
     current.status === "running"
       ? Loader2
@@ -105,9 +108,9 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
       <Collapsible.Content className="min-w-0 pb-2 pl-5">
         {process && !output.includes(process) && <pre className={outputClass}>{process}</pre>}
         {result ? (
-          <section aria-label="Result" className="min-w-0 text-sm leading-6">
+          <section aria-label={t("common.result")} className="min-w-0 text-sm leading-6">
             {terminal || !toolOutput(result.result) ? (
-              <pre className={outputClass}>{output || "No output returned."}</pre>
+              <pre className={outputClass}>{output || t("chat.noOutputReturned")}</pre>
             ) : (
               <Markdown content={output} />
             )}
@@ -116,8 +119,8 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
           !process && (
             <p className="py-1 text-xs text-muted-foreground">
               {current.status === "running"
-                ? "Waiting for tool output…"
-                : "Tool stopped before a result was received."}
+                ? t("chat.waitingForToolOutput")
+                : t("chat.toolStoppedBeforeAResultWasReceived")}
             </p>
           )
         )}

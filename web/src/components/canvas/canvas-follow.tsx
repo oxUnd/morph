@@ -3,6 +3,7 @@ import { Link2, Scissors } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { bounds, type CanvasItem, canvasFile, canvasOutputType, intersects } from "@/lib/canvas";
 import {
@@ -127,6 +128,8 @@ export function FollowFields({
   nodeId?: string;
   replace?: (id: string, newId: string) => void;
 }) {
+  const t = useMessages();
+
   if (!follow || (!follow.fields.length && !follow.error)) return null;
   return (
     <div className="space-y-1.5 text-caption">
@@ -135,7 +138,7 @@ export function FollowFields({
           <div key={field.label} className={labeled ? "min-w-0 flex-1" : "contents"}>
             {labeled && (
               <span className="mb-1 block text-muted-foreground">
-                {field.label.replace("Generation ", "").replace(/^./, (s) => s.toUpperCase())}
+                {field.duration ? t("common.duration") : t("common.aspectRatio")}
               </span>
             )}
             <CanvasSelect
@@ -149,7 +152,7 @@ export function FollowFields({
               display={
                 <span className="flex items-center gap-1">
                   {field.linked && <Link2 className="size-3 text-primary" />}
-                  {field.linked && follow.pending ? "Reading…" : field.display}
+                  {field.linked && follow.pending ? t("common.reading") : field.display}
                 </span>
               }
             />
@@ -172,7 +175,8 @@ export function FollowFields({
             className="mr-1"
             onClick={() => change(follow.fields[0].change(`set:${seconds}`))}
           >
-            Use {seconds}s
+            {t("common.use")} {seconds}
+            {t("common.s")}
           </Button>
         ))}
       {follow.trim && !follow.pending && !disabled && (
@@ -203,6 +207,8 @@ function TrimReference({
   store: CanvasStore;
   nodeId?: string;
 }) {
+  const t = useMessages();
+
   const { source, length, minimum } = trim;
   const [start, setStart] = useState(0);
   const [duration, setDuration] = useState(Math.min(360, length));
@@ -228,9 +234,9 @@ function TrimReference({
       const state = store.getSnapshot();
       if (abort.signal.aborted) return;
       if (doc !== state.document || state.role !== "owner")
-        throw new Error("Canvas changed. Find the trimmed copy in Files.");
+        throw new Error(t("canvas.canvasChangedFindTheTrimmedCopyInFiles"));
       const original = doc.items.find((i) => i.id === source.id);
-      if (!original) throw new Error("Source removed. Find the copy in Files.");
+      if (!original) throw new Error(t("canvas.sourceRemovedFindTheCopyInFiles"));
       const id = crypto.randomUUID();
       const card: CanvasItem = {
         id,
@@ -247,7 +253,7 @@ function TrimReference({
       if (card.y > 100000) {
         const area = bounds(doc.items);
         if (!area || area.x + area.width + 48 > 100000)
-          throw new Error("No room for a new card. Find the copy in Files.");
+          throw new Error(t("canvas.noRoomForANewCardFindThe"));
         card.x = area.x + area.width + 48;
         card.y = original.y;
       }
@@ -266,7 +272,7 @@ function TrimReference({
         ),
       });
       if (store.getSnapshot().error)
-        throw new Error(store.getSnapshot().error ?? "Unable to save copy.");
+        throw new Error(store.getSnapshot().error ?? t("canvas.unableToSaveCopy"));
       replace?.(source.id, id);
     } catch (e) {
       if (!abort.signal.aborted) setError(errorMessage(e));
@@ -277,11 +283,11 @@ function TrimReference({
   return (
     <details className="rounded-lg border px-2 py-1.5">
       <summary className="cursor-pointer text-primary [overflow-wrap:anywhere]">
-        Trim a copy · {source.label}
+        {t("common.trimACopy")} {source.label}
       </summary>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <label>
-          Start (s)
+          {t("common.startS")}
           <Input
             density="compact"
             className="w-20"
@@ -294,7 +300,7 @@ function TrimReference({
           />
         </label>
         <label>
-          Length (s)
+          {t("common.lengthS")}
           <Input
             density="compact"
             className="w-20"
@@ -319,11 +325,11 @@ function TrimReference({
           onClick={() => void apply()}
         >
           <Scissors />
-          {busy ? "Trimming…" : "Use trimmed copy"}
+          {busy ? t("common.trimming") : t("canvas.useTrimmedCopy")}
         </Button>
       </div>
       <p className="mt-1 text-muted-foreground">
-        Only this reference changes. The original stays on the canvas.
+        {t("canvas.onlyThisReferenceChangesTheOriginalStaysOn")}
       </p>
       {error && <p role="alert">{error}</p>}
     </details>

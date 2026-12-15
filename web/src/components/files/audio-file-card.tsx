@@ -4,6 +4,7 @@ import { type RefObject, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
+import { useMessages } from "@/i18n";
 import { useFileManager } from "@/lib/file-context";
 import type { ManagedFile, MediaInfo } from "@/lib/files";
 import {
@@ -33,6 +34,8 @@ export function AudioFileCard({
   nearby: boolean;
   cardRef: RefObject<HTMLSpanElement | null>;
 }) {
+  const t = useMessages();
+
   const manager = useFileManager();
   const [open, setOpen] = useState(false);
   const query = useFileMediaInfo(sessionId, file, nearby);
@@ -78,8 +81,8 @@ export function AudioFileCard({
                 size="icon-compact"
                 variant="ghost"
                 className="shrink-0"
-                aria-label={`Audio actions for ${file.name}`}
-                title="Audio actions"
+                aria-label={t("files.audioActionsFor", { 0: file.name })}
+                title={t("common.audioActions")}
               >
                 <MoreHorizontal className="size-4" />
               </Button>
@@ -89,7 +92,7 @@ export function AudioFileCard({
               align="end"
               sideOffset={6}
               className="w-[min(18rem,calc(100vw-24px))] p-2"
-              aria-label={`${file.name} actions and details`}
+              aria-label={t("files.actionsAndDetails", { 0: file.name })}
             >
               <Popover.Close asChild>
                 <Button
@@ -99,47 +102,47 @@ export function AudioFileCard({
                   onClick={() => manager?.open(file)}
                 >
                   <FolderOpen />
-                  Open file
+                  {t("common.openFile")}
                 </Button>
               </Popover.Close>
               <FileActions file={file} menu onAction={() => setOpen(false)} />
               <span className="my-2 block border-t border-border" />
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-2 pb-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere]">
-                <dt>File</dt>
+                <dt>{t("common.file")}</dt>
                 <dd>{file.name}</dd>
                 {duration && (
                   <>
-                    <dt>Duration</dt>
+                    <dt>{t("common.duration")}</dt>
                     <dd>{mediaDuration(info.duration_seconds)}</dd>
                   </>
                 )}
                 {codec && (
                   <>
-                    <dt>Codec</dt>
+                    <dt>{t("common.codec")}</dt>
                     <dd>{codec}</dd>
                   </>
                 )}
                 {rate && (
                   <>
-                    <dt>Sample rate</dt>
+                    <dt>{t("common.sampleRate")}</dt>
                     <dd>{rate}</dd>
                   </>
                 )}
                 {channels && (
                   <>
-                    <dt>Channels</dt>
+                    <dt>{t("common.channels")}</dt>
                     <dd>{channels}</dd>
                   </>
                 )}
                 {bitrate && (
                   <>
-                    <dt>Bitrate</dt>
+                    <dt>{t("common.bitrate")}</dt>
                     <dd>{bitrate}</dd>
                   </>
                 )}
                 {depth && (
                   <>
-                    <dt>Bit depth</dt>
+                    <dt>{t("common.bitDepth")}</dt>
                     <dd>{depth}</dd>
                   </>
                 )}
@@ -152,7 +155,7 @@ export function AudioFileCard({
                   disabled={query.isFetching}
                   onClick={() => void query.refetch()}
                 >
-                  Retry media details
+                  {t("files.retryMediaDetails")}
                 </Button>
               )}
             </PopoverContent>

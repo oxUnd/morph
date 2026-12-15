@@ -1,39 +1,44 @@
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { ChevronDown, Clock3, ListOrdered, Loader2, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { useMessages } from "@/i18n";
 import type { StreamItem } from "@/lib/stream-reducer";
 import { UserMessageBody } from "./chat-message";
 
 type Feedback = Extract<StreamItem, { kind: "user" }>;
 
 function Delivery({ delivery }: { delivery: Feedback["delivery"] }) {
+  const t = useMessages();
+
   if (delivery === "unconfirmed")
     return (
       <Badge variant="warning" className="whitespace-normal">
         <TriangleAlert className="size-3" />
-        Turn ended · delivery unconfirmed
+        {t("chat.turnEndedDeliveryUnconfirmed")}
       </Badge>
     );
   if (delivery === "sending")
     return (
       <Badge variant="secondary">
         <Loader2 className="size-3 motion-safe:animate-spin" />
-        Sending…
+        {t("common.sending")}
       </Badge>
     );
   return (
     <Badge>
       <Clock3 className="size-3" />
-      Queued for this turn
+      {t("chat.queuedForThisTurn")}
     </Badge>
   );
 }
 
 export function FeedbackQueue({ items, sessionId }: { items: Feedback[]; sessionId: string }) {
+  const t = useMessages();
+
   const unconfirmed = items.filter((item) => item.delivery === "unconfirmed").length;
   return (
     <section
-      aria-label="Pending feedback"
+      aria-label={t("chat.pendingFeedback")}
       className="mb-3 overflow-hidden rounded-xl border border-primary/25 bg-card"
     >
       <Collapsible.Root defaultOpen>
@@ -42,11 +47,11 @@ export function FeedbackQueue({ items, sessionId }: { items: Feedback[]; session
             <ListOrdered className="size-4" />
           </span>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm font-medium">
-            Feedback queue
+            {t("chat.feedbackQueue")}
             <Badge className="tabular-nums">{items.length}</Badge>
             {unconfirmed > 0 && (
               <Badge variant="warning" className="group-data-[state=open]:hidden">
-                {unconfirmed} unconfirmed
+                {unconfirmed} {t("common.unconfirmed")}
               </Badge>
             )}
           </span>

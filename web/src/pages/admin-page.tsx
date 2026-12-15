@@ -9,11 +9,13 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { locale, msg, useMessages, valueLabel } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import type { Invitation, ManagedUser } from "@/types/admin";
 
 const cellStyle = "px-4 py-3 text-left align-middle";
-const date = (value: number | null) => (value ? new Date(value * 1000).toLocaleString() : "Never");
+const date = (value: number | null) =>
+  value ? new Date(value * 1000).toLocaleString(locale()) : msg("common.never");
 
 function Feedback({ error }: { error: unknown }) {
   return error ? (
@@ -32,6 +34,8 @@ function UserRow({
   busy: boolean;
   onSave: (role: ManagedUser["role"], disabled: boolean) => void;
 }) {
+  const t = useMessages();
+
   const [role, setRole] = useState(user.role);
   const [disabled, setDisabled] = useState(user.disabled);
   const changed = role !== user.role || disabled !== user.disabled;
@@ -45,24 +49,24 @@ function UserRow({
       </td>
       <td className={cellStyle}>
         <NativeSelect
-          aria-label={`Role for ${user.username}`}
+          aria-label={t("admin.roleFor", { 0: user.username })}
           value={role}
           disabled={busy}
           onChange={(event) => setRole(event.target.value as ManagedUser["role"])}
         >
-          <option value="user">User</option>
-          <option value="admin">Administrator</option>
+          <option value="user">{t("common.user")}</option>
+          <option value="admin">{t("common.administrator")}</option>
         </NativeSelect>
       </td>
       <td className={cellStyle}>
         <NativeSelect
-          aria-label={`Status for ${user.username}`}
+          aria-label={t("admin.statusFor", { 0: user.username })}
           value={disabled ? "disabled" : "enabled"}
           disabled={busy}
           onChange={(event) => setDisabled(event.target.value === "disabled")}
         >
-          <option value="enabled">Enabled</option>
-          <option value="disabled">Disabled</option>
+          <option value="enabled">{t("common.enabled")}</option>
+          <option value="disabled">{t("common.disabled")}</option>
         </NativeSelect>
       </td>
       <td className={`${cellStyle} whitespace-nowrap text-xs text-muted-foreground`}>
@@ -75,7 +79,7 @@ function UserRow({
           disabled={busy || !changed}
           onClick={() => onSave(role, disabled)}
         >
-          Save
+          {t("common.save")}
         </Button>
       </td>
     </tr>
@@ -83,6 +87,8 @@ function UserRow({
 }
 
 function UsersPanel() {
+  const t = useMessages();
+
   const client = useQueryClient();
   const query = useInfiniteQuery({
     queryKey: ["admin-users"],
@@ -108,12 +114,12 @@ function UsersPanel() {
     },
   });
   return (
-    <section aria-label="User management">
+    <section aria-label={t("admin.userManagement")}>
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-medium">Users</h2>
+          <h2 className="text-base font-medium">{t("common.users")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage account access and administrator roles.
+            {t("admin.manageAccountAccessAndAdministratorRoles")}
           </p>
         </div>
         <Button
@@ -123,13 +129,13 @@ function UsersPanel() {
           onClick={() => void query.refetch()}
         >
           <RefreshCw />
-          Refresh
+          {t("common.refresh")}
         </Button>
       </div>
       <Feedback error={mutation.error || query.error} />
       {mutation.isSuccess && (
         <p role="status" className="mb-3 text-sm text-muted-foreground">
-          User updated.
+          {t("common.userUpdated")}
         </p>
       )}
       {query.isPending ? (
@@ -139,7 +145,13 @@ function UsersPanel() {
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-xs text-muted-foreground">
               <tr>
-                {["Account", "Role", "Status", "Created", "Actions"].map((heading) => (
+                {[
+                  t("common.account"),
+                  t("common.role"),
+                  t("common.status"),
+                  t("common.created"),
+                  t("common.actions"),
+                ].map((heading) => (
                   <th key={heading} className={cellStyle} scope="col">
                     {heading}
                   </th>
@@ -170,7 +182,7 @@ function UsersPanel() {
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          Load more users
+          {t("admin.loadMoreUsers")}
         </Button>
       )}
     </section>
@@ -178,6 +190,8 @@ function UsersPanel() {
 }
 
 function InvitationUses({ invitation }: { invitation: Invitation }) {
+  const t = useMessages();
+
   const query = useInfiniteQuery({
     queryKey: ["invitation-uses", invitation.id],
     queryFn: ({ pageParam }) => api.invitationUses(invitation.id, pageParam),
@@ -186,12 +200,14 @@ function InvitationUses({ invitation }: { invitation: Invitation }) {
   });
   return (
     <div className="border-t border-border bg-muted/20 px-4 py-4">
-      <h3 className="text-sm font-medium">Registrations with {invitation.code_hint}</h3>
+      <h3 className="text-sm font-medium">
+        {t("admin.registrationsWith")} {invitation.code_hint}
+      </h3>
       <Feedback error={query.error} />
       {query.isPending ? (
         <Skeleton className="mt-3 h-12" />
       ) : query.data?.pages[0]?.items.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">No registrations yet.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{t("admin.noRegistrationsYet")}</p>
       ) : (
         <ul className="mt-2 divide-y divide-border">
           {query.data?.pages
@@ -212,7 +228,7 @@ function InvitationUses({ invitation }: { invitation: Invitation }) {
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          Load more registrations
+          {t("admin.loadMoreRegistrations")}
         </Button>
       )}
     </div>
@@ -220,6 +236,8 @@ function InvitationUses({ invitation }: { invitation: Invitation }) {
 }
 
 function InvitationsPanel() {
+  const t = useMessages();
+
   const client = useQueryClient();
   const [count, setCount] = useState("1");
   const [uses, setUses] = useState("1");
@@ -260,12 +278,12 @@ function InvitationsPanel() {
     create.mutate();
   }
   return (
-    <section aria-label="Invitation management">
+    <section aria-label={t("admin.invitationManagement")}>
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-medium">Invitations</h2>
+          <h2 className="text-base font-medium">{t("common.invitations")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Generate registration codes and review how they are used.
+            {t("admin.generateRegistrationCodesAndReviewHowTheyAre")}
           </p>
         </div>
         <Button
@@ -275,7 +293,7 @@ function InvitationsPanel() {
           onClick={() => void query.refetch()}
         >
           <RefreshCw />
-          Refresh
+          {t("common.refresh")}
         </Button>
       </div>
       <form
@@ -286,17 +304,17 @@ function InvitationsPanel() {
           className="min-w-[180px] flex-1 space-y-1.5 text-xs font-medium"
           htmlFor="invite-label"
         >
-          <span>Label</span>
+          <span>{t("common.label")}</span>
           <Input
             id="invite-label"
-            placeholder="Optional note"
+            placeholder={t("common.optionalNote")}
             maxLength={120}
             value={label}
             onChange={(event) => setLabel(event.target.value)}
           />
         </label>
         <label className="space-y-1.5 text-xs font-medium" htmlFor="invite-count">
-          <span>Codes</span>
+          <span>{t("common.codes")}</span>
           <Input
             className="w-20"
             id="invite-count"
@@ -309,7 +327,7 @@ function InvitationsPanel() {
           />
         </label>
         <label className="space-y-1.5 text-xs font-medium" htmlFor="invite-uses">
-          <span>Uses per code</span>
+          <span>{t("common.usesPerCode")}</span>
           <Input
             className="w-24"
             id="invite-uses"
@@ -322,31 +340,31 @@ function InvitationsPanel() {
           />
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium" htmlFor="invite-expiry">
-          <span>Expires in</span>
+          <span>{t("common.expiresIn")}</span>
           <NativeSelect
             id="invite-expiry"
             value={days}
             onChange={(event) => setDays(event.target.value)}
           >
-            <option value="1">1 day</option>
-            <option value="7">7 days</option>
-            <option value="30">30 days</option>
-            <option value="0">Never</option>
+            <option value="1">{t("common.1Day")}</option>
+            <option value="7">{t("common.7Days")}</option>
+            <option value="30">{t("common.30Days")}</option>
+            <option value="0">{t("common.never")}</option>
           </NativeSelect>
         </label>
         <Button type="submit" disabled={create.isPending || created.length > 0}>
-          {create.isPending ? "Generating…" : "Generate codes"}
+          {create.isPending ? t("common.generating") : t("admin.generateCodes")}
         </Button>
       </form>
       <Feedback error={create.error || toggle.error || query.error || copyError} />
       {created.length > 0 && (
         <div className="mb-6 rounded-lg border border-border bg-muted/30 p-4">
-          <h3 className="text-sm font-medium">Save your invitation codes</h3>
+          <h3 className="text-sm font-medium">{t("admin.saveYourInvitationCodes")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Full codes are shown once. Copy them before dismissing this section.
+            {t("admin.fullCodesAreShownOnceCopyThemBefore")}
           </p>
           <Textarea
-            aria-label="Generated invitation codes"
+            aria-label={t("admin.generatedInvitationCodes")}
             readOnly
             className="mt-3 font-mono text-xs"
             rows={Math.min(created.length + 1, 7)}
@@ -362,15 +380,15 @@ function InvitationsPanel() {
                   setCopied(true);
                   setCopyError("");
                 } catch {
-                  setCopyError("Could not copy codes. Select and copy them from the field above.");
+                  setCopyError(t("admin.couldNotCopyCodesSelectAndCopyThem"));
                 }
               }}
             >
               {copied ? <Check /> : <Copy />}
-              {copied ? "Copied" : "Copy codes"}
+              {copied ? t("common.copied") : t("common.copyCodes")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setCreated([])}>
-              Done
+              {t("common.done")}
             </Button>
           </div>
         </div>
@@ -379,7 +397,7 @@ function InvitationsPanel() {
         <Skeleton className="h-40" />
       ) : !query.data?.pages.some((page) => page.items.length) ? (
         <p className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
-          No invitation codes yet. Generate one above to invite a user.
+          {t("admin.noInvitationCodesYetGenerateOneAboveTo")}
         </p>
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
@@ -396,17 +414,17 @@ function InvitationsPanel() {
                       </p>
                     )}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Expires: {date(invitation.expires_at)}
+                      {t("common.expires")} {date(invitation.expires_at)}
                     </p>
                   </div>
-                  <span className="text-xs capitalize">{invitation.status}</span>
+                  <span className="text-xs capitalize">{valueLabel(invitation.status)}</span>
                   <button
                     type="button"
                     className="text-sm text-primary underline underline-offset-4"
                     aria-expanded={expanded === invitation.id}
                     onClick={() => setExpanded(expanded === invitation.id ? null : invitation.id)}
                   >
-                    {invitation.uses} / {invitation.max_uses} used
+                    {invitation.uses} / {invitation.max_uses} {t("common.used")}
                   </button>
                   <Button
                     size="sm"
@@ -414,7 +432,7 @@ function InvitationsPanel() {
                     disabled={toggle.isPending}
                     onClick={() => toggle.mutate(invitation)}
                   >
-                    {invitation.enabled ? "Disable" : "Enable"}
+                    {invitation.enabled ? t("common.disable") : t("common.enable")}
                   </Button>
                 </div>
                 {expanded === invitation.id && <InvitationUses invitation={invitation} />}
@@ -429,7 +447,7 @@ function InvitationsPanel() {
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          Load more invitations
+          {t("admin.loadMoreInvitations")}
         </Button>
       )}
     </section>
@@ -437,12 +455,14 @@ function InvitationsPanel() {
 }
 
 export function AdminPage() {
+  const t = useMessages();
+
   const user = useCurrentUser();
   const [tab, setTab] = useState<"usage" | "users" | "invitations">("usage");
   if (user.isPending)
     return (
       <div role="status" className="p-8 text-sm text-muted-foreground">
-        Checking administrator access…
+        {t("admin.checkingAdministratorAccess")}
       </div>
     );
   if (user.isError)
@@ -450,19 +470,19 @@ export function AdminPage() {
       <div className="p-8">
         <Feedback error={user.error} />
         <Button variant="outline" onClick={() => void user.refetch()}>
-          Retry
+          {t("common.retry")}
         </Button>
       </div>
     );
   if (user.data?.role !== "admin")
     return (
       <div className="p-8">
-        <h1 className="text-lg font-medium">Administrator access required</h1>
+        <h1 className="text-lg font-medium">{t("admin.administratorAccessRequired")}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Your account does not have permission to open administration.
+          {t("admin.yourAccountDoesNotHavePermissionToOpen")}
         </p>
         <Button className="mt-4" asChild variant="outline">
-          <Link to="/">Back to conversations</Link>
+          <Link to="/">{t("admin.backToConversations")}</Link>
         </Button>
       </div>
     );
@@ -472,14 +492,14 @@ export function AdminPage() {
         <header className="mb-6">
           <h1 className="flex items-center gap-2 text-xl font-medium">
             <ShieldCheck className="size-5 text-muted-foreground" />
-            Administration
+            {t("common.administration")}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Review token usage, manage users and invitation-only registration.
+            {t("admin.reviewTokenUsageManageUsersAndInvitationOnly")}
           </p>
         </header>
         <nav
-          aria-label="Administration sections"
+          aria-label={t("admin.administrationSections")}
           className="mb-7 flex gap-2 border-b border-border pb-3"
         >
           <Button
@@ -487,21 +507,21 @@ export function AdminPage() {
             aria-pressed={tab === "usage"}
             onClick={() => setTab("usage")}
           >
-            Usage
+            {t("common.usage")}
           </Button>
           <Button
             variant={tab === "users" ? "secondary" : "ghost"}
             aria-pressed={tab === "users"}
             onClick={() => setTab("users")}
           >
-            Users
+            {t("common.users")}
           </Button>
           <Button
             variant={tab === "invitations" ? "secondary" : "ghost"}
             aria-pressed={tab === "invitations"}
             onClick={() => setTab("invitations")}
           >
-            Invitations
+            {t("common.invitations")}
           </Button>
         </nav>
         {tab === "usage" ? (

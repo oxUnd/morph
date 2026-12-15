@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { AgentStream, readAgentEvent } from "./agent-stream";
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
@@ -123,7 +124,7 @@ export class SessionStream {
     if (file.type !== "file") return;
     const existing = this.view.files.some((item) => fileKey(item.file) === fileKey(file));
     if (!existing && this.view.files.length + this.view.uploading >= 16) {
-      this.update({ error: "You can attach up to 16 files to a message." });
+      this.update({ error: msg("common.youCanAttachUpTo16FilesTo") });
       return;
     }
     this.update({
@@ -151,12 +152,12 @@ export class SessionStream {
     }
     if (media.length + this.view.uploading > 16) {
       this.update({
-        error: "Selection exceeds the message limit of 16 files. Select fewer files.",
+        error: msg("common.selectionExceedsTheMessageLimitOf16Files"),
       });
       return false;
     }
     if (current.size > 64) {
-      this.update({ error: "You can reference up to 64 resources in a message." });
+      this.update({ error: msg("common.youCanReferenceUpTo64ResourcesIn") });
       return false;
     }
     this.update({ resources: [...current.values()], focusVersion: this.view.focusVersion + 1 });
@@ -167,9 +168,9 @@ export class SessionStream {
   clearError = () => this.update({ error: null });
 
   upload = async (files: File[], clip?: VideoClip) => {
-    if (clip && files.length !== 1) throw new Error("Select one source video for a clip.");
+    if (clip && files.length !== 1) throw new Error(msg("common.selectOneSourceVideoForAClip"));
     if (this.view.files.length + this.view.uploading + files.length > 16)
-      throw new Error("You can attach up to 16 files to a message.");
+      throw new Error(msg("common.youCanAttachUpTo16FilesTo"));
     for (const file of files) {
       if (file.size > 64 * 1024 * 1024)
         throw new Error(`${file.name}: uploads are limited to 64 MiB per file.`);
@@ -254,11 +255,12 @@ export class SessionStream {
         return;
       }
       if (response.status === 404) {
-        this.update({ error: "This conversation is no longer available." });
+        this.update({ error: msg("common.thisConversationIsNoLongerAvailable") });
         this.disconnect();
         return;
       }
-      if (!response.ok || !response.body) throw new Error(`Connection failed (${response.status})`);
+      if (!response.ok || !response.body)
+        throw new Error(msg("common.connectionFailed", { 0: response.status }));
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       const parser = new SSEParser();
@@ -410,15 +412,15 @@ export class SessionStream {
   };
   submitCanvasPrompt = async (text: string, files: ManagedFile[]) => {
     if (this.view.state.turnId || this.view.sending || this.view.stopping)
-      throw new Error("A conversation turn is already running.");
+      throw new Error(msg("common.aConversationTurnIsAlreadyRunning"));
     return this.submitPrompt(text, false, files);
   };
 
   retryGeneration = async (file: ManagedFile) => {
     const prompt = file.generation?.prompt;
-    if (!prompt?.trim()) throw new Error("The generation prompt is unavailable for this file.");
+    if (!prompt?.trim()) throw new Error(msg("files.theGenerationPromptIsUnavailableForThisFile"));
     if (this.view.state.turnId || this.view.sending || this.view.stopping)
-      throw new Error("Wait for the current turn to finish before retrying generation.");
+      throw new Error(msg("common.waitForTheCurrentTurnToFinishBefore"));
     const kind = /^(image|video|audio)\//.exec(file.mime)?.[1] ?? "file";
     await this.submitPrompt(
       `Generate a new ${kind} using this generation prompt:\n\n${prompt}`,
@@ -447,7 +449,7 @@ export class SessionStream {
         ]
       : (canvasFiles ?? []).map(({ root, path }) => ({ root, path }));
     if (attachments.length > 16) {
-      this.update({ error: "You can attach or mention up to 16 files in a message." });
+      this.update({ error: msg("common.youCanAttachOrMentionUpTo16") });
       return;
     }
     const resources = useDraft
@@ -463,7 +465,7 @@ export class SessionStream {
         ]
       : [];
     if (resources.length > 64) {
-      this.update({ error: "You can reference up to 64 resources in a message." });
+      this.update({ error: msg("common.youCanReferenceUpTo64ResourcesIn") });
       return;
     }
     if (
@@ -472,7 +474,7 @@ export class SessionStream {
     ) {
       await this.canvas.flush();
       if (this.canvas.getSnapshot().dirty || this.canvas.getSnapshot().error) {
-        this.update({ error: "Save the canvas successfully before sending its references." });
+        this.update({ error: msg("common.saveTheCanvasSuccessfullyBeforeSendingItsReferences") });
         return;
       }
     }

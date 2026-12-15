@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 export interface Crop {
   x: number;
   y: number;
@@ -82,14 +83,14 @@ export async function captureImage(
 ): Promise<File> {
   const width = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
   const height = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
-  if (!width || !height) throw new Error("Wait for the media to load before capturing.");
+  if (!width || !height) throw new Error(msg("common.waitForTheMediaToLoadBeforeCapturing"));
   const region = cropPixels(crop, width, height);
   const scale = Math.min(1, 4096 / Math.max(region.width, region.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(region.width * scale));
   canvas.height = Math.max(1, Math.round(region.height * scale));
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Image capture is unavailable in this browser.");
+  if (!context) throw new Error(msg("common.imageCaptureIsUnavailableInThisBrowser"));
   context.drawImage(
     source,
     region.x,
@@ -103,7 +104,8 @@ export async function captureImage(
   );
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
-      (value) => (value ? resolve(value) : reject(new Error("Could not capture this image."))),
+      (value) =>
+        value ? resolve(value) : reject(new Error(msg("common.couldNotCaptureThisImage"))),
       "image/png",
     ),
   );

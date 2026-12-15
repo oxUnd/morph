@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useManagedFile } from "@/hooks/use-managed-file";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { fileCodeLanguage } from "@/lib/code-language";
 import { FileBaseContext, useFileManager } from "@/lib/file-context";
@@ -33,6 +34,8 @@ function HtmlPreview({
   reference: FileReference;
   html: string;
 }) {
+  const t = useMessages();
+
   const manager = useFileManager();
   const frame = useRef<HTMLIFrameElement>(null);
   const [page, setPage] = useState("");
@@ -86,14 +89,15 @@ function HtmlPreview({
   if (error)
     return (
       <p role="alert" className="p-5 text-sm text-destructive">
-        Could not prepare preview: {error}. Use Source or download the file.
+        {t("files.couldNotPreparePreview")} {error}
+        {t("files.useSourceOrDownloadTheFile")}
       </p>
     );
   if (!page) return <Skeleton className="m-5 h-40" />;
   return (
     <iframe
       ref={frame}
-      title="HTML file preview"
+      title={t("files.htmlFilePreview")}
       sandbox="allow-scripts"
       srcDoc={page}
       className="absolute inset-0 block h-full min-h-0 w-full min-w-0 border-0 bg-white"
@@ -112,6 +116,8 @@ export function FilePreview({
   onLocation: (file: ManagedFile) => void;
   canvasFile?: CanvasFileSource;
 }) {
+  const t = useMessages();
+
   const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, reference, {
     canvasFile,
   });
@@ -199,7 +205,7 @@ export function FilePreview({
       <div
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-auto p-5"
         role="status"
-        aria-label="Loading file"
+        aria-label={t("common.loadingFile")}
       >
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-40" />
@@ -208,17 +214,17 @@ export function FilePreview({
   if (metadata.isError)
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-auto break-words p-5 text-sm" role="alert">
-        <p className="text-destructive">Could not open file: {errorMessage(metadata.error)}</p>
-        <p className="mt-2 text-muted-foreground">
-          It may have been moved, removed, or be outside your workspace.
+        <p className="text-destructive">
+          {t("files.couldNotOpenFile")} {errorMessage(metadata.error)}
         </p>
+        <p className="mt-2 text-muted-foreground">{t("files.itMayHaveBeenMovedRemovedOrBe")}</p>
         <Button
           variant="outline"
           size="sm"
           className="mt-4"
           onClick={() => void metadata.refetch()}
         >
-          Retry
+          {t("common.retry")}
         </Button>
       </div>
     );
@@ -240,16 +246,19 @@ export function FilePreview({
             {formatBytes(file.size_bytes)}
           </span>
         )}
-        <fieldset aria-label="File actions" className="ml-auto flex shrink-0 items-center gap-1">
+        <fieldset
+          aria-label={t("common.fileActions")}
+          className="ml-auto flex shrink-0 items-center gap-1"
+        >
           {(html || markdown) && !canvasFile && (
-            <fieldset className="flex gap-1" aria-label="File view">
+            <fieldset className="flex gap-1" aria-label={t("common.fileView")}>
               <Button
                 size="sm"
                 variant={source ? "ghost" : "secondary"}
                 aria-pressed={!source}
                 onClick={() => setSource(false)}
               >
-                Preview
+                {t("common.previewLabel")}
               </Button>
               <Button
                 size="sm"
@@ -257,7 +266,7 @@ export function FilePreview({
                 aria-pressed={source}
                 onClick={() => setSource(true)}
               >
-                Source
+                {t("common.source")}
               </Button>
             </fieldset>
           )}
@@ -265,7 +274,7 @@ export function FilePreview({
           <FileAction
             viewer
             icon={Download}
-            label={downloading ? "Downloading…" : "Download"}
+            label={downloading ? t("common.downloading") : t("common.download")}
             disabled={downloading}
             onClick={() => void download()}
           />
@@ -273,7 +282,7 @@ export function FilePreview({
       </div>
       {downloadError && (
         <p role="alert" className="shrink-0 break-words px-4 py-2 text-xs text-destructive">
-          Download failed: {downloadError}
+          {t("files.downloadFailed")} {downloadError}
         </p>
       )}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -281,34 +290,34 @@ export function FilePreview({
           <div role="alert" className="h-full overflow-auto break-words p-5 text-sm">
             <p className="text-destructive">
               {isHeif(file)
-                ? "Could not decode this HEIC/HEIF image in your browser. Download the original to open it locally."
-                : "This browser could not preview the file. Check your connection and retry, or download it to open with a compatible app."}
+                ? t("files.couldNotDecodeThisHEICHEIFImageIn")
+                : t("files.thisBrowserCouldNotPreviewTheFileCheck")}
             </p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retryPreview}>
-              Retry preview
+              {t("common.retryPreview")}
             </Button>
           </div>
         ) : (content.isError && !streamUrl) || textError ? (
           <div role="alert" className="h-full overflow-auto break-words p-5 text-sm">
             <p className="text-destructive">
-              Could not load file: {textError || errorMessage(content.error)}
+              {t("files.couldNotLoadFile")} {textError || errorMessage(content.error)}
             </p>
             <Button variant="outline" size="sm" className="mt-4" onClick={retryPreview}>
-              Retry preview
+              {t("common.retryPreview")}
             </Button>
           </div>
         ) : !streamUrl && (canvasFile || !isHeif(file)) && file.size_bytes > PREVIEW_MAX_BYTES ? (
           <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
-            This file is larger than the 8 MB preview limit. Download it to open locally.
+            {t("files.thisFileIsLargerThanThe8MB")}
           </p>
         ) : (!streamUrl && content.isPending) || (isText && text === null) ? (
-          <Skeleton className="m-5 h-40" role="status" aria-label="Loading preview" />
+          <Skeleton className="m-5 h-40" role="status" aria-label={t("files.loadingPreview")} />
         ) : html && !source && !canvasFile ? (
           <HtmlPreview sessionId={sessionId} reference={file} html={text ?? ""} />
         ) : markdown && !source && !canvasFile ? (
           <section
             className="h-full min-h-0 min-w-0 overflow-auto"
-            aria-label={`${file.name} contents`}
+            aria-label={t("files.contents", { 0: file.name })}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the document viewport needs keyboard scrolling
             tabIndex={0}
           >
@@ -343,7 +352,7 @@ export function FilePreview({
           />
         ) : (
           <p className="h-full overflow-auto p-5 text-sm text-muted-foreground">
-            Download this file to open it locally.
+            {t("files.downloadThisFileToOpenItLocally")}
           </p>
         )}
       </div>

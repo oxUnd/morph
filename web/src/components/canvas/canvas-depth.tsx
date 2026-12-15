@@ -3,6 +3,7 @@ import { Layers } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import type { CanvasDocument, Point } from "@/lib/canvas";
 import {
@@ -25,10 +26,12 @@ export function DepthSettings({
   settings: Settings;
   change: (next: Settings) => void;
 }) {
+  const t = useMessages();
+
   return (
     <div className="space-y-3 text-xs">
       <fieldset className="space-y-1.5">
-        <legend>Depth resolution</legend>
+        <legend>{t("canvas.depthResolution")}</legend>
         <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
           {["480p", "720p"].map((size) => (
             <Button
@@ -46,7 +49,7 @@ export function DepthSettings({
       </fieldset>
       <div className="grid grid-cols-2 gap-3">
         <label>
-          Start (s)
+          {t("common.startS")}
           <Input
             density="compact"
             className="mt-1"
@@ -65,7 +68,7 @@ export function DepthSettings({
           />
         </label>
         <label>
-          Duration (s)
+          {t("common.durationS")}
           <Input
             density="compact"
             className="mt-1"
@@ -73,7 +76,7 @@ export function DepthSettings({
             step="any"
             min={1}
             max={360}
-            placeholder="To end"
+            placeholder={t("common.toEnd")}
             value={settings.duration ?? ""}
             onChange={(e) =>
               change({ ...settings, duration: e.target.value ? Number(e.target.value) : undefined })
@@ -108,6 +111,8 @@ export function CanvasDepth({
   report: (message: string) => void;
   placement?: { point: Point; world: Point; close: () => void };
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(!!placement);
   function toggle(next: boolean) {
     setOpen(next);
@@ -124,7 +129,7 @@ export function CanvasDepth({
   const [settings, setSettings] = useState<Settings>({ operation: "depth", size: "720p" });
   return (
     <CanvasMenu
-      label="Video depth"
+      label={t("common.videoDepth")}
       open={open}
       onOpenChange={toggle}
       anchor={placement?.point}
@@ -132,11 +137,11 @@ export function CanvasDepth({
         <Button
           size="xs"
           variant="ghost"
-          title="Extract video depth"
-          aria-label="Extract video depth"
+          title={t("canvas.extractVideoDepth")}
+          aria-label={t("canvas.extractVideoDepth")}
           disabled={disabled}
         >
-          <Layers /> Depth
+          <Layers /> {t("common.depth")}
         </Button>
       }
     >
@@ -148,7 +153,7 @@ export function CanvasDepth({
           try {
             const { document, role, serverRuns } = store.getSnapshot();
             if (role !== "owner" || !serverRuns || !canExtractDepth(document, source))
-              throw new Error("Choose an unlocked video on your canvas.");
+              throw new Error(t("canvas.chooseAnUnlockedVideoOnYourCanvas"));
             const next = placement
               ? createLinked(document, [source], "video", placement.world, [])
               : creativeStep(document, [source], "video", "");
@@ -158,8 +163,8 @@ export function CanvasDepth({
                 item.id === next.id && item.kind === "generation"
                   ? {
                       ...item,
-                      title: "Video depth",
-                      prompt: "Extract a grayscale depth video for motion and camera reference.",
+                      title: t("common.videoDepth"),
+                      prompt: t("canvas.extractAGrayscaleDepthVideoForMotionAnd"),
                       settings,
                     }
                   : item,
@@ -175,15 +180,14 @@ export function CanvasDepth({
         }}
       >
         <div>
-          <h3 className="text-sm font-medium">Extract video depth</h3>
+          <h3 className="text-sm font-medium">{t("canvas.extractVideoDepth")}</h3>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Create a silent grayscale MP4 with the local vid_depth extension. The source stays
-            unchanged.
+            {t("canvas.createASilentGrayscaleMP4WithTheLocal")}
           </p>
         </div>
         {unavailable ? (
           <p role="alert" className="text-xs text-muted-foreground">
-            Install or enable vid_depth on the Morph host, then restart Morph.
+            {t("canvas.installOrEnableVidDepthOnTheMorph")}
           </p>
         ) : capability.isError ? (
           <p role="alert" className="text-xs text-destructive">
@@ -198,7 +202,7 @@ export function CanvasDepth({
           className="w-full"
           disabled={disabled || unavailable || capability.isPending || capability.isError}
         >
-          Extract depth
+          {t("common.extractDepth")}
         </Button>
       </form>
     </CanvasMenu>

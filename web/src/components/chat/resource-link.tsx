@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { FileLink } from "@/components/files/file-link";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
+import { useMessages, valueLabel } from "@/i18n";
 import { api } from "@/lib/api";
 import { canvasSelection } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
@@ -23,6 +24,8 @@ function TemplateReference({
   children: ReactNode;
   className?: string;
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const query = useQuery({
     queryKey: ["input-template", reference.session, reference.template],
@@ -44,24 +47,26 @@ function TemplateReference({
         </button>
       </Popover.Trigger>
       <PopoverContent
-        aria-label="Template reference preview"
+        aria-label={t("chat.templateReferencePreview")}
         side="top"
         className="max-h-[70dvh] w-[min(26rem,calc(100vw-2rem))] p-3 text-xs"
       >
         <div className="mb-2 flex items-center justify-between gap-2">
           <strong>{resource.name}</strong>
           <Popover.Close asChild>
-            <CloseButton aria-label="Close template preview" />
+            <CloseButton aria-label={t("chat.closeTemplatePreview")} />
           </Popover.Close>
         </div>
-        {query.isPending && <p role="status">Loading template…</p>}
-        {query.isError && <p role="alert">This template is unavailable or access was revoked.</p>}
+        {query.isPending && <p role="status">{t("chat.loadingTemplate")}</p>}
+        {query.isError && (
+          <p role="alert">{t("chat.thisTemplateIsUnavailableOrAccessWasRevoked")}</p>
+        )}
         {items.map((item) => (
           <div key={item.id} className="mt-2 rounded border border-border p-2">
             <div className="flex items-center gap-1.5">
               <ResourceIcon kind={item.kind} />
               <span className="truncate font-medium">{canvasReferenceLabel(item)}</span>
-              <span className="ml-auto text-muted-foreground">{item.kind}</span>
+              <span className="ml-auto text-muted-foreground">{valueLabel(item.kind)}</span>
             </div>
             {item.kind === "note" && (
               <p className="mt-1 line-clamp-4 whitespace-pre-wrap text-muted-foreground">

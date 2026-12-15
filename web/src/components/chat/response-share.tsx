@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
 import { responseFiles } from "@/lib/response-files";
@@ -20,6 +21,8 @@ export function ResponseShare({
   content: string;
   onClose: () => void;
 }) {
+  const t = useMessages();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const alive = useRef(false);
   const ownerToken = getAuthSnapshot().token;
@@ -78,7 +81,7 @@ export function ResponseShare({
       shareUrl(saved.id);
       if (current()) {
         setLink(saved);
-        setStatus("Sharing link created.");
+        setStatus(t("chat.sharingLinkCreated"));
       }
     } catch (failure) {
       if (current()) setError(errorMessage(failure));
@@ -96,7 +99,7 @@ export function ResponseShare({
       await api.revokeResponseShare(sessionId, responseId);
       if (current()) {
         setLink(null);
-        setStatus("Link revoked. It can no longer be opened.");
+        setStatus(t("chat.linkRevokedItCanNoLongerBeOpened"));
       }
     } catch (failure) {
       if (current()) setError(errorMessage(failure));
@@ -114,13 +117,12 @@ export function ResponseShare({
     >
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 id="share-response-title" className="text-base font-medium">
-          Share this response
+          {t("chat.shareThisResponse")}
         </h2>
-        <CloseButton aria-label="Close sharing" onClick={onClose} />
+        <CloseButton aria-label={t("common.closeSharing")} onClick={onClose} />
       </div>
       <p className="text-sm leading-6 text-muted-foreground">
-        Only this response is included. Anyone with the link can view it without signing in. Other
-        messages and execution details stay in the conversation.
+        {t("chat.onlyThisResponseIsIncludedAnyoneWithThe")}
       </p>
       {!link && references.length > 0 && (
         <label className="my-4 flex items-center gap-2 text-sm">
@@ -130,13 +132,14 @@ export function ResponseShare({
             disabled={busy}
             onChange={(event) => setFiles(event.target.checked)}
           />
-          Include referenced files ({references.length})
+          {t("chat.includeReferencedFiles")}
+          {references.length})
         </label>
       )}
       {link && (
         <div className="my-4">
           <label htmlFor="sharing-link" className="mb-1 block text-xs text-muted-foreground">
-            Sharing link
+            {t("common.sharingLink")}
           </label>
           <Input
             id="sharing-link"
@@ -145,7 +148,7 @@ export function ResponseShare({
             onFocus={(event) => event.target.select()}
           />
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            This is a fixed copy. Later conversation and file changes are not shared.
+            {t("chat.thisIsAFixedCopyLaterConversationAnd")}
           </p>
         </div>
       )}
@@ -159,29 +162,29 @@ export function ResponseShare({
                 setStatus("");
                 try {
                   await navigator.clipboard.writeText(shareUrl(link.id));
-                  if (current()) setStatus("Link copied.");
+                  if (current()) setStatus(t("common.linkCopied"));
                 } catch {
-                  if (current())
-                    setError("Could not copy. Select the link above and copy it manually.");
+                  if (current()) setError(t("chat.couldNotCopySelectTheLinkAboveAnd"));
                 }
               }}
             >
               <Copy />
-              Copy link
+              {t("common.copyLink")}
             </Button>
             <Button variant="outline" asChild>
               <a href={shareUrl(link.id)} target="_blank" rel="noreferrer noopener">
                 <ExternalLink />
-                Open link
+                {t("common.openLink")}
               </a>
             </Button>
             <Button variant="ghost" disabled={busy} onClick={revoke}>
-              Revoke link
+              {t("common.revokeLink")}
             </Button>
           </>
         ) : (
           <Button disabled={busy || !ready || !responseId} onClick={create}>
-            {busy ? <Loader2 className="animate-spin" /> : <Link2 />}Create link
+            {busy ? <Loader2 className="animate-spin" /> : <Link2 />}
+            {t("common.createLink")}
           </Button>
         )}
         {!ready && responseId && error && (
@@ -190,13 +193,13 @@ export function ResponseShare({
             disabled={busy}
             onClick={() => setAttempt((value) => value + 1)}
           >
-            Retry
+            {t("common.retry")}
           </Button>
         )}
       </div>
       {!responseId && (
         <p className="mt-3 text-xs text-muted-foreground">
-          Sharing is available once this response is saved.
+          {t("chat.sharingIsAvailableOnceThisResponseIsSaved")}
         </p>
       )}
       {status && (

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { quantity, useMessages } from "@/i18n";
 import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
 import { CanvasSummary } from "./canvas-fields";
@@ -32,6 +33,8 @@ export function CanvasCreativeSettings({
   inspectorFields?: React.ReactNode;
   server?: boolean;
 }) {
+  const t = useMessages();
+
   const fieldId = useId();
   const models = useQuery({
     queryKey: ["canvas-models", sessionId],
@@ -59,10 +62,10 @@ export function CanvasCreativeSettings({
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3 text-caption">
       <label htmlFor={`${fieldId}-model`} className="block text-muted-foreground">
-        Model
+        {t("common.model")}
         <CanvasSelect
           id={`${fieldId}-model`}
-          aria-label="Generation model"
+          aria-label={t("canvas.generationModel")}
           aria-describedby={model ? `${fieldId}-model-detail` : undefined}
           value={unavailable ? "__unavailable__" : selectedKey}
           disabled={disabled || !server || models.isPending || models.isError}
@@ -82,13 +85,19 @@ export function CanvasCreativeSettings({
           className="mt-1"
           title={model?.model}
           options={[
-            ...(!choices.length ? [{ value: "", label: "Configured default" }] : []),
+            ...(!choices.length ? [{ value: "", label: t("canvas.configuredDefault") }] : []),
             ...(unavailable
-              ? [{ value: "__unavailable__", label: "Choose a configured model", disabled: true }]
+              ? [
+                  {
+                    value: "__unavailable__",
+                    label: t("canvas.chooseAConfiguredModel"),
+                    disabled: true,
+                  },
+                ]
               : []),
             ...choices.map((choice) => ({
               value: choice.key,
-              label: `${choice.key || "Default model"}${!choice.configured ? " (not configured)" : ""}`,
+              label: `${choice.key || t("common.defaultModel")}${!choice.configured ? t("canvas.notConfigured") : ""}`,
               disabled: !choice.configured,
             })),
           ]}
@@ -105,12 +114,12 @@ export function CanvasCreativeSettings({
       {inspectorFields}
       {unavailable && (
         <p role="status" className="text-destructive">
-          The saved model is no longer a configured option. Choose a model before running.
+          {t("canvas.theSavedModelIsNoLongerAConfigured")}
         </p>
       )}
       {(invalidSize || invalidDuration) && (
         <p role="status" className="text-destructive">
-          Saved settings are not supported by this model.{" "}
+          {t("canvas.savedSettingsAreNotSupportedByThisModel")}{" "}
           <Button
             size="inline"
             variant="link"
@@ -118,7 +127,7 @@ export function CanvasCreativeSettings({
             className="underline"
             onClick={() => onChange({ ...settings, size: undefined, duration: undefined })}
           >
-            Use recommended settings
+            {t("canvas.useRecommendedSettings")}
           </Button>
         </p>
       )}
@@ -128,10 +137,15 @@ export function CanvasCreativeSettings({
       sizes.length > 0 &&
       sizes.length <= 3 ? (
         <fieldset className="min-w-0">
-          <legend className="mb-1 text-muted-foreground">Video quality</legend>
+          <legend className="mb-1 text-muted-foreground">{t("common.videoQuality")}</legend>
           <div className="flex gap-1 rounded-lg bg-muted p-1">
             {[
-              { value: "", label: defaultFormat ? `Auto · ${defaultFormat.value}` : "Auto" },
+              {
+                value: "",
+                label: defaultFormat
+                  ? t("common.auto", { 0: defaultFormat.value })
+                  : t("common.autoLabel"),
+              },
               ...sizes,
             ].map((size) => (
               <button
@@ -152,10 +166,10 @@ export function CanvasCreativeSettings({
         sizes.length > 0 &&
         !(modality === "image" && follow?.fields.length) && (
           <label htmlFor={`${fieldId}-size`} className="block text-muted-foreground">
-            {modality === "image" ? "Image format" : "Video quality"}
+            {modality === "image" ? t("common.imageFormat") : t("common.videoQuality")}
             <CanvasSelect
               id={`${fieldId}-size`}
-              aria-label="Generation size"
+              aria-label={t("canvas.generationSize")}
               value={
                 invalidSize ? "__unavailable__" : defaultSizeAlias ? "" : (settings?.size ?? "")
               }
@@ -166,14 +180,14 @@ export function CanvasCreativeSettings({
                 {
                   value: "",
                   label: defaultFormat
-                    ? `Model default · ${outputSizeLabel(defaultFormat.value)}`
-                    : "Model default",
+                    ? t("canvas.modelDefault", { 0: outputSizeLabel(defaultFormat.value) })
+                    : t("common.modelDefault"),
                 },
                 ...(invalidSize
                   ? [
                       {
                         value: "__unavailable__",
-                        label: "Choose a supported format",
+                        label: t("canvas.chooseASupportedFormat"),
                         disabled: true,
                       },
                     ]
@@ -183,7 +197,7 @@ export function CanvasCreativeSettings({
             />
             {modality === "image" && (
               <span className="mt-1 block">
-                Square for posts, wide for screens, portrait for mobile.
+                {t("canvas.squareForPostsWideForScreensPortraitFor")}
               </span>
             )}
           </label>
@@ -191,13 +205,13 @@ export function CanvasCreativeSettings({
       )}
       {modality === "image" && (
         <details>
-          <CanvasSummary>Style and seed (optional)</CanvasSummary>
+          <CanvasSummary>{t("canvas.styleAndSeedOptional")}</CanvasSummary>
           <div className="mt-2 space-y-2">
             <label className="block text-muted-foreground">
-              Style direction
+              {t("canvas.styleDirection")}
               <Input
                 density="compact"
-                aria-label="Generation style"
+                aria-label={t("canvas.generationStyle")}
                 maxLength={2000}
                 value={settings?.style ?? ""}
                 onChange={(event) =>
@@ -207,10 +221,10 @@ export function CanvasCreativeSettings({
               />
             </label>
             <label className="block text-muted-foreground">
-              Seed
+              {t("common.seed")}
               <Input
                 density="compact"
-                aria-label="Generation seed"
+                aria-label={t("canvas.generationSeed")}
                 type="number"
                 min={0}
                 max={2147483647}
@@ -230,7 +244,7 @@ export function CanvasCreativeSettings({
             </label>
             {model && !model.seed && (
               <p className="text-muted-foreground">
-                The selected adapter does not support seeds.{" "}
+                {t("canvas.theSelectedAdapterDoesNotSupportSeeds")}{" "}
                 {settings?.seed !== undefined && (
                   <Button
                     size="inline"
@@ -239,7 +253,7 @@ export function CanvasCreativeSettings({
                     className="underline"
                     onClick={() => onChange({ ...settings, seed: undefined })}
                   >
-                    Clear seed
+                    {t("common.clearSeed")}
                   </Button>
                 )}
               </p>
@@ -249,7 +263,7 @@ export function CanvasCreativeSettings({
       )}
       {inspectorFields ? (
         <div className="flex items-center justify-between text-muted-foreground">
-          Results
+          {t("common.resultsLabelText")}
           <div className="flex items-center gap-2 rounded-md border border-border text-foreground">
             {[-1, 1].map((delta) => (
               <Button
@@ -259,7 +273,7 @@ export function CanvasCreativeSettings({
                 className={delta > 0 ? "order-last" : ""}
                 key={delta}
                 disabled={disabled || count + delta < 1 || count + delta > 8}
-                aria-label={delta < 0 ? "Fewer results" : "More results"}
+                aria-label={delta < 0 ? t("common.fewerResults") : t("common.moreResults")}
                 onClick={() => onChange({ ...settings, count: count + delta })}
               >
                 {delta < 0 ? "−" : "+"}
@@ -270,10 +284,10 @@ export function CanvasCreativeSettings({
         </div>
       ) : (
         <label htmlFor={`${fieldId}-count`} className="block text-muted-foreground">
-          Number of results
+          {t("canvas.numberOfResults")}
           <CanvasSelect
             id={`${fieldId}-count`}
-            aria-label="Generation variant count"
+            aria-label={t("canvas.generationVariantCount")}
             value={settings?.count ?? 1}
             disabled={disabled}
             onValueChange={(value) =>
@@ -285,19 +299,24 @@ export function CanvasCreativeSettings({
             className="mt-1"
             options={[1, 2, 3, 4, 5, 6, 7, 8].map((count) => ({
               value: String(count),
-              label: count === 1 ? "1 result (recommended)" : `${count} alternative results`,
+              label:
+                count === 1
+                  ? "1 result (recommended)"
+                  : t("canvas.alternativeResults", { 0: count }),
             }))}
           />
         </label>
       )}{" "}
       {(modality === "video" || modality === "audio") &&
         durations.length > 0 &&
-        !follow?.fields.some((f) => f.label === "Generation duration") && (
+        !follow?.fields.some((f) => f.duration) && (
           <label htmlFor={`${fieldId}-duration`} className="block text-muted-foreground">
-            {controls?.duration_mode === "target" ? "Target length" : "Video length"}
+            {controls?.duration_mode === "target"
+              ? t("common.targetLength")
+              : t("common.videoLength")}
             <CanvasSelect
               id={`${fieldId}-duration`}
-              aria-label="Generation duration"
+              aria-label={t("canvas.generationDuration")}
               value={invalidDuration ? "__unavailable__" : (settings?.duration ?? "")}
               disabled={disabled}
               onValueChange={(value) =>
@@ -312,14 +331,14 @@ export function CanvasCreativeSettings({
                   value: "",
                   label:
                     controls?.duration_mode === "target"
-                      ? "Automatic - follow the script"
-                      : `Model default · ${controls?.default_duration} seconds`,
+                      ? t("canvas.automaticFollowTheScript")
+                      : t("canvas.modelDefaultSeconds", { 0: controls?.default_duration }),
                 },
                 ...(invalidDuration
                   ? [
                       {
                         value: "__unavailable__",
-                        label: "Choose a supported length",
+                        label: t("canvas.chooseASupportedLength"),
                         disabled: true,
                       },
                     ]
@@ -328,7 +347,7 @@ export function CanvasCreativeSettings({
                   ? [
                       {
                         value: String(settings.duration),
-                        label: `${settings.duration} seconds (saved)`,
+                        label: t("canvas.secondsSaved", { 0: settings.duration }),
                       },
                     ]
                   : []),
@@ -336,30 +355,35 @@ export function CanvasCreativeSettings({
                   value: String(seconds),
                   label:
                     seconds < 60
-                      ? `${seconds} seconds`
-                      : `${seconds / 60} minute${seconds > 60 ? "s" : ""}`,
+                      ? t("common.seconds", { 0: seconds })
+                      : quantity("canvas.minutes", seconds / 60),
                 })),
               ]}
             />
             <span className="mt-1 block">
               {controls?.duration_mode === "target"
-                ? "Approximate length, guided by the script. Final length may vary."
-                : `This model supports ${controls?.min_duration}-${controls?.max_duration} seconds.`}
+                ? t("canvas.approximateLengthGuidedByTheScriptFinalLength")
+                : t("canvas.thisModelSupportsSeconds", {
+                    0: controls?.min_duration,
+                    1: controls?.max_duration,
+                  })}
             </span>
           </label>
         )}
       {!inspectorFields && (
         <p className="text-muted-foreground">
-          More results take longer and use more credits.{" "}
+          {t("canvas.moreResultsTakeLongerAndUseMoreCredits")}{" "}
           {estimated && model
-            ? `Estimated media cost: ${((model.estimated_cost as number) * estimated).toFixed(4)} configured cost units / about ${Math.ceil((model.estimated_credits ?? 0) * estimated)} credits. Excludes agent reasoning and retries.`
-            : "Each result is a separate generation."}
+            ? t("canvas.estimatedMediaCostConfiguredCostUnitsAboutCredits", {
+                0: ((model.estimated_cost as number) * estimated).toFixed(4),
+                1: Math.ceil((model.estimated_credits ?? 0) * estimated),
+              })
+            : t("canvas.eachResultIsASeparateGeneration")}
         </p>
       )}
       {models.isError && (
         <p role="status" className="text-muted-foreground">
-          Model options could not be loaded. Retry loading the configured options before choosing a
-          model.
+          {t("canvas.modelOptionsCouldNotBeLoadedRetryLoading")}
           <Button
             size="inline"
             variant="link"
@@ -367,7 +391,7 @@ export function CanvasCreativeSettings({
             className="ml-1 underline"
             onClick={() => void models.refetch()}
           >
-            Retry
+            {t("common.retry")}
           </Button>
         </p>
       )}

@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { type CanvasDocument, type CanvasItem, canvasSelection } from "./canvas";
 import {
   canvasReferenceLabel,
@@ -6,7 +7,7 @@ import {
   sameCanvasFile,
   versionFile,
 } from "./canvas-creative";
-import { workflowOrder } from "./canvas-document";
+import { workflowOrder } from "./canvas-tasks";
 import type { ManagedFile } from "./files";
 
 export function canvasRunSelection(document: CanvasDocument, selected: string[]) {
@@ -50,14 +51,18 @@ export function canvasSelectionContext(document: CanvasDocument, selected: Canva
     if (item.kind === "generation") {
       const version = currentVersion(document, item);
       if (!version)
-        throw new Error(`Choose an available result for ${canvasReferenceLabel(item)} first.`);
+        throw new Error(
+          msg("canvas.chooseAnAvailableResultForFirst", { 0: canvasReferenceLabel(item) }),
+        );
       reference.version_id = version.id;
       reference.file_id = version.file_id;
       file = versionFile(document, version)?.file;
       content = version.text;
       if (version.file_id && !file)
         throw new Error(
-          `The selected result for ${canvasReferenceLabel(item)} is unavailable. Restore it or choose another version.`,
+          msg("canvas.theSelectedResultForIsUnavailableRestoreIt", {
+            0: canvasReferenceLabel(item),
+          }),
         );
     } else if (item.kind === "note") {
       // Final text is passed as a note while retaining its generation node ID.
@@ -102,7 +107,7 @@ export function canvasSelectionContext(document: CanvasDocument, selected: Canva
     taskContext.push(content?.trim() || String(reference.name));
   }
   if (!references.length && selected.length)
-    throw new Error("This selection has no notes, files or available results to use in a message.");
+    throw new Error(msg("canvas.thisSelectionHasNoNotesFilesOrAvailable"));
   return {
     files,
     notes: text.join("\n\n"),

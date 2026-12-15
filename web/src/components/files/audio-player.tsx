@@ -2,6 +2,7 @@ import { Loader2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMessages } from "@/i18n";
 import type { MediaInfo } from "@/lib/files";
 import { audioFormat, mediaClock } from "@/lib/media-info";
 
@@ -24,6 +25,8 @@ export function AudioPlayer({
   metadata?: ReactNode;
   actions?: ReactNode;
 }) {
+  const t = useMessages();
+
   const player = useRef<HTMLAudioElement>(null);
   const request = useRef(0);
   const pendingSeek = useRef<number | null>(null);
@@ -114,7 +117,7 @@ export function AudioPlayer({
           type="button"
           size="icon-lg"
           className="mt-1 rounded-full shadow-none"
-          aria-label={`${playing ? "Pause" : "Play"} ${name}`}
+          aria-label={`${playing ? t("common.pause") : t("common.play")} ${name}`}
           onClick={() => void toggle()}
         >
           {waiting ? (
@@ -144,8 +147,11 @@ export function AudioPlayer({
             step={0.1}
             value={Math.min(position, duration || 0)}
             disabled={!duration}
-            aria-label={`Seek ${name}`}
-            aria-valuetext={`${mediaClock(position)} of ${duration ? mediaClock(duration) : "unknown duration"}`}
+            aria-label={t("common.seek", { 0: name })}
+            aria-valuetext={t("files.of", {
+              0: mediaClock(position),
+              1: duration ? mediaClock(duration) : "unknown duration",
+            })}
             onChange={(event) => seek(Number(event.target.value))}
             className="audio-seek mt-1 block h-6 w-full min-w-0 cursor-pointer disabled:cursor-default"
             style={{ "--audio-progress": `${progress}%` } as CSSProperties}
@@ -158,15 +164,15 @@ export function AudioPlayer({
             </span>
             {waiting && (
               <span role="status" className="sr-only">
-                Buffering audio
+                {t("files.bufferingAudio")}
               </span>
             )}
             <Button
               size="compact"
               variant="ghost"
               className="min-w-8 px-1 tabular-nums"
-              aria-label={`Playback speed ${speed}x`}
-              title="Change playback speed"
+              aria-label={t("files.playbackSpeedX", { 0: speed })}
+              title={t("files.changePlaybackSpeed")}
               onClick={() => {
                 const rates = [1, 1.25, 1.5, 2, 0.75];
                 const next = rates[(rates.indexOf(speed) + 1) % rates.length];
@@ -181,8 +187,8 @@ export function AudioPlayer({
             <Button
               size="icon-compact"
               variant="ghost"
-              aria-label={`${muted ? "Unmute" : "Mute"} ${name}`}
-              title={muted ? "Unmute" : "Mute"}
+              aria-label={`${muted ? t("common.unmute") : t("common.mute")} ${name}`}
+              title={muted ? t("common.unmute") : t("common.mute")}
               onClick={() => {
                 if (player.current) player.current.muted = !player.current.muted;
               }}
@@ -195,8 +201,7 @@ export function AudioPlayer({
       {failedUrl === url && (
         <span role="alert" className="ml-[3.25rem] mt-2 block text-xs">
           <span className="block text-destructive">
-            Could not play this audio. Check your connection and retry, or open the original file in
-            a compatible app.
+            {t("files.couldNotPlayThisAudioCheckYourConnection")}
           </span>
           <Button
             size="sm"
@@ -207,7 +212,7 @@ export function AudioPlayer({
               player.current?.load();
             }}
           >
-            Retry audio
+            {t("common.retryAudio")}
           </Button>
         </span>
       )}
@@ -226,10 +231,12 @@ export function AudioPreview({
   url: string;
   onInfo?: (info: MediaInfo) => void;
 }) {
+  const t = useMessages();
+
   return (
     <div className="absolute inset-0 flex min-h-0 min-w-0 items-center justify-center overflow-auto bg-muted/30 p-4">
       <section
-        aria-label="Audio preview"
+        aria-label={t("common.audioPreview")}
         className="my-auto w-full min-w-0 max-w-md rounded-xl border border-border bg-card p-4"
       >
         <AudioPlayer

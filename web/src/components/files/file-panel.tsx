@@ -5,6 +5,7 @@ import { CloseButton } from "@/components/ui/close-button";
 import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFilePages } from "@/hooks/use-file-pages";
+import { useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import type { CanvasFileSource, FileReference, FileRoot, ManagedFile } from "@/lib/files";
 import { FileList } from "./file-list";
@@ -27,6 +28,8 @@ export function FilePanel({
   canvasFile?: CanvasFileSource;
   onCanvasSelect?: (source: CanvasFileSource) => void;
 }) {
+  const t = useMessages();
+
   const [location, setLocation] = useState<"session" | FileRoot>("session");
   const [root, setRoot] = useState<FileRoot>("workspace");
   const [path, setPath] = useState("");
@@ -60,11 +63,11 @@ export function FilePanel({
     [onSelect, canvasFiles],
   );
   const query = useFilePages(sessionId, location, root, path, !selected && !canvasFiles);
-  const name = selected?.path.split("/").at(-1) || "File preview";
+  const name = selected?.path.split("/").at(-1) || t("common.filePreview");
   return (
     <aside
       id="file-manager-panel"
-      aria-label="File manager"
+      aria-label={t("common.fileManager")}
       className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
     >
       <PanelHeader>
@@ -72,27 +75,27 @@ export function FilePanel({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Back to files"
+            aria-label={t("common.backToFiles")}
             onClick={() => onSelect(null)}
           >
             <ArrowLeft />
           </Button>
         )}
         <PanelTitle className="flex-1" title={selected?.path}>
-          {selected ? name : canvasFiles ? "Canvas files" : "Files"}
+          {selected ? name : canvasFiles ? t("common.canvasFiles") : t("common.files")}
         </PanelTitle>
         {!selected && !canvasFiles && (
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Refresh files"
+            aria-label={t("common.refreshFiles")}
             disabled={query.isFetching}
             onClick={() => void query.refresh()}
           >
             <RefreshCw className={query.isFetching ? "animate-spin" : ""} />
           </Button>
         )}
-        <CloseButton aria-label="Close files" onClick={onClose} />
+        <CloseButton aria-label={t("common.closeFiles")} onClick={onClose} />
       </PanelHeader>
       {selected ? (
         <FilePreview
@@ -105,7 +108,7 @@ export function FilePanel({
       ) : canvasFiles ? (
         <div className="min-h-0 flex-1 overflow-auto p-2">
           <p className="px-2 py-3 text-xs text-muted-foreground">
-            Only files referenced by this canvas are available.
+            {t("files.onlyFilesReferencedByThisCanvasAreAvailable")}
           </p>
           {canvasFiles.map((source) => (
             <Button
@@ -123,7 +126,10 @@ export function FilePanel({
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-            <fieldset className="flex min-w-0 flex-wrap gap-1" aria-label="File location">
+            <fieldset
+              className="flex min-w-0 flex-wrap gap-1"
+              aria-label={t("common.fileLocation")}
+            >
               {(["session", "workspace", "output"] as const).map((scope) => (
                 <Button
                   key={scope}
@@ -139,19 +145,19 @@ export function FilePanel({
                   }}
                 >
                   {scope === "session"
-                    ? "Current session"
+                    ? t("files.currentSession")
                     : scope === "workspace"
-                      ? "Workspace"
-                      : "Outputs"}
+                      ? t("common.workspace")
+                      : t("common.outputs")}
                 </Button>
               ))}
             </fieldset>
-            <fieldset className="ml-auto flex gap-1" aria-label="File layout">
+            <fieldset className="ml-auto flex gap-1" aria-label={t("common.fileLayout")}>
               <Button
                 size="icon-sm"
                 variant={layout === "list" ? "secondary" : "ghost"}
-                aria-label="List view"
-                title="List view"
+                aria-label={t("common.listView")}
+                title={t("common.listView")}
                 aria-pressed={layout === "list"}
                 onClick={() => changeLayout("list")}
               >
@@ -160,8 +166,8 @@ export function FilePanel({
               <Button
                 size="icon-sm"
                 variant={layout === "thumbnails" ? "secondary" : "ghost"}
-                aria-label="Thumbnail list view"
-                title="Thumbnail list view"
+                aria-label={t("files.thumbnailListView")}
+                title={t("files.thumbnailListView")}
                 aria-pressed={layout === "thumbnails"}
                 onClick={() => changeLayout("thumbnails")}
               >
@@ -171,7 +177,7 @@ export function FilePanel({
           </div>
           {location !== "session" && (
             <nav
-              aria-label="File directory"
+              aria-label={t("files.fileDirectory")}
               className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-4 py-2 text-xs"
             >
               <button
@@ -179,7 +185,7 @@ export function FilePanel({
                 className="rounded px-1 py-1 text-primary hover:underline"
                 onClick={() => setPath("")}
               >
-                {root === "workspace" ? "Workspace" : "Outputs"}
+                {root === "workspace" ? t("common.workspace") : t("common.outputs")}
               </button>
               {path
                 .split("/")
@@ -210,7 +216,7 @@ export function FilePanel({
             onDirectory={setPath}
           >
             {query.isPending && (
-              <div className="space-y-3 p-3" role="status" aria-label="Loading files">
+              <div className="space-y-3 p-3" role="status" aria-label={t("common.loadingFiles")}>
                 <Skeleton className="h-4 w-3/4" />
                 <Skeleton className="h-4 w-1/2" />
               </div>
@@ -218,7 +224,7 @@ export function FilePanel({
             {query.error && (
               <div role="alert" className="p-3 text-sm">
                 <p className="text-destructive">
-                  Could not load files: {errorMessage(query.error)}
+                  {t("canvas.couldNotLoadFiles")} {errorMessage(query.error)}
                 </p>
                 <Button
                   size="sm"
@@ -226,7 +232,7 @@ export function FilePanel({
                   className="mt-3"
                   onClick={() => void query.refresh()}
                 >
-                  Retry
+                  {t("common.retry")}
                 </Button>
               </div>
             )}
@@ -234,9 +240,9 @@ export function FilePanel({
               <p className="p-3 text-sm text-muted-foreground">
                 {location === "session"
                   ? query.hasMore
-                    ? "No files in this batch. Load more to check earlier files."
-                    : "No files in this conversation yet."
-                  : "This folder is empty. Files created by Morph will appear here."}
+                    ? t("canvas.noFilesInThisBatchLoadMoreTo")
+                    : t("files.noFilesInThisConversationYet")
+                  : t("files.thisFolderIsEmptyFilesCreatedByMorph")}
               </p>
             )}
             {query.hasMore && (
@@ -247,7 +253,7 @@ export function FilePanel({
                 disabled={query.isFetchingNextPage}
                 onClick={() => void query.loadMore()}
               >
-                Load more files
+                {t("files.loadMoreFiles")}
               </Button>
             )}
           </FileList>

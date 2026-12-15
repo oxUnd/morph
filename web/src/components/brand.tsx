@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useMessages } from "@/i18n";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import morphLogo from "../../../misc/morph-logo.png";
@@ -34,11 +35,13 @@ export function BrandLink({
   compact?: boolean;
   onNavigate?: () => void;
 }) {
+  const t = useMessages();
+
   const auth = useAuth();
   return (
     <Link
       to={auth.token ? "/workspace" : "/"}
-      aria-label={auth.token ? "Workspace home" : "Morph home"}
+      aria-label={auth.token ? t("common.workspaceHome") : t("common.morphHome")}
       className="inline-flex items-center gap-3 rounded-sm"
       onClick={onNavigate}
     >

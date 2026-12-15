@@ -627,7 +627,7 @@ disclosure arrow exposes original request parameters as formatted JSON on hover;
 missing requests are marked unavailable. Arguments remain hidden inline, and
 clicking the row still expands/collapses results. Duplicate raw responses are hidden. Stable call keys preserve
 expanded state when history recovers a missing request or a result arrives.
-Readable English labels and type icons identify built-ins and known Exa/DeepSeek
+Localized labels and type icons identify built-ins and known Exa/DeepSeek
 tools; unmapped tools retain their identifiers. Start agent rows show complete
 server-returned agent IDs without truncation. Other messages and invocations keep
 their relative server delivery

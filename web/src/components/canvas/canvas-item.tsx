@@ -1,6 +1,7 @@
 import { FileText, Image as ImageIcon, Layers, Music2, StickyNote, Video } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { Markdown } from "@/components/markdown";
+import { useMessages, valueLabel } from "@/i18n";
 import type { CanvasItem as Item } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { taskOf } from "@/lib/canvas-tasks";
@@ -44,15 +45,17 @@ export function CanvasItemView({
   autoHeight?: boolean;
   onMeasure?: (size: { width: number; height: number }) => void;
 }) {
+  const t = useMessages();
+
   const name =
     item.title ||
     (item.kind === "note"
-      ? "Note"
+      ? t("common.note")
       : item.kind === "file"
         ? item.file.name
         : item.kind === "frame"
           ? item.title
-          : `${item.modality} generation`);
+          : t("canvas.generation", { 0: valueLabel(item.modality) }));
   const textarea = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (editing) textarea.current?.focus();
@@ -78,13 +81,15 @@ export function CanvasItemView({
       id={item.id}
       label={
         item.kind === "note"
-          ? "Canvas note"
+          ? t("common.canvasNote")
           : item.kind === "file"
-            ? `Canvas file: ${item.file.name}`
-            : `Canvas ${task ? "task" : item.kind}: ${name}`
+            ? t("canvas.canvasFile", { 0: item.file.name })
+            : t("canvas.canvas", { 0: valueLabel(task ? "task" : item.kind), 1: name })
       }
       title={name}
-      selectionLabel={`Select ${item.kind === "note" ? item.title || "note" : name}`}
+      selectionLabel={t("common.select", {
+        0: item.kind === "note" ? item.title || valueLabel("note") : name,
+      })}
       icon={icon}
       rect={item}
       autoHeight={autoHeight}
@@ -103,7 +108,7 @@ export function CanvasItemView({
         editing && !readonly && !item.locked ? (
           <CanvasTextarea
             inputRef={textarea}
-            aria-label="Edit canvas note"
+            aria-label={t("canvas.editCanvasNote")}
             value={item.text}
             maxLength={20_000}
             variant="embedded"
@@ -123,7 +128,7 @@ export function CanvasItemView({
         ) : (
           <button
             type="button"
-            aria-label={readonly || item.locked ? "Read-only note" : "Edit note"}
+            aria-label={readonly || item.locked ? t("canvas.readOnlyNote") : t("common.editNote")}
             aria-disabled={readonly || item.locked}
             className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-caption leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
@@ -134,8 +139,8 @@ export function CanvasItemView({
             ) : (
               <span className="text-muted-foreground">
                 {readonly || item.locked
-                  ? "Empty note"
-                  : "Write a brief, collect an idea, or leave a direction…"}
+                  ? t("common.emptyNote")
+                  : t("canvas.writeABriefCollectAnIdeaOrLeave")}
               </span>
             )}
           </button>
@@ -153,7 +158,7 @@ export function CanvasItemView({
       ) : (
         <button
           type="button"
-          aria-label={`Select frame ${item.title}`}
+          aria-label={t("canvas.selectFrame", { 0: item.title })}
           className="min-h-0 flex-1"
           onPointerDown={onPointerDown}
         />

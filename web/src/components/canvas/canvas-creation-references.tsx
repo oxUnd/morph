@@ -1,6 +1,7 @@
 import { Check, FileText, FolderOpen, Loader2, Plus, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useMessages } from "@/i18n";
 import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import { canvasBoardItems, canvasInputLabel } from "@/lib/canvas-creative";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
@@ -29,6 +30,8 @@ export function CanvasCreationReferences({
   onUpload: () => void;
   onFiles: () => void;
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const ids = new Set(inputs.map((item) => item.id));
@@ -39,25 +42,25 @@ export function CanvasCreationReferences({
   }
   const add = (
     <CanvasMenu
-      label="Add references"
+      label={t("canvas.addReferences")}
       open={open}
       onOpenChange={setOpen}
       trigger={
         <Button size="compact" type="button" variant="secondary" className="gap-1.5">
           {uploading ? <Loader2 className="animate-spin" /> : <Plus />}
-          {uploading ? "Uploading…" : "Add references"}
+          {uploading ? t("common.uploading") : t("canvas.addReferences")}
         </Button>
       }
     >
       <CanvasMenuAction icon={Upload} onClick={onUpload} disabled={uploading}>
-        Upload files
+        {t("common.uploadFiles")}
       </CanvasMenuAction>
       <CanvasMenuAction icon={FolderOpen} onClick={onFiles}>
-        Session files
+        {t("common.sessionFiles")}
       </CanvasMenuAction>
       {choices.length > 0 && (
         <>
-          <CanvasMenuHeading>From canvas</CanvasMenuHeading>
+          <CanvasMenuHeading>{t("common.fromCanvas")}</CanvasMenuHeading>
           {choices.map((item) => {
             const Icon = referenceIcon(item);
             const label = canvasInputLabel(item);
@@ -89,7 +92,7 @@ export function CanvasCreationReferences({
       <ReferenceMeter usage={usage} action={add} />
       {inputs.length > 0 && (
         <fieldset
-          aria-label="Selected creation references"
+          aria-label={t("canvas.selectedCreationReferences")}
           className="flex min-w-0 flex-wrap items-center gap-1.5"
         >
           {(showAll ? inputs : inputs.slice(0, previewCount)).map((item) => {
@@ -107,7 +110,7 @@ export function CanvasCreationReferences({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`Remove reference ${label}`}
+                  aria-label={t("canvas.removeReference", { 0: label })}
                   onClick={() => toggle(item.id)}
                   className="hover:bg-primary/10"
                 >
@@ -124,7 +127,9 @@ export function CanvasCreationReferences({
               aria-expanded={showAll}
               onClick={() => setShowAll(!showAll)}
             >
-              {showAll ? "Show fewer" : `+${inputs.length - previewCount} more`}
+              {showAll
+                ? t("common.showFewer")
+                : t("canvas.moreCount", { count: inputs.length - previewCount })}
             </Button>
           )}
         </fieldset>

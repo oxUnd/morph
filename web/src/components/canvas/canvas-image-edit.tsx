@@ -22,6 +22,7 @@ import { CloseButton } from "@/components/ui/close-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { msg, quantity, useMessages, valueLabel } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, canvasFile } from "@/lib/canvas";
 import {
@@ -53,17 +54,53 @@ import { ImageEditorStage } from "./image-editor-stage";
 
 type EditAction = "inpaint" | "erase" | "crop" | "expand" | "remove_background" | "annotate";
 const tools = [
-  { id: "inpaint", label: "Edit area", icon: Sparkles },
-  { id: "annotate", label: "Annotations", icon: MessageSquarePlus },
-  { id: "erase", label: "Remove object", icon: Eraser },
-  { id: "crop", label: "Crop", icon: CropIcon },
-  { id: "expand", label: "Expand", icon: Expand },
-  { id: "remove_background", label: "Background", icon: ImageMinus },
+  {
+    id: "inpaint",
+    get label() {
+      return msg("common.editArea");
+    },
+    icon: Sparkles,
+  },
+  {
+    id: "annotate",
+    get label() {
+      return msg("common.annotations");
+    },
+    icon: MessageSquarePlus,
+  },
+  {
+    id: "erase",
+    get label() {
+      return msg("common.removeObject");
+    },
+    icon: Eraser,
+  },
+  {
+    id: "crop",
+    get label() {
+      return msg("common.crop");
+    },
+    icon: CropIcon,
+  },
+  {
+    id: "expand",
+    get label() {
+      return msg("common.expand");
+    },
+    icon: Expand,
+  },
+  {
+    id: "remove_background",
+    get label() {
+      return msg("common.background");
+    },
+    icon: ImageMinus,
+  },
 ] as const;
 
 async function sourceDigest(blob: Blob): Promise<string> {
   if (blob.size > 64 * 1024 * 1024)
-    throw new Error("Image editing supports source files up to 64 MiB. Resize a copy first.");
+    throw new Error(msg("canvas.imageEditingSupportsSourceFilesUpTo64"));
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join(
     "",
@@ -85,6 +122,8 @@ export function CanvasImageEdit({
   onClose: () => void;
   onContinue?: (file: CanvasFileItem, ownerId: string) => void;
 }) {
+  const t = useMessages();
+
   const [source] = useState(() => structuredClone(initialSource));
   const [originalModelKey] = useState(() => {
     const boardDocument = store.getSnapshot().document;
@@ -114,7 +153,7 @@ export function CanvasImageEdit({
   useEffect(() => {
     if (!root) return;
     const previous = document.activeElement as HTMLElement | null;
-    root.querySelector<HTMLButtonElement>('[aria-label="Close image editor"]')?.focus();
+    root.querySelector<HTMLButtonElement>("[data-close-editor]")?.focus();
     return () => {
       if (previous?.isConnected) previous.focus();
     };
@@ -277,24 +316,22 @@ export function CanvasImageEdit({
   async function maskFile(): Promise<File> {
     const original = image.current;
     if (!original || original.naturalWidth * original.naturalHeight > 32_000_000)
-      throw new Error(
-        "Brush masks support source images up to 32 megapixels. Resize a copy first.",
-      );
+      throw new Error(t("canvas.brushMasksSupportSourceImagesUpTo32"));
     const canvas = document.createElement("canvas");
     canvas.width = original.naturalWidth;
     canvas.height = original.naturalHeight;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Mask drawing is unavailable.");
+    if (!context) throw new Error(t("canvas.maskDrawingIsUnavailable"));
     paintImageMask(context, dimensions, selection.strokes);
     if (
       !context
         .getImageData(0, 0, canvas.width, canvas.height)
         .data.some((value, index) => index % 4 === 3 && value < 128)
     )
-      throw new Error("Paint an area to edit before generating.");
+      throw new Error(t("canvas.paintAnAreaToEditBeforeGenerating"));
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
-        (value) => (value ? resolve(value) : reject(new Error("Mask export failed."))),
+        (value) => (value ? resolve(value) : reject(new Error(t("canvas.maskExportFailed")))),
         "image/png",
       ),
     );
@@ -302,24 +339,25 @@ export function CanvasImageEdit({
   }
   async function expansionFiles(): Promise<[File, File]> {
     const original = image.current;
-    if (!original) throw new Error("Load the source image first.");
+    if (!original) throw new Error(t("canvas.loadTheSourceImageFirst"));
     const { width, height, x, y } = expansionSize(dimensions, selection.padding);
     if (width * height > 32_000_000)
-      throw new Error("Expanded images are limited to 32 megapixels. Resize a copy first.");
+      throw new Error(t("canvas.expandedImagesAreLimitedTo32MegapixelsResize"));
     const result: File[] = [];
     for (const mask of [false, true]) {
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext("2d");
-      if (!context) throw new Error("Image expansion is unavailable.");
+      if (!context) throw new Error(t("canvas.imageExpansionIsUnavailable"));
       if (mask) {
         context.fillStyle = "white";
         context.fillRect(x, y, original.naturalWidth, original.naturalHeight);
       } else context.drawImage(original, x, y);
       const blob = await new Promise<Blob>((resolve, reject) =>
         canvas.toBlob(
-          (value) => (value ? resolve(value) : reject(new Error("Expansion preparation failed."))),
+          (value) =>
+            value ? resolve(value) : reject(new Error(t("canvas.expansionPreparationFailed"))),
           "image/png",
         ),
       );
@@ -340,13 +378,13 @@ export function CanvasImageEdit({
     setError("");
     try {
       if (runner.getSnapshot().running)
-        throw new Error("Stop the current workflow before preparing another image edit.");
+        throw new Error(t("canvas.stopTheCurrentWorkflowBeforePreparingAnotherImage"));
       if (store.getSnapshot().role !== "owner")
-        throw new Error("Only the owner can create edited results.");
+        throw new Error(t("canvas.onlyTheOwnerCanCreateEditedResults"));
       if (operation !== "crop" && unavailable)
-        throw new Error("Choose a configured model that supports this edit before continuing.");
+        throw new Error(t("canvas.chooseAConfiguredModelThatSupportsThisEdit"));
       if (action === "inpaint" && !direction.trim())
-        throw new Error("Describe the change inside the selected area.");
+        throw new Error(t("canvas.describeTheChangeInsideTheSelectedArea"));
       const region = selection.region ?? fullCrop;
       if (
         action === "annotate" &&
@@ -356,43 +394,43 @@ export function CanvasImageEdit({
             (note) => !note.label.trim() || note.region.width < 0.001 || note.region.height < 0.001,
           ))
       )
-        throw new Error("Add up to eight regions and describe the change for each one.");
+        throw new Error(t("canvas.addUpToEightRegionsAndDescribeThe"));
       if (
         ((operation === "inpaint" && mode === "rectangle" && action !== "annotate") ||
           operation === "crop") &&
         (!selection.region || region.width <= 0 || region.height <= 0)
       )
-        throw new Error("Draw an area on the image first.");
+        throw new Error(t("canvas.drawAnAreaOnTheImageFirst"));
       if (
         operation === "expand" &&
         expansionSize(dimensions, selection.padding).width *
           expansionSize(dimensions, selection.padding).height <=
           dimensions.width * dimensions.height
       )
-        throw new Error("Drag an edge outward to add space.");
+        throw new Error(t("canvas.dragAnEdgeOutwardToAddSpace"));
       const snapshot = store.getSnapshot().document;
       const retained = snapshot.items.find((item) => item.id === source.id);
       if (
         retained?.kind !== "file" ||
         JSON.stringify(retained.file) !== JSON.stringify(source.file)
       )
-        throw new Error("The selected source file changed or was removed. Reopen the editor.");
+        throw new Error(t("canvas.theSelectedSourceFileChangedOrWasRemoved"));
       let input = snapshot;
       let sourceSha256 = content.data.sha256;
       const references = [source.id];
-      if (guideOverflow) throw new Error("Remove excess reference images or change model.");
+      if (guideOverflow) throw new Error(t("canvas.removeExcessReferenceImagesOrChangeModel"));
       if (canGuide) {
         for (const id of guides) {
           const guide = snapshot.items.find((item) => item.id === id);
           if (guide?.kind !== "file" || !guide.file.mime.startsWith("image/"))
-            throw new Error("A reference image is unavailable. Reopen the editor.");
+            throw new Error(t("canvas.aReferenceImageIsUnavailableReopenTheEditor"));
           references.push(id);
         }
       }
       let maskId: string | undefined;
       if (operation === "inpaint" && mode === "brush" && action !== "annotate") {
         if (!selection.strokes.some((stroke) => !stroke.erase && stroke.points.length))
-          throw new Error("Paint the area to edit first.");
+          throw new Error(t("canvas.paintTheAreaToEditFirst"));
         const mask = await api.uploadFile(store.sessionId, await maskFile());
         maskId = crypto.randomUUID();
         const maskItem: CanvasItem = {
@@ -403,7 +441,7 @@ export function CanvasImageEdit({
           y: source.y + source.height + 32,
           width: 280,
           height: 240,
-          title: "Edit mask",
+          title: t("common.editMask"),
         };
         input = { ...input, items: [...input.items, maskItem] };
         references.push(maskId);
@@ -429,7 +467,7 @@ export function CanvasImageEdit({
                 y: source.y + source.height + 32,
                 width: 280,
                 height: 240,
-                title: index ? "Expansion mask" : "Expanded source",
+                title: index ? t("canvas.expansionMask") : t("canvas.expandedSource"),
                 provenance: { parent_id: source.id },
               }),
             ),
@@ -450,7 +488,7 @@ export function CanvasImageEdit({
             ? "Extend the transparent padding naturally, preserving every opaque source pixel"
             : "Remove the background and preserve the subject");
       if (action === "inpaint" && !direction.trim())
-        throw new Error("Describe the change inside the selected area.");
+        throw new Error(t("canvas.describeTheChangeInsideTheSelectedArea"));
       const next = creativeStep(input, references, "image", prompt);
       let updated: CanvasDocument = {
         ...next.document,
@@ -489,7 +527,7 @@ export function CanvasImageEdit({
             const edge = next.document.edges?.find(
               (item) => item.target === next.id && item.source === id,
             );
-            if (!edge) throw new Error("A selected image is no longer on the canvas.");
+            if (!edge) throw new Error(t("canvas.aSelectedImageIsNoLongerOnThe"));
             const role =
               id === maskId
                 ? ("mask" as const)
@@ -502,7 +540,7 @@ export function CanvasImageEdit({
       };
       if (operation === "crop") {
         if (region.width < 0.1 || region.height < 0.1)
-          throw new Error("Select a larger crop region.");
+          throw new Error(t("canvas.selectALargerCropRegion"));
         const file = await captureImage(original, region, captureName(source.file.name, "crop"));
         const uploaded = await api.uploadFile(store.sessionId, file);
         updated = recordVersions(
@@ -528,14 +566,10 @@ export function CanvasImageEdit({
         latestSource?.kind !== "file" ||
         JSON.stringify(latestSource.file) !== JSON.stringify(source.file)
       )
-        throw new Error(
-          "The selected source file changed while preparing the edit. Reopen the editor. Uploaded copies remain in Files.",
-        );
+        throw new Error(t("canvas.theSelectedSourceFileChangedWhilePreparingThe"));
       const merged = mergeCanvas(snapshot, updated, latest);
       if (merged.conflicts.length)
-        throw new Error(
-          "The source changed while preparing the edit. Reopen it and try again. Uploaded copies remain in Files.",
-        );
+        throw new Error(t("canvas.theSourceChangedWhilePreparingTheEditReopen"));
       store.change(merged.document);
       if (store.getSnapshot().error) throw new Error(store.getSnapshot().error as string);
       setCreatedId(next.id);
@@ -616,7 +650,7 @@ export function CanvasImageEdit({
         </span>
         <div className="min-w-0 flex-1">
           <h2 id="canvas-image-edit-title" className="text-sm font-semibold">
-            Edit image
+            {t("common.editImage")}
           </h2>
           <p className="truncate text-xs text-muted-foreground" title={source.file.name}>
             {source.file.name}
@@ -628,7 +662,7 @@ export function CanvasImageEdit({
           type="button"
           size="icon-sm"
           variant="ghost"
-          aria-label="Undo image selection"
+          aria-label={t("canvas.undoImageSelection")}
           disabled={!past.length || busy || !!createdId}
           onClick={undo}
         >
@@ -638,17 +672,22 @@ export function CanvasImageEdit({
           type="button"
           size="icon-sm"
           variant="ghost"
-          aria-label="Redo image selection"
+          aria-label={t("canvas.redoImageSelection")}
           disabled={!future.length || busy || !!createdId}
           onClick={redo}
         >
           <Redo2 className="size-4" />
         </Button>
-        <CloseButton aria-label="Close image editor" disabled={busy} onClick={onClose} />
+        <CloseButton
+          data-close-editor=""
+          aria-label={t("canvas.closeImageEditor")}
+          disabled={busy}
+          onClick={onClose}
+        />
       </header>
       <div
         role="toolbar"
-        aria-label="Image editing tools"
+        aria-label={t("canvas.imageEditingTools")}
         className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3 py-2"
       >
         {tools.map((tool) => (
@@ -690,31 +729,33 @@ export function CanvasImageEdit({
               setReady(true);
             }
           }}
-          onError={() => setError("This image could not be loaded for editing.")}
+          onError={() => setError(t("canvas.thisImageCouldNotBeLoadedForEditing"))}
           resultUrl={resultUrl}
           compare={compare}
           locate={action === "annotate" ? locate : undefined}
         />
         <aside
-          aria-label="Image edit settings"
+          aria-label={t("canvas.imageEditSettings")}
           className="max-h-[42%] shrink-0 overflow-y-auto border-t border-border bg-card p-4 @min-[700px]/editor:max-h-none @min-[700px]/editor:w-72 @min-[700px]/editor:border-l @min-[700px]/editor:border-t-0"
         >
           <div className="mb-4">
             <h3 className="text-sm font-medium">
-              {createdId ? "Review your edit" : tools.find((tool) => tool.id === action)?.label}
+              {createdId
+                ? t("canvas.reviewYourEdit")
+                : tools.find((tool) => tool.id === action)?.label}
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {createdId
-                ? "Your source stays unchanged. Results are retained on the canvas."
+                ? t("canvas.yourSourceStaysUnchangedResultsAreRetainedOn")
                 : action === "annotate"
-                  ? "Draw a box or click to add a numbered region. Give each region its own instruction."
+                  ? t("canvas.drawABoxOrClickToAddA")
                   : action === "crop"
-                    ? "Frame the image. Drag the corners or choose a ratio."
+                    ? t("canvas.frameTheImageDragTheCornersOrChoose")
                     : action === "expand"
-                      ? "Drag an outer edge to create space for the image to grow."
+                      ? t("canvas.dragAnOuterEdgeToCreateSpaceFor")
                       : action === "remove_background"
-                        ? "Keep the subject and create a transparent background."
-                        : "Select what to change. Everything outside your selection stays unchanged."}
+                        ? t("canvas.keepTheSubjectAndCreateATransparentBackground")
+                        : t("canvas.selectWhatToChangeEverythingOutsideYourSelection")}
             </p>
           </div>
           {!createdId && (
@@ -730,18 +771,17 @@ export function CanvasImageEdit({
                     onClick={addAnnotation}
                   >
                     <Plus className="size-4" />
-                    Add annotation{" "}
+                    {t("canvas.addAnnotation")}{" "}
                     <span className="ml-auto tabular-nums text-muted-foreground">
                       {selection.annotations.length}/8
                     </span>
                   </Button>
                   {!selection.annotations.length && (
                     <p className="rounded-lg border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
-                      Mark an area on the image, then describe its change here. You can also add a
-                      region with the button above.
+                      {t("canvas.markAnAreaOnTheImageThenDescribe")}
                     </p>
                   )}
-                  <ol aria-label="Image annotations" className="space-y-3">
+                  <ol aria-label={t("canvas.imageAnnotations")} className="space-y-3">
                     {selection.annotations.map((note, index) => (
                       <li
                         key={note.id}
@@ -756,21 +796,21 @@ export function CanvasImageEdit({
                           <Button
                             variant="ghost"
                             type="button"
-                            aria-label={`Locate annotation ${index + 1}`}
+                            aria-label={t("canvas.locateAnnotation", { 0: index + 1 })}
                             onClick={() => selectAnnotation(note, true)}
                             className="flex h-auto min-w-0 flex-1 px-0 py-0 items-center gap-2 rounded-md text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                               {index + 1}
                             </span>
-                            Region {index + 1}
+                            {t("common.region")} {index + 1}
                             <MapPin className="ml-auto size-3.5 text-muted-foreground" />
                           </Button>
                           <Button
                             type="button"
                             size="icon-compact"
                             variant="ghost"
-                            aria-label={`Remove annotation ${index + 1}`}
+                            aria-label={t("canvas.removeAnnotation", { 0: index + 1 })}
                             disabled={busy}
                             onClick={() => {
                               remember();
@@ -794,11 +834,11 @@ export function CanvasImageEdit({
                           </Button>
                         </div>
                         <Textarea
-                          aria-label={`Instruction for annotation ${index + 1}`}
+                          aria-label={t("canvas.instructionForAnnotation", { 0: index + 1 })}
                           disabled={busy}
                           maxLength={2000}
                           value={note.label}
-                          placeholder="What should change in this area?"
+                          placeholder={t("canvas.whatShouldChangeInThisArea")}
                           onFocus={() => {
                             remember();
                             selectAnnotation(note);
@@ -819,8 +859,8 @@ export function CanvasImageEdit({
                   </ol>
                   {overlaps.length > 0 && (
                     <p role="status" className="text-xs leading-relaxed text-warning">
-                      Regions {overlaps.join(", ")} overlap. Their instructions will be interpreted
-                      together; separate conflicting changes if needed.
+                      {t("common.regions")} {overlaps.join(", ")}{" "}
+                      {t("canvas.overlapTheirInstructionsWillBeInterpretedTogetherSeparate")}
                     </p>
                   )}
                 </div>
@@ -834,7 +874,9 @@ export function CanvasImageEdit({
                         key={tool}
                         type="button"
                         aria-label={
-                          tool === "rectangle" ? "Rectangle selection" : "Brush selection"
+                          tool === "rectangle"
+                            ? t("canvas.rectangleSelection")
+                            : t("canvas.brushSelection")
                         }
                         aria-pressed={mode === tool}
                         onClick={() => setMode(tool)}
@@ -848,21 +890,21 @@ export function CanvasImageEdit({
                         ) : (
                           <Brush className="size-4" />
                         )}
-                        {tool === "rectangle" ? "Rectangle" : "Brush"}
+                        {tool === "rectangle" ? t("common.rectangle") : t("common.brush")}
                       </Button>
                     ))}
                   </div>
                   {mode === "brush" && (
                     <>
                       <label className="block text-xs">
-                        Brush size{" "}
+                        {t("common.brushSize")}{" "}
                         <span className="float-right tabular-nums text-muted-foreground">
                           {Math.round((dimensions.width * brushSize) / 100)} px
                         </span>
                         <Input
                           density="compact"
                           type="range"
-                          aria-label="Brush size"
+                          aria-label={t("common.brushSize")}
                           min="0.25"
                           max="15"
                           step="0.25"
@@ -879,7 +921,7 @@ export function CanvasImageEdit({
                           aria-pressed={!erasing}
                           onClick={() => setErasing(false)}
                         >
-                          Add
+                          {t("common.add")}
                         </Button>
                         <Button
                           type="button"
@@ -889,7 +931,7 @@ export function CanvasImageEdit({
                           onClick={() => setErasing(true)}
                         >
                           <Eraser className="size-3" />
-                          Subtract
+                          {t("common.subtract")}
                         </Button>
                       </div>
                       <label className="flex items-center gap-2 text-xs">
@@ -899,7 +941,7 @@ export function CanvasImageEdit({
                           checked={showMask}
                           onChange={(event) => setShowMask(event.target.checked)}
                         />
-                        Show selection
+                        {t("canvas.showSelection")}
                       </label>
                     </>
                   )}
@@ -907,10 +949,10 @@ export function CanvasImageEdit({
               )}
               {action === "crop" && (
                 <div className="mb-4 block space-y-2 text-xs">
-                  <label htmlFor="image-editor-crop-ratio">Aspect ratio</label>
+                  <label htmlFor="image-editor-crop-ratio">{t("common.aspectRatio")}</label>
                   <CanvasSelect
                     id="image-editor-crop-ratio"
-                    aria-label="Crop aspect ratio"
+                    aria-label={t("canvas.cropAspectRatio")}
                     portalContainer={root}
                     value={ratio}
                     options={imageRatios}
@@ -924,7 +966,7 @@ export function CanvasImageEdit({
                     }}
                   />
                   <span className="block text-muted-foreground">
-                    Output {Math.round(cropWidth * cropScale)} ×{" "}
+                    {t("common.output")} {Math.round(cropWidth * cropScale)} ×{" "}
                     {Math.round(cropHeight * cropScale)} px · PNG
                     {cropScale < 1 ? " · limited to 4096 px" : ""}
                   </span>
@@ -933,7 +975,7 @@ export function CanvasImageEdit({
               {action === "expand" && (
                 <div className="mb-4 space-y-3">
                   <CanvasSelect
-                    aria-label="Expansion aspect ratio"
+                    aria-label={t("canvas.expansionAspectRatio")}
                     portalContainer={root}
                     value={ratio}
                     options={imageRatios}
@@ -952,10 +994,10 @@ export function CanvasImageEdit({
                   <div className="grid grid-cols-2 gap-2">
                     {(["left", "top", "right", "bottom"] as const).map((side) => (
                       <label key={side} className="text-xs capitalize">
-                        {side} (%)
+                        {valueLabel(side)} (%)
                         <Input
                           density="compact"
-                          aria-label={`Expansion ${side}`}
+                          aria-label={t("canvas.expansion", { 0: valueLabel(side) })}
                           type="number"
                           min="0"
                           max="200"
@@ -979,24 +1021,24 @@ export function CanvasImageEdit({
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Output {expanded.width} × {expanded.height} px
+                    {t("common.output")} {expanded.width} × {expanded.height} px
                   </p>
                 </div>
               )}
               {guideOverflow && (
                 <p role="alert" className="mb-2 text-xs text-destructive">
-                  Remove {guides.length - guideLimit} reference image
-                  {guides.length - guideLimit === 1 ? "" : "s"} or change model.
+                  {quantity("canvas.extraImages", guides.length - guideLimit)}
                 </p>
               )}
               {canGuide && guideOptions.length > 0 && (
                 <details className="mb-4 rounded-lg border border-border p-3 text-xs">
                   <CanvasSummary>
-                    Reference images · {guides.length}/{guideLimit}
+                    {t("canvas.referenceImages")} {guides.length}/{guideLimit}
                   </CanvasSummary>
                   <p className="my-2 text-muted-foreground">
-                    Edit image#1 ({source.file.name}). Mention image#2 and later references in your
-                    instructions.
+                    {t("canvas.editImage1")}
+                    {source.file.name}
+                    {t("canvas.mentionImage2AndLaterReferencesInYour")}
                   </p>
                   <div className="max-h-40 space-y-1 overflow-auto">
                     {guideOptions.map(({ id, file }) => {
@@ -1044,19 +1086,19 @@ export function CanvasImageEdit({
                     }));
                   }}
                 >
-                  Clear selection
+                  {t("canvas.clearSelection")}
                 </Button>
               )}
               {selecting && (mode !== "brush" || action === "crop") && (
                 <details className="mb-4 rounded-lg border border-border p-3">
-                  <CanvasSummary>Precise selection</CanvasSummary>
+                  <CanvasSummary>{t("canvas.preciseSelection")}</CanvasSummary>
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {(["x", "y", "width", "height"] as const).map((key) => (
                       <label key={key} className="text-xs">
                         {key} (%)
                         <Input
                           density="compact"
-                          aria-label={`Image region ${key}`}
+                          aria-label={t("canvas.imageRegion", { 0: key })}
                           type="number"
                           min="0"
                           max="100"
@@ -1104,19 +1146,19 @@ export function CanvasImageEdit({
                 >
                   <CanvasSummary>
                     <SlidersHorizontal className="mr-2 inline size-3.5" />
-                    Model settings
+                    {t("canvas.modelSettings")}
                   </CanvasSummary>
                   <div className="mt-3 space-y-2">
                     <CanvasSelect
                       id="canvas-image-edit-model"
-                      aria-label="Image edit model"
+                      aria-label={t("canvas.imageEditModel")}
                       portalContainer={root}
                       value={modelKey}
                       disabled={busy || models.isPending || models.isError}
                       onValueChange={setModelKey}
                       options={choices.map((choice) => ({
                         value: choice.key,
-                        label: `${choice.key || "Default model"}${supports(choice) ? "" : " (unsupported for this edit)"}`,
+                        label: `${choice.key || t("common.defaultModel")}${supports(choice) ? "" : t("canvas.unsupportedEdit")}`,
                         disabled: !supports(choice),
                       }))}
                     />
@@ -1131,8 +1173,8 @@ export function CanvasImageEdit({
               {unavailable && !models.isPending && (
                 <p role="status" className="mt-3 text-xs leading-relaxed text-warning">
                   {choices.some(supports)
-                    ? "Choose a configured model that supports this tool in Model settings."
-                    : "No configured model supports this tool. Choose another tool or add a compatible model to your configuration."}
+                    ? t("canvas.chooseAConfiguredModelThatSupportsThisTool")
+                    : t("canvas.noConfiguredModelSupportsThisToolChooseAnother")}
                 </p>
               )}
             </>
@@ -1141,10 +1183,10 @@ export function CanvasImageEdit({
             <div className="space-y-3">
               <p role="status" className="text-xs text-muted-foreground">
                 {editingRun
-                  ? "Generating through Chat. Follow progress and approvals in the conversation."
+                  ? t("canvas.generatingThroughChatFollowProgressAndApprovalsIn")
                   : result
-                    ? "Your edited image is ready."
-                    : progress.error || "Waiting for the result from Chat…"}
+                    ? t("canvas.yourEditedImageIsReady")
+                    : progress.error || t("canvas.waitingForTheResultFromChat")}
               </p>
               {editingRun && (
                 <Button
@@ -1153,7 +1195,7 @@ export function CanvasImageEdit({
                   variant="outline"
                   onClick={() => void runner.cancel(createdId)}
                 >
-                  Stop this edit
+                  {t("canvas.stopThisEdit")}
                 </Button>
               )}
               {!editingRun && !result && progress.error && (
@@ -1165,17 +1207,17 @@ export function CanvasImageEdit({
                     void runner.run([createdId]).catch((failure) => setError(errorMessage(failure)))
                   }
                 >
-                  Retry this edit
+                  {t("canvas.retryThisEdit")}
                 </Button>
               )}
               {versions.length > 0 && (
                 <CanvasSelect
-                  aria-label="Review edit version"
+                  aria-label={t("canvas.reviewEditVersion")}
                   portalContainer={root}
                   value={reviewed?.id ?? ""}
                   options={versions.map((version, index) => ({
                     value: version.id,
-                    label: `Version ${index + 1}`,
+                    label: t("common.version", { 0: index + 1 }),
                   }))}
                   onValueChange={setReviewId}
                 />
@@ -1190,7 +1232,7 @@ export function CanvasImageEdit({
                     aria-pressed={compare}
                     onClick={() => setCompare(!compare)}
                   >
-                    {compare ? "Show result" : "Compare original"}
+                    {compare ? t("common.showResult") : t("canvas.compareOriginal")}
                   </Button>
                   {onContinue && (
                     <Button
@@ -1200,7 +1242,7 @@ export function CanvasImageEdit({
                       disabled={progress.running}
                       onClick={() => onContinue(result, createdId)}
                     >
-                      Continue editing
+                      {t("canvas.continueEditing")}
                     </Button>
                   )}
                 </>
@@ -1212,19 +1254,19 @@ export function CanvasImageEdit({
       <footer className="shrink-0 border-t border-border bg-card p-3">
         {content.isPending && (
           <p role="status" className="mb-2 text-xs">
-            Loading original image…
+            {t("canvas.loadingOriginalImage")}
           </p>
         )}
         {models.isError && (
           <p role="alert" className="mb-2 text-xs text-destructive">
-            Could not load configured edit models.{" "}
+            {t("canvas.couldNotLoadConfiguredEditModels")}{" "}
             <Button
               variant="link"
               type="button"
               className="h-auto whitespace-normal p-0 text-xs underline"
               onClick={() => void models.refetch()}
             >
-              Retry
+              {t("common.retry")}
             </Button>
           </p>
         )}
@@ -1232,27 +1274,27 @@ export function CanvasImageEdit({
           <p role="alert" className="mb-2 text-xs text-destructive">
             {error ||
               (content.isError
-                ? `Could not capture the original image: ${errorMessage(content.error)}`
-                : "Could not load the edited image. Reopen the editor to retry.")}
+                ? t("canvas.couldNotCaptureTheOriginalImage", { 0: errorMessage(content.error) })
+                : t("canvas.couldNotLoadTheEditedImageReopenThe"))}
           </p>
         )}
         {!createdId ? (
           <div className="flex items-end gap-3">
             {operation !== "crop" && (
               <Textarea
-                aria-label="Image edit direction"
+                aria-label={t("canvas.imageEditDirection")}
                 disabled={busy}
                 value={direction}
                 onChange={(event) => setDirection(event.target.value)}
                 maxLength={20000}
                 placeholder={
                   action === "annotate"
-                    ? "Common direction for all annotations (optional)…"
+                    ? t("canvas.commonDirectionForAllAnnotationsOptional")
                     : action === "erase"
-                      ? "Optional: describe how the area should look after removal…"
+                      ? t("canvas.optionalDescribeHowTheAreaShouldLookAfter")
                       : action === "inpaint"
-                        ? "Describe what you want in the selected area…"
-                        : "Optional: describe your edit…"
+                        ? t("canvas.describeWhatYouWantInTheSelectedArea")
+                        : t("canvas.optionalDescribeYourEdit")
                 }
                 className="h-20 flex-1"
               />
@@ -1265,13 +1307,15 @@ export function CanvasImageEdit({
                   <Sparkles className="size-4" />
                 )}
                 {busy
-                  ? "Preparing…"
+                  ? t("common.preparing")
                   : operation === "crop"
-                    ? "Save cropped version"
-                    : "Generate edit"}
+                    ? t("canvas.saveCroppedVersion")
+                    : t("common.generateEdit")}
               </Button>
               <p className="mt-1.5 text-center text-caption text-muted-foreground">
-                {operation === "crop" ? "Saves a new PNG copy" : "Via Chat · original preserved"}
+                {operation === "crop"
+                  ? t("canvas.savesANewPNGCopy")
+                  : t("canvas.viaChatOriginalPreserved")}
               </p>
             </div>
           </div>
@@ -1280,11 +1324,11 @@ export function CanvasImageEdit({
             <span className="flex items-center gap-2">
               {editingRun && <Loader2 className="size-3.5 animate-spin" />}
               {editingRun
-                ? "Chat is working on your edit"
-                : "Source and results saved on the canvas"}
+                ? t("canvas.chatIsWorkingOnYourEdit")
+                : t("canvas.sourceAndResultsSavedOnTheCanvas")}
             </span>
             <Button type="button" size="sm" variant="outline" onClick={onClose}>
-              Back to canvas
+              {t("canvas.backToCanvas")}
             </Button>
           </div>
         )}

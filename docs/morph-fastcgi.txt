@@ -48,6 +48,13 @@ when conversations exist. Using / still restores the most recent conversation.
 The browser remembers sign-in by keeping its token in localStorage; the Web
 database stores the token hash, account identity and expiry for validation.
 
+Click your username at the bottom of the sidebar to open Settings (/settings).
+Language follows the browser by default. Choose English, Simplified Chinese or
+Traditional Chinese to override it in this browser (localStorage morph_locale).
+Follow browser clears the override. The interface and known tool labels switch
+immediately. Messages, model replies and technical identifiers keep their
+original text. This preference does not change the model or server configuration.
+
 The Web light theme uses an off-white page, white inputs and popovers, mist-gray
 sidebar and code blocks, and deep teal primary actions, selection and focus.
 Errors and warnings also include text or icons. The existing dark theme remains
@@ -886,9 +893,9 @@ text remains readable if execution stops. Plan and update_plan
 invocations and derived completion records are omitted from the feed; their
 interfaces, execution, history and Plan state updates remain intact. Agent reports
 remain available inside the process. Tool rows use readable names (for example,
-Start agent or Run command), in English to match the Web interface regardless
-of browser language. Known Exa MCP search/fetch tools and deepseek_web also use
-functional English labels, including the provider name. DeepSeek's label and icon
+Start agent or Run command in English) in the selected interface language.
+Known Exa MCP search/fetch tools and deepseek_web also use
+localized labels, including the provider name. DeepSeek's label and icon
 follow its search/fetch action. Unmapped plugin/MCP tools keep their original names.
 Hover a tool row to inspect its original technical identifier. A tiny braces
 icon beside its disclosure arrow shows the original call parameters as formatted

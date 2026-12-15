@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 export function PanelToggle({
   icon: Icon,
   label,
+  focusTarget,
   accessibleLabel = label,
   open,
   count,
@@ -11,6 +12,7 @@ export function PanelToggle({
 }: {
   icon: LucideIcon;
   label: string;
+  focusTarget?: string;
   accessibleLabel?: string;
   open: boolean;
   count?: number;
@@ -21,6 +23,7 @@ export function PanelToggle({
       type="button"
       size="sm"
       variant={open ? "secondary" : "ghost"}
+      data-focus={focusTarget}
       aria-label={accessibleLabel}
       aria-expanded={open}
       onClick={onClick}

@@ -6,6 +6,7 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { useManagedFile } from "@/hooks/use-managed-file";
+import { locale, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import type { CanvasDocument } from "@/lib/canvas";
 import {
@@ -33,6 +34,8 @@ function VersionMedia({
   item: CanvasFileItem;
   compact?: boolean;
 }) {
+  const t = useMessages();
+
   const manager = useFileManager();
   const { metadata, content, objectUrl, streamUrl } = useManagedFile(sessionId, item.file, {
     canvasFile: manager?.canvasOnly ? { itemId: item.id, file: item.file } : undefined,
@@ -45,7 +48,7 @@ function VersionMedia({
       <p role="alert" className="p-4 text-xs text-destructive">
         {metadata.isError || content.isError
           ? errorMessage(metadata.error ?? content.error)
-          : "This browser could not preview this result. Open it in Files to download."}
+          : t("canvas.thisBrowserCouldNotPreviewThisResultOpen")}
       </p>
     );
   if (
@@ -56,13 +59,13 @@ function VersionMedia({
   )
     return (
       <p className="p-4 text-sm text-muted-foreground">
-        This result exceeds the preview limit. Open it in Files to download.
+        {t("canvas.thisResultExceedsThePreviewLimitOpenIt")}
       </p>
     );
   if (!file || !url)
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
-        Loading result…
+        {t("canvas.loadingResult")}
       </p>
     );
   if (compact && (isHeif(file) || file.mime.startsWith("image/")))
@@ -96,6 +99,8 @@ export function CanvasVersionPreview({
   version?: CanvasVersion;
   compact?: boolean;
 }) {
+  const t = useMessages();
+
   const file = versionFile(document, version);
   return (
     <div
@@ -110,7 +115,7 @@ export function CanvasVersionPreview({
         />
       ) : (
         <p className="p-4 text-sm text-muted-foreground">
-          This result is unavailable. Restore the referenced output or choose another version.
+          {t("canvas.thisResultIsUnavailableRestoreTheReferencedOutput")}
         </p>
       )}
     </div>
@@ -130,6 +135,8 @@ export function CanvasVersionReview({
   compact?: boolean;
   busy?: boolean;
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const document = store.getSnapshot().document;
   const versions = generationVersions(document, node);
@@ -143,9 +150,9 @@ export function CanvasVersionReview({
   const options = versions.map((version, index) => ({
     value: version.id,
     label: [
-      `Version ${index + 1}`,
-      version.id === node.final_version && "Final",
-      version.id === node.active_version && "Current",
+      t("common.version", { 0: index + 1 }),
+      version.id === node.final_version && t("common.final"),
+      version.id === node.active_version && t("common.current"),
     ]
       .filter(Boolean)
       .join(" · "),
@@ -200,15 +207,24 @@ export function CanvasVersionReview({
           size={compact ? "icon-xs" : "xs"}
           variant="ghost"
           disabled={!versions.length}
-          aria-label={inspector ? "Review saved results" : `Review ${node.modality} versions`}
-          title={versions.length === 1 ? "Review version" : `Review ${versions.length} versions`}
+          aria-label={
+            inspector
+              ? t("canvas.reviewSavedResults")
+              : t("canvas.reviewVersions", { 0: valueLabel(node.modality) })
+          }
+          title={
+            versions.length === 1
+              ? t("canvas.reviewVersion")
+              : t("canvas.reviewVersions", { 0: versions.length })
+          }
         >
           {versions.length === 1 ? <History /> : <Columns2 />}
           {inspector
             ? versions.length > 1
-              ? "Compare"
-              : "Review"
-            : !compact && (versions.length === 1 ? "1 version" : `${versions.length} versions`)}
+              ? t("common.compare")
+              : t("common.review")
+            : !compact &&
+              (versions.length === 1 ? "1 version" : t("canvas.versions", { 0: versions.length }))}
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -228,20 +244,24 @@ export function CanvasVersionReview({
               <History aria-hidden className="size-4 text-primary" />
             )}
             <Dialog.Title className="text-sm font-semibold">
-              {leftVersion ? "Compare versions" : "Version details"}
+              {leftVersion ? t("canvas.compareVersions") : t("canvas.versionDetails")}
             </Dialog.Title>
             <span className="truncate rounded-md bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground">
               {leftVersion ? versions.length : options[0]?.label}
             </span>
             <Dialog.Close asChild>
-              <CloseButton className="ml-auto" size="icon-xs" aria-label="Close version review" />
+              <CloseButton
+                className="ml-auto"
+                size="icon-xs"
+                aria-label={t("canvas.closeVersionReview")}
+              />
             </Dialog.Close>
           </header>
           <div className="min-h-0 overflow-y-auto overscroll-contain">
             {leftVersion && rightVersion && (
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2">
                 <CanvasSelect
-                  aria-label="Left version"
+                  aria-label={t("common.leftVersion")}
                   options={options}
                   value={leftVersion.id}
                   onValueChange={(id) => (id === rightVersion.id ? swap() : setLeft(id))}
@@ -250,13 +270,13 @@ export function CanvasVersionReview({
                   variant="ghost"
                   size="icon-xs"
                   onClick={swap}
-                  aria-label="Swap versions"
-                  title="Swap versions"
+                  aria-label={t("common.swapVersions")}
+                  title={t("common.swapVersions")}
                 >
                   <ArrowLeftRight />
                 </Button>
                 <CanvasSelect
-                  aria-label="Right version"
+                  aria-label={t("common.rightVersion")}
                   options={options}
                   value={rightVersion.id}
                   onValueChange={(id) => (id === leftVersion.id ? swap() : setRight(id))}
@@ -278,8 +298,8 @@ export function CanvasVersionReview({
               )}
             >
               {[
-                { side: "Left", version: leftVersion },
-                { side: "Right", version: rightVersion },
+                { side: t("common.left"), version: leftVersion },
+                { side: t("common.right"), version: rightVersion },
               ].map(({ side, version }) => {
                 if (!version) return null;
                 const { id } = version;
@@ -291,7 +311,11 @@ export function CanvasVersionReview({
                 return (
                   <section
                     key={id}
-                    aria-label={leftVersion ? `${side} comparison` : "Version preview"}
+                    aria-label={
+                      leftVersion
+                        ? t("canvas.comparisonWithValue", { 0: side })
+                        : t("canvas.versionPreview")
+                    }
                     className="flex min-w-0 flex-col gap-2 p-3"
                   >
                     {leftVersion && (
@@ -312,23 +336,28 @@ export function CanvasVersionReview({
                     {version.prompt && (
                       <p className="max-h-20 overflow-auto whitespace-pre-wrap text-xs leading-5 [overflow-wrap:anywhere]">
                         <span className="mr-2 text-caption font-medium text-muted-foreground">
-                          Prompt
+                          {t("common.prompt")}
                         </span>
                         {version.prompt}
                       </p>
                     )}
                     <details className="text-caption text-muted-foreground">
                       <CanvasSummary className="py-0 text-caption font-normal">
-                        {new Date(version.created_at).toLocaleString()}
-                        <span className="ml-auto font-medium">Details</span>
+                        {new Date(version.created_at).toLocaleString(locale())}
+                        <span className="ml-auto font-medium">{t("common.details")}</span>
                       </CanvasSummary>
                       <div className="mt-2 space-y-2 rounded-md bg-muted/50 p-2 [overflow-wrap:anywhere]">
-                        <p className="select-text">{version.turn_id ?? "Imported result"}</p>
+                        <p className="select-text">
+                          {version.turn_id ?? t("canvas.importedResult")}
+                        </p>
                         {version.settings && (
-                          <VersionData label="Generation settings" data={version.settings} />
+                          <VersionData
+                            label={t("canvas.generationSettings")}
+                            data={version.settings}
+                          />
                         )}
                         {parameters && (
-                          <VersionData label="Actual tool parameters" data={parameters} />
+                          <VersionData label={t("canvas.actualToolParameters")} data={parameters} />
                         )}
                       </div>
                     </details>
@@ -341,7 +370,7 @@ export function CanvasVersionReview({
                         onClick={() => select(id)}
                       >
                         {current && <Check />}
-                        {current ? "Current" : "Use this version"}
+                        {current ? t("common.current") : t("canvas.useThisVersion")}
                       </Button>
                       <Button
                         size="xs"
@@ -351,15 +380,15 @@ export function CanvasVersionReview({
                         onClick={() => select(id, true)}
                       >
                         <Flag className={final ? "fill-primary text-primary" : undefined} />
-                        {final ? "Final" : "Mark final"}
+                        {final ? t("common.final") : t("common.markFinal")}
                       </Button>
                       {file && manager?.openCanvas && (
                         <Button
                           size="icon-xs"
                           variant="ghost"
                           className="ml-auto"
-                          title="Open in Files"
-                          aria-label="Open in Files"
+                          title={t("common.openInFiles")}
+                          aria-label={t("common.openInFiles")}
                           onClick={() => {
                             setOpen(false);
                             manager.openCanvas?.({ itemId: file.id, file: file.file });

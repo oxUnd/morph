@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { api } from "./api";
 import {
   bounds,
@@ -49,7 +50,7 @@ async function raster(store: CanvasStore, item: CanvasFileItem) {
   const image = await createImageBitmap(blob);
   if (image.width * image.height > 32 * 1024 * 1024) {
     image.close();
-    throw new Error("Use images up to 32 megapixels.");
+    throw new Error(msg("canvas.useImagesUpTo32Megapixels"));
   }
   return image;
 }
@@ -58,7 +59,7 @@ function surface(width: number, height: number) {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Image processing is unavailable.");
+  if (!context) throw new Error(msg("canvas.imageProcessingIsUnavailable"));
   return context;
 }
 async function save(
@@ -71,10 +72,12 @@ async function save(
 ): Promise<CanvasFileItem> {
   const canvas = ctx.canvas;
   const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encoding failed."))), "image/png"),
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error(msg("canvas.pngEncodingFailed")))),
+      "image/png",
+    ),
   );
-  if (blob.size > 64 * 1024 * 1024)
-    throw new Error("The PNG exceeds 64 MiB. Use a smaller output.");
+  if (blob.size > 64 * 1024 * 1024) throw new Error(msg("canvas.thePNGExceeds64MiBUseASmaller"));
   const height = Math.max(
     120,
     Math.min(2400, CANVAS_CARD_HEADER_HEIGHT + (width * canvas.height) / canvas.width),
@@ -116,20 +119,20 @@ export async function createSheet(
     (!split && (![2048, 4096].includes(resolution) || sources.length > columns * rows)) ||
     (split && (sources.length !== 1 || count < 3))
   )
-    throw new Error("Choose a valid grid of up to 36 images.");
+    throw new Error(msg("canvas.chooseAValidGridOfUpTo36"));
   if (canvasObjectCount(original.document.items) + count > CANVAS_LIMIT)
-    throw new Error("Not enough space on the canvas.");
+    throw new Error(msg("canvas.notEnoughSpaceOnTheCanvas"));
   const area = bounds(canvasBoardItems(original.document));
   const x = area ? area.x + area.width + 64 : 0,
     y = area?.y ?? 0;
-  if (x > 97600 || y > 97600) throw new Error("Move the board away from the canvas edge.");
+  if (x > 97600 || y > 97600) throw new Error(msg("canvas.moveTheBoardAwayFromTheCanvasEdge"));
   const added: CanvasItem[] = [];
   const name = crypto.randomUUID().slice(0, 8);
   if (split) {
     const image = await raster(store, sources[0]);
     try {
       if (image.width < columns || image.height < rows)
-        throw new Error("The source is smaller than this grid.");
+        throw new Error(msg("canvas.theSourceIsSmallerThanThisGrid"));
       const width = Math.min(
         280,
         Math.floor((2352 - 24 * (columns - 1)) / columns),
@@ -138,18 +141,17 @@ export async function createSheet(
             (image.height * columns),
         ),
       );
-      if (width < 160)
-        throw new Error("These tall tiles will not fit one frame. Use more rows or fewer columns.");
+      if (width < 160) throw new Error(msg("canvas.theseTallTilesWillNotFitOneFrame"));
       const cell = Math.max(
         120,
         Math.ceil((width * Math.ceil(image.height / rows)) / Math.floor(image.width / columns)) +
           CANVAS_CARD_HEADER_HEIGHT,
       );
-      if (48 + rows * (cell + 24) > 2400) throw new Error("Tiles exceed the frame height.");
+      if (48 + rows * (cell + 24) > 2400) throw new Error(msg("canvas.tilesExceedTheFrameHeight"));
       const frame: Frame = {
         kind: "frame",
         id: crypto.randomUUID(),
-        title: "Storyboard",
+        title: msg("common.storyboard"),
         arrangement: "storyboard",
         columns,
         x,
@@ -217,9 +219,9 @@ export async function createSheet(
   }
   const latest = store.getSnapshot();
   if (latest.role !== "owner" || latest.document !== original.document)
-    throw new Error("Board changed. Find the saved images in Session files.");
+    throw new Error(msg("canvas.boardChangedFindTheSavedImagesInSession"));
   store.edit([...latest.document.items, ...added]);
   if (store.getSnapshot().error)
-    throw new Error(store.getSnapshot().error ?? "Could not add images.");
+    throw new Error(store.getSnapshot().error ?? msg("canvas.couldNotAddImages"));
   return added[0].id;
 }

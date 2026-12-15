@@ -5,6 +5,7 @@ import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
+import { useMessages, valueLabel } from "@/i18n";
 import { isHeif } from "@/lib/files";
 import { type DraftResource, fileResource } from "@/lib/input-resources";
 import type { DraftFile } from "@/lib/message-files";
@@ -26,12 +27,14 @@ function Attachment({
   onRemove?: (id: string) => void;
   onPreview?: () => void;
 }) {
+  const t = useMessages();
+
   const gallery = variant === "gallery";
   const file = resource.file;
   const visual = !!file && (file.mime.startsWith("image/") || isHeif(file));
   return (
     <li
-      title={`${resource.name} · ${resource.kind}`}
+      title={`${resource.name} · ${valueLabel(resource.kind)}`}
       className={cn(
         "flex min-w-0 items-center",
         gallery
@@ -79,8 +82,8 @@ function Attachment({
           {resource.name}
           {resource.kind !== "file" && variant !== "thumbnail" && (
             <span className="ml-1.5 text-caption text-muted-foreground">
-              {resource.kind}
-              {resource.count !== undefined ? ` · ${resource.count} cards` : ""}
+              {valueLabel(resource.kind)}
+              {resource.count !== undefined ? t("canvas.cards", { count: resource.count }) : ""}
             </span>
           )}
         </span>
@@ -92,7 +95,7 @@ function Attachment({
         className={cn(
           (gallery || variant === "thumbnail") && "absolute right-0 top-0 bg-background/95",
         )}
-        aria-label={`Remove ${resource.name}`}
+        aria-label={t("common.removeWithValue", { 0: resource.name })}
         onClick={() => onRemove?.(id)}
       >
         <X className="size-3" />
@@ -112,6 +115,8 @@ export function ComposerAttachments({
   sessionId?: string;
   onRemove?: (id: string) => void;
 }) {
+  const t = useMessages();
+
   const files = [
     ...uploaded.map(({ id, file }) => ({ id, resource: fileResource(file) })),
     ...resources,
@@ -167,7 +172,7 @@ export function ComposerAttachments({
         </span>
       </div>
       <ul
-        aria-label="Attached files"
+        aria-label={t("chat.attachedFiles")}
         hidden={!visibleCount}
         className={cn("flex min-w-0 gap-2", !visibleCount && "hidden")}
       >
@@ -189,25 +194,27 @@ export function ComposerAttachments({
               variant="outline"
               size="lg"
               className={COUNT_CLASS}
-              aria-label={`View all ${files.length} attachments`}
+              aria-label={t("chat.viewAllAttachments", { 0: files.length })}
             >
               +{hiddenCount}
             </Button>
           </Popover.Trigger>
           <PopoverContent
-            aria-label="All attachments"
+            aria-label={t("chat.allAttachments")}
             side="top"
             align="end"
             className="flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-[min(25rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
-              <span>{files.length} attachments</span>
+              <span>
+                {files.length} {t("common.attachments")}
+              </span>
               <Popover.Close asChild>
-                <CloseButton aria-label="Close attachments" />
+                <CloseButton aria-label={t("chat.closeAttachments")} />
               </Popover.Close>
             </div>
             <ul
-              aria-label="All attached files"
+              aria-label={t("chat.allAttachedFiles")}
               className="grid min-h-0 grid-cols-3 gap-2 overflow-auto overscroll-contain p-3"
             >
               {files.map((attachment) => (

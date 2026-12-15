@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type CanvasDocument, type CanvasItem, canvasSchema, emptyCanvas } from "./canvas";
-import { invalidateCanvas, mergeCanvas, workflowOrder } from "./canvas-document";
+import { invalidateCanvas, mergeCanvas } from "./canvas-document";
 import { canvasPdf } from "./canvas-export";
+import { workflowOrder } from "./canvas-tasks";
 
 const note: CanvasItem = {
   id: "brief",

@@ -12,6 +12,7 @@ import { useSessionAgents } from "@/hooks/use-session-agents";
 import { useSessionJobs } from "@/hooks/use-session-jobs";
 import { useSessionStream } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { plansFromTranscript } from "@/lib/plan-state";
 import { queryKeys } from "@/lib/query-keys";
@@ -31,6 +32,8 @@ import { TranscriptOverlays } from "./transcript-overlays";
 import { WorkingIndicator } from "./working-indicator";
 
 export function ChatView({ sessionId, title }: { sessionId: string; title: string }) {
+  const t = useMessages();
+
   const {
     state,
     draft,
@@ -85,50 +88,47 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     const previous = previousAgentView.current;
     const root = agentNavigation.current;
     const activeView = selectedAgentId
-      ? root?.querySelector('section[aria-label^="Agent feed "][aria-hidden="false"]')
+      ? root?.querySelector('section[data-agent-feed][aria-hidden="false"]')
       : root?.firstElementChild;
     let target: HTMLButtonElement | null | undefined;
     if (agents.open && !previous.open)
-      target = root?.querySelector<HTMLButtonElement>('button[aria-label="Close agents"]');
+      target = root?.querySelector<HTMLButtonElement>('button[data-focus="close-agents"]');
     else if (selectedAgentId !== previous.selected)
       target = activeView?.querySelector<HTMLButtonElement>(
-        selectedAgentId
-          ? 'button[aria-label="Back to main conversation"]'
-          : 'button[aria-label="View session agents"]',
+        selectedAgentId ? 'button[data-focus="back"]' : 'button[data-focus="agents"]',
       );
     else if (!agents.open && previous.open)
-      target = activeView?.querySelector<HTMLButtonElement>(
-        'button[aria-label="View session agents"]',
-      );
+      target = activeView?.querySelector<HTMLButtonElement>('button[data-focus="agents"]');
     target?.focus({ preventScroll: true });
     previousAgentView.current = { selected: selectedAgentId, open: agents.open };
   }, [agents.open, selectedAgentId]);
   const jobs = useSessionJobs(sessionId, running, state.jobsVersion);
   const showJobs = jobs.open || jobs.count > 0;
   const waiting = state.pending.length > 0;
+  const working = running && !stopping && !waiting;
   const phase = stopping
-    ? "Stopping…"
+    ? t("common.stopping")
     : waiting
-      ? "Waiting for you"
+      ? t("chat.waitingForYou")
       : running
-        ? "Working"
+        ? t("common.working")
         : sending
-          ? "Starting…"
+          ? t("common.starting")
           : "";
   const connected = state.connection === "live";
   const connection = connected
-    ? "Connected"
+    ? t("common.connected")
     : state.connection === "connecting"
-      ? "Connecting…"
+      ? t("common.connecting")
       : state.connection === "reconnecting"
-        ? "Reconnecting…"
-        : "Offline";
+        ? t("common.reconnecting")
+        : t("common.offline");
   const dropDisabled = !!selectedAgentId || (state.connection !== "live" && !running);
   const fileDrop = useFileDrop({ sessionId, disabled: dropDisabled, onUpload: uploadFiles });
   return (
     <section
       ref={agentNavigation}
-      aria-label="Conversation"
+      aria-label={t("common.conversation")}
       className="@container/chat relative h-full min-h-0"
       {...fileDrop.handlers}
     >
@@ -147,7 +147,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
                 waiting ? "text-warning" : "text-primary",
               )}
             >
-              {phase === "Working" ? (
+              {working ? (
                 <WorkingIndicator />
               ) : (
                 <>
@@ -159,9 +159,9 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           )}
           <span
             role="status"
-            aria-label={`Event connection: ${connection}`}
+            aria-label={t("chat.eventConnection", { 0: connection })}
             className="flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground"
-            title="Event connection"
+            title={t("chat.eventConnectionLabel")}
           >
             {connected ? (
               <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
@@ -197,22 +197,22 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
                   }}
                 >
                   {messagesQuery.isFetchingNextPage
-                    ? "Loading earlier messages…"
-                    : "Load earlier messages"}
+                    ? t("chat.loadingEarlierMessages")
+                    : t("chat.loadEarlierMessages")}
                 </Button>
               )}
               {messagesQuery.isError && (
                 <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
                   <span className="flex-1">
-                    Could not load history: {errorMessage(messagesQuery.error)}
+                    {t("chat.couldNotLoadHistory")} {errorMessage(messagesQuery.error)}
                   </span>
                   <Button variant="ghost" size="sm" onClick={() => void messagesQuery.refetch()}>
-                    Retry
+                    {t("common.retry")}
                   </Button>
                 </div>
               )}
               {messagesQuery.isPending && !items.length && (
-                <div role="status" aria-label="Loading conversation" className="space-y-3">
+                <div role="status" aria-label={t("chat.loadingConversation")} className="space-y-3">
                   <Skeleton className="h-4 w-48" />
                   <Skeleton className="h-4 w-3/4" />
                 </div>
@@ -242,7 +242,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
                     onSubmit={(action) => respond(interaction.id, action)}
                   />
                 ))}
-              {(running || sending) && phase !== "Working" && (
+              {(running || sending) && !working && (
                 <div
                   role="status"
                   className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -284,26 +284,26 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             <Notice className="mb-3 flex flex-wrap items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 break-words">
-                Dropped files could not be attached: {fileDrop.failure.message}
+                {t("chat.droppedFilesCouldNotBeAttached")} {fileDrop.failure.message}
               </span>
               {fileDrop.failure.files.length > 0 && (
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label="Retry dropped uploads"
+                  aria-label={t("chat.retryDroppedUploads")}
                   disabled={dropDisabled || uploading > 0}
                   onClick={() => {
                     if (actionError === fileDrop.failure?.message) clearActionError();
                     fileDrop.retry();
                   }}
                 >
-                  Retry upload
+                  {t("common.retryUpload")}
                 </Button>
               )}
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Discard failed dropped files"
+                aria-label={t("chat.discardFailedDroppedFiles")}
                 onClick={() => {
                   if (actionError === fileDrop.failure?.message) clearActionError();
                   fileDrop.discard();
@@ -318,7 +318,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               <TriangleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">{actionError}</span>
               <Button variant="ghost" size="sm" onClick={clearActionError}>
-                Dismiss
+                {t("common.dismiss")}
               </Button>
             </Notice>
           )}
@@ -365,8 +365,8 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           className="pointer-events-none absolute inset-3 z-50 flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-primary bg-background/95 px-6 text-center"
         >
           <Upload className="size-7 text-primary" aria-hidden="true" />
-          <p className="text-lg font-medium">Drop files to attach</p>
-          <p className="text-sm text-muted-foreground">Files will be added to your message.</p>
+          <p className="text-lg font-medium">{t("chat.dropFilesToAttach")}</p>
+          <p className="text-sm text-muted-foreground">{t("chat.filesWillBeAddedToYourMessage")}</p>
         </div>
       )}
     </section>

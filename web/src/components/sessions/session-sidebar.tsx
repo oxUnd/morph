@@ -20,7 +20,8 @@ import { Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useSessionActivity, useSessionStreams } from "@/hooks/use-session-stream";
-import { api } from "@/lib/api";
+import { useMessages } from "@/i18n";
+import { api, errorMessage } from "@/lib/api";
 import { clearAuth, useAuth } from "@/lib/auth";
 import { queryKeys } from "@/lib/query-keys";
 import { useTheme } from "@/lib/theme";
@@ -51,6 +52,8 @@ function SessionRow({
   onDelete: () => void;
   onNavigate?: () => void;
 }) {
+  const t = useMessages();
+
   return (
     <div className="group relative">
       <Link
@@ -71,7 +74,9 @@ function SessionRow({
           )}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium leading-5">{name || "Untitled chat"}</span>
+          <span className="block truncate font-medium leading-5">
+            {name || t("common.untitledChat")}
+          </span>
           <span className="mt-0.5 block truncate text-caption leading-4 text-muted-foreground">
             {status || formatDateTime(updatedAt)}
           </span>
@@ -81,7 +86,7 @@ function SessionRow({
         {confirming ? (
           <>
             <Button
-              aria-label="Confirm delete"
+              aria-label={t("common.confirmDelete")}
               className="text-destructive"
               disabled={deleting}
               size="icon-xs"
@@ -91,7 +96,7 @@ function SessionRow({
               {deleting ? <Loader2 className="animate-spin" /> : <Check />}
             </Button>
             <Button
-              aria-label="Cancel delete"
+              aria-label={t("common.cancelDelete")}
               size="icon-xs"
               variant="ghost"
               onClick={onCancelDelete}
@@ -101,7 +106,7 @@ function SessionRow({
           </>
         ) : (
           <Button
-            aria-label="Delete chat"
+            aria-label={t("common.deleteChat")}
             className="text-muted-foreground"
             size="icon-xs"
             variant="ghost"
@@ -122,6 +127,8 @@ export function SessionSidebar({
   onNavigate?: () => void;
   onCollapse?: () => void;
 }) {
+  const t = useMessages();
+
   const activity = useSessionActivity();
   const streams = useSessionStreams();
   const auth = useAuth();
@@ -175,10 +182,10 @@ export function SessionSidebar({
         <BrandLink onNavigate={onNavigate} />
         {onCollapse && (
           <Button
-            aria-label="Hide conversations"
+            aria-label={t("common.hideConversations")}
             aria-controls="session-sidebar"
             aria-expanded={true}
-            title="Hide conversations"
+            title={t("common.hideConversations")}
             className="hidden md:inline-flex"
             size="icon-sm"
             variant="ghost"
@@ -197,12 +204,14 @@ export function SessionSidebar({
           onClick={() => create.mutate()}
         >
           <Plus />
-          New conversation
+          {t("common.newConversation")}
         </Button>
       </div>
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <div className="px-4 pb-1 text-xs font-medium text-muted-foreground">Conversations</div>
+        <div className="px-4 pb-1 text-xs font-medium text-muted-foreground">
+          {t("common.conversations")}
+        </div>
         <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {sessions.isPending ? (
             <div className="space-y-2 px-1 py-1">
@@ -218,20 +227,20 @@ export function SessionSidebar({
             </div>
           ) : sessions.isError ? (
             <div className="mx-1 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground">
-              <div className="font-medium text-destructive">Could not load chats</div>
+              <div className="font-medium text-destructive">{t("common.couldNotLoadChats")}</div>
               <button
                 className="mt-2 font-medium text-foreground underline-offset-4 hover:underline"
                 type="button"
                 onClick={() => void sessions.refetch()}
               >
-                Retry
+                {t("common.retry")}
               </button>
             </div>
           ) : items.length === 0 ? (
             <div className="mx-1 rounded-lg border border-dashed border-sidebar-border px-3 py-5 text-center text-xs leading-5 text-muted-foreground">
-              No conversations yet.
+              {t("common.noConversationsYet")}
               <br />
-              Start one above.
+              {t("common.startOneAbove")}
             </div>
           ) : (
             <div className="space-y-0.5">
@@ -245,11 +254,11 @@ export function SessionSidebar({
                   name={formatSessionTitle(session.name, session.title)}
                   status={
                     activity[session.id]?.waiting
-                      ? "Waiting for you"
+                      ? t("chat.waitingForYou")
                       : activity[session.id]?.running
-                        ? "Running"
+                        ? t("common.running")
                         : activity[session.id]?.unread
-                          ? "New response"
+                          ? t("common.newResponse")
                           : ""
                   }
                   updatedAt={session.updated_at}
@@ -266,12 +275,16 @@ export function SessionSidebar({
 
       {create.isError && (
         <Notice className="mx-3 mb-2">
-          {create.error instanceof Error ? create.error.message : "Could not create chat"}
+          {create.error instanceof Error
+            ? errorMessage(create.error)
+            : t("common.couldNotCreateChat")}
         </Notice>
       )}
       {remove.isError && (
         <Notice className="mx-3 mb-2">
-          {remove.error instanceof Error ? remove.error.message : "Could not delete chat"}
+          {remove.error instanceof Error
+            ? errorMessage(remove.error)
+            : t("common.couldNotDeleteChat")}
         </Notice>
       )}
 
@@ -280,17 +293,25 @@ export function SessionSidebar({
           <Button asChild variant="ghost" size="sm" className="mb-2 w-full justify-start">
             <Link to="/admin" onClick={onNavigate}>
               <ShieldCheck />
-              Administration
+              {t("common.administration")}
             </Link>
           </Button>
         )}
         <div className="flex items-center gap-2 rounded-lg px-1 py-1">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-medium">{auth.username ?? "Operator"}</div>
-            <div className="text-caption text-muted-foreground">Signed in</div>
-          </div>
+          <Link
+            to="/settings"
+            onClick={onNavigate}
+            title={t("common.settings")}
+            aria-label={t("settings.account", { name: auth.username ?? t("common.operator") })}
+            className="min-w-0 flex-1 rounded-md hover:underline focus-visible:outline-ring"
+          >
+            <div className="truncate text-xs font-medium">
+              {auth.username ?? t("common.operator")}
+            </div>
+            <div className="text-caption text-muted-foreground">{t("common.signedIn")}</div>
+          </Link>
           <Button
-            aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
+            aria-label={theme === "dark" ? t("common.useLightTheme") : t("common.useDarkTheme")}
             size="icon-sm"
             variant="ghost"
             onClick={toggle}
@@ -298,7 +319,7 @@ export function SessionSidebar({
             {theme === "dark" ? <Sun /> : <Moon />}
           </Button>
           <Button
-            aria-label="Sign out"
+            aria-label={t("common.signOut")}
             size="icon-sm"
             variant="ghost"
             onClick={() => {

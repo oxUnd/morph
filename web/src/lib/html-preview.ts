@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { type FileReference, fileKey, fileReference, PREVIEW_MAX_BYTES } from "./files";
 
 /* All local dependencies use the file protocol. No credentials enter the frame. */
@@ -19,16 +20,16 @@ export async function prepareHtmlPreview(
     const reference = fileReference(value, parent);
     if (!reference) return value;
     const key = fileKey(reference);
-    if (ancestry.includes(key)) throw new Error("Preview contains cyclic stylesheets");
-    if (depth > 4) throw new Error("Preview has too many dependencies");
+    if (ancestry.includes(key)) throw new Error(msg("common.previewContainsCyclicStylesheets"));
+    if (depth > 4) throw new Error(msg("common.previewHasTooManyDependencies"));
     let pending = resources.get(key);
     if (!pending) {
-      if (resources.size >= 64) throw new Error("Preview has too many dependencies");
+      if (resources.size >= 64) throw new Error(msg("common.previewHasTooManyDependencies"));
       pending = (async () => {
         const blob = await load(reference);
         bytes += blob.size;
         if (blob.size > PREVIEW_MAX_BYTES || bytes > 32 * 1024 * 1024)
-          throw new Error("Preview dependencies exceed 32 MB");
+          throw new Error(msg("common.previewDependenciesExceed32MB"));
         if (blob.type.startsWith("text/css")) {
           return ownUrl(
             new Blob([await css(await blob.text(), reference, depth + 1, [...ancestry, key])], {

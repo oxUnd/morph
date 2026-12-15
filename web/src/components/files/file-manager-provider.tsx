@@ -5,6 +5,7 @@ import { PanelToggle } from "@/components/ui/panel-toggle";
 import { usePanelPreference } from "@/hooks/use-panel-preference";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { useMessages } from "@/i18n";
 import { FileContext, useFileManager } from "@/lib/file-context";
 import type { CanvasFileSource, FileReference, ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,8 @@ export function FileManagerProvider({
   shared?: boolean;
   canvasOnly?: boolean;
 }) {
+  const t = useMessages();
+
   const streams = useSessionStreams();
   const container = useRef<HTMLDivElement>(null);
   const panel = usePanelWidth("files", container);
@@ -93,7 +96,7 @@ export function FileManagerProvider({
       className="relative h-full min-h-0 w-full min-w-0 shrink-0 lg:w-[var(--file-panel-width)]"
     >
       <PanelResizeHandle
-        label="Resize file manager"
+        label={t("files.resizeFileManager")}
         controls="file-manager-panel"
         edge="left"
         width={panel.width}
@@ -131,12 +134,14 @@ export function FileManagerProvider({
 }
 
 export function FilesButton() {
+  const t = useMessages();
+
   const manager = useFileManager();
   if (!manager) return null;
   return (
     <PanelToggle
       icon={FolderOpen}
-      label="Files"
+      label={t("common.files")}
       open={manager.visible}
       onClick={() => (manager.visible ? manager.close() : manager.open())}
     />

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PanelToggle } from "@/components/ui/panel-toggle";
 import { agentRunning, type SessionAgents } from "@/hooks/use-session-agents";
+import { msg, useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import type { SessionAgent } from "@/types/agents";
 
@@ -11,23 +12,26 @@ export function agentStatus(agent: SessionAgent): string {
   return (
     (
       {
-        queued: "Queued",
-        running: "Running",
-        completed: "Completed",
-        interrupted: "Interrupted",
-        failed: "Failed",
+        queued: msg("common.queuedLabel"),
+        running: msg("common.running"),
+        completed: msg("common.completed"),
+        interrupted: msg("common.interrupted"),
+        failed: msg("common.failed"),
       } as Record<string, string>
-    )[agent.status] || "Unknown"
+    )[agent.status] || msg("common.unknown")
   );
 }
 
 export function AgentsButton({ agents, onOpen }: { agents: SessionAgents; onOpen?: () => void }) {
+  const t = useMessages();
+
   return (
     <PanelToggle
       icon={Users}
-      label="Agents"
+      label={t("common.agents")}
       open={agents.open}
-      accessibleLabel="View session agents"
+      focusTarget="agents"
+      accessibleLabel={t("chat.viewSessionAgents")}
       count={agents.known && !agents.error ? agents.count : undefined}
       onClick={() => {
         if (!agents.open) onOpen?.();
@@ -38,49 +42,58 @@ export function AgentsButton({ agents, onOpen }: { agents: SessionAgents; onOpen
 }
 
 export function AgentsPanel({ agents }: { agents: SessionAgents }) {
+  const t = useMessages();
+
   const labelId = useId();
   return (
     <aside
-      aria-label="Session agents"
+      aria-label={t("chat.sessionAgents")}
       className="absolute right-5 top-16 z-30 w-[calc(100%-2.5rem)] max-w-sm overflow-hidden rounded-xl bg-card shadow-md sm:right-8"
     >
       <div className="flex items-center gap-2 px-3 py-2 text-xs">
         <Users className="size-4 text-primary" />
-        <h2 className="min-w-0 flex-1 font-medium">Agents</h2>
+        <h2 className="min-w-0 flex-1 font-medium">{t("common.agents")}</h2>
         {agents.known && (
           <span className="text-muted-foreground tabular-nums">
-            {agents.count} running{agents.error ? " · last known" : ""}
+            {agents.count} {t("common.runningLabel")}
+            {agents.error ? t("chat.lastKnown") : ""}
           </span>
         )}
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Refresh agents"
+          aria-label={t("chat.refreshAgents")}
           onClick={() => void agents.refresh()}
         >
           <RefreshCw />
         </Button>
-        <CloseButton aria-label="Close agents" onClick={() => agents.setOpen(false)} />
+        <CloseButton
+          data-focus="close-agents"
+          aria-label={t("common.closeAgents")}
+          onClick={() => agents.setOpen(false)}
+        />
       </div>
       <section
-        aria-label="Agent list"
+        aria-label={t("common.agentList")}
         className="max-h-[55dvh] overflow-y-auto overscroll-contain px-3 pb-3"
       >
         {agents.loading && (
           <p role="status" className="py-2 text-xs text-muted-foreground">
-            Loading agents…
+            {t("chat.loadingAgents")}
           </p>
         )}
         {agents.error && (
           <p role="alert" className="break-words py-2 text-xs text-destructive">
-            Could not load agents: {errorMessage(agents.error)}
+            {t("chat.couldNotLoadAgents")} {errorMessage(agents.error)}
           </p>
         )}
         {!agents.loading && !agents.error && !agents.agents.length && (
-          <p className="py-2 text-xs text-muted-foreground">No sub-agents in this conversation.</p>
+          <p className="py-2 text-xs text-muted-foreground">
+            {t("chat.noSubAgentsInThisConversation")}
+          </p>
         )}
         <span id={`${labelId}-action`} className="sr-only">
-          Open agent
+          {t("common.openAgent")}
         </span>
         <ul className="space-y-1">
           {agents.agents.map((agent, index) => {

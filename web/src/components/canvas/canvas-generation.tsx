@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { quantity, useMessages, valueLabel } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import {
   canvasReferenceLabel,
@@ -37,6 +38,8 @@ export function CanvasGeneration({
   onReference: (id: string) => void;
   fitContent?: boolean;
 }) {
+  const t = useMessages();
+
   const runner = useSessionStreams().get(store.sessionId).canvasWorkflow;
   const progress = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const shared = useCanvas()?.shared;
@@ -70,12 +73,12 @@ export function CanvasGeneration({
     progress.running && (progress.current === node.id || progress.active.includes(node.id));
   const branchStop = !!step && step.agent_id !== "/root";
   const stopLabel = local
-    ? "Stop waiting"
+    ? t("common.stopWaiting")
     : task
-      ? "Stop task"
+      ? t("common.stopTask")
       : branchStop
-        ? "Stop this branch"
-        : "Stop entire workflow";
+        ? t("canvas.stopThisBranch")
+        : t("canvas.stopEntireWorkflow");
   const error = running && task ? undefined : step?.error || node.error;
   const depth = node.settings?.operation === "depth";
   const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
@@ -99,40 +102,43 @@ export function CanvasGeneration({
   }, [busy, current?.id]);
   const action = task
     ? current
-      ? "Run again"
+      ? t("common.runAgain")
       : local
-        ? "Process"
-        : "Run task"
+        ? t("common.process")
+        : t("common.runTask")
     : depth
-      ? "Extract depth"
+      ? t("common.extractDepth")
       : current
-        ? "Generate again"
-        : "Generate";
+        ? t("canvas.generateAgain")
+        : t("common.generate");
   const status = stopping
-    ? "Stopping…"
+    ? t("common.stopping")
     : waiting
-      ? (queue ?? "Queued…")
+      ? (queue ?? t("common.queued"))
       : animating
         ? task
           ? local
-            ? "Processing…"
-            : "Working in Chat…"
+            ? t("common.processing")
+            : t("canvas.workingInChat")
           : depth
-            ? "Extracting depth…"
-            : "Generating…"
+            ? t("canvas.extractingDepth")
+            : t("common.generating")
         : step?.status === "cancelled"
-          ? "Branch stopped"
+          ? t("canvas.branchStopped")
           : error
             ? task
-              ? "Task failed"
-              : "Generation failed"
+              ? t("common.taskFailed")
+              : t("canvas.generationFailed")
             : node.status === "stale"
-              ? "Direction changed"
+              ? t("canvas.directionChanged")
               : current
-                ? `Version ${versions.findIndex((version) => version.id === current.id) + 1} of ${versions.length}`
+                ? t("canvas.versionOf", {
+                    0: versions.findIndex((version) => version.id === current.id) + 1,
+                    1: versions.length,
+                  })
                 : task
-                  ? "Ready to run"
-                  : "Ready to create";
+                  ? t("common.readyToRun")
+                  : t("canvas.readyToCreate");
   useEffect(() => {
     if (selected && !node.prompt) {
       setDetailsOpen(true);
@@ -171,14 +177,14 @@ export function CanvasGeneration({
           ) : (
             <Markdown
               className="canvas-markdown p-2"
-              content={current.text ?? "The referenced result is unavailable."}
+              content={current.text ?? t("canvas.theReferencedResultIsUnavailable")}
             />
           )}
           {animating && <GenerationGlow />}
           {current.id === node.final_version && (
             <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-card px-2 py-1 text-caption text-primary">
               <Flag className="size-3" />
-              Final
+              {t("common.final")}
             </span>
           )}
         </div>
@@ -187,7 +193,7 @@ export function CanvasGeneration({
           {animating && <GenerationGlow />}
           <div className="flex items-center gap-2 text-xs">
             <TaskIcon className="size-4" />
-            {local ? "No model required" : "Use existing inputs"}
+            {local ? t("canvas.noModelRequired") : t("canvas.useExistingInputs")}
           </div>
         </div>
       ) : (
@@ -220,7 +226,7 @@ export function CanvasGeneration({
         )}
         {!task && inputs.length > 0 && (
           <details
-            aria-label="Creation references"
+            aria-label={t("canvas.creationReferences")}
             className="min-w-0 max-w-full text-caption text-muted-foreground"
           >
             <CanvasSummary
@@ -228,8 +234,7 @@ export function CanvasGeneration({
               title={referenceLabels.join("\n")}
             >
               <span className="min-w-0 truncate">
-                {inputs.length} reference{inputs.length === 1 ? "" : "s"} ·{" "}
-                {referenceLabels.join(", ")}
+                {quantity("canvas.referenceCount", inputs.length)} · {referenceLabels.join(", ")}
               </span>
             </CanvasSummary>
             <ol className="max-h-32 list-decimal space-y-0.5 overflow-y-auto overscroll-contain py-1 pl-5 [overflow-wrap:anywhere]">
@@ -239,8 +244,8 @@ export function CanvasGeneration({
                     size="inline"
                     variant="link"
                     type="button"
-                    aria-label={`Go to card: ${referenceLabels[index]}`}
-                    title="Go to card"
+                    aria-label={t("canvas.goToCard", { 0: referenceLabels[index] })}
+                    title={t("common.goToCard")}
                     className="focus-visible:underline"
                     onClick={() => onReference(item.id)}
                   >
@@ -265,15 +270,15 @@ export function CanvasGeneration({
         {!local && (
           <CanvasTextarea
             inputRef={prompt}
-            aria-label={task ? "Agent task instructions" : "Generation node prompt"}
+            aria-label={task ? t("canvas.agentTaskInstructions") : t("canvas.generationNodePrompt")}
             disabled={readonly}
             maxLength={20_000}
             value={node.prompt}
             placeholder={
               task
-                ? "What should the agent do with these inputs?"
+                ? t("canvas.whatShouldTheAgentDoWithTheseInputs")
                 : current
-                  ? "Describe the next change…"
+                  ? t("canvas.describeTheNextChange")
                   : promptHints[node.modality]
             }
             variant="embedded"
@@ -307,15 +312,15 @@ export function CanvasGeneration({
               onClick={() => void runner.run([node.id], { nodeId: node.id, versionId: current.id })}
             >
               <RotateCcw />
-              Revise
+              {t("common.revise")}
             </Button>
           )}
           {current && (
             <Button
               size="icon-xs"
               variant={node.final_version === current.id ? "secondary" : "ghost"}
-              aria-label="Mark current version final"
-              title="Mark current version final"
+              aria-label={t("canvas.markCurrentVersionFinal")}
+              title={t("canvas.markCurrentVersionFinal")}
               aria-pressed={node.final_version === current.id}
               disabled={readonly || (!!current.file_id && !file)}
               onClick={() => store.change(chooseVersion(document, node.id, current.id, true))}
@@ -326,7 +331,7 @@ export function CanvasGeneration({
         </div>
         {shared && canRun === false && store.getSnapshot().role === "owner" && (
           <p className="text-caption text-muted-foreground">
-            Open the conversation to generate and handle approvals.
+            {t("canvas.openTheConversationToGenerateAndHandleApprovals")}
           </p>
         )}
       </div>
@@ -335,10 +340,14 @@ export function CanvasGeneration({
           size="compact"
           variant="ghost"
           type="button"
-          aria-label={expanded ? "Collapse generation controls" : "Expand generation controls"}
+          aria-label={
+            expanded ? t("canvas.collapseGenerationControls") : t("canvas.expandGenerationControls")
+          }
           aria-expanded={expanded}
           aria-controls={controlsId}
-          title={expanded ? "Collapse generation controls" : "Expand generation controls"}
+          title={
+            expanded ? t("canvas.collapseGenerationControls") : t("canvas.expandGenerationControls")
+          }
           className="flex min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
           onClick={() => setDetailsOpen(!expanded)}
         >
@@ -372,7 +381,8 @@ export function CanvasGeneration({
             onClick={() => void runner.cancel(branchStop ? node.id : undefined)}
           >
             <Square />
-            {expanded && (task ? stopLabel : branchStop ? "Stop branch" : "Stop workflow")}
+            {expanded &&
+              (task ? stopLabel : branchStop ? t("common.stopBranch") : t("common.stopWorkflow"))}
           </Button>
         ) : (
           <Button
@@ -387,16 +397,20 @@ export function CanvasGeneration({
               (!!task && !availableTasks(inputs).includes(task))
             }
             aria-label={
-              task ? action : depth ? "Run depth extraction" : `Generate ${node.modality}`
+              task
+                ? action
+                : depth
+                  ? t("canvas.runDepthExtraction")
+                  : t("canvas.generate", { 0: valueLabel(node.modality) })
             }
             title={
               task
                 ? action
                 : depth
-                  ? "Run depth extraction"
+                  ? t("canvas.runDepthExtraction")
                   : current
-                    ? "Generate again"
-                    : "Generate"
+                    ? t("canvas.generateAgain")
+                    : t("common.generate")
             }
             onClick={() => void runner.run([node.id])}
           >

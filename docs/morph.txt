@@ -343,6 +343,12 @@ the type, followed directly by the text.
 Each entry shows one line. Click a truncated or multiline entry to expand it
 in place. Use the arrow to collapse it. History restores available saved text,
 including reasoning attached to the final response.
+Click your username at the bottom of the sidebar to open Settings (/settings).
+Language follows the browser by default. Choose English, Simplified Chinese or
+Traditional Chinese to override it in this browser (localStorage morph_locale).
+Follow browser clears the override. The interface and known tool labels switch
+immediately. Messages, model replies and technical identifiers keep their
+original text. This preference does not change the model or server configuration.
 Web conversation, agent, Canvas and Files panels share title and action styles.
 Compact toolbars adapt to panel width. Keyboard focus and disabled states use
 the same theme across forms and menus. See |morph-web-canvas| for Canvas controls.

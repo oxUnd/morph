@@ -30,6 +30,7 @@ import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
 import { duplicateCanvasItems } from "@/lib/canvas-commands";
@@ -82,33 +83,35 @@ function CanvasFiles({
   onAdd: (files: ManagedFile[]) => Promise<void>;
   onClose: () => void;
 }) {
+  const t = useMessages();
+
   const query = useFilePages(sessionId, "session", "workspace", "", enabled);
   const existing = new Set(
     items.flatMap((item) => (item.kind === "file" ? [fileKey(item.file)] : [])),
   );
   return (
     <section
-      aria-label="Canvas session files"
+      aria-label={t("canvas.canvasSessionFiles")}
       className="flex h-48 shrink-0 flex-col border-t border-border bg-card"
     >
       <header className="flex items-center gap-2 px-4 py-2 text-xs">
-        <h3 className="flex-1 font-medium">Files from this conversation</h3>
+        <h3 className="flex-1 font-medium">{t("canvas.filesFromThisConversation")}</h3>
         <Button
           size="xs"
           variant="ghost"
           disabled={query.isFetching}
           onClick={() => void query.refresh()}
         >
-          Refresh
+          {t("common.refresh")}
         </Button>
-        <CloseButton size="icon-xs" aria-label="Close session files" onClick={onClose} />
+        <CloseButton size="icon-xs" aria-label={t("canvas.closeSessionFiles")} onClick={onClose} />
       </header>
       <div className="flex flex-1 items-start gap-3 overflow-x-auto px-4 pb-3">
         {query.entries.map((file) => (
           <button
             key={fileKey(file)}
             type="button"
-            aria-label={`Add ${file.name} to canvas`}
+            aria-label={t("canvas.addToCanvas", { 0: file.name })}
             className="relative w-28 shrink-0 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => void onAdd([file])}
           >
@@ -120,7 +123,7 @@ function CanvasFiles({
             {existing.has(fileKey(file)) && (
               <Check
                 className="absolute right-1 top-1 size-4 rounded-full bg-primary p-0.5 text-primary-foreground"
-                aria-label="Already on canvas"
+                aria-label={t("canvas.alreadyOnCanvas")}
               />
             )}
             <span className="mt-1.5 block truncate text-xs" title={file.name}>
@@ -130,22 +133,22 @@ function CanvasFiles({
         ))}
         {query.isPending && (
           <p role="status" className="py-4 text-xs text-muted-foreground">
-            Loading session files…
+            {t("canvas.loadingSessionFiles")}
           </p>
         )}
         {query.error && (
           <div role="alert" className="py-4 text-xs text-destructive">
-            Could not load files: {errorMessage(query.error)}{" "}
+            {t("canvas.couldNotLoadFiles")} {errorMessage(query.error)}{" "}
             <Button size="xs" variant="ghost" onClick={() => void query.refresh()}>
-              Retry
+              {t("common.retry")}
             </Button>
           </div>
         )}
         {query.isSuccess && !query.entries.length && (
           <p className="py-4 text-xs text-muted-foreground">
             {query.hasMore
-              ? "No files in this batch. Load more to check earlier files."
-              : "Uploaded references and generated results will appear here."}
+              ? t("canvas.noFilesInThisBatchLoadMoreTo")
+              : t("canvas.uploadedReferencesAndGeneratedResultsWillAppearHere")}
           </p>
         )}
         {query.hasMore && (
@@ -155,7 +158,7 @@ function CanvasFiles({
             disabled={query.isFetchingNextPage}
             onClick={() => void query.loadMore()}
           >
-            Load more
+            {t("common.loadMore")}
           </Button>
         )}
       </div>
@@ -196,6 +199,8 @@ export function CanvasPanel({
   error: string;
   onError: (error: string) => void;
 }) {
+  const t = useMessages();
+
   const client = useQueryClient();
   const catalog = useQuery({
     queryKey: ["canvas-models", sessionId],
@@ -225,7 +230,7 @@ export function CanvasPanel({
     setBranchSeeds(null);
     if (referenceFocus.id) {
       if (!state.document.items.some((item) => item.id === referenceFocus.id)) {
-        onError("This referenced card is no longer available.");
+        onError(t("canvas.thisReferencedCardIsNoLongerAvailable"));
         return;
       }
       const owner = state.document.items.find(
@@ -243,7 +248,7 @@ export function CanvasPanel({
       onSelect([]);
       setFit((value) => value + 1);
     }
-  }, [referenceFocus, state.ready, state.document, onError, onSelect]);
+  }, [referenceFocus, state.ready, state.document, onError, onSelect, t]);
   const [gallery, setGallery] = useState(false);
   const [minimap, setMinimap] = useState(false);
   const exportLayout = useRef<CanvasItem[]>([]);
@@ -330,7 +335,7 @@ export function CanvasPanel({
     if (uploadLock.current || !files.length || !state.ready || state.role !== "owner" || shared)
       return;
     if (canvasObjectCount(items) + files.length > CANVAS_LIMIT) {
-      onError(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+      onError(t("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
       return;
     }
     if (!starterDismissed && !canvasBoardItems(state.document).length) startCreation();
@@ -344,7 +349,7 @@ export function CanvasPanel({
     for (const file of files) {
       try {
         if (file.size > 64 * 1024 * 1024)
-          throw new Error("Uploads are limited to 64 MiB per file.");
+          throw new Error(t("canvas.uploadsAreLimitedTo64MiBPerFile"));
         uploaded.push(await api.uploadFile(sessionId, file));
       } catch (error) {
         failures.push(file);
@@ -356,7 +361,7 @@ export function CanvasPanel({
       try {
         await onAddFiles(uploaded);
       } catch (error) {
-        messages.push(`Files uploaded. Add them from Session files. ${errorMessage(error)}`);
+        messages.push(t("canvas.filesUploadedAddThemFromSessionFiles", { 0: errorMessage(error) }));
       }
     }
     setFailedUploads(failures);
@@ -380,38 +385,38 @@ export function CanvasPanel({
     <>
       {selection.length > 1 && (
         <span className="shrink-0 whitespace-nowrap px-1 text-caption text-muted-foreground">
-          {selection.length} selected
+          {selection.length} {t("common.selected")}
         </span>
       )}
       {!shared && state.role === "owner" && selection.some((item) => item.kind !== "frame") && (
-        <Button size="xs" onClick={startCreation} aria-label="Create from selection">
+        <Button size="xs" onClick={startCreation} aria-label={t("canvas.createFromSelection")}>
           <Sparkles />
-          Create
+          {t("common.createLabel")}
         </Button>
       )}
       {!shared && state.role === "owner" && (
         <Button
           size="xs"
           variant="ghost"
-          aria-label="Use in message"
-          title="Use in message"
+          aria-label={t("canvas.useInMessage")}
+          title={t("canvas.useInMessage")}
           onClick={() => onUse(selection)}
         >
           <CornerDownLeft />
-          <span className="hidden @min-[760px]/canvas:inline">Use in message</span>
+          <span className="hidden @min-[760px]/canvas:inline">{t("canvas.useInMessage")}</span>
         </Button>
       )}
       {inspected && (
         <Button
           size="xs"
           variant={properties ? "secondary" : "ghost"}
-          aria-label="Open item properties"
-          title="Properties"
+          aria-label={t("canvas.openItemProperties")}
+          title={t("common.properties")}
           aria-pressed={properties}
           onClick={() => setDismissed(properties ? inspected.id : null)}
         >
           <SlidersHorizontal />
-          <span className="hidden @min-[760px]/canvas:inline">Properties</span>
+          <span className="hidden @min-[760px]/canvas:inline">{t("common.properties")}</span>
         </Button>
       )}
       {!shared &&
@@ -435,8 +440,8 @@ export function CanvasPanel({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label="Edit selected image"
-            title="Edit image"
+            aria-label={t("canvas.editSelectedImage")}
+            title={t("common.editImage")}
             disabled={readonly || inspected.locked || run.running}
             onClick={() =>
               setEditingImage({
@@ -451,8 +456,8 @@ export function CanvasPanel({
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label="Duplicate selected canvas items"
-        title="Duplicate"
+        aria-label={t("canvas.duplicateSelectedCanvasItems")}
+        title={t("common.duplicate")}
         disabled={readonly}
         onClick={duplicate}
       >
@@ -486,14 +491,14 @@ export function CanvasPanel({
   );
   const collaboration = (
     <CanvasMenu
-      label="Share and discuss canvas"
+      label={t("canvas.shareAndDiscussCanvas")}
       align="end"
       trigger={
         <Button
           size="toolbar-icon"
           variant="ghost"
-          aria-label="Share and discuss canvas"
-          title="Share & discuss"
+          aria-label={t("canvas.shareAndDiscussCanvas")}
+          title={t("canvas.shareDiscussLabel")}
         >
           <Users />
         </Button>
@@ -504,7 +509,7 @@ export function CanvasPanel({
   );
   return (
     <aside
-      aria-label="Canvas workspace"
+      aria-label={t("canvas.canvasWorkspace")}
       className="@container/canvas flex h-full min-h-0 min-w-0 flex-col border-l border-border bg-background"
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
@@ -528,20 +533,20 @@ export function CanvasPanel({
         void upload(files);
       }}
     >
-      <PanelHeader role="toolbar" aria-label="Canvas toolbar">
+      <PanelHeader role="toolbar" aria-label={t("canvas.canvasToolbar")}>
         <PanelTitle className="mr-1 hidden shrink-0 items-center gap-1.5 @min-[600px]/canvas:flex">
           <PanelsTopLeft className="size-4 text-muted-foreground" />
-          Canvas
+          {t("common.canvas")}
         </PanelTitle>
         {!shared && state.role === "owner" && (
           <Button
             size="toolbar"
             disabled={readonly}
             onClick={startCreation}
-            aria-label="Start a creation"
+            aria-label={t("canvas.startACreation")}
           >
             <Sparkles />
-            <span className="hidden @min-[480px]/canvas:inline">Create</span>
+            <span className="hidden @min-[480px]/canvas:inline">{t("common.createLabel")}</span>
           </Button>
         )}
         <CanvasStudio
@@ -575,8 +580,8 @@ export function CanvasPanel({
           <Button
             size="toolbar-icon"
             variant="ghost"
-            aria-label="Undo canvas change"
-            title="Undo (⌘/Ctrl Z)"
+            aria-label={t("canvas.undoCanvasChange")}
+            title={t("canvas.undoCtrlZ")}
             disabled={!state.canUndo}
             onClick={store.undo}
           >
@@ -585,8 +590,8 @@ export function CanvasPanel({
           <Button
             size="toolbar-icon"
             variant="ghost"
-            aria-label="Redo canvas change"
-            title="Redo (⌘/Ctrl Shift Z)"
+            aria-label={t("canvas.redoCanvasChange")}
+            title={t("canvas.redoCtrlShiftZ")}
             disabled={!state.canRedo}
             onClick={store.redo}
           >
@@ -596,13 +601,25 @@ export function CanvasPanel({
         <span
           role="status"
           className="ml-auto flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
-          title={state.error ? "Not saved" : state.dirty ? "Unsaved changes" : "Saved"}
+          title={
+            state.error
+              ? t("common.notSaved")
+              : state.dirty
+                ? t("canvas.unsavedChanges")
+                : t("common.saved")
+          }
         >
           {state.operations && state.ready && (
             <span
               role="img"
-              aria-label={state.live ? "Live collaboration" : "Polling for changes"}
-              title={state.live ? "Live collaboration" : "Reconnecting to live collaboration"}
+              aria-label={
+                state.live ? t("canvas.liveCollaboration") : t("canvas.pollingForChanges")
+              }
+              title={
+                state.live
+                  ? t("canvas.liveCollaboration")
+                  : t("canvas.reconnectingToLiveCollaboration")
+              }
               className={cn("size-1.5 rounded-full", state.live ? "bg-success" : "bg-warning")}
             />
           )}
@@ -615,15 +632,15 @@ export function CanvasPanel({
           )}
           <span className="hidden truncate @min-[520px]/canvas:inline">
             {state.loading
-              ? "Opening…"
+              ? t("common.opening")
               : state.error
-                ? "Not saved"
+                ? t("common.notSaved")
                 : state.saving
-                  ? "Saving…"
+                  ? t("common.saving")
                   : state.dirty
-                    ? "Unsaved"
+                    ? t("common.unsaved")
                     : state.ready
-                      ? "Saved"
+                      ? t("common.saved")
                       : ""}
           </span>
         </span>
@@ -662,8 +679,8 @@ export function CanvasPanel({
         />
         <CloseButton
           size="toolbar-icon"
-          aria-label="Close canvas"
-          title="Back to conversation"
+          aria-label={t("common.closeCanvas")}
+          title={t("canvas.backToConversation")}
           onClick={onClose}
         />
       </PanelHeader>
@@ -671,27 +688,27 @@ export function CanvasPanel({
         ref={input}
         type="file"
         multiple
-        aria-label="Upload canvas files"
+        aria-label={t("canvas.uploadCanvasFiles")}
         className="hidden"
         onChange={pick}
       />
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <section
-            aria-label="Canvas notifications"
+            aria-label={t("canvas.canvasNotifications")}
             className="absolute inset-x-3 top-3 z-40 mx-auto max-h-[40%] w-fit max-w-[min(36rem,calc(100%-1.5rem))] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border bg-card text-card-foreground shadow-md [overflow-wrap:anywhere] empty:hidden"
           >
             {state.conflicts.length > 0 && (
               <div className="flex flex-wrap gap-2 bg-warning/10 p-3 text-xs">
                 <span className="w-full">
-                  {state.conflicts.length} conflicting changes. Choose explicitly; other
-                  collaborators' unrelated edits are retained.
+                  {state.conflicts.length}{" "}
+                  {t("canvas.conflictingChangesChooseExplicitlyOtherCollaboratorsUnrelatedEdits")}
                 </span>
                 <Button size="xs" variant="outline" onClick={() => store.resolveConflict(true)}>
-                  Keep my conflicting changes
+                  {t("canvas.keepMyConflictingChanges")}
                 </Button>
                 <Button size="xs" variant="outline" onClick={() => store.resolveConflict(false)}>
-                  Use saved board
+                  {t("canvas.useSavedBoard")}
                 </Button>
               </div>
             )}
@@ -705,7 +722,7 @@ export function CanvasPanel({
                     disabled={state.saving || state.loading}
                     onClick={() => void (state.ready ? store.flush() : store.load())}
                   >
-                    {state.ready ? "Retry save" : "Retry opening"}
+                    {state.ready ? t("common.retrySave") : t("common.retryOpening")}
                   </Button>
                 )}
                 {failedUploads.length > 0 && (
@@ -715,14 +732,14 @@ export function CanvasPanel({
                     disabled={uploading}
                     onClick={() => void upload(failedUploads)}
                   >
-                    Retry failed uploads
+                    {t("canvas.retryFailedUploads")}
                   </Button>
                 )}
                 {!state.error && (
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label="Dismiss canvas error"
+                    aria-label={t("canvas.dismissCanvasError")}
                     onClick={() => onError("")}
                   >
                     <X />
@@ -737,8 +754,9 @@ export function CanvasPanel({
                 className="flex items-center gap-2 px-3 py-1 text-caption text-muted-foreground"
               >
                 <span className="min-w-0 flex-1 truncate">
-                  Focused branch · {branchIds?.length ?? 0} of{" "}
-                  {canvasBoardItems(state.document).length} cards · inputs and downstream results
+                  {t("canvas.focusedBranch")} {branchIds?.length ?? 0} {t("common.of")}{" "}
+                  {canvasBoardItems(state.document).length}{" "}
+                  {t("canvas.cardsInputsAndDownstreamResults")}
                 </span>
                 <Button
                   size="xs"
@@ -748,19 +766,21 @@ export function CanvasPanel({
                     setFit((value) => value + 1);
                   }}
                 >
-                  Show entire canvas
+                  {t("canvas.showEntireCanvas")}
                 </Button>
               </div>
             )}
             {!!presence.peers.length && (
               <p role="status" className="px-3 py-1 text-caption text-muted-foreground">
-                On this board:{" "}
-                {presence.peers.map((peer) => peer.value.username || "Collaborator").join(", ")}
+                {t("canvas.onThisBoard")}{" "}
+                {presence.peers
+                  .map((peer) => peer.value.username || t("common.collaborator"))
+                  .join(", ")}
               </p>
             )}
             {state.recovered && state.dirty && (
               <p role="status" className="px-3 py-2 text-xs">
-                Recovered an unsaved local draft. Review it before continuing.
+                {t("canvas.recoveredAnUnsavedLocalDraftReviewItBefore")}
               </p>
             )}
             {state.recoveryError && (
@@ -810,7 +830,7 @@ export function CanvasPanel({
                 role="status"
                 className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
               >
-                {state.loading ? "Opening your canvas…" : "Canvas unavailable"}
+                {state.loading ? t("canvas.openingYourCanvas") : t("canvas.canvasUnavailable")}
               </div>
             )}
             {state.ready &&

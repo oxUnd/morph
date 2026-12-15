@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { AgentRuntimeEvent } from "@/types/agents";
 import { api, errorMessage } from "./api";
 import {
@@ -100,7 +101,7 @@ export function reduceAgentEvent(
     if (event.phase && event.phase !== "end") {
       const stopped = event.phase === "cancelled";
       current = dispatch(current, "error", {
-        message: event.message || "Agent execution ended.",
+        message: event.message || msg("common.agentExecutionEnded"),
         status: stopped ? "interrupted" : "failed",
       });
     }

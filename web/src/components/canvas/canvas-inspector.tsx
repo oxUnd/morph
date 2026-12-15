@@ -3,6 +3,7 @@ import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
+import { useMessages, valueLabel } from "@/i18n";
 import { canvasOutputType } from "@/lib/canvas";
 import {
   type CanvasGeneration,
@@ -46,6 +47,8 @@ export function InspectorInputs({
   media,
   onLocate,
 }: Props & { onLocate: (id: string) => void }) {
+  const t = useMessages();
+
   const document = store.getSnapshot().document;
   const inputs = (document.edges ?? []).filter((e) => e.target === node.id);
   const task = taskOf(node);
@@ -80,11 +83,11 @@ export function InspectorInputs({
           task && task !== "agent" && sources.length === 2
             ? task === "merge_video"
               ? second
-                ? "Second"
-                : "First"
+                ? t("common.second")
+                : t("common.first")
               : second
-                ? "Audio"
-                : "Picture"
+                ? t("common.audio")
+                : t("common.picture")
             : null;
         return (
           <li
@@ -109,8 +112,8 @@ export function InspectorInputs({
                 <button
                   type="button"
                   draggable
-                  aria-label={`Reorder ${name}`}
-                  title="Drag or use arrow keys to reorder"
+                  aria-label={t("common.reorder", { 0: name })}
+                  title={t("canvas.dragOrUseArrowKeysToReorder")}
                   className="cursor-grab rounded py-2 text-muted-foreground hover:bg-accent active:cursor-grabbing"
                   onDragStart={(e) => {
                     e.stopPropagation();
@@ -130,9 +133,9 @@ export function InspectorInputs({
               )}
               <button
                 type="button"
-                aria-label={`Locate ${name}`}
+                aria-label={t("common.locate", { 0: name })}
                 onClick={() => onLocate(input.id)}
-                title={`Locate ${name}`}
+                title={t("common.locate", { 0: name })}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:text-primary"
               >
                 {file && media ? (
@@ -159,7 +162,7 @@ export function InspectorInputs({
                 size="icon-xs"
                 variant="ghost"
                 disabled={readonly}
-                aria-label={`Disconnect ${name}`}
+                aria-label={t("canvas.disconnect", { 0: name })}
                 onClick={() =>
                   store.change({
                     ...document,
@@ -174,19 +177,17 @@ export function InspectorInputs({
               <details className="group mt-1">
                 <summary
                   className="flex cursor-pointer list-none items-center gap-1.5 px-1 text-caption text-muted-foreground hover:text-primary [&::-webkit-details-marker]:hidden"
-                  aria-label={`Reference settings for ${name}`}
+                  aria-label={t("canvas.referenceSettingsFor", { 0: name })}
                 >
                   <SlidersHorizontal className="size-3" />
-                  <span className="capitalize">
-                    {(edge.role ?? "reference").replaceAll("_", " ")}
-                  </span>{" "}
-                  · {Math.round((edge.strength ?? 1) * 100)}%
+                  <span className="capitalize">{valueLabel(edge.role ?? "reference")}</span> ·{" "}
+                  {Math.round((edge.strength ?? 1) * 100)}%
                 </summary>
                 <fieldset disabled={readonly} className="mt-2 min-w-0 space-y-2">
                   <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
-                    Role
+                    {t("common.role")}
                     <CanvasSelect
-                      aria-label={`Reference role for ${name}`}
+                      aria-label={t("canvas.referenceRoleFor", { 0: name })}
                       value={edge.role ?? "reference"}
                       className="flex-1"
                       onValueChange={(value) =>
@@ -207,14 +208,14 @@ export function InspectorInputs({
                         "mask",
                         "first_frame",
                         "last_frame",
-                      ].map((value) => ({ value, label: value.replaceAll("_", " ") }))}
+                      ].map((value) => ({ value, label: valueLabel(value) }))}
                     />
                   </label>
                   <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
-                    Strength
+                    {t("common.strength")}
                     <Input
                       density="compact"
-                      aria-label={`Reference strength for ${name}`}
+                      aria-label={t("canvas.referenceStrengthFor", { 0: name })}
                       type="range"
                       min={0}
                       max={1}
@@ -237,7 +238,7 @@ export function InspectorInputs({
                     </span>
                   </label>
                   <p className="text-caption text-muted-foreground">
-                    Creative guidance for Chat. Model support varies.
+                    {t("canvas.creativeGuidanceForChatModelSupportVaries")}
                   </p>
                 </fieldset>
               </details>
@@ -250,14 +251,18 @@ export function InspectorInputs({
 }
 
 export function InspectorResults({ store, node, readonly, media }: Props) {
+  const t = useMessages();
+
   const doc = store.getSnapshot().document;
   const versions = generationVersions(doc, node);
   const current = currentVersion(doc, node);
   if (!versions.length) return null;
   return (
-    <section aria-label="Saved results" className="mt-3 border-t border-border pt-2">
+    <section aria-label={t("common.savedResults")} className="mt-3 border-t border-border pt-2">
       <div className="flex items-center justify-between">
-        <h4 className="font-medium">Results · {versions.length}</h4>
+        <h4 className="font-medium">
+          {t("common.resultsLabel")} {versions.length}
+        </h4>
         <CanvasVersionReview store={store} node={node} inspector busy={readonly} />
       </div>
       <div className="flex gap-2 overflow-x-auto p-1">
@@ -268,8 +273,8 @@ export function InspectorResults({ store, node, readonly, media }: Props) {
             <button
               type="button"
               key={v.id}
-              aria-label={`Use version ${i + 1} in properties`}
-              title={v.text || file?.name || "Output unavailable"}
+              aria-label={t("canvas.useVersionInProperties", { 0: i + 1 })}
+              title={v.text || file?.name || t("canvas.outputUnavailable")}
               aria-pressed={active}
               disabled={readonly || (!!v.file_id && !file)}
               className={cn(
@@ -286,7 +291,7 @@ export function InspectorResults({ store, node, readonly, media }: Props) {
               <span className="absolute bottom-0 left-0 flex gap-1 rounded bg-background/90 px-1 text-caption">
                 v{i + 1}
                 {v.id === node.final_version && (
-                  <Flag aria-label="Final" className="size-3 text-primary" />
+                  <Flag aria-label={t("common.final")} className="size-3 text-primary" />
                 )}
               </span>
             </button>

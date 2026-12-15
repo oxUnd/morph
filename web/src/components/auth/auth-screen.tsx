@@ -4,16 +4,19 @@ import { type FormEvent, useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { msg, useMessages } from "@/i18n";
+import { api, errorMessage } from "@/lib/api";
 import { setAuth } from "@/lib/auth";
 
 type Mode = "login" | "signup" | "install";
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : "Something went wrong";
+  return error instanceof Error ? errorMessage(error) : msg("common.somethingWentWrong");
 }
 
 export function AuthScreen() {
+  const t = useMessages();
+
   const queryClient = useQueryClient();
   const health = useQuery({
     queryKey: ["health"],
@@ -35,27 +38,27 @@ export function AuthScreen() {
     event.preventDefault();
     setError(null);
     if (!username.trim() || !password) {
-      setError("Username and password are required.");
+      setError(t("common.usernameAndPasswordAreRequired"));
       return;
     }
     if (activeMode !== "login" && !/^[A-Za-z0-9_.-]{3,63}$/.test(username.trim())) {
-      setError("Username must be 3–63 letters, numbers, underscores, hyphens or dots.");
+      setError(t("common.usernameMustBe363LettersNumbersUnderscores"));
       return;
     }
     if (activeMode !== "login" && new TextEncoder().encode(password).length < 8) {
-      setError("Password is too short. Use 8 or more characters.");
+      setError(t("common.passwordIsTooShortUse8OrMore"));
       return;
     }
     if ((activeMode === "install" || activeMode === "signup") && password !== confirm) {
-      setError("Passwords do not match.");
+      setError(t("common.passwordsDoNotMatch"));
       return;
     }
     if (activeMode !== "login" && new TextEncoder().encode(password).length > 255) {
-      setError("Password must be at most 255 UTF-8 bytes.");
+      setError(t("common.passwordMustBeAtMost255UTF8"));
       return;
     }
     if (activeMode === "signup" && !signupCode.trim()) {
-      setError("An invitation code is required to create an account.");
+      setError(t("common.anInvitationCodeIsRequiredToCreateAn"));
       return;
     }
     setSubmitting(true);
@@ -91,17 +94,17 @@ export function AuthScreen() {
           <header className="mb-8">
             <h1 id="auth-title" className="text-page font-medium leading-9 tracking-[-0.025em]">
               {activeMode === "install"
-                ? "Set up Morph"
+                ? t("common.setUpMorph")
                 : activeMode === "signup"
-                  ? "Create your account"
-                  : "Sign in"}
+                  ? t("common.createYourAccount")
+                  : t("common.signIn")}
             </h1>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {activeMode === "install"
-                ? "Create the first administrator account to get started."
+                ? t("common.createTheFirstAdministratorAccountToGetStarted")
                 : activeMode === "signup"
-                  ? "Use your invitation to join this workspace."
-                  : "Continue to your workspace."}
+                  ? t("common.useYourInvitationToJoinThisWorkspace")
+                  : t("common.continueToYourWorkspace")}
             </p>
           </header>
 
@@ -111,21 +114,21 @@ export function AuthScreen() {
               className="flex items-center gap-2 py-6 text-sm text-muted-foreground"
             >
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              Connecting to Morph…
+              {t("common.connectingToMorph")}
             </div>
           ) : health.isError ? (
             <div role="alert" className="space-y-3 text-sm leading-6">
-              <p className="font-medium text-destructive">Could not connect to Morph</p>
+              <p className="font-medium text-destructive">{t("common.couldNotConnectToMorph")}</p>
               <p className="break-words text-muted-foreground">{errorText(health.error)}</p>
               <Button variant="outline" onClick={() => void health.refetch()}>
-                Retry
+                {t("common.retry")}
               </Button>
             </div>
           ) : (
             <form className="space-y-5" aria-labelledby="auth-title" onSubmit={handleSubmit}>
               <div className="space-y-2">
                 <label className="block text-sm font-medium" htmlFor="auth-username">
-                  Username
+                  {t("common.username")}
                 </label>
                 <Input
                   id="auth-username"
@@ -138,13 +141,13 @@ export function AuthScreen() {
                 />
                 {activeMode !== "login" && (
                   <p className="text-xs leading-5 text-muted-foreground">
-                    3–63 letters, numbers, underscores, hyphens or dots.
+                    {t("common.363LettersNumbersUnderscoresHyphensOrDots")}
                   </p>
                 )}
               </div>
               <div className="space-y-2">
                 <label className="block text-sm font-medium" htmlFor="auth-password">
-                  Password
+                  {t("common.password")}
                 </label>
                 <Input
                   id="auth-password"
@@ -157,14 +160,14 @@ export function AuthScreen() {
                 />
                 {activeMode !== "login" && (
                   <p className="text-xs leading-5 text-muted-foreground">
-                    Use a long, unique password. Aim for 8 or more characters.
+                    {t("common.useALongUniquePasswordAimFor8")}
                   </p>
                 )}
               </div>
               {activeMode !== "login" && (
                 <div className="space-y-2">
                   <label className="block text-sm font-medium" htmlFor="auth-confirm">
-                    Confirm password
+                    {t("common.confirmPassword")}
                   </label>
                   <Input
                     id="auth-confirm"
@@ -180,7 +183,7 @@ export function AuthScreen() {
               {activeMode === "signup" && (
                 <div className="space-y-2">
                   <label className="block text-sm font-medium" htmlFor="auth-signup-code">
-                    Invitation code
+                    {t("common.invitationCode")}
                   </label>
                   <Input
                     id="auth-signup-code"
@@ -207,37 +210,37 @@ export function AuthScreen() {
               >
                 {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
                 {activeMode === "install"
-                  ? "Create operator account"
+                  ? t("common.createOperatorAccount")
                   : activeMode === "signup"
-                    ? "Create account"
-                    : "Sign in"}
+                    ? t("common.createAccount")
+                    : t("common.signIn")}
               </Button>
               {!setupRequired && (
                 <div className="text-center text-sm leading-6 text-muted-foreground">
                   {activeMode === "login" ? (
                     health.data?.signup_enabled === false ? (
-                      "Registration is currently closed."
+                      t("common.registrationIsCurrentlyClosed")
                     ) : (
                       <>
-                        Have an invitation?{" "}
+                        {t("common.haveAnInvitation")}{" "}
                         <button
                           className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                           type="button"
                           onClick={() => switchMode("signup")}
                         >
-                          Sign up
+                          {t("common.signUp")}
                         </button>
                       </>
                     )
                   ) : (
                     <>
-                      Already registered?{" "}
+                      {t("common.alreadyRegistered")}{" "}
                       <button
                         className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                         type="button"
                         onClick={() => switchMode("login")}
                       >
-                        Sign in
+                        {t("common.signIn")}
                       </button>
                     </>
                   )}
@@ -249,7 +252,7 @@ export function AuthScreen() {
           {health.isSuccess && (
             <p className="mt-8 flex items-start gap-2 text-xs leading-5 text-muted-foreground">
               <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              This browser remembers your sign-in
+              {t("common.thisBrowserRemembersYourSignIn")}
             </p>
           )}
         </section>

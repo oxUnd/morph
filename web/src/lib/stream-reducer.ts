@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type {
   ArtifactData,
   AskUserData,
@@ -298,7 +299,7 @@ function applyAskUser(state: StreamState, data: AskUserEventData): StreamState {
 function applyApproval(state: StreamState, data: ApprovalEventData): StreamState {
   const id = data.data.request_id ?? `${data.turn_id}:approval:${data.data.tool}`;
   if (state.pending.some((item) => item.id === id)) return state;
-  const message = interactionLabel(data.message || "Tool approval requested.");
+  const message = interactionLabel(data.message || msg("common.toolApprovalRequested"));
   return {
     ...state,
     phase: "waiting",
@@ -326,7 +327,7 @@ function applyOperationApproval(state: StreamState, data: OperationApprovalEvent
     data.data.request_id ??
     `${data.turn_id}:operation:${data.data.tool}:${data.data.action}:${data.data.target}`;
   if (state.pending.some((item) => item.id === id)) return state;
-  const message = interactionLabel(data.message || "Operation approval requested.");
+  const message = interactionLabel(data.message || msg("common.operationApprovalRequested"));
   return {
     ...state,
     phase: "waiting",
@@ -438,7 +439,9 @@ function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamS
       id: `snapshot-status-${snapshot.turn_id}`,
       turnId: snapshot.turn_id,
       stopped,
-      message: stopped ? "Stopped. Completed actions are kept." : "This turn failed.",
+      message: stopped
+        ? msg("common.stoppedCompletedActionsAreKept")
+        : msg("common.thisTurnFailed"),
     });
   }
   for (const interaction of snapshot.pending_interactions ?? []) {
@@ -752,8 +755,8 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
             id: nextId("error"),
             turnId: data.turn_id ?? null,
             message: stopped
-              ? "Stopped. Completed actions are kept."
-              : (data.message ?? "Turn failed"),
+              ? msg("common.stoppedCompletedActionsAreKept")
+              : (data.message ?? msg("common.turnFailed")),
             stopped,
           },
         ],

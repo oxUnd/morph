@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { LayoutResult } from "../../../src/canvas/layout.js";
 import { getToken } from "./auth";
 import type { CanvasDocument, CanvasItem } from "./canvas";
@@ -12,7 +13,7 @@ async function compute(document: CanvasDocument, selected: string[]): Promise<La
   try {
     return await new Promise((resolve, reject) => {
       const timeout = setTimeout(
-        () => reject(new Error("Canvas layout timed out. Try a smaller selection.")),
+        () => reject(new Error(msg("canvas.canvasLayoutTimedOutTryASmallerSelection"))),
         5000,
       );
       worker.onmessage = (event: MessageEvent<{ result: LayoutResult; error?: string }>) => {
@@ -22,7 +23,7 @@ async function compute(document: CanvasDocument, selected: string[]): Promise<La
       };
       worker.onerror = () => {
         clearTimeout(timeout);
-        reject(new Error("Canvas layout failed. Try again."));
+        reject(new Error(msg("canvas.canvasLayoutFailedTryAgain")));
       };
       worker.postMessage({ document, selected });
     });
@@ -44,7 +45,7 @@ export async function tidyCanvas(
     selected,
   );
   if (getToken() !== actor || store.getSnapshot().document !== before)
-    throw new Error("The canvas changed while arranging. Try again.");
+    throw new Error(msg("canvas.theCanvasChangedWhileArrangingTryAgain"));
   const positions = new Map(result.positions.map((position) => [position.id, position]));
   const next = before.items.map((item) => {
     const position = positions.get(item.id);

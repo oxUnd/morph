@@ -2,6 +2,7 @@ import { Focus, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMessages, valueLabel } from "@/i18n";
 import type { CanvasDocument } from "@/lib/canvas";
 import { canvasBoardItems, canvasReferenceLabel, currentVersion } from "@/lib/canvas-creative";
 
@@ -20,6 +21,8 @@ export function CanvasNavigator({
   onFocus: () => void;
   onReveal: (id: string) => void;
 }) {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const navigating = useRef(false);
   const [query, setQuery] = useState("");
@@ -41,7 +44,7 @@ export function CanvasNavigator({
   return (
     <>
       <CanvasMenu
-        label="Find canvas card"
+        label={t("canvas.findCanvasCard")}
         open={open}
         onOpenChange={(value) => {
           if (value) navigating.current = false;
@@ -54,25 +57,25 @@ export function CanvasNavigator({
           <Button
             size="toolbar-icon"
             variant="ghost"
-            aria-label="Find canvas card"
-            title="Find card"
+            aria-label={t("canvas.findCanvasCard")}
+            title={t("common.findCard")}
           >
             <Search />
           </Button>
         }
       >
         <label className="block px-2 pt-2 text-caption text-muted-foreground">
-          Find a card by name, content or ID
+          {t("canvas.findACardByNameContentOrID")}
           <Input
             density="compact"
             autoComplete="off"
-            aria-label="Search canvas cards"
+            aria-label={t("canvas.searchCanvasCards")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className="mt-1"
           />
         </label>
-        <ul aria-label="Matching canvas cards" className="mt-1 max-h-72 overflow-y-auto">
+        <ul aria-label={t("canvas.matchingCanvasCards")} className="mt-1 max-h-72 overflow-y-auto">
           {items.map((item) => (
             <li key={item.id}>
               <Button
@@ -80,7 +83,7 @@ export function CanvasNavigator({
                 variant="ghost"
                 type="button"
                 className="block h-auto w-full rounded-md px-2 py-1.5 text-left font-normal focus-visible:bg-accent"
-                aria-label={`Go to ${canvasReferenceLabel(item)} (${item.id})`}
+                aria-label={t("canvas.goTo", { 0: canvasReferenceLabel(item), 1: item.id })}
                 onClick={() => {
                   navigating.current = true;
                   onReveal(item.id);
@@ -89,7 +92,7 @@ export function CanvasNavigator({
               >
                 <span className="block truncate">{canvasReferenceLabel(item)}</span>
                 <span className="block truncate text-caption text-muted-foreground">
-                  {item.kind === "generation" ? item.modality : item.kind} · {item.id}
+                  {valueLabel(item.kind === "generation" ? item.modality : item.kind)} · {item.id}
                 </span>
               </Button>
             </li>
@@ -97,15 +100,15 @@ export function CanvasNavigator({
         </ul>
         {!items.length && (
           <p role="status" className="p-2 text-caption text-muted-foreground">
-            No matching cards.
+            {t("canvas.noMatchingCards")}
           </p>
         )}
       </CanvasMenu>
       <Button
         size="toolbar-icon"
         variant={focused ? "secondary" : "ghost"}
-        aria-label={focused ? "Show entire canvas" : "Focus selected branch"}
-        title={focused ? "Show entire canvas" : "Focus selected branch"}
+        aria-label={focused ? t("canvas.showEntireCanvas") : t("canvas.focusSelectedBranch")}
+        title={focused ? t("canvas.showEntireCanvas") : t("canvas.focusSelectedBranch")}
         aria-pressed={focused}
         disabled={!focused && !selected.length}
         onClick={onFocus}

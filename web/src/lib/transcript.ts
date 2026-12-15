@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { SessionMessage } from "@/types/api";
 import { agentMailItems } from "./agent-mail";
 import { fileMessageDisplay } from "./message-files";
@@ -64,7 +65,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
           phase: "call",
           id: `${id}-${callId}`,
           turnId,
-          tool: String(entry.name ?? "Tool"),
+          tool: String(entry.name ?? msg("common.tool")),
           toolCallId: callId,
           args: parseJson(entry.arguments ?? entry.input),
           status: "stopped",
@@ -77,7 +78,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         phase: "result",
         id,
         turnId,
-        tool: message.tool_name ?? "Tool",
+        tool: message.tool_name ?? msg("common.tool"),
         toolCallId: message.tool_call_id ?? "",
         args: {},
         result,

@@ -1,52 +1,89 @@
+import { msg } from "@/i18n";
 import { type CanvasDocument, type CanvasItem, canvasOutputType, type Point } from "./canvas";
 import { type CanvasGeneration, currentVersion, versionFile } from "./canvas-creative";
 import { createLinked } from "./canvas-wiring";
 
 export const tasks = {
   agent: {
-    title: "Agent task",
+    get title() {
+      return msg("common.agentTask");
+    },
     output: "text",
-    hint: "Work with the selected inputs in Chat. Tool permissions and approvals apply.",
+    get hint() {
+      return msg("canvas.workWithTheSelectedInputsInChatTool");
+    },
   },
   extract_audio: {
-    title: "Extract audio",
+    get title() {
+      return msg("common.extractAudio");
+    },
     output: "audio",
-    hint: "Save the first audio track as AAC in an M4A file.",
+    get hint() {
+      return msg("canvas.saveTheFirstAudioTrackAsAACIn");
+    },
   },
   replace_audio: {
-    title: "Replace audio",
+    get title() {
+      return msg("common.replaceAudio");
+    },
     output: "video",
-    hint: "Keep the picture. Replace the soundtrack, trimming or padding it to the video length.",
+    get hint() {
+      return msg("canvas.keepThePictureReplaceTheSoundtrackTrimmingOr");
+    },
   },
   mix_audio: {
-    title: "Mix audio",
+    get title() {
+      return msg("common.mixAudio");
+    },
     output: "video",
-    hint: "Mix both soundtracks equally. Both inputs need audio.",
+    get hint() {
+      return msg("canvas.mixBothSoundtracksEquallyBothInputsNeedAudio");
+    },
   },
   add_audio: {
-    title: "Add audio track",
+    get title() {
+      return msg("canvas.addAudioTrack");
+    },
     output: "video",
-    hint: "Keep the original soundtrack and add a second selectable track.",
+    get hint() {
+      return msg("canvas.keepTheOriginalSoundtrackAndAddASecond");
+    },
   },
   merge_video: {
-    title: "Merge videos",
+    get title() {
+      return msg("common.mergeVideos");
+    },
     output: "video",
-    hint: "Join two videos in order. Use matching dimensions and an audio track on each.",
+    get hint() {
+      return msg("canvas.joinTwoVideosInOrderUseMatchingDimensions");
+    },
   },
   trim_video: {
-    title: "Trim video",
+    get title() {
+      return msg("common.trimVideo");
+    },
     output: "video",
-    hint: "Save a section of this video as MP4.",
+    get hint() {
+      return msg("canvas.saveASectionOfThisVideoAsMP4");
+    },
   },
   extract_frame: {
-    title: "Extract frame",
+    get title() {
+      return msg("common.extractFrame");
+    },
     output: "image",
-    hint: "Save one frame as a PNG at the selected time.",
+    get hint() {
+      return msg("canvas.saveOneFrameAsAPNGAtThe");
+    },
   },
   convert_video: {
-    title: "Convert to MP4",
+    get title() {
+      return msg("canvas.convertToMP4");
+    },
     output: "video",
-    hint: "Encode as H.264 with AAC audio when available.",
+    get hint() {
+      return msg("canvas.encodeAsH264WithAACAudioWhen");
+    },
   },
 } as const;
 export type Task = keyof typeof tasks;
@@ -97,7 +134,7 @@ export function createTask(
 ) {
   const items = ids.flatMap((id) => doc.items.find((item) => item.id === id) ?? []);
   if (items.length !== ids.length || !availableTasks(items).includes(task))
-    throw new Error("Choose compatible inputs for this task.");
+    throw new Error(msg("canvas.chooseCompatibleInputsForThisTask"));
   const at = point ?? {
     x: Math.max(0, ...items.map((item) => item.x + item.width)) + 64,
     y: items[0]?.y ?? 0,
@@ -105,7 +142,7 @@ export function createTask(
   const spec = tasks[task];
   const next = createLinked(doc, ids, spec.output, at, blocked);
   const node = next.document.items.find((item) => item.id === next.id);
-  if (node?.kind !== "generation") throw new Error("Could not create task.");
+  if (node?.kind !== "generation") throw new Error(msg("canvas.couldNotCreateTask"));
   node.title = spec.title;
   node.prompt = task === "agent" ? "" : spec.hint;
   node.height = task === "agent" ? 320 : 360;
@@ -129,7 +166,7 @@ export function createTask(
 export function editFiles(doc: CanvasDocument, node: CanvasGeneration, task: Task) {
   const inputs = taskInputs(doc, node.id);
   if (!availableTasks(inputs).includes(task))
-    throw new Error("Connect the required video and audio inputs before running.");
+    throw new Error(msg("canvas.connectTheRequiredVideoAndAudioInputsBefore"));
   const files = inputs.map((item) => {
     const file =
       item.kind === "file"
@@ -137,11 +174,28 @@ export function editFiles(doc: CanvasDocument, node: CanvasGeneration, task: Tas
         : item.kind === "generation"
           ? versionFile(doc, currentVersion(doc, item))?.file
           : undefined;
-    if (!file)
-      throw new Error("Select a saved result on each input first. No upstream steps were run.");
+    if (!file) throw new Error(msg("canvas.selectASavedResultOnEachInputFirst"));
     return file;
   });
   if (files.length === 2 && !files[0].mime.startsWith("video/"))
-    throw new Error("Choose a video as the picture source.");
+    throw new Error(msg("canvas.chooseAVideoAsThePictureSource"));
   return files;
+}
+
+export function workflowOrder(document: CanvasDocument, targets: string[]): string[] {
+  const items = new Map(document.items.map((item) => [item.id, item]));
+  const order: string[] = [];
+  const visited = new Set<string>();
+  function visit(id: string) {
+    if (visited.has(id)) return;
+    visited.add(id);
+    if (taskOf(items.get(id))) {
+      if (targets.includes(id)) order.push(id);
+      return;
+    }
+    for (const edge of document.edges ?? []) if (edge.target === id) visit(edge.source);
+    if (items.get(id)?.kind === "generation") order.push(id);
+  }
+  for (const id of targets) visit(id);
+  return order;
 }

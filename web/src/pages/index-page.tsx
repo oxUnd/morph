@@ -5,10 +5,13 @@ import { BrandMark } from "@/components/brand";
 import { SharedCanvasList } from "@/components/canvas/shared-canvas-list";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 
 export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean }) {
+  const t = useMessages();
+
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const sessions = useQuery({
@@ -46,7 +49,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
       <div className="flex h-full items-center justify-center p-6">
         <div className="max-w-sm rounded-2xl border border-destructive/20 bg-card p-5 text-center">
           <TriangleAlert className="mx-auto size-6 text-destructive" />
-          <div className="mt-2 text-sm font-semibold">Could not load conversations</div>
+          <div className="mt-2 text-sm font-semibold">{t("common.couldNotLoadConversations")}</div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
             {errorMessage(sessions.error)}
           </p>
@@ -56,7 +59,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
             variant="outline"
             onClick={() => void sessions.refetch()}
           >
-            Retry
+            {t("common.retry")}
           </Button>
         </div>
       </div>
@@ -74,11 +77,10 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
           <BrandMark className="size-9" />
         </div>
         <h1 className="mt-6 text-balance text-2xl font-semibold tracking-[-0.03em]">
-          Your agent workspace is ready
+          {t("common.yourAgentWorkspaceIsReady")}
         </h1>
         <p className="mt-2 text-pretty text-sm leading-6 text-muted-foreground">
-          Start a conversation to see reasoning, tool activity, approvals and generated artifacts in
-          one live timeline.
+          {t("common.startAConversationToSeeReasoningToolActivity")}
         </p>
         <Button
           className="mt-6"
@@ -87,7 +89,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
           onClick={() => create.mutate()}
         >
           {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}
-          New conversation
+          {t("common.newConversation")}
           <ArrowRight />
         </Button>
         {create.isError && (

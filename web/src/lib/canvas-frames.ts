@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { bounds, type CanvasItem, canvasSelection, type Point, type Rect } from "./canvas";
 export type Frame = Extract<CanvasItem, { kind: "frame" }>;
 export type Arrangement = Frame["arrangement"] | "fit" | "free";
@@ -62,19 +63,19 @@ export function arrangeFrame(
   columns = 3,
   order?: string[],
 ) {
-  if (frame.locked) throw new Error("Unlock this frame first.");
+  if (frame.locked) throw new Error(msg("canvas.unlockThisFrameFirst"));
   if (mode === "free")
     return items.map((i) =>
       i.id === frame.id ? { ...frame, arrangement: undefined, columns: undefined } : i,
     );
   if (!Number.isInteger(columns) || columns < 1 || columns > 12)
-    throw new Error("Invalid frame columns.");
+    throw new Error(msg("canvas.invalidFrameColumns"));
   const members = frameMembers(frame, layout);
-  if (!members.length) throw new Error("Add cards to the frame first.");
+  if (!members.length) throw new Error(msg("canvas.addCardsToTheFrameFirst"));
   if (order) members.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   const positions = new Map<string, Point>();
   const rect = bounds(members);
-  if (!rect) throw new Error("Empty frame.");
+  if (!rect) throw new Error(msg("common.emptyFrame"));
   let x = frame.x,
     y = frame.y,
     width = rect.width + 48,
@@ -84,7 +85,7 @@ export function arrangeFrame(
     y = rect.y - 48;
   } else {
     if (members.some((i) => i.locked || i.kind === "frame"))
-      throw new Error("Automatic layouts require unlocked cards without nested frames.");
+      throw new Error(msg("canvas.automaticLayoutsRequireUnlockedCardsWithoutNestedFrames"));
     const count =
       mode === "column" ? 1 : mode === "row" ? members.length : Math.min(columns, members.length);
     const cell = Math.max(...members.map((i) => i.width));
@@ -100,7 +101,7 @@ export function arrangeFrame(
     height = top - y;
   }
   if (width > 2400 || height > 2400 || x < -100000 || y < -100000)
-    throw new Error("Layout exceeds frame limits. Use fewer cards or smaller cards.");
+    throw new Error(msg("canvas.layoutExceedsFrameLimitsUseFewerCardsOr"));
   const ids = new Set(members.map((i) => i.id));
   return items.map((item) => {
     if (item.id === frame.id)

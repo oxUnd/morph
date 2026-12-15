@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { displayName, locale, msg, quantity, useMessages, valueLabel } from "@/i18n";
 import type { api } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
@@ -16,15 +17,16 @@ function excessReferences(rows: { used: number; max: number; kind: string }[], o
   for (const { used, max, kind } of rows) {
     if (used <= max) continue;
     const count = used - max;
-    removals.push(`${count} ${kind} reference${count === 1 ? "" : "s"}`);
+    removals.push(quantity("canvas.references", count, { kind: valueLabel(kind) }));
     overTotal -= count;
   }
   if (overTotal > 0) {
-    const more = removals.length ? "more " : "";
-    removals.push(`${overTotal} ${more}reference${overTotal === 1 ? "" : "s"}`);
+    removals.push(
+      quantity(removals.length ? "canvas.moreReferences" : "canvas.referenceCount", overTotal),
+    );
   }
   return removals.length
-    ? `Remove ${new Intl.ListFormat("en").format(removals)} or change model.`
+    ? msg("canvas.removeOrChangeModel", { 0: new Intl.ListFormat(locale()).format(removals) })
     : "";
 }
 
@@ -46,9 +48,15 @@ export function referenceUsage(controls: Controls, inputs: CanvasItem[]) {
     const sum = controls[`reference_${kind}_total_seconds`];
     const edit = kind === "video" && controls.reference_video_edit_min_seconds;
     const parts = [
-      min && max ? `${min}–${max}s each` : min ? `min ${min}s` : max ? `max ${max}s` : "",
-      sum && `${sum}s total`,
-      edit && `edits ≥ ${edit}s`,
+      min && max
+        ? msg("canvas.each", { min, max })
+        : min
+          ? msg("canvas.min", { min })
+          : max
+            ? msg("canvas.max", { max })
+            : "",
+      sum && msg("canvas.total", { sum }),
+      edit && msg("canvas.edits", { edit }),
     ].filter(Boolean);
     return parts.length ? [{ kind, used, hint: parts.join(", "), sum }] : [];
   });
@@ -96,9 +104,14 @@ export type ReferenceUsage = ReturnType<typeof referenceUsage>;
 function clipHints(usage: NonNullable<ReferenceUsage>, expanded: boolean) {
   const clips = usage.clips.filter((clip) => expanded || clip.used > 0);
   if (clips.length === 2 && clips[0].hint === clips[1].hint) {
-    return [`Video and audio · ${clips[0].hint}${clips[0].sum ? " per type" : ""}`];
+    return [
+      msg("canvas.videoAndAudio", {
+        0: clips[0].hint,
+        1: clips[0].sum ? msg("canvas.perType") : "",
+      }),
+    ];
   }
-  return clips.map(({ kind, hint }) => `${kind === "audio" ? "Audio" : "Video"} · ${hint}`);
+  return clips.map(({ kind, hint }) => `${displayName(kind)} · ${hint}`);
 }
 
 export function ReferenceMeter({
@@ -110,6 +123,8 @@ export function ReferenceMeter({
   usage: ReferenceUsage;
   action?: ReactNode;
 }) {
+  const t = useMessages();
+
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   if (!usage) return action ?? null;
@@ -130,7 +145,7 @@ export function ReferenceMeter({
           aria-controls={detailsId}
           onClick={() => setExpanded(!expanded)}
         >
-          Media limits{" "}
+          {t("common.mediaLimits")}{" "}
           <span
             aria-live="polite"
             aria-atomic="true"
@@ -157,10 +172,10 @@ export function ReferenceMeter({
           <div className="flex flex-wrap gap-x-3 gap-y-1 font-medium text-foreground">
             {counts.map(({ kind, used, max }) => (
               <span key={kind} className={used > max ? "text-destructive" : undefined}>
-                {kind[0].toUpperCase() + kind.slice(1)} {used}/{max}
+                {displayName(kind)} {used}/{max}
               </span>
             ))}
-            {!usage.rows.length && "This model accepts no media references."}
+            {!usage.rows.length && t("canvas.thisModelAcceptsNoMediaReferences")}
           </div>
         )}
         {hints.map((text) => (

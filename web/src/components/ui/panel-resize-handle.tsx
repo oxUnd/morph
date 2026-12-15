@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useMessages } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 export function PanelResizeHandle({
@@ -27,6 +28,8 @@ export function PanelResizeHandle({
   onReset: () => void;
   className?: string;
 }) {
+  const t = useMessages();
+
   const drag = useRef<{ pointer: number; x: number; start: number; current: number } | null>(null);
   const element = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -99,8 +102,8 @@ export function PanelResizeHandle({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={width}
-        aria-valuetext={`${width} pixels`}
-        title="Drag to resize · Double-click or Enter to reset · Arrow keys to adjust"
+        aria-valuetext={t("common.pixels", { 0: width })}
+        title={t("common.dragToResizeDoubleClickOrEnterTo")}
         className={cn(
           "group absolute inset-y-0 z-[60] flex w-3 touch-none cursor-col-resize select-none items-center justify-center outline-none",
           edge === "right" ? "-right-1.5" : "-left-1.5",

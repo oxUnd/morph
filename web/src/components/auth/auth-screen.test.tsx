@@ -12,7 +12,8 @@ import { api } from "@/lib/api";
 import { clearAuth } from "@/lib/auth";
 import { AuthScreen } from "./auth-screen";
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (original) => ({
+  ...(await original<typeof import("@/lib/api")>()),
   api: { health: vi.fn(), install: vi.fn(), signup: vi.fn(), login: vi.fn() },
 }));
 

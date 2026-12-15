@@ -1,15 +1,26 @@
 import { Check, ChevronDown, Circle, ListTodo, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useId, useState } from "react";
 import { NativeSelect } from "@/components/ui/native-select";
+import { msg, useMessages } from "@/i18n";
 import type { PlanState, PlanStepStatus } from "@/lib/plan-state";
 import { cn } from "@/lib/utils";
 
 const statusLabels: Record<PlanStepStatus, string> = {
-  pending: "Pending",
-  in_progress: "In progress",
-  completed: "Completed",
-  failed: "Failed",
-  skipped: "Skipped",
+  get pending() {
+    return msg("common.pending");
+  },
+  get in_progress() {
+    return msg("common.inProgress");
+  },
+  get completed() {
+    return msg("common.completed");
+  },
+  get failed() {
+    return msg("common.failed");
+  },
+  get skipped() {
+    return msg("common.skipped");
+  },
 };
 
 export function PlanPanel({
@@ -23,6 +34,8 @@ export function PlanPanel({
   collapsed?: boolean;
   onInspect?: () => void;
 }) {
+  const t = useMessages();
+
   const [expanded, setExpanded] = useState(defaultOpen);
   const open = expanded && !collapsed;
   const [selection, setSelection] = useState<string | null>(null);
@@ -39,7 +52,7 @@ export function PlanPanel({
   const explanation = (plan.id === state?.selectedPlanId ? state?.explanation : "") || plan.goal;
   return (
     <aside
-      aria-label="Session plan"
+      aria-label={t("common.sessionPlan")}
       className={cn(
         "pointer-events-auto max-w-sm overflow-hidden rounded-xl bg-card shadow-md",
         open ? "w-full" : "w-auto",
@@ -47,7 +60,7 @@ export function PlanPanel({
     >
       <button
         type="button"
-        aria-label={`Plan: ${completed} of ${plan.steps.length} tasks completed`}
+        aria-label={t("chat.planOfTasksCompleted", { 0: completed, 1: plan.steps.length })}
         aria-expanded={open}
         aria-controls={id}
         className={cn(
@@ -60,20 +73,20 @@ export function PlanPanel({
         }}
       >
         <ListTodo className="size-4 shrink-0 text-primary" />
-        <span className="flex-1 font-medium">Plan</span>
+        <span className="flex-1 font-medium">{t("common.plan")}</span>
         <span className="tabular-nums text-muted-foreground">
           {completed}/{plan.steps.length}
         </span>
         <ChevronDown className={cn("size-3.5 text-muted-foreground", !open && "-rotate-90")} />
       </button>
       <p role="status" className="sr-only">
-        {completed} of {plan.steps.length} tasks completed.
+        {completed} {t("common.of")} {plan.steps.length} {t("chat.tasksCompleted")}
         {current ? ` In progress: ${current.description}` : ""}
       </p>
       <section
         id={id}
         hidden={!open}
-        aria-label="Plan details"
+        aria-label={t("common.planDetails")}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded plan reader needs keyboard scrolling
         tabIndex={0}
         className="max-h-[min(28dvh,15rem)] overflow-y-auto overscroll-contain pt-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -81,7 +94,7 @@ export function PlanPanel({
         {plans.length > 1 && (
           <div className="px-3 pb-2">
             <NativeSelect
-              aria-label="Choose plan"
+              aria-label={t("common.choosePlan")}
               value={plan.id}
               onChange={(event) => setSelection(event.target.value)}
               density="compact"
@@ -89,7 +102,7 @@ export function PlanPanel({
             >
               {plans.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {entry.name}
+                  {entry.name === "Task plan" ? t("common.taskPlan") : entry.name}
                 </option>
               ))}
             </NativeSelect>
@@ -98,7 +111,7 @@ export function PlanPanel({
         {explanation && (
           <p className="break-words px-3 pb-2 text-xs text-muted-foreground">{explanation}</p>
         )}
-        <ol aria-label="Plan tasks" className="space-y-2 px-3 pb-3">
+        <ol aria-label={t("common.planTasks")} className="space-y-2 px-3 pb-3">
           {plan.steps.map((step) => {
             const Icon =
               step.status === "completed"

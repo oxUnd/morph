@@ -1,4 +1,5 @@
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
+import { msg } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { AttachmentUploadError } from "@/lib/message-files";
 
@@ -135,7 +136,7 @@ export function useFileDrop({
             (item) => item.kind === "file",
           );
           if (items.some(directoryItem)) {
-            failed("Folders cannot be attached. Drop individual files instead.", []);
+            failed(msg("common.foldersCannotBeAttachedDropIndividualFilesInstead"), []);
             return;
           }
           const files = Array.from(event.dataTransfer.files ?? []);
@@ -143,10 +144,7 @@ export function useFileDrop({
             ? files
             : items.map((item) => item.getAsFile()).filter((file): file is File => file !== null);
           if (!selected.length) {
-            failed(
-              "No readable files were found. Try choosing them with the attachment button.",
-              [],
-            );
+            failed(msg("common.noReadableFilesWereFoundTryChoosingThem"), []);
             return;
           }
           void upload(selected);

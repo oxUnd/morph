@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { Button } from "@/components/ui/button";
 import { useFileImage } from "@/hooks/use-file-image";
 import { useManagedFile } from "@/hooks/use-managed-file";
+import { useMessages, valueLabel } from "@/i18n";
 import { useFileManager } from "@/lib/file-context";
 import { type FileReference, fileKey, isHeif, type MediaInfo } from "@/lib/files";
 import { audioFormat } from "@/lib/media-info";
@@ -64,6 +65,8 @@ export function FileMedia({
   alt: string;
   generated?: boolean;
 }) {
+  const t = useMessages();
+
   const [expanded, setExpanded] = useState(false);
   const [nearby, setNearby] = useState(false);
   const [measured, setMeasured] = useState<{ key: string; info: MediaInfo }>();
@@ -112,7 +115,7 @@ export function FileMedia({
   const title =
     alt && !/^Generated (image|video|audio|file)$/i.test(alt)
       ? alt
-      : file?.name || alt || "Generated file";
+      : file?.name || alt || t("chat.generatedFile");
   if (file && audio && streamUrl && !nested)
     return (
       <AudioFileCard
@@ -162,19 +165,19 @@ export function FileMedia({
       <span className="my-2 inline-flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm">
         <FileText className="size-4 shrink-0 text-muted-foreground" />
         <FileLink reference={reference}>
-          {alt || file?.name || reference.path || "Open file"}
+          {alt || file?.name || reference.path || t("common.openFile")}
         </FileLink>
         <span className="text-xs text-muted-foreground">
           {unavailable
-            ? "File unavailable"
+            ? t("files.fileUnavailable")
             : metadata.isPending || content.isFetching
-              ? "Loading…"
-              : "Preview file"}
+              ? t("common.loading")
+              : t("common.previewFile")}
         </span>
       </span>
     );
   if (collapsible) {
-    if (nested) return <span>{file?.name || alt || "Generated file"}</span>;
+    if (nested) return <span>{file?.name || alt || t("chat.generatedFile")}</span>;
     return (
       <span
         ref={card}
@@ -185,7 +188,7 @@ export function FileMedia({
           {video ? (
             <button
               type="button"
-              aria-label={`${file?.name || title} ${expanded ? "Collapse" : "Expand"} video`}
+              aria-label={`${file?.name || title} ${expanded ? t("common.collapse") : t("common.expand")} ${valueLabel("video")}`}
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
               className="group/poster relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted focus-visible:outline-2 focus-visible:outline-ring"
@@ -252,7 +255,7 @@ export function FileMedia({
         <span className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-2">
           {audio && streamUrl ? (
             <FileLink reference={file ?? reference} className="px-1 text-xs">
-              Open file
+              {t("common.openFile")}
             </FileLink>
           ) : (
             <Button
@@ -260,14 +263,14 @@ export function FileMedia({
               size="sm"
               type="button"
               aria-expanded={expanded}
-              aria-label={`${file?.name || alt || "Generated file"} ${expanded ? "Hide" : "Preview"}`}
+              aria-label={`${file?.name || alt || t("chat.generatedFile")} ${expanded ? t("common.hide") : t("common.previewLabel")}`}
               className="gap-1 px-2"
               onClick={() => setExpanded(!expanded)}
             >
               <ChevronRight
                 className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
               />
-              <span>{expanded ? "Hide" : "Preview"}</span>
+              <span>{expanded ? t("common.hide") : t("common.previewLabel")}</span>
             </Button>
           )}
           {file && <FileActions file={file} generated={generated} />}

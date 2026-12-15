@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import { getAuthSnapshot } from "./auth";
 import type { CanvasDocument } from "./canvas";
 
@@ -34,7 +35,7 @@ async function decode(draft: CanvasDraft | Checkpoint | null): Promise<CanvasDra
   if (!draft || !("compressed" in draft)) return draft;
   const { compressed, ...info } = draft;
   const stream = new Response(new Uint8Array(compressed)).body;
-  if (!stream) throw new Error("Invalid canvas checkpoint.");
+  if (!stream) throw new Error(msg("canvas.invalidCanvasCheckpoint"));
   const json = await new Response(stream.pipeThrough(new DecompressionStream("gzip"))).text();
   const { base, delta }: { base: CanvasDocument; delta: CanvasDelta } = JSON.parse(json);
   return { ...info, base, document: applyDelta(base, delta) };
@@ -72,7 +73,7 @@ export class CanvasRecovery {
       opening.onerror = () => reject(opening.error);
       opening.onblocked = () => {
         blocked = true;
-        reject(new Error("Close older tabs to open canvas recovery storage."));
+        reject(new Error(msg("canvas.closeOlderTabsToOpenCanvasRecoveryStorage")));
       };
     });
   }

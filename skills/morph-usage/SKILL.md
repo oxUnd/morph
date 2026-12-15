@@ -119,7 +119,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
-  light/dark themes, storage boundaries, SSE recovery, Web Working indicators, collapsed execution process, elapsed time
+  Web Settings and interface language, light/dark themes, storage boundaries, SSE recovery, Web Working indicators, collapsed execution process, elapsed time
   and scroll following, animated elapsed-time summaries without duplicate Working rows,
   inline reasoning, tool prefaces and reflections with icons and expandable text,
   a persistent Working summary through Plan creation/updates until turn end,
@@ -191,7 +191,7 @@ Do not assume an older installed binary supports unreleased source changes.
   native image/audio/video streaming, seeking and browser codec limitations,
   aligned prompt/reply text and borderless user-message backgrounds,
   server-ordered messages, elapsed-time process disclosures,
-  readable English tool names and type icons, functional Exa/DeepSeek labels,
+  localized tool names and type icons, functional Exa/DeepSeek labels,
   complete agent IDs, one row per invocation, asynchronous lifecycle updates, result-only details
   and generated-file ownership/indentation,
   floating session plans without a full-width reserved row, live task check marks

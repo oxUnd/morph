@@ -1,3 +1,4 @@
+import { useMessages, valueLabel } from "@/i18n";
 import type { CanvasDocument, CanvasItem } from "@/lib/canvas";
 import { canvasLayoutConnections, canvasReferenceLabel } from "@/lib/canvas-creative";
 
@@ -16,18 +17,20 @@ export function CanvasConnections({
   zoom: number;
   onSelect: (id: string | null) => void;
 }) {
+  const t = useMessages();
+
   return (
     <svg
       className="pointer-events-none absolute left-0 top-0 z-[5] overflow-visible"
       width="1"
       height="1"
-      aria-label="Workflow connections"
+      aria-label={t("canvas.workflowConnections")}
     >
-      <title>Workflow connections</title>
+      <title>{t("canvas.workflowConnections")}</title>
       {canvasLayoutConnections(document, displayed).map(
         ({ id, path, hitPath, arrow, source, target }) => {
           const edge = document.edges?.find((edge) => edge.id === id);
-          const label = `${canvasReferenceLabel(source)} → ${canvasReferenceLabel(target)} · ${edge?.role?.replaceAll("_", " ") ?? "reference"}${edge?.strength !== undefined ? ` · ${Math.round(edge.strength * 100)}%` : ""}`;
+          const label = `${canvasReferenceLabel(source)} → ${canvasReferenceLabel(target)} · ${valueLabel(edge?.role ?? "reference")}${edge?.strength !== undefined ? ` · ${Math.round(edge.strength * 100)}%` : ""}`;
           const active = selectedEdge === id;
           return (
             <g
@@ -52,7 +55,7 @@ export function CanvasConnections({
                 pointerEvents="stroke"
                 role="button"
                 tabIndex={0}
-                aria-label={`Connection: ${label}`}
+                aria-label={t("canvas.connection", { 0: label })}
                 aria-pressed={active}
                 data-canvas-control
                 className="cursor-pointer outline-none focus-visible:stroke-primary/20"

@@ -8,10 +8,13 @@ import { CloseButton } from "@/components/ui/close-button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { usePanelPreference } from "@/hooks/use-panel-preference";
 import { usePanelWidth } from "@/hooks/use-panel-width";
+import { useMessages } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { SessionSidebar } from "../sessions/session-sidebar";
 
 export function AppShell() {
+  const t = useMessages();
+
   const [open, setOpen] = useState(false);
   const [collapsed, setSidebarCollapsed] = usePanelPreference("morph.sidebar-collapsed");
   const container = useRef<HTMLDivElement>(null);
@@ -36,7 +39,7 @@ export function AppShell() {
               onCollapse={() => setSidebarCollapsed(true)}
             />
             <PanelResizeHandle
-              label="Resize conversations"
+              label={t("common.resizeConversations")}
               controls="session-sidebar"
               edge="right"
               width={panel.width}
@@ -52,10 +55,10 @@ export function AppShell() {
           {collapsed && (
             <div className="hidden h-full flex-col items-center border-r border-sidebar-border bg-sidebar pt-2.5 md:flex">
               <Button
-                aria-label="Show conversations"
+                aria-label={t("common.showConversations")}
                 aria-controls="session-sidebar"
                 aria-expanded={false}
-                title="Show conversations"
+                title={t("common.showConversations")}
                 size="icon-sm"
                 variant="ghost"
                 onClick={() => setSidebarCollapsed(false)}
@@ -67,7 +70,7 @@ export function AppShell() {
         </div>
         {open && (
           <button
-            aria-label="Close navigation"
+            aria-label={t("common.closeNavigation")}
             className="fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px] md:hidden"
             type="button"
             onClick={() => setOpen(false)}
@@ -76,7 +79,7 @@ export function AppShell() {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/70 px-3 md:hidden">
             <Button
-              aria-label="Open navigation"
+              aria-label={t("common.openNavigation")}
               size="icon"
               variant="ghost"
               onClick={() => setOpen(true)}
@@ -87,7 +90,7 @@ export function AppShell() {
 
             {open && (
               <CloseButton
-                aria-label="Close navigation"
+                aria-label={t("common.closeNavigation")}
                 size="icon"
                 onClick={() => setOpen(false)}
               />

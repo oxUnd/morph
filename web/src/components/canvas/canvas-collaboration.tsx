@@ -2,6 +2,7 @@ import { Copy, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { locale, useMessages, valueLabel } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import type { CanvasStore } from "@/lib/canvas-store";
 
@@ -16,6 +17,8 @@ export function CanvasCollaboration({
   selected: string[];
   onError: (error: string) => void;
 }) {
+  const t = useMessages();
+
   const state = store.getSnapshot();
   const [username, setUsername] = useState("");
   const [role, setRole] = useState("viewer");
@@ -37,11 +40,13 @@ export function CanvasCollaboration({
   }
   return (
     <section
-      aria-label="Canvas collaboration"
+      aria-label={t("canvas.canvasCollaboration")}
       className="max-h-72 shrink-0 space-y-3 overflow-y-auto border-b border-border bg-card p-3 text-xs"
     >
       <div className="flex items-center gap-2">
-        <h3 className="flex-1 font-medium">Share & discuss · {state.role}</h3>
+        <h3 className="flex-1 font-medium">
+          {t("canvas.shareDiscuss")} {valueLabel(state.role)}
+        </h3>
         <Button
           size="xs"
           variant="outline"
@@ -55,13 +60,10 @@ export function CanvasCollaboration({
           }
         >
           <Copy />
-          {copied ? "Copied" : "Copy board link"}
+          {copied ? t("common.copied") : t("canvas.copyBoardLink")}
         </Button>
       </div>
-      <p className="text-muted-foreground">
-        Only invited signed-in accounts can open this board and its referenced files. Chat history
-        and model execution stay with the owner.
-      </p>
+      <p className="text-muted-foreground">{t("canvas.onlyInvitedSignedInAccountsCanOpenThis")}</p>
       {state.role === "owner" && (
         <form
           className="flex flex-wrap gap-2"
@@ -75,25 +77,25 @@ export function CanvasCollaboration({
         >
           <Input
             density="compact"
-            aria-label="Collaborator username"
+            aria-label={t("canvas.collaboratorUsername")}
             value={username}
             maxLength={63}
             onChange={(event) => setUsername(event.target.value)}
-            placeholder="Existing username"
+            placeholder={t("canvas.existingUsername")}
             className="flex-1"
           />
           <CanvasSelect
-            aria-label="Collaborator role"
+            aria-label={t("canvas.collaboratorRole")}
             value={role}
             className="w-40"
             onValueChange={(value) => setRole(value)}
             options={[
-              { value: "viewer", label: "Can view & comment" },
-              { value: "editor", label: "Can edit" },
+              { value: "viewer", label: t("canvas.canViewComment") },
+              { value: "editor", label: t("common.canEdit") },
             ]}
           />
           <Button size="xs" disabled={busy || !username.trim()}>
-            Invite
+            {t("common.invite")}
           </Button>
         </form>
       )}
@@ -101,7 +103,7 @@ export function CanvasCollaboration({
         {state.members.map((member) => (
           <li key={member.user_id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
-              {member.username} · {member.role}
+              {member.username} · {valueLabel(member.role)}
             </span>
             {state.role === "owner" && (
               <Button
@@ -112,7 +114,7 @@ export function CanvasCollaboration({
                   void perform(() => api.canvasMember(store.sessionId, member.username, "remove"))
                 }
               >
-                Remove access
+                {t("common.removeAccess")}
               </Button>
             )}
           </li>
@@ -134,15 +136,19 @@ export function CanvasCollaboration({
       >
         <Input
           density="compact"
-          aria-label="Canvas comment"
+          aria-label={t("canvas.canvasComment")}
           value={comment}
           maxLength={2000}
           onChange={(event) => setComment(event.target.value)}
-          placeholder={selected.length === 1 ? "Comment on selected item" : "Comment on this board"}
+          placeholder={
+            selected.length === 1
+              ? t("canvas.commentOnSelectedItem")
+              : t("canvas.commentOnThisBoard")
+          }
           className="flex-1"
         />
         <Button size="xs" disabled={busy || !comment.trim()}>
-          {busy ? <Loader2 className="size-3 animate-spin" /> : "Comment"}
+          {busy ? <Loader2 className="size-3 animate-spin" /> : t("common.comment")}
         </Button>
       </form>
       <ul className="space-y-2">
@@ -156,7 +162,7 @@ export function CanvasCollaboration({
               <p className="mb-1 font-medium">
                 {entry.author}{" "}
                 <span className="font-normal text-muted-foreground">
-                  {new Date(entry.created_at * 1000).toLocaleString()}
+                  {new Date(entry.created_at * 1000).toLocaleString(locale())}
                 </span>
               </p>
               <p className="whitespace-pre-wrap break-words">{entry.text}</p>

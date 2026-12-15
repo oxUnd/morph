@@ -24,6 +24,7 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { msg, useMessages, valueLabel } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
 import {
@@ -58,10 +59,10 @@ interface StudioProps {
 function addItem(store: CanvasStore, kind: InsertKind, selected: string[] = [], group = false) {
   const items = store.getSnapshot().document.items;
   if (canvasObjectCount(items) >= CANVAS_LIMIT)
-    throw new Error(`A canvas can contain up to ${CANVAS_LIMIT} items.`);
+    throw new Error(msg("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
   const rect = bounds(group ? items.filter((item) => selected.includes(item.id)) : items);
   if (group && rect && (rect.width > 2352 || rect.height > 2328))
-    throw new Error("This selection is too large for one frame. Group a smaller selection.");
+    throw new Error(msg("canvas.thisSelectionIsTooLargeForOneFrame"));
   const id = crypto.randomUUID();
   const geometry = {
     id,
@@ -75,7 +76,7 @@ function addItem(store: CanvasStore, kind: InsertKind, selected: string[] = [], 
   };
   const item: CanvasItem =
     kind === "frame"
-      ? { ...geometry, kind, title: "Untitled frame" }
+      ? { ...geometry, kind, title: msg("canvas.untitledFrame") }
       : kind === "note"
         ? { ...geometry, kind, text: "" }
         : { ...geometry, kind: "generation", modality: kind, prompt: "", status: "idle" };
@@ -102,6 +103,8 @@ export function CanvasStudio({
   filesDisabled: boolean;
   uploading: boolean;
 }) {
+  const t = useMessages();
+
   const state = store.getSnapshot();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"add" | "templates">("add");
@@ -140,7 +143,7 @@ export function CanvasStudio({
   }
   return (
     <CanvasMenu
-      label="Add to canvas"
+      label={t("common.addToCanvas")}
       open={open}
       onOpenChange={setOpen}
       onCloseAutoFocus={(event) => {
@@ -152,11 +155,11 @@ export function CanvasStudio({
           size="toolbar"
           variant="secondary"
           disabled={readonly}
-          aria-label="Add to canvas"
+          aria-label={t("common.addToCanvas")}
           className="gap-1.5"
         >
           <Plus />
-          <span className="hidden @min-[480px]/canvas:inline">Add</span>
+          <span className="hidden @min-[480px]/canvas:inline">{t("common.add")}</span>
           <ChevronDown className="hidden size-3 @min-[480px]/canvas:inline" />
         </Button>
       }
@@ -169,7 +172,7 @@ export function CanvasStudio({
           aria-pressed={tab === "add"}
           onClick={() => setTab("add")}
         >
-          Create
+          {t("common.createLabel")}
         </Button>
         <Button
           size="xs"
@@ -178,19 +181,19 @@ export function CanvasStudio({
           aria-pressed={tab === "templates"}
           onClick={() => setTab("templates")}
         >
-          Templates
+          {t("common.templates")}
         </Button>
       </div>
       {tab === "add" ? (
         <>
-          <CanvasMenuHeading>Generate with Morph</CanvasMenuHeading>
+          <CanvasMenuHeading>{t("canvas.generateWithMorph")}</CanvasMenuHeading>
           <div className="grid grid-cols-2 gap-1 p-1">
             {(
               [
-                { kind: "image", icon: ImageIcon, label: "Image" },
-                { kind: "video", icon: Video, label: "Video" },
-                { kind: "audio", icon: Music2, label: "Audio" },
-                { kind: "text", icon: Type, label: "Text" },
+                { kind: "image", icon: ImageIcon, label: t("common.image") },
+                { kind: "video", icon: Video, label: t("common.video") },
+                { kind: "audio", icon: Music2, label: t("common.audio") },
+                { kind: "text", icon: Type, label: t("common.text") },
               ] as const
             ).map(({ kind, icon: Icon, label }) => (
               <Button
@@ -198,7 +201,7 @@ export function CanvasStudio({
                 key={kind}
                 variant="ghost"
                 className="bg-muted/40"
-                aria-label={`Add ${kind} generation node`}
+                aria-label={t("canvas.addGenerationNode", { 0: valueLabel(kind) })}
                 onClick={() => add(kind)}
               >
                 <Icon className="size-5 text-primary" />
@@ -206,34 +209,38 @@ export function CanvasStudio({
               </Button>
             ))}
           </div>
-          <CanvasMenuHeading>Collect & organize</CanvasMenuHeading>
-          <CanvasMenuAction icon={StickyNote} onClick={() => add("note")} label="Add note">
-            Note
+          <CanvasMenuHeading>{t("canvas.collectOrganize")}</CanvasMenuHeading>
+          <CanvasMenuAction
+            icon={StickyNote}
+            onClick={() => add("note")}
+            label={t("common.addNote")}
+          >
+            {t("common.note")}
           </CanvasMenuAction>
-          <CanvasMenuAction icon={Layers} onClick={() => add("frame")} label="Add frame">
-            Frame
+          <CanvasMenuAction icon={Layers} onClick={() => add("frame")} label={t("common.addFrame")}>
+            {t("common.frame")}
           </CanvasMenuAction>
           <div className="my-1 border-t border-border" />
           <CanvasMenuAction
             icon={Upload}
             onClick={onUpload}
             disabled={filesDisabled || uploading}
-            label="Upload canvas files"
+            label={t("canvas.uploadCanvasFiles")}
           >
-            Upload files
+            {t("common.uploadFiles")}
           </CanvasMenuAction>
           <CanvasMenuAction
             icon={FolderOpen}
             onClick={onFiles}
             disabled={filesDisabled}
-            label="Session files"
-            description="Use references and results from this chat"
+            label={t("common.sessionFiles")}
+            description={t("canvas.useReferencesAndResultsFromThisChat")}
           >
-            Session files
+            {t("common.sessionFiles")}
           </CanvasMenuAction>
         </>
       ) : (
-        <section aria-label="Workflow templates" className="px-2 py-1">
+        <section aria-label={t("canvas.workflowTemplates")} className="px-2 py-1">
           {state.serverRuns && (
             <CanvasCloudTemplates
               store={store}
@@ -243,7 +250,7 @@ export function CanvasStudio({
             />
           )}
           <p className="mb-3 text-xs leading-5 text-muted-foreground">
-            Reuse connected steps and references saved in this browser.
+            {t("canvas.reuseConnectedStepsAndReferencesSavedInThis")}
           </p>
           {templates.map((template) => (
             <div key={template.name} className="mb-1 flex items-center gap-1">
@@ -269,7 +276,7 @@ export function CanvasStudio({
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label={`Delete template ${template.name}`}
+                aria-label={t("canvas.deleteTemplate", { 0: template.name })}
                 onClick={() => {
                   try {
                     saveTemplates(templates.filter((item) => item.name !== template.name));
@@ -284,7 +291,7 @@ export function CanvasStudio({
           ))}
           {!templates.length && (
             <p className="mb-4 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-              No saved templates yet. Build a few steps, then save your selection here.
+              {t("canvas.noSavedTemplatesYetBuildAFewSteps")}
             </p>
           )}
           <form
@@ -319,25 +326,25 @@ export function CanvasStudio({
             }}
           >
             <label className="text-xs font-medium" htmlFor={`template-name-${store.sessionId}`}>
-              {selected.length ? "Save selection" : "Save this board"}
+              {selected.length ? t("canvas.saveSelection") : t("canvas.saveThisBoard")}
             </label>
             <div className="mt-2 flex gap-2">
               <Input
                 density="compact"
                 id={`template-name-${store.sessionId}`}
-                aria-label="Workflow template name"
+                aria-label={t("canvas.workflowTemplateName")}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 maxLength={80}
-                placeholder="Template name"
+                placeholder={t("common.templateName")}
                 className="flex-1"
               />
               <Button
                 size="xs"
                 disabled={!name.trim() || !state.document.items.length}
-                aria-label="Save selection"
+                aria-label={t("canvas.saveSelection")}
               >
-                Save
+                {t("common.save")}
               </Button>
             </div>
           </form>
@@ -348,6 +355,8 @@ export function CanvasStudio({
 }
 
 export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError }: StudioProps) {
+  const t = useMessages();
+
   const items = store.getSnapshot().document.items;
   const selection = items.filter((item) => selected.includes(item.id));
   const readonly = store.getSnapshot().role === "viewer";
@@ -361,24 +370,24 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
   }
   return (
     <CanvasMenu
-      label="Selection actions"
+      label={t("canvas.selectionActions")}
       align="end"
       trigger={
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="More selection actions"
-          title="Selection actions"
+          aria-label={t("canvas.moreSelectionActions")}
+          title={t("canvas.selectionActions")}
         >
           <MoreHorizontal />
         </Button>
       }
     >
-      <CanvasMenuHeading>Selection actions</CanvasMenuHeading>
+      <CanvasMenuHeading>{t("canvas.selectionActions")}</CanvasMenuHeading>
       <CanvasMenuAction
         icon={Group}
         disabled={readonly}
-        label="Group canvas selection"
+        label={t("canvas.groupCanvasSelection")}
         onClick={() =>
           perform(() => {
             onSelect([addItem(store, "frame", selected, true)]);
@@ -386,13 +395,13 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
           })
         }
       >
-        Group in frame
+        {t("canvas.groupInFrame")}
       </CanvasMenuAction>
       {(frames.size > 0 || selection.some((item) => item.group)) && (
         <CanvasMenuAction
           icon={Ungroup}
           disabled={readonly}
-          label="Ungroup canvas selection"
+          label={t("canvas.ungroupCanvasSelection")}
           onClick={() => {
             store.edit(
               items
@@ -406,13 +415,13 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
             onSelect(selection.filter((item) => !frames.has(item.id)).map((item) => item.id));
           }}
         >
-          Ungroup
+          {t("common.ungroup")}
         </CanvasMenuAction>
       )}
       <CanvasMenuAction
         icon={selection.every((item) => item.locked) ? Unlock : Lock}
         disabled={readonly}
-        label="Toggle canvas selection lock"
+        label={t("canvas.toggleCanvasSelectionLock")}
         onClick={() => {
           const ids = canvasSelection(items, selected);
           store.edit(
@@ -424,11 +433,11 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
           );
         }}
       >
-        {selection.every((item) => item.locked) ? "Unlock" : "Lock"}
+        {selection.every((item) => item.locked) ? t("common.unlock") : t("common.lock")}
       </CanvasMenuAction>
       {selection.filter((item) => item.kind !== "frame").length > 1 && (
         <>
-          <CanvasMenuHeading>Align selection</CanvasMenuHeading>
+          <CanvasMenuHeading>{t("canvas.alignSelection")}</CanvasMenuHeading>
           <div className="grid grid-cols-3 gap-1 px-2 pb-2">
             {["left", "center", "right", "top", "middle", "bottom"].map((direction) => (
               <Button
@@ -468,7 +477,7 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
                   );
                 }}
               >
-                {direction}
+                {valueLabel(direction)}
               </Button>
             ))}
           </div>
@@ -476,16 +485,16 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
       )}
       <CanvasMenuAction
         icon={Trash2}
-        label="Remove selected items from canvas"
+        label={t("canvas.removeSelectedItemsFromCanvas")}
         disabled={readonly}
-        description="Original files stay in Session files."
+        description={t("canvas.originalFilesStayInSessionFiles")}
         onClick={() => {
           const ids = canvasSelection(items, selected);
           store.edit(items.filter((item) => !ids.has(item.id) || item.locked));
           onSelect([]);
         }}
       >
-        Remove from canvas
+        {t("canvas.removeFromCanvas")}
       </CanvasMenuAction>
     </CanvasMenu>
   );
@@ -515,6 +524,8 @@ export function CanvasBoardMenu({
   arranging: boolean;
   extraActions?: ReactNode;
 }) {
+  const t = useMessages();
+
   const input = useRef<HTMLInputElement>(null);
   const [exportScope, setExportScope] = useState<"board" | "selection" | "frames">("board");
   const [exportScale, setExportScale] = useState(2);
@@ -524,14 +535,14 @@ export function CanvasBoardMenu({
   return (
     <>
       <CanvasMenu
-        label="Canvas options"
+        label={t("canvas.canvasOptions")}
         align="end"
         trigger={
           <Button
             size="toolbar-icon"
             variant="ghost"
-            aria-label="Canvas options"
-            title="Canvas options"
+            aria-label={t("canvas.canvasOptions")}
+            title={t("canvas.canvasOptions")}
           >
             <MoreHorizontal />
           </Button>
@@ -539,7 +550,7 @@ export function CanvasBoardMenu({
       >
         {extraActions && (
           <fieldset
-            aria-label="Workflow and sharing"
+            aria-label={t("canvas.workflowAndSharing")}
             className="flex flex-wrap items-center gap-2 border-b border-border p-2"
           >
             {extraActions}
@@ -548,27 +559,27 @@ export function CanvasBoardMenu({
         <CanvasMenuAction
           icon={Undo2}
           disabled={!state.canUndo}
-          label="Undo canvas change"
+          label={t("canvas.undoCanvasChange")}
           onClick={store.undo}
         >
-          Undo
+          {t("common.undo")}
         </CanvasMenuAction>
         <CanvasMenuAction
           icon={Redo2}
           disabled={!state.canRedo}
-          label="Redo canvas change"
+          label={t("canvas.redoCanvasChange")}
           onClick={store.redo}
         >
-          Redo
+          {t("common.redo")}
         </CanvasMenuAction>
         <div className="my-1 border-t border-border" />
-        <CanvasMenuHeading>View</CanvasMenuHeading>
+        <CanvasMenuHeading>{t("common.view")}</CanvasMenuHeading>
         <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
-          <span>Snap to grid</span>
+          <span>{t("common.snapToGrid")}</span>
           <Input
             density="compact"
             type="checkbox"
-            aria-label="Snap"
+            aria-label={t("common.snap")}
             checked={state.document.settings?.snap ?? false}
             disabled={readonly}
             onChange={(event) =>
@@ -580,22 +591,22 @@ export function CanvasBoardMenu({
           />
         </label>
         <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
-          <span>Show minimap</span>
+          <span>{t("common.showMinimap")}</span>
           <Input
             density="compact"
             type="checkbox"
-            aria-label="Show minimap"
+            aria-label={t("common.showMinimap")}
             checked={minimap}
             onChange={onMinimap}
           />
         </label>
         {allowCollect && (
           <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
-            <span>Follow new results</span>
+            <span>{t("canvas.followNewResults")}</span>
             <Input
               density="compact"
               type="checkbox"
-              aria-label="Follow results"
+              aria-label={t("canvas.followResults")}
               checked={state.document.settings?.autoCollect ?? false}
               onChange={(event) =>
                 store.change({
@@ -609,10 +620,10 @@ export function CanvasBoardMenu({
         <CanvasMenuAction
           icon={AlignCenter}
           disabled={readonly || arranging || state.document.items.length < 2}
-          label="Arrange canvas items"
+          label={t("canvas.arrangeCanvasItems")}
           onClick={() => onArrange("board")}
         >
-          {arranging ? "Tidying…" : "Tidy layout"}
+          {arranging ? t("common.tidying") : t("common.tidyLayout")}
         </CanvasMenuAction>
         {selected.length > 0 && (
           <CanvasMenuAction
@@ -620,7 +631,7 @@ export function CanvasBoardMenu({
             disabled={readonly || arranging}
             onClick={() => onArrange("selection")}
           >
-            Tidy selection
+            {t("canvas.tidySelection")}
           </CanvasMenuAction>
         )}
         <div className="my-1 border-t border-border" />
@@ -629,27 +640,27 @@ export function CanvasBoardMenu({
           disabled={readonly || importing || state.role !== "owner"}
           onClick={() => input.current?.click()}
         >
-          {importing ? "Importing media…" : "Import layout or media package"}
+          {importing ? t("canvas.importingMedia") : t("canvas.importLayoutOrMediaPackage")}
         </CanvasMenuAction>
-        <CanvasMenuHeading>Export board</CanvasMenuHeading>
+        <CanvasMenuHeading>{t("common.exportBoard")}</CanvasMenuHeading>
         <label className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
-          Area
+          {t("common.area")}
           <CanvasSelect
-            aria-label="Export area"
+            aria-label={t("common.exportArea")}
             value={exportScope}
             className="w-40"
             onValueChange={(value) => setExportScope(value as typeof exportScope)}
             options={[
-              { value: "board", label: "Whole board" },
-              { value: "selection", label: "Selection", disabled: !selected.length },
-              { value: "frames", label: "PDF page per frame" },
+              { value: "board", label: t("common.wholeBoard") },
+              { value: "selection", label: t("common.selection"), disabled: !selected.length },
+              { value: "frames", label: t("canvas.pdfPagePerFrame") },
             ]}
           />
         </label>
         <label className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
-          Resolution
+          {t("common.resolution")}
           <CanvasSelect
-            aria-label="Export resolution"
+            aria-label={t("canvas.exportResolution")}
             value={exportScale}
             className="w-20"
             onValueChange={(value) => setExportScale(Number(value))}
@@ -661,7 +672,7 @@ export function CanvasBoardMenu({
           />
         </label>
         <p className="px-3 py-1 text-caption text-muted-foreground">
-          Raster exports fit within 8192 px / 32 megapixels. JSON and ZIP contain the whole project.
+          {t("canvas.rasterExportsFitWithin8192Px32Megapixels")}
         </p>
         {(["png", "svg", "pdf", "json", "zip"] as const).map((format) => (
           <CanvasMenuAction
@@ -673,17 +684,17 @@ export function CanvasBoardMenu({
               (exportScope === "frames" && (format === "png" || format === "svg"))
             }
             onClick={() => onExport(format, { scope: exportScope, scale: exportScale })}
-            label={`Export canvas as ${format.toUpperCase()}`}
+            label={t("canvas.exportCanvasAs", { 0: format.toUpperCase() })}
           >
             {format === "png"
-              ? "PNG image"
+              ? t("common.pngImage")
               : format === "svg"
-                ? "SVG image"
+                ? t("common.svgImage")
                 : format === "pdf"
-                  ? "PDF document"
+                  ? t("common.pdfDocument")
                   : format === "zip"
-                    ? "ZIP with media"
-                    : "JSON layout"}
+                    ? t("canvas.zipWithMedia")
+                    : t("common.jsonLayout")}
           </CanvasMenuAction>
         ))}
       </CanvasMenu>
@@ -691,7 +702,7 @@ export function CanvasBoardMenu({
         ref={input}
         type="file"
         accept="application/json,.json,application/zip,.zip"
-        aria-label="Import canvas layout"
+        aria-label={t("canvas.importCanvasLayout")}
         className="hidden"
         onChange={async (event) => {
           const file = event.target.files?.[0];
@@ -700,7 +711,7 @@ export function CanvasBoardMenu({
           setImporting(true);
           try {
             if (!file.name.toLowerCase().endsWith(".zip") && file.size > 8 * 1024 * 1024)
-              throw new Error("Canvas JSON imports are limited to 8 MiB.");
+              throw new Error(t("canvas.canvasJSONImportsAreLimitedTo8MiB"));
             const next = appendCanvas(
               state.document,
               file.name.toLowerCase().endsWith(".zip")

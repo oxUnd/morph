@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { msg } from "@/i18n";
 import {
   bounds,
   type CanvasDocument,
@@ -49,9 +50,9 @@ export function canvasFragment(
     }
   }
   const chosen = canvasBoardItems(document).filter((item) => included.has(item.id));
-  if (!chosen.length) throw new Error("Select at least one card to copy.");
+  if (!chosen.length) throw new Error(msg("canvas.selectAtLeastOneCardToCopy"));
   const area = bounds(chosen);
-  if (!area) throw new Error("Select at least one card to copy.");
+  if (!area) throw new Error(msg("canvas.selectAtLeastOneCardToCopy"));
   const items = new Map(
     document.items
       .filter((item) => included.has(item.id))
@@ -64,7 +65,7 @@ export function canvasFragment(
     if (!included.has(edge.target) || included.has(edge.source) || sourceMap.has(edge.source))
       continue;
     const source = document.items.find((item) => item.id === edge.source);
-    if (!source) throw new Error("A required reference is missing.");
+    if (!source) throw new Error(msg("canvas.aRequiredReferenceIsMissing"));
     let snapshots: CanvasItem[];
     if (source.kind === "generation") {
       const version = currentVersion(document, source);
@@ -166,7 +167,7 @@ export function canvasFragment(
 export function clipboardFormats(fragment: CanvasFragment): Record<string, string> {
   const json = JSON.stringify(fragment);
   if (new TextEncoder().encode(json).byteLength > LIMIT)
-    throw new Error("This selection exceeds the 8 MiB clipboard limit.");
+    throw new Error(msg("canvas.thisSelectionExceedsThe8MiBClipboardLimit"));
   const text = canvasBoardItems(fragment.document)
     .map((item) =>
       item.kind === "note"
@@ -191,13 +192,13 @@ export function readCanvasFragment(data: Pick<DataTransfer, "getData">): CanvasF
   let value = data.getData(CANVAS_CLIPBOARD_TYPE);
   if (!value) {
     const html = data.getData("text/html");
-    if (html.length > LIMIT * 4) throw new Error("Clipboard content is too large.");
+    if (html.length > LIMIT * 4) throw new Error(msg("canvas.clipboardContentIsTooLarge"));
     const match = /data-morph-canvas="([^"]+)"/.exec(html);
     if (!match) return null;
     value = decodeURIComponent(match[1]);
   }
   if (new TextEncoder().encode(value).byteLength > LIMIT)
-    throw new Error("Clipboard content is too large.");
+    throw new Error(msg("canvas.clipboardContentIsTooLarge"));
   return fragmentSchema.parse(JSON.parse(value));
 }
 
@@ -210,7 +211,7 @@ export function pasteCanvasFragment(
   const ids = new Map(fragment.document.items.map((item) => [item.id, crypto.randomUUID()]));
   const visible = canvasBoardItems(fragment.document);
   const area = bounds(visible);
-  if (!area) throw new Error("Clipboard has no visible cards.");
+  if (!area) throw new Error(msg("canvas.clipboardHasNoVisibleCards"));
   const minX = Math.min(...fragment.document.items.map((item) => item.x));
   const maxX = Math.max(...fragment.document.items.map((item) => item.x));
   const minY = Math.min(...fragment.document.items.map((item) => item.y));
@@ -234,7 +235,7 @@ export function pasteCanvasFragment(
     };
     if (base.kind === "file") {
       const file = files[item.id];
-      if (file?.type !== "file") throw new Error("A copied media file is unavailable.");
+      if (file?.type !== "file") throw new Error(msg("canvas.aCopiedMediaFileIsUnavailable"));
       return { ...base, file: { ...file, type: "file" } };
     }
     if (base.kind !== "generation") return base;
@@ -274,7 +275,7 @@ export function pasteCanvasFragment(
 
 export async function writeCanvasClipboard(fragment: CanvasFragment) {
   if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined")
-    throw new Error("Clipboard access is unavailable. Focus the canvas and use Cmd/Ctrl+C.");
+    throw new Error(msg("canvas.clipboardAccessIsUnavailableFocusTheCanvasAnd"));
   const formats = clipboardFormats(fragment);
   await navigator.clipboard
     .write([
@@ -284,20 +285,20 @@ export async function writeCanvasClipboard(fragment: CanvasFragment) {
       }),
     ])
     .catch(() => {
-      throw new Error("Clipboard access is unavailable. Focus the canvas and use Cmd/Ctrl+C.");
+      throw new Error(msg("canvas.clipboardAccessIsUnavailableFocusTheCanvasAnd"));
     });
 }
 
 export async function readCanvasClipboard(): Promise<CanvasFragment | null> {
-  if (!navigator.clipboard?.read) throw new Error("Focus the canvas and use Cmd/Ctrl+V to paste.");
+  if (!navigator.clipboard?.read) throw new Error(msg("canvas.focusTheCanvasAndUseCmdCtrlV"));
   const entries = await navigator.clipboard.read().catch(() => {
-    throw new Error("Clipboard access was declined. Focus the canvas and use Cmd/Ctrl+V.");
+    throw new Error(msg("canvas.clipboardAccessWasDeclinedFocusTheCanvasAnd"));
   });
   for (const item of entries) {
     for (const type of [CANVAS_CLIPBOARD_TYPE, "text/html"]) {
       if (!item.types.includes(type)) continue;
       const blob = await item.getType(type);
-      if (blob.size > LIMIT * 4) throw new Error("Clipboard content is too large.");
+      if (blob.size > LIMIT * 4) throw new Error(msg("canvas.clipboardContentIsTooLarge"));
       const value = await blob.text();
       const fragment = readCanvasFragment({
         getData: (requested) => (requested === type ? value : ""),

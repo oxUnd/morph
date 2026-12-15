@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { useMessages, valueLabel } from "@/i18n";
 import {
   expansionSize,
   type ImagePoint,
@@ -78,6 +79,8 @@ export function ImageEditorStage({
   compare: boolean;
   locate?: { region: Crop; version: number };
 }) {
+  const t = useMessages();
+
   const container = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -354,7 +357,7 @@ export function ImageEditorStage({
     <div
       ref={container}
       role="application"
-      aria-label="Image editing canvas"
+      aria-label={t("canvas.imageEditingCanvas")}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The image application supports keyboard selection and pan.
       tabIndex={0}
       className={cn(
@@ -439,7 +442,7 @@ export function ImageEditorStage({
           {selecting && !rectangle && (
             <canvas
               ref={overlay}
-              aria-label="Selection mask preview"
+              aria-label={t("canvas.selectionMaskPreview")}
               className="pointer-events-none absolute inset-0 size-full opacity-50"
             />
           )}
@@ -451,7 +454,7 @@ export function ImageEditorStage({
                     key={note.id}
                     data-region
                     data-annotation={note.id}
-                    aria-label={`Annotation ${index + 1} region`}
+                    aria-label={t("canvas.annotationRegion", { 0: index + 1 })}
                     className="absolute m-0 min-w-0 cursor-move p-0 border-2 border-primary/60 bg-primary/5"
                     style={{
                       left: `${note.region.x}%`,
@@ -472,8 +475,10 @@ export function ImageEditorStage({
               data-annotation={annotating ? activeNote?.id : undefined}
               aria-label={
                 annotating
-                  ? `Annotation ${selection.annotations.findIndex((note) => note.id === activeNote?.id) + 1} region`
-                  : "Selected image region"
+                  ? t("canvas.annotationRegion", {
+                      0: selection.annotations.findIndex((note) => note.id === activeNote?.id) + 1,
+                    })
+                  : t("canvas.selectedImageRegion")
               }
               className="absolute m-0 min-w-0 cursor-move p-0 border-2 border-primary bg-primary/10"
               style={{
@@ -500,7 +505,7 @@ export function ImageEditorStage({
                   key={corner}
                   type="button"
                   data-corner={corner}
-                  aria-label={`Resize selection ${corner}`}
+                  aria-label={t("canvas.resizeSelection", { 0: corner })}
                   className="absolute z-10 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary bg-background shadow-sm after:absolute after:inset-2 after:rounded-full after:bg-primary"
                   style={{
                     left: corner.includes("w") ? 0 : "100%",
@@ -550,7 +555,7 @@ export function ImageEditorStage({
         {resultUrl && (
           <img
             src={resultUrl}
-            alt="Edited result"
+            alt={t("common.editedResult")}
             onLoad={(event) =>
               setResultSize({
                 url: resultUrl,
@@ -572,7 +577,7 @@ export function ImageEditorStage({
               key={side}
               type="button"
               data-padding={side}
-              aria-label={`Drag expansion ${side} edge`}
+              aria-label={t("canvas.dragExpansionEdge", { 0: valueLabel(side) })}
               className="absolute z-10 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded border border-primary bg-background text-xs text-primary shadow"
               style={{
                 left: side === "left" ? 0 : side === "right" ? "100%" : "50%",
@@ -593,7 +598,7 @@ export function ImageEditorStage({
           data-view-control
           className="absolute left-3 top-3 rounded-md border border-border bg-background/90 px-2 py-1 text-xs text-muted-foreground"
         >
-          Edited result · {measured.width} × {measured.height}
+          {t("canvas.editedResult")} {measured.width} × {measured.height}
         </p>
       )}
       <div
@@ -604,7 +609,7 @@ export function ImageEditorStage({
           type="button"
           size="icon-sm"
           variant={hand ? "secondary" : "ghost"}
-          aria-label={hand ? "Use selection tool" : "Pan image"}
+          aria-label={hand ? t("canvas.useSelectionTool") : t("common.panImage")}
           onClick={() => setHand(!hand)}
         >
           {hand ? <MousePointer2 className="size-4" /> : <Hand className="size-4" />}
@@ -614,7 +619,7 @@ export function ImageEditorStage({
           type="button"
           size="icon-sm"
           variant="ghost"
-          aria-label="Zoom image out"
+          aria-label={t("canvas.zoomImageOut")}
           onClick={() =>
             setView((value) => ({ ...value, zoom: Math.max(0.25, value.zoom / 1.25) }))
           }
@@ -624,7 +629,7 @@ export function ImageEditorStage({
         <button
           type="button"
           className="min-w-14 text-xs tabular-nums"
-          aria-label="View image at 100 percent"
+          aria-label={t("canvas.viewImageAt100Percent")}
           onClick={() => setView({ x: 0, y: 0, zoom: 1 / Math.max(0.001, fit) })}
         >
           {Math.round(scale * 100)}%
@@ -633,7 +638,7 @@ export function ImageEditorStage({
           type="button"
           size="icon-sm"
           variant="ghost"
-          aria-label="Zoom image in"
+          aria-label={t("common.zoomImageIn")}
           onClick={() => setView((value) => ({ ...value, zoom: Math.min(16, value.zoom * 1.25) }))}
         >
           <Plus className="size-4" />
@@ -642,7 +647,7 @@ export function ImageEditorStage({
           type="button"
           size="icon-sm"
           variant="ghost"
-          aria-label="Fit image"
+          aria-label={t("common.fitImage")}
           onClick={() => setView({ x: 0, y: 0, zoom: 1 })}
         >
           <Maximize className="size-4" />

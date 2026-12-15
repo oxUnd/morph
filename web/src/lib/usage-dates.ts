@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import type { TokenUsageFilter } from "@/types/admin";
 
 export const DAY_MS = 86400000;
@@ -32,5 +33,5 @@ export function validRange(from: string, to: string): boolean {
 }
 
 export function rangeLabel(filter: TokenUsageFilter): string {
-  return filter.from ? `${filter.from} – ${filter.to} · UTC` : "All time";
+  return filter.from ? `${filter.from} – ${filter.to} · UTC` : msg("common.allTime");
 }

@@ -1,3 +1,4 @@
+import { apiMessage, diagnostic, msg } from "@/i18n";
 import type {
   CreateInvitations,
   CurrentUser,
@@ -58,8 +59,8 @@ export function isApiError(error: unknown): error is ApiError {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
+  if (error instanceof ApiError) return apiMessage(error.message);
+  if (error instanceof Error) return diagnostic(error.message);
   return String(error);
 }
 
@@ -106,7 +107,7 @@ async function request<T>(
   try {
     return JSON.parse(body) as T;
   } catch {
-    throw new ApiError(response.status, "Server returned invalid JSON", body);
+    throw new ApiError(response.status, msg("common.serverReturnedInvalidJSON"), body);
   }
 }
 
@@ -417,7 +418,7 @@ export const api = {
       buildUrl(`/api/canvas/${encodeURIComponent(sessionId)}/files/${encodeURIComponent(itemId)}`),
       { headers, signal },
     );
-    if (!response.ok) throw new ApiError(response.status, "Canvas file unavailable");
+    if (!response.ok) throw new ApiError(response.status, msg("canvas.canvasFileUnavailable"));
     return response.blob();
   },
 
@@ -536,7 +537,7 @@ export const api = {
     return request(
       "/api/public/share",
       {
-        headers: { Authorization: `Share ${id}` },
+        headers: { Authorization: msg("common.share", { 0: id }) },
         signal,
         credentials: "omit",
         cache: "no-store",
@@ -674,7 +675,11 @@ export const api = {
     if (!response.ok) {
       if (response.status === 401) clearAuth();
       const body = await response.text();
-      throw new ApiError(response.status, messageFromBody(body, "Could not load file"), body);
+      throw new ApiError(
+        response.status,
+        messageFromBody(body, msg("canvas.couldNotLoadFile")),
+        body,
+      );
     }
     return response.blob();
   },

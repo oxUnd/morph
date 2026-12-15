@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
+import { useMessages } from "@/i18n";
 import type { ManagedFile, MediaInfo } from "@/lib/files";
 import {
   mediaAspectRatio,
@@ -33,6 +34,8 @@ export function FileMediaDetails({
   canvasItemId?: string;
   viewer?: boolean;
 }) {
+  const t = useMessages();
+
   const title = useId();
   const query = useFileMediaInfo(sessionId, file, enabled, canvasItemId);
   const info = query.data ?? measured;
@@ -56,13 +59,15 @@ export function FileMediaDetails({
       : ""
     : video && info?.has_audio !== undefined
       ? info.has_audio
-        ? `${info.audio_codec ? mediaAudioCodec(info.audio_codec) : ""} audio`.trim()
-        : "No audio"
+        ? t("common.audioWithValue", {
+            0: info.audio_codec ? mediaAudioCodec(info.audio_codec) : "",
+          }).trim()
+        : t("common.noAudio")
       : "";
   return (
     <span
       role="note"
-      aria-label={`${file.name} media details`}
+      aria-label={t("files.mediaDetails", { 0: file.name })}
       className={
         viewer
           ? "contents"
@@ -74,7 +79,10 @@ export function FileMediaDetails({
           {dimensions && (
             <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
               {ratio && (
-                <span className="font-semibold text-foreground" title="Display aspect ratio">
+                <span
+                  className="font-semibold text-foreground"
+                  title={t("files.displayAspectRatio")}
+                >
                   {ratio}
                 </span>
               )}
@@ -86,7 +94,7 @@ export function FileMediaDetails({
           {(duration || rate) && (
             <span className="inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums">
               {duration && <span>{duration}</span>}
-              {rate && <span title="Average frame rate">{rate}</span>}
+              {rate && <span title={t("files.averageFrameRate")}>{rate}</span>}
             </span>
           )}
           {sound && (sampleRate || channels) && (
@@ -104,11 +112,11 @@ export function FileMediaDetails({
         </>
       ) : !viewer ? (
         query.isError ? (
-          <span title="The server could not read these media headers.">
-            Media details unavailable
+          <span title={t("files.theServerCouldNotReadTheseMediaHeaders")}>
+            {t("files.mediaDetailsUnavailable")}
           </span>
         ) : enabled ? (
-          <span>Reading media details…</span>
+          <span>{t("files.readingMediaDetails")}</span>
         ) : null
       ) : null}
       {viewer && (
@@ -120,8 +128,8 @@ export function FileMediaDetails({
                 size="icon-sm"
                 variant="ghost"
                 className="shrink-0"
-                aria-label="Media information"
-                title="Media information"
+                aria-label={t("files.mediaInformation")}
+                title={t("files.mediaInformation")}
               >
                 <Info />
               </Button>
@@ -134,22 +142,22 @@ export function FileMediaDetails({
             >
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 id={title} className="font-medium">
-                  Media information
+                  {t("files.mediaInformation")}
                 </h3>
                 <Popover.Close asChild>
-                  <CloseButton aria-label="Close media information" />
+                  <CloseButton aria-label={t("files.closeMediaInformation")} />
                 </Popover.Close>
               </div>
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words">
-                <dt>File</dt>
+                <dt>{t("common.file")}</dt>
                 <dd>{file.name}</dd>
-                <dt>Format</dt>
+                <dt>{t("common.format")}</dt>
                 <dd>{file.mime}</dd>
-                <dt>Size</dt>
+                <dt>{t("common.size")}</dt>
                 <dd>{formatBytes(file.size_bytes)}</dd>
                 {dimensions && (
                   <>
-                    <dt>Dimensions</dt>
+                    <dt>{t("common.dimensions")}</dt>
                     <dd>
                       {info?.width} × {info?.height}
                     </dd>
@@ -157,55 +165,55 @@ export function FileMediaDetails({
                 )}
                 {ratio && (
                   <>
-                    <dt>Aspect ratio</dt>
+                    <dt>{t("common.aspectRatio")}</dt>
                     <dd>{ratio}</dd>
                   </>
                 )}
                 {duration && (
                   <>
-                    <dt>Duration</dt>
+                    <dt>{t("common.duration")}</dt>
                     <dd>{duration}</dd>
                   </>
                 )}
                 {rate && (
                   <>
-                    <dt>Average frame rate</dt>
+                    <dt>{t("files.averageFrameRate")}</dt>
                     <dd>{rate}</dd>
                   </>
                 )}
                 {codec && (
                   <>
-                    <dt>Video codec</dt>
+                    <dt>{t("common.videoCodec")}</dt>
                     <dd>{codec}</dd>
                   </>
                 )}
                 {audio && (
                   <>
-                    <dt>Audio</dt>
+                    <dt>{t("common.audio")}</dt>
                     <dd>{audio}</dd>
                   </>
                 )}
                 {sampleRate && (
                   <>
-                    <dt>Sample rate</dt>
+                    <dt>{t("common.sampleRate")}</dt>
                     <dd>{sampleRate}</dd>
                   </>
                 )}
                 {channels && (
                   <>
-                    <dt>Channels</dt>
+                    <dt>{t("common.channels")}</dt>
                     <dd>{channels}</dd>
                   </>
                 )}
                 {bitRate && (
                   <>
-                    <dt>Audio bitrate</dt>
+                    <dt>{t("common.audioBitrate")}</dt>
                     <dd>{bitRate}</dd>
                   </>
                 )}
                 {bitDepth && (
                   <>
-                    <dt>Bit depth</dt>
+                    <dt>{t("common.bitDepth")}</dt>
                     <dd>{bitDepth}</dd>
                   </>
                 )}
@@ -213,10 +221,10 @@ export function FileMediaDetails({
               {!query.data && (
                 <p role="status" className="mt-3 text-xs text-muted-foreground">
                   {query.isFetching
-                    ? "Reading media details…"
+                    ? t("files.readingMediaDetails")
                     : info
-                      ? "Showing browser measurements. Some file details are unavailable."
-                      : "Media details unavailable. Preview and download remain available."}
+                      ? t("files.showingBrowserMeasurementsSomeFileDetailsAreUnavailable")
+                      : t("files.mediaDetailsUnavailablePreviewAndDownloadRemainAvailable")}
                 </p>
               )}
               {enabled && !canvasItemId && query.isError && (
@@ -227,7 +235,7 @@ export function FileMediaDetails({
                   disabled={query.isFetching}
                   onClick={() => void query.refetch()}
                 >
-                  Retry media details
+                  {t("files.retryMediaDetails")}
                 </Button>
               )}
             </PopoverContent>
