@@ -156,6 +156,7 @@ Do not assume an older installed binary supports unreleased source changes.
   linked video duration and image/video aspect ratio with manual overrides,
   per-clip and combined input duration checks, **Trim a copy** for long videos,
   queue and generation indicators with elapsed time in the current view,
+  floating workflow progress, Chat prompts and step navigation,
   collapsible generation controls, proportional image and video card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,

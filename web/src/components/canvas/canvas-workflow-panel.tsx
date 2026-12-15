@@ -69,21 +69,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
   const scope = canvasRunScope(state.document, effective);
   const disabled = state.role !== "owner" || !state.ready || shared;
   const selectionUnavailable = !effective.length || mixed;
-  if (progress.running)
-    return (
-      <Button
-        size="toolbar"
-        variant="outline"
-        onClick={() => void runner.cancel()}
-        aria-label={t("common.stopWorkflow")}
-      >
-        <Square className="size-3" />
-        <span>
-          {progress.completed}/{progress.total}
-        </span>
-        <span className="hidden @min-[480px]/canvas:inline">{t("common.stop")}</span>
-      </Button>
-    );
+  if (progress.running) return null;
   return (
     <div className="flex shrink-0 items-center rounded-md bg-primary text-primary-foreground">
       <Button
@@ -199,55 +185,6 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         </CanvasMenuAction>
       </CanvasMenu>
     </div>
-  );
-}
-
-export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
-  const t = useMessages();
-
-  const { runner, progress } = useWorkflow(store);
-  const shared = useCanvas()?.shared;
-  const canRetry =
-    store.getSnapshot().role === "owner" &&
-    !shared &&
-    !progress.running &&
-    !!progress.error &&
-    progress.steps.some((step) => !["completed", "reused"].includes(step.status));
-  if (!progress.error && !progress.running) return null;
-  const task = taskOf(
-    store.getSnapshot().document.items.find((item) => item.id === progress.current),
-  );
-  return (
-    <p
-      role={progress.error ? "alert" : "status"}
-      className={`px-3 py-2 text-xs ${progress.error ? "text-destructive" : "text-muted-foreground"}`}
-    >
-      {progress.error ??
-        (task
-          ? task === "agent"
-            ? t("canvas.workingInChatCheckTheConversationForApprovals")
-            : t("canvas.processingLocallyWithFFmpegNoModelCall")
-          : store.getSnapshot().serverRuns
-            ? t("canvas.chatIsRunningThisWorkflowOfCompletedActive", {
-                0: progress.completed,
-                1: progress.total,
-                2: progress.active.length,
-              })
-            : t("canvas.runningOfApprovalsAndLiveOutputAppearIn", {
-                0: Math.min(progress.total, progress.completed + 1),
-                1: progress.total,
-              }))}
-      {canRetry && (
-        <Button
-          size="xs"
-          variant="outline"
-          className="ml-2"
-          onClick={() => void runner.retryIncomplete()}
-        >
-          {t("canvas.retryIncompleteSteps")}
-        </Button>
-      )}
-    </p>
   );
 }
 

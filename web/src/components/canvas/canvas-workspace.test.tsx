@@ -885,6 +885,87 @@ describe("creative workspace integration", () => {
     ).toBe(true);
     unmount();
   });
+  it.each([
+    ["ask_user", "Awaiting your reply"],
+    ["approval_required", "Awaiting approval"],
+  ])("shows %s only for the matching workflow turn", async (event, label) => {
+    const { stream, unmount } = await serverBoard([{ ...completedText("step"), title: "Brief" }]);
+    const runner = stream.canvasWorkflow;
+    const snapshot = {
+      ...runner.getSnapshot(),
+      running: true,
+      current: "step",
+      active: ["step"],
+      total: 1,
+      workflowTurn: "mine",
+      steps: [{ node_id: "step", status: "running" }],
+    };
+    vi.spyOn(runner, "getSnapshot").mockReturnValue(snapshot);
+    const send = (turn: string) =>
+      act(() =>
+        stream.receive({
+          id: 0,
+          event,
+          data: JSON.stringify({
+            turn_id: turn,
+            message: "Confirm?",
+            data:
+              event === "ask_user"
+                ? {
+                    request_id: turn,
+                    question: "Proceed?",
+                    choices: ["yes", "no"],
+                    selection_mode: "single",
+                    min_choices: 1,
+                    max_choices: 1,
+                    recommended_indices: [0],
+                    response_policy: "required",
+                  }
+                : { tool: "exec", args: { command: "ls" } },
+          }),
+        }),
+      );
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Brief" }), { key: "Enter" });
+    const bar = within(await screen.findByRole("region", { name: "Canvas notifications" }));
+    send("other");
+    expect(bar.queryByText(label)).toBeNull();
+    expect(bar.getByText("Writing text")).toBeTruthy();
+    expect(bar.queryByRole("progressbar")).toBeNull();
+    send("mine");
+    expect(await bar.findByText(label)).toBeTruthy();
+    fireEvent.click(bar.getByRole("button", { name: "View chat" }));
+    expect(screen.queryByRole("region", { name: "Canvas notifications" })).toBeNull();
+    unmount();
+  });
+  it("shows completed steps, locates the selected step and stops the workflow", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("a"), title: "First" },
+      { ...completedText("b"), title: "Second" },
+    ]);
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      running: true,
+      current: "b",
+      active: ["b"],
+      total: 2,
+      completed: 1,
+      steps: [
+        { node_id: "a", status: "completed" },
+        { node_id: "b", status: "running" },
+      ],
+    });
+    const stop = vi.spyOn(runner, "cancel").mockResolvedValue(undefined);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Second" }), { key: "Enter" });
+    const bar = within(await screen.findByRole("region", { name: "Canvas notifications" }));
+    expect(bar.getByRole("progressbar").getAttribute("value")).toBe("1");
+    fireEvent.click(bar.getByText("Running workflow"));
+    fireEvent.click(bar.getByRole("button", { name: "Locate Second" }));
+    expect(bar.queryByText("Second")).toBeNull();
+    fireEvent.click(bar.getByRole("button", { name: "Stop workflow" }));
+    expect(stop).toHaveBeenCalledOnce();
+    unmount();
+  });
   it("offers retrying incomplete steps through the existing Chat workflow runner", async () => {
     const { stream, unmount } = await serverBoard([
       { ...completedText("done"), title: "Completed step" },

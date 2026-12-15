@@ -1,0 +1,290 @@
+import {
+  ArrowUpRight,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  Crosshair,
+  LoaderCircle,
+  MessageCircleQuestion,
+  RotateCcw,
+  Square,
+} from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { useSessionStreams } from "@/hooks/use-session-stream";
+import { useMessages } from "@/i18n";
+import { useCanvas } from "@/lib/canvas-context";
+import { canvasInputLabel } from "@/lib/canvas-creative";
+import type { CanvasStore } from "@/lib/canvas-store";
+import { taskOf } from "@/lib/canvas-tasks";
+import { cn } from "@/lib/utils";
+
+function Elapsed({ start, end }: { start: number; end?: number }) {
+  const t = useMessages();
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    if (end !== undefined) return;
+    const timer = window.setInterval(() => setNow(performance.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [end]);
+  const seconds = Math.max(0, Math.floor(((end ?? now) - start) / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    <span
+      title={t("canvas.elapsedTimeInThisViewIncludingQueueTime")}
+      className="shrink-0 tabular-nums text-muted-foreground"
+    >
+      {pad(Math.floor(seconds / 60))}:{pad(seconds % 60)}
+    </span>
+  );
+}
+
+export function CanvasWorkflowNotice({
+  store,
+  onLocate,
+  onChat,
+}: {
+  store: CanvasStore;
+  onLocate: (id: string) => void;
+  onChat: () => void;
+}) {
+  const t = useMessages();
+  const stream = useSessionStreams().get(store.sessionId);
+  const runner = stream.canvasWorkflow;
+  const progress = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
+  const { running, remoteStatus, steps, active, completed, total, error, startedAt, finishedAt } =
+    progress;
+  const shared = useCanvas()?.shared;
+  const state = store.getSnapshot();
+  const owner = state.role === "owner" && !shared;
+  const [expandedRun, setExpandedRun] = useState<number | null>(null);
+  const expanded = expandedRun === (startedAt ?? -1);
+  const [expired, setExpired] = useState<number>();
+  const pending = useSyncExternalStore(stream.subscribe, () => stream.getSnapshot().state.pending);
+  useEffect(() => {
+    if (finishedAt === undefined) return;
+    const timer = window.setTimeout(
+      () => setExpired(finishedAt),
+      Math.max(0, finishedAt + 3000 - performance.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [finishedAt]);
+  const cancelled = remoteStatus === "cancelled";
+  const failed = !!error || remoteStatus === "failed";
+  const success =
+    !running &&
+    !failed &&
+    !cancelled &&
+    completed === total &&
+    total > 0 &&
+    finishedAt !== undefined;
+  if (!running && !failed && (!success || finishedAt === expired)) return null;
+  const items = state.document.items;
+  const node = items.find((i) => i.id === progress.current);
+  const task = taskOf(node);
+  const local = task && task !== "agent";
+  const stopping = remoteStatus === "cancelling";
+  const interaction =
+    running &&
+    !stopping &&
+    !local &&
+    pending.find(
+      (p) =>
+        p.turnId === progress.workflowTurn ||
+        p.turnId === progress.taskTurn ||
+        steps.some((s) => s.turn_id === p.turnId) ||
+        (node?.kind === "generation" && p.turnId === node.run_turn_id),
+    );
+  const step = steps.find((s) => s.node_id === progress.current);
+  const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
+  const queued = remoteStatus === "queued" || step?.status === "queued" || !!queue;
+  const multi = total > 1;
+  const preparing = remoteStatus === "running" && !active.length;
+  const canRetry =
+    owner && !running && failed && steps.some((s) => !["completed", "reused"].includes(s.status));
+  const activity = () => {
+    if (success) return t("canvas.activityDone");
+    if (cancelled) return t("canvas.workflowCancelled");
+    if (stopping) return t("common.stopping");
+    if (interaction)
+      return interaction.kind === "ask_user"
+        ? t("canvas.activityAnswer")
+        : t("canvas.activityApproval");
+    if (failed) return t(running ? "canvas.activityWarning" : "canvas.activityFailed");
+    if (queued) return t("common.queuedLabel");
+    if (preparing) return t("canvas.activityReady");
+    if (multi || node?.kind !== "generation") return t("canvas.activityRun");
+    if (task) return t(local ? "common.processing" : "canvas.workingInChat");
+    if (node.settings?.operation === "depth") return t("canvas.activityDepth");
+    return t(
+      (
+        {
+          image: "canvas.activityImage",
+          video: "canvas.activityVideo",
+          audio: "canvas.activityAudio",
+          text: "canvas.activityText",
+        } as const
+      )[node.modality],
+    );
+  };
+  const label = activity();
+  const Icon = success
+    ? CircleCheck
+    : interaction
+      ? MessageCircleQuestion
+      : failed
+        ? CircleAlert
+        : queued
+          ? Clock3
+          : LoaderCircle;
+  const rows = steps.length
+    ? steps
+    : node
+      ? [{ node_id: node.id, status: queued ? "queued" : "running" }]
+      : [];
+  const statuses = {
+    completed: "common.completed",
+    reused: "canvas.activityReused",
+    pending: "common.pending",
+    blocked: "canvas.activityBlocked",
+    starting: "common.startingLabel",
+    running: "common.running",
+    queued: "common.queuedLabel",
+    failed: "common.failed",
+    cancelled: "common.cancelled",
+  } as const;
+  return (
+    <div data-canvas-control data-workflow-notice="" className="text-xs">
+      <div className="flex min-h-10 items-center gap-2 px-2.5">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 text-left font-medium hover:text-primary"
+          aria-expanded={expanded}
+          title={error || t("canvas.activityDetails")}
+          onClick={() => setExpandedRun(expanded ? null : (startedAt ?? -1))}
+        >
+          <Icon
+            aria-hidden
+            className={cn(
+              "size-4 shrink-0 text-primary",
+              Icon === LoaderCircle && "motion-safe:animate-spin",
+              failed && "text-destructive",
+              interaction && "text-warning motion-safe:animate-pulse",
+            )}
+          />
+          <span
+            role={failed ? "alert" : "status"}
+            className={cn(
+              "truncate",
+              running &&
+                !multi &&
+                !failed &&
+                !interaction &&
+                !stopping &&
+                !queued &&
+                "working-label",
+            )}
+          >
+            {label}
+          </span>
+          <ChevronDown
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground transition-transform",
+              expanded && "rotate-180",
+            )}
+          />
+        </button>
+        {multi && (
+          <div className="flex shrink-0 items-center gap-2 tabular-nums">
+            <progress
+              className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted accent-primary @min-[540px]/canvas:block [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+              aria-label={t("common.completed")}
+              value={completed}
+              max={total}
+            />
+            <span>
+              {completed}/{total}
+            </span>
+          </div>
+        )}
+        {startedAt !== undefined && !interaction && !failed && (
+          <Elapsed key={startedAt} start={startedAt} end={finishedAt} />
+        )}
+        {interaction && (
+          <Button variant="ghost" size="compact" className="text-warning" onClick={onChat}>
+            {t("canvas.activityChat")}
+            <ArrowUpRight />
+          </Button>
+        )}
+        {canRetry && (
+          <Button
+            variant="outline"
+            size="compact"
+            aria-label={t("canvas.retryIncompleteSteps")}
+            onClick={() => void runner.retryIncomplete()}
+          >
+            <RotateCcw />
+            {t("common.retry")}
+          </Button>
+        )}
+        {running && owner && (
+          <div className="border-l border-border pl-1.5">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              disabled={stopping}
+              aria-label={t(local ? "common.stopWaiting" : "common.stopWorkflow")}
+              title={t(local ? "common.stopWaiting" : "common.stopWorkflow")}
+              onClick={() => void runner.cancel()}
+            >
+              <Square />
+            </Button>
+          </div>
+        )}
+      </div>
+      {expanded && (
+        <div className="w-80 max-w-full space-y-1 border-t border-border px-2 py-2">
+          {error && <p className="px-2 py-1 text-destructive">{error}</p>}
+          {queue && <p className="px-2 py-1 text-muted-foreground">{queue}</p>}
+          {rows.map((row) => {
+            const item = items.find((i) => i.id === row.node_id);
+            const name = item ? canvasInputLabel(item) : row.node_id;
+            return (
+              <div key={row.node_id}>
+                <button
+                  type="button"
+                  aria-label={t("canvas.activityLocate", { 0: name })}
+                  title={name}
+                  disabled={!item}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left enabled:hover:bg-muted"
+                  onClick={() => {
+                    onLocate(row.node_id);
+                    setExpandedRun(null);
+                  }}
+                >
+                  <Crosshair className="size-3.5 shrink-0 text-primary" />
+                  <span className="flex-1 truncate">{name}</span>
+                  <span className="text-caption text-muted-foreground">
+                    {Object.hasOwn(statuses, row.status)
+                      ? t(statuses[row.status as keyof typeof statuses])
+                      : row.status}
+                  </span>
+                </button>
+                {row.error && row.error !== error && (
+                  <p className="px-2 text-destructive">{row.error}</p>
+                )}
+              </div>
+            );
+          })}
+          {!local && !interaction && (
+            <Button variant="ghost" size="compact" className="text-primary" onClick={onChat}>
+              {t("canvas.activityChat")}
+              <ArrowUpRight />
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

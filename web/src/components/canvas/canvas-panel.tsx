@@ -73,11 +73,8 @@ import { outputIcons } from "./canvas-prompt";
 import { CanvasQuickTools } from "./canvas-quick-tools";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { CanvasViewport } from "./canvas-viewport";
-import {
-  CanvasRunControls,
-  CanvasWorkflowNotice,
-  CanvasWorkflowPanel,
-} from "./canvas-workflow-panel";
+import { CanvasWorkflowNotice } from "./canvas-workflow-notice";
+import { CanvasRunControls, CanvasWorkflowPanel } from "./canvas-workflow-panel";
 
 function CanvasFiles({
   sessionId,
@@ -785,7 +782,7 @@ export function CanvasPanel({
         <div className="relative flex min-h-0 min-w-0 flex-1" ref={bindFileDrop}>
           <section
             aria-label={t("canvas.canvasNotifications")}
-            className="absolute inset-x-3 top-3 z-40 mx-auto max-h-[40%] w-fit max-w-[min(36rem,calc(100%-1.5rem))] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border bg-card text-card-foreground shadow-md [overflow-wrap:anywhere] empty:hidden"
+            className="absolute inset-x-3 top-3 z-40 mx-auto max-h-[40%] w-fit max-w-[min(36rem,calc(100%-1.5rem))] divide-y divide-border overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card/95 text-card-foreground shadow-md backdrop-blur-md [overflow-wrap:anywhere] empty:hidden"
           >
             {state.conflicts.length > 0 && (
               <div className="flex flex-wrap gap-2 bg-warning/10 p-3 text-xs">
@@ -836,7 +833,15 @@ export function CanvasPanel({
                 )}
               </Notice>
             )}
-            <CanvasWorkflowNotice store={store} />
+            <CanvasWorkflowNotice
+              store={store}
+              onChat={onClose}
+              onLocate={(id) => {
+                setBranchSeeds(null);
+                setFocusId(id);
+                setFocusRequest((n) => n + 1);
+              }}
+            />
             {branchSeeds && (
               <div
                 role="status"

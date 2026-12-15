@@ -60,6 +60,9 @@ export async function workflowFingerprint(document: CanvasDocument, id: string):
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 interface WorkflowSnapshot {
+  startedAt?: number;
+  finishedAt?: number;
+  workflowTurn?: string;
   taskTurn?: string;
   remoteStatus?: CanvasRunState["status"];
   queues?: Record<string, { call: string; text: string }>;
@@ -106,7 +109,15 @@ export class CanvasWorkflow {
     this.update({ queues });
   }
   private update(patch: Partial<WorkflowSnapshot>) {
-    if (patch.running === false) patch.queues = {};
+    if (patch.running && !this.state.running) {
+      patch.startedAt = performance.now();
+      patch.finishedAt = undefined;
+    }
+    if (patch.running === false) {
+      patch.queues = {};
+      patch.workflowTurn = undefined;
+      if (this.state.running) patch.finishedAt = performance.now();
+    }
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
   }
@@ -512,6 +523,7 @@ export class CanvasWorkflow {
     this.update({
       running,
       remoteStatus: value.status,
+      workflowTurn: value.turn_id,
       completed: value.completed,
       total: value.total,
       steps: value.steps,

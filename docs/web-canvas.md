@@ -146,6 +146,12 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+The floating workflow bar shows the current activity and elapsed time in
+this view, including queue time. Multi-step progress counts completed steps.
+Expand it to locate a step or inspect an error. Open Chat to answer questions
+or review approvals. Success clears after three seconds. Failed runs keep
+their details and offer a retry when unfinished steps are available.
+
 Video inputs and results fit the source aspect ratio once known. Resize the
 card to scale the preview proportionally without cropping. Connections follow
 the displayed card bounds. Videos show a play symbol and, when known, duration.
