@@ -962,7 +962,11 @@ The light theme shares semantic colors across the homepage and workspace:
 off-white pages, white inputs/popovers, mist-gray sidebar/code blocks, and deep
 teal primary actions, selected conversations and keyboard focus. Errors and
 warnings include text or icons as well as color. The sidebar theme control
-continues to support the existing dark theme.
+continues to support the existing dark theme. Conversation, agent, Canvas and
+Files panels share a title style. Canvas toolbar actions adapt to panel width,
+and compact buttons have larger targets on coarse pointers. Forms, menus and
+dialogs share focus and disabled states. Destructive actions use contrasting
+label colors in both themes.
 
 The first installation creates an `admin`; ordinary registration always creates
 `user` and requires an invitation. `/admin` manages account roles/status and
@@ -1087,7 +1091,10 @@ Click the cover to open the preview. In Chat, click the video thumbnail or Previ
 expand the player without autoplay. If no cover is available, the play symbol
 still identifies the video.
 
-Select a step to edit its prompt and settings in Properties. Click an input
+Select a step to edit its prompt and settings in Properties. When a pane
+narrows the canvas, the view pans just enough to keep a single visible card
+and its resize handle in view if they fit. This preserves zoom and card
+coordinates and waits for any active drag to finish. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
 summary for creative guidance, or Media limits for model constraints.
@@ -1123,7 +1130,9 @@ running work. Image and video cards fit the media aspect ratio and visible contr
 expansion, folding and version changes update their height and connection bounds.
 Connections select facing left/right or top/bottom edges from displayed positions,
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
-exports share this geometry. Reference summaries prefer card titles and truncate
+exports share this geometry. Arrows point straight into the target edge and
+shrink in narrow gaps. Below 8 canvas units of clearance, the line remains
+without an arrowhead. Reference summaries prefer card titles and truncate
 within the card; expand them for the full name list with long names wrapped.
 Click a reference name to fit/select its card; hidden version files lead to their
 owning generation card. Navigation also works for shared viewers and locked cards.
@@ -1201,8 +1210,9 @@ silent history loss. Current clients use an explicit empty array for a deliberat
 history reset (including undo); deleting a step remains an explicit board edit.
 
 Files, notes, generation nodes and frames share one card component: the same
-24-pixel world-space title bar, 10-pixel title text, type icons, hover titles,
-contextual drag grips and selection/resize frame. Images omit redundant badges.
+32-pixel world-space title bar, 12-pixel title text, type icons, hover titles,
+contextual drag grips and selection outlines. Drag the lower-right diagonal
+double arrow to resize a selected, unlocked card. Frames have edge and corner handles. Images omit redundant badges.
 File clicks open the original file manager to the right of the canvas, including
 full-canvas views. Owners retain normal browsing/actions; shared viewers/editors
 see only board references through exact-card reads. Shared HTML/Markdown shows

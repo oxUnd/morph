@@ -1,6 +1,7 @@
 import { ArrowUpRight, ChevronDown, ChevronRight, Flag, RotateCcw, Square } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
+import { Button } from "@/components/ui/button";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useCanvas } from "@/lib/canvas-context";
 import {
@@ -14,7 +15,6 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
-import { CanvasButton as Button } from "./canvas-button";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { FollowFields, useCanvasFollow } from "./canvas-follow";
@@ -176,7 +176,7 @@ export function CanvasGeneration({
           )}
           {animating && <GenerationGlow />}
           {current.id === node.final_version && (
-            <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-card px-2 py-1 text-[10px] text-primary">
+            <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1 rounded bg-card px-2 py-1 text-caption text-primary">
               <Flag className="size-3" />
               Final
             </span>
@@ -199,7 +199,7 @@ export function CanvasGeneration({
       {error && (
         <p
           role={step?.status === "cancelled" ? "status" : "alert"}
-          className="max-h-12 shrink-0 overflow-auto px-2 pb-1 text-[10px] text-destructive"
+          className="max-h-12 shrink-0 overflow-auto px-2 pb-1 text-caption text-destructive"
         >
           {error}
         </p>
@@ -221,10 +221,10 @@ export function CanvasGeneration({
         {!task && inputs.length > 0 && (
           <details
             aria-label="Creation references"
-            className="min-w-0 max-w-full text-[11px] text-muted-foreground"
+            className="min-w-0 max-w-full text-caption text-muted-foreground"
           >
             <CanvasSummary
-              className="min-w-0 gap-1 py-0 text-[11px] font-normal"
+              className="min-w-0 gap-1 py-0 text-caption font-normal"
               title={referenceLabels.join("\n")}
             >
               <span className="min-w-0 truncate">
@@ -236,6 +236,7 @@ export function CanvasGeneration({
               {inputs.map((item, index) => (
                 <li key={item.id}>
                   <Button
+                    size="inline"
                     variant="link"
                     type="button"
                     aria-label={`Go to card: ${referenceLabels[index]}`}
@@ -275,7 +276,8 @@ export function CanvasGeneration({
                   ? "Describe the next change…"
                   : promptHints[node.modality]
             }
-            className="block h-20 w-full resize-none rounded-lg bg-transparent text-[13px] leading-5 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+            variant="embedded"
+            className="h-20 rounded-md text-detail leading-5"
             onText={(text) =>
               store.edit(
                 document.items.map((item) =>
@@ -291,9 +293,8 @@ export function CanvasGeneration({
         <div className="flex flex-wrap items-center gap-1 empty:hidden">
           {current && !depth && !task && (
             <Button
-              size="sm"
+              size="xs"
               variant="outline"
-              className="text-[10px]"
               disabled={
                 !canRun ||
                 readonly ||
@@ -311,7 +312,7 @@ export function CanvasGeneration({
           )}
           {current && (
             <Button
-              size="icon-sm"
+              size="icon-xs"
               variant={node.final_version === current.id ? "secondary" : "ghost"}
               aria-label="Mark current version final"
               title="Mark current version final"
@@ -324,20 +325,21 @@ export function CanvasGeneration({
           )}
         </div>
         {shared && canRun === false && store.getSnapshot().role === "owner" && (
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Open the conversation to generate and handle approvals.
           </p>
         )}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 py-2">
         <Button
+          size="compact"
           variant="ghost"
           type="button"
           aria-label={expanded ? "Collapse generation controls" : "Expand generation controls"}
           aria-expanded={expanded}
           aria-controls={controlsId}
           title={expanded ? "Collapse generation controls" : "Expand generation controls"}
-          className="flex h-7 min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
+          className="flex min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
           onClick={() => setDetailsOpen(!expanded)}
         >
           {expanded ? (
@@ -363,11 +365,10 @@ export function CanvasGeneration({
         )}
         {running ? (
           <Button
-            size={expanded ? "sm" : "icon-sm"}
+            size={expanded ? "compact" : "icon-compact"}
             variant="outline"
             aria-label={stopLabel}
             title={stopLabel}
-            className="h-7 rounded-lg px-2 text-[11px]"
             onClick={() => void runner.cancel(branchStop ? node.id : undefined)}
           >
             <Square />
@@ -375,7 +376,7 @@ export function CanvasGeneration({
           </Button>
         ) : (
           <Button
-            size={expanded ? "sm" : "icon-sm"}
+            size={expanded ? "compact" : "icon-compact"}
             disabled={
               !canRun ||
               readonly ||
@@ -397,7 +398,6 @@ export function CanvasGeneration({
                     ? "Generate again"
                     : "Generate"
             }
-            className="h-7 rounded-lg px-2 text-[11px]"
             onClick={() => void runner.run([node.id])}
           >
             {expanded && action}

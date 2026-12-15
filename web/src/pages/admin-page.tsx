@@ -5,13 +5,13 @@ import { type FormEvent, useState } from "react";
 import { TokenUsagePanel } from "@/components/admin/token-usage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { api, errorMessage } from "@/lib/api";
 import type { Invitation, ManagedUser } from "@/types/admin";
 
-const selectStyle =
-  "h-9 rounded-md border border-input bg-input-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 const cellStyle = "px-4 py-3 text-left align-middle";
 const date = (value: number | null) => (value ? new Date(value * 1000).toLocaleString() : "Never");
 
@@ -39,13 +39,12 @@ function UserRow({
     <tr className="border-t border-border">
       <td className={cellStyle}>
         <span className="block font-medium">{user.username}</span>
-        <span className="mt-1 block font-mono text-[10px] text-muted-foreground">
+        <span className="mt-1 block font-mono text-caption text-muted-foreground">
           {user.user_id}
         </span>
       </td>
       <td className={cellStyle}>
-        <select
-          className={selectStyle}
+        <NativeSelect
           aria-label={`Role for ${user.username}`}
           value={role}
           disabled={busy}
@@ -53,11 +52,10 @@ function UserRow({
         >
           <option value="user">User</option>
           <option value="admin">Administrator</option>
-        </select>
+        </NativeSelect>
       </td>
       <td className={cellStyle}>
-        <select
-          className={selectStyle}
+        <NativeSelect
           aria-label={`Status for ${user.username}`}
           value={disabled ? "disabled" : "enabled"}
           disabled={busy}
@@ -65,7 +63,7 @@ function UserRow({
         >
           <option value="enabled">Enabled</option>
           <option value="disabled">Disabled</option>
-        </select>
+        </NativeSelect>
       </td>
       <td className={`${cellStyle} whitespace-nowrap text-xs text-muted-foreground`}>
         {date(user.created_at)}
@@ -325,8 +323,7 @@ function InvitationsPanel() {
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium" htmlFor="invite-expiry">
           <span>Expires in</span>
-          <select
-            className={selectStyle}
+          <NativeSelect
             id="invite-expiry"
             value={days}
             onChange={(event) => setDays(event.target.value)}
@@ -335,7 +332,7 @@ function InvitationsPanel() {
             <option value="7">7 days</option>
             <option value="30">30 days</option>
             <option value="0">Never</option>
-          </select>
+          </NativeSelect>
         </label>
         <Button type="submit" disabled={create.isPending || created.length > 0}>
           {create.isPending ? "Generating…" : "Generate codes"}
@@ -348,10 +345,10 @@ function InvitationsPanel() {
           <p className="mt-1 text-sm text-muted-foreground">
             Full codes are shown once. Copy them before dismissing this section.
           </p>
-          <textarea
+          <Textarea
             aria-label="Generated invitation codes"
             readOnly
-            className="mt-3 w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
+            className="mt-3 font-mono text-xs"
             rows={Math.min(created.length + 1, 7)}
             value={created.map((item) => item.code).join("\n")}
           />

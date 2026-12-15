@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { CanvasButton } from "@/components/canvas/canvas-workspace";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { PanelHeader } from "@/components/ui/panel-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFileDrop } from "@/hooks/use-file-drop";
@@ -159,7 +160,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           <span
             role="status"
             aria-label={`Event connection: ${connection}`}
-            className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+            className="flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground"
             title="Event connection"
           >
             {connected ? (
@@ -280,10 +281,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             <FeedbackQueue key={sessionId} items={pendingFeedback} sessionId={sessionId} />
           )}
           {fileDrop.failure && (
-            <div
-              role="alert"
-              className="mb-3 flex flex-wrap items-center gap-2 rounded border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-            >
+            <Notice className="mb-3 flex flex-wrap items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 break-words">
                 Dropped files could not be attached: {fileDrop.failure.message}
@@ -313,19 +311,16 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               >
                 <X />
               </Button>
-            </div>
+            </Notice>
           )}
           {actionError && actionError !== fileDrop.failure?.message && (
-            <div
-              role="alert"
-              className="mb-3 flex items-center gap-2 rounded border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-            >
+            <Notice className="mb-3 flex items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">{actionError}</span>
               <Button variant="ghost" size="sm" onClick={clearActionError}>
                 Dismiss
               </Button>
-            </div>
+            </Notice>
           )}
           <Composer
             key={sessionId}

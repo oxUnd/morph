@@ -1,6 +1,8 @@
-import { Expand, Maximize, Minus, Plus, X } from "lucide-react";
+import { Expand, Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { Dialog } from "@/components/ui/dialog";
 import type { MediaInfo } from "@/lib/files";
 
 type Point = { x: number; y: number };
@@ -274,7 +276,7 @@ function FocusedImage({ onClose, ...image }: ImageProps & { onClose: () => void 
     };
   }, []);
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       aria-labelledby={title}
       onClose={onClose}
@@ -297,28 +299,20 @@ function FocusedImage({ onClose, ...image }: ImageProps & { onClose: () => void 
           first?.focus();
         }
       }}
-      className="fixed inset-0 m-auto h-[calc(100dvh-24px)] max-h-none w-[calc(100vw-24px)] max-w-none overflow-hidden rounded-xl border border-border bg-background p-0 text-foreground shadow-xl backdrop:bg-black/60"
+      className="fixed inset-0 h-[calc(100dvh-24px)] max-h-none w-[calc(100vw-24px)] max-w-none overflow-hidden bg-background p-0"
     >
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2">
           <h2 id={title} title={image.name} className="min-w-0 flex-1 truncate text-sm font-medium">
             {image.name}
           </h2>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Close focused view"
-            title="Close (Escape)"
-            onClick={onClose}
-          >
-            <X />
-          </Button>
+          <CloseButton aria-label="Close focused view" title="Close (Escape)" onClick={onClose} />
         </div>
         <div className="relative min-h-0 flex-1">
           <ImageViewport {...image} />
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 

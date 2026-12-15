@@ -1,5 +1,7 @@
 import { ArrowDownUp, Check, Loader2, TriangleAlert } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { canvasOutputType } from "@/lib/canvas";
 import {
@@ -11,8 +13,6 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, type Task, taskInputs, tasks } from "@/lib/canvas-tasks";
 import { toolDisplayName } from "@/lib/tool-labels";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
 
 export function TaskActivity({ sessionId, turn }: { sessionId: string; turn: string }) {
   const stream = useSessionStreams().get(sessionId);
@@ -79,7 +79,7 @@ export function TaskControls({
     );
   }
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-caption">
       <div className="flex items-center gap-2 text-primary">
         <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium">
           {task === "agent" ? "Chat agent" : "Local · FFmpeg"}
@@ -89,9 +89,9 @@ export function TaskControls({
         </span>
         {swap && (
           <Button
-            size="sm"
+            size="xs"
             variant="ghost"
-            className="ml-auto h-6 text-[11px]"
+            className="ml-auto"
             disabled={disabled}
             onClick={() =>
               store.change({
@@ -151,7 +151,8 @@ export function TaskControls({
         <div className="flex gap-2">
           <label>
             Start (s)
-            <CanvasInput
+            <Input
+              density="compact"
               disabled={disabled}
               type="number"
               min={0}
@@ -164,7 +165,8 @@ export function TaskControls({
           {task === "trim_video" && (
             <label>
               Length (s)
-              <CanvasInput
+              <Input
+                density="compact"
                 disabled={disabled}
                 type="number"
                 min={1}

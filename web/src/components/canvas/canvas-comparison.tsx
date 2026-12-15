@@ -1,10 +1,11 @@
 import { Pause, Play, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import type { CanvasFileItem } from "@/lib/canvas-creative";
 import { useFileManager } from "@/lib/file-context";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasSelect } from "./canvas-select";
 
 export function CanvasComparison({
@@ -116,16 +117,16 @@ export function CanvasComparison({
         {images ? (
           <>
             <Button
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
               aria-label="Zoom out comparison"
               onClick={() => zoom(1 / 1.25)}
             >
               <ZoomOut />
             </Button>
-            <span className="text-[10px]">{Math.round(view.zoom * 100)}%</span>
+            <span className="text-caption">{Math.round(view.zoom * 100)}%</span>
             <Button
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
               aria-label="Zoom in comparison"
               onClick={() => zoom(1.25)}
@@ -133,7 +134,7 @@ export function CanvasComparison({
               <ZoomIn />
             </Button>
             <Button
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
               aria-label="Reset comparison view"
               onClick={() => setView({ zoom: 1, x: 0, y: 0 })}
@@ -155,7 +156,7 @@ export function CanvasComparison({
         ) : (
           <>
             <Button
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
               aria-label={playing ? "Pause both versions" : "Play both versions"}
               disabled={urls.some((url) => !url)}
@@ -163,7 +164,8 @@ export function CanvasComparison({
             >
               {playing ? <Pause /> : <Play />}
             </Button>
-            <CanvasInput
+            <Input
+              density="compact"
               type="range"
               aria-label="Synchronized playback position"
               min={0}
@@ -180,7 +182,7 @@ export function CanvasComparison({
               }}
               className="min-w-0 flex-1"
             />
-            <span className="text-[10px]">
+            <span className="text-caption">
               {time.toFixed(1)} / {duration.toFixed(1)} s
             </span>
           </>
@@ -236,7 +238,8 @@ export function CanvasComparison({
         )}
       </div>
       {images && mode === "slider" && (
-        <CanvasInput
+        <Input
+          density="compact"
           type="range"
           aria-label="Before after split"
           min={0}

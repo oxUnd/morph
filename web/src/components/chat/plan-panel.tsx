@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Circle, ListTodo, Loader2, Minus, TriangleAlert } from "lucide-react";
 import { useId, useState } from "react";
+import { NativeSelect } from "@/components/ui/native-select";
 import type { PlanState, PlanStepStatus } from "@/lib/plan-state";
 import { cn } from "@/lib/utils";
 
@@ -79,18 +80,19 @@ export function PlanPanel({
       >
         {plans.length > 1 && (
           <div className="px-3 pb-2">
-            <select
+            <NativeSelect
               aria-label="Choose plan"
               value={plan.id}
               onChange={(event) => setSelection(event.target.value)}
-              className="w-full rounded border border-input bg-background p-1.5 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+              density="compact"
+              className="w-full"
             >
               {plans.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         )}
         {explanation && (

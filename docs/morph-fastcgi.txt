@@ -160,7 +160,10 @@ Resizing retains the current draft, file selection and media playback.
 Conversation spacing and composer buttons follow the chat pane's actual width.
 Narrow panes use compact icon controls with accessible names.
 Conversation (including agent feeds), Canvas and Files top bars share one
-60-pixel PanelHeader with the same padding, center alignment and bottom border.
+60-pixel PanelHeader with the same padding, center alignment, title typography
+and bottom border at default text size. Canvas toolbar buttons adapt to the
+available panel width. Compact controls have larger touch targets on coarse
+pointers. Forms and menus share focus and disabled states across both themes.
 Titles truncate instead of wrapping the bar; title-edit errors appear below it
 without changing its height.
 
@@ -226,7 +229,10 @@ Click the cover to open the preview. In Chat, click the video thumbnail or Previ
 expand the player without autoplay. If no cover is available, the play symbol
 still identifies the video.
 
-Select a step to edit its prompt and settings in Properties. Click an input
+Select a step to edit its prompt and settings in Properties. When a pane
+narrows the canvas, the view pans just enough to keep a single visible card
+and its resize handle in view if they fit. This preserves zoom and card
+coordinates and waits for any active drag to finish. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
 summary for creative guidance, or Media limits for model constraints.
@@ -369,7 +375,7 @@ Shared HTML/Markdown previews show source without fetching other files. Closing
 Files preserves the board and conversation draft.
 
 Files, notes, generation nodes and frames share one card component with the same
-24-world-pixel title bar, 10-pixel text, type icons, selection and drag/resize
+32-world-pixel title bar, 12-pixel text, type icons, selection and drag/resize
 behavior. Full titles appear on hover. Idle drag grips and IMAGE badges are hidden.
 Right-click a card for duplicate, lock, remove and relevant properties/grouping;
 right-click empty space for new content at that position, uploads, undo/redo,
@@ -384,7 +390,7 @@ groups the selection, Shift-Control/Command-G ungroups it and F fits it.
 Alt/Option-drag a header to duplicate. With grid Snap off, moving cards snap to
 nearby edges and centers within five screen pixels. Hold Alt/Option after
 starting a move to suppress snapping. Click or drag on the minimap to navigate.
-A selected card has a resize handle. Arrow keys move by one world pixel,
+The diagonal double arrow resizes a selected, unlocked card. Arrow keys move by one world pixel,
 or ten with Shift; a focused resize handle changes dimensions instead. V selects,
 H or holding Space pans, scroll pans, and Control/Command-scroll zooms around the
 pointer. Zoom buttons choose the next lower/higher fixed level: 15%, 25%, 50%,

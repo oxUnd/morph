@@ -1,7 +1,8 @@
 import * as Popover from "@radix-ui/react-popover";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { CanvasButton as Button } from "./canvas-button";
+import { MenuAction } from "@/components/ui/menu-action";
+import { PopoverContent } from "@/components/ui/popover";
 
 export function CanvasMenu({
   label,
@@ -33,20 +34,16 @@ export function CanvasMenu({
       ) : (
         <Popover.Trigger asChild>{trigger}</Popover.Trigger>
       )}
-      <Popover.Portal>
-        <Popover.Content
-          data-canvas-control
-          onKeyDown={(event) => event.stopPropagation()}
-          aria-label={label}
-          onCloseAutoFocus={onCloseAutoFocus}
-          align={align}
-          sideOffset={8}
-          collisionPadding={12}
-          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
-        >
-          {children}
-        </Popover.Content>
-      </Popover.Portal>
+      <PopoverContent
+        data-canvas-control
+        onKeyDown={(event) => event.stopPropagation()}
+        aria-label={label}
+        onCloseAutoFocus={onCloseAutoFocus}
+        align={align}
+        className="w-[min(20rem,calc(100vw-1.5rem))] p-1"
+      >
+        {children}
+      </PopoverContent>
     </Popover.Root>
   );
 }
@@ -68,30 +65,24 @@ export function CanvasMenuAction({
 }) {
   return (
     <Popover.Close asChild>
-      <Button
-        variant="ghost"
-        disabled={disabled}
-        aria-label={label}
-        onClick={onClick}
-        className="h-auto min-h-8 w-full justify-start gap-2 whitespace-normal px-2 py-1.5 text-left text-[11px]"
-      >
+      <MenuAction disabled={disabled} aria-label={label} onClick={onClick}>
         <Icon className="size-3.5 text-muted-foreground" />
         <span className="min-w-0">
           <span className="block font-medium">{children}</span>
           {description && (
-            <span className="mt-0.5 block text-[11px] font-normal leading-4 text-muted-foreground">
+            <span className="mt-0.5 block text-caption font-normal leading-4 text-muted-foreground">
               {description}
             </span>
           )}
         </span>
-      </Button>
+      </MenuAction>
     </Popover.Close>
   );
 }
 
 export function CanvasMenuHeading({ children }: { children: ReactNode }) {
   return (
-    <p className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+    <p className="px-3 pb-1 pt-2 text-caption font-medium uppercase tracking-wider text-muted-foreground">
       {children}
     </p>
   );

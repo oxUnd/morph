@@ -4,8 +4,8 @@ import type { ManagedFile } from "./files";
 export const CANVAS_LIMIT = 300;
 export const CANVAS_ASSET_LIMIT = 3000;
 export const CANVAS_TOTAL_LIMIT = CANVAS_LIMIT + CANVAS_ASSET_LIMIT;
-export const CANVAS_CARD_HEADER_HEIGHT = 24;
-export const CANVAS_CARD_TITLE_SIZE = 10;
+export const CANVAS_CARD_HEADER_HEIGHT = 32;
+export const CANVAS_CARD_TITLE_SIZE = 12;
 export const CANVAS_FORMAT = "morph.canvas";
 
 const coordinate = z.number().finite().min(-100_000).max(100_000);

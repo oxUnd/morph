@@ -602,21 +602,19 @@ export function ImageEditorStage({
       >
         <Button
           type="button"
-          size="icon"
+          size="icon-sm"
           variant={hand ? "secondary" : "ghost"}
           aria-label={hand ? "Use selection tool" : "Pan image"}
           onClick={() => setHand(!hand)}
-          className="size-8"
         >
           {hand ? <MousePointer2 className="size-4" /> : <Hand className="size-4" />}
         </Button>
         <span className="mx-1 h-4 border-r border-border" />
         <Button
           type="button"
-          size="icon"
+          size="icon-sm"
           variant="ghost"
           aria-label="Zoom image out"
-          className="size-8"
           onClick={() =>
             setView((value) => ({ ...value, zoom: Math.max(0.25, value.zoom / 1.25) }))
           }
@@ -633,20 +631,18 @@ export function ImageEditorStage({
         </button>
         <Button
           type="button"
-          size="icon"
+          size="icon-sm"
           variant="ghost"
           aria-label="Zoom image in"
-          className="size-8"
           onClick={() => setView((value) => ({ ...value, zoom: Math.min(16, value.zoom * 1.25) }))}
         >
           <Plus className="size-4" />
         </Button>
         <Button
           type="button"
-          size="icon"
+          size="icon-sm"
           variant="ghost"
           aria-label="Fit image"
-          className="size-8"
           onClick={() => setView({ x: 0, y: 0, zoom: 1 })}
         >
           <Maximize className="size-4" />

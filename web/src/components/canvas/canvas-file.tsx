@@ -114,14 +114,14 @@ export function CanvasFile({
         {video && (
           <>
             <VideoBadge large />
-            <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white">
+            <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-caption font-medium tabular-nums text-white">
               {duration && duration > 0 ? mediaClock(duration) : "Video"}
             </span>
           </>
         )}
       </button>
       {!image && !video && (
-        <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-card/90 px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+        <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-card/90 px-1.5 py-0.5 text-caption uppercase text-muted-foreground">
           {file.mime.split("/")[0] || "file"}
         </span>
       )}

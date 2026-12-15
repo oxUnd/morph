@@ -1,9 +1,10 @@
 import { Copy, Loader2 } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasSelect } from "./canvas-select";
 
 export function CanvasCollaboration({
@@ -42,7 +43,7 @@ export function CanvasCollaboration({
       <div className="flex items-center gap-2">
         <h3 className="flex-1 font-medium">Share & discuss · {state.role}</h3>
         <Button
-          size="sm"
+          size="xs"
           variant="outline"
           onClick={() =>
             void perform(async () => {
@@ -72,7 +73,8 @@ export function CanvasCollaboration({
             });
           }}
         >
-          <CanvasInput
+          <Input
+            density="compact"
             aria-label="Collaborator username"
             value={username}
             maxLength={63}
@@ -90,7 +92,7 @@ export function CanvasCollaboration({
               { value: "editor", label: "Can edit" },
             ]}
           />
-          <Button size="sm" disabled={busy || !username.trim()}>
+          <Button size="xs" disabled={busy || !username.trim()}>
             Invite
           </Button>
         </form>
@@ -103,7 +105,7 @@ export function CanvasCollaboration({
             </span>
             {state.role === "owner" && (
               <Button
-                size="sm"
+                size="xs"
                 variant="ghost"
                 disabled={busy}
                 onClick={() =>
@@ -130,7 +132,8 @@ export function CanvasCollaboration({
           });
         }}
       >
-        <CanvasInput
+        <Input
+          density="compact"
           aria-label="Canvas comment"
           value={comment}
           maxLength={2000}
@@ -138,7 +141,7 @@ export function CanvasCollaboration({
           placeholder={selected.length === 1 ? "Comment on selected item" : "Comment on this board"}
           className="flex-1"
         />
-        <Button size="sm" disabled={busy || !comment.trim()}>
+        <Button size="xs" disabled={busy || !comment.trim()}>
           {busy ? <Loader2 className="size-3 animate-spin" /> : "Comment"}
         </Button>
       </form>

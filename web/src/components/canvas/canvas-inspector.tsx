@@ -1,5 +1,7 @@
 import { FileText, Flag, GripVertical, SlidersHorizontal, Unplug } from "lucide-react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import { canvasOutputType } from "@/lib/canvas";
 import {
@@ -15,15 +17,14 @@ import { taskInputs, taskOf } from "@/lib/canvas-tasks";
 import type { ManagedFile } from "@/lib/files";
 import { mediaAspectRatio } from "@/lib/media-info";
 import { cn, formatBytes } from "@/lib/utils";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasSelect } from "./canvas-select";
 import { CanvasVersionReview } from "./canvas-versions";
 
 export function MediaDetails({ sessionId, file }: { sessionId: string; file: ManagedFile }) {
   const { data } = useFileMediaInfo(sessionId, file, /^(video|audio|image)\//.test(file.mime));
   return (
-    <span className="block truncate text-[10px] tabular-nums text-muted-foreground">
+    <span className="block truncate text-caption tabular-nums text-muted-foreground">
       {[
         data?.duration_seconds && `${Number(data.duration_seconds.toFixed(2))}s`,
         data?.width && data.height && `${data.width}×${data.height}`,
@@ -142,7 +143,7 @@ export function InspectorInputs({
                     className="size-11 [&>img]:object-cover"
                   />
                 ) : (
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded bg-muted text-[10px] uppercase">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded bg-muted text-caption uppercase">
                     {canvasOutputType(input)}
                   </span>
                 )}
@@ -155,7 +156,7 @@ export function InspectorInputs({
                 </span>
               </button>
               <Button
-                size="icon-sm"
+                size="icon-xs"
                 variant="ghost"
                 disabled={readonly}
                 aria-label={`Disconnect ${name}`}
@@ -172,7 +173,7 @@ export function InspectorInputs({
             {creative && (
               <details className="group mt-1">
                 <summary
-                  className="flex cursor-pointer list-none items-center gap-1.5 px-1 text-[10px] text-muted-foreground hover:text-primary [&::-webkit-details-marker]:hidden"
+                  className="flex cursor-pointer list-none items-center gap-1.5 px-1 text-caption text-muted-foreground hover:text-primary [&::-webkit-details-marker]:hidden"
                   aria-label={`Reference settings for ${name}`}
                 >
                   <SlidersHorizontal className="size-3" />
@@ -211,7 +212,8 @@ export function InspectorInputs({
                   </label>
                   <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
                     Strength
-                    <CanvasInput
+                    <Input
+                      density="compact"
                       aria-label={`Reference strength for ${name}`}
                       type="range"
                       min={0}
@@ -234,7 +236,7 @@ export function InspectorInputs({
                       {Math.round((edge.strength ?? 1) * 100)}%
                     </span>
                   </label>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     Creative guidance for Chat. Model support varies.
                   </p>
                 </fieldset>
@@ -281,7 +283,7 @@ export function InspectorResults({ store, node, readonly, media }: Props) {
               ) : (
                 <FileText className="size-4" />
               )}
-              <span className="absolute bottom-0 left-0 flex gap-1 rounded bg-background/90 px-1 text-[10px]">
+              <span className="absolute bottom-0 left-0 flex gap-1 rounded bg-background/90 px-1 text-caption">
                 v{i + 1}
                 {v.id === node.final_version && (
                   <Flag aria-label="Final" className="size-3 text-primary" />

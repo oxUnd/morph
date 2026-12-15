@@ -1,14 +1,23 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { fieldVariants } from "./field";
 
-export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
+export function Textarea({
+  className,
+  variant = "field",
+  ...props
+}: ComponentProps<"textarea"> & { variant?: "field" | "embedded" }) {
   return (
     <textarea
       data-slot="textarea"
-      className={cn(
-        "flex min-h-16 w-full resize-none rounded-md border border-input bg-input-background px-3 py-2 text-sm shadow-sm outline-none transition-[color,box-shadow,border-color] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground",
-        className,
-      )}
+      className={
+        variant === "embedded"
+          ? cn(
+              "block w-full min-w-0 resize-none bg-transparent caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              className,
+            )
+          : cn("flex w-full resize-none", fieldVariants({ density: "multiline" }), className)
+      }
       {...props}
     />
   );

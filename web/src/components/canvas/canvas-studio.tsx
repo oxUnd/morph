@@ -22,6 +22,8 @@ import {
   Video,
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
 import {
@@ -37,8 +39,7 @@ import type { CanvasExportFormat, CanvasExportOptions } from "@/lib/canvas-expor
 import { importCanvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { appendCanvas } from "@/lib/canvas-template";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasCloudTemplates } from "./canvas-library";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 import { CanvasSelect } from "./canvas-select";
@@ -148,7 +149,7 @@ export function CanvasStudio({
       }}
       trigger={
         <Button
-          size="sm"
+          size="toolbar"
           variant="secondary"
           disabled={readonly}
           aria-label="Add to canvas"
@@ -162,7 +163,7 @@ export function CanvasStudio({
     >
       <div className="mb-2 flex gap-1 rounded-lg bg-muted p-1">
         <Button
-          size="sm"
+          size="xs"
           variant={tab === "add" ? "outline" : "ghost"}
           className="flex-1"
           aria-pressed={tab === "add"}
@@ -171,7 +172,7 @@ export function CanvasStudio({
           Create
         </Button>
         <Button
-          size="sm"
+          size="xs"
           variant={tab === "templates" ? "outline" : "ghost"}
           className="flex-1"
           aria-pressed={tab === "templates"}
@@ -193,9 +194,10 @@ export function CanvasStudio({
               ] as const
             ).map(({ kind, icon: Icon, label }) => (
               <Button
+                size="tile"
                 key={kind}
                 variant="ghost"
-                className="h-12 flex-col gap-1 rounded-md bg-muted/40 text-[11px] [&_svg]:size-4"
+                className="bg-muted/40"
                 aria-label={`Add ${kind} generation node`}
                 onClick={() => add(kind)}
               >
@@ -247,7 +249,7 @@ export function CanvasStudio({
             <div key={template.name} className="mb-1 flex items-center gap-1">
               <Button
                 variant="ghost"
-                size="sm"
+                size="xs"
                 className="min-w-0 flex-1 justify-start truncate"
                 onClick={() => {
                   try {
@@ -266,7 +268,7 @@ export function CanvasStudio({
               </Button>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon-xs"
                 aria-label={`Delete template ${template.name}`}
                 onClick={() => {
                   try {
@@ -320,17 +322,18 @@ export function CanvasStudio({
               {selected.length ? "Save selection" : "Save this board"}
             </label>
             <div className="mt-2 flex gap-2">
-              <CanvasInput
+              <Input
+                density="compact"
                 id={`template-name-${store.sessionId}`}
                 aria-label="Workflow template name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 maxLength={80}
                 placeholder="Template name"
-                className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                className="flex-1"
               />
               <Button
-                size="sm"
+                size="xs"
                 disabled={!name.trim() || !state.document.items.length}
                 aria-label="Save selection"
               >
@@ -363,7 +366,7 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
       trigger={
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon-xs"
           aria-label="More selection actions"
           title="Selection actions"
         >
@@ -430,7 +433,7 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
             {["left", "center", "right", "top", "middle", "bottom"].map((direction) => (
               <Button
                 key={direction}
-                size="sm"
+                size="xs"
                 variant="ghost"
                 disabled={readonly}
                 onClick={() => {
@@ -524,7 +527,12 @@ export function CanvasBoardMenu({
         label="Canvas options"
         align="end"
         trigger={
-          <Button size="icon-sm" variant="ghost" aria-label="Canvas options" title="Canvas options">
+          <Button
+            size="toolbar-icon"
+            variant="ghost"
+            aria-label="Canvas options"
+            title="Canvas options"
+          >
             <MoreHorizontal />
           </Button>
         }
@@ -557,7 +565,8 @@ export function CanvasBoardMenu({
         <CanvasMenuHeading>View</CanvasMenuHeading>
         <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
           <span>Snap to grid</span>
-          <CanvasInput
+          <Input
+            density="compact"
             type="checkbox"
             aria-label="Snap"
             checked={state.document.settings?.snap ?? false}
@@ -572,7 +581,8 @@ export function CanvasBoardMenu({
         </label>
         <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
           <span>Show minimap</span>
-          <CanvasInput
+          <Input
+            density="compact"
             type="checkbox"
             aria-label="Show minimap"
             checked={minimap}
@@ -582,7 +592,8 @@ export function CanvasBoardMenu({
         {allowCollect && (
           <label className="flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-xs hover:bg-accent">
             <span>Follow new results</span>
-            <CanvasInput
+            <Input
+              density="compact"
               type="checkbox"
               aria-label="Follow results"
               checked={state.document.settings?.autoCollect ?? false}
@@ -649,7 +660,7 @@ export function CanvasBoardMenu({
             ]}
           />
         </label>
-        <p className="px-3 py-1 text-[10px] text-muted-foreground">
+        <p className="px-3 py-1 text-caption text-muted-foreground">
           Raster exports fit within 8192 px / 32 megapixels. JSON and ZIP contain the whole project.
         </p>
         {(["png", "svg", "pdf", "json", "zip"] as const).map((format) => (
@@ -676,7 +687,7 @@ export function CanvasBoardMenu({
           </CanvasMenuAction>
         ))}
       </CanvasMenu>
-      <input
+      <Input
         ref={input}
         type="file"
         accept="application/json,.json,application/zip,.zip"

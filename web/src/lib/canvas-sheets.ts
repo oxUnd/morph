@@ -1,6 +1,7 @@
 import { api } from "./api";
 import {
   bounds,
+  CANVAS_CARD_HEADER_HEIGHT,
   CANVAS_LIMIT,
   type CanvasDocument,
   type CanvasItem,
@@ -74,7 +75,10 @@ async function save(
   );
   if (blob.size > 64 * 1024 * 1024)
     throw new Error("The PNG exceeds 64 MiB. Use a smaller output.");
-  const height = Math.max(120, Math.min(2400, 24 + (width * canvas.height) / canvas.width));
+  const height = Math.max(
+    120,
+    Math.min(2400, CANVAS_CARD_HEADER_HEIGHT + (width * canvas.height) / canvas.width),
+  );
   canvas.width = 0;
   const file = await api.uploadFile(store.sessionId, new File([blob], name, { type: "image/png" }));
   return {
@@ -129,14 +133,17 @@ export async function createSheet(
       const width = Math.min(
         280,
         Math.floor((2352 - 24 * (columns - 1)) / columns),
-        Math.floor(((2352 / rows - 48) * image.width * rows) / (image.height * columns)),
+        Math.floor(
+          ((2352 / rows - 24 - CANVAS_CARD_HEADER_HEIGHT) * image.width * rows) /
+            (image.height * columns),
+        ),
       );
       if (width < 160)
         throw new Error("These tall tiles will not fit one frame. Use more rows or fewer columns.");
       const cell = Math.max(
         120,
         Math.ceil((width * Math.ceil(image.height / rows)) / Math.floor(image.width / columns)) +
-          24,
+          CANVAS_CARD_HEADER_HEIGHT,
       );
       if (48 + rows * (cell + 24) > 2400) throw new Error("Tiles exceed the frame height.");
       const frame: Frame = {

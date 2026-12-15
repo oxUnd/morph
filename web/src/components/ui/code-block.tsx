@@ -32,15 +32,14 @@ export function CodeBlock({
         className,
       )}
     >
-      <div className="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1 text-[11px] text-muted-foreground">
+      <div className="flex min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1 text-caption text-muted-foreground">
         <span className="min-w-0 truncate" title={label}>
           {label}
         </span>
         <Button
           aria-label={`Copy ${label.toLowerCase()}`}
           variant="ghost"
-          size="icon-sm"
-          className="size-6 shrink-0"
+          size="icon-xs"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
@@ -68,7 +67,7 @@ export function CodeBlock({
       </section>
       {long && (
         <button
-          className="w-full border-t border-border bg-muted/50 px-3 py-1.5 text-left text-[11px] text-primary hover:bg-muted"
+          className="w-full border-t border-border bg-muted/50 px-3 py-1.5 text-left text-caption text-primary hover:bg-muted"
           type="button"
           onClick={() => setExpanded(!expanded)}
         >

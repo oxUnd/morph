@@ -1,6 +1,8 @@
-import { Copy, ExternalLink, Link2, Loader2, X } from "lucide-react";
+import { Copy, ExternalLink, Link2, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
@@ -104,19 +106,17 @@ export function ResponseShare({
   }
 
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       aria-labelledby="share-response-title"
       onClose={onClose}
-      className="m-auto w-[min(440px,calc(100%-32px))] rounded-xl border border-border bg-popover p-5 text-foreground shadow-xl backdrop:bg-black/25"
+      className="w-[min(440px,calc(100%-32px))]"
     >
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 id="share-response-title" className="text-base font-medium">
           Share this response
         </h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Close sharing" onClick={onClose}>
-          <X />
-        </Button>
+        <CloseButton aria-label="Close sharing" onClick={onClose} />
       </div>
       <p className="text-sm leading-6 text-muted-foreground">
         Only this response is included. Anyone with the link can view it without signing in. Other
@@ -124,7 +124,7 @@ export function ResponseShare({
       </p>
       {!link && references.length > 0 && (
         <label className="my-4 flex items-center gap-2 text-sm">
-          <input
+          <Input
             type="checkbox"
             checked={files}
             disabled={busy}
@@ -209,6 +209,6 @@ export function ResponseShare({
           {error}
         </p>
       )}
-    </dialog>
+    </Dialog>
   );
 }

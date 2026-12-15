@@ -1,8 +1,8 @@
 import { Check, FileText, FolderOpen, Loader2, Plus, Upload, X } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import { canvasBoardItems, canvasInputLabel } from "@/lib/canvas-creative";
-import { CanvasButton as Button } from "./canvas-button";
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 import { outputIcons } from "./canvas-prompt";
 import { ReferenceMeter, type ReferenceUsage } from "./canvas-reference-limits";
@@ -43,7 +43,7 @@ export function CanvasCreationReferences({
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button type="button" variant="secondary" className="h-7 gap-1.5 rounded-md px-2 text-xs">
+        <Button size="compact" type="button" variant="secondary" className="gap-1.5">
           {uploading ? <Loader2 className="animate-spin" /> : <Plus />}
           {uploading ? "Uploading…" : "Add references"}
         </Button>
@@ -64,13 +64,14 @@ export function CanvasCreationReferences({
             const selected = ids.has(item.id);
             return (
               <Button
+                size="sm"
                 key={item.id}
                 type="button"
                 variant="ghost"
                 aria-pressed={selected}
                 disabled={!selected && usage?.blocked(item)}
                 onClick={() => toggle(item.id)}
-                className="h-8 w-full justify-start gap-2 px-2 text-left aria-pressed:text-primary"
+                className="w-full justify-start gap-2 px-2 text-left aria-pressed:text-primary"
                 title={label}
               >
                 <Icon />
@@ -97,7 +98,7 @@ export function CanvasCreationReferences({
             return (
               <span
                 key={item.id}
-                className="flex min-w-0 max-w-full items-center gap-1 rounded-md bg-accent pl-2 text-[11px] text-accent-foreground"
+                className="flex min-w-0 max-w-full items-center gap-1 rounded-md bg-accent pl-2 text-caption text-accent-foreground"
                 title={label}
               >
                 <Icon aria-hidden className="size-3.5 shrink-0" />
@@ -105,7 +106,7 @@ export function CanvasCreationReferences({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon-xs"
                   aria-label={`Remove reference ${label}`}
                   onClick={() => toggle(item.id)}
                   className="hover:bg-primary/10"
@@ -117,6 +118,7 @@ export function CanvasCreationReferences({
           })}
           {inputs.length > previewCount && (
             <Button
+              size="xs"
               type="button"
               variant="ghost"
               aria-expanded={showAll}

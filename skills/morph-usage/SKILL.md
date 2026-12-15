@@ -150,7 +150,7 @@ Do not assume an older installed binary supports unreleased source changes.
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,
   stable sibling/page order and optional explicit reading order through node_ids,
-  distributed directional connections with guarded inspect/disconnect,
+  distributed connections with matching on-screen and exported arrows, guarded inspect/disconnect,
   card search by name/content/ID, view-only branch focus and matching exports,
   revision from chosen results, single-result preview or two-version comparison with Swap versions, Details and X/Escape close,
   rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,
@@ -177,7 +177,9 @@ Do not assume an older installed binary supports unreleased source changes.
   offline drafts, selective undo, drag previews and viewer access,
   atomic revisions, sharing/comments,
   canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
-  unified panel headers and card frames, right-side file-manager previews, compact Add menu,
+  uniform card titles, diagonal resize handles, automatic panning when a pane
+  opens, shared panel headers and
+  responsive toolbar controls, right-side file-manager previews, compact Add menu,
   contextual selection/properties, right-click actions, draft context, autosave, retry
   editable zoom percentages, fixed magnification steps,
   and undo/redo; `*morph-web-canvas*` in `morph-fastcgi.txt`),

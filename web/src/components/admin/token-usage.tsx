@@ -3,6 +3,7 @@ import { CalendarDays, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import { presetRange, rangeLabel, utcDate, validRange } from "@/lib/usage-dates";
@@ -81,8 +82,7 @@ export function TokenUsagePanel() {
             <CalendarDays className="size-3.5" />
             Date range
           </span>
-          <select
-            className="h-9 rounded-md border border-input bg-input-background px-2 text-sm text-foreground"
+          <NativeSelect
             value={preset}
             onChange={(event) => {
               setPreset(event.target.value);
@@ -94,7 +94,7 @@ export function TokenUsagePanel() {
             <option value="month">This month</option>
             <option value="all">All time</option>
             <option value="custom">Custom</option>
-          </select>
+          </NativeSelect>
         </label>
         <label htmlFor={`${id}-from`} className="grid gap-1.5 text-xs text-muted-foreground">
           From (UTC)
@@ -108,7 +108,7 @@ export function TokenUsagePanel() {
               setPreset("custom");
               setDraft((current) => ({ ...current, from: event.target.value }));
             }}
-            className="h-9 w-auto text-sm text-foreground"
+            className="w-auto"
           />
         </label>
         <label htmlFor={`${id}-to`} className="grid gap-1.5 text-xs text-muted-foreground">
@@ -123,16 +123,10 @@ export function TokenUsagePanel() {
               setPreset("custom");
               setDraft((current) => ({ ...current, to: event.target.value }));
             }}
-            className="h-9 w-auto text-sm text-foreground"
+            className="w-auto"
           />
         </label>
-        <Button
-          type="submit"
-          variant="outline"
-          size="sm"
-          className="h-9"
-          disabled={query.isFetching}
-        >
+        <Button type="submit" variant="outline" size="default" disabled={query.isFetching}>
           Apply dates
         </Button>
       </form>

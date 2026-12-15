@@ -6,11 +6,12 @@ import {
   RefreshCw,
   TerminalSquare,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
 import { CodeBlock } from "@/components/ui/code-block";
+import { PanelToggle } from "@/components/ui/panel-toggle";
 import type { SessionJobs } from "@/hooks/use-session-jobs";
 import { errorMessage } from "@/lib/api";
 import { jobDuration, jobLabel, jobRunning, type ProcessJob } from "@/lib/jobs";
@@ -18,17 +19,14 @@ import { cn } from "@/lib/utils";
 
 export function JobsButton({ jobs }: { jobs: SessionJobs }) {
   return (
-    <Button
-      size="sm"
-      variant={jobs.open ? "secondary" : "ghost"}
-      aria-label="View background jobs"
-      aria-expanded={jobs.open}
+    <PanelToggle
+      icon={TerminalSquare}
+      label="Jobs"
+      open={jobs.open}
+      accessibleLabel="View background jobs"
+      count={jobs.count}
       onClick={() => jobs.setOpen(!jobs.open)}
-    >
-      <TerminalSquare />
-      <span className="hidden @min-[600px]/chat:inline">Jobs</span>
-      {jobs.count > 0 && <span className="tabular-nums">{jobs.count}</span>}
-    </Button>
+    />
   );
 }
 
@@ -85,15 +83,11 @@ export function JobsPanel({ jobs, onInspect }: { jobs: SessionJobs; onInspect: (
           />
         </button>
         {jobs.open && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <CloseButton
             className="mr-1"
             aria-label="Close background jobs"
             onClick={() => jobs.setOpen(false)}
-          >
-            <X />
-          </Button>
+          />
         )}
       </div>
       {jobs.open && (
@@ -105,7 +99,7 @@ export function JobsPanel({ jobs, onInspect }: { jobs: SessionJobs; onInspect: (
           tabIndex={0}
           className="max-h-[min(40dvh,24rem)] overflow-auto overscroll-contain px-3 pb-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <div className="mb-1 flex items-center justify-between gap-2 text-caption text-muted-foreground">
             <span>Current conversation</span>
             <Button
               variant="ghost"

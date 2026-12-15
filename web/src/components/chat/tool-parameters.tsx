@@ -1,6 +1,8 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Braces, X } from "lucide-react";
+import { Braces } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { CloseButton } from "@/components/ui/close-button";
+import { PopoverContent } from "@/components/ui/popover";
 import { formatMaybeJson } from "@/lib/utils";
 
 function ParameterLines({ text }: { text: string }) {
@@ -63,52 +65,44 @@ export function ToolParameters({ tool, args }: { tool: string; args: unknown }) 
           <Braces aria-hidden="true" className="size-3" />
         </button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          aria-label={`${tool} parameters`}
-          collisionPadding={12}
-          sideOffset={4}
-          align="start"
-          onOpenAutoFocus={(event) => {
-            if (mode === "hover") event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            if (
-              !(
-                event.target instanceof HTMLElement && event.target.contains(document.activeElement)
-              )
-            )
-              event.preventDefault();
-          }}
-          onPointerEnter={cancelClose}
-          onPointerLeave={leave}
-          onPointerDownCapture={() => {
-            cancelClose();
-            setMode("pinned");
-          }}
-          className="z-50 flex max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-[min(30rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+      <PopoverContent
+        aria-label={`${tool} parameters`}
+        sideOffset={4}
+        align="start"
+        onOpenAutoFocus={(event) => {
+          if (mode === "hover") event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (
+            !(event.target instanceof HTMLElement && event.target.contains(document.activeElement))
+          )
+            event.preventDefault();
+        }}
+        onPointerEnter={cancelClose}
+        onPointerLeave={leave}
+        onPointerDownCapture={() => {
+          cancelClose();
+          setMode("pinned");
+        }}
+        className="flex max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-[min(30rem,calc(100vw-1.5rem))] flex-col overflow-hidden"
+      >
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs">
+          <Braces aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          <strong className="truncate">{tool} parameters</strong>
+          <Popover.Close asChild>
+            <CloseButton className="ml-auto" aria-label="Close parameters" />
+          </Popover.Close>
+        </div>
+        <pre
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Support keyboard scrolling for long arguments.
+          tabIndex={0}
+          className="tool-parameters min-h-0 select-text overflow-y-auto overscroll-contain whitespace-pre-wrap p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] [scrollbar-gutter:stable]"
         >
-          <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs">
-            <Braces aria-hidden="true" className="size-4 shrink-0 text-primary" />
-            <strong className="truncate">{tool} parameters</strong>
-            <Popover.Close
-              aria-label="Close parameters"
-              className="ml-auto rounded p-1 hover:bg-muted"
-            >
-              <X className="size-4" />
-            </Popover.Close>
-          </div>
-          <pre
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: Support keyboard scrolling for long arguments.
-            tabIndex={0}
-            className="tool-parameters min-h-0 select-text overflow-y-auto overscroll-contain whitespace-pre-wrap p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] [scrollbar-gutter:stable]"
-          >
-            {mode !== "closed" && (
-              <ParameterLines text={formatMaybeJson(args) || "Parameters unavailable."} />
-            )}
-          </pre>
-        </Popover.Content>
-      </Popover.Portal>
+          {mode !== "closed" && (
+            <ParameterLines text={formatMaybeJson(args) || "Parameters unavailable."} />
+          )}
+        </pre>
+      </PopoverContent>
     </Popover.Root>
   );
 }

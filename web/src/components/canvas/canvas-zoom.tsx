@@ -1,7 +1,8 @@
 import { Maximize, Minus, Plus } from "lucide-react";
 import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { CANVAS_ZOOM_MAX, CANVAS_ZOOM_MIN } from "@/lib/canvas";
-import { CanvasButton as Button } from "./canvas-button";
 
 const zoomLevels = [CANVAS_ZOOM_MIN, 0.25, 0.5, 1, 2, CANVAS_ZOOM_MAX] as const;
 
@@ -32,7 +33,7 @@ export function CanvasZoom({
       className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded border border-border bg-card p-1 shadow-sm"
     >
       <Button
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
         aria-label="Zoom out"
         disabled={smaller === undefined}
@@ -40,14 +41,15 @@ export function CanvasZoom({
       >
         <Minus />
       </Button>
-      <span className="flex h-6 items-center rounded text-[11px] tabular-nums focus-within:ring-2 focus-within:ring-ring">
-        <input
+      <span className="flex h-6 items-center rounded text-caption tabular-nums">
+        <Input
           type="text"
+          density="inline"
           inputMode="decimal"
           aria-label="Canvas zoom percentage"
           title="Zoom (15–300%) · Enter to apply · Escape to cancel"
           value={draft ?? percentage}
-          className="h-full w-12 min-w-0 bg-transparent pl-1 text-right outline-none"
+          className="w-12 pl-1 text-right"
           onFocus={(event) => {
             cancelled.current = false;
             changed.current = false;
@@ -85,7 +87,7 @@ export function CanvasZoom({
         {percentage}%
       </span>
       <Button
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
         aria-label="Zoom in"
         disabled={larger === undefined}
@@ -94,7 +96,7 @@ export function CanvasZoom({
         <Plus />
       </Button>
       <Button
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
         aria-label="Fit all canvas items"
         title="Fit all (0)"

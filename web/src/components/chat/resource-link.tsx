@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { FileText, Frame, LayoutTemplate, PanelsTopLeft, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { FileLink } from "@/components/files/file-link";
+import { CloseButton } from "@/components/ui/close-button";
+import { PopoverContent } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { canvasSelection } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
@@ -41,45 +43,39 @@ function TemplateReference({
           {children}
         </button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          aria-label="Template reference preview"
-          side="top"
-          collisionPadding={12}
-          className="z-50 max-h-[70dvh] w-[min(26rem,calc(100vw-2rem))] overflow-auto rounded-lg border border-border bg-popover p-3 text-xs shadow-lg"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <strong>{resource.name}</strong>
-            <Popover.Close
-              className="rounded px-2 py-1 hover:bg-muted"
-              aria-label="Close template preview"
-            >
-              ×
-            </Popover.Close>
-          </div>
-          {query.isPending && <p role="status">Loading template…</p>}
-          {query.isError && <p role="alert">This template is unavailable or access was revoked.</p>}
-          {items.map((item) => (
-            <div key={item.id} className="mt-2 rounded border border-border p-2">
-              <div className="flex items-center gap-1.5">
-                <ResourceIcon kind={item.kind} />
-                <span className="truncate font-medium">{canvasReferenceLabel(item)}</span>
-                <span className="ml-auto text-muted-foreground">{item.kind}</span>
-              </div>
-              {item.kind === "note" && (
-                <p className="mt-1 line-clamp-4 whitespace-pre-wrap text-muted-foreground">
-                  {item.text}
-                </p>
-              )}
-              {item.kind === "generation" && (
-                <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-muted-foreground">
-                  {item.prompt}
-                </p>
-              )}
+      <PopoverContent
+        aria-label="Template reference preview"
+        side="top"
+        className="max-h-[70dvh] w-[min(26rem,calc(100vw-2rem))] p-3 text-xs"
+      >
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <strong>{resource.name}</strong>
+          <Popover.Close asChild>
+            <CloseButton aria-label="Close template preview" />
+          </Popover.Close>
+        </div>
+        {query.isPending && <p role="status">Loading template…</p>}
+        {query.isError && <p role="alert">This template is unavailable or access was revoked.</p>}
+        {items.map((item) => (
+          <div key={item.id} className="mt-2 rounded border border-border p-2">
+            <div className="flex items-center gap-1.5">
+              <ResourceIcon kind={item.kind} />
+              <span className="truncate font-medium">{canvasReferenceLabel(item)}</span>
+              <span className="ml-auto text-muted-foreground">{item.kind}</span>
             </div>
-          ))}
-        </Popover.Content>
-      </Popover.Portal>
+            {item.kind === "note" && (
+              <p className="mt-1 line-clamp-4 whitespace-pre-wrap text-muted-foreground">
+                {item.text}
+              </p>
+            )}
+            {item.kind === "generation" && (
+              <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-muted-foreground">
+                {item.prompt}
+              </p>
+            )}
+          </div>
+        ))}
+      </PopoverContent>
     </Popover.Root>
   );
 }

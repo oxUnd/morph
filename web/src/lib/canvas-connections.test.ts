@@ -35,10 +35,30 @@ describe("adaptive canvas connections", () => {
     });
   });
 
+  it.each([
+    [120, 75, "120,115 112,119 112,111", "L112 115", "L120 115"],
+    [-120, 75, "-20,115 -12,111 -12,119", "L-12 115", "L-20 115"],
+    [95, 100, "145,100 141,92 149,92", "L145 92", "L145 100"],
+    [95, -100, "145,-20 149,-12 141,-12", "L145 -12", "L145 -20"],
+  ] as const)("joins the arrow base on steep links to (%s, %s)", (x, y, arrow, base, tip) => {
+    const edge = canvasConnectionGeometry(source, { ...source, x, y });
+    expect(edge.arrow).toBe(arrow);
+    expect(edge.path.endsWith(base)).toBe(true);
+    expect(edge.hitPath.endsWith(tip)).toBe(true);
+  });
+
+  it("fits narrow gaps without reversing the arrow", () => {
+    expect(canvasConnectionGeometry(source, { ...source, x: 110 }).arrow).toBe(
+      "110,40 105,42.5 105,37.5",
+    );
+    expect(canvasConnectionGeometry(source, { ...source, x: 103 }).arrow).toBeNull();
+  });
+
   it.each([source, { ...source, x: 100 }, { ...source, x: 20, y: 30 }])(
     "keeps touching and overlapping cards finite without an outward loop",
     (target) => {
       const geometry = canvasConnectionGeometry(source, target);
+      expect(geometry.arrow).toBeNull();
       expect(geometry.path).not.toMatch(/NaN|Infinity/);
       const coordinates = geometry.path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
       for (let index = 0; index < coordinates.length; index += 2) {

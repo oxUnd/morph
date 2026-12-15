@@ -2,7 +2,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
-import { PanelHeader } from "@/components/ui/panel-header";
+import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { agentRunning, type SessionAgents } from "@/hooks/use-session-agents";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useTranscriptScroll } from "@/hooks/use-transcript-scroll";
@@ -64,10 +64,10 @@ export function AgentFeed({
           <ArrowLeft />
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-medium" title={agent.agent_id}>
+          <PanelTitle as="h1" title={agent.agent_id}>
             {agent.agent_id}
-          </h1>
-          <p className="text-[11px] text-muted-foreground">{agentStatus(agent)}</p>
+          </PanelTitle>
+          <p className="text-caption text-muted-foreground">{agentStatus(agent)}</p>
         </div>
         <Button
           size="icon-sm"

@@ -56,12 +56,24 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --text-caption: 0.6875rem;
+  --text-detail: 0.8125rem;
+  --text-reading: 0.9375rem;
+  --text-brand: 1.1875rem;
+  --text-display: clamp(2rem, 4.2vw, 3.75rem);
+  --text-page: 1.75rem;
+  --spacing-panel: 3.75rem;
+  --spacing-masthead: 4.5rem;
+}
+
 @theme inline {
   --font-sans:
     "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
     "IBM Plex Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
 
+  --color-chart-output: var(--chart-output);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -104,6 +116,7 @@
 
 :root {
   color-scheme: light;
+  --chart-output: #2b7bbb;
   --background: #fafaf7;
   --foreground: #18211f;
   --card: #fff;
@@ -140,6 +153,7 @@
 
 .dark {
   color-scheme: dark;
+  --chart-output: #6ee7b7;
   --background: #171b20;
   --foreground: #e1e7ed;
   --card: #1d232b;
@@ -261,24 +275,24 @@
 
 .prose-morph {
   overflow-wrap: anywhere;
-  font-size: 15px;
+  font-size: var(--text-reading);
   line-height: 1.72;
   color: var(--foreground);
 }
 
 .prose-morph.canvas-markdown {
   user-select: text;
-  font-size: 11px;
+  font-size: var(--text-caption);
   line-height: 1.5;
 }
 
 .prose-morph.choice-markdown {
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 
 .prose-morph.interaction-markdown {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--muted-foreground);
 }
@@ -426,7 +440,7 @@
   background: transparent;
   padding: 0;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.65;
   color: color-mix(in oklch, var(--foreground) 88%, var(--muted-foreground));
 }

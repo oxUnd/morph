@@ -19,7 +19,6 @@ import {
   Unlock,
   Unplug,
   Upload,
-  X,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -31,6 +30,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
 import { errorMessage } from "@/lib/api";
 import {
   bounds,
@@ -61,7 +62,6 @@ import { tidyCanvas } from "@/lib/canvas-layout";
 import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { cn } from "@/lib/utils";
-import { CanvasButton as Button } from "./canvas-button";
 import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-frame";
@@ -230,6 +230,24 @@ export function CanvasViewport({
   const displayed = (readonly ? allDisplayed : visibleLayout(allDisplayed, reveal)).filter(
     (item) => !focusedIds || focusedIds.includes(item.id),
   );
+  // A side pane can open on pointer down. Keep the gesture's coordinate
+  // system stable until release, then reveal the card without changing zoom.
+  const previousWidth = useRef(0);
+  useLayoutEffect(() => {
+    const width = viewportSize.width;
+    const before = previousWidth.current;
+    if (gesture.current && width < before) return;
+    previousWidth.current = visible ? width : 0;
+    if (!visible || !width || width >= before || selected.length !== 1) return;
+    const item = displayed.find((candidate) => candidate.id === selected[0]);
+    if (!item) return;
+    const padding = 16;
+    const left = view.x + item.x * view.zoom;
+    const right = left + item.width * view.zoom;
+    const shift = right + padding - width;
+    if (shift > 0 && right <= before && left - shift >= padding)
+      setView((current) => ({ ...current, x: current.x - shift }));
+  });
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   const [wiringError, setWiringError] = useState("");
   const wires = useCanvasWires(
@@ -1092,13 +1110,12 @@ export function CanvasViewport({
             )
             .flatMap((c) =>
               ([true, false] as const).map((reverse) => (
-                <Button
-                  variant="ghost"
+                <button
                   type="button"
                   data-canvas-control
                   key={String(reverse)}
                   aria-label={reverse ? "Reconnect source" : "Reconnect target"}
-                  className="absolute z-20 size-3 touch-none cursor-crosshair rounded-full border-2 border-primary bg-card ring-2 ring-background"
+                  className="absolute z-20 size-3 touch-none cursor-crosshair hover:bg-accent rounded-full border-2 border-primary bg-card ring-2 ring-background"
                   style={{
                     left: reverse ? c.x : c.endX,
                     top: reverse ? c.y : c.endY,
@@ -1126,10 +1143,11 @@ export function CanvasViewport({
               <>
                 {item.kind === "frame" && item.collapsed && !readonly && (
                   <Button
+                    size="xs"
                     variant="ghost"
                     type="button"
                     data-canvas-control
-                    className="absolute right-0 top-0 flex h-6 items-center rounded bg-card px-1.5 text-[10px] text-primary hover:bg-accent"
+                    className="absolute right-0 top-0 bg-card text-primary"
                     aria-label={`Expand ${item.title}`}
                     onClick={() =>
                       store.edit(
@@ -1290,7 +1308,7 @@ export function CanvasViewport({
               <div
                 aria-hidden="true"
                 key={`preview:${peer.id}:${rect.id}`}
-                className="pointer-events-none absolute z-20 rounded-lg border-2 border-teal-500 bg-teal-500/10"
+                className="pointer-events-none absolute z-20 rounded-lg border-2 border-primary bg-primary/10"
                 style={{
                   left: rect.x,
                   top: rect.y,
@@ -1307,7 +1325,7 @@ export function CanvasViewport({
             .map((item) => (
               <div
                 key={`${peer.id}:${item.id}`}
-                className="pointer-events-none absolute rounded border-2 border-dashed border-teal-500"
+                className="pointer-events-none absolute rounded border-2 border-dashed border-primary"
                 style={{
                   left: item.x - 3,
                   top: item.y - 3,
@@ -1322,7 +1340,7 @@ export function CanvasViewport({
             peer.value.cursor && (
               <div
                 key={peer.id}
-                className="pointer-events-none absolute z-30 origin-top-left text-teal-600"
+                className="pointer-events-none absolute z-30 origin-top-left text-primary"
                 style={{
                   left: peer.value.cursor.x,
                   top: peer.value.cursor.y,
@@ -1330,7 +1348,7 @@ export function CanvasViewport({
                 }}
               >
                 <MousePointer2 aria-hidden="true" className="size-4" />
-                <span className="rounded bg-card px-1 text-[11px]">
+                <span className="rounded bg-card px-1 text-caption">
                   {peer.value.username || "Collaborator"}
                 </span>
               </div>
@@ -1371,36 +1389,43 @@ export function CanvasViewport({
                 root.current?.focus();
               }
             }}
-            className="absolute left-3 top-3 z-20 max-w-[calc(100%-1.5rem)] rounded border border-border bg-card p-2 text-[11px] shadow-md"
+            className="absolute left-3 top-3 z-20 max-w-[calc(100%-1.5rem)] rounded border border-border bg-card p-2 text-caption shadow-md"
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1 break-words">
-                <Button variant="link" type="button" onClick={() => revealReference(source.id)}>
+                <Button
+                  size="inline"
+                  variant="link"
+                  type="button"
+                  onClick={() => revealReference(source.id)}
+                >
                   {canvasReferenceLabel(source)}
                 </Button>
                 <span aria-hidden="true"> → </span>
-                <Button variant="link" type="button" onClick={() => revealReference(target.id)}>
+                <Button
+                  size="inline"
+                  variant="link"
+                  type="button"
+                  onClick={() => revealReference(target.id)}
+                >
                   {canvasReferenceLabel(target)}
                 </Button>
-                <p className="mt-1 text-[10px] text-muted-foreground">
+                <p className="mt-1 text-caption text-muted-foreground">
                   {edge.role?.replaceAll("_", " ") ?? "reference"} ·{" "}
                   {Math.round((edge.strength ?? 1) * 100)}% intent strength
                 </p>
               </div>
-              <Button
-                size="icon-sm"
-                variant="ghost"
+              <CloseButton
+                size="icon-xs"
                 aria-label="Close connection details"
                 onClick={() => {
                   setSelectedEdge(null);
                   root.current?.focus();
                 }}
-              >
-                <X />
-              </Button>
+              />
             </div>
             <Button
-              size="sm"
+              size="xs"
               variant="outline"
               className="mt-2"
               disabled={blocked}
@@ -1420,6 +1445,7 @@ export function CanvasViewport({
             {!blocked && (
               <div className="mt-1 flex flex-wrap gap-1">
                 <Button
+                  size="xs"
                   variant="outline"
                   className="touch-none cursor-crosshair"
                   onPointerDown={(e) => wires.begin(e, target, true, edge.id)}
@@ -1427,6 +1453,7 @@ export function CanvasViewport({
                   Drag new source
                 </Button>
                 <Button
+                  size="xs"
                   variant="outline"
                   className="touch-none cursor-crosshair"
                   onPointerDown={(e) => wires.begin(e, source, false, edge.id)}
@@ -1435,6 +1462,7 @@ export function CanvasViewport({
                 </Button>
                 {edge.type !== "file" && (
                   <Button
+                    size="xs"
                     variant="outline"
                     onClick={(e) =>
                       wires.setMenu({
@@ -1455,7 +1483,7 @@ export function CanvasViewport({
               </div>
             )}
             {blocked && (
-              <p className="mt-1 text-[10px] text-muted-foreground">
+              <p className="mt-1 text-caption text-muted-foreground">
                 Read-only, locked or participating in an active workflow.
               </p>
             )}
@@ -1465,6 +1493,7 @@ export function CanvasViewport({
       {wires.menuView}
       {wiringError && (
         <Button
+          size="xs"
           variant="ghost"
           type="button"
           data-canvas-control
@@ -1514,7 +1543,7 @@ export function CanvasViewport({
         className="absolute bottom-3 left-3 flex items-center gap-0.5 rounded border border-border bg-card p-1 shadow-sm"
       >
         <Button
-          size="icon-sm"
+          size="icon-xs"
           variant={tool === "select" ? "secondary" : "ghost"}
           aria-label="Select tool"
           title="Select (V)"
@@ -1524,7 +1553,7 @@ export function CanvasViewport({
           <MousePointer2 />
         </Button>
         <Button
-          size="icon-sm"
+          size="icon-xs"
           variant={tool === "hand" ? "secondary" : "ghost"}
           aria-label="Hand tool"
           title="Pan (H or hold Space)"

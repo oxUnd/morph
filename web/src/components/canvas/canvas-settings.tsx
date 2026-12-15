@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput, CanvasSummary } from "./canvas-fields";
+import { CanvasSummary } from "./canvas-fields";
 import type { Follow } from "./canvas-follow";
 import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
@@ -56,7 +57,7 @@ export function CanvasCreativeSettings({
   } = resultSettings(model, modality, settings, follow);
   const count = settings?.count ?? 1;
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-3 text-[11px]">
+    <fieldset disabled={disabled} className="min-w-0 space-y-3 text-caption">
       <label htmlFor={`${fieldId}-model`} className="block text-muted-foreground">
         Model
         <CanvasSelect
@@ -95,7 +96,7 @@ export function CanvasCreativeSettings({
         {model && (
           <span
             id={`${fieldId}-model-detail`}
-            className="mt-1 block text-[10px] [overflow-wrap:anywhere]"
+            className="mt-1 block text-caption [overflow-wrap:anywhere]"
           >
             {model.model} · {model.provider}
           </span>
@@ -111,6 +112,7 @@ export function CanvasCreativeSettings({
         <p role="status" className="text-destructive">
           Saved settings are not supported by this model.{" "}
           <Button
+            size="inline"
             variant="link"
             type="button"
             className="underline"
@@ -193,7 +195,8 @@ export function CanvasCreativeSettings({
           <div className="mt-2 space-y-2">
             <label className="block text-muted-foreground">
               Style direction
-              <CanvasInput
+              <Input
+                density="compact"
                 aria-label="Generation style"
                 maxLength={2000}
                 value={settings?.style ?? ""}
@@ -205,7 +208,8 @@ export function CanvasCreativeSettings({
             </label>
             <label className="block text-muted-foreground">
               Seed
-              <CanvasInput
+              <Input
+                density="compact"
                 aria-label="Generation seed"
                 type="number"
                 min={0}
@@ -229,6 +233,7 @@ export function CanvasCreativeSettings({
                 The selected adapter does not support seeds.{" "}
                 {settings?.seed !== undefined && (
                   <Button
+                    size="inline"
                     variant="link"
                     type="button"
                     className="underline"
@@ -250,7 +255,7 @@ export function CanvasCreativeSettings({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon-xs"
                 className={delta > 0 ? "order-last" : ""}
                 key={delta}
                 disabled={disabled || count + delta < 1 || count + delta > 8}
@@ -356,6 +361,7 @@ export function CanvasCreativeSettings({
           Model options could not be loaded. Retry loading the configured options before choosing a
           model.
           <Button
+            size="inline"
             variant="link"
             type="button"
             className="ml-1 underline"

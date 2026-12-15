@@ -83,13 +83,13 @@ export function AuthScreen() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <header className="flex h-20 shrink-0 items-center px-6 sm:px-10">
+      <header className="flex h-masthead shrink-0 items-center px-6 sm:px-10">
         <BrandLink />
       </header>
       <main className="flex flex-1 items-center justify-center px-6 pb-16 pt-8 sm:pb-24">
         <section className="w-full max-w-[360px]" aria-labelledby="auth-title">
           <header className="mb-8">
-            <h1 id="auth-title" className="text-[28px] font-medium leading-9 tracking-[-0.025em]">
+            <h1 id="auth-title" className="text-page font-medium leading-9 tracking-[-0.025em]">
               {activeMode === "install"
                 ? "Set up Morph"
                 : activeMode === "signup"
@@ -199,7 +199,8 @@ export function AuthScreen() {
                 </p>
               )}
               <Button
-                className="h-11 w-full shadow-none"
+                size="lg"
+                className="w-full shadow-none"
                 disabled={submitting}
                 aria-busy={submitting}
                 type="submit"

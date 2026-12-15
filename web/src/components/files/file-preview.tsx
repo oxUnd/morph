@@ -19,6 +19,7 @@ import {
 } from "@/lib/files";
 import { prepareHtmlPreview } from "@/lib/html-preview";
 import { formatBytes } from "@/lib/utils";
+import { FileAction } from "./file-action";
 import { FileActions } from "./file-actions";
 import { FileMediaDetails } from "./file-media-details";
 import { MediaPreview } from "./media-preview";
@@ -261,20 +262,13 @@ export function FilePreview({
             </fieldset>
           )}
           {!canvasFile && <FileActions file={file} viewer />}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2"
-            aria-label={downloading ? "Downloading…" : "Download"}
-            title={downloading ? "Downloading…" : "Download"}
+          <FileAction
+            viewer
+            icon={Download}
+            label={downloading ? "Downloading…" : "Download"}
             disabled={downloading}
             onClick={() => void download()}
-          >
-            <Download />
-            <span className="hidden @min-[720px]/file:inline">
-              {downloading ? "Downloading…" : "Download"}
-            </span>
-          </Button>
+          />
         </fieldset>
       </div>
       {downloadError && (

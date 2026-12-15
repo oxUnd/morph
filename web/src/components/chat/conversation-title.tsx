@@ -3,6 +3,7 @@ import { Check, Loader2, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PanelTitle } from "@/components/ui/panel-header";
 import { api, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -49,7 +50,7 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
               }
             }}
             ref={(input) => input?.focus()}
-            className="h-8 min-w-0 text-sm"
+            density="compact"
           />
           <Button
             size="icon-sm"
@@ -75,13 +76,13 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
         </form>
       ) : (
         <div className="group/title flex min-w-0 items-center gap-1">
-          <h1 className="truncate text-sm font-medium" title={title}>
+          <PanelTitle as="h1" title={title}>
             {title || "Conversation"}
-          </h1>
+          </PanelTitle>
           <Button
-            size="icon-sm"
+            size="icon-compact"
             variant="ghost"
-            className="size-7 shrink-0 text-muted-foreground sm:opacity-50 sm:group-hover/title:opacity-100 focus-visible:opacity-100"
+            className="shrink-0 text-muted-foreground sm:opacity-50 sm:group-hover/title:opacity-100 focus-visible:opacity-100"
             aria-label="Rename conversation"
             title="Rename conversation"
             onClick={() => {

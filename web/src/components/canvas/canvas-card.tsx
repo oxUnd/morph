@@ -1,4 +1,4 @@
-import { CornerDownRight, GripHorizontal, Lock, type LucideIcon } from "lucide-react";
+import { GripHorizontal, Lock, type LucideIcon, MoveDiagonal2 } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -19,7 +19,6 @@ export function CanvasCard({
   selected,
   locked,
   frame,
-  generation,
   movable,
   resizable,
   onPointerDown,
@@ -39,7 +38,6 @@ export function CanvasCard({
   selected: boolean;
   locked?: boolean;
   frame?: boolean;
-  generation?: boolean;
   movable: boolean;
   resizable: boolean;
   onPointerDown: (event: PointerEvent) => void;
@@ -88,19 +86,18 @@ export function CanvasCard({
         aria-pressed={selected}
         title={title}
         style={{
-          height: generation ? 36 : CANVAS_CARD_HEADER_HEIGHT,
-          fontSize: generation ? 12 : CANVAS_CARD_TITLE_SIZE,
+          height: CANVAS_CARD_HEADER_HEIGHT,
+          fontSize: CANVAS_CARD_TITLE_SIZE,
         }}
         className={cn(
-          "flex shrink-0 touch-none items-center gap-1 rounded-t px-1.5 text-left font-normal leading-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          generation && "gap-2 px-3 font-medium text-foreground",
+          "flex shrink-0 touch-none items-center gap-2 rounded-t px-3 text-left font-medium leading-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
           movable && "cursor-grab active:cursor-grabbing",
         )}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
         onDoubleClick={onDoubleClick}
       >
-        <Icon className={generation ? "size-4 shrink-0 text-primary" : "size-3 shrink-0"} />
+        <Icon className="size-4 shrink-0 text-primary" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {locked ? (
           <Lock className="size-3" />
@@ -119,12 +116,12 @@ export function CanvasCard({
           type="button"
           aria-label="Resize canvas item"
           title="Drag to resize; use arrow keys for precise sizing"
-          className="absolute -bottom-2 -right-2 flex size-5 touch-none items-center justify-center rounded border border-primary bg-card text-primary shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute -bottom-2 -right-2 flex size-5 cursor-nwse-resize touch-none items-center justify-center rounded border border-primary bg-card text-primary shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onPointerDown={onResize}
           onKeyDown={onKeyDown}
           data-resize
         >
-          <CornerDownRight className="size-3" />
+          <MoveDiagonal2 className="pointer-events-none size-4" aria-hidden="true" />
         </button>
       )}
     </section>

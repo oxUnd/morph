@@ -333,6 +333,9 @@ orientation before provider calls: export a normalized PNG copy first. Browser
 crop and expansion already render a normalized PNG; background removal has no
 region-coordinate restriction. Unsupported masks, seeds and transparency fail
 explicitly.
+Web conversation, agent, Canvas and Files panels share title and action styles.
+Compact toolbars adapt to panel width. Keyboard focus and disabled states use
+the same theme across forms and menus. See |morph-web-canvas| for Canvas controls.
 In Web replies, managed image, video and audio links
 use compact media cards outside Markdown tables. Table headers and cells keep
 managed media references as named links that open the file viewer, without
@@ -363,6 +366,8 @@ audio recovers failed playback while retaining file actions and original downloa
 Nearby cards request authenticated, version-bound file headers; two detail
 requests run at once. The server requires ffprobe and bounds each probe to five
 seconds. Unavailable details do not block opening or downloading the file.
+Canvas card titles share the same size and zoom together. Drag the diagonal
+double arrow at the bottom right of a selected, unlocked card to resize it.
 Moving a Canvas frame carries its unlocked members and fully enclosed ungrouped
 cards. Resize a selected frame from any edge or corner. Drag a card's center
 into a highlighted frame to join it or outside all frames to leave the group.
@@ -426,7 +431,10 @@ Click the cover to open the preview. In Chat, click the video thumbnail or Previ
 expand the player without autoplay. If no cover is available, the play symbol
 still identifies the video.
 
-Select a step to edit its prompt and settings in Properties. Click an input
+Select a step to edit its prompt and settings in Properties. When a pane
+narrows the canvas, the view pans just enough to keep a single visible card
+and its resize handle in view if they fit. This preserves zoom and card
+coordinates and waits for any active drag to finish. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
 summary for creative guidance, or Media limits for model constraints.
@@ -527,7 +535,9 @@ adapt to facing card edges during movement/resizing and use the same geometry in
 exports, preserving dependency direction. Find card searches names, note text,
 generation directions/results and IDs. Focus selected branch shows its ancestors
 and descendants without adding siblings; it changes the view only. Connections
-have direction arrows and selectable role/strength details with guarded disconnect.
+use the same arrows on screen and in exports. When facing edges are less than
+8 canvas units apart, the arrowhead is hidden until the cards move apart.
+Select a connection to inspect its role and strength or confirm a disconnect.
 Use in message adds named resource attachments without inserting JSON or replacing
 the draft. Cards show their name/preview; frames remain one attachment with a
 card count and expand only when Chat accepts the input. Selected generation

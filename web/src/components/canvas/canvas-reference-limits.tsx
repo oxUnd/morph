@@ -1,11 +1,11 @@
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { api } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
 import { taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
-import { CanvasButton as Button } from "./canvas-button";
 
 export type ModelCatalog = Awaited<ReturnType<typeof api.canvasModels>>["model_catalog"];
 type Controls = ModelCatalog["image"][number]["controls"];
@@ -118,13 +118,14 @@ export function ReferenceMeter({
     (row) => expanded || (row.used > 0 && (row.max !== usage.maximum || row.used > row.max)),
   );
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-1.5 text-[11px] tabular-nums">
+    <div className="grid min-w-0 grid-cols-1 gap-1.5 text-caption tabular-nums">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         {action}
         <Button
+          size="compact"
           type="button"
           variant="ghost"
-          className={cn("h-7 gap-1.5 text-muted-foreground", !action && "w-full justify-start")}
+          className={cn("text-muted-foreground", !action && "w-full justify-start")}
           aria-expanded={expanded}
           aria-controls={detailsId}
           onClick={() => setExpanded(!expanded)}

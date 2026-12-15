@@ -38,11 +38,25 @@ export function canvasConnectionGeometry(
     ? target.y + 24 + (target.height - 48) * targetOffset
     : targetY - (direction * target.height) / 2;
   const gap = Math.max(0, horizontal ? direction * (endX - x) : direction * (endY - y));
-  const bend = Math.min(160, gap / 2);
-  const controlX = x + (horizontal ? direction * bend : 0);
-  const controlY = y + (horizontal ? 0 : direction * bend);
-  const endControlX = endX - (horizontal ? direction * bend : 0);
-  const endControlY = endY - (horizontal ? 0 : direction * bend);
+  // Finish the curve before the arrow so even steep bends enter its base centrally.
+  const ux = horizontal ? direction : 0;
+  const uy = horizontal ? 0 : direction;
+  const length = gap >= 8 ? Math.min(8, gap / 2) : 0;
+  const baseX = endX - ux * length;
+  const baseY = endY - uy * length;
+  const half = length / 2;
+  const arrow = length
+    ? `${endX},${endY} ${baseX - uy * half},${baseY + ux * half} ${baseX + uy * half},${baseY - ux * half}`
+    : null;
+  const lead = Math.min(4, (gap - length) / 4);
+  const curveX = baseX - ux * lead;
+  const curveY = baseY - uy * lead;
+  const bend = Math.min(160, (gap - length - lead) / 2);
+  const controlX = x + ux * bend;
+  const controlY = y + uy * bend;
+  const endControlX = curveX - ux * bend;
+  const endControlY = curveY - uy * bend;
+  const curve = `M${x} ${y} C${controlX} ${controlY},${endControlX} ${endControlY},${curveX} ${curveY}`;
   return {
     x,
     y,
@@ -50,6 +64,8 @@ export function canvasConnectionGeometry(
     endY,
     sourceSide: horizontal ? (direction > 0 ? "right" : "left") : direction > 0 ? "bottom" : "top",
     targetSide: horizontal ? (direction > 0 ? "left" : "right") : direction > 0 ? "top" : "bottom",
-    path: `M${x} ${y} C${controlX} ${controlY},${endControlX} ${endControlY},${endX} ${endY}`,
+    arrow,
+    path: lead ? `${curve} L${baseX} ${baseY}` : curve,
+    hitPath: lead ? `${curve} L${endX} ${endY}` : curve,
   };
 }

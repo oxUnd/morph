@@ -1,9 +1,10 @@
 import { Outlet } from "@tanstack/react-router";
-import { Menu, PanelLeftOpen, X } from "lucide-react";
+import { Menu, PanelLeftOpen } from "lucide-react";
 import { type CSSProperties, useRef, useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { cn } from "@/lib/utils";
@@ -98,14 +99,11 @@ export function AppShell() {
             <BrandLink compact onNavigate={() => setOpen(false)} />
 
             {open && (
-              <Button
+              <CloseButton
                 aria-label="Close navigation"
                 size="icon"
-                variant="ghost"
                 onClick={() => setOpen(false)}
-              >
-                <X />
-              </Button>
+              />
             )}
           </header>
           <main className="min-h-0 flex-1">

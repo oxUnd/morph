@@ -36,7 +36,7 @@ function ActivityBlock({ activity }: { activity: ToolActivity }) {
         <span
           role="status"
           className={cn(
-            "shrink-0 rounded px-1.5 text-[11px] font-medium leading-5",
+            "shrink-0 rounded px-1.5 text-caption font-medium leading-5",
             status.color,
             status.badge,
           )}
@@ -49,7 +49,7 @@ function ActivityBlock({ activity }: { activity: ToolActivity }) {
           </span>
         )}
         {activity.additionalRunning > 0 && (
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+          <span className="ml-auto shrink-0 text-caption text-muted-foreground">
             +{activity.additionalRunning} running
           </span>
         )}
@@ -60,7 +60,7 @@ function ActivityBlock({ activity }: { activity: ToolActivity }) {
       </div>
       {activity.output && (
         <div
-          className="mt-0.5 truncate pl-5 text-[11px] leading-5 text-muted-foreground"
+          className="mt-0.5 truncate pl-5 text-caption leading-5 text-muted-foreground"
           title={activity.output}
         >
           {activity.output}

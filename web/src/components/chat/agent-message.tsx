@@ -39,12 +39,12 @@ export function AgentMessage({ item }: { item: AgentMailItem }) {
         <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-open/agent:rotate-90" />
       </summary>
       <div className="min-w-0 pt-3">
-        <p className="mb-3 break-words text-[11px] text-muted-foreground">
+        <p className="mb-3 break-words text-caption text-muted-foreground">
           From {item.sender ?? "agent"}
           {item.recipient ? ` · To ${item.recipient}` : ""}
         </p>
         <Markdown content={item.body} />
-        <details className="mt-3 text-[11px] text-muted-foreground">
+        <details className="mt-3 text-caption text-muted-foreground">
           <summary className="cursor-pointer rounded py-1">Original message</summary>
           <CodeBlock label="Original message" value={item.text} />
         </details>

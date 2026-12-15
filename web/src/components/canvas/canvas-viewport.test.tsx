@@ -14,6 +14,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ getToken: () => "owner" }));
 vi.mock("@/components/files/file-thumbnail", () => ({ FileThumbnail: () => null }));
+vi.mock("./canvas-file", () => ({ CanvasFile: () => null }));
 vi.mock("./canvas-generation", () => ({ CanvasGeneration: () => null }));
 const note: CanvasItem = {
   id: "brief",
@@ -123,6 +124,42 @@ describe("floating selection toolbar", () => {
 });
 
 describe("canvas interaction", () => {
+  it("keeps a selected card clear of a new side pane after pointer release", async () => {
+    let resize!: (width: number) => void;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(element: Element) {
+          if (element.getAttribute("aria-label") === "Creative canvas")
+            resize = (width) =>
+              this.callback(
+                [{ target: element, contentRect: { width, height: 700 } } as ResizeObserverEntry],
+                this,
+              );
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    const { area, header, store } = await setup();
+    act(() => resize(900));
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]") as HTMLElement;
+    const initial = world.style.transform;
+    fireEvent.pointerDown(header, { button: 0, clientX: 300, clientY: 200 });
+    act(() => resize(540));
+    expect(world.style.transform).toBe(initial);
+    fireEvent.pointerUp(area);
+    expect(world.style.transform).toBe("translate(104px, 185px) scale(1.5)");
+    const adjusted = world.style.transform;
+    act(() => resize(900));
+    expect(world.style.transform).toBe(adjusted);
+    act(() => resize(300));
+    expect(world.style.transform).toBe(adjusted);
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
   it("registers wheel cancellation on a hit-tested layout box", async () => {
     const listen = vi.spyOn(HTMLElement.prototype, "addEventListener");
     const { area } = await setup();
@@ -294,6 +331,48 @@ describe("canvas interaction", () => {
     ]);
     expect(store.getSnapshot().document.items).toHaveLength(1);
     expect(screen.getByText("Source file changed")).toBeTruthy();
+  });
+
+  it("uses the same title bar for files, notes, frames and generation cards", async () => {
+    const items = [
+      note,
+      {
+        ...note,
+        id: "file",
+        kind: "file",
+        x: 300,
+        file: {
+          root: "output",
+          path: "clip.mp4",
+          name: "clip.mp4",
+          type: "file",
+          mime: "video/mp4",
+          size_bytes: 200,
+          modified_at: 1,
+        },
+      },
+      {
+        ...note,
+        id: "task",
+        kind: "generation",
+        modality: "video",
+        prompt: "Move",
+        x: 600,
+        width: 360,
+      },
+      { ...note, id: "frame", kind: "frame", title: "Scene", y: 300 },
+    ];
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [{ id: "board", updated_at: 1, meta: { format: "morph.canvas", version: 1, items } }],
+    });
+    const { area, header } = await setup();
+    for (const item of items) {
+      const title = area.querySelector<HTMLElement>(`[data-canvas-item="${item.id}"] > button`);
+      expect(title?.style.height).toBe("32px");
+      expect(title?.style.fontSize).toBe("12px");
+      expect(title?.className).toBe(header.className);
+      expect(title?.querySelector("svg")?.classList.contains("size-4")).toBe(true);
+    }
   });
 
   it("selects a directional connection, explains its role and disconnects it in one undo step", async () => {
@@ -517,10 +596,10 @@ describe("canvas interaction", () => {
     const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
     const path = () =>
       area.querySelector('svg[aria-label="Workflow connections"] path')?.getAttribute("d");
-    expect(path()).toBe("M280 110 C440 110,440 110,600 110");
+    expect(path()).toBe("M280 110 C434 110,434 110,588 110 L592 110");
     fireEvent.pointerDown(header, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(area, { clientX: 100 + 1000 * zoom, clientY: 100 });
-    expect(path()).toBe("M1000 110 C940 110,940 110,880 110");
+    expect(path()).toBe("M1000 110 C946 110,946 110,892 110 L888 110");
     expect(store.getSnapshot().document.items[0].x).toBe(0);
     fireEvent.pointerUp(area);
     expect(store.getSnapshot().document.items[0].x).toBeCloseTo(1000);
@@ -697,6 +776,7 @@ describe("canvas interaction", () => {
     const { area, header, store } = await setup();
     fireEvent.keyDown(header, { key: "Enter" });
     const resize = screen.getByRole("button", { name: "Resize canvas item" });
+    expect(resize.classList.contains("cursor-nwse-resize")).toBe(true);
     fireEvent.keyDown(resize, { key: "ArrowRight", shiftKey: true });
     expect(store.getSnapshot().document.items[0].width).toBe(290);
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));

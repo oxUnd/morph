@@ -15,10 +15,11 @@ import {
   Sparkles,
   Trash2,
   Undo2,
-  X,
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
@@ -46,7 +47,7 @@ import {
 } from "@/lib/image-editor";
 import { type Crop, captureImage, captureName, fullCrop } from "@/lib/media-selection";
 import { cn } from "@/lib/utils";
-import { CanvasInput, CanvasSummary } from "./canvas-fields";
+import { CanvasSummary } from "./canvas-fields";
 import { CanvasSelect } from "./canvas-select";
 import { ImageEditorStage } from "./image-editor-stage";
 
@@ -625,37 +626,25 @@ export function CanvasImageEdit({
         </div>
         <Button
           type="button"
-          size="icon"
+          size="icon-sm"
           variant="ghost"
           aria-label="Undo image selection"
           disabled={!past.length || busy || !!createdId}
           onClick={undo}
-          className="size-8"
         >
           <Undo2 className="size-4" />
         </Button>
         <Button
           type="button"
-          size="icon"
+          size="icon-sm"
           variant="ghost"
           aria-label="Redo image selection"
           disabled={!future.length || busy || !!createdId}
           onClick={redo}
-          className="size-8"
         >
           <Redo2 className="size-4" />
         </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label="Close image editor"
-          disabled={busy}
-          onClick={onClose}
-          className="size-8"
-        >
-          <X className="size-4" />
-        </Button>
+        <CloseButton aria-label="Close image editor" disabled={busy} onClick={onClose} />
       </header>
       <div
         role="toolbar"
@@ -671,7 +660,6 @@ export function CanvasImageEdit({
             aria-pressed={action === tool.id}
             disabled={busy || !!createdId}
             onClick={() => chooseAction(tool.id)}
-            className="h-9 shrink-0 gap-2 rounded-lg px-3 text-xs"
           >
             <tool.icon className="size-4" />
             {tool.label}
@@ -737,7 +725,7 @@ export function CanvasImageEdit({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-9 w-full gap-2"
+                    className="w-full"
                     disabled={busy || selection.annotations.length >= 8}
                     onClick={addAnnotation}
                   >
@@ -780,9 +768,8 @@ export function CanvasImageEdit({
                           </Button>
                           <Button
                             type="button"
-                            size="icon"
+                            size="icon-compact"
                             variant="ghost"
-                            className="size-7"
                             aria-label={`Remove annotation ${index + 1}`}
                             disabled={busy}
                             onClick={() => {
@@ -825,16 +812,13 @@ export function CanvasImageEdit({
                               ),
                             }));
                           }}
-                          className="h-20 w-full resize-none rounded-lg border border-input bg-background px-2.5 py-2 text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-20 text-xs leading-relaxed"
                         />
                       </li>
                     ))}
                   </ol>
                   {overlaps.length > 0 && (
-                    <p
-                      role="status"
-                      className="text-xs leading-relaxed text-amber-700 dark:text-amber-400"
-                    >
+                    <p role="status" className="text-xs leading-relaxed text-warning">
                       Regions {overlaps.join(", ")} overlap. Their instructions will be interpreted
                       together; separate conflicting changes if needed.
                     </p>
@@ -875,7 +859,8 @@ export function CanvasImageEdit({
                         <span className="float-right tabular-nums text-muted-foreground">
                           {Math.round((dimensions.width * brushSize) / 100)} px
                         </span>
-                        <CanvasInput
+                        <Input
+                          density="compact"
                           type="range"
                           aria-label="Brush size"
                           min="0.25"
@@ -908,7 +893,8 @@ export function CanvasImageEdit({
                         </Button>
                       </div>
                       <label className="flex items-center gap-2 text-xs">
-                        <CanvasInput
+                        <Input
+                          density="compact"
                           type="checkbox"
                           checked={showMask}
                           onChange={(event) => setShowMask(event.target.checked)}
@@ -967,7 +953,8 @@ export function CanvasImageEdit({
                     {(["left", "top", "right", "bottom"] as const).map((side) => (
                       <label key={side} className="text-xs capitalize">
                         {side} (%)
-                        <CanvasInput
+                        <Input
+                          density="compact"
                           aria-label={`Expansion ${side}`}
                           type="number"
                           min="0"
@@ -986,7 +973,7 @@ export function CanvasImageEdit({
                               },
                             }));
                           }}
-                          className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2"
+                          className="mt-1"
                         />
                       </label>
                     ))}
@@ -1016,7 +1003,8 @@ export function CanvasImageEdit({
                       const index = guides.indexOf(id);
                       return (
                         <label key={id} className="flex min-h-7 items-center gap-2">
-                          <CanvasInput
+                          <Input
+                            density="compact"
                             type="checkbox"
                             checked={index >= 0}
                             disabled={index < 0 && guides.length >= guideLimit}
@@ -1066,7 +1054,8 @@ export function CanvasImageEdit({
                     {(["x", "y", "width", "height"] as const).map((key) => (
                       <label key={key} className="text-xs">
                         {key} (%)
-                        <CanvasInput
+                        <Input
+                          density="compact"
                           aria-label={`Image region ${key}`}
                           type="number"
                           min="0"
@@ -1101,7 +1090,7 @@ export function CanvasImageEdit({
                                 : { ...value, region: next };
                             });
                           }}
-                          className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2"
+                          className="mt-1"
                         />
                       </label>
                     ))}
@@ -1140,10 +1129,7 @@ export function CanvasImageEdit({
                 </details>
               )}
               {unavailable && !models.isPending && (
-                <p
-                  role="status"
-                  className="mt-3 text-xs leading-relaxed text-amber-700 dark:text-amber-400"
-                >
+                <p role="status" className="mt-3 text-xs leading-relaxed text-warning">
                   {choices.some(supports)
                     ? "Choose a configured model that supports this tool in Model settings."
                     : "No configured model supports this tool. Choose another tool or add a compatible model to your configuration."}
@@ -1268,16 +1254,11 @@ export function CanvasImageEdit({
                         ? "Describe what you want in the selected area…"
                         : "Optional: describe your edit…"
                 }
-                className="h-20 min-w-0 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-20 flex-1"
               />
             )}
             <div className={cn("shrink-0", operation === "crop" && "ml-auto")}>
-              <Button
-                type="button"
-                disabled={!!invalid}
-                onClick={() => void apply()}
-                className="h-10 gap-2 rounded-xl px-5"
-              >
+              <Button type="button" disabled={!!invalid} onClick={() => void apply()} size="lg">
                 {busy ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
@@ -1289,7 +1270,7 @@ export function CanvasImageEdit({
                     ? "Save cropped version"
                     : "Generate edit"}
               </Button>
-              <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+              <p className="mt-1.5 text-center text-caption text-muted-foreground">
                 {operation === "crop" ? "Saves a new PNG copy" : "Via Chat · original preserved"}
               </p>
             </div>

@@ -1,17 +1,13 @@
 import { useId, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { dateEpoch, utcDate } from "@/lib/usage-dates";
 import { cn } from "@/lib/utils";
 import type { TokenUsageDay } from "@/types/admin";
 
 const count = (day: TokenUsageDay) => BigInt(day.usage.total_tokens);
 const format = (value: string) => BigInt(value).toLocaleString();
-const colors = [
-  "bg-muted",
-  "bg-emerald-200 dark:bg-emerald-950",
-  "bg-emerald-400 dark:bg-emerald-800",
-  "bg-emerald-600 dark:bg-emerald-600",
-  "bg-emerald-800 dark:bg-emerald-400",
-];
+const colors = ["bg-muted", "bg-primary/20", "bg-primary/40", "bg-primary/70", "bg-primary"];
 
 export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; partial: boolean }) {
   const id = useId();
@@ -45,13 +41,13 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
           {days[0]?.date} – {days.at(-1)?.date} · UTC
         </span>
       </div>
-      <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-4 text-caption text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-primary" />
           Input
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-emerald-500" />
+          <span className="size-2 rounded-full bg-chart-output" />
           Output
         </span>
         <span className="ml-auto">
@@ -91,7 +87,7 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
             strokeDasharray="3 5"
           />
         ))}
-        <path d={area(total)} fill="var(--color-emerald-500)" fillOpacity="0.65" />
+        <path d={area(total)} fill="var(--chart-output)" fillOpacity="0.65" />
         <path d={area(input)} fill="var(--primary)" fillOpacity="0.7" />
         <polyline
           points={total.join(" ")}
@@ -109,7 +105,7 @@ export function DailyUsageChart({ days, partial }: { days: TokenUsageDay[]; part
           strokeDasharray="3 4"
         />
       </svg>
-      <input
+      <Input
         aria-label="Inspect daily token usage"
         type="range"
         min="0"
@@ -179,7 +175,7 @@ export function UsageHeatmap({
         <h3 id={id} className="text-sm font-medium">
           Usage activity{partial && " · partial"}
         </h3>
-        <select
+        <NativeSelect
           aria-label="Activity year"
           value={year}
           onChange={(event) => {
@@ -187,7 +183,7 @@ export function UsageHeatmap({
             setFocused(-1);
             onYearChange(Number(event.target.value));
           }}
-          className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+          density="compact"
         >
           {Array.from({ length: currentYear - 1969 }, (_, index) => currentYear - index).map(
             (value) => (
@@ -196,11 +192,11 @@ export function UsageHeatmap({
               </option>
             ),
           )}
-        </select>
+        </NativeSelect>
       </div>
       <div className="overflow-x-auto pb-2">
         <div className="min-w-max">
-          <div className="relative mb-1 ml-7 h-4 text-[10px] text-muted-foreground">
+          <div className="relative mb-1 ml-7 h-4 text-caption text-muted-foreground">
             {months.map((month) => (
               <span
                 key={month.index}
@@ -212,7 +208,7 @@ export function UsageHeatmap({
             ))}
           </div>
           <div className="flex gap-2">
-            <div className="grid grid-rows-7 gap-[3px] text-[9px] leading-3 text-muted-foreground">
+            <div className="grid grid-rows-7 gap-[3px] text-caption leading-3 text-muted-foreground">
               <span />
               <span>Mon</span>
               <span />
@@ -285,7 +281,7 @@ export function UsageHeatmap({
           </div>
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
         <p className="tabular-nums">
           {day ? `${day.date} · ${format(day.usage.total_tokens)} tokens` : "No recorded activity"}{" "}
           · UTC
@@ -301,7 +297,7 @@ export function UsageHeatmap({
           More
         </span>
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-caption text-muted-foreground">
         Click a day to filter usage. Each square represents one day.
       </p>
     </section>

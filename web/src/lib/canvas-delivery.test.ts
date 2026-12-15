@@ -54,8 +54,8 @@ describe("canvas portable delivery", () => {
     };
     try {
       const svg = await exportCanvas(board, "svg", vi.fn());
-      expect(await svg.text()).toContain('<path d="M600 90 C480 90,480 220,360 220"');
-      expect(await svg.text()).toContain('<circle cx="360" cy="220"');
+      expect(await svg.text()).toContain('<path d="M600 90 C486 90,486 220,372 220 L368 220"');
+      expect(await svg.text()).toContain('<polygon points="360,220 368,216 368,224"');
     } finally {
       context.mockRestore();
     }

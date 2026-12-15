@@ -1,6 +1,7 @@
 import {
   bounds,
   CANVAS_CARD_HEADER_HEIGHT,
+  CANVAS_CARD_TITLE_SIZE,
   type CanvasDocument,
   type CanvasItem,
   type Rect,
@@ -112,14 +113,17 @@ async function svgPage(
         : item.kind === "generation"
           ? `${item.modality} · ${item.status ?? "idle"}`
           : "Note");
-    fragments.push(svgText(title, item.x + 8, item.y + 6, item.width - 16, 15, 10));
+    const header = CANVAS_CARD_HEADER_HEIGHT;
+    const size = CANVAS_CARD_TITLE_SIZE;
+    fragments.push(
+      svgText(title, item.x + 12, item.y + (header - size) / 2, item.width - 24, size, size),
+    );
     const file =
       item.kind === "file"
         ? item
         : item.kind === "generation"
           ? versionFile(document, currentVersion(document, item))
           : undefined;
-    const header = CANVAS_CARD_HEADER_HEIGHT;
     if (file?.file.mime.startsWith("image/")) {
       const blob = await load(file.id);
       /* Rasterize SVG assets before embedding to keep scripted/external SVG content out of exports. */
@@ -164,10 +168,10 @@ async function svgPage(
     }
   };
   for (const frame of items.filter((item) => item.kind === "frame")) await card(frame);
-  for (const edge of canvasLayoutConnections(document, items))
-    fragments.push(
-      `<path d="${edge.path}" fill="none" stroke="#24736a" stroke-width="2"/><circle cx="${edge.endX}" cy="${edge.endY}" r="4" fill="#24736a"/>`,
-    );
+  for (const edge of canvasLayoutConnections(document, items)) {
+    fragments.push(`<path d="${edge.path}" fill="none" stroke="#24736a" stroke-width="2"/>`);
+    if (edge.arrow) fragments.push(`<polygon points="${edge.arrow}" fill="#24736a"/>`);
+  }
   for (const item of items.filter((item) => item.kind !== "frame")) await card(item);
   return {
     blob: new Blob(

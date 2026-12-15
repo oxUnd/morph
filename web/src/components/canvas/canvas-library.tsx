@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import { canvasSchema, canvasSelection } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { appendCanvas } from "@/lib/canvas-template";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasMenu } from "./canvas-menu";
 import { CanvasSelect } from "./canvas-select";
 
@@ -56,6 +57,7 @@ export function CanvasCloudTemplates({
       {templates.data?.items.map((template) => (
         <div key={template.id} className="flex gap-1">
           <Button
+            size="xs"
             variant="ghost"
             className="min-w-0 flex-1 justify-start truncate"
             disabled={busy || store.getSnapshot().role === "viewer"}
@@ -82,7 +84,7 @@ export function CanvasCloudTemplates({
             {template.name || "Untitled template"}
           </Button>
           <Button
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
             aria-label={`Delete synced template ${template.name}`}
             disabled={busy || store.getSnapshot().role === "viewer"}
@@ -104,7 +106,7 @@ export function CanvasCloudTemplates({
       {templates.isError && (
         <p role="alert">
           Could not load synced templates.{" "}
-          <Button variant="ghost" onClick={() => void templates.refetch()}>
+          <Button size="xs" variant="ghost" onClick={() => void templates.refetch()}>
             Retry
           </Button>
         </p>
@@ -138,7 +140,8 @@ export function CanvasCloudTemplates({
             });
           }}
         >
-          <CanvasInput
+          <Input
+            density="compact"
             aria-label="Synced template name"
             maxLength={200}
             value={name}
@@ -156,7 +159,9 @@ export function CanvasCloudTemplates({
                 { value: "board", label: "This board's members" },
               ]}
             />
-            <Button disabled={busy || !name.trim()}>Save synced template</Button>
+            <Button size="xs" disabled={busy || !name.trim()}>
+              Save synced template
+            </Button>
           </div>
         </form>
       )}
@@ -187,7 +192,12 @@ export function CanvasProjectHistory({
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button size="icon-sm" variant="ghost" aria-label="Project history" title="Project history">
+        <Button
+          size="toolbar-icon"
+          variant="ghost"
+          aria-label="Project history"
+          title="Project history"
+        >
           <History />
         </Button>
       }
@@ -203,6 +213,7 @@ export function CanvasProjectHistory({
       )}
       {history.data?.items.map((entry) => (
         <Button
+          size="xs"
           key={entry.id}
           variant="ghost"
           className="w-full justify-between"
@@ -228,7 +239,7 @@ export function CanvasProjectHistory({
       {history.isError && (
         <p role="alert" className="p-2 text-xs">
           Could not load history.{" "}
-          <Button variant="ghost" onClick={() => void history.refetch()}>
+          <Button size="xs" variant="ghost" onClick={() => void history.refetch()}>
             Retry
           </Button>
         </p>

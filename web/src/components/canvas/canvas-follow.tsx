@@ -1,6 +1,8 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link2, Scissors } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import { bounds, type CanvasItem, canvasFile, canvasOutputType, intersects } from "@/lib/canvas";
 import {
@@ -19,8 +21,7 @@ import {
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey } from "@/lib/files";
 import { mediaInfoRequests } from "@/lib/media-info";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { type ModelCatalog, selectedModel } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
 export function useCanvasFollow(
@@ -128,7 +129,7 @@ export function FollowFields({
 }) {
   if (!follow || (!follow.fields.length && !follow.error)) return null;
   return (
-    <div className="space-y-1.5 text-[11px]">
+    <div className="space-y-1.5 text-caption">
       <div className="flex flex-wrap items-center gap-2">
         {follow.fields.map((field) => (
           <div key={field.label} className={labeled ? "min-w-0 flex-1" : "contents"}>
@@ -144,11 +145,7 @@ export function FollowFields({
               options={field.options}
               disabled={disabled}
               onValueChange={(value) => change(field.change(value))}
-              className={
-                labeled
-                  ? "w-full"
-                  : "[&>button]:h-7 [&>button]:gap-2 [&>button]:rounded-full [&>button]:bg-muted/40"
-              }
+              className={labeled ? "w-full" : undefined}
               display={
                 <span className="flex items-center gap-1">
                   {field.linked && <Link2 className="size-3 text-primary" />}
@@ -170,9 +167,9 @@ export function FollowFields({
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            size="xs"
             key={seconds}
-            className="mr-1 h-6 text-[11px]"
+            className="mr-1"
             onClick={() => change(follow.fields[0].change(`set:${seconds}`))}
           >
             Use {seconds}s
@@ -285,7 +282,8 @@ function TrimReference({
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <label>
           Start (s)
-          <CanvasInput
+          <Input
+            density="compact"
             className="w-20"
             type="number"
             step="any"
@@ -297,7 +295,8 @@ function TrimReference({
         </label>
         <label>
           Length (s)
-          <CanvasInput
+          <Input
+            density="compact"
             className="w-20"
             type="number"
             step="any"
@@ -309,7 +308,7 @@ function TrimReference({
         </label>
         <Button
           type="button"
-          size="sm"
+          size="xs"
           disabled={
             busy ||
             start < 0 ||

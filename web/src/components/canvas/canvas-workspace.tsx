@@ -11,8 +11,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { FileManagerProvider } from "@/components/files/file-manager-provider";
-import { Button } from "@/components/ui/button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { PanelToggle } from "@/components/ui/panel-toggle";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
@@ -342,15 +342,11 @@ export function CanvasButton() {
   const canvas = useCanvas();
   if (!canvas) return null;
   return (
-    <Button
-      size="sm"
-      variant={canvas.visible ? "secondary" : "ghost"}
-      aria-expanded={canvas.visible}
-      aria-label="Canvas"
+    <PanelToggle
+      icon={PanelsTopLeft}
+      label="Canvas"
+      open={canvas.visible}
       onClick={() => (canvas.visible ? canvas.close() : canvas.open())}
-    >
-      <PanelsTopLeft />
-      <span className="hidden @min-[600px]/chat:inline">Canvas</span>
-    </Button>
+    />
   );
 }

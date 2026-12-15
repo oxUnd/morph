@@ -1,7 +1,8 @@
-import { ArrowLeft, ChevronRight, File, List, ListVideo, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, File, List, ListVideo, RefreshCw } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { PanelHeader } from "@/components/ui/panel-header";
+import { CloseButton } from "@/components/ui/close-button";
+import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { errorMessage } from "@/lib/api";
@@ -77,9 +78,9 @@ export function FilePanel({
             <ArrowLeft />
           </Button>
         )}
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium" title={selected?.path}>
+        <PanelTitle className="flex-1" title={selected?.path}>
           {selected ? name : canvasFiles ? "Canvas files" : "Files"}
-        </h2>
+        </PanelTitle>
         {!selected && !canvasFiles && (
           <Button
             size="icon-sm"
@@ -91,9 +92,7 @@ export function FilePanel({
             <RefreshCw className={query.isFetching ? "animate-spin" : ""} />
           </Button>
         )}
-        <Button size="icon-sm" variant="ghost" aria-label="Close files" onClick={onClose}>
-          <X />
-        </Button>
+        <CloseButton aria-label="Close files" onClick={onClose} />
       </PanelHeader>
       {selected ? (
         <FilePreview
@@ -112,7 +111,8 @@ export function FilePanel({
             <Button
               key={source.itemId}
               variant="ghost"
-              className="h-auto min-h-10 w-full justify-start text-left text-xs"
+              size="sm"
+              className="h-auto min-h-10 w-full justify-start text-left"
               onClick={() => onCanvasSelect?.(source)}
             >
               <File className="shrink-0" />

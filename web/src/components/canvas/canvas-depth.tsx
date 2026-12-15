@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Layers } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import type { CanvasDocument, Point } from "@/lib/canvas";
 import {
@@ -11,8 +13,7 @@ import {
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { createLinked } from "@/lib/canvas-wiring";
-import { CanvasButton } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasMenu } from "./canvas-menu";
 
 type Settings = NonNullable<CanvasGeneration["settings"]>;
@@ -30,7 +31,8 @@ export function DepthSettings({
         <legend>Depth resolution</legend>
         <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
           {["480p", "720p"].map((size) => (
-            <CanvasButton
+            <Button
+              size="xs"
               key={size}
               type="button"
               variant={settings.size === size ? "outline" : "ghost"}
@@ -38,14 +40,15 @@ export function DepthSettings({
               onClick={() => change({ ...settings, size })}
             >
               {size}
-            </CanvasButton>
+            </Button>
           ))}
         </div>
       </fieldset>
       <div className="grid grid-cols-2 gap-3">
         <label>
           Start (s)
-          <CanvasInput
+          <Input
+            density="compact"
             className="mt-1"
             type="number"
             step="any"
@@ -63,7 +66,8 @@ export function DepthSettings({
         </label>
         <label>
           Duration (s)
-          <CanvasInput
+          <Input
+            density="compact"
             className="mt-1"
             type="number"
             step="any"
@@ -125,14 +129,15 @@ export function CanvasDepth({
       onOpenChange={toggle}
       anchor={placement?.point}
       trigger={
-        <CanvasButton
+        <Button
+          size="xs"
           variant="ghost"
           title="Extract video depth"
           aria-label="Extract video depth"
           disabled={disabled}
         >
           <Layers /> Depth
-        </CanvasButton>
+        </Button>
       }
     >
       <form
@@ -187,13 +192,14 @@ export function CanvasDepth({
         ) : (
           <DepthSettings settings={settings} change={setSettings} />
         )}
-        <CanvasButton
+        <Button
+          size="sm"
           type="submit"
-          className="h-8 w-full"
+          className="w-full"
           disabled={disabled || unavailable || capability.isPending || capability.isError}
         >
           Extract depth
-        </CanvasButton>
+        </Button>
       </form>
     </CanvasMenu>
   );

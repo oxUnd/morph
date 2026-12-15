@@ -1,6 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { memo } from "react";
 import { Markdown } from "@/components/markdown";
+import { Notice } from "@/components/ui/notice";
 import { type ActionRequest, interactionLabel } from "@/lib/interactions";
 import { processRows } from "@/lib/process-presentation";
 import type { QuotedReply } from "@/lib/quoted-reply";
@@ -90,13 +91,10 @@ export function StreamItemView({
           </p>
         );
       return (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded border border-destructive/25 bg-destructive/5 p-3 text-xs text-destructive"
-        >
+        <Notice className="flex items-start gap-2">
           <TriangleAlert className="size-4 shrink-0" />
           <span>{item.message}</span>
-        </div>
+        </Notice>
       );
   }
 }

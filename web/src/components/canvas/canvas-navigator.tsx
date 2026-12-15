@@ -1,9 +1,10 @@
 import { Focus, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { CanvasDocument } from "@/lib/canvas";
 import { canvasBoardItems, canvasReferenceLabel, currentVersion } from "@/lib/canvas-creative";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasMenu } from "./canvas-menu";
 
 export function CanvasNavigator({
@@ -50,14 +51,20 @@ export function CanvasNavigator({
           if (navigating.current) event.preventDefault();
         }}
         trigger={
-          <Button size="icon-sm" variant="ghost" aria-label="Find canvas card" title="Find card">
+          <Button
+            size="toolbar-icon"
+            variant="ghost"
+            aria-label="Find canvas card"
+            title="Find card"
+          >
             <Search />
           </Button>
         }
       >
-        <label className="block px-2 pt-2 text-[11px] text-muted-foreground">
+        <label className="block px-2 pt-2 text-caption text-muted-foreground">
           Find a card by name, content or ID
-          <CanvasInput
+          <Input
+            density="compact"
             autoComplete="off"
             aria-label="Search canvas cards"
             value={query}
@@ -69,6 +76,7 @@ export function CanvasNavigator({
           {items.map((item) => (
             <li key={item.id}>
               <Button
+                size="xs"
                 variant="ghost"
                 type="button"
                 className="block h-auto w-full rounded-md px-2 py-1.5 text-left font-normal focus-visible:bg-accent"
@@ -80,7 +88,7 @@ export function CanvasNavigator({
                 }}
               >
                 <span className="block truncate">{canvasReferenceLabel(item)}</span>
-                <span className="block truncate text-[10px] text-muted-foreground">
+                <span className="block truncate text-caption text-muted-foreground">
                   {item.kind === "generation" ? item.modality : item.kind} · {item.id}
                 </span>
               </Button>
@@ -88,13 +96,13 @@ export function CanvasNavigator({
           ))}
         </ul>
         {!items.length && (
-          <p role="status" className="p-2 text-[11px] text-muted-foreground">
+          <p role="status" className="p-2 text-caption text-muted-foreground">
             No matching cards.
           </p>
         )}
       </CanvasMenu>
       <Button
-        size="icon-sm"
+        size="toolbar-icon"
         variant={focused ? "secondary" : "ghost"}
         aria-label={focused ? "Show entire canvas" : "Focus selected branch"}
         title={focused ? "Show entire canvas" : "Focus selected branch"}

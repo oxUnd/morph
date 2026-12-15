@@ -1,6 +1,8 @@
-import { Check, Loader2, RefreshCw, TriangleAlert, Users, X } from "lucide-react";
+import { Check, Loader2, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { PanelToggle } from "@/components/ui/panel-toggle";
 import { agentRunning, type SessionAgents } from "@/hooks/use-session-agents";
 import { errorMessage } from "@/lib/api";
 import type { SessionAgent } from "@/types/agents";
@@ -21,22 +23,17 @@ export function agentStatus(agent: SessionAgent): string {
 
 export function AgentsButton({ agents, onOpen }: { agents: SessionAgents; onOpen?: () => void }) {
   return (
-    <Button
-      size="sm"
-      variant={agents.open ? "secondary" : "ghost"}
-      aria-label="View session agents"
-      aria-expanded={agents.open}
+    <PanelToggle
+      icon={Users}
+      label="Agents"
+      open={agents.open}
+      accessibleLabel="View session agents"
+      count={agents.known && !agents.error ? agents.count : undefined}
       onClick={() => {
         if (!agents.open) onOpen?.();
         agents.setOpen(!agents.open);
       }}
-    >
-      <Users />
-      <span className="hidden @min-[600px]/chat:inline">Agents</span>
-      {agents.known && !agents.error && agents.count > 0 && (
-        <span className="tabular-nums">{agents.count}</span>
-      )}
-    </Button>
+    />
   );
 }
 
@@ -63,14 +60,7 @@ export function AgentsPanel({ agents }: { agents: SessionAgents }) {
         >
           <RefreshCw />
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Close agents"
-          onClick={() => agents.setOpen(false)}
-        >
-          <X />
-        </Button>
+        <CloseButton aria-label="Close agents" onClick={() => agents.setOpen(false)} />
       </div>
       <section
         aria-label="Agent list"

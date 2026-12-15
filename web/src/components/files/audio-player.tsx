@@ -1,6 +1,7 @@
 import { Loader2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { MediaInfo } from "@/lib/files";
 import { audioFormat, mediaClock } from "@/lib/media-info";
 
@@ -111,8 +112,8 @@ export function AudioPlayer({
       <span className="flex min-w-0 items-start gap-3">
         <Button
           type="button"
-          size="icon"
-          className="mt-1 size-10 shrink-0 rounded-full shadow-none"
+          size="icon-lg"
+          className="mt-1 rounded-full shadow-none"
           aria-label={`${playing ? "Pause" : "Play"} ${name}`}
           onClick={() => void toggle()}
         >
@@ -136,7 +137,7 @@ export function AudioPlayer({
               {metadata}
             </span>
           )}
-          <input
+          <Input
             type="range"
             min={0}
             max={duration || 1}
@@ -161,9 +162,9 @@ export function AudioPlayer({
               </span>
             )}
             <Button
-              size="sm"
+              size="compact"
               variant="ghost"
-              className="h-7 min-w-8 px-1 text-xs tabular-nums"
+              className="min-w-8 px-1 tabular-nums"
               aria-label={`Playback speed ${speed}x`}
               title="Change playback speed"
               onClick={() => {
@@ -178,9 +179,8 @@ export function AudioPlayer({
               {speed}×
             </Button>
             <Button
-              size="icon-sm"
+              size="icon-compact"
               variant="ghost"
-              className="size-7"
               aria-label={`${muted ? "Unmute" : "Mute"} ${name}`}
               title={muted ? "Unmute" : "Mute"}
               onClick={() => {

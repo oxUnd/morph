@@ -11,6 +11,8 @@ import {
   UnfoldVertical,
 } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
 import { canvasBoardItems } from "@/lib/canvas-creative";
@@ -18,8 +20,7 @@ import { type Arrangement, arrangeFrame, type Frame } from "@/lib/canvas-frames"
 import { createSheet, sheetSources } from "@/lib/canvas-sheets";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { createLinked } from "@/lib/canvas-wiring";
-import { CanvasButton as Button } from "./canvas-button";
-import { CanvasInput } from "./canvas-fields";
+
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 import { CanvasSelect } from "./canvas-select";
 import { taskActions } from "./canvas-task-actions";
@@ -27,7 +28,7 @@ import { stepTypes } from "./canvas-wires";
 
 function Count({ title, value, set }: { title: string; value: number; set: (v: number) => void }) {
   return (
-    <label className="flex min-w-0 items-center justify-between gap-1 text-[11px]">
+    <label className="flex min-w-0 items-center justify-between gap-1 text-caption">
       {title}
       <CanvasSelect
         aria-label={title}
@@ -127,7 +128,7 @@ export function CanvasQuickTools({
     <>
       {frame && (
         <Button
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
           aria-label={frame.collapsed ? "Expand frame" : "Collapse frame"}
           title={frame.collapsed ? "Expand frame" : "Collapse frame"}
@@ -147,7 +148,7 @@ export function CanvasQuickTools({
         open={open}
         onOpenChange={setOpen}
         trigger={
-          <Button size="sm" variant="ghost" aria-label={trigger} title={trigger}>
+          <Button size="xs" variant="ghost" aria-label={trigger} title={trigger}>
             <Grid2X2 />
             <span className="hidden @min-[600px]/canvas:inline">{frame ? "Layout" : "Tools"}</span>
           </Button>
@@ -228,6 +229,7 @@ export function CanvasQuickTools({
             )}
             {images.length === 1 ? (
               <Button
+                size="xs"
                 className="w-full"
                 disabled={busy || rows * columns < 2}
                 onClick={() => void sheet(0)}
@@ -253,7 +255,8 @@ export function CanvasQuickTools({
                     ].map(([w, h]) => ({ value: String(w / h), label: `${w}:${h}` }))}
                   />
                   <label className="flex items-center gap-1">
-                    <CanvasInput
+                    <Input
+                      density="compact"
                       type="checkbox"
                       checked={numbered}
                       onChange={(e) => setNumbered(e.target.checked)}
@@ -264,6 +267,7 @@ export function CanvasQuickTools({
                 <div className="flex gap-2">
                   {[2048, 4096].map((n) => (
                     <Button
+                      size="xs"
                       className="flex-1"
                       key={n}
                       disabled={busy || images.length > columns * 6}

@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useSessionActivity, useSessionStreams } from "@/hooks/use-session-stream";
@@ -71,7 +72,7 @@ function SessionRow({
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium leading-5">{name || "Untitled chat"}</span>
-          <span className="mt-0.5 block truncate text-[10px] leading-4 text-muted-foreground">
+          <span className="mt-0.5 block truncate text-caption leading-4 text-muted-foreground">
             {status || formatDateTime(updatedAt)}
           </span>
         </span>
@@ -81,9 +82,9 @@ function SessionRow({
           <>
             <Button
               aria-label="Confirm delete"
-              className="size-6 text-destructive"
+              className="text-destructive"
               disabled={deleting}
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
               onClick={onDelete}
             >
@@ -91,8 +92,7 @@ function SessionRow({
             </Button>
             <Button
               aria-label="Cancel delete"
-              className="size-6"
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
               onClick={onCancelDelete}
             >
@@ -102,8 +102,8 @@ function SessionRow({
         ) : (
           <Button
             aria-label="Delete chat"
-            className="size-6 text-muted-foreground"
-            size="icon-sm"
+            className="text-muted-foreground"
+            size="icon-xs"
             variant="ghost"
             onClick={onAskDelete}
           >
@@ -265,14 +265,14 @@ export function SessionSidebar({
       </div>
 
       {create.isError && (
-        <div className="mx-3 mb-2 rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+        <Notice className="mx-3 mb-2">
           {create.error instanceof Error ? create.error.message : "Could not create chat"}
-        </div>
+        </Notice>
       )}
       {remove.isError && (
-        <div className="mx-3 mb-2 rounded-md bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+        <Notice className="mx-3 mb-2">
           {remove.error instanceof Error ? remove.error.message : "Could not delete chat"}
-        </div>
+        </Notice>
       )}
 
       <div className="shrink-0 border-t border-sidebar-border p-3">
@@ -287,7 +287,7 @@ export function SessionSidebar({
         <div className="flex items-center gap-2 rounded-lg px-1 py-1">
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-medium">{auth.username ?? "Operator"}</div>
-            <div className="text-[10px] text-muted-foreground">Signed in</div>
+            <div className="text-caption text-muted-foreground">Signed in</div>
           </div>
           <Button
             aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}

@@ -1,6 +1,7 @@
 import * as Select from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { fieldVariants } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 type CanvasSelectOption = { value: string; label: string; disabled?: boolean };
@@ -31,7 +32,10 @@ export function CanvasSelect({
       >
         <Select.Trigger
           {...props}
-          className="flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 py-1 text-left text-[11px] text-foreground transition-colors hover:border-ring/50 focus-visible:border-ring data-[state=open]:border-ring data-[state=open]:ring-1 data-[state=open]:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-10"
+          className={cn(
+            fieldVariants({ density: "compact" }),
+            "flex w-full items-center justify-between gap-2 text-left hover:border-ring/50 data-[state=open]:border-ring data-[state=open]:ring-1 data-[state=open]:ring-ring/30",
+          )}
         >
           <span className="min-w-0 truncate">
             <Select.Value>{display}</Select.Value>
@@ -49,7 +53,7 @@ export function CanvasSelect({
             align="start"
             sideOffset={4}
             collisionPadding={8}
-            className="z-[90] max-h-[min(16rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] data-[compact=true]:min-w-[min(15rem,var(--radix-select-content-available-width))] overflow-hidden rounded-lg border border-border bg-popover text-[11px] text-popover-foreground shadow-lg outline-none"
+            className="z-[90] max-h-[min(16rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] data-[compact=true]:min-w-[min(15rem,var(--radix-select-content-available-width))] overflow-hidden rounded-lg border border-border bg-popover text-xs text-popover-foreground shadow-lg outline-none"
           >
             <Select.ScrollUpButton className="flex h-5 items-center justify-center bg-popover">
               <ChevronUp aria-hidden="true" className="size-3" />

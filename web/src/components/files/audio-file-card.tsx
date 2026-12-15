@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { FolderOpen, MoreHorizontal } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PopoverContent } from "@/components/ui/popover";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import { useFileManager } from "@/lib/file-context";
 import type { ManagedFile, MediaInfo } from "@/lib/files";
@@ -74,90 +75,87 @@ export function AudioFileCard({
           <Popover.Root open={open} onOpenChange={setOpen}>
             <Popover.Trigger asChild>
               <Button
-                size="icon-sm"
+                size="icon-compact"
                 variant="ghost"
-                className="size-7 shrink-0"
+                className="shrink-0"
                 aria-label={`Audio actions for ${file.name}`}
                 title="Audio actions"
               >
                 <MoreHorizontal className="size-4" />
               </Button>
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                side="bottom"
-                align="end"
-                sideOffset={6}
-                collisionPadding={12}
-                className="z-50 w-[min(18rem,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl border border-border bg-popover p-2 text-foreground shadow-lg"
-                aria-label={`${file.name} actions and details`}
-              >
-                <Popover.Close asChild>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="w-full justify-start px-2"
-                    onClick={() => manager?.open(file)}
-                  >
-                    <FolderOpen />
-                    Open file
-                  </Button>
-                </Popover.Close>
-                <FileActions file={file} menu onAction={() => setOpen(false)} />
-                <span className="my-2 block border-t border-border" />
-                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-2 pb-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere]">
-                  <dt>File</dt>
-                  <dd>{file.name}</dd>
-                  {duration && (
-                    <>
-                      <dt>Duration</dt>
-                      <dd>{mediaDuration(info.duration_seconds)}</dd>
-                    </>
-                  )}
-                  {codec && (
-                    <>
-                      <dt>Codec</dt>
-                      <dd>{codec}</dd>
-                    </>
-                  )}
-                  {rate && (
-                    <>
-                      <dt>Sample rate</dt>
-                      <dd>{rate}</dd>
-                    </>
-                  )}
-                  {channels && (
-                    <>
-                      <dt>Channels</dt>
-                      <dd>{channels}</dd>
-                    </>
-                  )}
-                  {bitrate && (
-                    <>
-                      <dt>Bitrate</dt>
-                      <dd>{bitrate}</dd>
-                    </>
-                  )}
-                  {depth && (
-                    <>
-                      <dt>Bit depth</dt>
-                      <dd>{depth}</dd>
-                    </>
-                  )}
-                </dl>
-                {query.isError && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="m-2"
-                    disabled={query.isFetching}
-                    onClick={() => void query.refetch()}
-                  >
-                    Retry media details
-                  </Button>
+            <PopoverContent
+              side="bottom"
+              align="end"
+              sideOffset={6}
+              className="w-[min(18rem,calc(100vw-24px))] p-2"
+              aria-label={`${file.name} actions and details`}
+            >
+              <Popover.Close asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start px-2"
+                  onClick={() => manager?.open(file)}
+                >
+                  <FolderOpen />
+                  Open file
+                </Button>
+              </Popover.Close>
+              <FileActions file={file} menu onAction={() => setOpen(false)} />
+              <span className="my-2 block border-t border-border" />
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-2 pb-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere]">
+                <dt>File</dt>
+                <dd>{file.name}</dd>
+                {duration && (
+                  <>
+                    <dt>Duration</dt>
+                    <dd>{mediaDuration(info.duration_seconds)}</dd>
+                  </>
                 )}
-              </Popover.Content>
-            </Popover.Portal>
+                {codec && (
+                  <>
+                    <dt>Codec</dt>
+                    <dd>{codec}</dd>
+                  </>
+                )}
+                {rate && (
+                  <>
+                    <dt>Sample rate</dt>
+                    <dd>{rate}</dd>
+                  </>
+                )}
+                {channels && (
+                  <>
+                    <dt>Channels</dt>
+                    <dd>{channels}</dd>
+                  </>
+                )}
+                {bitrate && (
+                  <>
+                    <dt>Bitrate</dt>
+                    <dd>{bitrate}</dd>
+                  </>
+                )}
+                {depth && (
+                  <>
+                    <dt>Bit depth</dt>
+                    <dd>{depth}</dd>
+                  </>
+                )}
+              </dl>
+              {query.isError && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="m-2"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  Retry media details
+                </Button>
+              )}
+            </PopoverContent>
           </Popover.Root>
         }
       />

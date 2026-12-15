@@ -65,7 +65,7 @@ export function ChatMessage({
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">
         <span className="font-medium">{label || (user ? "You" : "Morph")}</span>
         {user && delivery && (delivery !== "delivered" || feedback) && (
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-caption text-muted-foreground">
             {delivery === "delivered"
               ? "Added to model context"
               : delivery === "sending"
@@ -149,7 +149,7 @@ export function UserMessageBody({
               <ResourceLink resource={resource}>
                 <ResourceIcon kind={resource.kind} />
                 <span className="truncate">{resource.name}</span>
-                <span className="text-[10px] text-muted-foreground">{resource.kind}</span>
+                <span className="text-caption text-muted-foreground">{resource.kind}</span>
               </ResourceLink>
             </li>
           ))}

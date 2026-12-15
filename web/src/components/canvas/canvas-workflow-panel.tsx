@@ -10,9 +10,11 @@ import {
   Square,
   Type,
   Video,
-  X,
 } from "lucide-react";
 import { useRef, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { Input } from "@/components/ui/input";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
@@ -25,9 +27,8 @@ import {
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, taskInputs, taskOf, tasks } from "@/lib/canvas-tasks";
-import { CanvasButton as Button } from "./canvas-button";
 import { DepthSettings } from "./canvas-depth";
-import { CanvasInput, CanvasSummary } from "./canvas-fields";
+import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { FollowFields, useCanvasFollow } from "./canvas-follow";
 import { InspectorInputs, InspectorResults, MediaDetails } from "./canvas-inspector";
@@ -68,7 +69,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
   if (progress.running)
     return (
       <Button
-        size="sm"
+        size="toolbar"
         variant="outline"
         onClick={() => void runner.cancel()}
         aria-label="Stop workflow"
@@ -83,7 +84,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
   return (
     <div className="flex shrink-0 items-center rounded-md bg-primary text-primary-foreground">
       <Button
-        size="sm"
+        size="toolbar"
         className="rounded-r-none shadow-none"
         disabled={disabled || selectionUnavailable}
         aria-label={
@@ -114,8 +115,8 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
         align="end"
         trigger={
           <Button
-            size="icon-sm"
-            className="rounded-l-none border-l border-white/20 shadow-none"
+            size="toolbar-icon"
+            className="rounded-l-none border-l border-primary-foreground/20 shadow-none"
             disabled={disabled}
             aria-label="Workflow run options"
           >
@@ -123,7 +124,7 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
           </Button>
         }
       >
-        <section aria-label="Workflow execution scope" className="px-2 py-2 text-[11px]">
+        <section aria-label="Workflow execution scope" className="px-2 py-2 text-caption">
           {nodes.length !== batch.length && (
             <p className="mb-1 text-muted-foreground">
               Run tasks individually. Batch runs only include generation steps.
@@ -216,7 +217,7 @@ export function CanvasWorkflowNotice({ store }: { store: CanvasStore }) {
             : `Running ${Math.min(progress.total, progress.completed + 1)} of ${progress.total} · approvals and live output appear in chat.`)}
       {canRetry && (
         <Button
-          size="sm"
+          size="xs"
           variant="outline"
           className="ml-2"
           onClick={() => void runner.retryIncomplete()}
@@ -392,9 +393,7 @@ export function CanvasWorkflowPanel({
               ? "Frame"
               : "Reference"}
         </h3>
-        <Button size="icon-sm" variant="ghost" aria-label="Close properties" onClick={onClose}>
-          <X />
-        </Button>
+        <CloseButton size="icon-xs" aria-label="Close properties" onClick={onClose} />
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain p-3 text-xs">
         {node.locked && (
@@ -411,7 +410,7 @@ export function CanvasWorkflowPanel({
                   <CanvasTextarea
                     inputRef={prompt}
                     aria-label="Properties prompt"
-                    className="mt-1.5 block min-h-20 w-full resize-y rounded-lg border border-input bg-background p-2.5 font-normal leading-5 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    className="mt-1.5 min-h-20 resize-y text-xs font-normal leading-5"
                     disabled={readonly}
                     value={node.prompt}
                     onText={(prompt) => patch({ prompt })}
@@ -430,7 +429,7 @@ export function CanvasWorkflowPanel({
                     align="end"
                     trigger={
                       <Button
-                        size="sm"
+                        size="xs"
                         variant="ghost"
                         disabled={readonly || !candidates.length}
                         aria-label="Add workflow input"
@@ -500,7 +499,7 @@ export function CanvasWorkflowPanel({
                   />
                 ) : depth ? (
                   <>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-caption text-muted-foreground">
                       Local · vid_depth · Requires one video
                     </p>
                     <DepthSettings
@@ -579,7 +578,8 @@ export function CanvasWorkflowPanel({
         {node.kind === "frame" && (
           <label className="block font-medium">
             Frame name
-            <CanvasInput
+            <Input
+              density="compact"
               aria-label="Frame name"
               maxLength={200}
               disabled={readonly}
@@ -596,9 +596,9 @@ export function CanvasWorkflowPanel({
             </div>
             {media && <MediaDetails sessionId={store.sessionId} file={node.file} />}
             <p className="break-words font-medium">{node.file.name}</p>
-            <p className="mt-1 text-[11px] uppercase text-muted-foreground">{node.file.mime}</p>
+            <p className="mt-1 text-caption uppercase text-muted-foreground">{node.file.mime}</p>
             <Button
-              size="sm"
+              size="xs"
               variant="secondary"
               className="mt-4 w-full"
               disabled={readonly || canvasObjectCount(items) >= CANVAS_LIMIT}
@@ -641,7 +641,7 @@ export function CanvasWorkflowPanel({
                 <p className="mt-3 whitespace-pre-wrap break-words leading-5 text-muted-foreground">
                   {node.provenance?.prompt ?? node.file.generation?.prompt ?? "Prompt unavailable"}
                 </p>
-                <p className="mt-2 break-all text-[10px] text-muted-foreground">
+                <p className="mt-2 break-all text-caption text-muted-foreground">
                   {node.provenance?.parent_id
                     ? `Parent: ${node.provenance.parent_id}`
                     : (node.file.generation?.tool ?? "Generated result")}
@@ -652,7 +652,7 @@ export function CanvasWorkflowPanel({
         )}
       </div>
       {generation && media && (
-        <footer className="mt-auto shrink-0 space-y-2 border-t border-border bg-card p-3 text-[11px]">
+        <footer className="mt-auto shrink-0 space-y-2 border-t border-border bg-card p-3 text-caption">
           {busy ? (
             <div className="flex items-center gap-2">
               <span role="status" className="min-w-0 flex-1 truncate text-primary">
@@ -666,7 +666,7 @@ export function CanvasWorkflowPanel({
               </span>
               <GenerationElapsed />
               <Button
-                size="sm"
+                size="xs"
                 variant="outline"
                 disabled={stopping}
                 onClick={() => void runner.cancel(branch ? node.id : undefined)}
@@ -705,7 +705,7 @@ export function CanvasWorkflowPanel({
                 {current && creative && (
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="xs"
                     aria-label="Revise from properties"
                     disabled={invalid || (!!current.file_id && !versionFile(document, current))}
                     onClick={() =>
@@ -716,7 +716,8 @@ export function CanvasWorkflowPanel({
                   </Button>
                 )}
                 <Button
-                  className="h-9 flex-1 text-xs"
+                  size="sm"
+                  className="flex-1"
                   aria-label={`${action} from properties`}
                   disabled={invalid}
                   onClick={() => void runner.run([node.id])}

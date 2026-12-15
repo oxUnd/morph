@@ -1,7 +1,9 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Info, X } from "lucide-react";
+import { Info } from "lucide-react";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { PopoverContent } from "@/components/ui/popover";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import type { ManagedFile, MediaInfo } from "@/lib/files";
 import {
@@ -117,124 +119,118 @@ export function FileMediaDetails({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                className="size-8 shrink-0"
+                className="shrink-0"
                 aria-label="Media information"
                 title="Media information"
               >
                 <Info />
               </Button>
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                aria-labelledby={title}
-                side="bottom"
-                align="start"
-                sideOffset={8}
-                collisionPadding={12}
-                className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(19rem,calc(100vw-24px))] overflow-auto rounded-xl border border-border bg-popover p-3 text-sm text-foreground shadow-lg"
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 id={title} className="font-medium">
-                    Media information
-                  </h3>
-                  <Popover.Close asChild>
-                    <Button size="icon-sm" variant="ghost" aria-label="Close media information">
-                      <X />
-                    </Button>
-                  </Popover.Close>
-                </div>
-                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words">
-                  <dt>File</dt>
-                  <dd>{file.name}</dd>
-                  <dt>Format</dt>
-                  <dd>{file.mime}</dd>
-                  <dt>Size</dt>
-                  <dd>{formatBytes(file.size_bytes)}</dd>
-                  {dimensions && (
-                    <>
-                      <dt>Dimensions</dt>
-                      <dd>
-                        {info?.width} × {info?.height}
-                      </dd>
-                    </>
-                  )}
-                  {ratio && (
-                    <>
-                      <dt>Aspect ratio</dt>
-                      <dd>{ratio}</dd>
-                    </>
-                  )}
-                  {duration && (
-                    <>
-                      <dt>Duration</dt>
-                      <dd>{duration}</dd>
-                    </>
-                  )}
-                  {rate && (
-                    <>
-                      <dt>Average frame rate</dt>
-                      <dd>{rate}</dd>
-                    </>
-                  )}
-                  {codec && (
-                    <>
-                      <dt>Video codec</dt>
-                      <dd>{codec}</dd>
-                    </>
-                  )}
-                  {audio && (
-                    <>
-                      <dt>Audio</dt>
-                      <dd>{audio}</dd>
-                    </>
-                  )}
-                  {sampleRate && (
-                    <>
-                      <dt>Sample rate</dt>
-                      <dd>{sampleRate}</dd>
-                    </>
-                  )}
-                  {channels && (
-                    <>
-                      <dt>Channels</dt>
-                      <dd>{channels}</dd>
-                    </>
-                  )}
-                  {bitRate && (
-                    <>
-                      <dt>Audio bitrate</dt>
-                      <dd>{bitRate}</dd>
-                    </>
-                  )}
-                  {bitDepth && (
-                    <>
-                      <dt>Bit depth</dt>
-                      <dd>{bitDepth}</dd>
-                    </>
-                  )}
-                </dl>
-                {!query.data && (
-                  <p role="status" className="mt-3 text-xs text-muted-foreground">
-                    {query.isFetching
-                      ? "Reading media details…"
-                      : info
-                        ? "Showing browser measurements. Some file details are unavailable."
-                        : "Media details unavailable. Preview and download remain available."}
-                  </p>
+            <PopoverContent
+              aria-labelledby={title}
+              side="bottom"
+              align="start"
+              className="w-[min(19rem,calc(100vw-24px))] p-3 text-sm"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 id={title} className="font-medium">
+                  Media information
+                </h3>
+                <Popover.Close asChild>
+                  <CloseButton aria-label="Close media information" />
+                </Popover.Close>
+              </div>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words">
+                <dt>File</dt>
+                <dd>{file.name}</dd>
+                <dt>Format</dt>
+                <dd>{file.mime}</dd>
+                <dt>Size</dt>
+                <dd>{formatBytes(file.size_bytes)}</dd>
+                {dimensions && (
+                  <>
+                    <dt>Dimensions</dt>
+                    <dd>
+                      {info?.width} × {info?.height}
+                    </dd>
+                  </>
                 )}
-                {enabled && !canvasItemId && query.isError && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-3"
-                    disabled={query.isFetching}
-                    onClick={() => void query.refetch()}
-                  >
-                    Retry media details
-                  </Button>
+                {ratio && (
+                  <>
+                    <dt>Aspect ratio</dt>
+                    <dd>{ratio}</dd>
+                  </>
                 )}
-              </Popover.Content>
-            </Popover.Portal>
+                {duration && (
+                  <>
+                    <dt>Duration</dt>
+                    <dd>{duration}</dd>
+                  </>
+                )}
+                {rate && (
+                  <>
+                    <dt>Average frame rate</dt>
+                    <dd>{rate}</dd>
+                  </>
+                )}
+                {codec && (
+                  <>
+                    <dt>Video codec</dt>
+                    <dd>{codec}</dd>
+                  </>
+                )}
+                {audio && (
+                  <>
+                    <dt>Audio</dt>
+                    <dd>{audio}</dd>
+                  </>
+                )}
+                {sampleRate && (
+                  <>
+                    <dt>Sample rate</dt>
+                    <dd>{sampleRate}</dd>
+                  </>
+                )}
+                {channels && (
+                  <>
+                    <dt>Channels</dt>
+                    <dd>{channels}</dd>
+                  </>
+                )}
+                {bitRate && (
+                  <>
+                    <dt>Audio bitrate</dt>
+                    <dd>{bitRate}</dd>
+                  </>
+                )}
+                {bitDepth && (
+                  <>
+                    <dt>Bit depth</dt>
+                    <dd>{bitDepth}</dd>
+                  </>
+                )}
+              </dl>
+              {!query.data && (
+                <p role="status" className="mt-3 text-xs text-muted-foreground">
+                  {query.isFetching
+                    ? "Reading media details…"
+                    : info
+                      ? "Showing browser measurements. Some file details are unavailable."
+                      : "Media details unavailable. Preview and download remain available."}
+                </p>
+              )}
+              {enabled && !canvasItemId && query.isError && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-3"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  Retry media details
+                </Button>
+              )}
+            </PopoverContent>
           </Popover.Root>
         </span>
       )}

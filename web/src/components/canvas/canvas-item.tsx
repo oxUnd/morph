@@ -86,7 +86,6 @@ export function CanvasItemView({
       title={name}
       selectionLabel={`Select ${item.kind === "note" ? item.title || "note" : name}`}
       icon={icon}
-      generation={item.kind === "generation"}
       rect={item}
       autoHeight={autoHeight}
       onMeasure={onMeasure}
@@ -107,7 +106,8 @@ export function CanvasItemView({
             aria-label="Edit canvas note"
             value={item.text}
             maxLength={20_000}
-            className="min-h-0 w-full flex-1 resize-none rounded-b-lg bg-primary/5 p-3 text-[11px] leading-4 outline-none"
+            variant="embedded"
+            className="min-h-0 flex-1 rounded-b-lg bg-primary/5 p-3 text-caption leading-4"
             onText={onText}
             onBlur={() => onEdit(false)}
             onKeyDown={(event) => {
@@ -125,7 +125,7 @@ export function CanvasItemView({
             type="button"
             aria-label={readonly || item.locked ? "Read-only note" : "Edit note"}
             aria-disabled={readonly || item.locked}
-            className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-[11px] leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-caption leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
             onClick={() => !readonly && !item.locked && onEdit(true)}
           >

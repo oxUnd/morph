@@ -159,7 +159,7 @@ export function ResponseActions({
           <ThumbsDown className={rating === "down" ? "fill-primary/15 text-primary" : ""} />
         </Button>
         {copied && (
-          <span role="status" className="ml-1 text-[11px] text-muted-foreground">
+          <span role="status" className="ml-1 text-caption text-muted-foreground">
             Copied
           </span>
         )}

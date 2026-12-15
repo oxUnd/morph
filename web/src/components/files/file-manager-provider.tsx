@@ -1,7 +1,7 @@
 import { FolderOpen } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { PanelToggle } from "@/components/ui/panel-toggle";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { FileContext, useFileManager } from "@/lib/file-context";
@@ -129,15 +129,11 @@ export function FilesButton() {
   const manager = useFileManager();
   if (!manager) return null;
   return (
-    <Button
-      size="sm"
-      variant={manager.visible ? "secondary" : "ghost"}
-      aria-expanded={manager.visible}
-      aria-label="Files"
+    <PanelToggle
+      icon={FolderOpen}
+      label="Files"
+      open={manager.visible}
       onClick={() => (manager.visible ? manager.close() : manager.open())}
-    >
-      <FolderOpen />
-      <span className="hidden @min-[600px]/chat:inline">Files</span>
-    </Button>
+    />
   );
 }

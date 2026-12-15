@@ -48,8 +48,8 @@ function ReasoningText({
       <div className="flex items-center justify-between gap-2 border-t border-border px-2 py-1">
         <Button
           variant="ghost"
-          size="sm"
-          className="h-7 text-[11px] text-muted-foreground"
+          size="compact"
+          className="text-muted-foreground"
           onClick={() => {
             const reader = readerRef.current;
             if (reader) reader.scrollTop = reader.scrollHeight;
@@ -60,8 +60,8 @@ function ReasoningText({
         </Button>
         <Button
           variant="ghost"
-          size="sm"
-          className="h-7 text-[11px] text-muted-foreground"
+          size="compact"
+          className="text-muted-foreground"
           aria-label={`Copy ${label.toLowerCase()}`}
           onClick={async () => {
             try {
@@ -113,7 +113,7 @@ export function ReasoningBlock({
       >
         <ChevronRight className={cn("size-3.5 shrink-0", open && "rotate-90")} />
         {streaming && source === "thought" ? <WorkingIndicator /> : <span>{label}</span>}
-        {streaming && source === "reasoning" && <span className="text-[11px]">In progress</span>}
+        {streaming && source === "reasoning" && <span className="text-caption">In progress</span>}
       </button>
       <div id={id} hidden={!open}>
         {open && <ReasoningText text={text} streaming={streaming} label={label} />}

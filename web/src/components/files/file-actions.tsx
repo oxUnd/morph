@@ -1,8 +1,8 @@
 import { CornerDownLeft, PanelsTopLeft } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { useCanvas } from "@/lib/canvas-context";
 import { useFileManager } from "@/lib/file-context";
 import { fileKey, type ManagedFile } from "@/lib/files";
+import { FileAction } from "./file-action";
 import { GenerationPrompt } from "./generation-prompt";
 
 export function FileActions({
@@ -29,38 +29,19 @@ export function FileActions({
       }
     >
       {canvas && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className={
-            menu
-              ? "h-8 w-full justify-start px-2 text-xs"
-              : viewer
-                ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2"
-                : "h-8 text-xs"
-          }
+        <FileAction
+          icon={PanelsTopLeft}
+          menu={menu}
+          viewer={viewer}
           aria-label={`Add ${file.name} to canvas`}
-          title="Add to canvas"
+          label="Add to canvas"
           onClick={() =>
             void canvas.addFile(file).then(() => {
               manager?.close();
               onAction?.();
             })
           }
-        >
-          <PanelsTopLeft className="size-3.5" />
-          <span
-            className={
-              menu
-                ? "inline"
-                : viewer
-                  ? "hidden @min-[720px]/file:inline"
-                  : "hidden @min-[440px]/file:inline"
-            }
-          >
-            Add to canvas
-          </span>
-        </Button>
+        />
       )}
       {(file.generation || generated) && (
         <GenerationPrompt
@@ -69,36 +50,17 @@ export function FileActions({
         />
       )}
       {manager?.attach && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className={
-            menu
-              ? "h-8 w-full justify-start px-2 text-xs"
-              : viewer
-                ? "size-8 p-0 @min-[720px]/file:w-auto @min-[720px]/file:px-2"
-                : "h-8 text-xs"
-          }
+        <FileAction
+          icon={CornerDownLeft}
+          menu={menu}
+          viewer={viewer}
           aria-label={`Use ${file.name} in next message`}
-          title="Use in message"
+          label="Use in message"
           onClick={() => {
             manager.attach?.(file);
             onAction?.();
           }}
-        >
-          <CornerDownLeft className="size-3.5" />
-          <span
-            className={
-              menu
-                ? "inline"
-                : viewer
-                  ? "hidden @min-[720px]/file:inline"
-                  : "hidden @min-[440px]/file:inline"
-            }
-          >
-            Use in message
-          </span>
-        </Button>
+        />
       )}
     </span>
   );

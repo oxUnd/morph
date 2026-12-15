@@ -20,7 +20,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
   return compact ? (
     <BrandMark className="size-7" />
   ) : (
-    <span className="inline-flex items-center gap-2.5 text-[19px] font-semibold tracking-[-0.02em]">
+    <span className="inline-flex items-center gap-2.5 text-brand font-semibold tracking-[-0.02em]">
       <BrandMark />
       Morph
     </span>

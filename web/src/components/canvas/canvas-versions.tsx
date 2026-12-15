@@ -1,8 +1,10 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeftRight, Check, Columns2, Flag, FolderOpen, History, X } from "lucide-react";
+import { ArrowLeftRight, Check, Columns2, Flag, FolderOpen, History } from "lucide-react";
 import { useState } from "react";
 import { MediaPreview } from "@/components/files/media-preview";
 import { Markdown } from "@/components/markdown";
+import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { errorMessage } from "@/lib/api";
 import type { CanvasDocument } from "@/lib/canvas";
@@ -18,7 +20,6 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { isHeif, PREVIEW_MAX_BYTES } from "@/lib/files";
 import { cn } from "@/lib/utils";
-import { CanvasButton as Button } from "./canvas-button";
 import { CanvasComparison } from "./canvas-comparison";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasSelect } from "./canvas-select";
@@ -104,7 +105,7 @@ export function CanvasVersionPreview({
         <VersionMedia key={file.id} sessionId={sessionId} item={file} compact={compact} />
       ) : version?.text !== undefined ? (
         <Markdown
-          className="canvas-markdown max-h-[min(40dvh,24rem)] overflow-auto overscroll-contain p-3 text-[13px]! leading-relaxed! [overflow-wrap:anywhere]"
+          className="canvas-markdown max-h-[min(40dvh,24rem)] overflow-auto overscroll-contain p-3 text-detail! leading-relaxed! [overflow-wrap:anywhere]"
           content={version.text}
         />
       ) : (
@@ -196,7 +197,7 @@ export function CanvasVersionReview({
     >
       <Dialog.Trigger asChild>
         <Button
-          size={compact ? "icon-sm" : "sm"}
+          size={compact ? "icon-xs" : "xs"}
           variant="ghost"
           disabled={!versions.length}
           aria-label={inspector ? "Review saved results" : `Review ${node.modality} versions`}
@@ -229,18 +230,11 @@ export function CanvasVersionReview({
             <Dialog.Title className="text-sm font-semibold">
               {leftVersion ? "Compare versions" : "Version details"}
             </Dialog.Title>
-            <span className="truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <span className="truncate rounded-md bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground">
               {leftVersion ? versions.length : options[0]?.label}
             </span>
             <Dialog.Close asChild>
-              <Button
-                className="ml-auto"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Close version review"
-              >
-                <X />
-              </Button>
+              <CloseButton className="ml-auto" size="icon-xs" aria-label="Close version review" />
             </Dialog.Close>
           </header>
           <div className="min-h-0 overflow-y-auto overscroll-contain">
@@ -254,7 +248,7 @@ export function CanvasVersionReview({
                 />
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon-xs"
                   onClick={swap}
                   aria-label="Swap versions"
                   title="Swap versions"
@@ -317,14 +311,14 @@ export function CanvasVersionReview({
                     )}
                     {version.prompt && (
                       <p className="max-h-20 overflow-auto whitespace-pre-wrap text-xs leading-5 [overflow-wrap:anywhere]">
-                        <span className="mr-2 text-[11px] font-medium text-muted-foreground">
+                        <span className="mr-2 text-caption font-medium text-muted-foreground">
                           Prompt
                         </span>
                         {version.prompt}
                       </p>
                     )}
-                    <details className="text-[11px] text-muted-foreground">
-                      <CanvasSummary className="py-0 text-[11px] font-normal">
+                    <details className="text-caption text-muted-foreground">
+                      <CanvasSummary className="py-0 text-caption font-normal">
                         {new Date(version.created_at).toLocaleString()}
                         <span className="ml-auto font-medium">Details</span>
                       </CanvasSummary>
@@ -340,6 +334,7 @@ export function CanvasVersionReview({
                     </details>
                     <div className="mt-auto flex flex-wrap items-center gap-1">
                       <Button
+                        size="xs"
                         variant={current ? "secondary" : "outline"}
                         aria-pressed={current}
                         disabled={readonly || !available || current}
@@ -349,6 +344,7 @@ export function CanvasVersionReview({
                         {current ? "Current" : "Use this version"}
                       </Button>
                       <Button
+                        size="xs"
                         variant={final ? "secondary" : "ghost"}
                         aria-pressed={final}
                         disabled={readonly || !available || final}
@@ -359,7 +355,7 @@ export function CanvasVersionReview({
                       </Button>
                       {file && manager?.openCanvas && (
                         <Button
-                          size="icon-sm"
+                          size="icon-xs"
                           variant="ghost"
                           className="ml-auto"
                           title="Open in Files"

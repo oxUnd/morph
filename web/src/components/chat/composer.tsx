@@ -211,7 +211,7 @@ export function Composer({
           </Button>
         </div>
       )}
-      <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+      <p className="mt-2 text-caption leading-4 text-muted-foreground">
         {running
           ? "Feedback is queued for the next input boundary. You can switch conversations while Morph works."
           : "Enter to send · Shift + Enter for a new line"}

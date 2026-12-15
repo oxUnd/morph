@@ -22,7 +22,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
-import { PanelHeader } from "@/components/ui/panel-header";
+import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
@@ -49,7 +53,6 @@ import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { fileKey, type ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
-import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasDepth } from "./canvas-depth";
@@ -91,16 +94,14 @@ function CanvasFiles({
       <header className="flex items-center gap-2 px-4 py-2 text-xs">
         <h3 className="flex-1 font-medium">Files from this conversation</h3>
         <Button
-          size="sm"
+          size="xs"
           variant="ghost"
           disabled={query.isFetching}
           onClick={() => void query.refresh()}
         >
           Refresh
         </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Close session files" onClick={onClose}>
-          <X />
-        </Button>
+        <CloseButton size="icon-xs" aria-label="Close session files" onClick={onClose} />
       </header>
       <div className="flex flex-1 items-start gap-3 overflow-x-auto px-4 pb-3">
         {query.entries.map((file) => (
@@ -135,7 +136,7 @@ function CanvasFiles({
         {query.error && (
           <div role="alert" className="py-4 text-xs text-destructive">
             Could not load files: {errorMessage(query.error)}{" "}
-            <Button size="sm" variant="ghost" onClick={() => void query.refresh()}>
+            <Button size="xs" variant="ghost" onClick={() => void query.refresh()}>
               Retry
             </Button>
           </div>
@@ -149,7 +150,7 @@ function CanvasFiles({
         )}
         {query.hasMore && (
           <Button
-            size="sm"
+            size="xs"
             variant="outline"
             disabled={query.isFetchingNextPage}
             onClick={() => void query.loadMore()}
@@ -378,19 +379,19 @@ export function CanvasPanel({
   const selectionToolbar = selection.length > 0 && !creating && (
     <>
       {selection.length > 1 && (
-        <span className="shrink-0 whitespace-nowrap px-1 text-[10px] text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap px-1 text-caption text-muted-foreground">
           {selection.length} selected
         </span>
       )}
       {!shared && state.role === "owner" && selection.some((item) => item.kind !== "frame") && (
-        <Button size="sm" onClick={startCreation} aria-label="Create from selection">
+        <Button size="xs" onClick={startCreation} aria-label="Create from selection">
           <Sparkles />
           Create
         </Button>
       )}
       {!shared && state.role === "owner" && (
         <Button
-          size="sm"
+          size="xs"
           variant="ghost"
           aria-label="Use in message"
           title="Use in message"
@@ -402,7 +403,7 @@ export function CanvasPanel({
       )}
       {inspected && (
         <Button
-          size="sm"
+          size="xs"
           variant={properties ? "secondary" : "ghost"}
           aria-label="Open item properties"
           title="Properties"
@@ -432,7 +433,7 @@ export function CanvasPanel({
         inspected &&
         editSource?.file.mime.startsWith("image/") && (
           <Button
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
             aria-label="Edit selected image"
             title="Edit image"
@@ -448,7 +449,7 @@ export function CanvasPanel({
           </Button>
         )}
       <Button
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
         aria-label="Duplicate selected canvas items"
         title="Duplicate"
@@ -489,7 +490,7 @@ export function CanvasPanel({
       align="end"
       trigger={
         <Button
-          size="icon-sm"
+          size="toolbar-icon"
           variant="ghost"
           aria-label="Share and discuss canvas"
           title="Share & discuss"
@@ -528,13 +529,13 @@ export function CanvasPanel({
       }}
     >
       <PanelHeader role="toolbar" aria-label="Canvas toolbar">
-        <h2 className="mr-1 hidden items-center gap-1.5 text-xs font-medium @min-[600px]/canvas:flex">
+        <PanelTitle className="mr-1 hidden shrink-0 items-center gap-1.5 @min-[600px]/canvas:flex">
           <PanelsTopLeft className="size-4 text-muted-foreground" />
           Canvas
-        </h2>
+        </PanelTitle>
         {!shared && state.role === "owner" && (
           <Button
-            size="sm"
+            size="toolbar"
             disabled={readonly}
             onClick={startCreation}
             aria-label="Start a creation"
@@ -572,7 +573,7 @@ export function CanvasPanel({
         />
         <div className="hidden items-center gap-0.5 @min-[760px]/canvas:flex">
           <Button
-            size="icon-sm"
+            size="toolbar-icon"
             variant="ghost"
             aria-label="Undo canvas change"
             title="Undo (⌘/Ctrl Z)"
@@ -582,7 +583,7 @@ export function CanvasPanel({
             <Undo2 />
           </Button>
           <Button
-            size="icon-sm"
+            size="toolbar-icon"
             variant="ghost"
             aria-label="Redo canvas change"
             title="Redo (⌘/Ctrl Shift Z)"
@@ -594,7 +595,7 @@ export function CanvasPanel({
         </div>
         <span
           role="status"
-          className="ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+          className="ml-auto flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
           title={state.error ? "Not saved" : state.dirty ? "Unsaved changes" : "Saved"}
         >
           {state.operations && state.ready && (
@@ -602,7 +603,7 @@ export function CanvasPanel({
               role="img"
               aria-label={state.live ? "Live collaboration" : "Polling for changes"}
               title={state.live ? "Live collaboration" : "Reconnecting to live collaboration"}
-              className={cn("size-1.5 rounded-full", state.live ? "bg-teal-500" : "bg-amber-500")}
+              className={cn("size-1.5 rounded-full", state.live ? "bg-success" : "bg-warning")}
             />
           )}
           {state.saving || state.loading || uploading ? (
@@ -659,17 +660,14 @@ export function CanvasPanel({
           }}
           arranging={arranging}
         />
-        <Button
-          size="icon-sm"
-          variant="ghost"
+        <CloseButton
+          size="toolbar-icon"
           aria-label="Close canvas"
           title="Back to conversation"
           onClick={onClose}
-        >
-          <X />
-        </Button>
+        />
       </PanelHeader>
-      <input
+      <Input
         ref={input}
         type="file"
         multiple
@@ -689,23 +687,20 @@ export function CanvasPanel({
                   {state.conflicts.length} conflicting changes. Choose explicitly; other
                   collaborators' unrelated edits are retained.
                 </span>
-                <Button size="sm" variant="outline" onClick={() => store.resolveConflict(true)}>
+                <Button size="xs" variant="outline" onClick={() => store.resolveConflict(true)}>
                   Keep my conflicting changes
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => store.resolveConflict(false)}>
+                <Button size="xs" variant="outline" onClick={() => store.resolveConflict(false)}>
                   Use saved board
                 </Button>
               </div>
             )}
             {(state.error || error) && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center gap-2 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-              >
+              <Notice className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1 break-words">{state.error || error}</span>
                 {state.error && (
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     disabled={state.saving || state.loading}
                     onClick={() => void (state.ready ? store.flush() : store.load())}
@@ -715,7 +710,7 @@ export function CanvasPanel({
                 )}
                 {failedUploads.length > 0 && (
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     disabled={uploading}
                     onClick={() => void upload(failedUploads)}
@@ -725,7 +720,7 @@ export function CanvasPanel({
                 )}
                 {!state.error && (
                   <Button
-                    size="icon-sm"
+                    size="icon-xs"
                     variant="ghost"
                     aria-label="Dismiss canvas error"
                     onClick={() => onError("")}
@@ -733,20 +728,20 @@ export function CanvasPanel({
                     <X />
                   </Button>
                 )}
-              </div>
+              </Notice>
             )}
             <CanvasWorkflowNotice store={store} />
             {branchSeeds && (
               <div
                 role="status"
-                className="flex items-center gap-2 px-3 py-1 text-[11px] text-muted-foreground"
+                className="flex items-center gap-2 px-3 py-1 text-caption text-muted-foreground"
               >
                 <span className="min-w-0 flex-1 truncate">
                   Focused branch · {branchIds?.length ?? 0} of{" "}
                   {canvasBoardItems(state.document).length} cards · inputs and downstream results
                 </span>
                 <Button
-                  size="sm"
+                  size="xs"
                   variant="ghost"
                   onClick={() => {
                     setBranchSeeds(null);
@@ -758,7 +753,7 @@ export function CanvasPanel({
               </div>
             )}
             {!!presence.peers.length && (
-              <p role="status" className="px-3 py-1 text-[11px] text-muted-foreground">
+              <p role="status" className="px-3 py-1 text-caption text-muted-foreground">
                 On this board:{" "}
                 {presence.peers.map((peer) => peer.value.username || "Collaborator").join(", ")}
               </p>

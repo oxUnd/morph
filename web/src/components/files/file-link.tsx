@@ -1,5 +1,6 @@
 import { ChevronRight, FileImage, FileText, Music2 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { useFileImage } from "@/hooks/use-file-image";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { useFileManager } from "@/lib/file-context";
@@ -232,7 +233,7 @@ export function FileMedia({
             )}
             {file && title !== file.name && (
               <span
-                className="mt-0.5 block truncate text-[11px] text-muted-foreground"
+                className="mt-0.5 block truncate text-caption text-muted-foreground"
                 title={file.name}
               >
                 {file.name}
@@ -254,18 +255,20 @@ export function FileMedia({
               Open file
             </FileLink>
           ) : (
-            <button
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               aria-expanded={expanded}
               aria-label={`${file?.name || alt || "Generated file"} ${expanded ? "Hide" : "Preview"}`}
-              className="flex h-8 items-center gap-1 rounded-md border border-border px-2 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              className="gap-1 px-2"
               onClick={() => setExpanded(!expanded)}
             >
               <ChevronRight
                 className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
               />
               <span>{expanded ? "Hide" : "Preview"}</span>
-            </button>
+            </Button>
           )}
           {file && <FileActions file={file} generated={generated} />}
         </span>

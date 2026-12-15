@@ -1,6 +1,8 @@
 import { Loader2, Paperclip, X } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api";
 import {
   type Crop,
@@ -60,14 +62,15 @@ function CropField({
   return (
     <label className="text-xs capitalize">
       {name}
-      <input
+      <Input
+        density="compact"
         type="number"
         aria-label={`Crop ${name} percent`}
         min={extent ? 0.1 : 0}
         max={extent ? 100 : 99.9}
         step={0.1}
         value={editing ? draft : value}
-        className="mt-1 w-full rounded border border-input bg-background p-1"
+        className="mt-1"
         onFocus={() => {
           setDraft(String(value));
           setEditing(true);
@@ -192,10 +195,10 @@ function AttachmentEditor({
   }
 
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       aria-labelledby="attachment-title"
-      className="m-auto max-h-[90dvh] w-[min(92vw,800px)] overflow-y-auto rounded-lg border border-border bg-popover p-5 text-foreground shadow-xl backdrop:bg-black/60"
+      className="w-[min(92vw,800px)]"
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
@@ -327,7 +330,7 @@ function AttachmentEditor({
           )}
           <label className="mt-3 block text-xs">
             Frame position: {time.toFixed(3)} s
-            <input
+            <Input
               aria-label="Video frame position"
               type="range"
               min={0}
@@ -460,7 +463,7 @@ function AttachmentEditor({
           </>
         )}
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -475,7 +478,7 @@ export function AttachmentPicker({
   const [queue, setQueue] = useState<File[]>([]);
   return (
     <>
-      <input
+      <Input
         ref={input}
         type="file"
         multiple

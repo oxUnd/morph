@@ -1,7 +1,11 @@
 import { type ComponentPropsWithoutRef, type RefObject, useLayoutEffect, useRef } from "react";
+import { Textarea } from "@/components/ui/textarea";
 import { finishComposition, textChanges } from "@/lib/canvas-text";
 
-type Props = Omit<ComponentPropsWithoutRef<"textarea">, "onChange" | "value" | "defaultValue"> & {
+type Props = Omit<
+  ComponentPropsWithoutRef<typeof Textarea>,
+  "onChange" | "value" | "defaultValue"
+> & {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onText: (value: string) => void;
@@ -72,7 +76,7 @@ export function CanvasTextarea({ inputRef, value, onText, ...props }: Props) {
     if (next !== value) onText(next);
   }
   return (
-    <textarea
+    <Textarea
       {...props}
       ref={inputRef}
       defaultValue={initial.current}

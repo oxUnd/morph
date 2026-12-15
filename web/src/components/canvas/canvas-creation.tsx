@@ -1,7 +1,10 @@
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowUpRight, ChevronDown, Copy, Flag, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Copy, Flag, SlidersHorizontal } from "lucide-react";
 import { useId, useState } from "react";
 import { Markdown } from "@/components/markdown";
+import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
+import { PopoverContent } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
@@ -13,7 +16,6 @@ import {
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
-import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCreationReferences } from "./canvas-creation-references";
 import { FollowFields, remapFollow, useCanvasFollow } from "./canvas-follow";
 import { outputIcons, promptHints } from "./canvas-prompt";
@@ -122,22 +124,18 @@ export function CanvasCreation({
             setModality(value as CanvasGeneration["modality"]);
             setSettings((current) => (current?.count ? { count: current.count } : undefined));
           }}
-          className="w-24 [&>button]:h-7 [&>button]:border-border [&>button]:text-xs"
+          className="w-24"
           options={["image", "text", "video", "audio"].map((type) => ({
             value: type,
             label: type[0].toUpperCase() + type.slice(1),
           }))}
         />
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
+        <CloseButton
+          size="icon-xs"
           className="ml-auto"
           aria-label="Close creation form"
           onClick={onClose}
-        >
-          <X />
-        </Button>
+        />
       </div>
       <Textarea
         aria-label="Creative direction"
@@ -149,7 +147,7 @@ export function CanvasCreation({
           setDirection(event.target.value);
         }}
         placeholder={promptHints[modality]}
-        className="block h-24 w-full resize-none rounded-lg bg-muted/45 px-3 py-2.5 text-sm leading-6 caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-24 leading-6"
         onKeyDown={(event) => {
           if (
             !event.nativeEvent.isComposing &&
@@ -191,12 +189,13 @@ export function CanvasCreation({
       <div className="flex items-center gap-2 border-t border-border pt-2.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
           <Button
+            size="sm"
             type="button"
             variant="ghost"
             aria-expanded={settingsOpen}
             aria-controls={settingsId}
             aria-label="Creative settings"
-            className="h-8 gap-1.5 text-xs text-muted-foreground"
+            className="gap-1.5 text-muted-foreground"
             onClick={() => {
               onStart();
               setSettingsOpen(!settingsOpen);
@@ -209,7 +208,7 @@ export function CanvasCreation({
           </Button>
           {summary && !follow?.error && !follow?.pending && (
             <span
-              className="min-w-0 max-w-full truncate text-[11px] text-muted-foreground"
+              className="min-w-0 max-w-full truncate text-caption text-muted-foreground"
               title={summary}
             >
               {summary}
@@ -217,7 +216,7 @@ export function CanvasCreation({
           )}
         </div>
         <Button
-          className="h-8 gap-1.5 rounded-md px-3 text-xs"
+          className="gap-1.5"
           size="sm"
           type="submit"
           disabled={!canCreate}
@@ -267,115 +266,111 @@ export function CanvasFinals({
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <Button size="sm" variant="ghost" aria-label="Final deliverables">
+        <Button size="toolbar" variant="ghost" aria-label="Final deliverables">
           <Flag />
           <span className="hidden @min-[600px]/canvas:inline">Finals</span>
           {finals.length || ""}
         </Button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          data-canvas-control
-          aria-label="Final deliverables"
-          sideOffset={8}
-          collisionPadding={12}
-          align="end"
-          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(24rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-xl border border-border bg-popover p-4 shadow-lg outline-none"
-        >
-          <h3 className="text-sm font-medium">Final deliverables</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Only versions you explicitly mark as final appear here.
+      <PopoverContent
+        data-canvas-control
+        aria-label="Final deliverables"
+        align="end"
+        className="w-[min(24rem,calc(100vw-2rem))] p-4"
+      >
+        <h3 className="text-sm font-medium">Final deliverables</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Only versions you explicitly mark as final appear here.
+        </p>
+        {!finals.length && (
+          <p className="py-5 text-sm text-muted-foreground">
+            Review a step’s results and mark a version final.
           </p>
-          {!finals.length && (
-            <p className="py-5 text-sm text-muted-foreground">
-              Review a step’s results and mark a version final.
-            </p>
-          )}
-          {finals.map(({ node, version }) => {
-            const file = versionFile(document, version);
-            const available = !!file || version.text !== undefined;
-            return (
-              <section key={node.id} className="mt-4 border-t border-border pt-3">
-                <h4 className="truncate text-xs font-medium">
-                  {file?.file.name ??
-                    `${node.modality} · Version ${generationVersions(document, node).findIndex((entry) => entry.id === version.id) + 1}`}
-                </h4>
-                {version.text !== undefined ? (
-                  <Markdown
-                    className="canvas-markdown mt-1 max-h-24 overflow-auto text-muted-foreground"
-                    content={version.text}
-                  />
-                ) : (
-                  <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                    {version.prompt}
-                  </p>
+        )}
+        {finals.map(({ node, version }) => {
+          const file = versionFile(document, version);
+          const available = !!file || version.text !== undefined;
+          return (
+            <section key={node.id} className="mt-4 border-t border-border pt-3">
+              <h4 className="truncate text-xs font-medium">
+                {file?.file.name ??
+                  `${node.modality} · Version ${generationVersions(document, node).findIndex((entry) => entry.id === version.id) + 1}`}
+              </h4>
+              {version.text !== undefined ? (
+                <Markdown
+                  className="canvas-markdown mt-1 max-h-24 overflow-auto text-muted-foreground"
+                  content={version.text}
+                />
+              ) : (
+                <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                  {version.prompt}
+                </p>
+              )}
+              {!available && (
+                <p role="alert" className="mt-2 text-xs text-destructive">
+                  The referenced file is unavailable.
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-1">
+                {file && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => manager?.openCanvas?.({ itemId: file.id, file: file.file })}
+                  >
+                    Open / download
+                  </Button>
                 )}
-                {!available && (
-                  <p role="alert" className="mt-2 text-xs text-destructive">
-                    The referenced file is unavailable.
-                  </p>
+                {version.text !== undefined && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      navigator.clipboard
+                        .writeText(version.text as string)
+                        .then(() => setCopied(version.id))
+                        .catch((failure) => setError(errorMessage(failure)));
+                    }}
+                  >
+                    <Copy />
+                    {copied === version.id ? "Copied" : "Copy text"}
+                  </Button>
                 )}
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {file && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => manager?.openCanvas?.({ itemId: file.id, file: file.file })}
-                    >
-                      Open / download
-                    </Button>
-                  )}
-                  {version.text !== undefined && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        navigator.clipboard
-                          .writeText(version.text as string)
-                          .then(() => setCopied(version.id))
-                          .catch((failure) => setError(errorMessage(failure)));
-                      }}
-                    >
-                      <Copy />
-                      {copied === version.id ? "Copied" : "Copy text"}
-                    </Button>
-                  )}
-                  {onUse && available && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        onUse(
-                          file
-                            ? [file]
-                            : [
-                                {
-                                  id: node.id,
-                                  kind: "note",
-                                  text: version.text ?? "",
-                                  x: 0,
-                                  y: 0,
-                                  width: 280,
-                                  height: 220,
-                                },
-                              ],
-                        )
-                      }
-                    >
-                      Use final in message
-                    </Button>
-                  )}
-                </div>
-              </section>
-            );
-          })}
-          {error && (
-            <p role="alert" className="mt-2 text-xs text-destructive">
-              {error}
-            </p>
-          )}
-        </Popover.Content>
-      </Popover.Portal>
+                {onUse && available && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() =>
+                      onUse(
+                        file
+                          ? [file]
+                          : [
+                              {
+                                id: node.id,
+                                kind: "note",
+                                text: version.text ?? "",
+                                x: 0,
+                                y: 0,
+                                width: 280,
+                                height: 220,
+                              },
+                            ],
+                      )
+                    }
+                  >
+                    Use final in message
+                  </Button>
+                )}
+              </div>
+            </section>
+          );
+        })}
+        {error && (
+          <p role="alert" className="mt-2 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </PopoverContent>
     </Popover.Root>
   );
 }
