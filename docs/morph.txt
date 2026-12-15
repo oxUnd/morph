@@ -475,7 +475,16 @@ sets the position. Deleted cards stay deleted. Undo targets your own changes.
 An amber dot indicates HTTP fallback. Keep the page open during an outage.
 Drafts reconcile on reconnect. Review unresolved conflicts before running.
 Viewers see the saved board. Reopen with edit access to recover a local draft.
-In Create, choose the output type beside the heading and enter a direction.
+Choose Create and type in the floating bar. Use + to add references.
+Create from selection includes the selected cards. Click the up arrow or
+press Enter to send to this Chat. Shift-Enter adds a line.
+A rejected submission keeps the draft. Chat is instructed to
+infer output types, add one card per task or alternative in a batch and
+immediately run those cards together. Each task goes to a separate child
+agent. Cards show the same queue and progress as Generate once the run
+starts. Results fill the original cards.
+For explicit settings, open the arrow beside Create and choose Generate image,
+video, audio or text.
 Add references lets you upload files, browse Session files or select cards.
 You can also drop files or paste them into the prompt. The open form keeps
 the direction, settings and earlier references as you add files. Removing a

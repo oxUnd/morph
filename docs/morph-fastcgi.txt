@@ -185,9 +185,16 @@ without changing its height.
 
 CREATIVE CANVAS					*morph-web-canvas*
 
-Open Canvas and choose Create, or use the form on an empty board. Pick Image,
-Text, Video or Audio beside Create and describe the result. References are
-optional. Create from selection starts with the selected notes, files and steps.
+Choose Create and type in the floating bar. Use + to add references.
+Create from selection includes the selected cards. Click the up arrow or
+press Enter to send to this Chat. Shift-Enter adds a line.
+A rejected submission keeps the draft. Chat is instructed to
+infer output types, add one card per task or alternative in a batch and
+immediately run those cards together. Each task goes to a separate child
+agent. Cards show the same queue and progress as Generate once the run
+starts. Results fill the original cards.
+For explicit settings, open the arrow beside Create and choose Generate image,
+video, audio or text.
 Use Add references to pick cards, upload files or open Session files. Look for
 the title or the start of the prompt to identify a generation card. You can
 also drop files on the board or paste them into the prompt. Adding files keeps
@@ -372,7 +379,7 @@ and Session files, with Templates on its second tab. Drop/paste files onto the
 board to add references. Selection actions appear only after selection; More
 selection actions provides grouping, locking and alignment. Generation/reference/
 frame properties open at the side on wide canvases, or in a dismissible bottom
-sheet on narrow ones. The Create form and generation cards show prompt hints
+sheet on narrow ones. Output-specific forms and generation cards show prompt hints
 for the chosen output type. On a card, use Generate below the prompt or the
 status control to collapse and reopen the editor. New generation nodes focus
 their prompt. Selecting existing steps keeps keyboard shortcuts active on the

@@ -37,7 +37,11 @@ def verify_session_titles(call, endpoint, user, auth):
         status, _, raw = call(endpoint, 'POST', base + '/turns',
                               {'prompt': prompt, 'title_input': {}}, extra=auth)
         assert status == 400, (status, raw)
-        accepted = request('POST', base + '/turns', {'prompt': prompt, 'title_input': intent})
+        status, _, raw = call(endpoint, 'POST', base + '/turns',
+                              {'prompt': prompt, 'canvas_create': 'yes'}, extra=auth)
+        assert status == 400, (status, raw)
+        accepted = request('POST', base + '/turns', {
+            'prompt': prompt, 'title_input': intent, 'canvas_create': True})
         body, foreground = harness.Model.requests.get(timeout=8)
         releases.append(foreground)
         title_body, title = harness.Model.title_requests.get(timeout=8)
@@ -46,6 +50,11 @@ def verify_session_titles(call, endpoint, user, auth):
         assert title_body['messages'][-1]['content'] == intent, title_body
         assert not title_body.get('tools'), title_body
         assert any(prompt in str(message.get('content', '')) for message in body['messages']), body
+        brief = body['messages'][-1]['content']
+        assert 'spawn_agent' in brief and 'one distinct child agent' in brief, brief
+        assert brief.index('canvas_inspect') < brief.index('canvas_apply') < brief.index('add_generation')
+        assert brief.index('add_generation') < brief.index('canvas_run') < brief.index('spawn_agent')
+        assert 'canvas_result' in brief and 'one separate card for EACH' in brief, brief
         foreground.delta = {'content': 'Edit complete.'}
         foreground.set()
         stream.wait('turn_end', turn=accepted['turn_id'])
@@ -62,7 +71,8 @@ def verify_session_titles(call, endpoint, user, auth):
         assert next(item for item in listed if item['id'] == session)['title'] == result['title']
         for _ in range(2):
             accepted = request('POST', base + '/turns', {'prompt': 'A later task'})
-            _, foreground = harness.Model.requests.get(timeout=8)
+            later, foreground = harness.Model.requests.get(timeout=8)
+            assert 'Canvas Create in the current conversation' not in later['messages'][-1]['content']
             releases.append(foreground)
             foreground.delta = {'content': 'Done.'}
             foreground.set()

@@ -14,6 +14,7 @@ function referenceIcon(item: CanvasItem) {
 }
 
 export function CanvasCreationReferences({
+  inline = false,
   document,
   inputs,
   usage,
@@ -22,6 +23,7 @@ export function CanvasCreationReferences({
   onUpload,
   onFiles,
 }: {
+  inline?: boolean;
   document: CanvasDocument;
   inputs: CanvasItem[];
   usage: ReferenceUsage;
@@ -40,15 +42,27 @@ export function CanvasCreationReferences({
   function toggle(id: string) {
     onChange(ids.has(id) ? [...ids].filter((current) => current !== id) : [...ids, id]);
   }
+  const addLabel = uploading ? t("common.uploading") : t("canvas.addReferences");
   const add = (
     <CanvasMenu
       label={t("canvas.addReferences")}
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <Button size="compact" type="button" variant="secondary" className="gap-1.5">
+        <Button
+          size={inline ? "icon" : "compact"}
+          type="button"
+          variant={inline ? "ghost" : "secondary"}
+          aria-label={addLabel}
+          title={inline ? addLabel : undefined}
+          className={
+            inline
+              ? "rounded-full bg-secondary text-muted-foreground hover:text-primary [&_svg]:size-5"
+              : "gap-1.5"
+          }
+        >
           {uploading ? <Loader2 className="animate-spin" /> : <Plus />}
-          {uploading ? t("common.uploading") : t("canvas.addReferences")}
+          {!inline && addLabel}
         </Button>
       }
     >
@@ -88,12 +102,16 @@ export function CanvasCreationReferences({
     </CanvasMenu>
   );
   return (
-    <div className="min-w-0 space-y-2">
+    <div className={inline ? "contents" : "min-w-0 space-y-2"}>
       <ReferenceMeter usage={usage} action={add} />
       {inputs.length > 0 && (
         <fieldset
           aria-label={t("canvas.selectedCreationReferences")}
-          className="flex min-w-0 flex-wrap items-center gap-1.5"
+          className={
+            inline
+              ? "col-span-full row-start-1 flex max-h-28 min-w-0 flex-wrap gap-1.5 overflow-y-auto px-2 pt-1 pb-2"
+              : "flex min-w-0 flex-wrap items-center gap-1.5"
+          }
         >
           {(showAll ? inputs : inputs.slice(0, previewCount)).map((item) => {
             const Icon = referenceIcon(item);

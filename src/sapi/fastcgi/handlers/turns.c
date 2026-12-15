@@ -1,8 +1,10 @@
 #include "sapi/fastcgi/handlers/handlers.h"
 #include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/presentation/media_refs.h"
 #include "sapi/fastcgi/handlers/files.h"
 #include "sapi/fastcgi/services/input_resources.h"
 #include "persistence/orm/fcgi_sessions.h"
+#include <nb/buf.h>
 #include <nb/cleanup.h>
 #include <nb/err.h>
 
@@ -35,11 +37,52 @@ void handle_post_turn(request_t *request)
 		return;
 	}
 
+	const cJSON *create = cJSON_GetObjectItemCaseSensitive(input, "canvas_create");
+	if (create && !cJSON_IsBool(create)) {
+		reply_400(request, "canvas_create must be a boolean");
+		return;
+	}
+
+	nb_buf direction NB_CLEANUP(nb_buf_destroy) = {0};
+	const char *intent = prompt;
+	if (cJSON_IsTrue(create)) {
+		if (!nb_buf_append_cstr(&direction,
+			FCGI_CREATE_PREFIX "For this turn only, coordinate these steps in order. "
+			"1. Immediately call canvas_inspect. Infer the deliverables and their "
+			"media from the brief. Before spawning workers or generating content, "
+			"publish the waiting cards together with canvas_apply using the "
+			"inspected revision and a fresh request_id. Use one add_generation "
+			"operation per creative task, including one separate card for EACH "
+			"requested alternative, with modality (text/image/video/audio), a short "
+			"name and a self-contained prompt in the user's language. Use connect "
+			"for selected references and required dependencies only. Preserve "
+			"existing work. Do not add placeholder notes or group alternatives "
+			"as versions. "
+			"2. Immediately call canvas_run with a new request_id, the returned "
+			"revision and node_ids from the created cards so they queue together "
+			"in this Chat turn. Use the actual IDs, not @refs. "
+			"3. For each creative task, even a single one, use spawn_agent to "
+			"delegate to one distinct child agent. Respect permissions, thread "
+			"limits and dependency order. Give each child its run_id and node_id. "
+			"Each child must claim its own step with canvas_run({run_id,node_id}), "
+			"follow its exact inputs and model settings, and call canvas_result "
+			"with run_id, node_id and text or its own generated asset_id in that "
+			"same turn. The root must not generate outputs or claim new steps. "
+			"Wait for all workers and verify results on the original cards. "
+			"Do not add duplicate files. Report failures honestly." FCGI_CREATE_BRIEF) ||
+		    !nb_buf_append_cstr(&direction, prompt)) {
+			reply_500(request, "creative brief allocation failed");
+			return;
+		}
+
+		intent = nb_buf_cstr(&direction);
+	}
+
 	char *model_input NB_CLEANUP(nb_charp_cleanup) = NULL;
 	rc = fcgi_input_resources_copy(request,
 					 cJSON_GetObjectItemCaseSensitive(input, "attachments"),
 					 cJSON_GetObjectItemCaseSensitive(input, "resources"),
-					 prompt, &model_input);
+					 intent, &model_input);
 	if (rc) {
 		fcgi_input_resources_error(request, rc);
 		return;

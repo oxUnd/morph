@@ -307,8 +307,9 @@ export class SessionStream {
     if (frame.event === "snapshot") {
       for (const stream of this.agents.values()) stream.recover();
       this.snapshotSequence = record?.sequence ?? 0;
-      if (!["running", "waiting", "queued", "cancelling"].includes(record?.status ?? ""))
+      if (!["running", "waiting", "queued", "cancelling"].includes(record?.status ?? "")) {
         this.update({ stopping: false });
+      }
       this.refresh(this.id);
     } else if (record?.sequence && record.sequence <= this.snapshotSequence) return;
     if (frame.event === "runtime_event") {
@@ -356,6 +357,10 @@ export class SessionStream {
       event: { id: frame.id, type: frame.event, data },
     });
     const result = asRecord(asRecord(data).result);
+    if (frame.event === "canvas.updated" && this.canvas.getSnapshot().ready)
+      void this.canvas.sync();
+    if (frame.event === "canvas.run.updated" && this.canvas.getSnapshot().ready)
+      void this.canvasWorkflow.syncRemote();
     const hasFiles = [result, asRecord(result.data)].some(
       (source) => Array.isArray(source.artifacts) && source.artifacts.length > 0,
     );
@@ -416,6 +421,14 @@ export class SessionStream {
     return this.submitPrompt(text, false, files);
   };
 
+  submitCanvasIntent = async (text: string, references: InputResource[]) => {
+    if (this.view.state.turnId || this.view.sending || this.view.stopping)
+      throw new Error(msg("common.aConversationTurnIsAlreadyRunning"));
+    const turn = await this.submitPrompt(text, false, undefined, references);
+    if (!turn) throw new Error(this.view.error || msg("canvas.theWorkflowTurnWasNotAccepted"));
+    return turn;
+  };
+
   retryGeneration = async (file: ManagedFile) => {
     const prompt = file.generation?.prompt;
     if (!prompt?.trim()) throw new Error(msg("files.theGenerationPromptIsUnavailableForThisFile"));
@@ -428,9 +441,16 @@ export class SessionStream {
     );
   };
 
-  private submitPrompt = async (text: string, useDraft: boolean, canvasFiles?: ManagedFile[]) => {
+  private submitPrompt = async (
+    text: string,
+    useDraft: boolean,
+    canvasFiles?: ManagedFile[],
+    intent?: InputResource[],
+  ) => {
     const selected = useDraft ? this.view.files : [];
-    const selectedResources = useDraft ? (this.view.resources ?? []) : [];
+    const selectedResources = useDraft
+      ? (this.view.resources ?? [])
+      : (intent ?? []).map((resource) => ({ id: resource.uri, resource }));
     const quote = useDraft ? this.view.quote : null;
     const prompt = messageWithResources(
       messageWithFiles(messageWithQuote(text, quote), selected),
@@ -452,24 +472,25 @@ export class SessionStream {
       this.update({ error: msg("common.youCanAttachOrMentionUpTo16") });
       return;
     }
-    const resources = useDraft
-      ? [
-          ...new Map(
-            [
-              ...selectedResources.map(({ resource }) => ({ uri: resource.uri })),
-              ...resourceMentions(text, this.id)
-                .filter((entry) => !fileMentions(text).some((file) => file.start === entry.start))
-                .map(({ resource }) => ({ uri: resource.uri })),
-            ].map((resource) => [resource.uri, resource]),
-          ).values(),
-        ]
-      : [];
+    const resources =
+      useDraft || intent
+        ? [
+            ...new Map(
+              [
+                ...selectedResources.map(({ resource }) => ({ uri: resource.uri })),
+                ...resourceMentions(text, this.id)
+                  .filter((entry) => !fileMentions(text).some((file) => file.start === entry.start))
+                  .map(({ resource }) => ({ uri: resource.uri })),
+              ].map((resource) => [resource.uri, resource]),
+            ).values(),
+          ]
+        : [];
     if (resources.length > 64) {
       this.update({ error: msg("common.youCanReferenceUpTo64ResourcesIn") });
       return;
     }
     if (
-      resources.some(({ uri }) => canvasReference(uri, this.id)?.session === this.id) &&
+      (intent || resources.some(({ uri }) => canvasReference(uri, this.id)?.session === this.id)) &&
       this.canvas.getSnapshot().dirty
     ) {
       await this.canvas.flush();
@@ -478,6 +499,9 @@ export class SessionStream {
         return;
       }
     }
+    // A save can yield to a normal Chat submission. Never turn a creation into feedback.
+    if (intent && (this.view.state.turnId || this.view.sending || this.view.stopping))
+      throw new Error(msg("common.aConversationTurnIsAlreadyRunning"));
     const turnId = this.view.state.turnId;
     const id = crypto.randomUUID();
     this.update({ sending: true, error: null });
@@ -504,19 +528,21 @@ export class SessionStream {
         for (const mention of [...resourceMentions(text, this.id)].reverse())
           titleInput =
             titleInput.slice(0, mention.start) + mention.name + titleInput.slice(mention.end);
-        const accepted = resources.length
-          ? await api.sendTurn(
-              this.id,
-              prompt,
-              attachments,
-              [titleInput.trim(), ...selectedResources.map(({ resource }) => resource.name)]
-                .filter(Boolean)
-                .join("\n\n"),
-              resources,
-            )
-          : attachments.length
-            ? await api.sendTurn(this.id, prompt, attachments)
-            : await api.sendTurn(this.id, prompt);
+        const accepted = intent
+          ? await api.sendTurn(this.id, prompt, attachments, titleInput.trim(), resources, true)
+          : resources.length
+            ? await api.sendTurn(
+                this.id,
+                prompt,
+                attachments,
+                [titleInput.trim(), ...selectedResources.map(({ resource }) => resource.name)]
+                  .filter(Boolean)
+                  .join("\n\n"),
+                resources,
+              )
+            : attachments.length
+              ? await api.sendTurn(this.id, prompt, attachments)
+              : await api.sendTurn(this.id, prompt);
         acceptedTurnId = accepted.turn_id;
         this.dispatch({ type: "accepted", id, turnId: accepted.turn_id, feedback: false });
         if (!this.ended.has(accepted.turn_id) && !this.view.state.turnId) {

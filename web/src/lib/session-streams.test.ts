@@ -640,3 +640,28 @@ it("reserves attachment slots during uploads and rejects oversized files before 
   expect(stream.getSnapshot().uploading).toBe(0);
   registry.dispose();
 });
+
+it("uses run updates for Create queue state and leaves card creation idle", async () => {
+  const { registry } = fixture();
+  const stream = registry.get("board");
+  stream.setDraft("unrelated");
+  vi.mocked(api.sendTurn).mockResolvedValueOnce({ turn_id: "brief", status: "running" });
+  await stream.submitCanvasIntent("two posters", []);
+  const sync = vi.spyOn(stream.canvasWorkflow, "syncRemote").mockResolvedValue();
+  const snapshot = stream.canvas.getSnapshot();
+  vi.spyOn(stream.canvas, "getSnapshot").mockReturnValue({ ...snapshot, ready: true });
+  const before = stream.canvasWorkflow.getSnapshot();
+  stream.receive(
+    event("tool_result", {
+      turn_id: "brief",
+      tool: "canvas_apply",
+      result: { data: { changes: [{ op: "add_generation", node_id: "poster" }] } },
+    }),
+  );
+  expect(stream.canvasWorkflow.getSnapshot()).toBe(before);
+  expect(sync).not.toHaveBeenCalled();
+  stream.receive(event("canvas.run.updated", { id: "run" }));
+  expect(sync).toHaveBeenCalledOnce();
+  expect(stream.getSnapshot().draft).toBe("unrelated");
+  registry.dispose();
+});

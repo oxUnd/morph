@@ -557,6 +557,7 @@ export const api = {
     attachments?: FileReference[],
     titleInput?: string,
     resources?: { uri: string }[],
+    canvasCreate = false,
   ): Promise<{ turn_id: string; status: string }> {
     return request<{ turn_id: string; status: string }>(
       `/api/sessions/${encodeURIComponent(sessionId)}/turns`,
@@ -565,6 +566,7 @@ export const api = {
         body: jsonBody({
           prompt,
           ...(attachments?.length ? { attachments } : {}),
+          ...(canvasCreate ? { canvas_create: true } : {}),
           ...(titleInput ? { title_input: titleInput } : {}),
           ...(resources?.length ? { resources } : {}),
         }),

@@ -218,6 +218,8 @@
   "canvas.createConnectedStep": "建立相連步驟",
   "canvas.createFromSelection": "從選區創作",
   "canvas.createVariantStep": "建立變體步驟",
+  "canvas.chooseCreationTool": "選擇創作工具",
+  "canvas.intentPlaceholder": "想創作點什麼？",
   "canvas.createWithMorph": "用 Morph 創作",
   "canvas.creationOutputType": "創作輸出型別",
   "canvas.creationReferences": "創作參考素材",

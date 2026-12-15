@@ -218,6 +218,8 @@
   "canvas.createConnectedStep": "Create connected step",
   "canvas.createFromSelection": "Create from selection",
   "canvas.createVariantStep": "Create variant step",
+  "canvas.chooseCreationTool": "Choose a creation tool",
+  "canvas.intentPlaceholder": "What would you like to create?",
   "canvas.createWithMorph": "Create with Morph",
   "canvas.creationOutputType": "Creation output type",
   "canvas.creationReferences": "Creation references",

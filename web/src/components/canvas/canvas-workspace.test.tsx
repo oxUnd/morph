@@ -102,6 +102,11 @@ function mockCanvasSize() {
 }
 
 describe("creative workspace integration", () => {
+  async function chooseCreationTool(label: string) {
+    fireEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
+    const menu = await screen.findByRole("dialog", { name: "Choose a creation tool" });
+    fireEvent.click(within(menu).getByRole("button", { name: label }));
+  }
   it("restores both panels independently on reload and leaves a closed canvas unloaded", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     vi.mocked(api.listArtifacts).mockResolvedValue({
@@ -139,6 +144,65 @@ describe("creative workspace integration", () => {
     expect(api.listCanvas).not.toHaveBeenCalled();
   });
 
+  it("sends a creative brief directly to the owning Chat without changing its draft or creating a step", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    vi.mocked(api.sendTurn)
+      .mockReset()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce({ turn_id: "creative-turn", status: "accepted" });
+    const { stream, unmount } = setup();
+    const run = vi.spyOn(stream.canvasWorkflow, "run");
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    const form = within(await screen.findByRole("form", { name: "Create with Morph" }));
+    expect(form.queryByRole("combobox")).toBeNull();
+    expect(form.queryByRole("button", { name: "Creative settings" })).toBeNull();
+    const input = form.getByLabelText<HTMLTextAreaElement>("Creative direction");
+    expect(input.rows).toBe(1);
+    expect(form.getByRole("button", { name: "Add references" }).title).toBe("Add references");
+    expect(form.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "Make three covers" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await form.findByText("Offline");
+    expect(input.value).toBe("Make three covers");
+    fireEvent.click(form.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(stream.getSnapshot().state.turnId).toBe("creative-turn"));
+    expect(api.sendTurn).toHaveBeenLastCalledWith(
+      "session",
+      "Make three covers",
+      [],
+      "Make three covers",
+      [],
+      true,
+    );
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.queryByRole("form", { name: "Create with Morph" })).toBeNull();
+    await expect(stream.submitCanvasIntent("busy", [])).rejects.toThrow(/already running/i);
+    expect(api.sendTurn).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it("keeps the brief when switching between explicit tools and Chat", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    const { unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    fireEvent.change(await screen.findByLabelText("Creative direction"), {
+      target: { value: "My idea" },
+    });
+    for (const type of ["image", "video", "audio", "text"]) {
+      await chooseCreationTool(`Generate ${type}`);
+      expect(await screen.findByRole("heading", { name: `Create ${type}` })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Start a creation" }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Creative direction").value).toBe("My idea");
+    expect(screen.queryByRole("combobox", { name: "Creation output type" })).toBeNull();
+    unmount();
+  });
+
   async function starter() {
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "initial" });
@@ -154,7 +218,9 @@ describe("creative workspace integration", () => {
     const view = setup();
     const run = vi.spyOn(view.stream.canvasWorkflow, "run").mockResolvedValue();
     fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
-    const form = await screen.findByRole("form", { name: "Create with Morph" });
+    await screen.findByRole("form", { name: "Create with Morph" });
+    await chooseCreationTool("Generate image");
+    const form = screen.getByRole("form", { name: "Create with Morph" });
     const controls = within(form);
     const prompt = controls.getByLabelText<HTMLTextAreaElement>("Creative direction");
     const generate = controls.getByRole<HTMLButtonElement>("button", { name: "Generate" });
@@ -1439,6 +1505,7 @@ describe("creative workspace integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
     await screen.findByRole("region", { name: "Canvas file: reference.png" });
     fireEvent.click(screen.getByRole("button", { name: "Create from selection" }));
+    await chooseCreationTool("Generate image");
     const creation = screen.getByRole("form", { name: "Create with Morph" });
     expect(within(creation).getByText("reference.png")).toBeTruthy();
     fireEvent.change(within(creation).getByLabelText("Creative direction"), {

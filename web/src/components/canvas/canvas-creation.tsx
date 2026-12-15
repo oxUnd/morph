@@ -1,11 +1,20 @@
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowUpRight, ChevronDown, Copy, Flag, SlidersHorizontal } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  ChevronDown,
+  Copy,
+  Flag,
+  Loader2,
+  SlidersHorizontal,
+} from "lucide-react";
+import { type Ref, useId, useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { useSessionStreams } from "@/hooks/use-session-stream";
 import { displayName, msg, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
@@ -17,6 +26,7 @@ import {
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
+import { canvasInputResources } from "@/lib/input-resources";
 import { CanvasCreationReferences } from "./canvas-creation-references";
 import { FollowFields, remapFollow, useCanvasFollow } from "./canvas-follow";
 import { outputIcons, promptHints } from "./canvas-prompt";
@@ -41,7 +51,157 @@ function settingsSummary(
     .join(" · ");
 }
 
-export function CanvasCreation({
+interface CreationProps {
+  inputRef: Ref<HTMLTextAreaElement>;
+  type?: CanvasGeneration["modality"];
+  store: CanvasStore;
+  references: string[];
+  onReferencesChange: (ids: string[]) => void;
+  onStart: () => void;
+  onUpload: () => void;
+  onFiles: () => void;
+  uploading: boolean;
+  catalog?: ModelCatalog;
+  onSubmitted: (turnId: string) => void;
+  onCreated: (id: string) => void;
+  onClose: () => void;
+}
+
+export function CanvasCreation(props: CreationProps) {
+  const [direction, setDirection] = useState("");
+  const draft = { direction, setDirection };
+  return props.type ? (
+    <TypedCreation key={props.type} {...props} {...draft} type={props.type} />
+  ) : (
+    <IntentCreation {...props} {...draft} />
+  );
+}
+
+type DraftProps = CreationProps & { direction: string; setDirection: (value: string) => void };
+
+function IntentCreation({
+  store,
+  references,
+  inputRef,
+  direction,
+  setDirection,
+  onSubmitted,
+  onClose,
+  onReferencesChange,
+  onStart,
+  onUpload,
+  onFiles,
+  uploading,
+}: DraftProps) {
+  const t = useMessages();
+  const stream = useSessionStreams().get(store.sessionId);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const { document } = store.getSnapshot();
+  const inputs = document.items.filter((item) => references.includes(item.id));
+  const disabled = pending || uploading || !direction.trim();
+  async function submit() {
+    if (disabled) return;
+    setPending(true);
+    setError("");
+    try {
+      if (inputs.length !== new Set(references).size)
+        throw new Error(t("canvas.thisReferencedCardIsNoLongerAvailable"));
+      const turnId = await stream.submitCanvasIntent(
+        direction.trim(),
+        canvasInputResources(document, store.sessionId, inputs),
+      );
+      onSubmitted(turnId);
+      onClose();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <form
+      aria-label={t("canvas.createWithMorph")}
+      data-canvas-control
+      className="absolute inset-x-3 bottom-16 z-20 mx-auto grid max-h-[calc(100%-6rem)] max-w-xl grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-x-1 overflow-y-auto overscroll-contain rounded-[1.75rem] border border-border bg-card p-2 shadow-[0_3px_8px_rgb(0_0_0/0.04),0_12px_34px_rgb(0_0_0/0.09)] transition-colors has-[textarea:focus]:border-ring @min-[420px]/canvas:gap-x-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <CanvasCreationReferences
+        inline
+        document={document}
+        inputs={inputs}
+        usage={undefined}
+        uploading={uploading}
+        onChange={(ids) => {
+          onStart();
+          onReferencesChange(ids);
+        }}
+        onUpload={() => {
+          onStart();
+          onUpload();
+        }}
+        onFiles={() => {
+          onStart();
+          onFiles();
+        }}
+      />
+      <Textarea
+        variant="embedded"
+        rows={1}
+        ref={inputRef}
+        data-creation-prompt
+        aria-label={t("canvas.creativeDirection")}
+        value={direction}
+        maxLength={20000}
+        disabled={pending}
+        placeholder={t("canvas.intentPlaceholder")}
+        className="field-sizing-content max-h-44 min-h-9 flex-1 overflow-y-auto px-1 py-1.5 text-reading leading-6 focus-visible:outline-none"
+        onChange={(e) => {
+          onStart();
+          setDirection(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (!e.nativeEvent.isComposing && e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      <CloseButton
+        size="icon-sm"
+        className="my-0.5 rounded-full text-muted-foreground"
+        disabled={pending}
+        aria-label={t("canvas.closeCreationForm")}
+        onClick={onClose}
+      />
+      <Button
+        type="submit"
+        size="icon"
+        disabled={disabled}
+        aria-label={t("common.send")}
+        title={t("common.send")}
+        aria-keyshortcuts="Enter"
+        className="rounded-full disabled:bg-accent disabled:text-primary [&_svg]:size-5"
+      >
+        {pending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+      </Button>
+      {error && (
+        <p role="alert" className="col-span-full px-3 py-1 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function TypedCreation({
+  inputRef,
+  type,
+  direction,
+  setDirection,
   catalog,
   store,
   references,
@@ -52,22 +212,10 @@ export function CanvasCreation({
   uploading,
   onCreated,
   onClose,
-}: {
-  store: CanvasStore;
-  references: string[];
-  onReferencesChange: (ids: string[]) => void;
-  onStart: () => void;
-  onUpload: () => void;
-  onFiles: () => void;
-  uploading: boolean;
-  catalog?: ModelCatalog;
-  onCreated: (id: string) => void;
-  onClose: () => void;
-}) {
+}: DraftProps & { type: CanvasGeneration["modality"] }) {
   const t = useMessages();
 
-  const [direction, setDirection] = useState("");
-  const [modality, setModality] = useState<CanvasGeneration["modality"]>("image");
+  const [modality, setModality] = useState(type);
   const [error, setError] = useState("");
   const [settings, setSettings] = useState<CanvasGeneration["settings"]>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -144,6 +292,7 @@ export function CanvasCreation({
         />
       </div>
       <Textarea
+        ref={inputRef}
         aria-label={t("canvas.creativeDirection")}
         data-creation-prompt
         value={direction}

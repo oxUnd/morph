@@ -319,9 +319,13 @@ cmake --install build --prefix /usr/local
 
 ### Web conversation workflow
 
-The primary canvas flow is reference selection → direction → Generate → Revise
-→ version comparison → explicit final choice. **Create** and **Create from
-selection** open the direction form; a step exposes prompt, references, current
+**Create** and **Create from selection** send a regular turn with the optional
+boolean `canvas_create: true`. Chat receives instructions to inspect the board,
+batch cards through `canvas_apply`, immediately queue them through the same
+execution service as Generate via `canvas_run` and
+delegate each task to a distinct child for claim and `canvas_result`. History
+shows the original brief. The Create menu opens typed generation settings.
+A step exposes its prompt, references, current
 result and run/stop controls directly. **Revise** includes the selected previous
 result as input. **Versions** compares any two text/media results and source
 prompts; current selection invalidates downstream completed steps. **Finals**

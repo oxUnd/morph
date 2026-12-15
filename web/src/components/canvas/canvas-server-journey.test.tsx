@@ -111,6 +111,11 @@ function generation(document: CanvasDocument): Generation {
 }
 
 describe("current Chat-owned Canvas server journey", () => {
+  async function chooseCreationTool(label: string) {
+    fireEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
+    const menu = await screen.findByRole("dialog", { name: "Choose a creation tool" });
+    fireEvent.click(within(menu).getByRole("button", { name: label }));
+  }
   it("keeps session references and the draft visible when a new model cannot accept them", async () => {
     const controls = {
       sizes: [{ value: "720p", label: "720p" }],
@@ -164,12 +169,14 @@ describe("current Chat-owned Canvas server journey", () => {
     const { stream } = mount("session-references");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Canvas" }));
-    const form = within(await screen.findByRole("form", { name: "Create with Morph" }));
+    await screen.findByRole("form", { name: "Create with Morph" });
+    await chooseCreationTool("Generate video");
+    const form = within(screen.getByRole("form", { name: "Create with Morph" }));
     async function choose(name: string, label: string) {
       await user.click(form.getByRole("combobox", { name }));
       await user.click(await screen.findByRole("option", { name: label }));
     }
-    await choose("Creation output type", "Video");
+
     await form.findByText("720p · 5s");
     const prompt = form.getByLabelText<HTMLTextAreaElement>("Creative direction");
     fireEvent.change(prompt, { target: { value: "Pan left" } });
@@ -396,18 +403,11 @@ describe("current Chat-owned Canvas server journey", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
       await screen.findByRole("region", { name: "Canvas file: reference.png" });
       fireEvent.click(screen.getByRole("button", { name: "Create from selection" }));
+      await chooseCreationTool(`Generate ${modality}`);
       const creation = screen.getByRole("form", { name: "Create with Morph" });
       expect(
         within(creation).getByRole("group", { name: "Selected creation references" }).textContent,
       ).toContain(reference.name);
-      if (modality !== "image") {
-        fireEvent.click(within(creation).getByRole("combobox", { name: "Creation output type" }));
-        fireEvent.click(
-          await screen.findByRole("option", {
-            name: modality[0].toUpperCase() + modality.slice(1),
-          }),
-        );
-      }
       fireEvent.change(within(creation).getByLabelText("Creative direction"), {
         target: { value: "Create a warm forest scene" },
       });

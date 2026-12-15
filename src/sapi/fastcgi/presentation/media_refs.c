@@ -366,8 +366,22 @@ static int history_canvas_inputs(cJSON *history)
 	cJSON *message;
 	cJSON_ArrayForEach (message, cJSON_GetObjectItemCaseSensitive(history, "items")) {
 		const char *content = media_string(message, "content");
-		if (strcmp(media_string(message, "role"), "user") ||
-		    strncmp(content, "Execute this Canvas request in this conversation.",
+		if (strcmp(media_string(message, "role"), "user"))
+			continue;
+
+		if (!strncmp(content, FCGI_CREATE_PREFIX, sizeof(FCGI_CREATE_PREFIX) - 1)) {
+			const char *brief = strstr(content, FCGI_CREATE_BRIEF);
+			if (brief) {
+				char *display = cJSON_GetStringValue(
+					cJSON_GetObjectItemCaseSensitive(message, "content"));
+				brief += sizeof(FCGI_CREATE_BRIEF) - 1;
+				memmove(display, brief, strlen(brief) + 1);
+			}
+
+			continue;
+		}
+
+		if (strncmp(content, "Execute this Canvas request in this conversation.",
 			    strlen("Execute this Canvas request in this conversation.")))
 			continue;
 

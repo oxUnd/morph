@@ -136,6 +136,11 @@ Do not assume an older installed binary supports unreleased source changes.
   session creative canvases (frame resizing, movement and drag-to-group,
   floating selection toolbar, selection shortcuts and prompt focus, port connections, automatic layout, folding, storyboard grids, PNG splitting
   and merging, reference-to-generation flow,
+  **Create** opens a floating bar (+ for references, up arrow or Enter to send),
+  sends the brief and references to the owning Chat with instructions
+  to add one card per task, queue them together through the standard Generate
+  workflow and delegate each to a separate child,
+  the **Create** menu opens image, video, audio or text settings,
   output-specific prompt hints and inline generation, **Add references** from
   uploads, session files or board cards, draft retention while adding files,
   expandable **Media limits** and output summaries in **Creative settings**,

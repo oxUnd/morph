@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronDown,
   Copy,
   CornerDownLeft,
   Loader2,
@@ -30,7 +31,7 @@ import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
-import { useMessages } from "@/i18n";
+import { useMessages, valueLabel } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import {
   CANVAS_LIMIT,
@@ -43,6 +44,7 @@ import { duplicateCanvasItems } from "@/lib/canvas-commands";
 import { useCanvas } from "@/lib/canvas-context";
 import {
   type CanvasFileItem,
+  type CanvasGeneration,
   canvasBoardItems,
   currentVersion,
   generationVersions,
@@ -65,8 +67,9 @@ import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasDepth } from "./canvas-depth";
 import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
-import { CanvasMenu } from "./canvas-menu";
+import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { CanvasNavigator } from "./canvas-navigator";
+import { outputIcons } from "./canvas-prompt";
 import { CanvasQuickTools } from "./canvas-quick-tools";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { CanvasViewport } from "./canvas-viewport";
@@ -213,13 +216,26 @@ export function CanvasPanel({
     staleTime: 60_000,
     retry: false,
   }).data?.model_catalog;
-  const runner = useSessionStreams().get(sessionId).canvasWorkflow;
+  const stream = useSessionStreams().get(sessionId);
+  const runner = stream.canvasWorkflow;
   const run = useSyncExternalStore(runner.subscribe, runner.getSnapshot);
   const [starterDismissed, setStarterDismissed] = useState(false);
+  const [creationType, setCreationType] = useState<CanvasGeneration["modality"]>();
+  const creationInput = useRef<HTMLTextAreaElement>(null);
+  const [creationFocus, requestCreationFocus] = useState(0);
+  useEffect(() => {
+    if (creationFocus) creationInput.current?.focus();
+  }, [creationFocus]);
+  function openCreation(type?: CanvasGeneration["modality"]) {
+    setCreationType(type);
+    startCreation();
+    requestCreationFocus((value) => value + 1);
+  }
   function startCreation() {
     if (!creating) onCreatingChange(true);
   }
   function closeCreation() {
+    setCreationType(undefined);
     onCreatingChange(false);
     setStarterDismissed(true);
   }
@@ -281,6 +297,19 @@ export function CanvasPanel({
   const [failedUploads, setFailedUploads] = useState<File[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const items = state.document.items;
+  const fitCreation = useRef<{ turnId: string; existing: Set<string> } | null>(null);
+  useEffect(() => {
+    const request = fitCreation.current;
+    if (!request || !visible) return;
+    if (stream.turnEnded(request.turnId)) {
+      fitCreation.current = null;
+      return;
+    }
+    if (!items.some((item) => item.kind === "generation" && !request.existing.has(item.id))) return;
+    fitCreation.current = null;
+    setBranchSeeds(null);
+    setFit((value) => value + 1);
+  }, [items, visible, stream]);
   const branchIds = branchSeeds ? canvasBranchIds(state.document, branchSeeds) : undefined;
   const blockedIds = run.running
     ? run.steps
@@ -424,7 +453,11 @@ export function CanvasPanel({
         </span>
       )}
       {!shared && state.role === "owner" && selection.some((item) => item.kind !== "frame") && (
-        <Button size="xs" onClick={startCreation} aria-label={t("canvas.createFromSelection")}>
+        <Button
+          size="xs"
+          onClick={() => openCreation()}
+          aria-label={t("canvas.createFromSelection")}
+        >
           <Sparkles />
           {t("common.createLabel")}
         </Button>
@@ -568,15 +601,44 @@ export function CanvasPanel({
           {t("common.canvas")}
         </PanelTitle>
         {!shared && state.role === "owner" && (
-          <Button
-            size="toolbar"
-            disabled={readonly}
-            onClick={startCreation}
-            aria-label={t("canvas.startACreation")}
-          >
-            <Sparkles />
-            <span className="hidden @min-[480px]/canvas:inline">{t("common.createLabel")}</span>
-          </Button>
+          <div className="flex shrink-0 items-center">
+            <Button
+              size="toolbar"
+              className="rounded-r-none"
+              disabled={readonly}
+              onClick={() => openCreation()}
+              aria-label={t("canvas.startACreation")}
+            >
+              <Sparkles />
+              <span className="hidden @min-[480px]/canvas:inline">{t("common.createLabel")}</span>
+            </Button>
+            <CanvasMenu
+              label={t("canvas.chooseCreationTool")}
+              onCloseAutoFocus={(event) => {
+                if (creationInput.current === document.activeElement) event.preventDefault();
+              }}
+              trigger={
+                <Button
+                  disabled={readonly}
+                  size="toolbar-icon"
+                  className="rounded-l-none border-l border-primary-foreground/30"
+                  aria-label={t("canvas.chooseCreationTool")}
+                >
+                  <ChevronDown />
+                </Button>
+              }
+            >
+              {(["image", "video", "audio", "text"] as const).map((type) => (
+                <CanvasMenuAction
+                  key={type}
+                  icon={outputIcons[type]}
+                  onClick={() => openCreation(type)}
+                >
+                  {t("canvas.generate", { 0: valueLabel(type) })}
+                </CanvasMenuAction>
+              ))}
+            </CanvasMenu>
+          </div>
         )}
         <CanvasStudio
           store={store}
@@ -865,6 +927,8 @@ export function CanvasPanel({
               state.role === "owner" &&
               (creating || (!canvasBoardItems(state.document).length && !starterDismissed)) && (
                 <CanvasCreation
+                  inputRef={creationInput}
+                  type={creationType}
                   catalog={catalog}
                   store={store}
                   references={selected}
@@ -874,6 +938,12 @@ export function CanvasPanel({
                   onUpload={() => input.current?.click()}
                   onFiles={() => setGallery(true)}
                   onClose={closeCreation}
+                  onSubmitted={(turnId) => {
+                    fitCreation.current = {
+                      turnId,
+                      existing: new Set(items.map((item) => item.id)),
+                    };
+                  }}
                   onCreated={(id) => {
                     closeCreation();
                     onSelect([id]);

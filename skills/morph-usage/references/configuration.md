@@ -1048,10 +1048,17 @@ bar without changing its height. This uses no configuration key.
 On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 
-The primary canvas flow is **Create → direction → Generate → Revise → Versions →
-Mark final**. Use the form on an empty board or choose **Create from selection**
-to start with selected cards. Pick the output type beside **Create**. Use
-**Add references** for uploads, session files or existing cards. Dropping files
+Choose Create and type in the floating bar. Use + to add references.
+Create from selection includes the selected cards. Click the up arrow or
+press Enter to send to this Chat. Shift-Enter adds a line.
+A rejected submission keeps the draft. Chat is instructed to
+infer output types, add one card per task or alternative in a batch and
+immediately run those cards together. Each task goes to a separate child
+agent. Cards show the same queue and progress as Generate once the run
+starts. Results fill the original cards.
+For explicit settings, open the arrow beside Create and choose Generate image,
+video, audio or text.
+This uses existing Chat permissions and agent limits. Use **Add references** for uploads, session files or existing cards. Dropping files
 and pasting files into the prompt also work. The open form keeps its draft and
 combines the successful uploads with earlier selections. Removing a reference
 leaves the source card intact. Input lists identify generation cards by title

@@ -1,6 +1,9 @@
 #ifndef MORPH_FCGI_PRESENTATION_MEDIA_REFS_H
 #define MORPH_FCGI_PRESENTATION_MEDIA_REFS_H
 
+#define FCGI_CREATE_PREFIX "Canvas Create in the current conversation. "
+#define FCGI_CREATE_BRIEF "\n\nCreative brief:\n"
+
 struct fcgi_turn_job;
 struct fcgi_turn_artifact;
 struct cJSON;
