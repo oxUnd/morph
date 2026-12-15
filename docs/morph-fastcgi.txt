@@ -224,6 +224,13 @@ The original stays on the board. Recheck the result before Generate.
 Canvas checks saved inputs before starting Chat and checks again when a step
 uses newly generated inputs. It never shortens an input automatically.
 
+The first view fits the board up to 100%. The browser remembers zoom and
+pan separately for each conversation. These preferences stay local and do
+not change the shared board. Adding, duplicating and editing cards preserve
+the view. Locating a card pans only as needed, keeping the current zoom.
+Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
+to deliberately refit the view, including zooming in on small boards.
+
 A two-finger pan continues across cards, controls and connections. Start a
 fresh scroll inside overflowing content to scroll that area. Pinch over the
 canvas or use Control/Command-scroll to zoom at the pointer. With canvas focus,
@@ -282,7 +289,7 @@ Connections use facing left/right or top/bottom card edges and update during
 moving/resizing without changing dependency direction; exports use the same curves.
 Reference summaries prefer card titles and truncate within the card width.
 Expand the summary for the complete name list; long names wrap inside the card.
-Click a reference name to fit/select its card; hidden results lead to their
+Click a reference name to select its card and pan if needed; hidden results lead to their
 owning generation card. Keyboard users and shared viewers can navigate too.
 Tidy layout arranges the whole board or selection in dependency layers, reduces
 crossings and preserves groups. Locked/running groups stay fixed. It uses measured
@@ -290,7 +297,7 @@ media heights and one undo step. Shared endpoints are spread along card edges;
 selection emphasizes related connections and dims the others. Exports retain all
 connections. Model and Web layouts share Dagre 3.1.5 and the same layout policy.
 Find card searches card names/IDs, note text and generation directions/results;
-choosing a match selects and fits the card. Focus selected branch shows selected
+choosing a match selects the card and pans if needed. Focus selected branch shows selected
 cards, their upstream inputs and downstream results, plus containing frames. It
 does not include sibling branches through a shared ancestor. Show entire canvas
 restores the view; filtering never edits saved data or limits exports/runs.

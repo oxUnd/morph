@@ -498,6 +498,13 @@ The original stays on the board. Recheck the result before Generate.
 Canvas checks saved inputs before starting Chat and checks again when a step
 uses newly generated inputs. It never shortens an input automatically.
 
+The first view fits the board up to 100%. The browser remembers zoom and
+pan separately for each conversation. These preferences stay local and do
+not change the shared board. Adding, duplicating and editing cards preserve
+the view. Locating a card pans only as needed, keeping the current zoom.
+Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
+to deliberately refit the view, including zooming in on small boards.
+
 A two-finger pan continues across cards, controls and connections. Start a
 fresh scroll inside overflowing content to scroll that area. Pinch over the
 canvas or use Control/Command-scroll to zoom at the pointer. With canvas focus,
@@ -608,7 +615,7 @@ repeated pastes and selects the copies; one Undo removes the pasted layout.
 Undo does not delete uploaded bytes. Copied generation cards never inherit running
 turn ownership or start models; later execution goes through the destination Chat.
 Canvas references show clickable card names in a width-limited, expandable list;
-clicking fits/selects the referenced card. Tidy layout arranges by dependencies,
+clicking selects the referenced card and pans if needed. Tidy layout arranges by dependencies,
 reduces crossings and supports one-step undo. Chat can apply the same layout in
 one canvas_apply layout operation, with optional node_ids and right/down direction.
 Equivalent pages retain their reading order; node_ids can set an explicit order.

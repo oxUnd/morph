@@ -41,10 +41,12 @@ import {
   type CanvasItem,
   canvasObjectCount,
   canvasSelection,
+  containCanvas,
   fitCanvas,
   intersects,
   type Point,
   type Rect,
+  revealCanvasRect,
   toCanvas,
   type Viewport,
   zoomAt,
@@ -73,6 +75,7 @@ import { taskActions } from "./canvas-task-actions";
 import { useCanvasWires, WirePorts } from "./canvas-wires";
 import { adjacentZoom, CanvasZoom } from "./canvas-zoom";
 import { useCanvasClipboard } from "./use-canvas-clipboard";
+import { useCanvasView } from "./use-canvas-view";
 
 interface Gesture {
   pointerId: number;
@@ -166,7 +169,7 @@ export function CanvasViewport({
   // Keep a real layout box here. With display: contents Chromium can zoom the page
   // before our non-passive wheel listener gets a cancelable pinch event.
   const wheelSurface = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<Viewport>({ x: 48, y: 48, zoom: 1 });
+  const { view, setView, restored } = useCanvasView(sessionId);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     if (!root.current || typeof ResizeObserver === "undefined") return;
@@ -186,7 +189,7 @@ export function CanvasViewport({
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const previewRef = useRef<CanvasItem[] | null>(null);
-  const fitRequest = useRef(-1);
+  const fitRequest = useRef(restored ? fitVersion : -1);
   const focused = useRef<string | undefined>(undefined);
   const measurements = useRef(new Map<string, { width: number; height: number }>());
   const [, updateLayout] = useState(0);
@@ -331,7 +334,8 @@ export function CanvasViewport({
     onReveal?.(target.id);
     onSelect([target.id]);
     setEditing(null);
-    fitLayout([target]);
+    const size = root.current?.getBoundingClientRect();
+    if (size?.width && size.height) setView((current) => revealCanvasRect(current, target, size));
     root.current?.focus({ preventScroll: true });
   }
   function openContext(point: Point, id?: string) {
@@ -393,7 +397,8 @@ export function CanvasViewport({
       const next = (readonly ? layout(items) : visibleLayout(layout(items))).filter(
         (item) => !focusedIds || focusedIds.includes(item.id),
       );
-      setView(fitCanvas(next, size));
+      if (fitRequest.current === -1) setView(fitCanvas(next, size, 1));
+      else setView((current) => containCanvas(current, next, size));
       fitRequest.current = fitVersion;
     };
     fitWhenMeasured();
@@ -401,7 +406,7 @@ export function CanvasViewport({
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitWhenMeasured);
     if (element && fitRequest.current !== fitVersion) observer?.observe(element);
     return () => observer?.disconnect();
-  }, [visible, fitVersion, items, layout, focusedIds, readonly]);
+  }, [visible, fitVersion, items, layout, focusedIds, readonly, setView]);
 
   useEffect(() => {
     const element = root.current;
@@ -497,7 +502,7 @@ export function CanvasViewport({
       window.removeEventListener("gestureend", endPinch, true);
       window.removeEventListener("blur", resetPinch);
     };
-  }, [visible]);
+  }, [visible, setView]);
 
   useLayoutEffect(() => {
     const request = `${focusId}:${focusVersion}`;
@@ -505,10 +510,10 @@ export function CanvasViewport({
     const item = layout(items).find((item) => item.id === focusId);
     const size = root.current?.getBoundingClientRect();
     if (!item || !size?.width || !size.height) return;
-    setView(fitCanvas([item], size));
+    setView((current) => revealCanvasRect(current, item, size));
     root.current?.focus({ preventScroll: true });
     focused.current = request;
-  }, [focusId, focusVersion, items, visible, layout]);
+  }, [focusId, focusVersion, items, visible, layout, setView]);
 
   function point(event: PointerEvent): Point {
     const rect = root.current?.getBoundingClientRect();
@@ -992,7 +997,11 @@ export function CanvasViewport({
           action: () => {
             setArranging(true);
             void tidyCanvas(store, [], displayed)
-              .then(fitLayout)
+              .then((next) => {
+                const size = root.current?.getBoundingClientRect();
+                if (size?.width && size.height)
+                  setView((current) => containCanvas(current, layout(next), size));
+              })
               .catch((error) => onError?.(errorMessage(error)))
               .finally(() => setArranging(false));
           },

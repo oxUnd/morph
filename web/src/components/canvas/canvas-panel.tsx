@@ -181,7 +181,6 @@ export function CanvasPanel({
   onSelect,
   creating,
   onCreatingChange,
-  fitVersion,
   referenceFocus,
   onAddFiles,
   onClose,
@@ -197,7 +196,6 @@ export function CanvasPanel({
   onSelect: (ids: string[]) => void;
   creating: boolean;
   onCreatingChange: (creating: boolean) => void;
-  fitVersion: number;
   referenceFocus?: { id?: string; template?: string; version: number };
   onAddFiles: (files: ManagedFile[], point?: Point) => Promise<void>;
   onClose: () => void;
@@ -312,7 +310,6 @@ export function CanvasPanel({
       const next = duplicateCanvasItems(state.document, selected);
       store.change(next);
       onSelect(next.items.slice(items.length).map((item) => item.id));
-      setFit((value) => value + 1);
     } catch (error) {
       onError(errorMessage(error));
     }
@@ -416,7 +413,6 @@ export function CanvasPanel({
 
   const depthCreated = (id: string) => {
     select([id]);
-    setFocusId(id);
     setDismissed(id);
     void runner.run([id]);
   };
@@ -519,13 +515,7 @@ export function CanvasPanel({
           }}
         />
       )}
-      <CanvasSelectionMenu
-        store={store}
-        selected={selected}
-        onSelect={select}
-        onFit={() => setFit((value) => value + 1)}
-        onError={onError}
-      />
+      <CanvasSelectionMenu store={store} selected={selected} onSelect={select} onError={onError} />
     </>
   );
   const collaboration = (
@@ -592,7 +582,6 @@ export function CanvasPanel({
           store={store}
           selected={selected}
           onSelect={select}
-          onFit={() => setFit((value) => value + 1)}
           onError={onError}
           onUpload={() => input.current?.click()}
           onFiles={() => setGallery(true)}
@@ -699,7 +688,6 @@ export function CanvasPanel({
           store={store}
           selected={selected}
           onSelect={select}
-          onFit={() => setFit((value) => value + 1)}
           onError={onError}
           minimap={minimap}
           onMinimap={() => setMinimap((value) => !value)}
@@ -847,7 +835,7 @@ export function CanvasPanel({
                 items={items}
                 selected={selected}
                 onSelect={onSelect}
-                fitVersion={fitVersion + fit}
+                fitVersion={fit}
                 focusId={focusId}
                 focusVersion={focusRequest}
                 focusedIds={branchIds}
@@ -890,7 +878,6 @@ export function CanvasPanel({
                     closeCreation();
                     onSelect([id]);
                     setDismissed(id);
-                    setFocusId(id);
                     void runner.run([id]);
                   }}
                 />
@@ -908,7 +895,6 @@ export function CanvasPanel({
               }
               onCreated={(id) => {
                 select([id]);
-                setFocusId(id);
                 setDismissed(id);
               }}
             />

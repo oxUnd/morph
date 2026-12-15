@@ -446,18 +446,43 @@ export function zoomAt(view: Viewport, zoom: number, point: Point): Viewport {
   return { zoom: next, x: point.x - anchor.x * next, y: point.y - anchor.y * next };
 }
 
-export function fitCanvas(items: Rect[], size: { width: number; height: number }): Viewport {
+type PaneSize = Pick<Rect, "width" | "height">;
+
+export function fitCanvas(items: Rect[], size: PaneSize, maxZoom = 1.5): Viewport {
   const rect = bounds(items);
   if (!rect) return { x: 48, y: 48, zoom: 1 };
   const zoom = Math.max(
     CANVAS_ZOOM_MIN,
-    Math.min(1.5, (size.width - 96) / rect.width, (size.height - 96) / rect.height),
+    Math.min(maxZoom, (size.width - 96) / rect.width, (size.height - 96) / rect.height),
   );
   return {
     zoom,
     x: (size.width - rect.width * zoom) / 2 - rect.x * zoom,
     y: (size.height - rect.height * zoom) / 2 - rect.y * zoom,
   };
+}
+
+// Move only the axes where the target is clipped. For oversized cards keep
+// the title and leading edge accessible without zooming out.
+export function revealCanvasRect(view: Viewport, rect: Rect, size: PaneSize): Viewport {
+  function shift(start: number, length: number, available: number) {
+    const end = start + length;
+    if (start >= 0 && end <= available) return 0;
+    const padding = Math.min(16, Math.max(0, (available - length) / 2));
+    if (length > available || start < 0) return padding - start;
+    return available - padding - end;
+  }
+  const dx = shift(view.x + rect.x * view.zoom, rect.width * view.zoom, size.width);
+  const dy = shift(view.y + rect.y * view.zoom, rect.height * view.zoom, size.height);
+  return dx || dy ? { ...view, x: view.x + dx, y: view.y + dy } : view;
+}
+
+export function containCanvas(view: Viewport, items: Rect[], size: PaneSize): Viewport {
+  const rect = bounds(items);
+  if (!rect) return view;
+  if (rect.width * view.zoom <= size.width && rect.height * view.zoom <= size.height)
+    return revealCanvasRect(view, rect, size);
+  return fitCanvas(items, size, view.zoom);
 }
 
 export function arrangeItems(items: CanvasItem[]): CanvasItem[] {

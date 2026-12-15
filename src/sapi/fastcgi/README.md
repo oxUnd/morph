@@ -365,6 +365,13 @@ X or Escape closes it without starting a canvas selection or drag.
 The selection toolbar stays on one row, uses icon actions
 when narrow and never wraps its selection count. Coarse pointers keep larger
 hit targets; shared permissions and the common 60 px panel header are retained.
+The first view fits the board up to 100%. The browser remembers zoom and
+pan separately for each conversation. These preferences stay local and do
+not change the shared board. Adding, duplicating and editing cards preserve
+the view. Locating a card pans only as needed, keeping the current zoom.
+Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
+to deliberately refit the view, including zooming in on small boards.
+
 Zoom buttons select the next fixed level (15%, 25%, 50%, 100%, 200%, 300%).
 The editable percentage accepts decimals and an optional % sign; Enter or blur
 applies it, Escape cancels, and invalid/empty text restores the current value.
@@ -424,7 +431,7 @@ connected dependencies; Chat reuses only matching completed inputs. Full-board
 execution remains an explicit menu command.
 
 **Find card** searches names/IDs, note text and generation directions/results,
-then fits/selects a match. **Focus selected branch** shows selected cards with
+then selects a match and pans if needed. **Focus selected branch** shows selected cards with
 upstream inputs/downstream results and containing frames, excluding siblings
 through shared ancestors. This filter changes the view only; data, exports and
 run scope remain intact. Connections have direction arrows and pointer/keyboard

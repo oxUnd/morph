@@ -1083,6 +1083,13 @@ The original stays on the board. Recheck the result before Generate.
 Canvas checks saved inputs before starting Chat and checks again when a step
 uses newly generated inputs. It never shortens an input automatically.
 
+The first view fits the board up to 100%. The browser remembers zoom and
+pan separately for each conversation. These preferences stay local and do
+not change the shared board. Adding, duplicating and editing cards preserve
+the view. Locating a card pans only as needed, keeping the current zoom.
+Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
+to deliberately refit the view, including zooming in on small boards.
+
 A two-finger pan continues across cards, controls and connections. Start a
 fresh scroll inside overflowing content to scroll that area. Pinch over the
 canvas or use Control/Command-scroll to zoom at the pointer. With canvas focus,
@@ -1141,7 +1148,7 @@ exports share this geometry. Arrows point straight into the target edge and
 shrink in narrow gaps. Below 8 canvas units of clearance, the line remains
 without an arrowhead. Reference summaries prefer card titles and truncate
 within the card; expand them for the full name list with long names wrapped.
-Click a reference name to fit/select its card; hidden version files lead to their
+Click a reference name to select its card and pan if needed; hidden version files lead to their
 owning generation card. Navigation also works for shared viewers and locked cards.
 Tidy layout uses Dagre dependency layers and crossing reduction for the whole
 board or selection. It preserves groups, skips locked/running groups, respects
@@ -1149,7 +1156,7 @@ measured image heights and forms one undo step. Browser computation uses a worke
 edits made during calculation reject stale layout results. Shared connection
 ports spread in neighbor order, and selection dims unrelated connections.
 **Find card** searches names, IDs, note text and generation directions/results;
-choosing a result fits/selects its card. **Focus selected branch** shows upstream
+choosing a result selects its card and pans if needed. **Focus selected branch** shows upstream
 inputs and downstream results plus containing frames, excluding sibling branches
 through a shared ancestor. **Show entire canvas** clears this view-only filter;
 saved data, export scope and execution scope remain unchanged. Connection arrows

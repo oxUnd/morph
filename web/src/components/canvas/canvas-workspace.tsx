@@ -63,7 +63,6 @@ export function CanvasWorkspace({
   const setSelected = useCallback((ids: string[]) => {
     setSelection((current) => ({ ...current, ids }));
   }, []);
-  const [fitVersion, setFitVersion] = useState(0);
   const [referenceFocus, setReferenceFocus] = useState<{
     id?: string;
     template?: string;
@@ -212,7 +211,6 @@ export function CanvasWorkspace({
           ...current,
           ids: current.creating ? [...new Set([...current.ids, ...selection])] : selection,
         }));
-        if (!point || !added.length) setFitVersion((value) => value + 1);
       }
       setError("");
     },
@@ -327,7 +325,6 @@ export function CanvasWorkspace({
                     current.creating === creating ? current : { ...current, creating },
                   )
                 }
-                fitVersion={fitVersion}
                 referenceFocus={referenceFocus}
                 onAddFiles={(files, point) => addFiles(files, true, point)}
                 onClose={close}

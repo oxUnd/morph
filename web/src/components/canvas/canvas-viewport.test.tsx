@@ -31,7 +31,7 @@ function TestCanvas({ store }: { store: CanvasStore }) {
   const [selected, select] = useState<string[]>([]);
   return (
     <CanvasViewport
-      sessionId="session"
+      sessionId={store.sessionId}
       store={store}
       items={state.document.items}
       selectionToolbar={<span>Selection actions</span>}
@@ -53,6 +53,7 @@ async function setup() {
   };
 }
 beforeEach(() => {
+  localStorage.removeItem("morph.canvas.view.session");
   vi.useFakeTimers();
   vi.mocked(api.listCanvas).mockResolvedValue({
     nodes: [
@@ -124,6 +125,34 @@ describe("floating selection toolbar", () => {
 });
 
 describe("canvas interaction", () => {
+  it("restores the local view per session even when leaving before the save delay", async () => {
+    const store = new CanvasStore("session");
+    await store.load();
+    localStorage.setItem("morph.canvas.view.session", '{"x":4,"y":2,"zoom":99}');
+    const first = render(<TestCanvas store={store} />);
+    const area = screen.getByRole("application");
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]") as HTMLElement;
+    expect(world.dataset.zoom).toBe("1");
+    fireEvent.keyDown(area, { key: "0" });
+    expect(world.dataset.zoom).toBe("1.5");
+    fireEvent.wheel(area, { deltaX: 73, deltaY: 40 });
+    const remembered = world.style.transform;
+    first.unmount();
+    const other = new CanvasStore("other");
+    await other.load();
+    const second = render(<TestCanvas store={other} />);
+    expect(second.container.querySelector<HTMLElement>("[data-canvas-world]")?.dataset.zoom).toBe(
+      "1",
+    );
+    second.unmount();
+    localStorage.removeItem("morph.canvas.view.other");
+    const last = render(<TestCanvas store={store} />);
+    expect(last.container.querySelector<HTMLElement>("[data-canvas-world]")?.style.transform).toBe(
+      remembered,
+    );
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
   it("keeps a selected card clear of a new side pane after pointer release", async () => {
     let resize!: (width: number) => void;
     vi.stubGlobal(
@@ -150,7 +179,7 @@ describe("canvas interaction", () => {
     act(() => resize(540));
     expect(world.style.transform).toBe(initial);
     fireEvent.pointerUp(area);
-    expect(world.style.transform).toBe("translate(104px, 185px) scale(1.5)");
+    expect(world.style.transform).toBe("translate(244px, 240px) scale(1)");
     const adjusted = world.style.transform;
     act(() => resize(900));
     expect(world.style.transform).toBe(adjusted);
@@ -566,7 +595,7 @@ describe("canvas interaction", () => {
     const items = store.getSnapshot().document.items;
     expect(items).toHaveLength(2);
     expect(items[0]).toEqual(note);
-    expect(items[1]).toMatchObject({ x: 100, y: 40 });
+    expect(items[1]).toMatchObject({ x: 150, y: 60 });
     fireEvent.keyDown(area, { key: "z", ctrlKey: true });
     expect(store.getSnapshot().document.items).toEqual([note]);
   });

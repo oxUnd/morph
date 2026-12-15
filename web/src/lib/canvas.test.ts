@@ -6,9 +6,11 @@ import {
   type CanvasItem,
   canvasFile,
   canvasSchema,
+  containCanvas,
   emptyCanvas,
   fitCanvas,
   intersects,
+  revealCanvasRect,
   toCanvas,
   zoomAt,
 } from "./canvas";
@@ -20,6 +22,21 @@ describe("canvas geometry and persisted data", () => {
     expect(toCanvas(cursor, zoomAt(view, 1.6, cursor))).toEqual(toCanvas(cursor, view));
     expect(zoomAt(view, 100, cursor).zoom).toBe(3);
     expect(zoomAt(view, 0, cursor).zoom).toBe(0.15);
+  });
+
+  it("only pans clipped targets and only shrinks layouts that cannot fit", () => {
+    const view = { x: 10, y: 15, zoom: 0.8 };
+    const pane = { width: 600, height: 400 };
+    const card = { x: 50, y: 0, width: 250, height: 120 };
+    expect(revealCanvasRect(view, card, pane)).toBe(view);
+    expect(revealCanvasRect(view, { ...card, x: 1000 }, pane)).toEqual({
+      x: -416,
+      y: 15,
+      zoom: 0.8,
+    });
+    expect(containCanvas(view, [card], pane)).toBe(view);
+    expect(containCanvas(view, [{ ...card, x: 1000 }], pane).zoom).toBe(0.8);
+    expect(containCanvas(view, [{ ...card, width: 1200 }], pane).zoom).toBeCloseTo(0.42);
   });
 
   it("fits negative world coordinates and empty boards", () => {

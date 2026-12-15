@@ -52,7 +52,6 @@ interface StudioProps {
   store: CanvasStore;
   selected: string[];
   onSelect: (ids: string[]) => void;
-  onFit: () => void;
   onError: (error: string) => void;
 }
 
@@ -91,7 +90,6 @@ export function CanvasStudio({
   store,
   selected,
   onSelect,
-  onFit,
   onError,
   onUpload,
   onFiles,
@@ -132,7 +130,6 @@ export function CanvasStudio({
       inserted.current = kind !== "note" && kind !== "frame";
       onSelect([addItem(store, kind)]);
       setOpen(false);
-      onFit();
     } catch (error) {
       onError(errorMessage(error));
     }
@@ -264,7 +261,6 @@ export function CanvasStudio({
                     store.change(next);
                     onSelect(next.items.slice(state.document.items.length).map((item) => item.id));
                     setOpen(false);
-                    onFit();
                   } catch (error) {
                     onError(errorMessage(error));
                   }
@@ -354,7 +350,7 @@ export function CanvasStudio({
   );
 }
 
-export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError }: StudioProps) {
+export function CanvasSelectionMenu({ store, selected, onSelect, onError }: StudioProps) {
   const t = useMessages();
 
   const items = store.getSnapshot().document.items;
@@ -391,7 +387,6 @@ export function CanvasSelectionMenu({ store, selected, onSelect, onFit, onError 
         onClick={() =>
           perform(() => {
             onSelect([addItem(store, "frame", selected, true)]);
-            onFit();
           })
         }
       >
@@ -504,7 +499,6 @@ export function CanvasBoardMenu({
   store,
   selected,
   onSelect,
-  onFit,
   onError,
   minimap,
   onMinimap,
@@ -720,7 +714,6 @@ export function CanvasBoardMenu({
             );
             store.change(next);
             onSelect(next.items.slice(state.document.items.length).map((item) => item.id));
-            onFit();
           } catch (error) {
             onError(errorMessage(error));
           } finally {

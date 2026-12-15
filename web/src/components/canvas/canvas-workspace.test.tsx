@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useSyncExternalStore } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileActions } from "@/components/files/file-actions";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { api } from "@/lib/api";
@@ -44,6 +44,9 @@ const file: ManagedFile = {
   size_bytes: 10,
   modified_at: 1,
 };
+beforeEach(() => {
+  localStorage.removeItem("morph.canvas.view.session");
+});
 afterEach(() => {
   localStorage.removeItem("morph.panel-width.chat");
   localStorage.removeItem("morph.panel-open.canvas.session");
@@ -958,13 +961,15 @@ describe("creative workspace integration", () => {
     expect(
       screen.getByRole("button", { name: /^Select Scene 1:/ }).getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(world?.style.transform).toBe("translate(-360px, 215px) scale(1.5)");
-    expect(world?.style.transform).not.toBe(originalView);
+    expect(world?.style.transform).toBe(originalView);
+    const zoom = world?.dataset.zoom;
     fireEvent.wheel(area, { deltaX: 200, deltaY: 100 });
-    expect(world?.style.transform).toBe("translate(-560px, 115px) scale(1.5)");
+    const panned = world?.style.transform;
+    expect(panned).not.toBe(originalView);
     reference.focus();
     await user.keyboard("{Enter}");
-    expect(world?.style.transform).toBe("translate(-360px, 215px) scale(1.5)");
+    expect(world?.style.transform).not.toBe(panned);
+    expect(world?.dataset.zoom).toBe(zoom);
     expect(document.activeElement).toBe(area);
     expect(stream.canvas.getSnapshot().document.items.slice(0, 7)).toEqual(references);
     expect(stream.canvas.getSnapshot().dirty).toBe(false);
@@ -1030,6 +1035,8 @@ describe("creative workspace integration", () => {
     const { stream, unmount } = setup(false, true);
     const card = await screen.findByRole("region", { name: "Canvas generation: Next step" });
     const details = within(card).getByLabelText("Creation references");
+    const world = screen.getByRole("application").querySelector<HTMLElement>("[data-canvas-world]");
+    const originalView = world?.style.transform;
     const before = JSON.stringify(stream.canvas.getSnapshot().document);
     fireEvent.click(details.querySelector("summary") as HTMLElement);
     const button = within(details).getByRole("button", { name: "Go to card: Reference.pdf" });
@@ -1039,11 +1046,7 @@ describe("creative workspace integration", () => {
       screen.getByRole("button", { name: "Select Original result" }).getAttribute("aria-pressed"),
     ).toBe("true");
     expect(screen.queryByRole("region", { name: "Canvas file: Reference.pdf" })).toBeNull();
-    expect(
-      screen
-        .getByRole("application", { name: "Creative canvas" })
-        .querySelector<HTMLElement>("[data-canvas-world]")?.style.transform,
-    ).toBe("translate(-6660.727272727273px, 2793.4545454545455px) scale(1.3727272727272728)");
+    expect(world?.style.transform).toBe(originalView);
     expect(JSON.stringify(stream.canvas.getSnapshot().document)).toBe(before);
     expect(stream.canvas.getSnapshot().dirty).toBe(false);
     unmount();
@@ -1526,13 +1529,20 @@ describe("creative workspace integration", () => {
   });
 
   it("opens only on request, adds file actions to the board once and preserves the message draft", async () => {
+    mockCanvasSize();
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     const { stream, unmount } = setup();
     expect(api.listCanvas).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
     await screen.findByRole("region", { name: "Canvas file: reference.png" });
+    const area = screen.getByRole("application", { name: "Creative canvas" });
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]") as HTMLElement;
+    expect(world.dataset.zoom).toBe("1");
+    fireEvent.wheel(area, { deltaX: 15, deltaY: 20 });
+    const camera = world.style.transform;
     fireEvent.click(screen.getByRole("button", { name: "Add reference.png to canvas" }));
     await waitFor(() => expect(stream.canvas.getSnapshot().document.items).toHaveLength(1));
+    expect(world.style.transform).toBe(camera);
     fireEvent.click(screen.getByRole("button", { name: "Use in message" }));
     expect(stream.getSnapshot().resources?.[0].resource.file?.path).toBe(file.path);
     expect(stream.getSnapshot().draft).toBe("Existing draft");
