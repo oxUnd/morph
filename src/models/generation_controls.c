@@ -148,11 +148,17 @@ int model_generation_controls_with_options(const char *type, const char *provide
 		}
 
 		if (caps_rc == NB_OK && caps.max_duration > 0) {
-			static const int seconds[] = {5, 10, 15, 20, 30};
-			for (size_t i = 0; i < sizeof(seconds) / sizeof(seconds[0]); i++) {
-				if (seconds[i] <= caps.max_duration &&
-				    !cJSON_AddItemToArray(durations,
-					cJSON_CreateNumber(seconds[i])))
+			cJSON *ratios = cJSON_AddArrayToObject(controls, "ratios");
+			if (!ratios)
+				return NB_ERR_NOMEM;
+
+			for (const char *const *item = video_gen_ratios(); *item; item++) {
+				if (!cJSON_AddItemToArray(ratios, cJSON_CreateString(*item)))
+					return NB_ERR_NOMEM;
+			}
+
+			for (int i = caps.min_duration; i <= caps.max_duration; i++) {
+				if (!cJSON_AddItemToArray(durations, cJSON_CreateNumber(i)))
 					return NB_ERR_NOMEM;
 			}
 

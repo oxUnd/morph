@@ -1019,10 +1019,10 @@ TEST_F(FastcgiCanvasTest, DurablePlanAndResultSelectionRetainTheChosenTurnAsset)
 TEST(CanvasContractTest, RejectsChangedOrOmittedHardParametersAndUnselectedReferences)
 {
 	cJSON *contract NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"tool":"vid_gen",
-"parameters":{"model_key":"movie","resolution":"720p","duration":5,
+"parameters":{"model_key":"movie","resolution":"720p","ratio":"16:9","duration":12,
 "reference_images":["/tmp/pinned.png"]}})");
 	cJSON *correct NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"model_key":"movie",
-"resolution":"720p","duration":5,"reference_images":["/tmp/pinned.png"],"prompt":"Animate"})");
+"resolution":"720p","ratio":"16:9","duration":12,"reference_images":["/tmp/pinned.png"],"prompt":"Animate"})");
 	ASSERT_NE(contract, nullptr);
 	ASSERT_NE(correct, nullptr);
 	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", correct), NB_OK);
@@ -1031,7 +1031,7 @@ TEST(CanvasContractTest, RejectsChangedOrOmittedHardParametersAndUnselectedRefer
 	cJSON_AddStringToObject(resume, "task_id", "unrelated");
 	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_gen", resume), NB_ERR_INVAL);
 	EXPECT_EQ(canvas_run_contract_validate(contract, "img_gen", correct), NB_ERR_INVAL);
-	const char *const keys[] = {"model_key", "resolution", "duration", "reference_images"};
+	const char *const keys[] = {"model_key", "resolution", "ratio", "duration", "reference_images"};
 	for (const char *key : keys) {
 		cJSON *missing NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(correct, true);
 		cJSON_DeleteItemFromObjectCaseSensitive(missing, key);

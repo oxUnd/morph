@@ -306,6 +306,7 @@ export const api = {
           reference_audio_total_seconds?: number;
           supports_background?: boolean;
           sizes: { value: string; label: string }[];
+          ratios?: string[];
           default_size: string;
           durations: number[];
           duration_mode: "none" | "exact" | "target";

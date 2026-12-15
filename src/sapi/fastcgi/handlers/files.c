@@ -162,40 +162,7 @@ static const char *file_mime(const char *path)
  * is also nonblocking: FIFOs/devices cannot hang a request before fstat. */
 static int file_open_under(struct managed_file *file, const char *root, const char *path)
 {
-	file->fd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-	if (file->fd < 0)
-		return nb_status_from_errno(errno, NULL);
-
-	char relative[PATH_MAX];
-	int rc = nb_str_copy_to(nb_str_from_cstr(path), relative, sizeof(relative));
-	if (rc)
-		return rc;
-
-	char *save = NULL;
-	char *part = strtok_r(relative, "/", &save);
-	while (part) {
-		if (!strcmp(part, "..") || !strcmp(part, ".") || strchr(part, '\\'))
-			return NB_ERR_NOT_PERMITTED;
-
-		char *next = strtok_r(NULL, "/", &save);
-		int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
-		if (next)
-			flags |= O_DIRECTORY;
-
-		int descriptor = openat(file->fd, part, flags);
-		if (descriptor < 0)
-			return nb_status_from_errno(errno, NULL);
-
-		close(file->fd);
-		file->fd = descriptor;
-		part = next;
-	}
-
-	if (fstat(file->fd, &file->info))
-		return nb_status_from_errno(errno, NULL);
-
-	return S_ISREG(file->info.st_mode) || S_ISDIR(file->info.st_mode)
-		       ? NB_OK : NB_ERR_NOT_PERMITTED;
+	return fcgi_open_under(&file->fd, &file->info, root, path);
 }
 
 static int reference_part(request_t *request, const cJSON *reference, const char *key, char *out,
@@ -1381,7 +1348,7 @@ void handle_file_media(request_t *request)
 	cJSON *media NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	enum fcgi_media_kind kind = audio ? FCGI_MEDIA_AUDIO :
 		video ? FCGI_MEDIA_VIDEO : FCGI_MEDIA_IMAGE;
-	rc = fcgi_media_info_copy(request, file.fd, kind, &media);
+	rc = fcgi_media_info_copy(request->shutdown, file.fd, kind, &media);
 	if (rc) {
 		reply_json(request, rc == NB_ERR_NOT_FOUND ? 503 : 400,
 			"{\"error\":\"Could not read media details. ffprobe is required.\"}");

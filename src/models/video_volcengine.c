@@ -477,6 +477,16 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		cJSON_AddNumberToObject(body_json, "duration", duration);
 	cJSON *extra NB_CLEANUP(cJSON_DeleteOwner) =
 		self->extra_body_json[0] ? cJSON_Parse(self->extra_body_json) : NULL;
+	const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(extra, "ratio");
+	if (ratio) {
+		const char *value = cJSON_GetStringValue(ratio);
+		int rc_ratio = video_gen_validate_ratio(self, value);
+		if (rc_ratio || !cJSON_AddStringToObject(body_json, "ratio", value)) {
+			cJSON_Delete(body_json);
+			return rc_ratio ? rc_ratio : NB_ERR_NOMEM;
+		}
+	}
+
 	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(extra, "resolution");
 	if (resolution) {
 		const char *value = cJSON_GetStringValue(resolution);

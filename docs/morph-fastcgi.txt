@@ -183,6 +183,34 @@ Creative settings when available. Choose Generate or press Control/Command-Enter
 in the prompt after uploads finish and any excess references are resolved.
 
 
+Generation settings duration_source and ratio_source accept model or node:<id>.
+Omitting them enables automatic selection unless duration, video ratio or
+image size is set explicitly. The plan reports resolved_settings for known
+inputs. The actual step resolves the currently selected assets again.
+Video controls expose ratios and supported integer durations.
+
+Linked length and aspect ratio
+
+When creating video, length follows the primary video or, without video,
+the primary audio. Aspect ratio follows video first, then image. For image
+creation a reference image selects a matching supported format. Within each
+type a Subject wins, then the first connected card. The link icon marks a
+live choice. Use the length or aspect menu to follow another input, set a
+fixed value or use Model default. Follow reference restores automatic selection.
+Video resolution stays independent. Replacing a linked input or selecting
+another result updates the next run. Video model changes keep manual choices.
+Output type changes reset them.
+
+Canvas reads local media with ffprobe. It rounds output length to the nearest
+whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
+Choose another value or model if no match exists. Input clips use their actual
+lengths. Each clip and each type's total must fit even with a shorter output.
+For an oversized video, open Trim a copy, set start and length in seconds,
+then choose Use trimmed copy. Local FFmpeg replaces only this reference.
+The original stays on the board. Recheck the result before Generate.
+Canvas checks saved inputs before starting Chat and checks again when a step
+uses newly generated inputs. It never shortens an input automatically.
+
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
 Check Picture and Audio, use Swap for two videos, then click Process. Local
@@ -430,7 +458,7 @@ with one recommended; each result is a separate generation and consumes usage.
 Audio has no image size control. Seed Audio 1.5 target lengths range up to six
 minutes and are prompt-guided, not an exact duration guarantee. Unknown models
 offer defaults only. Style and seed are optional advanced image settings.
-Changing models clears size and length choices. Changing output type keeps
+Changing video models keeps manual settings. Changing output type keeps
 the result count and resets type-specific settings. Incompatible saved
 values offer Use recommended settings. The server rejects unsupported settings
 before admitting a run. Image seeds require Volcengine; each variant gets a

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -50,10 +51,13 @@ async function setup(agent = "/root/first") {
   };
   const snapshot = vi.spyOn(runner, "getSnapshot").mockReturnValue(progress);
   const cancel = vi.spyOn(runner, "cancel").mockResolvedValue();
+  const client = new QueryClient();
   const tree = () => (
-    <SessionStreamContext value={streams}>
-      <CanvasGeneration store={stream.canvas} node={node} selected onReference={vi.fn()} />
-    </SessionStreamContext>
+    <QueryClientProvider client={client}>
+      <SessionStreamContext value={streams}>
+        <CanvasGeneration store={stream.canvas} node={node} selected onReference={vi.fn()} />
+      </SessionStreamContext>
+    </QueryClientProvider>
   );
   return { ...render(tree()), tree, snapshot, progress, cancel, stream };
 }

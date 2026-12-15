@@ -134,6 +134,19 @@ static int execution_settings_validate(const cJSON *document, const cJSON *node,
 			return NB_ERR_INVAL;
 	}
 
+	const char *ratio = execution_text(settings, "ratio");
+	if (*ratio) {
+		bool supported = false;
+		const cJSON *ratios = cJSON_GetObjectItemCaseSensitive(controls, "ratios");
+		for (const cJSON *item = ratios ? ratios->child : NULL; item; item = item->next) {
+			if (cJSON_IsString(item) && !strcmp(item->valuestring, ratio))
+				supported = true;
+		}
+
+		if (!supported)
+			return NB_ERR_INVAL;
+	}
+
 	const cJSON *duration = cJSON_GetObjectItemCaseSensitive(settings, "duration");
 	if (duration) {
 		const char *mode = execution_text(controls, "duration_mode");
@@ -210,7 +223,8 @@ static int execution_reference_check(const cJSON *document, const cJSON *node,
 
 static int execution_models_validate(struct fcgi_bridge *bridge, const char *session,
 				     const char *actor, const cJSON *document, const cJSON *plan,
-				     const cJSON *request, struct canvas_reference_error *error)
+				     const cJSON *request, bool preview,
+				     struct canvas_reference_error *error)
 {
 	cJSON *models NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	int rc = fcgi_bridge_session_request(bridge, actor, session, "model.get", NULL, &models);
@@ -220,7 +234,7 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 	const cJSON *catalog = cJSON_GetObjectItemCaseSensitive(models, "model_catalog");
 	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(plan, "steps");
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
-	for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
+	for (cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
 		const cJSON *node = NULL;
 		for (const cJSON *item = items ? items->child : NULL; item; item = item->next) {
 			if (!strcmp(execution_text(item, "id"), execution_text(step, "node_id")))
@@ -269,9 +283,33 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 			    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, "configured"))) {
 				int settings_rc = execution_reference_check(document, node,
 					choice, request, error);
+				const cJSON *controls = cJSON_GetObjectItemCaseSensitive(
+					choice, "controls");
+				cJSON *check NB_CLEANUP(cJSON_DeleteOwner) =
+					cJSON_Duplicate(node, true);
+				if (!check)
+					return NB_ERR_NOMEM;
+
 				if (!settings_rc)
-					settings_rc = execution_settings_validate(document, node,
+					settings_rc = canvas_run_follow(bridge, actor, document,
+						check, controls, request, true, error);
+
+				if (!settings_rc)
+					settings_rc = execution_settings_validate(document, check,
 						choice);
+
+				const char *type = execution_text(node, "modality");
+				if (!preview && !settings_rc && controls &&
+				    (!strcmp(type, "video") ||
+				    !strcmp(type, "image")) && !cJSON_AddItemToObject(step,
+						"follow_controls", cJSON_Duplicate(controls, true)))
+					return NB_ERR_NOMEM;
+
+				if (preview && !settings_rc && (!strcmp(type, "video") ||
+				    !strcmp(type, "image")) &&
+				    !cJSON_AddItemToObject(step, "resolved_settings", cJSON_Duplicate(
+					    cJSON_GetObjectItemCaseSensitive(check, "settings"), true)))
+					return NB_ERR_NOMEM;
 
 				if (settings_rc != NB_OK)
 					return settings_rc;
@@ -329,7 +367,7 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 	rc = canvas_run_plan(document, request, &plan);
 	if (rc == NB_OK)
 		rc = execution_models_validate(bridge, session, actor, document, plan, request,
-					       error);
+					       preview, error);
 
 	if (rc)
 		return rc;
@@ -522,7 +560,15 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 	if (rc)
 		return rc;
 
-	char *plan NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(value);
+	cJSON *summary NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(value, true);
+	if (!summary)
+		return NB_ERR_NOMEM;
+
+	cJSON *steps = cJSON_GetObjectItemCaseSensitive(summary, "steps");
+	for (cJSON *step = steps ? steps->child : NULL; step; step = step->next)
+		cJSON_DeleteItemFromObjectCaseSensitive(step, "follow_controls");
+
+	char *plan NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(summary);
 	if (!plan || !nb_buf_printf(&key, "canvas:%s", id) ||
 	    !nb_buf_printf(&display, "Generate the selected Canvas workflow (%d steps).",
 			   execution_integer(value, "total")) ||
@@ -762,6 +808,15 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 
 	if (!settings)
 		return NB_ERR_NOMEM;
+
+	const cJSON *controls = cJSON_GetObjectItemCaseSensitive(step, "follow_controls");
+	if (controls) {
+		struct canvas_reference_error message = {0};
+		rc = canvas_run_follow(bridge, actor, document, variant_node, controls,
+			original_request, false, &message);
+		if (rc)
+			return rc;
+	}
 
 	int count = execution_integer(settings, "count");
 	if (!count)

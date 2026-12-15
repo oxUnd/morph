@@ -15,6 +15,7 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { useFileManager } from "@/lib/file-context";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasCreationReferences } from "./canvas-creation-references";
+import { FollowFields, remapFollow, useCanvasFollow } from "./canvas-follow";
 import { outputIcons, promptHints } from "./canvas-prompt";
 import { type ModelCatalog, referenceUsage, selectedModel } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
@@ -72,8 +73,10 @@ export function CanvasCreation({
   );
   const model = selectedModel(catalog, modality, settings);
   const usage = referenceUsage(model?.controls, inputs);
-  const summary = settingsSummary(model, settings);
-  const canCreate = !!direction.trim() && !usage?.error && !uploading;
+  const follow = useCanvasFollow(store, modality, settings, inputs, undefined, catalog);
+  const summary = settingsSummary(model, follow?.resolved ?? settings);
+  const canCreate =
+    !!direction.trim() && !usage?.error && !uploading && !follow?.pending && !follow?.error;
   const OutputIcon = outputIcons[modality];
   function create() {
     if (!canCreate) return;
@@ -176,6 +179,15 @@ export function CanvasCreation({
           onFiles();
         }}
       />
+      <FollowFields
+        store={store}
+        follow={follow}
+        change={setSettings}
+        replace={(oldId, newId) => {
+          setSettings((s) => remapFollow(s, oldId, newId));
+          onReferencesChange(references.map((id) => (id === oldId ? newId : id)));
+        }}
+      />
       <div className="flex items-center gap-2 border-t border-border pt-2.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
           <Button
@@ -195,7 +207,7 @@ export function CanvasCreation({
             <span className="@min-[320px]/create:hidden">Settings</span>
             <ChevronDown aria-hidden className={settingsOpen ? "rotate-180" : undefined} />
           </Button>
-          {summary && (
+          {summary && !follow?.error && !follow?.pending && (
             <span
               className="min-w-0 max-w-full truncate text-[11px] text-muted-foreground"
               title={summary}
@@ -219,6 +231,7 @@ export function CanvasCreation({
         <CanvasCreativeSettings
           sessionId={store.sessionId}
           modality={modality}
+          follow={follow}
           settings={settings}
           onChange={setSettings}
           server={serverRuns}

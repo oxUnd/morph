@@ -79,6 +79,9 @@ const itemSchema = z.discriminatedUnion("kind", [
     settings: z
       .object({
         size: z.string().max(80).optional(),
+        duration_source: z.string().max(205).optional(),
+        ratio_source: z.string().max(205).optional(),
+        ratio: z.string().max(16).optional(),
         start_time: z.number().min(0).max(86400).optional(),
         duration: z.number().min(1).max(360).optional(),
         model: z.string().max(127).optional(),

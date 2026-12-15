@@ -8,6 +8,7 @@ import {
   canvasSelection,
   type Point,
 } from "./canvas";
+import { remapSources } from "./canvas-follow";
 
 export function duplicateCanvasItems(document: CanvasDocument, selected: string[]): CanvasDocument {
   const ids = canvasSelection(document.items, selected);
@@ -30,6 +31,7 @@ export function duplicateCanvasItems(document: CanvasDocument, selected: string[
       : undefined,
     ...(item.kind === "generation"
       ? {
+          settings: remapSources(item.settings, (id) => replacements.get(id)),
           status: "stale",
           run_turn_id: undefined,
           fingerprint: undefined,

@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
+import { FollowFields, useCanvasFollow } from "./canvas-follow";
 import { GenerationElapsed, GenerationGlow, OutputPreview, promptHints } from "./canvas-prompt";
 import { taskIcons } from "./canvas-task-actions";
 import { TaskActivity, TaskControls } from "./canvas-task-controls";
@@ -59,6 +60,7 @@ export function CanvasGeneration({
     : (document.edges ?? [])
         .filter((edge) => edge.target === node.id)
         .flatMap((edge) => document.items.find((item) => item.id === edge.source) ?? []);
+  const follow = useCanvasFollow(store, node.modality, node.settings, inputs, node.id);
   const referenceLabels = inputs.map(canvasReferenceLabel);
   const prompt = useRef<HTMLTextAreaElement>(null);
   const controlsId = useId();
@@ -248,6 +250,17 @@ export function CanvasGeneration({
             </ol>
           </details>
         )}
+        <FollowFields
+          store={store}
+          nodeId={node.id}
+          follow={follow}
+          disabled={readonly}
+          change={(settings) =>
+            store.edit(
+              document.items.map((item) => (item.id === node.id ? { ...node, settings } : item)),
+            )
+          }
+        />
         {!local && (
           <CanvasTextarea
             inputRef={prompt}
@@ -286,6 +299,8 @@ export function CanvasGeneration({
                 readonly ||
                 progress.running ||
                 !node.prompt.trim() ||
+                !!follow?.pending ||
+                !!follow?.error ||
                 (!!current.file_id && !file)
               }
               onClick={() => void runner.run([node.id], { nodeId: node.id, versionId: current.id })}
@@ -332,6 +347,14 @@ export function CanvasGeneration({
           )}
           <span role="status" className="truncate" title={status}>
             {status}
+            {!expanded &&
+              !busy &&
+              follow &&
+              (follow.error
+                ? " · Check references"
+                : follow.pending
+                  ? " · Reading…"
+                  : follow.fields.map((f) => ` · ${f.display}`).join(""))}
           </span>
           {busy && <GenerationElapsed />}
         </Button>
@@ -358,6 +381,8 @@ export function CanvasGeneration({
               readonly ||
               progress.running ||
               !node.prompt.trim() ||
+              !!follow?.pending ||
+              !!follow?.error ||
               (!!task && !availableTasks(inputs).includes(task))
             }
             aria-label={

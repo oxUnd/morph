@@ -502,12 +502,14 @@ TEST_F(ModelAliasTest, VideoControlsReachTheProviderAndRejectUnsupportedValuesBe
 	ASSERT_EQ(vid_gen_init(&tools, model, context), NB_OK);
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
 	EXPECT_NE(tool_exec(&tools, "vid_gen",
-		R"({"prompt":"A calm scene","resolution":"720p","duration":10})", &result), NB_OK);
+		R"({"prompt":"A calm scene","resolution":"720p","ratio":"9:16","duration":12})", &result), NB_OK);
 	ASSERT_EQ(server.snapshot().size(), 1u);
 	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(server.snapshot()[0].c_str());
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(request, "resolution")), "720p");
-	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(request, "duration")), 10);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(request, "ratio")), "9:16");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(request, "duration")), 12);
 	for (const char *arguments : {
+		R"({"prompt":"Must fail","ratio":"7:8","duration":5})",
 		R"({"prompt":"Must fail","resolution":"1080p","duration":5})",
 		R"({"prompt":"Must fail","resolution":"720p","duration":30})",
 		R"({"prompt":"Must fail","resolution":"720p","duration":5.5})"})

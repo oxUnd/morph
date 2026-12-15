@@ -140,6 +140,8 @@ Do not assume an older installed binary supports unreleased source changes.
   right-click **Ask Agent** tasks via Chat and local FFmpeg processing of
   selected versions (drag sound onto video, check Picture/Audio, then
   **Replace audio** and **Process** without regenerating sources),
+  linked video duration and image/video aspect ratio with manual overrides,
+  per-clip and combined input duration checks, **Trim a copy** for long videos,
   queue and generation indicators with elapsed time in the current view,
   collapsible generation controls, image-fitting card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,

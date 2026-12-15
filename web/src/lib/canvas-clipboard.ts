@@ -14,6 +14,7 @@ import {
   generationVersions,
   versionFile,
 } from "./canvas-creative";
+import { remapSources } from "./canvas-follow";
 import type { ManagedFile } from "./files";
 
 export const CANVAS_CLIPBOARD_TYPE = "application/x-morph-canvas+json";
@@ -130,6 +131,7 @@ export function canvasFragment(
     group: item.group && ids.has(item.group) ? item.group : undefined,
     ...(item.kind === "generation"
       ? {
+          settings: remapSources(item.settings, (id) => sourceMap.get(id)?.[0]),
           status: item.status === "running" ? "stale" : item.status,
           run_turn_id: undefined,
           fingerprint: undefined,
@@ -242,6 +244,7 @@ export function pasteCanvasFragment(
       run_turn_id: undefined,
       fingerprint: undefined,
       status: base.status === "running" ? "stale" : base.status,
+      settings: remapSources(base.settings, (id) => ids.get(id)),
       output_ids: base.output_ids?.flatMap((id) => ids.get(id) ?? []),
       versions: base.versions?.map((version) => ({
         ...version,

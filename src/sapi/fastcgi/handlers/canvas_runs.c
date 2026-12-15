@@ -74,7 +74,8 @@ void handle_canvas_runs(request_t *request)
 				cJSON_GetObjectItemCaseSensitive(item, "value"), "steps");
 			for (cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
 				const char *const fields[] = {
-					"input", "prompt", "settings", "contract", "tool_call_ids"};
+					"input", "prompt", "settings", "contract",
+					"follow_controls", "tool_call_ids"};
 				for (size_t index = 0; index < NB_ARRAY_SIZE(fields); index++)
 					cJSON_DeleteItemFromObjectCaseSensitive(step,
 										fields[index]);

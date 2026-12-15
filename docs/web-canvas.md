@@ -116,6 +116,28 @@ model's recommendation. **Generate** and Ctrl/Cmd+Enter in the prompt
 require a nonblank prompt, finished uploads and valid reference counts.
 
 
+**Linked length and aspect ratio**
+
+When creating video, length follows the primary video or, without video,
+the primary audio. Aspect ratio follows video first, then image. For image
+creation a reference image selects a matching supported format. Within each
+type a Subject wins, then the first connected card. The link icon marks a
+live choice. Use the length or aspect menu to follow another input, set a
+fixed value or use Model default. Follow reference restores automatic selection.
+Video resolution stays independent. Replacing a linked input or selecting
+another result updates the next run. Video model changes keep manual choices.
+Output type changes reset them.
+
+Canvas reads local media with ffprobe. It rounds output length to the nearest
+whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
+Choose another value or model if no match exists. Input clips use their actual
+lengths. Each clip and each type's total must fit even with a shorter output.
+For an oversized video, open Trim a copy, set start and length in seconds,
+then choose Use trimmed copy. Local FFmpeg replaces only this reference.
+The original stays on the board. Recheck the result before Generate.
+Canvas checks saved inputs before starting Chat and checks again when a step
+uses newly generated inputs. It never shortens an input automatically.
+
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
 Check Picture and Audio, use Swap for two videos, then click Process. Local
@@ -351,7 +373,7 @@ Create, Finals and Close stay on the single-row top bar.
   square/landscape/mobile formats; video quality and whole-second length choices
   follow the selected model's limits. One result is recommended in a 1–8 result
   select. Audio has no picture size and explicitly labels its prompt-guided
-  target length as approximate. Model/type changes clear size/length choices;
+  target length as approximate. Changing output type clears size and length. Video model switches preserve manual settings.
   incompatible saved values offer a reset and are rejected before execution.
   Style and seed are optional advanced settings. Each variant is a separate turn;
   seeded variants increment the seed. Seeds require the Volcengine image adapter.
@@ -694,4 +716,4 @@ actual counts again. **Media limits** in Create and Inputs shows the combined
 count. Expand it to see all supported media types and duration guidance.
 Selected clip rules and all excess counts remain visible when collapsed.
 Identical video and audio rules share a line, with a separate budget per type.
-Clip length hints guide preparation and never trim files.
+Canvas validates durations and only trims a new copy on explicit request.

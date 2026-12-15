@@ -1050,6 +1050,28 @@ length. Choose **Generate** or press Ctrl/Cmd+Enter in the prompt after
 uploads finish and reference counts are valid.
 
 
+**Linked length and aspect ratio**
+
+When creating video, length follows the primary video or, without video,
+the primary audio. Aspect ratio follows video first, then image. For image
+creation a reference image selects a matching supported format. Within each
+type a Subject wins, then the first connected card. The link icon marks a
+live choice. Use the length or aspect menu to follow another input, set a
+fixed value or use Model default. Follow reference restores automatic selection.
+Video resolution stays independent. Replacing a linked input or selecting
+another result updates the next run. Video model changes keep manual choices.
+Output type changes reset them.
+
+Canvas reads local media with ffprobe. It rounds output length to the nearest
+whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
+Choose another value or model if no match exists. Input clips use their actual
+lengths. Each clip and each type's total must fit even with a shorter output.
+For an oversized video, open Trim a copy, set start and length in seconds,
+then choose Use trimmed copy. Local FFmpeg replaces only this reference.
+The original stays on the board. Recheck the result before Generate.
+Canvas checks saved inputs before starting Chat and checks again when a step
+uses newly generated inputs. It never shortens an input automatically.
+
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
 Check Picture and Audio, use Swap for two videos, then click Process. Local
@@ -1237,7 +1259,7 @@ surface when needed.
 Creative settings select a configured model, recognizable image format or
 supported video quality/length presets, and 1–8 results (one recommended).
 Audio has no picture size and labels its length as an approximate target, up to
-six minutes for Seed Audio 1.5. Changing the model clears size and length.
+six minutes for Seed Audio 1.5. Changing video models preserves manual choices.
 Switching the creation output type preserves the result count and resets
 type-specific settings. Unsupported saved parameters can be reset to recommendations, and the
 server checks settings before admitting a workflow. Optional style/seed controls
@@ -1322,8 +1344,8 @@ Expand **Media limits** in Create or Inputs for the per-type counts and clip
 rules. Video and audio duration totals are independent. Selected clip rules
 and excess counts stay visible when collapsed. Switching models preserves
 the selection. Remove excess references or choose a compatible model.
-Morph checks counts before a provider request. Durations are preparation
-guidance for the agent. Inspect and trim local files as needed.
+Morph checks counts before a provider request. Canvas checks actual clip
+lengths. For direct tool use inspect and trim local files as needed.
 
 | Model | Images | Videos | Audio | Combined |
 | --- | ---: | ---: | ---: | ---: |
@@ -1464,7 +1486,8 @@ and record cleanup of the temporary remote files. The script deletes input files
 only after rejection or confirmed task completion; a timed-out remote task may
 still need its input, so it relies on input expiry in that case.
 
-`vid_gen` also accepts a structured `resolution`, restricted to the selected
+`vid_gen` accepts `ratio` (16:9, 9:16, 1:1, 4:3, 3:4 or 21:9) for supported
+Seedance video models. It also accepts a structured `resolution`, restricted to the selected
 model's supported values. Seedance 2.0 Mini/Fast allow 480p/720p and 4-15 whole
 seconds; standard 2.0 additionally allows 1080p/4k. Invalid values fail before a
 provider request. Audio target length is expressed in its prompt, not as an exact

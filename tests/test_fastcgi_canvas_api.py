@@ -201,8 +201,74 @@ def verify_canvas_operations(call, endpoint, owner_auth, member_auth):
     assert call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=owner_auth)[0] == 204
 
 
+def verify_follow(call, endpoint, auth):
+    """Probe real clips and ensure over-limit references never reach Chat."""
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
+        print('SKIP: reference timing requires ffmpeg and ffprobe')
+        return
+    status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=auth)
+    assert status == 201, raw
+    session = json.loads(raw)['id']
+    route = f'/api/canvas/{session}'
+    clips = {}
+    with tempfile.TemporaryDirectory() as folder:
+        for seconds in (12, 10, 16, 3):
+            name = f'clip-{seconds}.mp4'
+            path = Path(folder) / name
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                            f'color=s=160x90:d={seconds}:r=10', '-c:v', 'libx264',
+                            '-pix_fmt', 'yuv420p', str(path)], check=True, timeout=10)
+            status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/files',
+                                  path.read_bytes(), query='name=' + name,
+                                  extra={**auth, 'CONTENT_TYPE': 'application/octet-stream'})
+            assert status == 201, raw
+            clips[seconds] = json.loads(raw)
+    revision = '0'
+
+    def plan(seconds, settings, failure=None):
+        nonlocal revision
+        node = dict(id='result', kind='generation', modality='video', status='idle',
+                    prompt='Follow motion', settings=settings, x=400, y=0, width=360, height=440)
+        board = dict(format='morph.canvas', version=1, items=[node], edges=[])
+        for index, length in enumerate(seconds):
+            key = f'input-{index}'
+            board['items'].append(dict(id=key, kind='file', file=clips[length],
+                                       x=0, y=300*index, width=300, height=260))
+            board['edges'].append(dict(id='edge-'+key, source=key, target='result', type='video'))
+        status, _, raw = call(endpoint, 'PUT', route, board,
+                              extra={**auth, 'HTTP_IF_MATCH': revision})
+        assert status == 200, raw
+        revision = json.loads(raw)['revision']
+        data = dict(request_id='timing-'+revision, revision=revision, node_ids=['result'])
+        if failure:
+            for action in ('plan', 'runs'):
+                status, _, raw = call(endpoint, 'POST', route+'/'+action, data, extra=auth)
+                assert status == 400 and failure in raw, (status, raw)
+            assert harness.Model.requests.empty()
+            return
+        status, _, raw = call(endpoint, 'POST', route+'/plan', data, extra=auth)
+        assert status == 200, (status, raw)
+        return json.loads(raw)['steps'][-1]['resolved_settings']
+
+    assert plan([12], {}) == dict(duration=12, ratio='16:9')
+    assert plan([10], {})['duration'] == 10
+    assert plan([12], dict(duration=8, ratio='9:16')) == dict(duration=8, ratio='9:16')
+    assert 'duration' not in plan([12], dict(duration_source='model'))
+    assert plan([10, 3], dict(duration_source='node:input-0'))['duration'] == 10
+    plan([16], dict(duration=5), 'Maximum')
+    plan([12, 10], dict(duration=5), 'total')
+    plan([3], {}, 'Cannot match')
+    assert call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=auth)[0] == 204
+    print('PASS: Canvas linked output, manual overrides and reference duration guards')
+
+
 def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     verify_canvas_operations(call, endpoint, owner_auth, member_auth)
+    verify_follow(call, endpoint, owner_auth)
     status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=owner_auth)
     assert status == 201, (status, raw)
     session = json.loads(raw)['id']
@@ -216,7 +282,7 @@ def verify_canvas_workspace(call, endpoint, workspace, owner_auth, member_auth):
     assert 'canvas-alternate-test-key' not in raw and 'api_base' not in raw, raw
     controls = models['model_catalog']['video'][0]['controls']
     assert [item['value'] for item in controls['sizes']] == ['480p', '720p'], controls
-    assert controls['durations'] == [5, 10, 15], controls
+    assert controls['durations'] == list(range(4, 16)), controls
     assert models['model_catalog']['audio'][0]['controls']['duration_mode'] == 'target'
     board = {'format': 'morph.canvas', 'version': 1, 'items': [
         {'id': 'brief', 'kind': 'note', 'text': 'Canvas brief',

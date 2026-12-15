@@ -2,11 +2,16 @@
 #define MORPH_FCGI_CANVAS_RUN_DOCUMENT_H
 
 #include "cJSON.h"
+#include <stdbool.h>
 
 struct fcgi_bridge;
 struct session_store;
 struct fcgi_canvas_board;
 
+struct canvas_reference_error;
+int canvas_run_follow(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
+	cJSON *node, const cJSON *controls, const cJSON *request, bool preview,
+	struct canvas_reference_error *error);
 int canvas_run_plan(const cJSON *document, const cJSON *request, cJSON **out);
 int canvas_run_definition(const cJSON *document, const char *node_id, char out[65]);
 int canvas_run_fingerprint(const cJSON *document, const char *node_id, char out[65]);

@@ -142,6 +142,7 @@ set(TEST_SOURCES
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_resources.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_tools.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_actions.c
+	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/media_info.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_run_document.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution_tools.c

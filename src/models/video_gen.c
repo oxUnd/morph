@@ -66,6 +66,27 @@ static int video_capability_error(struct model *self, struct video_result *resul
 	return NB_ERR_UNSUPPORTED;
 }
 
+const char *const *video_gen_ratios(void)
+{
+	static const char *const values[] = {
+		"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", NULL};
+	return values;
+}
+
+int video_gen_validate_ratio(const struct model *model, const char *ratio)
+{
+	struct video_capabilities caps = {0};
+	if (!ratio || video_gen_capabilities(model, &caps) || !caps.resolutions)
+		return NB_ERR_INVAL;
+
+	for (const char *const *item = video_gen_ratios(); *item; item++) {
+		if (!strcmp(*item, ratio))
+			return NB_OK;
+	}
+
+	return NB_ERR_INVAL;
+}
+
 int video_gen_validate_resolution(const struct model *model, const char *resolution)
 {
 	if (!model || !resolution)

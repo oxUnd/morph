@@ -4,6 +4,8 @@
 #include <nb/cleanup.h>
 #include <nb/process.h>
 #include <nb/time.h>
+#include <nb/str.h>
+#include <fcntl.h>
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -13,14 +15,14 @@
 #include <unistd.h>
 
 struct media_info_job {
-	request_t *request;
+	nb_atomic_int *shutdown;
 	int64_t deadline;
 };
 
 static int media_info_cancelled(void *context)
 {
 	const struct media_info_job *job = context;
-	return (job->request->shutdown && nb_atomic_int_load(job->request->shutdown)) ||
+	return (job->shutdown && nb_atomic_int_load(job->shutdown)) ||
 		!nb_time_remaining_ns(job->deadline);
 }
 
@@ -219,10 +221,10 @@ static int media_info_parse(const cJSON *probe, enum fcgi_media_kind kind, int o
 	return media_audio_info(audio, result);
 }
 
-int fcgi_media_info_copy(request_t *request, int descriptor, enum fcgi_media_kind kind,
+int fcgi_media_info_copy(nb_atomic_int *shutdown, int descriptor, enum fcgi_media_kind kind,
 	cJSON **out)
 {
-	if (!request || descriptor < 0 || !out || *out || kind < FCGI_MEDIA_IMAGE ||
+	if (descriptor < 0 || !out || *out || kind < FCGI_MEDIA_IMAGE ||
 	    kind > FCGI_MEDIA_AUDIO)
 		return NB_ERR_INVAL;
 
@@ -230,7 +232,7 @@ int fcgi_media_info_copy(request_t *request, int descriptor, enum fcgi_media_kin
 	if (orientation < 1 || orientation > 8)
 		return NB_ERR_FORMAT;
 
-	struct media_info_job job = {.request = request,
+	struct media_info_job job = {.shutdown = shutdown,
 		.deadline = nb_time_deadline_after_ns(INT64_C(5000000000))};
 	const char *const argv[] = {
 		"ffprobe", "-v", "error", "-threads", "1", "-max_alloc", "67108864",
@@ -275,4 +277,42 @@ int fcgi_media_info_copy(request_t *request, int descriptor, enum fcgi_media_kin
 	*out = result;
 	result = NULL;
 	return NB_OK;
+}
+
+int fcgi_open_under(int *fd, struct stat *info, const char *root, const char *path)
+{
+	*fd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+	if (*fd < 0)
+		return nb_status_from_errno(errno, NULL);
+
+	char relative[PATH_MAX];
+	int rc = nb_str_copy_to(nb_str_from_cstr(path), relative, sizeof(relative));
+	if (rc)
+		return rc;
+
+	char *save = NULL;
+	char *part = strtok_r(relative, "/", &save);
+	while (part) {
+		if (!strcmp(part, "..") || !strcmp(part, ".") || strchr(part, '\\'))
+			return NB_ERR_NOT_PERMITTED;
+
+		char *next = strtok_r(NULL, "/", &save);
+		int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+		if (next)
+			flags |= O_DIRECTORY;
+
+		int descriptor = openat(*fd, part, flags);
+		if (descriptor < 0)
+			return nb_status_from_errno(errno, NULL);
+
+		close(*fd);
+		*fd = descriptor;
+		part = next;
+	}
+
+	if (fstat(*fd, info))
+		return nb_status_from_errno(errno, NULL);
+
+	return S_ISREG(info->st_mode) || S_ISDIR(info->st_mode)
+		       ? NB_OK : NB_ERR_NOT_PERMITTED;
 }

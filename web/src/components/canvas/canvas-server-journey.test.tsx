@@ -21,6 +21,7 @@ vi.mock("@/lib/api", () => ({
     runCanvas: vi.fn(),
     cancelCanvasRun: vi.fn(),
     fileMeta: vi.fn(),
+    fileMediaInfo: vi.fn(),
     fileContent: vi.fn(),
     canvasFile: vi.fn(),
     listFiles: vi.fn(),
@@ -114,6 +115,7 @@ describe("current Chat-owned Canvas server journey", () => {
     const controls = {
       sizes: [{ value: "720p", label: "720p" }],
       default_size: "720p",
+      ratios: ["16:9", "9:16"],
       durations: [5, 10],
       duration_mode: "exact" as const,
       default_duration: 5,
@@ -150,6 +152,7 @@ describe("current Chat-owned Canvas server journey", () => {
     vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "initial" });
     vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "saved" });
     vi.mocked(api.canvasRuns).mockResolvedValue({ items: [] });
+    vi.mocked(api.fileMediaInfo).mockResolvedValue({ width: 160, height: 90 });
     vi.mocked(api.fileMeta).mockResolvedValue(reference);
     vi.mocked(api.listArtifacts).mockResolvedValue({
       items: [],
@@ -181,13 +184,13 @@ describe("current Chat-owned Canvas server journey", () => {
     await user.click(add);
     await user.click(add);
     await user.click(files.getByRole("button", { name: "Close session files" }));
-    expect(form.getByText("720p · 10s")).toBeTruthy();
+    expect(await form.findByText("720p · 10s")).toBeTruthy();
     expect(form.getByText("Image 1/1")).toBeTruthy();
     expect(stream.canvas.getSnapshot().document.items).toHaveLength(1);
     await user.click(settings);
     await choose("Generation model", "clip-only");
     await user.click(settings);
-    expect(form.getByText("720p · 5s · clip-only")).toBeTruthy();
+    expect(form.getByText("720p · 10s · clip-only")).toBeTruthy();
     expect(form.getByRole("alert").textContent).toContain("Remove 1 image reference");
     const generate = form.getByRole<HTMLButtonElement>("button", { name: "Generate" });
     expect(generate.disabled).toBe(true);

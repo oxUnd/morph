@@ -67,7 +67,8 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 	const cJSON *seed = cJSON_GetObjectItemCaseSensitive(parameters, "seed");
 	const cJSON *background = cJSON_GetObjectItemCaseSensitive(parameters, "background");
 	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(parameters, "resolution");
-	if (!model && !seed && !background && !resolution)
+	const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(parameters, "ratio");
+	if (!model && !seed && !background && !resolution && !ratio)
 		return NB_OK;
 
 	if (!view)
@@ -88,7 +89,7 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 			return rc;
 	}
 
-	if (seed || background || resolution) {
+	if (seed || background || resolution || ratio) {
 		double number = cJSON_GetNumberValue(seed);
 		if (seed && (!cJSON_IsNumber(seed) || !isfinite(number) || number < 0 ||
 			     number > INT_MAX || floor(number) != number))
@@ -114,6 +115,15 @@ int model_media_options_apply(struct model *view, const cJSON *parameters)
 
 			cJSON_DeleteItemFromObjectCaseSensitive(extra, "background");
 			if (!cJSON_AddStringToObject(extra, "background", name))
+				return NB_ERR_NOMEM;
+		}
+
+		if (ratio) {
+			if (!cJSON_IsString(ratio))
+				return NB_ERR_INVAL;
+
+			cJSON_DeleteItemFromObjectCaseSensitive(extra, "ratio");
+			if (!cJSON_AddStringToObject(extra, "ratio", ratio->valuestring))
 				return NB_ERR_NOMEM;
 		}
 

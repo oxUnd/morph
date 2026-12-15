@@ -577,6 +577,9 @@ static bool canvas_creative_settings(const cJSON *settings)
 		return true;
 
 	if (!cJSON_IsObject(settings) || !canvas_text_field(settings, "size", 80, false) ||
+	    !canvas_text_field(settings, "duration_source", 205, false) ||
+	    !canvas_text_field(settings, "ratio_source", 205, false) ||
+	    !canvas_text_field(settings, "ratio", 16, false) ||
 	    !canvas_text_field(settings, "model", 127, false) ||
 	    !canvas_text_field(settings, "model_key", 63, false) ||
 	    !canvas_text_field(settings, "style", 2000, false))
@@ -586,10 +589,10 @@ static bool canvas_creative_settings(const cJSON *settings)
 	    cJSON_GetObjectItemCaseSensitive(settings, "model_key"))
 		return false;
 
-	const char *const allowed[] = {"start_time", "size",	       "duration",     "model",	    "style",
-				       "model_key",
-				       "count",	       "seed",	       "operation", "region",
-				       "source_width", "source_height", "source_sha256", "edits"};
+	const char *const allowed[] = {
+		"duration_source", "ratio_source", "ratio", "start_time", "size", "duration",
+		"model", "style", "model_key", "count", "seed", "operation", "region",
+		"source_width", "source_height", "source_sha256", "edits"};
 	for (const cJSON *value = settings->child; value; value = value->next) {
 		bool known = false;
 		for (size_t index = 0; index < NB_ARRAY_SIZE(allowed); index++) {

@@ -23,6 +23,7 @@ import { taskOf, tasks } from "@/lib/canvas-tasks";
 import { CanvasButton as Button } from "./canvas-button";
 import { DepthSettings } from "./canvas-depth";
 import { CanvasInput, CanvasSummary } from "./canvas-fields";
+import { FollowFields, useCanvasFollow } from "./canvas-follow";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { type ModelCatalog, ReferenceMeter, stepUsage } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
@@ -243,6 +244,16 @@ export function CanvasWorkflowPanel({
   const document = state.document;
   const items = document.items;
   const node = selected.length === 1 ? items.find((item) => item.id === selected[0]) : undefined;
+  const follow = useCanvasFollow(
+    store,
+    node?.kind === "generation" ? node.modality : "text",
+    node?.kind === "generation" ? node.settings : undefined,
+    (document.edges ?? [])
+      .filter((e) => e.target === node?.id)
+      .flatMap((e) => items.find((i) => i.id === e.source) ?? []),
+    node?.id,
+    catalog,
+  );
   if (!node || node.kind === "note") return null;
   const step = progress.steps.find((step) => step.node_id === node.id);
   const participating =
@@ -466,7 +477,15 @@ export function CanvasWorkflowPanel({
                       />
                     ) : (
                       <>
+                        <FollowFields
+                          store={store}
+                          nodeId={node.id}
+                          follow={follow}
+                          disabled={readonly}
+                          change={(settings) => patch({ settings })}
+                        />
                         <CanvasCreativeSettings
+                          follow={follow}
                           sessionId={store.sessionId}
                           modality={node.modality}
                           settings={node.settings}
@@ -489,6 +508,9 @@ export function CanvasWorkflowPanel({
                                   model_key: undefined,
                                   size: undefined,
                                   duration: undefined,
+                                  duration_source: undefined,
+                                  ratio: undefined,
+                                  ratio_source: undefined,
                                 },
                               })
                             }

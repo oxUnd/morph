@@ -39,6 +39,8 @@ const char *video_gen_adapter_name(const struct model *model);
 int video_gen_adapter_supported(const char *provider, const char *adapter);
 int video_gen_capabilities(const struct model *model,
 			   struct video_capabilities *caps);
+const char *const *video_gen_ratios(void);
+int video_gen_validate_ratio(const struct model *model, const char *ratio);
 int video_gen_validate_resolution(const struct model *model, const char *resolution);
 
 #ifdef __cplusplus

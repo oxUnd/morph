@@ -215,7 +215,7 @@ int fcgi_media_track_event(struct fcgi_turn_job *job, const char *name, const ch
 				return NB_ERR_NOMEM;
 
 			const char *const names[] = {"model", "model_key", "size", "seed", "style",
-				"video", "start_time", "duration", "resolution", "background",
+				"video", "start_time", "duration", "resolution", "ratio", "background",
 				"reference_images",
 				"reference_image", "reference_videos", "reference_video",
 				"reference_audios", "mask", "regions", "source_sha256",

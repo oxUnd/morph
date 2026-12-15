@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasInput, CanvasSummary } from "./canvas-fields";
+import type { Follow } from "./canvas-follow";
 import { CanvasSelect } from "./canvas-select";
 
 export function outputSizeLabel(size: string) {
@@ -14,6 +15,7 @@ export function CanvasCreativeSettings({
   sessionId,
   modality,
   settings,
+  follow,
   onChange,
   disabled = false,
   server = false,
@@ -21,6 +23,7 @@ export function CanvasCreativeSettings({
   sessionId: string;
   modality: CanvasGeneration["modality"];
   settings: CanvasGeneration["settings"];
+  follow?: Follow;
   onChange: (settings: NonNullable<CanvasGeneration["settings"]>) => void;
   disabled?: boolean;
   server?: boolean;
@@ -56,12 +59,14 @@ export function CanvasCreativeSettings({
       settings.duration < controls.min_duration ||
       settings.duration > controls.max_duration ||
       (controls.duration_mode === "exact" && !Number.isInteger(settings.duration)));
-  const dimensions = /^(\d+)x(\d+)$/i.exec(settings?.size ?? controls?.default_size ?? "");
+  const dimensions = /^(\d+)x(\d+)$/i.exec(
+    follow?.resolved.size ?? settings?.size ?? controls?.default_size ?? "",
+  );
   const units =
     modality === "image" && dimensions
       ? Math.ceil((Number(dimensions[1]) * Number(dimensions[2])) / 1_000_000)
       : modality === "video"
-        ? (settings?.duration ?? controls?.default_duration)
+        ? (follow?.resolved.duration ?? settings?.duration ?? controls?.default_duration)
         : undefined;
   const estimated =
     model &&
@@ -69,6 +74,8 @@ export function CanvasCreativeSettings({
     units &&
     model.configured &&
     !invalidSize &&
+    !follow?.pending &&
+    !follow?.error &&
     !invalidDuration
       ? units * (settings?.count ?? 1)
       : undefined;
@@ -91,7 +98,10 @@ export function CanvasCreativeSettings({
               duration: _duration,
               ...rest
             } = settings ?? {};
-            onChange({ ...rest, model_key: value || undefined });
+            onChange({
+              ...(modality === "video" ? { ...rest, size: _size, duration: _duration } : rest),
+              model_key: value || undefined,
+            });
           }}
           className="mt-1"
           title={model?.model}
@@ -134,36 +144,46 @@ export function CanvasCreativeSettings({
           </Button>
         </p>
       )}
-      {(modality === "image" || modality === "video") && sizes.length > 0 && (
-        <label htmlFor={`${fieldId}-size`} className="block text-muted-foreground">
-          {modality === "image" ? "Image format" : "Video quality"}
-          <CanvasSelect
-            id={`${fieldId}-size`}
-            aria-label="Generation size"
-            value={invalidSize ? "__unavailable__" : defaultSizeAlias ? "" : (settings?.size ?? "")}
-            disabled={disabled}
-            onValueChange={(value) => onChange({ ...settings, size: value || undefined })}
-            className="mt-1"
-            options={[
-              {
-                value: "",
-                label: defaultFormat
-                  ? `Model default · ${outputSizeLabel(defaultFormat.value)}`
-                  : "Model default",
-              },
-              ...(invalidSize
-                ? [{ value: "__unavailable__", label: "Choose a supported format", disabled: true }]
-                : []),
-              ...sizes,
-            ]}
-          />
-          {modality === "image" && (
-            <span className="mt-1 block">
-              Square for posts, wide for screens, portrait for mobile.
-            </span>
-          )}
-        </label>
-      )}
+      {(modality === "image" || modality === "video") &&
+        sizes.length > 0 &&
+        !(modality === "image" && follow?.fields.length) && (
+          <label htmlFor={`${fieldId}-size`} className="block text-muted-foreground">
+            {modality === "image" ? "Image format" : "Video quality"}
+            <CanvasSelect
+              id={`${fieldId}-size`}
+              aria-label="Generation size"
+              value={
+                invalidSize ? "__unavailable__" : defaultSizeAlias ? "" : (settings?.size ?? "")
+              }
+              disabled={disabled}
+              onValueChange={(value) => onChange({ ...settings, size: value || undefined })}
+              className="mt-1"
+              options={[
+                {
+                  value: "",
+                  label: defaultFormat
+                    ? `Model default · ${outputSizeLabel(defaultFormat.value)}`
+                    : "Model default",
+                },
+                ...(invalidSize
+                  ? [
+                      {
+                        value: "__unavailable__",
+                        label: "Choose a supported format",
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...sizes,
+              ]}
+            />
+            {modality === "image" && (
+              <span className="mt-1 block">
+                Square for posts, wide for screens, portrait for mobile.
+              </span>
+            )}
+          </label>
+        )}
       {modality === "image" && (
         <details>
           <CanvasSummary>Style and seed (optional)</CanvasSummary>
@@ -239,56 +259,64 @@ export function CanvasCreativeSettings({
           }))}
         />
       </label>
-      {(modality === "video" || modality === "audio") && durations.length > 0 && (
-        <label htmlFor={`${fieldId}-duration`} className="block text-muted-foreground">
-          {controls?.duration_mode === "target" ? "Target length" : "Video length"}
-          <CanvasSelect
-            id={`${fieldId}-duration`}
-            aria-label="Generation duration"
-            value={invalidDuration ? "__unavailable__" : (settings?.duration ?? "")}
-            disabled={disabled}
-            onValueChange={(value) =>
-              onChange({
-                ...settings,
-                duration: value ? Number(value) : undefined,
-              })
-            }
-            className="mt-1"
-            options={[
-              {
-                value: "",
-                label:
-                  controls?.duration_mode === "target"
-                    ? "Automatic - follow the script"
-                    : `Model default · ${controls?.default_duration} seconds`,
-              },
-              ...(invalidDuration
-                ? [{ value: "__unavailable__", label: "Choose a supported length", disabled: true }]
-                : []),
-              ...(!invalidDuration && settings?.duration && !durations.includes(settings.duration)
-                ? [
-                    {
-                      value: String(settings.duration),
-                      label: `${settings.duration} seconds (saved)`,
-                    },
-                  ]
-                : []),
-              ...durations.map((seconds) => ({
-                value: String(seconds),
-                label:
-                  seconds < 60
-                    ? `${seconds} seconds`
-                    : `${seconds / 60} minute${seconds > 60 ? "s" : ""}`,
-              })),
-            ]}
-          />
-          <span className="mt-1 block">
-            {controls?.duration_mode === "target"
-              ? "Approximate length, guided by the script. Final length may vary."
-              : `This model supports ${controls?.min_duration}-${controls?.max_duration} seconds.`}
-          </span>
-        </label>
-      )}
+      {(modality === "video" || modality === "audio") &&
+        durations.length > 0 &&
+        !follow?.fields.some((f) => f.label === "Generation duration") && (
+          <label htmlFor={`${fieldId}-duration`} className="block text-muted-foreground">
+            {controls?.duration_mode === "target" ? "Target length" : "Video length"}
+            <CanvasSelect
+              id={`${fieldId}-duration`}
+              aria-label="Generation duration"
+              value={invalidDuration ? "__unavailable__" : (settings?.duration ?? "")}
+              disabled={disabled}
+              onValueChange={(value) =>
+                onChange({
+                  ...settings,
+                  duration: value ? Number(value) : undefined,
+                })
+              }
+              className="mt-1"
+              options={[
+                {
+                  value: "",
+                  label:
+                    controls?.duration_mode === "target"
+                      ? "Automatic - follow the script"
+                      : `Model default · ${controls?.default_duration} seconds`,
+                },
+                ...(invalidDuration
+                  ? [
+                      {
+                        value: "__unavailable__",
+                        label: "Choose a supported length",
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...(!invalidDuration && settings?.duration && !durations.includes(settings.duration)
+                  ? [
+                      {
+                        value: String(settings.duration),
+                        label: `${settings.duration} seconds (saved)`,
+                      },
+                    ]
+                  : []),
+                ...durations.map((seconds) => ({
+                  value: String(seconds),
+                  label:
+                    seconds < 60
+                      ? `${seconds} seconds`
+                      : `${seconds / 60} minute${seconds > 60 ? "s" : ""}`,
+                })),
+              ]}
+            />
+            <span className="mt-1 block">
+              {controls?.duration_mode === "target"
+                ? "Approximate length, guided by the script. Final length may vary."
+                : `This model supports ${controls?.min_duration}-${controls?.max_duration} seconds.`}
+            </span>
+          </label>
+        )}
       <p className="text-muted-foreground">
         More results take longer and use more credits.{" "}
         {estimated && model

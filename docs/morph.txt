@@ -389,6 +389,28 @@ options and Media limits for input limits. Model default follows the selected
 model's recommended size or video length. Generate or Control/Command-Enter
 in the prompt starts the request once uploads finish and counts are valid.
 
+Linked length and aspect ratio
+
+When creating video, length follows the primary video or, without video,
+the primary audio. Aspect ratio follows video first, then image. For image
+creation a reference image selects a matching supported format. Within each
+type a Subject wins, then the first connected card. The link icon marks a
+live choice. Use the length or aspect menu to follow another input, set a
+fixed value or use Model default. Follow reference restores automatic selection.
+Video resolution stays independent. Replacing a linked input or selecting
+another result updates the next run. Video model changes keep manual choices.
+Output type changes reset them.
+
+Canvas reads local media with ffprobe. It rounds output length to the nearest
+whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
+Choose another value or model if no match exists. Input clips use their actual
+lengths. Each clip and each type's total must fit even with a shorter output.
+For an oversized video, open Trim a copy, set start and length in seconds,
+then choose Use trimmed copy. Local FFmpeg replaces only this reference.
+The original stays on the board. Recheck the result before Generate.
+Canvas checks saved inputs before starting Chat and checks again when a step
+uses newly generated inputs. It never shortens an input automatically.
+
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
 Check Picture and Audio, use Swap for two videos, then click Process. Local
@@ -632,8 +654,8 @@ The catalog also supplies model-specific generation controls. Canvas presents
 recognizable image formats, supported video quality and length choices, and a
 1-8 result-count select with a recommended single result. Audio has no picture
 size control; its target length is approximate and follows the spoken script.
-Unknown models use defaults rather than invented presets. Changing models or
-output types clears previous size/length choices; unsupported saved settings
+Unknown models use defaults rather than invented presets. Changing output type
+resets size and length. Unsupported saved settings
 offer Use recommended settings and are rejected before starting a workflow.
 
 Morph uses separate configuration roles for each model workload:
@@ -818,8 +840,7 @@ and 30 images, 10 videos and 10 audio clips for vid_gen. The provider can impose
 stricter limits. Image options accept image and combined counts plus instructions.
 Video options also accept reference_video_min_seconds, reference_video_max_seconds,
 reference_video_total_seconds and equivalent reference_audio_* fields.
-Durations guide the agent and the editor. Morph does not automatically inspect
-or trim clips. Seedance 2.5 allows 2-30 seconds per clip, 30 seconds per media
+Canvas checks input lengths. For direct tool use inspect clips before generation. Seedance 2.5 allows 2-30 seconds per clip, 30 seconds per media
 kind in total and requires at least 4 seconds for video editing.
 Instructions are sent to the chat model with the corresponding model key.
 Keep secrets out of instructions. They are not exposed in the Web catalog.
@@ -900,6 +921,8 @@ HTTP(S) URLs, requires at least one image or video reference, and enables
 generate_audio. Models that support audio generation default to
 generate_audio = true; callers can explicitly disable it when no reference
 audio is supplied.
+The optional ratio field sets the video shape on supported models. Choose
+16:9, 9:16, 1:1, 4:3, 3:4 or 21:9 independently of resolution.
 Its optional resolution is 480p, 720p, 1080p or 4k, limited to the selected model.
 Seedance 2.0 Mini/Fast offer 480p/720p and 4-15 whole seconds; standard 2.0 also
 offers 1080p/4k. Recognized 2.5 models allow 4-30 seconds. Invalid durations and

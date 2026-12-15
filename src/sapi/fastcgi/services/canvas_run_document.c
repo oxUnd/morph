@@ -11,7 +11,12 @@
 #include <nb/hash.h>
 #include <nb/str.h>
 #include <nb/time.h>
+#include "sapi/fastcgi/services/canvas_execution.h"
+#include "sapi/fastcgi/services/media_info.h"
+#include <math.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static const char *run_text(const cJSON *value, const char *key)
 {
@@ -265,6 +270,278 @@ int canvas_run_definition(const cJSON *document, const char *node_id, char out[6
 	return run_fingerprint(document, node_id, false, out);
 }
 
+static void run_descriptor_cleanup(int *fd)
+{
+	if (*fd >= 0)
+		close(*fd);
+}
+
+static const cJSON *run_source(const cJSON *document, const cJSON *node, const char *mode,
+	bool duration)
+{
+	const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
+	const cJSON *best = NULL;
+	int rank = 0;
+	for (const cJSON *edge = edges ? edges->child : NULL; edge; edge = edge->next) {
+		if (strcmp(run_text(edge, "target"), run_text(node, "id")) ||
+		    !strcmp(run_text(edge, "role"), "mask"))
+			continue;
+
+		const char *id = run_text(edge, "source");
+		if (*mode && (strncmp(mode, "node:", 5) || strcmp(mode + 5, id)))
+			continue;
+
+		const cJSON *input = run_item(document, id);
+		const cJSON *file = run_file(document, input);
+		const char *kind = file ? run_text(file, "mime") : run_text(input, "modality");
+		bool video = !strncmp(kind, "video", 5);
+		if (!video && (duration ? strncmp(kind, "audio", 5) : strncmp(kind, "image", 5)))
+			continue;
+
+		if (video && !strcmp(run_text(node, "modality"), "image"))
+			continue;
+
+		int score = (video ? 3 : 1) + !strcmp(run_text(edge, "role"), "subject");
+		if (score > rank) {
+			rank = score;
+			best = input;
+		}
+	}
+
+	return best;
+}
+
+static int run_probe(struct fcgi_bridge *bridge, const char *actor, const cJSON *file,
+	cJSON **out)
+{
+	char workspace[PATH_MAX], output[PATH_MAX];
+	int rc = fcgi_bridge_file_roots(bridge, actor, workspace, output, sizeof(workspace));
+	if (rc)
+		return rc;
+
+	const char *root = run_text(file, "root");
+	const char *mount = !strcmp(root, "workspace") ? workspace :
+			    !strcmp(root, "output") ? output : NULL;
+	if (!mount)
+		return NB_ERR_INVAL;
+
+	int fd NB_CLEANUP(run_descriptor_cleanup) = -1;
+	struct stat info = {0};
+	rc = fcgi_open_under(&fd, &info, mount, run_text(file, "path"));
+	if (rc || !S_ISREG(info.st_mode) || info.st_nlink != 1)
+		return rc ? rc : NB_ERR_NOT_PERMITTED;
+
+	const char *mime = run_text(file, "mime");
+	enum fcgi_media_kind kind = !strncmp(mime, "video/", 6) ? FCGI_MEDIA_VIDEO :
+		!strncmp(mime, "audio/", 6) ? FCGI_MEDIA_AUDIO : FCGI_MEDIA_IMAGE;
+	return fcgi_media_info_copy(NULL, fd, kind, out);
+}
+
+static const cJSON *run_metadata(struct fcgi_bridge *bridge, const char *actor,
+	const cJSON *file, cJSON *cache)
+{
+	if (!file)
+		return NULL;
+
+	const char *path = run_text(file, "path");
+	const char *root = run_text(file, "root");
+	for (const cJSON *item = cache->child; item; item = item->next) {
+		if (!strcmp(path, run_text(item, "path")) && !strcmp(root, run_text(item, "root")))
+			return item;
+	}
+
+	cJSON *info NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	if (run_probe(bridge, actor, file, &info) ||
+	    !cJSON_AddStringToObject(info, "path", path) ||
+	    !cJSON_AddStringToObject(info, "root", root) ||
+	    !cJSON_AddItemToArray(cache, info))
+		return NULL;
+
+	const cJSON *result = info;
+	info = NULL;
+	return result;
+}
+
+static int run_clip_limits(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
+	const cJSON *node, const cJSON *controls, const cJSON *request, cJSON *cache,
+	struct canvas_reference_error *error)
+{
+	const char *id = run_text(node, "id");
+	const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
+	double video_sum = 0, audio_sum = 0;
+	bool revision = !strcmp(run_text(request, "revision_node"), id);
+	const cJSON *edge = edges ? edges->child : NULL;
+	while (edge || revision) {
+		const cJSON *file = NULL;
+		if (edge) {
+			const cJSON *link = edge;
+			edge = edge->next;
+			if (strcmp(run_text(link, "target"), id))
+				continue;
+
+			file = run_file(document, run_item(document, run_text(link, "source")));
+		} else {
+			revision = false;
+			const cJSON *list = cJSON_GetObjectItemCaseSensitive(node, "versions");
+			for (const cJSON *v = list ? list->child : NULL; v; v = v->next) {
+				if (!strcmp(run_text(v, "id"), run_text(request, "revision_version")))
+					file = run_file(document,
+						run_item(document, run_text(v, "file_id")));
+			}
+		}
+
+		const char *mime = run_text(file, "mime");
+		bool video = !strncmp(mime, "video/", 6);
+		if (!video && strncmp(mime, "audio/", 6))
+			continue;
+
+		double min = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(controls,
+			video ? "reference_video_min_seconds" : "reference_audio_min_seconds"));
+		double max = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(controls,
+			video ? "reference_video_max_seconds" : "reference_audio_max_seconds"));
+		double limit = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(controls,
+			video ? "reference_video_total_seconds" : "reference_audio_total_seconds"));
+		if (!(min > 0 || max > 0 || limit > 0))
+			continue;
+
+		const cJSON *info = run_metadata(bridge, actor, file, cache);
+		double seconds = cJSON_GetNumberValue(
+			cJSON_GetObjectItemCaseSensitive(info, "duration_seconds"));
+		const char *kind = video ? "video" : "audio";
+		if (!(seconds > 0)) {
+			snprintf(error->message, sizeof(error->message),
+				"Cannot read reference %s length. Check the file and ffprobe.", kind);
+			return NB_ERR_INVAL;
+		}
+
+		double *sum = video ? &video_sum : &audio_sum;
+		*sum += seconds;
+		if (seconds < min || (max > 0 && seconds > max)) {
+			snprintf(error->message, sizeof(error->message),
+				"Reference %s is %.3fs. %s %.0fs. Change the clip or model.",
+				kind, seconds, seconds < min ? "Minimum" : "Maximum",
+				seconds < min ? min : max);
+			return NB_ERR_INVAL;
+		}
+
+		if (limit > 0 && *sum > limit + 0.000001) {
+			snprintf(error->message, sizeof(error->message),
+				"Reference %s total %.3fs exceeds %.0fs. Trim or remove a clip.",
+				kind, *sum, limit);
+			return NB_ERR_INVAL;
+		}
+	}
+
+	return NB_OK;
+}
+
+static int run_follow_value(cJSON *settings, const cJSON *info, const cJSON *controls,
+	bool duration, bool video, struct canvas_reference_error *error)
+{
+	if (duration) {
+		double seconds = round(cJSON_GetNumberValue(
+			cJSON_GetObjectItemCaseSensitive(info, "duration_seconds")));
+		const cJSON *values = cJSON_GetObjectItemCaseSensitive(controls, "durations");
+		for (const cJSON *value = values ? values->child : NULL; value; value = value->next) {
+			if (seconds == cJSON_GetNumberValue(value))
+				return cJSON_AddNumberToObject(settings, "duration", seconds)
+					? NB_OK : NB_ERR_NOMEM;
+		}
+
+		snprintf(error->message, sizeof(error->message),
+			"Cannot match the reference length (%.0fs). Choose a supported "
+			"duration or another model.", seconds);
+		return NB_ERR_INVAL;
+	}
+
+	double width = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(info, "aspect_width"));
+	double height = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(info, "aspect_height"));
+	const cJSON *values = cJSON_GetObjectItemCaseSensitive(controls, video ? "ratios" : "sizes");
+	const char *best = NULL;
+	double distance = 0.0300001;
+	for (const cJSON *item = values ? values->child : NULL; item; item = item->next) {
+		const char *value = video ? cJSON_GetStringValue(item) : run_text(item, "value");
+		int x = 0, y = 0;
+		if (!value || sscanf(value, video ? "%d:%d" : "%dx%d", &x, &y) != 2 ||
+		    x <= 0 || y <= 0)
+			continue;
+
+		double difference = fabs((width * y) / (height * x) - 1.0);
+		if (difference < distance) {
+			best = value;
+			distance = difference;
+		}
+	}
+
+	if (!best) {
+		snprintf(error->message, sizeof(error->message),
+			"No matching aspect ratio. Choose a supported format or model default.");
+		return NB_ERR_INVAL;
+	}
+
+	return cJSON_AddStringToObject(settings, video ? "ratio" : "size", best)
+		? NB_OK : NB_ERR_NOMEM;
+}
+
+int canvas_run_follow(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
+	cJSON *node, const cJSON *controls, const cJSON *request, bool preview,
+	struct canvas_reference_error *error)
+{
+	bool video = !strcmp(run_text(node, "modality"), "video");
+	cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
+	const char *op = run_text(settings, "operation");
+	if ((!video && strcmp(run_text(node, "modality"), "image")) ||
+	    (*op && strcmp(op, "generate")))
+		return NB_OK;
+
+	if (!settings)
+		settings = cJSON_AddObjectToObject(node, "settings");
+
+	if (!settings)
+		return NB_ERR_NOMEM;
+
+	cJSON *cache NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	if (!cache)
+		return NB_ERR_NOMEM;
+
+	if (video) {
+		int rc = run_clip_limits(bridge, actor, document, node, controls, request,
+			cache, error);
+		if (rc)
+			return rc;
+	}
+
+	for (int pass = video ? 0 : 1; pass < 2; pass++) {
+		bool duration = pass == 0;
+		const char *key = duration ? "duration" : video ? "ratio" : "size";
+		const char *mode = run_text(settings, duration ? "duration_source" : "ratio_source");
+		if (cJSON_GetObjectItemCaseSensitive(settings, key) || !strcmp(mode, "model"))
+			continue;
+
+		const cJSON *source = run_source(document, node, mode, duration);
+		if (!source && !*mode)
+			continue;
+
+		const cJSON *file = run_file(document, source);
+		if (preview && source && !file && !strcmp(run_text(source, "kind"), "generation"))
+			continue;
+
+		const cJSON *info = run_metadata(bridge, actor, file, cache);
+		if (!info) {
+			snprintf(error->message, sizeof(error->message),
+				"Cannot read the linked reference. Select another input or "
+				"choose an explicit format and length.");
+			return NB_ERR_INVAL;
+		}
+
+		int rc = run_follow_value(settings, info, controls, duration, video, error);
+		if (rc)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
 static int run_attach(struct fcgi_bridge *bridge, const char *actor, const cJSON *file,
 		      const char *role, const cJSON *strength, cJSON *references)
 {
@@ -366,7 +643,7 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 	    !cJSON_AddStringToObject(binding, "model_key", run_text(settings, "model_key")))
 		return NB_ERR_NOMEM;
 
-	const char *const copied[] = {"model_key", "size", "seed", "style"};
+	const char *const copied[] = {"model_key", "size", "seed", "style", "ratio"};
 	for (size_t index = 0; index < NB_ARRAY_SIZE(copied); index++) {
 		if (!strcmp(modality, "image") && !strcmp(copied[index], "style"))
 			continue;
@@ -716,7 +993,7 @@ int canvas_run_contract_validate(const cJSON *contract, const char *tool,
 			return NB_ERR_INVAL;
 	}
 
-	const char *const exact[] = {"model_key", "size", "resolution", "duration", "seed",
+	const char *const exact[] = {"model_key", "size", "resolution", "ratio", "duration", "seed",
 		"source_sha256",
 		"style", "background", "mask", "regions", "source_width", "source_height",
 		"reference_images",

@@ -227,6 +227,13 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		tool_result_error_copy(result, "invalid_media_settings", nb_status_str(options_rc));
 		return options_rc;
 	}
+	const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(root, "ratio");
+	if (ratio && video_gen_validate_ratio(local.video_llm, cJSON_GetStringValue(ratio))) {
+		cJSON_Delete(root);
+		return vid_gen_setting_error(result, "invalid_ratio",
+			"The selected video model does not support this aspect ratio");
+	}
+
 	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(root, "resolution");
 	if (resolution && video_gen_validate_resolution(local.video_llm,
 		cJSON_GetStringValue(resolution)) != NB_OK) {
@@ -505,7 +512,9 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"\"duration\":{\"type\":\"integer\",\"description\":\"Output duration "
 		"in seconds, independent of reference clip length\"},\"resolution\":{\"type\":\"string\",\"enum\":[\"480p\","
 		"\"720p\",\"1080p\",\"4k\"],\"description\":\"Output resolution; only "
-		"values supported by the selected model are accepted\"}},"
+		"values supported by the selected model are accepted\"},"
+		"\"ratio\":{\"type\":\"string\",\"description\":\"Supported output aspect "
+		"ratio, e.g. 16:9 or 9:16, independent of resolution\"}},"
 		"\"required\":[]}";
 	struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 		.origin = TOOL_ORIGIN_BUILTIN,
