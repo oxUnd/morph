@@ -337,6 +337,12 @@ This browser remembers whether Files and Canvas are open independently for
 each conversation. Refreshing or returning restores both choices. New
 conversations start with both panels closed. Shared canvas links open the
 board without changing the conversation layout.
+Inside the expanded process, model-provided reasoning, tool prefaces and
+reflections appear in order alongside tool calls. A leading icon identifies
+the type, followed directly by the text.
+Each entry shows one line. Click a truncated or multiline entry to expand it
+in place. Use the arrow to collapse it. History restores available saved text,
+including reasoning attached to the final response.
 Web conversation, agent, Canvas and Files panels share title and action styles.
 Compact toolbars adapt to panel width. Keyboard focus and disabled states use
 the same theme across forms and menus. See |morph-web-canvas| for Canvas controls.

@@ -121,6 +121,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
   light/dark themes, storage boundaries, SSE recovery, Web Working indicators, collapsed execution process, elapsed time
   and scroll following, animated elapsed-time summaries without duplicate Working rows,
+  inline reasoning, tool prefaces and reflections with icons and expandable text,
   a persistent Working summary through Plan creation/updates until turn end,
   collapsed-only tool previews that roll upward only on a new invocation,
   wrapped Chat code fences, scrollable tool parameters with hanging indents, click-to-pin and keyboard dismissal,

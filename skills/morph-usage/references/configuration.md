@@ -1736,9 +1736,14 @@ arrow reveals original call parameters as formatted JSON on hover. Missing reque
 parameters are marked unavailable. Wrapped values keep their JSON indentation. Move into the panel to scroll or select text.
 Click the braces or press inside the panel to pin it while dragging the scrollbar.
 Use Escape, the close button or an outside click to dismiss it. Arguments stay out of the inline output, and
-row clicks still expand/collapse results. Duplicate raw-response details, model
-reasoning, tool-bound prefaces and reflection text are not displayed. Reply content renders outside the process immediately as
-model content chunks arrive. There is no artificial typing animation, frontend
+row clicks still expand/collapse results. Duplicate raw-response details are omitted.
+Inside the expanded process, model-provided reasoning, tool prefaces and
+reflections appear in order alongside tool calls. A leading icon identifies
+the type, followed directly by the text.
+Each entry shows one line. Click a truncated or multiline entry to expand it
+in place. Use the arrow to collapse it. History restores available saved text,
+including reasoning attached to the final response.
+Reply content renders outside the process as model content chunks arrive. There is no artificial typing animation, frontend
 pacing queue or wait for final completion. The final response confirms or updates
 the same reply without duplicating it; stopped turns retain received partial text.
 Parallel call, stream and result events update the same row by

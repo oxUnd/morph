@@ -75,9 +75,12 @@ export function StreamItemView({
       );
     case "reflection":
       return (
-        <p className="whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground">
-          {item.text}
-        </p>
+        <ReasoningBlock
+          source="reflection"
+          streaming={false}
+          text={item.text}
+          onInspect={onInspect}
+        />
       );
     case "artifact":
       return <ToolArtifacts items={[item]} separate />;

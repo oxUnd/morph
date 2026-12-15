@@ -15,6 +15,25 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
     const turnId = message.turn_id ?? "";
     const id = `history-${message.sequence_no ?? message.id}`;
     const payload = asRecord(message.payload_json);
+    const calls = Array.isArray(payload.calls) ? payload.calls : [];
+    const callAnchor =
+      message.kind === "assistant_tool_calls"
+        ? String(asRecord(calls[0]).tool_call_id ?? "") || undefined
+        : undefined;
+    if (
+      message.role === "assistant" &&
+      typeof payload.reasoning_content === "string" &&
+      payload.reasoning_content.trim()
+    )
+      items.push({
+        kind: "reasoning",
+        id: `${id}-reasoning`,
+        turnId,
+        text: payload.reasoning_content,
+        source: "reasoning",
+        callAnchor,
+        open: false,
+      });
     if (message.role === "user" && payload.source === "agent_mail") {
       items.push(...agentMailItems(message.content, turnId, id));
     } else if (message.role === "user") {
@@ -27,23 +46,16 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         feedback: payload.source === "user",
       });
     } else if (message.kind === "assistant_tool_calls") {
-      const calls = Array.isArray(payload.calls) ? payload.calls : [];
-      const callAnchor = String(asRecord(calls[0]).tool_call_id ?? "") || undefined;
-      for (const [source, text] of [
-        ["reasoning", payload.reasoning_content],
-        ["thought", message.content],
-      ] as const) {
-        if (typeof text === "string" && text)
-          items.push({
-            kind: "reasoning",
-            id: `${id}-${source}`,
-            turnId,
-            text,
-            source,
-            callAnchor,
-            open: false,
-          });
-      }
+      if (message.content?.trim())
+        items.push({
+          kind: "reasoning",
+          id: `${id}-thought`,
+          turnId,
+          text: message.content,
+          source: "thought",
+          callAnchor,
+          open: false,
+        });
       for (const call of calls) {
         const entry = asRecord(call);
         const callId = String(entry.tool_call_id ?? "");
@@ -84,7 +96,7 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         feedbackId: message.feedback_id,
         feedbackRating: message.feedback_rating,
       });
-    } else if (message.role === "system" && message.content) {
+    } else if (message.role === "system" && message.kind === "reflection" && message.content) {
       items.push({ kind: "reflection", id, turnId, text: message.content });
     }
     for (const artifact of message.artifacts ?? []) {

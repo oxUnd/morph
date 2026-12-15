@@ -55,7 +55,7 @@ it.each(["main", "child"] as const)(
       />
     );
     push("react.turn.begin");
-    push("react.reasoning.delta", "Private reasoning");
+    push("react.reasoning.delta", "Model reasoning");
     const view = render(feed());
     const process = screen.getByRole("button", { name: /^Execution process: Working/ });
     let reply: HTMLElement | null = null;
@@ -71,7 +71,7 @@ it.each(["main", "child"] as const)(
       reply = current;
       expect(screen.getByRole("button", { name: /^Execution process: Working/ })).toBe(process);
       expect(process.getAttribute("aria-expanded")).toBe("false");
-      expect(screen.queryByText("Private reasoning")).toBeNull();
+      expect(screen.getByText("Model reasoning").closest("[hidden]")).not.toBeNull();
     }
     push("react.final", text);
     view.rerender(feed());
@@ -82,7 +82,7 @@ it.each(["main", "child"] as const)(
     expect(screen.getByText(text).closest("article")).toBe(reply);
     expect(screen.queryByRole("button", { name: /^Execution process: Working/ })).toBeNull();
     fireEvent.click(process);
-    expect(screen.queryByText("Private reasoning")).toBeNull();
+    expect(screen.getByText("Model reasoning").closest("[hidden]")).toBeNull();
   },
 );
 
@@ -108,4 +108,62 @@ it("keeps received answer text visible if execution stops before a final respons
     />,
   );
   expect(screen.getByText(item.text).closest("[data-execution-process]")).toBeNull();
+});
+
+it("interleaves one-line process notes and tool calls in delivery order", () => {
+  render(
+    <Transcript
+      sessionId="session"
+      items={[
+        {
+          kind: "reasoning",
+          id: "r",
+          source: "reasoning",
+          turnId: "t",
+          text: "Check inputs",
+          open: false,
+          callAnchor: "c",
+        },
+        {
+          kind: "reasoning",
+          id: "t",
+          source: "thought",
+          turnId: "t",
+          text: "Reading files",
+          open: false,
+          callAnchor: "c",
+        },
+        {
+          kind: "tool",
+          id: "c",
+          phase: "call",
+          toolCallId: "c",
+          tool: "exec",
+          args: { command: "ls" },
+          turnId: "t",
+          status: "running",
+        },
+        { kind: "reflection", id: "f", turnId: "t", text: "Try a different file" },
+      ]}
+      turnId={null}
+      working={false}
+      pending={[]}
+      onInspect={vi.fn()}
+      actionBusy={null}
+      respond={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Execution process:/ }));
+  const rows = [
+    screen.getByText("Check inputs"),
+    screen.getByText("Reading files"),
+    screen.getByRole("button", { name: /Run command/ }),
+    screen.getByText("Try a different file"),
+  ];
+  for (const [index, row] of rows.entries()) {
+    expect(row.closest("[hidden]")).toBeNull();
+    const next = rows[index + 1];
+    if (next)
+      expect(row.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
 });

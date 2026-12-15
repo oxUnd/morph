@@ -649,8 +649,14 @@ compact, indented links inside the owning tool block, visible when the call is
 expanded. Ownership comes from backend attachments/call identities,
 never neighboring tool names. Late files join the identified invocation card;
 unmatched files stay at their delivery point with an owner label. They remain
-available in Files. Each tool card expands independently. Model reasoning and
-reflection do not add rows to the call list. Opening a process or tool row pauses
+available in Files. Each tool card expands independently.
+Inside the expanded process, model-provided reasoning, tool prefaces and
+reflections appear in order alongside tool calls. A leading icon identifies
+the type, followed directly by the text.
+Each entry shows one line. Click a truncated or multiline entry to expand it
+in place. Use the arrow to collapse it. History restores available saved text,
+including reasoning attached to the final response.
+Opening a process or tool row pauses
 conversation following; expanded output has a bounded, independently scrollable reader.
 Pending questions and approvals remain actionable outside the collapsed process,
 and disclosure changes or parallel results preserve an entered answer.

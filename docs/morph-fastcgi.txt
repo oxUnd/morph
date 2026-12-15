@@ -872,10 +872,14 @@ Process instead of a fabricated duration. Expand the process to see one row per
 call, then expand a call to read its output/result and generated-file links.
 Streaming and failed calls also stay collapsed until inspected. Full request
 arguments stay out of the inline output and are available from the parameter
-icon on hover; duplicate raw-response details are not displayed. Model reasoning, tool-bound
-prefaces and reflection text do not add rows to the call list. Reply content
-streams directly below the execution disclosure as each received model content
-chunk arrives, even while the process stays collapsed. There is no frontend
+icon on hover; duplicate raw-response details are not displayed.
+Inside the expanded process, model-provided reasoning, tool prefaces and
+reflections appear in order alongside tool calls. A leading icon identifies
+the type, followed directly by the text.
+Each entry shows one line. Click a truncated or multiline entry to expand it
+in place. Use the arrow to collapse it. History restores available saved text,
+including reasoning attached to the final response.
+Reply content streams below the execution disclosure as each chunk arrives, even while the process stays collapsed. There is no frontend
 typing animation, pacing queue or wait for final completion. Final confirmation
 updates that same reply instead of appending a duplicate. Received partial reply
 text remains readable if execution stops. Plan and update_plan

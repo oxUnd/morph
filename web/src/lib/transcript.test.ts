@@ -38,6 +38,36 @@ const history = [
 ];
 
 describe("server ordered transcript", () => {
+  it("restores recorded reasoning before the final answer without duplicating live events", () => {
+    const messages = [
+      message(6, "assistant", "Done", {
+        kind: "assistant_message",
+        payload_json: JSON.stringify({ reasoning_content: "Summary" }),
+      }),
+    ];
+    const rows = historyItems(messages);
+    expect(rows).toMatchObject([
+      { kind: "reasoning", source: "reasoning", text: "Summary", open: false },
+      { kind: "final", text: "Done" },
+    ]);
+    expect(
+      mergeTranscript(
+        messages,
+        rows.map((row) => ({ ...row, id: `live-${row.id}` })),
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("does not present system summaries or background receipts as reflections", () => {
+    expect(
+      historyItems([
+        message(1, "system", "Summary", { kind: "compaction_summary" }),
+        message(2, "system", "Receipt", { kind: "background_receipt" }),
+        message(3, "system", "Try again", { kind: "reflection" }),
+      ]),
+    ).toMatchObject([{ kind: "reflection", text: "Try again" }]);
+  });
+
   it("keeps tool calls, consumed input and results at their separate history sequences", () => {
     const rows = historyItems([...history].reverse());
     expect(rows.map((item) => item.kind)).toEqual([

@@ -613,7 +613,7 @@ describe("execution detail reading", () => {
     });
   });
 
-  it("keeps the inspected process open on completion without exposing internal reasoning", () => {
+  it("keeps the inspected process open on completion with the received reasoning preview", () => {
     const state = thinking();
     setStream(state);
     const view = render(<ChatView sessionId="session" title="Conversation" />);
@@ -622,8 +622,8 @@ describe("execution detail reading", () => {
     setStream(complete(state));
     view.rerender(<ChatView sessionId="session" title="Conversation" />);
     expect(process.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.queryByText("Thinking text")).toBeNull();
-    expect(screen.getByText("No tool calls.")).toBeTruthy();
+    expect(screen.getByText("Thinking text")).toBeTruthy();
+    expect(screen.queryByText("No tool calls.")).toBeNull();
     expect(screen.getByText("The answer")).toBeTruthy();
   });
 

@@ -23,7 +23,8 @@ export function ExecutionProcess({
   const [now, setNow] = useState(Date.now);
   const records = group.rows.filter(
     (row) =>
-      !["reasoning", "reflection", "plan"].includes(row.kind) &&
+      row.kind !== "plan" &&
+      !((row.kind === "reasoning" || row.kind === "reflection") && !row.text.trim()) &&
       !(row.kind === "tool_run" && isPlanTool(row.tool)),
   );
   const planOnly =
