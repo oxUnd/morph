@@ -187,6 +187,7 @@ Do not assume an older installed binary supports unreleased source changes.
   WebSocket relay deployment, operation replay, Yjs note and prompt editing,
   offline drafts, selective undo, drag previews and viewer access,
   atomic revisions, sharing/comments,
+  invalid_arguments, tool parameter validation and Canvas pagination,
   canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
   uniform card titles, diagonal resize handles, automatic panning when a pane
   opens, shared panel headers, per-conversation Files and Canvas visibility,

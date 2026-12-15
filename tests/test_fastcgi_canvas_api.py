@@ -48,7 +48,17 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
             status, _, raw = call(endpoint, "GET", f"/api/sessions/{session}/files/tags", extra=auth)
             assert status == 200 and len(json.loads(raw)["tags"][0]["members"]) == count, raw
         fixture.unlink()
-        respond(release, 'canvas_inspect', {}, 'canvas_initial')
+        inspect = next(t['function'] for t in body['tools']
+                       if t['function']['name'] == 'canvas_inspect')
+        assert inspect['parameters']['properties']['limit']['maximum'] == 20
+        respond(release, 'canvas_inspect', {'view': 'items', 'limit': 50}, 'bad_page')
+        body, release = harness.Model.requests.get(timeout=8)
+        feedback = next(m['content'] for m in body['messages']
+                        if m.get('tool_call_id') == 'bad_page')
+        assert 'canvas_inspect: limit' in feedback and '20' in feedback, feedback
+        assert 'received 50' in feedback and 'offset' in feedback, feedback
+        assert 'canvas_apply' not in feedback, feedback
+        respond(release, 'canvas_inspect', {'limit': 20}, 'canvas_initial')
         body, release = harness.Model.requests.get(timeout=8)
         initial = result(body, 'canvas_initial')
         assert initial['revision'] == '0' and initial['items'] == [], initial

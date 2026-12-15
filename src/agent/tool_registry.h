@@ -137,6 +137,7 @@ struct tool_context;
  * Acquire into an unowned handle; release after callbacks and user data are done. */
 struct tool_handle {
 	struct tool_binding *binding;
+	const cJSON *input_schema; /* Borrowed for the lifetime of the binding. */
 	struct tool_context *permission_context;
 	tool_exec_fn exec;
 	tool_environment_fn get_environment;

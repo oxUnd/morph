@@ -48,7 +48,8 @@ void handle_post_turn(request_t *request)
 	if (cJSON_IsTrue(create)) {
 		if (!nb_buf_append_cstr(&direction,
 			FCGI_CREATE_PREFIX "For this turn only, coordinate these steps in order. "
-			"1. Immediately call canvas_inspect. Infer the deliverables and their "
+			"1. Immediately call canvas_inspect({}). For more items use next_offset "
+			"as offset with limit 1 to 20. Infer the deliverables and their "
 			"media from the brief. Plan which outputs need earlier results. "
 			"Honor explicit independence and requested direction. By default "
 			"when planning a key visual and a video for the same concept, even "
@@ -59,7 +60,8 @@ void handle_post_turn(request_t *request)
 			"operation per creative task, including one separate card for EACH "
 			"requested alternative, with modality (text/image/video/audio), a short "
 			"name and a self-contained prompt in the user's language. Give new "
-			"cards unique ref values. In the SAME batch use connect from each "
+			"cards unique ref values without @. Only prefix references with @ "
+			"when using them. In the SAME batch use connect from each "
 			"required input to its consumer, including selected references. "
 			"For image ref visual and video ref film include "
 			"{\"op\":\"connect\",\"source\":\"@visual\",\"target\":\"@film\"}. "

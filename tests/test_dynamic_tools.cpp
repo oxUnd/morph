@@ -145,8 +145,10 @@ struct DynamicToolsTest : public ::testing::Test {
 		std::string args =
 			"{\"name\":\"" + name + "\","
 			"\"description\":\"test dynamic tool\","
-			"\"input_schema\":{\"type\":\"object\",\"properties\":{},"
-			"\"additionalProperties\":false},"
+			"\"input_schema\":{\"type\":\"object\",\"properties\":{"
+			"\"text\":{},\"value\":{},\"path\":{},\"image\":{},\"url\":{},"
+			"\"dir\":{},\"input\":{},\"output\":{},\"base\":{},\"write\":{},"
+			"\"a\":{},\"b\":{}},\"additionalProperties\":false},"
 			"\"output_schema\":{\"type\":\"object\",\"properties\":{}},"
 			"\"source_js\":\"" + json_escape(source) + "\"";
 		args += "}";
@@ -333,7 +335,8 @@ TEST_F(DynamicToolsTest, SetSessionIdLoadsExistingSessionTools)
 	const char *meta_json =
 		"{\"name\":\"later_tool\","
 		"\"description\":\"later session tool\","
-		"\"input_schema\":{\"type\":\"object\"}}";
+		"\"input_schema\":{\"type\":\"object\",\"properties\":{"
+		"\"text\":{\"type\":\"string\"}}}}";
 	const char *source =
 		"function run(args) {"
 		"  return { text: String(args.text).toUpperCase() };"
@@ -945,7 +948,8 @@ TEST_F(DynamicToolsTest, PersistentToolIgnoresStoredCapabilities)
 	const char *meta_json =
 		"{\"name\":\"old_caps\","
 		"\"description\":\"old tool\","
-		"\"input_schema\":{\"type\":\"object\"},"
+		"\"input_schema\":{\"type\":\"object\",\"properties\":{"
+		"\"path\":{\"type\":\"string\"}}},"
 		"\"capabilities\":[\"image\"]}";
 	const char *source =
 		"function run(args) {"

@@ -850,3 +850,38 @@ TEST_F(ToolTest, ConcurrencyMetadataSurvivesChildRegistryCopyAndUnregistration)
 	EXPECT_STREQ(handle.concurrency.group, "gpu");
 	EXPECT_EQ(handle.concurrency.max_concurrency, 1);
 }
+
+TEST_F(ToolTest, RejectsInvalidArgumentsBeforeExecution)
+{
+	int calls = 0;
+	auto execute = [](const char *, struct tool_result *result, void *data) {
+		++*static_cast<int *>(data);
+		return tool_result_success_json_text_copy(result, "{}");
+	};
+	const char *schema = R"({"type":"object","required":["rows"],"properties":{
+		"rows":{"type":"array","minItems":1,"items":{"type":"object",
+		"properties":{"size":{"type":"integer","minimum":1,"maximum":4},
+		"kind":{"type":"string","enum":["short","long"]}},
+		"additionalProperties":false}}}})";
+	ASSERT_EQ(register_test_tool(TOOL_ORIGIN_BUILTIN, &reg, "sample", "test", schema,
+		execute, &calls, nullptr), NB_OK);
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	for (const char *input : {"{}", R"({"rows":[]})", R"({"rows":[{"size":5}]})",
+				  R"({"rows":[{"size":1.5}]})", R"({"rows":[{"extra":true}]})",
+				  R"({"rows":[{"kind":"secret-input"}]})"}) {
+		ASSERT_EQ(tool_exec(&reg, "sample", input, &result), NB_ERR_INVAL);
+		const cJSON *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			"invalid_arguments");
+		const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		ASSERT_NE(message, nullptr);
+		EXPECT_NE(strstr(message, "sample: rows"), nullptr);
+		EXPECT_EQ(strstr(message, "secret-input"), nullptr);
+	}
+
+	EXPECT_EQ(calls, 0);
+	EXPECT_EQ(tool_exec(&reg, "sample", R"({"rows":[{"size":4,"kind":"short"}]})",
+		&result), NB_OK);
+	EXPECT_EQ(calls, 1);
+}

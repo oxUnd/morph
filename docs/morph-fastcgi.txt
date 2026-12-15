@@ -788,6 +788,12 @@ IDs. Pages default to 10 entries, at most 20; follow next_offset while has_more.
 Text and file-string previews may be shortened. No editable internal document
 is returned, even for a small board. If history_truncated appears, reduce limit.
 
+For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
+next_offset as offset to continue. A rejected page does not require a write.
+In canvas_apply, declare ref as "poster" and use "@poster" in later operations.
+An error at operations[1].ref identifies the second operation. Correct the
+declaration before retrying the batch.
+
 canvas_apply takes request_id, the inspected revision and 1-50 operations.
 Each operation accepts only its declared fields:
   add_file       asset_id; optional name

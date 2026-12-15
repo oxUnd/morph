@@ -133,6 +133,30 @@
   and 60 columns. A test that releases the backend before checking the draft
   does not establish responsiveness.
 
+## Tool Argument Validation and Errors
+
+- Treat model-generated arguments as untrusted input even when the tool
+  description and JSON Schema state the limits. Keep the description, schema,
+  examples and server checks consistent. Verify the schema sent to the model
+  when changing provider adapters.
+- Enforce declared constraints in the shared tool dispatch path before
+  execution or side effects. Keep checks that depend on application state or
+  relationships between fields in the tool. Preserve permission checks. Do
+  not silently clamp values or rewrite IDs to make an invalid call succeed.
+- Return a stable error code and a model-visible message naming the actual
+  tool, field path, violated constraint and correction. Include the rejected
+  value only when safe. Never echo secrets or entire payloads. Distinguish
+  invalid arguments from pending dependencies and revision conflicts. Do not
+  retry unchanged invalid arguments.
+- For example, canvas_inspect with limit=50 should report "canvas_inspect:
+  limit must be an integer from 1 to 20. Received 50. Use offset for the next
+  page." A read failure must never suggest fixing a canvas_apply batch.
+  For canvas_apply, declare ref as "poster" and reference it as "@poster".
+- Add server regression tests through tool dispatch for valid boundaries,
+  invalid input and a corrected call. Assert the error code and actionable
+  message seen by the model, and verify rejected calls have no side effects.
+  A schema snapshot alone cannot establish these behaviors.
+
 ## Permission Semantics Checks
 - When adding or changing tool authorization, check the combined semantics of
   access, approval, reviewer, operation flags and cached grants. Verify Ask,

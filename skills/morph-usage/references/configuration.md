@@ -518,6 +518,15 @@ Applying a model-mode or permission selection saves it on the command worker;
 the composer stays editable and the original command receives the result. Policy
 changes retain the restrictions on changing settings during active work.
 
+### Tool arguments
+
+Before executing a JSON tool, Morph checks common schema constraints including
+required fields, types, enum values, numeric bounds, string and array lengths,
+and closed objects. An invalid_arguments response identifies the tool and the
+offending field or object. Correct the request before retrying. Dynamic tools
+must declare the fields they accept when additionalProperties is false.
+Tools still enforce domain-specific rules and normal permissions.
+
 ### Tool concurrency
 
 Bind by registered name. Quote dotted names, for example
@@ -1676,6 +1685,12 @@ using `offset`/`limit` (default 10, maximum 20). Versions requires `node_id`; it
 can filter by `node_id`. The result contains the revision and bounded previews,
 never an editable internal document. `assets` supplies resource IDs for this
 conversation's registered generated files. Reduce the page limit if truncated.
+
+For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
+next_offset as offset to continue. A rejected page does not require a write.
+In canvas_apply, declare ref as "poster" and use "@poster" in later operations.
+An error at operations[1].ref identifies the second operation. Correct the
+declaration before retrying the batch.
 
 `canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
 `operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,

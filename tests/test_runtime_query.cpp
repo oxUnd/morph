@@ -329,7 +329,9 @@ TEST_F(RuntimeQueryTest, MemoryAllScopeIncludesMultipleSessions)
 
 	tool_result_init(&result);
 	result.runtime = &rt;
-	ASSERT_EQ(tool_exec(&tools, "memory", "{}", &result), 0);
+	ASSERT_EQ(tool_exec(&tools, "memory", "{}", &result), NB_ERR_INVAL);
+	ASSERT_EQ(tool_exec(&tools, "memory", R"({"scope":"session","type":"all"})", &result),
+		NB_OK);
 	ASSERT_NE(result.text.ptr, nullptr);
 	cJSON *root = cJSON_Parse(result.text.ptr);
 	ASSERT_NE(root, nullptr);

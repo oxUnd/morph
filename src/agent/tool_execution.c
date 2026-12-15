@@ -1,4 +1,5 @@
 #include "tool_execution.h"
+#include "tool_arguments.h"
 
 #include "permission/context.h"
 #include "agent/agent_control.h"
@@ -189,6 +190,13 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 		if (!result_rc)
 			result_rc = tool_result_finalize(result);
 
+		return result_rc ? result_rc : rc;
+	}
+
+	rc = tool_arguments_check(&handle, name, args_json, result);
+	if (rc) {
+		tool_handle_release(&handle);
+		result_rc = tool_result_finalize(result);
 		return result_rc ? result_rc : rc;
 	}
 

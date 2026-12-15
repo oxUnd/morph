@@ -847,7 +847,7 @@ TEST_F(FastcgiCanvasToolTest, CreativeSettingsGroupsAndReferenceIntentAreAtomic)
 {"op":"add_note","text":"Brief","ref":"brief"},
 {"op":"add_generation","modality":"image","prompt":"Poster","ref":"poster"},
 {"op":"set_group","node_id":"@poster","group_id":"@frame"},
-{"op":"configure","node_id":"@poster","settings":{"model":"image-model","seed":42,"count":3}},
+{"op":"configure","node_id":"@poster","settings":{"model_key":"image-model","seed":42,"count":3}},
 {"op":"connect","source":"@brief","target":"@poster"}])"),
 		NB_OK);
 	cJSON *saved NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(Document().c_str());
@@ -1563,4 +1563,40 @@ TEST(CanvasContractTest, DepthRequiresExactLocalVideoAndInterval)
 	cJSON_SetNumberValue(cJSON_GetObjectItem(args, "duration"), 7);
 	cJSON_SetValuestring(cJSON_GetObjectItem(args, "video"), "/other.mp4");
 	EXPECT_EQ(canvas_run_contract_validate(contract, "vid_depth", args), NB_ERR_INVAL);
+}
+
+TEST_F(FastcgiCanvasToolTest, RejectsInvalidArgumentsWithCorrectableDiagnostics)
+{
+	auto error_message = [&]() {
+		const cJSON *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			"invalid_arguments");
+		const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		return std::string(message ? message : "");
+	};
+	const auto before = Document();
+	for (const char *input : {R"({"view":"items","limit":50})", R"({"limit":30})",
+				  R"({"limit":0})"}) {
+		ASSERT_EQ(tool_exec(&registry, "canvas_inspect", input, &result), NB_ERR_INVAL);
+		const auto message = error_message();
+		EXPECT_NE(message.find("canvas_inspect"), std::string::npos);
+		EXPECT_NE(message.find("limit"), std::string::npos);
+		EXPECT_NE(message.find("20"), std::string::npos);
+		EXPECT_NE(message.find("offset"), std::string::npos);
+		EXPECT_EQ(message.find("canvas_apply"), std::string::npos);
+	}
+
+	for (const char *input : {"{}", R"({"limit":1})", R"({"limit":20})"})
+		EXPECT_EQ(tool_exec(&registry, "canvas_inspect", input, &result), NB_OK);
+
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", R"({"view":"versions"})", &result),
+		NB_ERR_INVAL);
+	EXPECT_NE(error_message().find("node_id"), std::string::npos);
+	ASSERT_EQ(Apply("poster", "0", R"([{"op":"add_note","text":"a"},
+		{"op":"add_note","text":"b","ref":"@poster"}])"), NB_ERR_INVAL);
+	EXPECT_NE(error_message().find("operations[1].ref"), std::string::npos);
+	EXPECT_EQ(Document(), before);
+	ASSERT_EQ(Apply("poster", "0", R"([{"op":"add_note","text":"a","ref":"poster"},
+		{"op":"rename","node_id":"@poster","name":"Title"}])"), NB_OK);
+	EXPECT_NE(Document(), before);
 }

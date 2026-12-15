@@ -407,7 +407,10 @@ TEST_F(AskUserToolTest, ChoiceCountOverflowReturnsErrorInsteadOfDroppingChoices)
 	ASSERT_NE(json, nullptr);
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
 	tool_result_init(&result);
-	EXPECT_EQ(tool_exec(&tools, "ask_user", json, &result), NB_ERR_TOO_BIG);
+	EXPECT_EQ(tool_exec(&tools, "ask_user", json, &result), NB_ERR_INVAL);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "ask_user: choices"), nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "maximum 64"), nullptr);
 	EXPECT_EQ(state.calls, 0);
 }
 

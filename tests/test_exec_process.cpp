@@ -1904,7 +1904,9 @@ TEST(ExecToolTest, ProcessRejectsInvalidWaitValuesBeforeWritingInput)
 		tool_result_init(&result);
 		EXPECT_EQ(tool_exec(&registry, "background", args.c_str(), &result), NB_ERR_INVAL);
 		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
-			cJSON_GetObjectItem(result.envelope, "error"), "code")), "invalid_request");
+			cJSON_GetObjectItem(result.envelope, "error"), "code")), "invalid_arguments");
+		ASSERT_NE(result.text.ptr, nullptr);
+		EXPECT_NE(strstr(result.text.ptr, "wait_ms"), nullptr);
 		tool_result_cleanup(&result);
 	}
 	tool_result_init(&result);

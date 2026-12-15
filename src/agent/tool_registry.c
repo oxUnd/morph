@@ -12,6 +12,7 @@
 /* Execution references own user data independently of movable registry entries. */
 struct tool_binding {
 	unsigned int refs;
+	cJSON *schema;
 	void *data;
 	tool_user_data_destroy_fn destroy;
 };
@@ -25,6 +26,7 @@ static void tool_binding_release(struct tool_binding *binding)
 		if (binding->destroy != NULL && binding->data != NULL) {
 			binding->destroy(binding->data);
 		}
+		cJSON_Delete(binding->schema);
 		free(binding);
 	}
 }
@@ -164,7 +166,7 @@ static void tool_enable_remove_disabled(struct tool_registry *reg, const char *n
 	}
 }
 
-static int tool_schema_validate(const char *schema, int require_closed)
+static int tool_schema_validate(const char *schema, int require_closed, cJSON **parsed)
 {
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	cJSON *type;
@@ -208,6 +210,11 @@ static int tool_schema_validate(const char *schema, int require_closed)
 		}
 	} else if (required) {
 		rc = NB_ERR_INVAL;
+	}
+
+	if (!rc && parsed) {
+		*parsed = root;
+		root = NULL;
 	}
 
 	return rc;
@@ -309,14 +316,16 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 		return NB_ERR_RANGE;
 	if (find_tool(reg, spec->name) >= 0)
 		return NB_ERR_EXISTS;
+
+	cJSON *schema NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	if (spec->input_kind == TOOL_INPUT_JSON) {
-		rc = tool_schema_validate(spec->input_schema, 0);
+		rc = tool_schema_validate(spec->input_schema, 0, &schema);
 		if (rc != 0)
 			return rc;
 	} else if (spec->input_kind != TOOL_INPUT_TEXT) {
 		return NB_ERR_INVAL;
 	}
-	rc = tool_schema_validate(spec->output_schema, 0);
+	rc = tool_schema_validate(spec->output_schema, 0, NULL);
 	if (rc != 0)
 		return rc;
 	struct tool_entry value = {0};
@@ -361,6 +370,8 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 		return NB_ERR_NOMEM;
 	}
 	binding->refs = 1;
+	binding->schema = schema;
+	schema = NULL;
 	binding->data = spec->user_data;
 	binding->destroy = spec->user_data_destroy;
 	e->binding = binding;
@@ -712,6 +723,7 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	out->binding = entry->binding;
 	if (out->binding)
 		__atomic_add_fetch(&out->binding->refs, 1, __ATOMIC_RELAXED);
+	out->input_schema = out->binding ? out->binding->schema : NULL;
 	out->permission_context = reg->permission_context;
 	out->exec = entry->exec;
 	out->get_environment = entry->get_environment;

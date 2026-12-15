@@ -562,6 +562,12 @@ previews are bounded; revision and pagination remain outside the entry array.
 `node_id` selects an item or its persisted versions. Asset IDs come from this
 conversation's registered generated files.
 
+For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
+next_offset as offset to continue. A rejected page does not require a write.
+In canvas_apply, declare ref as "poster" and use "@poster" in later operations.
+An error at operations[1].ref identifies the second operation. Correct the
+declaration before retrying the batch.
+
 `canvas_apply` is a closed operation protocol rather than a JSON patch interface.
 `configure` replaces a generation node’s settings, `set_group` assigns a frame
 (or null), and `set_reference` updates an edge’s role and strength. These changes

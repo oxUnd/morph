@@ -1382,6 +1382,13 @@ shortcut reference for the current view.
 ==============================================================================
 TOOLS AND PERMISSIONS					*morph-tools*
 
+Before executing a JSON tool, Morph checks common schema constraints including
+required fields, types, enum values, numeric bounds, string and array lengths,
+and closed objects. An invalid_arguments response identifies the tool and the
+offending field or object. Correct the request before retrying. Dynamic tools
+must declare the fields they accept when additionalProperties is false.
+Tools still enforce domain-specific rules and normal permissions.
+
 Inspection and session tools include:
 
 	file_read	Bounded UTF-8 reads with lossless byte-cursor continuation.
