@@ -55,6 +55,10 @@ def verify_session_titles(call, endpoint, user, auth):
         assert brief.index('canvas_inspect') < brief.index('canvas_apply') < brief.index('add_generation')
         assert brief.index('add_generation') < brief.index('canvas_run') < brief.index('spawn_agent')
         assert 'canvas_result' in brief and 'one separate card for EACH' in brief, brief
+        edge = '{"op":"connect","source":"@visual","target":"@film"}'
+        assert brief.index('add_generation') < brief.index(edge) < brief.index('canvas_run')
+        assert 'before spawning its dependent worker' in brief and 'reference_images' in brief
+        assert 'Run independent tasks in parallel' in brief
         foreground.delta = {'content': 'Edit complete.'}
         foreground.set()
         stream.wait('turn_end', turn=accepted['turn_id'])

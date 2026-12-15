@@ -325,6 +325,10 @@ batch cards through `canvas_apply`, immediately queue them through the same
 execution service as Generate via `canvas_run` and
 delegate each task to a distinct child for claim and `canvas_result`. History
 shows the original brief. The Create menu opens typed generation settings.
+The brief asks Chat to connect a shared key visual to its video in that batch
+unless the user specifies otherwise. Only recorded edges gate claims. A
+dependent video receives the resolved image in `reference_images` when
+claimed. Independent steps can run in parallel.
 A step exposes its prompt, references, current
 result and run/stop controls directly. **Revise** includes the selected previous
 result as input. **Versions** compares any two text/media results and source

@@ -139,7 +139,9 @@ Do not assume an older installed binary supports unreleased source changes.
   **Create** opens a floating bar (+ for references, up arrow or Enter to send),
   sends the brief and references to the owning Chat with instructions
   to add one card per task, queue them together through the standard Generate
-  workflow and delegate each to a separate child,
+  workflow and delegate each to a separate child. Chat is asked to connect
+  a key visual to its video by default, wait for upstream outputs and run
+  independent work in parallel. Check the arrow for the actual dependency,
   the **Create** menu opens image, video, audio or text settings,
   output-specific prompt hints and inline generation, **Add references** from
   uploads, session files or board cards, draft retention while adding files,

@@ -193,6 +193,11 @@ infer output types, add one card per task or alternative in a batch and
 immediately run those cards together. Each task goes to a separate child
 agent. Cards show the same queue and progress as Generate once the run
 starts. Results fill the original cards.
+For a key visual and a video of the same concept, Create asks Chat to
+connect the image to the video by default. Both cards can appear together.
+The video waits for the image and uses it as a reference. Independent work
+can run in parallel. Specify independent versions or a different order if
+needed. Check the connecting arrow to confirm the planned dependency.
 For explicit settings, open the arrow beside Create and choose Generate image,
 video, audio or text.
 Use Add references to pick cards, upload files or open Session files. Look for
