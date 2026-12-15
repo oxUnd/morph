@@ -5,6 +5,12 @@ import { CanvasButton as Button } from "./canvas-button";
 
 const zoomLevels = [CANVAS_ZOOM_MIN, 0.25, 0.5, 1, 2, CANVAS_ZOOM_MAX] as const;
 
+export function adjacentZoom(zoom: number, direction: "in" | "out") {
+  return direction === "in"
+    ? zoomLevels.find((value) => value > zoom + 0.000001)
+    : zoomLevels.filter((value) => value < zoom - 0.000001).at(-1);
+}
+
 export function CanvasZoom({
   zoom,
   onZoom,
@@ -18,8 +24,8 @@ export function CanvasZoom({
   const cancelled = useRef(false);
   const changed = useRef(false);
   const percentage = String(Number((zoom * 100).toFixed(2)));
-  const smaller = zoomLevels.filter((value) => value < zoom - 0.000001).at(-1);
-  const larger = zoomLevels.find((value) => value > zoom + 0.000001);
+  const smaller = adjacentZoom(zoom, "out");
+  const larger = adjacentZoom(zoom, "in");
   return (
     <div
       data-canvas-control

@@ -114,9 +114,11 @@ export function FollowFields({
   disabled,
   change,
   replace,
+  labeled = false,
   store,
   nodeId,
 }: {
+  labeled?: boolean;
   follow: Follow;
   disabled?: boolean;
   change: (s: Settings) => void;
@@ -129,22 +131,32 @@ export function FollowFields({
     <div className="space-y-1.5 text-[11px]">
       <div className="flex flex-wrap items-center gap-2">
         {follow.fields.map((field) => (
-          <CanvasSelect
-            key={field.label}
-            aria-label={field.label}
-            title={field.options.find((o) => o.value === field.value)?.label}
-            value={field.value}
-            options={field.options}
-            disabled={disabled}
-            onValueChange={(value) => change(field.change(value))}
-            className="[&>button]:h-7 [&>button]:gap-2 [&>button]:rounded-full [&>button]:bg-muted/40"
-            display={
-              <span className="flex items-center gap-1">
-                {field.linked && <Link2 className="size-3 text-primary" />}
-                {field.linked && follow.pending ? "Reading…" : field.display}
+          <div key={field.label} className={labeled ? "min-w-0 flex-1" : "contents"}>
+            {labeled && (
+              <span className="mb-1 block text-muted-foreground">
+                {field.label.replace("Generation ", "").replace(/^./, (s) => s.toUpperCase())}
               </span>
-            }
-          />
+            )}
+            <CanvasSelect
+              aria-label={field.label}
+              title={field.options.find((o) => o.value === field.value)?.label}
+              value={field.value}
+              options={field.options}
+              disabled={disabled}
+              onValueChange={(value) => change(field.change(value))}
+              className={
+                labeled
+                  ? "w-full"
+                  : "[&>button]:h-7 [&>button]:gap-2 [&>button]:rounded-full [&>button]:bg-muted/40"
+              }
+              display={
+                <span className="flex items-center gap-1">
+                  {field.linked && <Link2 className="size-3 text-primary" />}
+                  {field.linked && follow.pending ? "Reading…" : field.display}
+                </span>
+              }
+            />
+          </div>
         ))}
       </div>
       {follow.error && (

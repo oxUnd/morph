@@ -119,11 +119,13 @@ export function CanvasVersionPreview({
 export function CanvasVersionReview({
   store,
   node,
+  inspector = false,
   compact = false,
   busy = false,
 }: {
   store: CanvasStore;
   node: CanvasGeneration;
+  inspector?: boolean;
   compact?: boolean;
   busy?: boolean;
 }) {
@@ -197,11 +199,15 @@ export function CanvasVersionReview({
           size={compact ? "icon-sm" : "sm"}
           variant="ghost"
           disabled={!versions.length}
-          aria-label={`Review ${node.modality} versions`}
+          aria-label={inspector ? "Review saved results" : `Review ${node.modality} versions`}
           title={versions.length === 1 ? "Review version" : `Review ${versions.length} versions`}
         >
           {versions.length === 1 ? <History /> : <Columns2 />}
-          {!compact && (versions.length === 1 ? "1 version" : `${versions.length} versions`)}
+          {inspector
+            ? versions.length > 1
+              ? "Compare"
+              : "Review"
+            : !compact && (versions.length === 1 ? "1 version" : `${versions.length} versions`)}
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>

@@ -55,12 +55,14 @@ export function TaskControls({
   node,
   store,
   disabled,
+  hideInputs = false,
   onReference,
 }: {
   task: Task;
   node: CanvasGeneration;
   store: CanvasStore;
   disabled: boolean;
+  hideInputs?: boolean;
   onReference: (id: string) => void;
 }) {
   const doc = store.getSnapshot().document;
@@ -107,37 +109,39 @@ export function TaskControls({
           </Button>
         )}
       </div>
-      <div className="max-h-24 space-y-1 overflow-y-auto">
-        {inputs.map((item, index) => {
-          const file =
-            item.kind === "generation"
-              ? versionFile(doc, currentVersion(doc, item))?.file
-              : undefined;
-          const label = item.title?.trim() || file?.name || canvasReferenceLabel(item);
-          const role = pair
-            ? task === "merge_video"
-              ? index
-                ? "Second"
-                : "First"
-              : index
-                ? "Audio"
-                : "Picture"
-            : `Input ${index + 1}`;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onReference(item.id)}
-              className="flex w-full items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
-              aria-label={`${role} ${label}`}
-              title={label}
-            >
-              <span className="w-12 shrink-0 text-muted-foreground">{role}</span>
-              <span className="truncate">{label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {!hideInputs && (
+        <div className="max-h-24 space-y-1 overflow-y-auto">
+          {inputs.map((item, index) => {
+            const file =
+              item.kind === "generation"
+                ? versionFile(doc, currentVersion(doc, item))?.file
+                : undefined;
+            const label = item.title?.trim() || file?.name || canvasReferenceLabel(item);
+            const role = pair
+              ? task === "merge_video"
+                ? index
+                  ? "Second"
+                  : "First"
+                : index
+                  ? "Audio"
+                  : "Picture"
+              : `Input ${index + 1}`;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onReference(item.id)}
+                className="flex w-full items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
+                aria-label={`${role} ${label}`}
+                title={label}
+              >
+                <span className="w-12 shrink-0 text-muted-foreground">{role}</span>
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <p className="leading-4 text-muted-foreground">
         {availableTasks(inputs).includes(task)
           ? tasks[task].hint

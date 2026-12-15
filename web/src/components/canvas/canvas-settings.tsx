@@ -5,6 +5,7 @@ import type { CanvasGeneration } from "@/lib/canvas-creative";
 import { CanvasButton as Button } from "./canvas-button";
 import { CanvasInput, CanvasSummary } from "./canvas-fields";
 import type { Follow } from "./canvas-follow";
+import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
 
 export function outputSizeLabel(size: string) {
@@ -18,6 +19,7 @@ export function CanvasCreativeSettings({
   follow,
   onChange,
   disabled = false,
+  inspectorFields,
   server = false,
 }: {
   sessionId: string;
@@ -26,6 +28,7 @@ export function CanvasCreativeSettings({
   follow?: Follow;
   onChange: (settings: NonNullable<CanvasGeneration["settings"]>) => void;
   disabled?: boolean;
+  inspectorFields?: React.ReactNode;
   server?: boolean;
 }) {
   const fieldId = useId();
@@ -41,45 +44,17 @@ export function CanvasCreativeSettings({
   const legacy = settings?.model !== undefined;
   const model = legacy ? undefined : choices.find((item) => item.key === selectedKey);
   const unavailable = legacy || (!!models.data && !model?.configured);
-  const controls = model?.controls;
-  const sizes = controls?.sizes ?? [];
-  const durations = controls?.durations ?? [];
-  const defaultFormat = sizes.find((item) => item.value === controls?.default_size);
-  const defaultSizeAlias = settings?.size === "2k" && controls?.default_size === "2048x2048";
-  const invalidSize =
-    !!controls &&
-    !!settings?.size &&
-    !defaultSizeAlias &&
-    !sizes.some((item) => item.value === settings.size);
-  const invalidDuration =
-    !!controls &&
-    settings?.duration !== undefined &&
-    (!controls ||
-      controls.duration_mode === "none" ||
-      settings.duration < controls.min_duration ||
-      settings.duration > controls.max_duration ||
-      (controls.duration_mode === "exact" && !Number.isInteger(settings.duration)));
-  const dimensions = /^(\d+)x(\d+)$/i.exec(
-    follow?.resolved.size ?? settings?.size ?? controls?.default_size ?? "",
-  );
-  const units =
-    modality === "image" && dimensions
-      ? Math.ceil((Number(dimensions[1]) * Number(dimensions[2])) / 1_000_000)
-      : modality === "video"
-        ? (follow?.resolved.duration ?? settings?.duration ?? controls?.default_duration)
-        : undefined;
-  const estimated =
-    model &&
-    model.estimated_cost !== null &&
-    units &&
-    model.configured &&
-    !invalidSize &&
-    !follow?.pending &&
-    !follow?.error &&
-    !invalidDuration
-      ? units * (settings?.count ?? 1)
-      : undefined;
-
+  const {
+    controls,
+    sizes,
+    durations,
+    defaultFormat,
+    defaultSizeAlias,
+    invalidSize,
+    invalidDuration,
+    estimated,
+  } = resultSettings(model, modality, settings, follow);
+  const count = settings?.count ?? 1;
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3 text-[11px]">
       <label htmlFor={`${fieldId}-model`} className="block text-muted-foreground">
@@ -126,6 +101,7 @@ export function CanvasCreativeSettings({
           </span>
         )}
       </label>
+      {inspectorFields}
       {unavailable && (
         <p role="status" className="text-destructive">
           The saved model is no longer a configured option. Choose a model before running.
@@ -144,7 +120,33 @@ export function CanvasCreativeSettings({
           </Button>
         </p>
       )}
-      {(modality === "image" || modality === "video") &&
+      {inspectorFields &&
+      modality === "video" &&
+      !invalidSize &&
+      sizes.length > 0 &&
+      sizes.length <= 3 ? (
+        <fieldset className="min-w-0">
+          <legend className="mb-1 text-muted-foreground">Video quality</legend>
+          <div className="flex gap-1 rounded-lg bg-muted p-1">
+            {[
+              { value: "", label: defaultFormat ? `Auto · ${defaultFormat.value}` : "Auto" },
+              ...sizes,
+            ].map((size) => (
+              <button
+                type="button"
+                key={size.value}
+                aria-pressed={(settings?.size ?? "") === size.value}
+                title={size.label}
+                className="min-w-0 flex-1 truncate rounded-md px-1 py-1.5 text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-primary aria-pressed:shadow-sm"
+                onClick={() => onChange({ ...settings, size: size.value || undefined })}
+              >
+                {size.value || size.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        (modality === "image" || modality === "video") &&
         sizes.length > 0 &&
         !(modality === "image" && follow?.fields.length) && (
           <label htmlFor={`${fieldId}-size`} className="block text-muted-foreground">
@@ -183,7 +185,8 @@ export function CanvasCreativeSettings({
               </span>
             )}
           </label>
-        )}
+        )
+      )}
       {modality === "image" && (
         <details>
           <CanvasSummary>Style and seed (optional)</CanvasSummary>
@@ -239,26 +242,49 @@ export function CanvasCreativeSettings({
           </div>
         </details>
       )}
-      <label htmlFor={`${fieldId}-count`} className="block text-muted-foreground">
-        Number of results
-        <CanvasSelect
-          id={`${fieldId}-count`}
-          aria-label="Generation variant count"
-          value={settings?.count ?? 1}
-          disabled={disabled}
-          onValueChange={(value) =>
-            onChange({
-              ...settings,
-              count: Math.max(1, Math.min(8, Math.trunc(Number(value) || 1))),
-            })
-          }
-          className="mt-1"
-          options={[1, 2, 3, 4, 5, 6, 7, 8].map((count) => ({
-            value: String(count),
-            label: count === 1 ? "1 result (recommended)" : `${count} alternative results`,
-          }))}
-        />
-      </label>
+      {inspectorFields ? (
+        <div className="flex items-center justify-between text-muted-foreground">
+          Results
+          <div className="flex items-center gap-2 rounded-md border border-border text-foreground">
+            {[-1, 1].map((delta) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className={delta > 0 ? "order-last" : ""}
+                key={delta}
+                disabled={disabled || count + delta < 1 || count + delta > 8}
+                aria-label={delta < 0 ? "Fewer results" : "More results"}
+                onClick={() => onChange({ ...settings, count: count + delta })}
+              >
+                {delta < 0 ? "−" : "+"}
+              </Button>
+            ))}
+            <output className="w-4 text-center tabular-nums">{count}</output>
+          </div>
+        </div>
+      ) : (
+        <label htmlFor={`${fieldId}-count`} className="block text-muted-foreground">
+          Number of results
+          <CanvasSelect
+            id={`${fieldId}-count`}
+            aria-label="Generation variant count"
+            value={settings?.count ?? 1}
+            disabled={disabled}
+            onValueChange={(value) =>
+              onChange({
+                ...settings,
+                count: Math.max(1, Math.min(8, Math.trunc(Number(value) || 1))),
+              })
+            }
+            className="mt-1"
+            options={[1, 2, 3, 4, 5, 6, 7, 8].map((count) => ({
+              value: String(count),
+              label: count === 1 ? "1 result (recommended)" : `${count} alternative results`,
+            }))}
+          />
+        </label>
+      )}{" "}
       {(modality === "video" || modality === "audio") &&
         durations.length > 0 &&
         !follow?.fields.some((f) => f.label === "Generation duration") && (
@@ -317,12 +343,14 @@ export function CanvasCreativeSettings({
             </span>
           </label>
         )}
-      <p className="text-muted-foreground">
-        More results take longer and use more credits.{" "}
-        {estimated && model
-          ? `Estimated media cost: ${((model.estimated_cost as number) * estimated).toFixed(4)} configured cost units / about ${Math.ceil((model.estimated_credits ?? 0) * estimated)} credits. Excludes agent reasoning and retries.`
-          : "Each result is a separate generation."}
-      </p>
+      {!inspectorFields && (
+        <p className="text-muted-foreground">
+          More results take longer and use more credits.{" "}
+          {estimated && model
+            ? `Estimated media cost: ${((model.estimated_cost as number) * estimated).toFixed(4)} configured cost units / about ${Math.ceil((model.estimated_credits ?? 0) * estimated)} credits. Excludes agent reasoning and retries.`
+            : "Each result is a separate generation."}
+        </p>
+      )}
       {models.isError && (
         <p role="status" className="text-muted-foreground">
           Model options could not be loaded. Retry loading the configured options before choosing a
@@ -339,4 +367,60 @@ export function CanvasCreativeSettings({
       )}
     </fieldset>
   );
+}
+export function resultSettings(
+  model: ModelCatalog["image"][number] | undefined,
+  modality: CanvasGeneration["modality"],
+  settings: CanvasGeneration["settings"],
+  follow?: Follow,
+) {
+  const controls = model?.controls;
+  const sizes = controls?.sizes ?? [];
+  const durations = controls?.durations ?? [];
+  const defaultFormat = sizes.find((item) => item.value === controls?.default_size);
+  const defaultSizeAlias = settings?.size === "2k" && controls?.default_size === "2048x2048";
+  const invalidSize =
+    !!controls &&
+    !!settings?.size &&
+    !defaultSizeAlias &&
+    !sizes.some((item) => item.value === settings.size);
+  const invalidDuration =
+    !!controls &&
+    settings?.duration !== undefined &&
+    (!controls ||
+      controls.duration_mode === "none" ||
+      settings.duration < controls.min_duration ||
+      settings.duration > controls.max_duration ||
+      (controls.duration_mode === "exact" && !Number.isInteger(settings.duration)));
+  const dimensions = /^(\d+)x(\d+)$/i.exec(
+    follow?.resolved.size ?? settings?.size ?? controls?.default_size ?? "",
+  );
+  const units =
+    modality === "image" && dimensions
+      ? Math.ceil((Number(dimensions[1]) * Number(dimensions[2])) / 1_000_000)
+      : modality === "video"
+        ? (follow?.resolved.duration ?? settings?.duration ?? controls?.default_duration)
+        : undefined;
+  const estimated =
+    model &&
+    model.estimated_cost !== null &&
+    units &&
+    model.configured &&
+    !invalidSize &&
+    !follow?.pending &&
+    !follow?.error &&
+    !invalidDuration
+      ? units * (settings?.count ?? 1)
+      : undefined;
+
+  return {
+    controls,
+    sizes,
+    durations,
+    defaultFormat,
+    defaultSizeAlias,
+    invalidSize,
+    invalidDuration,
+    estimated,
+  };
 }

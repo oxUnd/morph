@@ -1072,6 +1072,22 @@ The original stays on the board. Recheck the result before Generate.
 Canvas checks saved inputs before starting Chat and checks again when a step
 uses newly generated inputs. It never shortens an input automatically.
 
+A two-finger pan continues across cards, controls and connections. Start a
+fresh scroll inside overflowing content to scroll that area. Pinch over the
+canvas or use Control/Command-scroll to zoom at the pointer. With canvas focus,
+Control/Command plus + or - steps through zoom levels and Control/Command-0
+resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
+zoom shortcuts. Canvas contains horizontal overscroll to
+reduce accidental browser history navigation.
+
+Select a step to edit its prompt and settings in Properties. Click an input
+preview to locate its source. Drag a generation input by its handle or focus
+the handle and use the arrow keys to reorder it. Expand the role and strength
+summary for creative guidance, or Media limits for model constraints.
+Check the linked duration and aspect ratio before generating. The footer
+uses the same Chat workflow and permissions as the card. Use the result
+strip to switch versions and open Review to compare or mark a final result.
+
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
 Check Picture and Audio, use Swap for two videos, then click Process. Local

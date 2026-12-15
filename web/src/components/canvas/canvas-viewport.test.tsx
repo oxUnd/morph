@@ -123,6 +123,102 @@ describe("floating selection toolbar", () => {
 });
 
 describe("canvas interaction", () => {
+  it("registers wheel cancellation on a hit-tested layout box", async () => {
+    const listen = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    const { area } = await setup();
+    const surface = area.closest("[data-canvas-viewport]");
+    expect(surface?.classList.contains("flex")).toBe(true);
+    expect(surface?.classList.contains("contents")).toBe(false);
+    expect(
+      listen.mock.calls.some(
+        ([type, , opts], i) =>
+          listen.mock.contexts[i] === surface &&
+          type === "wheel" &&
+          typeof opts === "object" &&
+          opts?.capture &&
+          opts.passive === false,
+      ),
+    ).toBe(true);
+  });
+
+  it("owns WebKit pinch sequences only when started over the canvas", async () => {
+    const { area, header, store } = await setup();
+    const world = area.querySelector("[data-canvas-world]") as HTMLElement;
+    const initial = Number(world.dataset.zoom);
+    const send = (target: Element, type: string, scale: number) =>
+      fireEvent(
+        target,
+        Object.assign(
+          new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 180, clientY: 210 }),
+          { scale },
+        ),
+      );
+    expect(send(document.body, "gesturestart", 1)).toBe(true);
+    expect(send(header, "gesturechange", 1.5)).toBe(true);
+    expect(Number(world.dataset.zoom)).toBe(initial);
+    expect(send(header, "gesturestart", 1)).toBe(false);
+    expect(send(area, "gesturechange", 1.2)).toBe(false);
+    expect(fireEvent.wheel(header, { ctrlKey: true, deltaY: -30, cancelable: true })).toBe(false);
+    expect(Number(world.dataset.zoom)).toBeCloseTo(initial * 1.2);
+    expect(send(document.body, "gesturechange", 0.8)).toBe(false);
+    expect(Number(world.dataset.zoom)).toBeCloseTo(initial * 0.8);
+    expect(send(document.body, "gestureend", 0.8)).toBe(false);
+    expect(send(document.body, "gesturechange", 1)).toBe(true);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+  it("scopes browser zoom shortcuts to canvas focus and reuses toolbar levels", async () => {
+    const { area, header } = await setup();
+    const world = area.querySelector("[data-canvas-world]") as HTMLElement;
+    expect(fireEvent.keyDown(header, { key: "0", metaKey: true })).toBe(false);
+    expect(world.dataset.zoom).toBe("1");
+    expect(fireEvent.keyDown(area, { key: "=", metaKey: true })).toBe(false);
+    expect(world.dataset.zoom).toBe("2");
+    expect(fireEvent.keyDown(area, { key: "-", ctrlKey: true })).toBe(false);
+    expect(world.dataset.zoom).toBe("1");
+    expect(fireEvent.keyDown(document.body, { key: "+", metaKey: true })).toBe(true);
+    expect(world.dataset.zoom).toBe("1");
+  });
+
+  it("keeps trackpad panning across controls, scrollable prompts and connection paths", async () => {
+    const { area, header } = await setup();
+    const world = area.querySelector("[data-canvas-world]") as HTMLElement;
+    const card = document.createElement("div");
+    card.setAttribute("data-canvas-control", "");
+    const prompt = document.createElement("textarea");
+    prompt.style.overflowY = "auto";
+    Object.defineProperties(prompt, { scrollHeight: { value: 500 }, clientHeight: { value: 80 } });
+    card.append(prompt);
+    world.append(card);
+    const wire = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    wire.setAttribute("data-canvas-control", "");
+    world.append(wire);
+    prompt.addEventListener("wheel", (event) => event.stopPropagation());
+    for (const target of [area, header, card, wire, prompt]) {
+      const before = world.style.transform;
+      expect(fireEvent.wheel(target, { deltaX: 20, deltaY: 3, cancelable: true })).toBe(false);
+      expect(world.style.transform).not.toBe(before);
+    }
+    expect(fireEvent.wheel(prompt, { deltaY: 12, cancelable: true })).toBe(false);
+    vi.advanceTimersByTime(250);
+    const before = world.style.transform;
+    expect(fireEvent.wheel(prompt, { deltaY: 10, cancelable: true })).toBe(true);
+    expect(world.style.transform).toBe(before);
+    expect(fireEvent.wheel(prompt, { deltaX: -18, cancelable: true })).toBe(false);
+    expect(world.style.transform).not.toBe(before);
+  });
+
+  it("starts a pan and zoom over a card control without requiring an empty spot", async () => {
+    const { area, header } = await setup();
+    header.setAttribute("data-canvas-control", "");
+    const world = area.querySelector("[data-canvas-world]") as HTMLElement;
+    const before = world.style.transform;
+    expect(fireEvent.wheel(header, { deltaX: -21, cancelable: true })).toBe(false);
+    expect(world.style.transform).not.toBe(before);
+    const zoom = world.dataset.zoom;
+    expect(fireEvent.wheel(header, { metaKey: true, deltaY: -12, cancelable: true })).toBe(false);
+    expect(world.dataset.zoom).not.toBe(zoom);
+  });
+
   it("copies selected cards across canvases, offsets repeated paste and undoes each paste once", async () => {
     const { area, header, store } = await setup();
     fireEvent.pointerDown(header, { button: 0, clientX: 10, clientY: 10 });

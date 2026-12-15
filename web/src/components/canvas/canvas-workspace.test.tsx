@@ -235,7 +235,23 @@ describe("creative workspace integration", () => {
     });
     vi.mocked(api.canvasRuns).mockResolvedValue({ items: [] });
     vi.mocked(api.canvasModels).mockResolvedValue({
-      model_catalog: { text: [], image: [], video: [], audio: [] },
+      model_catalog: {
+        text: [
+          {
+            key: "",
+            model: "text",
+            provider: "test",
+            adapter: "test",
+            configured: true,
+            seed: false,
+            estimated_cost: null,
+            estimated_credits: null,
+          },
+        ],
+        image: [],
+        video: [],
+        audio: [],
+      },
       media: [],
     });
     vi.mocked(api.runCanvas).mockImplementation(async (_session, request) => ({
@@ -605,6 +621,53 @@ describe("creative workspace integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run selected" }));
     await waitFor(() => expect(api.runCanvas).toHaveBeenCalledOnce());
     expect(vi.mocked(api.runCanvas).mock.calls[0][1].node_ids).toEqual(["inside"]);
+    unmount();
+  });
+  it("edits the selected step, reorders only its inputs and revises the chosen result from Properties", async () => {
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "updated" });
+    const target = completedText("target");
+    const { stream, unmount } = await serverBoard(
+      [
+        { ...completedText("a"), title: "First" },
+        { ...completedText("b"), title: "Second" },
+        {
+          ...target,
+          title: "Story",
+          versions: [
+            ...(target.versions ?? []),
+            { id: "other", text: "Alternate", prompt: "Create", created_at: 2 },
+          ],
+        },
+      ],
+      [
+        { id: "first", source: "a", target: "target", type: "text", strength: 0.5 },
+        { id: "other", source: "a", target: "b", type: "text" },
+        { id: "second", source: "b", target: "target", type: "text" },
+      ],
+    );
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Story" }), { key: "Enter" });
+    const panel = within(await screen.findByRole("complementary", { name: "Canvas properties" }));
+    fireEvent.keyDown(panel.getByLabelText("Reorder First"), { key: "ArrowDown" });
+    expect(stream.canvas.getSnapshot().document.edges?.map((e) => e.id)).toEqual([
+      "second",
+      "other",
+      "first",
+    ]);
+    expect(stream.canvas.getSnapshot().document.edges?.at(-1)?.strength).toBe(0.5);
+    fireEvent.click(panel.getByLabelText("Use version 2 in properties"));
+    const prompt = panel.getByLabelText("Properties prompt");
+    fireEvent.change(prompt, { target: { value: "" } });
+    expect((panel.getByLabelText("Revise from properties") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.change(prompt, { target: { value: "Continue the scene" } });
+    expect(stream.canvas.getSnapshot().document.items.find((i) => i.id === "target")).toMatchObject(
+      { prompt: "Continue the scene", active_version: "other" },
+    );
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(panel.getByLabelText("Revise from properties"));
+    expect(run).toHaveBeenCalledWith(["target"], { nodeId: "target", versionId: "other" });
     unmount();
   });
   it("keeps unrelated properties editable while another planned step is running", async () => {

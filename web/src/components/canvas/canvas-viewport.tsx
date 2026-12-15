@@ -70,7 +70,7 @@ import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
 import { taskActions } from "./canvas-task-actions";
 import { useCanvasWires, WirePorts } from "./canvas-wires";
-import { CanvasZoom } from "./canvas-zoom";
+import { adjacentZoom, CanvasZoom } from "./canvas-zoom";
 import { useCanvasClipboard } from "./use-canvas-clipboard";
 
 interface Gesture {
@@ -87,6 +87,25 @@ interface Gesture {
   base: CanvasDocument;
   copy?: CanvasDocument;
   frames: CanvasItem[];
+}
+
+// Wheel events have no end marker. Keep a pan through momentum and hit-test changes.
+const PAN_IDLE_MS = 180;
+
+function scrollableTarget(root: HTMLElement, event: WheelEvent) {
+  const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+  for (const target of event.composedPath()) {
+    if (target === root) break;
+    if (!(target instanceof HTMLElement)) continue;
+    const overflow = horizontal
+      ? target.scrollWidth > target.clientWidth + 1
+      : target.scrollHeight > target.clientHeight + 1;
+    if (!overflow) continue;
+    const style = getComputedStyle(target);
+    const mode = horizontal ? style.overflowX : style.overflowY;
+    if (mode === "auto" || mode === "scroll") return true;
+  }
+  return false;
 }
 
 export function CanvasViewport({
@@ -141,6 +160,9 @@ export function CanvasViewport({
   onLayout?: (items: CanvasItem[]) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  // Keep a real layout box here. With display: contents Chromium can zoom the page
+  // before our non-passive wheel listener gets a cancelable pinch event.
+  const wheelSurface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<Viewport>({ x: 48, y: 48, zoom: 1 });
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -362,15 +384,75 @@ export function CanvasViewport({
 
   useEffect(() => {
     const element = root.current;
-    if (!element) return;
-    const wheel = (event: WheelEvent) => {
-      if ((event.target as HTMLElement).closest("textarea, [data-canvas-control]")) return;
+    const surface = wheelSurface.current;
+    if (!element || !surface || !visible) return;
+    let lastPan = -Infinity;
+    // WebKit reports cumulative pinch scale separately from Chromium's Ctrl-wheel.
+    let pinch: { anchor: Point; scale: number } | null = null;
+    const startPinch = (event: Event) => {
+      pinch = null;
+      if (!event.composedPath().includes(surface)) return;
       event.preventDefault();
+      const bounds = element.getBoundingClientRect();
+      const { clientX, clientY } = event as MouseEvent;
+      const inside =
+        clientX >= bounds.left &&
+        clientX <= bounds.left + bounds.width &&
+        clientY >= bounds.top &&
+        clientY <= bounds.top + bounds.height;
+      pinch = {
+        anchor: inside
+          ? { x: clientX - bounds.left, y: clientY - bounds.top }
+          : { x: bounds.width / 2, y: bounds.height / 2 },
+        scale: 1,
+      };
+      lastPan = -Infinity;
+    };
+    const changePinch = (event: Event) => {
+      if (!pinch) return;
+      event.preventDefault();
+      const { scale } = event as Event & { scale: number };
+      if (!Number.isFinite(scale) || scale <= 0 || scale === pinch.scale) return;
+      const { anchor } = pinch;
+      const factor = scale / pinch.scale;
+      pinch.scale = scale;
+      setView((view) => zoomAt(view, view.zoom * factor, anchor));
+    };
+    const endPinch = (event: Event) => {
+      if (pinch) event.preventDefault();
+      pinch = null;
+    };
+    const resetPinch = () => {
+      pinch = null;
+    };
+    const zoomKey = (event: globalThis.KeyboardEvent) => {
+      if (event.altKey || event.isComposing || !(event.metaKey || event.ctrlKey)) return;
+      const direction =
+        event.key === "+" || event.key === "=" ? "in" : event.key === "-" ? "out" : null;
+      if (!direction && event.key !== "0") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = element.getBoundingClientRect();
+      const center = { x: rect.width / 2, y: rect.height / 2 };
+      setView((view) =>
+        zoomAt(view, direction ? (adjacentZoom(view.zoom, direction) ?? view.zoom) : 1, center),
+      );
+    };
+    const wheel = (event: WheelEvent) => {
+      if (pinch) {
+        if (event.cancelable) event.preventDefault();
+        return;
+      }
+      const zoom = event.ctrlKey || event.metaKey;
+      const now = performance.now();
+      if (!zoom && now - lastPan > PAN_IDLE_MS && scrollableTarget(surface, event)) return;
+      lastPan = zoom ? -Infinity : now;
+      if (event.cancelable) event.preventDefault();
       const rect = element.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
       setView((view) =>
-        event.ctrlKey || event.metaKey
+        zoom
           ? zoomAt(view, view.zoom * Math.exp(-event.deltaY * multiplier * 0.01), point)
           : {
               ...view,
@@ -379,9 +461,22 @@ export function CanvasViewport({
             },
       );
     };
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
-  }, []);
+    const capture = { capture: true, passive: false };
+    surface.addEventListener("wheel", wheel, capture);
+    surface.addEventListener("keydown", zoomKey, capture);
+    window.addEventListener("gesturestart", startPinch, capture);
+    window.addEventListener("gesturechange", changePinch, capture);
+    window.addEventListener("gestureend", endPinch, capture);
+    window.addEventListener("blur", resetPinch);
+    return () => {
+      surface.removeEventListener("wheel", wheel, true);
+      surface.removeEventListener("keydown", zoomKey, true);
+      window.removeEventListener("gesturestart", startPinch, true);
+      window.removeEventListener("gesturechange", changePinch, true);
+      window.removeEventListener("gestureend", endPinch, true);
+      window.removeEventListener("blur", resetPinch);
+    };
+  }, [visible]);
 
   useLayoutEffect(() => {
     const request = `${focusId}:${focusVersion}`;
@@ -894,7 +989,7 @@ export function CanvasViewport({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas application owns keyboard navigation and selection
       tabIndex={0}
       className={cn(
-        "relative min-h-0 flex-1 touch-none overflow-hidden bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "relative min-h-0 flex-1 touch-none overflow-hidden overscroll-contain bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         (tool === "hand" || space) && "cursor-grab",
       )}
       style={{
@@ -1455,7 +1550,7 @@ export function CanvasViewport({
     ? bounds(displayed.filter((item) => selected.includes(item.id)))
     : null;
   return (
-    <>
+    <div ref={wheelSurface} className="relative flex min-h-0 min-w-0 flex-1" data-canvas-viewport>
       {surface}
       {box && (
         <CanvasSelectionToolbar
@@ -1467,7 +1562,7 @@ export function CanvasViewport({
           {selectionToolbar}
         </CanvasSelectionToolbar>
       )}
-    </>
+    </div>
   );
 }
 

@@ -862,6 +862,12 @@ export function CanvasPanel({
         </div>
         {state.ready && properties && !editingImage && (
           <CanvasWorkflowPanel
+            key={inspected.id}
+            onLocate={(id) => {
+              setBranchSeeds(null);
+              setFocusId(id);
+              setFocusRequest((n) => n + 1);
+            }}
             catalog={catalog}
             store={store}
             selected={selected}

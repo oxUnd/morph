@@ -101,7 +101,15 @@ function clipHints(usage: NonNullable<ReferenceUsage>, expanded: boolean) {
   return clips.map(({ kind, hint }) => `${kind === "audio" ? "Audio" : "Video"} · ${hint}`);
 }
 
-export function ReferenceMeter({ usage, action }: { usage: ReferenceUsage; action?: ReactNode }) {
+export function ReferenceMeter({
+  usage,
+  action,
+  compact = false,
+}: {
+  compact?: boolean;
+  usage: ReferenceUsage;
+  action?: ReactNode;
+}) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   if (!usage) return action ?? null;
@@ -138,7 +146,7 @@ export function ReferenceMeter({ usage, action }: { usage: ReferenceUsage; actio
       </div>
       <div
         id={detailsId}
-        hidden={!expanded && !hints.length && !counts.length}
+        hidden={!expanded && (compact || (!hints.length && !counts.length))}
         className={cn(
           "space-y-1 text-muted-foreground",
           expanded && "rounded-md bg-muted/60 px-2.5 py-2",

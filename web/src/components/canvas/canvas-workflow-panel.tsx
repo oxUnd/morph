@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   ChevronDown,
   FileText,
   Image as ImageIcon,
@@ -8,26 +9,40 @@ import {
   Plus,
   Square,
   Type,
-  Unplug,
   Video,
   X,
 } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
-import { canvasInputLabel, canvasReferenceLabel } from "@/lib/canvas-creative";
+import {
+  canvasInputLabel,
+  canvasReferenceLabel,
+  currentVersion,
+  versionFile,
+} from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { taskOf, tasks } from "@/lib/canvas-tasks";
+import { availableTasks, taskInputs, taskOf, tasks } from "@/lib/canvas-tasks";
 import { CanvasButton as Button } from "./canvas-button";
 import { DepthSettings } from "./canvas-depth";
 import { CanvasInput, CanvasSummary } from "./canvas-fields";
+import { CanvasFile } from "./canvas-file";
 import { FollowFields, useCanvasFollow } from "./canvas-follow";
+import { InspectorInputs, InspectorResults, MediaDetails } from "./canvas-inspector";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
-import { type ModelCatalog, ReferenceMeter, stepUsage } from "./canvas-reference-limits";
+import { GenerationElapsed, promptHints } from "./canvas-prompt";
+import {
+  type ModelCatalog,
+  ReferenceMeter,
+  selectedModel,
+  stepUsage,
+} from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
-import { CanvasCreativeSettings } from "./canvas-settings";
+import { CanvasCreativeSettings, resultSettings } from "./canvas-settings";
+import { TaskActivity, TaskControls } from "./canvas-task-controls";
+import { CanvasTextarea } from "./canvas-textarea";
 
 function useWorkflow(store: CanvasStore) {
   const runner = useSessionStreams().get(store.sessionId).canvasWorkflow;
@@ -231,15 +246,19 @@ export function CanvasWorkflowPanel({
   store,
   selected,
   onClose,
+  onLocate,
   onSelect,
 }: {
   store: CanvasStore;
   selected: string[];
   onClose: () => void;
+  onLocate: (id: string) => void;
   onSelect: (ids: string[]) => void;
   catalog?: ModelCatalog;
 }) {
-  const { progress } = useWorkflow(store);
+  const { runner, progress } = useWorkflow(store);
+  const shared = useCanvas()?.shared;
+  const prompt = useRef<HTMLTextAreaElement>(null);
   const state = store.getSnapshot();
   const document = state.document;
   const items = document.items;
@@ -282,6 +301,65 @@ export function CanvasWorkflowPanel({
   const inputs = (document.edges ?? []).filter((edge) => edge.target === node.id);
   const usage = stepUsage(catalog, document, node);
   const task = taskOf(node);
+  const media = state.role === "owner" && !shared;
+  const generation = node.kind === "generation" ? node : undefined;
+  const current = generation && currentVersion(document, generation);
+  const depth = generation?.settings?.operation === "depth";
+  const creative = !task && !depth;
+  const model =
+    generation && creative
+      ? selectedModel(catalog, generation.modality, generation.settings)
+      : undefined;
+  const config =
+    generation && model
+      ? resultSettings(model, generation.modality, generation.settings, follow)
+      : undefined;
+  const cost =
+    model && config?.estimated && model.estimated_credits != null
+      ? Math.ceil(model.estimated_credits * config.estimated)
+      : undefined;
+  const active =
+    progress.running && (progress.current === node.id || progress.active.includes(node.id));
+  const busy = active || (participating && !!step);
+  const branch = !!step?.agent_id && step.agent_id !== "/root";
+  const local = task && task !== "agent";
+  const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
+  const stopping = progress.remoteStatus === "cancelling";
+  const waiting =
+    queue ||
+    progress.remoteStatus === "queued" ||
+    step?.status === "pending" ||
+    step?.status === "queued";
+  const error = step?.error || generation?.error;
+  const action = error
+    ? "Retry"
+    : depth
+      ? "Extract depth"
+      : task
+        ? current
+          ? "Run again"
+          : local
+            ? "Process"
+            : "Run task"
+        : current
+          ? "Regenerate"
+          : "Generate";
+  const invalid = !!(
+    readonly ||
+    progress.running ||
+    !state.ready ||
+    !generation?.prompt.trim() ||
+    usage?.error ||
+    follow?.pending ||
+    follow?.error ||
+    config?.invalidDuration ||
+    config?.invalidSize ||
+    (creative && (generation?.settings?.model !== undefined || (catalog && !model?.configured))) ||
+    (task && !availableTasks(taskInputs(document, node.id)).includes(task)) ||
+    (depth &&
+      (inputs.length !== 1 ||
+        !items.some((item) => item.id === inputs[0].source && canvasOutputType(item) === "video")))
+  );
   const downstream = new Set([node.id]);
   for (let pass = 0; pass < items.length; pass++) {
     const count = downstream.size;
@@ -299,15 +377,17 @@ export function CanvasWorkflowPanel({
     <aside
       aria-label="Canvas properties"
       data-canvas-control
-      className="absolute inset-x-3 bottom-16 z-30 flex max-h-[55%] flex-col overflow-hidden rounded border border-border bg-card shadow-lg @min-[760px]/canvas:static @min-[760px]/canvas:max-h-full @min-[760px]/canvas:w-72 @min-[760px]/canvas:shrink-0 @min-[760px]/canvas:rounded-none @min-[760px]/canvas:border-y-0 @min-[760px]/canvas:border-r-0 @min-[760px]/canvas:shadow-none"
+      className="absolute inset-x-3 bottom-16 z-30 flex max-h-[66%] flex-col overflow-hidden rounded border border-border bg-card shadow-lg @min-[760px]/canvas:static @min-[760px]/canvas:max-h-full @min-[760px]/canvas:w-72 @min-[900px]/canvas:w-[332px] @min-[760px]/canvas:shrink-0 @min-[760px]/canvas:rounded-none @min-[760px]/canvas:border-y-0 @min-[760px]/canvas:border-r-0 @min-[760px]/canvas:shadow-none"
     >
-      <header className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border px-3">
+      <header className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-3">
         <Icon className="size-4 text-primary" />
         <h3 className="min-w-0 flex-1 truncate text-xs font-medium">
           {node.kind === "generation"
             ? task
               ? tasks[task].title
-              : `${node.modality[0].toUpperCase()}${node.modality.slice(1)} generation`
+              : depth
+                ? "Video depth"
+                : `${node.modality[0].toUpperCase()}${node.modality.slice(1)} generation`
             : node.kind === "frame"
               ? "Frame"
               : "Reference"}
@@ -316,7 +396,7 @@ export function CanvasWorkflowPanel({
           <X />
         </Button>
       </header>
-      <div className="min-h-0 overflow-y-auto overscroll-contain p-2 text-[11px]">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-3 text-xs">
         {node.locked && (
           <p className="mb-3 rounded-md bg-muted p-2 text-muted-foreground">
             Locked. Unlock this item to edit its properties.
@@ -324,7 +404,22 @@ export function CanvasWorkflowPanel({
         )}
         {node.kind === "generation" && (
           <>
-            <fieldset disabled={readonly} className="min-w-0 space-y-3">
+            <div className="space-y-3">
+              {!local && !depth && (
+                <div className="block font-medium">
+                  {task ? "Instructions" : "Prompt"}
+                  <CanvasTextarea
+                    inputRef={prompt}
+                    aria-label="Properties prompt"
+                    className="mt-1.5 block min-h-20 w-full resize-y rounded-lg border border-input bg-background p-2.5 font-normal leading-5 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    disabled={readonly}
+                    value={node.prompt}
+                    onText={(prompt) => patch({ prompt })}
+                    maxLength={20000}
+                    placeholder={task ? "What should the agent do?" : promptHints[node.modality]}
+                  />
+                </div>
+              )}
               <section aria-label="Generation inputs" className="space-y-2">
                 <div className="flex items-center gap-2">
                   <h4 className="flex-1 font-medium">
@@ -348,7 +443,11 @@ export function CanvasWorkflowPanel({
                     {candidates.map((item) => (
                       <CanvasMenuAction
                         key={item.id}
-                        disabled={usage?.blocked(item)}
+                        disabled={
+                          readonly ||
+                          usage?.blocked(item) ||
+                          (depth && (inputs.length > 0 || canvasOutputType(item) !== "video"))
+                        }
                         icon={itemIcon(item)}
                         onClick={() =>
                           store.change({
@@ -371,173 +470,103 @@ export function CanvasWorkflowPanel({
                     ))}
                   </CanvasMenu>
                 </div>
-                <ReferenceMeter usage={usage} />
+
                 {!inputs.length && (
                   <p className="rounded-lg border border-dashed border-border p-3 leading-5 text-muted-foreground">
                     Connect a note, reference or previous step to guide this result.
                   </p>
                 )}
-                <ul className="space-y-1">
-                  {inputs.map((edge) => {
-                    const input = items.find((item) => item.id === edge.source);
-                    if (!input) return null;
-                    const InputIcon = itemIcon(input);
-                    const name = canvasInputLabel(input);
-                    return (
-                      <li
-                        key={edge.id}
-                        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md bg-muted px-2 py-1"
-                      >
-                        <InputIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate" title={name}>
-                          {name}
-                        </span>
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`Disconnect ${name}`}
-                          onClick={() =>
-                            store.change({
-                              ...document,
-                              edges: document.edges?.filter((current) => current.id !== edge.id),
-                            })
-                          }
-                        >
-                          <Unplug />
-                        </Button>
-                        {!task && (
-                          <>
-                            <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
-                              Role
-                              <CanvasSelect
-                                aria-label={`Reference role for ${name}`}
-                                value={edge.role ?? "reference"}
-                                className="flex-1"
-                                onValueChange={(value) =>
-                                  store.change({
-                                    ...document,
-                                    edges: document.edges?.map((current) =>
-                                      current.id === edge.id
-                                        ? { ...current, role: value as typeof edge.role }
-                                        : current,
-                                    ),
-                                  })
-                                }
-                                options={[
-                                  "reference",
-                                  "style",
-                                  "composition",
-                                  "subject",
-                                  "mask",
-                                  "first_frame",
-                                  "last_frame",
-                                ].map((value) => ({ value, label: value.replaceAll("_", " ") }))}
-                              />
-                            </label>
-                            <label className="col-span-full flex min-w-0 items-center gap-2 text-muted-foreground">
-                              Strength
-                              <CanvasInput
-                                aria-label={`Reference strength for ${name}`}
-                                type="range"
-                                min={0}
-                                max={1}
-                                step={0.05}
-                                value={edge.strength ?? 1}
-                                onChange={(event) =>
-                                  store.change({
-                                    ...document,
-                                    edges: document.edges?.map((current) =>
-                                      current.id === edge.id
-                                        ? { ...current, strength: Number(event.target.value) }
-                                        : current,
-                                    ),
-                                  })
-                                }
-                                className="min-w-0 flex-1"
-                              />
-                              <span className="w-9 shrink-0 text-right tabular-nums">
-                                {Math.round((edge.strength ?? 1) * 100)}%
-                              </span>
-                            </label>
-                          </>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                <InspectorInputs
+                  store={store}
+                  node={node}
+                  media={media}
+                  onLocate={onLocate}
+                  readonly={!!readonly}
+                />
+                <ReferenceMeter compact usage={usage} />
               </section>
-              {!task && (
-                <details className="border-t border-border pt-3">
-                  <CanvasSummary>Settings</CanvasSummary>
-                  <div className="mt-3 space-y-3">
-                    {node.settings?.operation === "depth" ? (
-                      <DepthSettings
-                        settings={node.settings}
-                        change={(settings) => patch({ settings })}
-                      />
-                    ) : (
-                      <>
+              <fieldset
+                disabled={readonly}
+                className="min-w-0 space-y-3 border-t border-border pt-3"
+              >
+                {task ? (
+                  <TaskControls
+                    hideInputs
+                    task={task}
+                    node={node}
+                    store={store}
+                    disabled={!!readonly}
+                    onReference={onLocate}
+                  />
+                ) : depth ? (
+                  <>
+                    <p className="text-[11px] text-muted-foreground">
+                      Local · vid_depth · Requires one video
+                    </p>
+                    <DepthSettings
+                      settings={node.settings ?? {}}
+                      change={(settings) => patch({ settings })}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <CanvasCreativeSettings
+                      inspectorFields={
                         <FollowFields
+                          labeled
                           store={store}
                           nodeId={node.id}
                           follow={follow}
                           disabled={readonly}
                           change={(settings) => patch({ settings })}
                         />
-                        <CanvasCreativeSettings
-                          follow={follow}
-                          sessionId={store.sessionId}
-                          modality={node.modality}
-                          settings={node.settings}
-                          onChange={(settings) => patch({ settings })}
-                          disabled={readonly}
-                          server={state.serverRuns && state.role === "owner"}
+                      }
+                      follow={follow}
+                      sessionId={store.sessionId}
+                      modality={node.modality}
+                      settings={node.settings}
+                      onChange={(settings) => patch({ settings })}
+                      disabled={readonly}
+                      server={state.serverRuns && state.role === "owner"}
+                    />
+                    <details>
+                      <CanvasSummary>Advanced</CanvasSummary>{" "}
+                      <label className="block text-muted-foreground">
+                        Output
+                        <CanvasSelect
+                          aria-label="Generation output type"
+                          value={node.modality}
+                          className="mt-1 w-full"
+                          onValueChange={(value) =>
+                            patch({
+                              modality: value as "text" | "image" | "video" | "audio",
+                              settings: {
+                                ...node.settings,
+                                model: undefined,
+                                model_key: undefined,
+                                size: undefined,
+                                duration: undefined,
+                                duration_source: undefined,
+                                ratio: undefined,
+                                ratio_source: undefined,
+                              },
+                            })
+                          }
+                          options={["text", "image", "video", "audio"].map((value) => ({
+                            value,
+                            label: value,
+                          }))}
                         />
-                        <label className="block text-muted-foreground">
-                          Output
-                          <CanvasSelect
-                            aria-label="Generation output type"
-                            value={node.modality}
-                            className="mt-1 w-full"
-                            onValueChange={(value) =>
-                              patch({
-                                modality: value as "text" | "image" | "video" | "audio",
-                                settings: {
-                                  ...node.settings,
-                                  model: undefined,
-                                  model_key: undefined,
-                                  size: undefined,
-                                  duration: undefined,
-                                  duration_source: undefined,
-                                  ratio: undefined,
-                                  ratio_source: undefined,
-                                },
-                              })
-                            }
-                            options={["text", "image", "video", "audio"].map((value) => ({
-                              value,
-                              label: value,
-                            }))}
-                          />
-                        </label>
-                      </>
-                    )}
-                  </div>
-                </details>
-              )}
-            </fieldset>
-            <p className="mt-4 text-[11px] leading-5 text-muted-foreground">
-              {task ? (
-                tasks[task].hint
-              ) : node.settings?.operation === "depth" ? (
-                "Uses the local vid_depth extension and one connected video."
-              ) : (
-                <>
-                  Uses your configured {node.modality} model. Connected steps run first. Model usage
-                  and normal approvals apply.
-                </>
-              )}
-            </p>
+                      </label>
+                    </details>
+                  </>
+                )}
+              </fieldset>
+            </div>
+            {active && task === "agent" && progress.taskTurn && (
+              <TaskActivity sessionId={store.sessionId} turn={progress.taskTurn} />
+            )}
+            <InspectorResults store={store} node={node} media={media} readonly={!!readonly} />
             {node.status === "running" && !progress.running && (
               <p role="status" className="mt-3 text-muted-foreground">
                 {state.serverRuns
@@ -562,6 +591,10 @@ export function CanvasWorkflowPanel({
         )}
         {node.kind === "file" && (
           <>
+            <div className="mb-3 flex h-40 overflow-hidden rounded-lg bg-muted">
+              <CanvasFile sessionId={store.sessionId} item={node} />
+            </div>
+            {media && <MediaDetails sessionId={store.sessionId} file={node.file} />}
             <p className="break-words font-medium">{node.file.name}</p>
             <p className="mt-1 text-[11px] uppercase text-muted-foreground">{node.file.mime}</p>
             <Button
@@ -618,6 +651,84 @@ export function CanvasWorkflowPanel({
           </>
         )}
       </div>
+      {generation && media && (
+        <footer className="mt-auto shrink-0 space-y-2 border-t border-border bg-card p-3 text-[11px]">
+          {busy ? (
+            <div className="flex items-center gap-2">
+              <span role="status" className="min-w-0 flex-1 truncate text-primary">
+                {stopping
+                  ? "Stopping…"
+                  : waiting
+                    ? queue || "Queued…"
+                    : task
+                      ? "Processing…"
+                      : "Generating…"}
+              </span>
+              <GenerationElapsed />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={stopping}
+                onClick={() => void runner.cancel(branch ? node.id : undefined)}
+              >
+                <Square />
+                {local
+                  ? "Stop waiting"
+                  : task
+                    ? "Stop task"
+                    : branch
+                      ? "Stop branch"
+                      : "Stop workflow"}
+              </Button>
+            </div>
+          ) : (
+            <>
+              {error && (
+                <p className="max-h-16 overflow-y-auto break-words text-destructive">{error}</p>
+              )}
+              {!error && (
+                <p className="text-muted-foreground">
+                  {progress.running
+                    ? "Another step is running"
+                    : follow?.pending
+                      ? "Reading references…"
+                      : cost !== undefined
+                        ? `≈ ${cost} media credits · Excludes reasoning and retries`
+                        : creative
+                          ? "Runs in Chat · Model usage applies"
+                          : local || depth
+                            ? "Local processing"
+                            : "Runs in Chat"}
+                </p>
+              )}
+              <div className="flex gap-2">
+                {current && creative && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="Revise from properties"
+                    disabled={invalid || (!!current.file_id && !versionFile(document, current))}
+                    onClick={() =>
+                      void runner.run([node.id], { nodeId: node.id, versionId: current.id })
+                    }
+                  >
+                    Revise
+                  </Button>
+                )}
+                <Button
+                  className="h-9 flex-1 text-xs"
+                  aria-label={`${action} from properties`}
+                  disabled={invalid}
+                  onClick={() => void runner.run([node.id])}
+                >
+                  {action}
+                  <ArrowUpRight />
+                </Button>
+              </div>
+            </>
+          )}
+        </footer>
+      )}
     </aside>
   );
 }

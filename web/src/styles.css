@@ -681,3 +681,12 @@ a, summary { text-underline-offset: 3px; }
   from { opacity: .35; }
   to { opacity: 1; }
 }
+
+/* Contain horizontal history swipes only while pointing at the canvas. */
+html:has([data-canvas-viewport] > :hover) {
+  overscroll-behavior-x: none;
+}
+
+[data-canvas-viewport] > [role="toolbar"] {
+  overscroll-behavior-x: contain;
+}

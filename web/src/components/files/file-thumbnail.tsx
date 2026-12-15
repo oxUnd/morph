@@ -11,12 +11,15 @@ export function FileThumbnail({
   file,
   className,
   onImageSize,
+  previewVideo = false,
 }: {
   sessionId: string;
   file: ManagedFile;
   className?: string;
+  previewVideo?: boolean;
   onImageSize?: (size: { width: number; height: number }) => void;
 }) {
+  const [playing, setPlaying] = useState(false);
   const container = useRef<HTMLSpanElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
   const [failedUrl, setFailedUrl] = useState("");
@@ -79,6 +82,11 @@ export function FileThumbnail({
   return (
     <span
       ref={container}
+      onMouseEnter={() => {
+        if (previewVideo && video && !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+          setPlaying(true);
+      }}
+      onMouseLeave={() => setPlaying(false)}
       className={cn(
         "relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground",
         className,
@@ -100,6 +108,16 @@ export function FileThumbnail({
               onImageSize?.({ width: image.naturalWidth, height: image.naturalHeight });
           }}
           onError={() => setFailedUrl(url)}
+        />
+      )}
+      {playing && nearby && metadata.data?.stream_url && (
+        <video
+          muted
+          autoPlay
+          playsInline
+          loop
+          className="absolute inset-0 size-full object-cover"
+          src={api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)}
         />
       )}
     </span>
