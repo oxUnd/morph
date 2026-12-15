@@ -944,13 +944,13 @@ TEST_F(FastcgiCanvasTest, TasksUseOnlyMaterializedInputsInGenerationPlans)
 	cJSON *direct NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"node_ids":["task"]})");
 	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"node_ids":["next"]})");
 	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-	EXPECT_EQ(canvas_run_plan(parsed, direct, &plan), NB_ERR_INVAL);
-	ASSERT_EQ(canvas_run_plan(parsed, request, &plan), NB_OK);
+	EXPECT_EQ(canvas_run_plan(nullptr, owner, parsed, direct, &plan), NB_ERR_INVAL);
+	ASSERT_EQ(canvas_run_plan(nullptr, owner, parsed, request, &plan), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(plan, "steps")), 1);
 	cJSON *task = cJSON_GetArrayItem(cJSON_GetObjectItem(parsed, "items"), 1);
 	cJSON_DeleteItemFromObject(task, "output_ids");
 	cJSON *missing NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-	EXPECT_EQ(canvas_run_plan(parsed, request, &missing), NB_ERR_NOT_FOUND);
+	EXPECT_EQ(canvas_run_plan(nullptr, owner, parsed, request, &missing), NB_ERR_NOT_FOUND);
 	cJSON *settings = cJSON_GetObjectItem(task, "settings");
 	ASSERT_TRUE(cJSON_AddStringToObject(settings, "model_key", "video"));
 	EXPECT_EQ(canvas_document_validate(parsed), NB_ERR_INVAL);
@@ -967,7 +967,7 @@ TEST_F(FastcgiCanvasTest, DurablePlanAndResultSelectionRetainTheChosenTurnAsset)
 	cJSON *parsed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(document);
 	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"node_ids":["next"]})");
 	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-	ASSERT_EQ(canvas_run_plan(parsed, request, &plan), NB_OK);
+	ASSERT_EQ(canvas_run_plan(nullptr, owner, parsed, request, &plan), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(plan, "steps")), 2);
 	char fingerprint[65];
 	ASSERT_EQ(canvas_run_fingerprint(parsed, "image", fingerprint), NB_OK);
@@ -1361,6 +1361,65 @@ TEST_F(FastcgiCanvasTest, NumberedImageEditsValidateBoundsIdentityAndPinnedSourc
 	});
 }
 
+TEST_F(FastcgiCanvasTest, ReuseRequiresAnUnbrokenChainAndNeverSkipsExplicitTargets)
+{
+	cJSON *doc NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+"format":"morph.canvas","version":1,"items":[
+{"id":"a","kind":"generation","modality":"text","prompt":"A","status":"completed",
+"output_text":"First","x":0,"y":0,"width":360,"height":440},
+{"id":"b","kind":"generation","modality":"text","prompt":"B","status":"completed",
+"output_text":"Second","x":400,"y":0,"width":360,"height":440},
+{"id":"c","kind":"generation","modality":"text","prompt":"C","status":"completed",
+"output_text":"Third","x":800,"y":0,"width":360,"height":440}],
+"edges":[{"id":"ab","source":"a","target":"b","type":"text"},
+{"id":"bc","source":"b","target":"c","type":"text"}]})");
+	cJSON *items = cJSON_GetObjectItem(doc, "items");
+	for (cJSON *item = items->child; item; item = item->next) {
+		char fingerprint[65];
+		const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(item, "id"));
+		ASSERT_EQ(canvas_run_fingerprint(doc, id, fingerprint), NB_OK);
+		ASSERT_NE(cJSON_AddStringToObject(item, "fingerprint", fingerprint), nullptr);
+	}
+
+	auto check = [&](const char *targets, int completed) {
+		cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(targets);
+		cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+		ASSERT_EQ(canvas_run_plan(nullptr, owner, doc, request, &plan), NB_OK);
+		EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(plan, "completed")), completed);
+		cJSON *steps = cJSON_GetObjectItem(plan, "steps");
+		ASSERT_EQ(cJSON_GetArraySize(steps), 3);
+		if (completed == 2) {
+			cJSON *target = cJSON_GetArrayItem(steps, 2);
+			ASSERT_EQ(canvas_run_check_inputs(nullptr, owner, doc, steps, target),
+				NB_OK);
+			cJSON *parent = cJSON_GetArrayItem(items, 1);
+			ASSERT_NE(cJSON_AddStringToObject(parent, "active_version", "changed"),
+				nullptr);
+			EXPECT_EQ(canvas_run_check_inputs(nullptr, owner, doc, steps, target),
+				NB_ERR_STALE);
+			cJSON_DeleteItemFromObject(parent, "active_version");
+		}
+
+		int index = 0;
+		for (cJSON *step = steps->child; step; step = step->next) {
+			EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(step, "status")),
+				index < completed ? "reused" : "pending");
+			index++;
+		}
+	};
+
+	const char *last = R"({"node_ids":["c"]})";
+	check(last, 2);
+	check(R"({"node_ids":["c","b"]})", 1);
+	check(R"({"node_ids":["c","a"]})", 0);
+	cJSON *first = cJSON_GetArrayItem(items, 0);
+	ASSERT_TRUE(cJSON_SetValuestring(cJSON_GetObjectItem(first, "prompt"), "Changed"));
+	check(last, 0);
+	ASSERT_TRUE(cJSON_SetValuestring(cJSON_GetObjectItem(first, "prompt"), "A"));
+	cJSON_DeleteItemFromObject(first, "output_text");
+	check(last, 0);
+}
+
 TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnectionsChange)
 {
 	const char *document = R"({"format":"morph.canvas","version":1,"items":[
@@ -1378,7 +1437,7 @@ TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnec
 "request_id":"frozen-run","node_ids":["dependent","independent"]})");
 	cJSON_AddStringToObject(request, "revision", board.revision);
 	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-	ASSERT_EQ(canvas_run_plan(parsed, request, &plan), NB_OK);
+	ASSERT_EQ(canvas_run_plan(nullptr, owner, parsed, request, &plan), NB_OK);
 	cJSON *planned_steps = cJSON_GetObjectItem(plan, "steps");
 	ASSERT_EQ(cJSON_GetArraySize(planned_steps), 3);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(cJSON_GetArrayItem(planned_steps, 0),
@@ -1409,10 +1468,10 @@ TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnec
 		R"({"run_id":"frozen-run","node_id":"dependent"})");
 	char *blocked NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
-		false, &blocked), NB_ERR_AGAIN);
+		false, &blocked, nullptr), NB_ERR_IN_PROGRESS);
 	cJSON_ReplaceItemInObjectCaseSensitive(claim, "node_id", cJSON_CreateString("independent"));
 	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
-		false, &blocked), NB_ERR_STALE);
+		false, &blocked, nullptr), NB_ERR_STALE);
 	char *cancelled NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
 		"frozen-run", "first", &cancelled), NB_OK);
@@ -1434,7 +1493,7 @@ TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnec
 	EXPECT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
 		"frozen-run", "independent", &blocked), NB_ERR_UNSUPPORTED);
 	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
-		false, &blocked), NB_ERR_UNSUPPORTED);
+		false, &blocked, nullptr), NB_ERR_UNSUPPORTED);
 	char *retained NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "frozen-run",
 		&retained), NB_OK);

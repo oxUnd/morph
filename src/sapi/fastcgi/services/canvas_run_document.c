@@ -143,42 +143,6 @@ static int run_visit(const cJSON *document, const char *id, cJSON *visited, cJSO
 	return NB_OK;
 }
 
-int canvas_run_plan(const cJSON *document, const cJSON *request, cJSON **out)
-{
-	int rc = canvas_document_validate(document);
-	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
-	if (rc || !out || *out || !cJSON_IsArray(targets) || !cJSON_GetArraySize(targets) ||
-	    cJSON_GetArraySize(targets) > 300)
-		return rc ? rc : NB_ERR_INVAL;
-
-	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	cJSON *visited NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
-	cJSON *steps = plan ? cJSON_AddArrayToObject(plan, "steps") : NULL;
-	if (!steps || !visited)
-		return NB_ERR_NOMEM;
-
-	for (const cJSON *target = targets->child; target; target = target->next) {
-		const char *id = cJSON_GetStringValue(target);
-		const cJSON *node = id ? run_item(document, id) : NULL;
-		if (!node || run_task(node) || strcmp(run_text(node, "kind"), "generation"))
-			return NB_ERR_INVAL;
-
-		rc = run_visit(document, id, visited, steps);
-		if (rc)
-			return rc;
-	}
-
-	if (!cJSON_AddStringToObject(plan, "status", "queued") ||
-	    !cJSON_AddNumberToObject(plan, "completed", 0) ||
-	    !cJSON_AddNumberToObject(plan, "total", cJSON_GetArraySize(steps)) ||
-	    !cJSON_AddItemToObject(plan, "request", cJSON_Duplicate(request, true)))
-		return NB_ERR_NOMEM;
-
-	*out = plan;
-	plan = NULL;
-	return NB_OK;
-}
-
 static const cJSON *run_file(const cJSON *document, const cJSON *item)
 {
 	if (!strcmp(run_text(item, "kind"), "file"))
@@ -275,6 +239,193 @@ static void run_descriptor_cleanup(int *fd)
 {
 	if (*fd >= 0)
 		close(*fd);
+}
+
+static int run_output_ready(struct fcgi_bridge *bridge, const char *actor,
+			    const cJSON *document, const cJSON *node, bool *ready)
+{
+	*ready = false;
+	if (!strcmp(run_text(node, "modality"), "text")) {
+		*ready = *run_text(node, "output_text") != 0;
+		return NB_OK;
+	}
+
+	const cJSON *file = run_file(document, node);
+	if (!file)
+		return NB_OK;
+
+	char workspace[PATH_MAX], output[PATH_MAX];
+	int rc = fcgi_bridge_file_roots(bridge, actor, workspace, output, sizeof(workspace));
+	if (rc)
+		return rc;
+
+	const char *root = run_text(file, "root");
+	const char *mount = !strcmp(root, "workspace") ? workspace :
+			    !strcmp(root, "output") ? output : NULL;
+	if (!mount)
+		return NB_ERR_INVAL;
+
+	int fd NB_CLEANUP(run_descriptor_cleanup) = -1;
+	struct stat info = {0};
+	rc = fcgi_open_under(&fd, &info, mount, run_text(file, "path"));
+	if (rc == NB_ERR_NOT_FOUND)
+		return NB_OK;
+
+	if (rc)
+		return rc;
+
+	if (!S_ISREG(info.st_mode) || info.st_nlink != 1)
+		return NB_ERR_NOT_PERMITTED;
+
+	*ready = info.st_size > 0;
+	return NB_OK;
+}
+
+/* run_visit emits dependencies first. A pending ancestor invalidates the whole
+ * dependent chain even when its previous output still matches a fingerprint. */
+static int run_reuse(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
+		     const cJSON *targets, cJSON *steps, int *completed)
+{
+	cJSON *reused NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	if (!reused)
+		return NB_ERR_NOMEM;
+
+	for (cJSON *step = steps->child; step; step = step->next) {
+		const char *id = run_text(step, "node_id");
+		const cJSON *node = run_item(document, id);
+		if (run_contains(targets, id) || strcmp(run_text(node, "status"), "completed"))
+			continue;
+
+		const cJSON *inputs = cJSON_GetObjectItemCaseSensitive(step, "dependencies");
+		const cJSON *input = inputs->child;
+		while (input && run_contains(reused, cJSON_GetStringValue(input)))
+			input = input->next;
+
+		if (input)
+			continue;
+
+		char fingerprint[65];
+		int rc = canvas_run_fingerprint(document, id, fingerprint);
+		if (rc)
+			return rc;
+
+		if (strcmp(run_text(node, "fingerprint"), fingerprint))
+			continue;
+
+		bool ready = false;
+		rc = run_output_ready(bridge, actor, document, node, &ready);
+		if (rc)
+			return rc;
+
+		if (!ready)
+			continue;
+
+		cJSON *key NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateString(id);
+		if (!key || !cJSON_AddItemToArray(reused, key))
+			return NB_ERR_NOMEM;
+
+		key = NULL;
+		if (!cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(step, "status"),
+					  "reused") ||
+		    !cJSON_AddStringToObject(step, "fingerprint", fingerprint) ||
+		    !cJSON_AddStringToObject(step, "active_version",
+					     run_text(node, "active_version")))
+			return NB_ERR_NOMEM;
+	}
+
+	*completed = cJSON_GetArraySize(reused);
+	return NB_OK;
+}
+
+int canvas_run_check_inputs(struct fcgi_bridge *bridge, const char *actor,
+			    const cJSON *document, const cJSON *steps, const cJSON *step)
+{
+	/* Walk backwards so shared ancestors are checked once per claim. */
+	cJSON *needed NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(step, "dependencies"), true);
+	if (!needed)
+		return NB_ERR_NOMEM;
+
+	for (const cJSON *entry = step; entry != steps->child;) {
+		entry = entry->prev;
+		const char *id = run_text(entry, "node_id");
+		if (strcmp(run_text(entry, "status"), "reused") || !run_contains(needed, id))
+			continue;
+
+		const cJSON *node = run_item(document, id);
+		char fingerprint[65];
+		int rc = canvas_run_fingerprint(document, id, fingerprint);
+		if (rc)
+			return rc;
+
+		if (strcmp(run_text(node, "status"), "completed") ||
+		    strcmp(run_text(node, "fingerprint"), fingerprint) ||
+		    strcmp(run_text(entry, "fingerprint"), fingerprint) ||
+		    strcmp(run_text(entry, "active_version"), run_text(node, "active_version")))
+			return NB_ERR_STALE;
+
+		bool ready = false;
+		rc = run_output_ready(bridge, actor, document, node, &ready);
+		if (rc || !ready)
+			return rc ? rc : NB_ERR_STALE;
+
+		const cJSON *inputs = cJSON_GetObjectItemCaseSensitive(entry, "dependencies");
+		for (const cJSON *input = inputs ? inputs->child : NULL; input;
+		     input = input->next) {
+			if (run_contains(needed, cJSON_GetStringValue(input)))
+				continue;
+
+			cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(input, true);
+			if (!copy || !cJSON_AddItemToArray(needed, copy))
+				return NB_ERR_NOMEM;
+
+			copy = NULL;
+		}
+	}
+
+	return NB_OK;
+}
+
+int canvas_run_plan(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
+		    const cJSON *request, cJSON **out)
+{
+	int rc = canvas_document_validate(document);
+	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
+	if (rc || !out || *out || !cJSON_IsArray(targets) || !cJSON_GetArraySize(targets) ||
+	    cJSON_GetArraySize(targets) > 300)
+		return rc ? rc : NB_ERR_INVAL;
+
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	cJSON *visited NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	cJSON *steps = plan ? cJSON_AddArrayToObject(plan, "steps") : NULL;
+	if (!steps || !visited)
+		return NB_ERR_NOMEM;
+
+	for (const cJSON *target = targets->child; target; target = target->next) {
+		const char *id = cJSON_GetStringValue(target);
+		const cJSON *node = id ? run_item(document, id) : NULL;
+		if (!node || run_task(node) || strcmp(run_text(node, "kind"), "generation"))
+			return NB_ERR_INVAL;
+
+		rc = run_visit(document, id, visited, steps);
+		if (rc)
+			return rc;
+	}
+
+	int completed = 0;
+	rc = run_reuse(bridge, actor, document, targets, steps, &completed);
+	if (rc)
+		return rc;
+
+	if (!cJSON_AddStringToObject(plan, "status", "queued") ||
+	    !cJSON_AddNumberToObject(plan, "completed", completed) ||
+	    !cJSON_AddNumberToObject(plan, "total", cJSON_GetArraySize(steps)) ||
+	    !cJSON_AddItemToObject(plan, "request", cJSON_Duplicate(request, true)))
+		return NB_ERR_NOMEM;
+
+	*out = plan;
+	plan = NULL;
+	return NB_OK;
 }
 
 static const cJSON *run_source(const cJSON *document, const cJSON *node, const char *mode,

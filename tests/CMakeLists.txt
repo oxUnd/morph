@@ -203,7 +203,19 @@ set_target_properties(morph-tests PROPERTIES
 add_dependencies(morph-tests morph-data)
 if(TARGET morph-fastcgi)
 	target_sources(morph-tests PRIVATE test_fastcgi_auth.cpp
-		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/auth.c)
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/auth.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/fcgi_io.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/handlers/files.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/handlers/file_operations.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/handlers/file_upload_session.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/file_journal.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/file_tools.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/file_worker.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/video_clip.c)
+	get_directory_property(test_fcgi_libraries DIRECTORY ${CMAKE_SOURCE_DIR}/src/sapi/fastcgi
+		DEFINITION FCGI_LIBRARIES)
+	target_link_directories(morph-tests PRIVATE $<TARGET_PROPERTY:morph-fastcgi,LINK_DIRECTORIES>)
+	target_link_libraries(morph-tests PRIVATE ${test_fcgi_libraries})
 	target_include_directories(morph-tests PRIVATE
 		$<TARGET_PROPERTY:morph-fastcgi,INCLUDE_DIRECTORIES>)
 endif()

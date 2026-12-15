@@ -626,16 +626,22 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         assert status == 200 and json.loads(raw)['model'] == 'api-test', (status, raw)
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
         saved = json.loads(raw)['nodes'][0]
-        status, _, raw = call(endpoint, 'POST', route + '/runs', {
-            'request_id': 'chat-variants', 'revision': saved['revision'],
-            'node_ids': ['combined']}, extra=auth)
+        request = {'request_id': 'chat-variants', 'revision': saved['revision'],
+                   'node_ids': ['combined']}
+        status, _, raw = call(endpoint, 'POST', route + '/plan', request, extra=auth)
+        assert status == 200, (status, raw)
+        assert [s['status'] for s in json.loads(raw)['steps']] == [
+            'reused', 'reused', 'pending'], raw
+        status, _, raw = call(endpoint, 'POST', route + '/runs', request, extra=auth)
         assert status == 200, (status, raw)
         run = json.loads(raw)
         variant_turn = run['value']['turn_id']
         spawned = set()
         finished = set()
         stages = {}
-        root_stage = 'reuse'
+        assert run['value']['completed'] == 2, run
+        assert [s['status'] for s in run['value']['steps']] == [
+            'reused', 'reused', 'pending'], run
         root_done = False
         deadline = time.monotonic() + 15
         while not root_done and time.monotonic() < deadline:
@@ -660,10 +666,6 @@ def verify_canvas_runs(call, endpoint, auth, owner):
                     release.set()
                     held.remove(release)
                     finished.add(variant)
-            elif root_stage == 'reuse':
-                tools(release, [('reuse-' + name, 'canvas_run', {
-                    'run_id': run['id'], 'node_id': name}) for name in ['first', 'second']])
-                root_stage = 'workers'
             elif len(finished) == 2:
                 release.delta = {'content': 'Both Canvas variants are ready.'}
                 release.set()

@@ -13,6 +13,7 @@
 #include <nb/str.h>
 #include <nb/thread.h>
 #include <nb/time.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -222,7 +223,7 @@ static int execution_reference_check(const cJSON *document, const cJSON *node,
 }
 
 static int execution_models_validate(struct fcgi_bridge *bridge, const char *session,
-				     const char *actor, const cJSON *document, const cJSON *plan,
+				     const char *actor, cJSON *document, const cJSON *plan,
 				     const cJSON *request, bool preview,
 				     struct canvas_reference_error *error)
 {
@@ -235,10 +236,21 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(plan, "steps");
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
 	for (cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
-		const cJSON *node = NULL;
-		for (const cJSON *item = items ? items->child : NULL; item; item = item->next) {
+		if (execution_done(step))
+			continue;
+
+		cJSON *node = NULL;
+		for (cJSON *item = items ? items->child : NULL; item; item = item->next) {
 			if (!strcmp(execution_text(item, "id"), execution_text(step, "node_id")))
 				node = item;
+		}
+
+		/* This private validation copy must not supply a pending step's old
+		 * media to downstream format/duration inference. */
+		if (node && strcmp(execution_text(request, "revision_node"),
+				   execution_text(node, "id"))) {
+			cJSON_DeleteItemFromObjectCaseSensitive(node, "versions");
+			cJSON_DeleteItemFromObjectCaseSensitive(node, "output_ids");
 		}
 
 		const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
@@ -364,7 +376,7 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 
 	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
 	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	rc = canvas_run_plan(document, request, &plan);
+	rc = canvas_run_plan(bridge, actor, document, request, &plan);
 	if (rc == NB_OK)
 		rc = execution_models_validate(bridge, session, actor, document, plan, request,
 					       preview, error);
@@ -435,17 +447,17 @@ static bool execution_dependencies_known(const cJSON *steps)
 	return true;
 }
 
-static bool execution_ready(const cJSON *steps, const cJSON *step)
+static const char *execution_blocker(const cJSON *steps, const cJSON *step)
 {
 	const cJSON *dependencies = cJSON_GetObjectItemCaseSensitive(step, "dependencies");
 	for (const cJSON *dependency = dependencies ? dependencies->child : NULL; dependency;
 	     dependency = dependency->next) {
 		const cJSON *input = execution_step(steps, cJSON_GetStringValue(dependency));
 		if (!input || !execution_done(input))
-			return false;
+			return cJSON_GetStringValue(dependency);
 	}
 
-	return true;
+	return NULL;
 }
 
 static int execution_return(cJSON *record, char **out)
@@ -585,8 +597,9 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 		    "inputs. Use fork_turns=none and model_key for a configured text choice, "
 		    "including model_key=\"\" for default text; media "
 		    "tools receive model_key except vid_depth, which uses only its exact fields. "
-		    "Root claims may only reuse already "
-		    "completed dependencies. Follow configured thread limits and collect workers "
+		    "The server already marked valid dependencies reused. Skip those steps. "
+		    "Only dispatch pending steps after all inputs are completed or reused. "
+		    "Follow configured thread limits and collect workers "
 		    "before dispatching more branches. Call "
 		    "canvas_result({run_id:\"%s\",node_id:...,text:... or asset_id:...}) for every "
 		    "chosen output. Do not invent assets or claim dependency steps before their "
@@ -629,16 +642,10 @@ static int execution_progress_value(cJSON *record)
 	return NB_OK;
 }
 
-static int execution_progress(struct session_store *store, cJSON *record)
-{
-	int rc = execution_progress_value(record);
-	/* The owning Chat turn may still be collecting child results. */
-	return rc ? rc : execution_save(store, record);
-}
-
 static int execution_task_once(struct fcgi_bridge *bridge, struct session_store *store,
 			       const char *session, const struct tool_runtime_context *runtime,
-			       const cJSON *request, bool complete, char **out)
+			       const cJSON *request, bool complete, char **out,
+			       struct canvas_reference_error *diagnostic)
 {
 	const char *actor = runtime->user_id;
 	const char *id = execution_text(request, "run_id");
@@ -680,8 +687,15 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	if (!frozen_dependencies && !complete)
 		return NB_ERR_UNSUPPORTED;
 
-	if (frozen_dependencies && !execution_ready(steps, step))
-		return NB_ERR_AGAIN;
+	const char *blocker = frozen_dependencies ? execution_blocker(steps, step) : NULL;
+	if (blocker) {
+		if (diagnostic)
+			snprintf(diagnostic->message, sizeof(diagnostic->message),
+				 "Dependency %s is not ready. Complete it before claiming this "
+				 "step. Do not retry until its status changes.", blocker);
+
+		return NB_ERR_IN_PROGRESS;
+	}
 
 	if (cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(node, "versions")) >= 300 &&
 	    !complete)
@@ -753,6 +767,10 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	    (execution_integer(step, "variant") && owned))
 		return NB_ERR_BUSY;
 
+	rc = canvas_run_check_inputs(bridge, actor, document, steps, step);
+	if (rc)
+		return rc;
+
 	char definition[65], fingerprint[65];
 	rc = canvas_run_definition(document, node_id, definition);
 	if (!rc && strcmp(definition, execution_text(step, "definition")))
@@ -764,7 +782,6 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	if (rc || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "locked")))
 		return rc ? rc : NB_ERR_NOT_PERMITTED;
 
-
 	for (const cJSON *other = steps->child; other; other = other->next) {
 		if (other != step && !strcmp(execution_text(other, "status"), "running") &&
 		    !strcmp(execution_text(other, "turn_id"), runtime->turn_id) &&
@@ -773,23 +790,6 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	}
 
 	const cJSON *original_request = cJSON_GetObjectItemCaseSensitive(value, "request");
-	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(original_request, "node_ids");
-	bool target = false;
-	for (const cJSON *item = targets ? targets->child : NULL; item; item = item->next) {
-		if (cJSON_IsString(item) && !strcmp(item->valuestring, node_id))
-			target = true;
-	}
-
-	if (!target && !execution_integer(step, "variant") &&
-	    !strcmp(execution_text(node, "status"), "completed") &&
-	    !strcmp(execution_text(node, "fingerprint"), fingerprint)) {
-		if (!execution_set(step, "status", "reused"))
-			return NB_ERR_NOMEM;
-
-		rc = execution_progress(store, record);
-		return rc ? rc : execution_return(record, out);
-	}
-
 	if (runtime->agent_depth <= 0 || !strcmp(agent, "/root"))
 		return NB_ERR_NOT_PERMITTED;
 
@@ -863,11 +863,12 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 
 int canvas_execution_task(struct fcgi_bridge *bridge, struct session_store *store,
 			  const char *session, const struct tool_runtime_context *runtime,
-			  const cJSON *request, bool complete, char **out)
+			  const cJSON *request, bool complete, char **out,
+			  struct canvas_reference_error *diagnostic)
 {
 	for (int attempt = 0; attempt < 4; attempt++) {
 		int rc = execution_task_once(bridge, store, session, runtime, request, complete,
-					     out);
+					     out, diagnostic);
 		if (rc != NB_ERR_AGAIN)
 			return rc;
 	}

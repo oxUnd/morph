@@ -1110,6 +1110,14 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+During preview and submission the server checks dependencies in order. It marks
+a completed input as reused when its fingerprint still matches, its result is
+available and its own dependencies are reusable. Explicit targets always run.
+Chat workers skip reused steps. The server rechecks reused inputs at claim time.
+If canvas_run reports canvas_dependency_pending, finish the named dependency
+before claiming the downstream step again. A revision conflict requires a fresh
+inspection of the board.
+
 The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
 Expand it to locate a step or inspect an error. Open Chat to answer questions
@@ -1577,7 +1585,7 @@ Chat is the only generation execution entry point. Canvas starts a normal turn
 in its owning conversation, including an empty one; process/tool events and
 approvals remain in Chat. Every newly executed step and variant runs in a Chat
 child-agent turn under configured agent/account limits; the root coordinates
-and may reuse matching completed dependencies. For a configured text choice, spawn_agent uses
+and skips reused steps. For a configured text choice, spawn_agent uses
 fork_turns="none" and model_key (mutually exclusive with raw model); the complete
 connection is independently bound and retained across follow-up/recovery. Text
 claims verify the actual complete configured connection, including Default.
@@ -1700,8 +1708,8 @@ node_ids at the inspected revision with request_id. `canvas_run` prepares that
 request within the current Chat turn (identical ID retries replay), or cancels via
 cancel_run. `canvas_run({run_id,node_id})` claims a dependency-ready step and returns
 exact inputs/settings and a structured contract; it never calls a model. New
-execution claims require a Chat child; the root only coordinates or reuses
-matching completed dependencies. `canvas_result({run_id,node_id,text or asset_id})`
+execution claims require a Chat child; the root coordinates and skips
+reused steps. `canvas_result({run_id,node_id,text or asset_id})`
 records only the claiming agent turn's chosen output; media must be its own ready
 asset from an approved tool call with matching hard parameters. Each variant needs
 a fresh agent turn. Optional revision_node/revision_version

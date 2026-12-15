@@ -36,7 +36,8 @@ int canvas_execution_bind(struct session_store *store, const char *session, cons
 			  const char *id, const char *turn, char **out);
 int canvas_execution_task(struct fcgi_bridge *bridge, struct session_store *store,
 			  const char *session, const struct tool_runtime_context *runtime,
-			  const cJSON *request, bool complete, char **out);
+			  const cJSON *request, bool complete, char **out,
+			  struct canvas_reference_error *diagnostic);
 int canvas_execution_tools_register(struct tool_registry *tools, struct tool_context *context,
 				    struct fcgi_bridge *bridge, struct session_store *store);
 

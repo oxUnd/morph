@@ -146,6 +146,14 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+During preview and submission the server checks dependencies in order. It marks
+a completed input as reused when its fingerprint still matches, its result is
+available and its own dependencies are reusable. Explicit targets always run.
+Chat workers skip reused steps. The server rechecks reused inputs at claim time.
+If canvas_run reports canvas_dependency_pending, finish the named dependency
+before claiming the downstream step again. A revision conflict requires a fresh
+inspection of the board.
+
 The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
 Expand it to locate a step or inspect an error. Open Chat to answer questions
@@ -357,7 +365,7 @@ Create, Finals and Close stay on the single-row top bar.
   cancellation use the ordinary Chat lifecycle. Canvas never owns an LLM loop or
   starts hidden runtime sessions. Every new generation step/variant executes in a
   Chat child-agent turn under configured agent/account limits. The root coordinates
-  and may reuse matching completed dependencies, but cannot claim new execution.
+  and skips reused steps, but cannot claim new execution.
   Configured text aliases use spawn_agent with fork_turns=none and model_key;
   idle workers can receive followup_task for a fresh turn. Text claims verify the
   actual complete configured connection, including the configured default.
@@ -560,7 +568,7 @@ conversation's registered generated files.
 use the same atomic revision and invalidation rules. `canvas_plan` previews a
 revision-bound run; `canvas_run` prepares it inside the active root Chat turn, then
 Chat children claim ready steps with run_id/node_id and receive structured contracts.
-The root may only reuse completed inputs, not claim new execution. It never executes
+The root skips reused inputs and cannot claim new execution. It never executes
 a model. `canvas_result` records the claiming agent turn's text or exact ready
 artifact from an approved call with matching hard parameters. Chat's existing
 agents provide parallelism and cancellation.

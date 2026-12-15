@@ -322,6 +322,83 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(step, "versions")), 1);
 }
 
+TEST_F(FastcgiRuntimeTest, RetouchClaimsSavedPosterWithoutUpstreamAgent)
+{
+	char actor[64] = {};
+	ASSERT_EQ(store_install_user(store, "retouch-owner", "poster-test-password", actor), NB_OK);
+	const char *session = "retouch-session";
+	ASSERT_EQ(store_session_attach(store, actor, session, 1), NB_OK);
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"poster","kind":"generation","modality":"image","prompt":"Winter",
+"x":0,"y":0,"width":360,"height":440},
+{"id":"edit","kind":"generation","modality":"image","prompt":"Improve typography",
+"x":400,"y":0,"width":360,"height":440}],
+"edges":[{"id":"reference","source":"poster","target":"edit","type":"image"}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, session, actor, "0", source, &board), NB_OK);
+	char workspace[PATH_MAX], output[PATH_MAX], asset[64] = {}, fingerprint[65];
+	ASSERT_EQ(fcgi_bridge_file_roots(bridge, actor, workspace, output, sizeof(output)), NB_OK);
+	std::filesystem::create_directories(output);
+	const std::string path = std::string(output) + "/poster.png";
+	std::ofstream(path) << "fixture";
+	ASSERT_EQ(store_artifact_register_generated(store, actor, session, "image", "image/png",
+		"poster.png", (std::string(actor) + "/poster.png").c_str(), 7,
+		R"({"turn_id":"poster-turn","tool":"img_gen"})", asset), NB_OK);
+	cJSON *original NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(source);
+	ASSERT_EQ(canvas_run_fingerprint(original, "poster", fingerprint), NB_OK);
+	ASSERT_EQ(canvas_run_record(store, session, actor, "poster", "poster-turn", "Done",
+		fingerprint, asset, nullptr), NB_OK);
+
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, session, actor, &saved), NB_OK);
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved.document);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"request_id":"retouch","node_ids":["edit"]})");
+	cJSON_AddStringToObject(request, "revision", saved.revision);
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_plan(bridge, actor, document, request, &plan), NB_OK);
+	ASSERT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(plan, "completed")), 1);
+	cJSON *steps = cJSON_GetObjectItem(plan, "steps");
+	ASSERT_EQ(cJSON_GetArraySize(steps), 2);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(steps, 0),
+		"status")), "reused");
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, session, actor, "run", "retouch", "0", plan, &run),
+		NB_OK);
+	char *bound NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_execution_bind(store, session, actor, "retouch", "root-turn", &bound),
+		NB_OK);
+
+	struct tool_runtime_context worker = {};
+	worker.user_id = actor;
+	worker.agent_depth = 1;
+	worker.agent_id = "/root/edit";
+	worker.turn_id = "edit-turn";
+	worker.root_session_id = 1;
+	cJSON *claim NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"run_id":"retouch","node_id":"edit"})");
+	char *result NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	std::filesystem::rename(path, path + ".hidden");
+	EXPECT_EQ(canvas_execution_task(bridge, store, session, &worker, claim, false,
+		&result, nullptr), NB_ERR_STALE);
+	std::filesystem::rename(path + ".hidden", path);
+	ASSERT_EQ(canvas_execution_task(bridge, store, session, &worker, claim, false,
+		&result, nullptr), NB_OK);
+	cJSON *claimed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result);
+	cJSON *value = cJSON_GetObjectItem(claimed, "value");
+	cJSON *edit = cJSON_GetArrayItem(cJSON_GetObjectItem(value, "steps"), 1);
+	cJSON *contract = cJSON_GetObjectItem(edit, "contract");
+	cJSON *args = cJSON_GetObjectItem(contract, "parameters");
+	cJSON *images = cJSON_GetObjectItem(args, "reference_images");
+	ASSERT_EQ(cJSON_GetArraySize(images), 1);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetArrayItem(images, 0)), path.c_str());
+
+	ASSERT_TRUE(std::filesystem::remove(path));
+	cJSON *missing NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_plan(bridge, actor, document, request, &missing), NB_OK);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(missing, "completed")), 0);
+}
+
 TEST_F(FastcgiRuntimeTest, VideoWaitsForVisualAndRequiresItsGeneratedImage)
 {
 	char actor[64] = {};
@@ -341,7 +418,7 @@ TEST_F(FastcgiRuntimeTest, VideoWaitsForVisualAndRequiresItsGeneratedImage)
 		R"({"request_id":"rain","node_ids":["film","visual"]})");
 	cJSON_AddStringToObject(request, "revision", board.revision);
 	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
-	ASSERT_EQ(canvas_run_plan(document, request, &plan), NB_OK);
+	ASSERT_EQ(canvas_run_plan(bridge, actor, document, request, &plan), NB_OK);
 	cJSON *steps = cJSON_GetObjectItem(plan, "steps");
 	ASSERT_EQ(cJSON_GetArraySize(steps), 2);
 	cJSON *visual = cJSON_GetArrayItem(steps, 0);
@@ -359,8 +436,11 @@ TEST_F(FastcgiRuntimeTest, VideoWaitsForVisualAndRequiresItsGeneratedImage)
 	cJSON *claim NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
 		R"({"run_id":"rain","node_id":"film"})");
 	char *result NB_CLEANUP(nb_charp_cleanup) = nullptr;
-	ASSERT_EQ(canvas_execution_task(bridge, store, session, &worker, claim, false, &result),
-		NB_ERR_AGAIN);
+	struct canvas_reference_error diagnostic = {};
+	ASSERT_EQ(canvas_execution_task(bridge, store, session, &worker, claim, false,
+		&result, &diagnostic), NB_ERR_IN_PROGRESS);
+	EXPECT_NE(std::string(diagnostic.message).find("visual"), std::string::npos);
+	EXPECT_EQ(result, nullptr);
 
 	char workspace[PATH_MAX], output[PATH_MAX], asset[64] = {}, fingerprint[65];
 	ASSERT_EQ(fcgi_bridge_file_roots(bridge, actor, workspace, output, sizeof(output)), NB_OK);
@@ -380,8 +460,8 @@ TEST_F(FastcgiRuntimeTest, VideoWaitsForVisualAndRequiresItsGeneratedImage)
 	char *saved NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_resource_put(store, session, actor, "run", "rain", revision, plan,
 		&saved), NB_OK);
-	ASSERT_EQ(canvas_execution_task(bridge, store, session, &worker, claim, false, &result),
-		NB_OK);
+	ASSERT_EQ(canvas_execution_task(bridge, store, session, &worker, claim, false,
+		&result, nullptr), NB_OK);
 	cJSON *claimed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(result);
 	cJSON *value = cJSON_GetObjectItem(claimed, "value");
 	cJSON *film = cJSON_GetArrayItem(cJSON_GetObjectItem(value, "steps"), 1);

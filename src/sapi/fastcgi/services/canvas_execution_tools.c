@@ -48,7 +48,7 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, "run_id"));
 	if (!rc && (context->result || (run_id && !context->preview))) {
 		rc = canvas_execution_task(context->bridge, context->store, session, runtime,
-					   request, context->result, &json);
+					   request, context->result, &json, &diagnostic);
 	} else if (!rc) {
 		const char *cancel = cJSON_GetStringValue(
 			cJSON_GetObjectItemCaseSensitive(request, "cancel_run"));
@@ -82,8 +82,9 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 		return tool_result_success_json_text_copy(result, json);
 
 	if (*diagnostic.message) {
-		int failure = tool_result_error_copy(result, "reference_limit",
-						    diagnostic.message);
+		const char *code = rc == NB_ERR_IN_PROGRESS ? "canvas_dependency_pending"
+							   : "reference_limit";
+		int failure = tool_result_error_copy(result, code, diagnostic.message);
 		return failure ? failure : rc;
 	}
 
@@ -99,6 +100,8 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 		: rc == NB_ERR_UNSUPPORTED && run_id && !context->result
 			? "This saved run has no authoritative dependency graph. "
 			  "Stop its workflow and start a new run before claiming more steps."
+		: rc == NB_ERR_STALE && run_id && !context->result
+			? "Run or inputs changed. Inspect the canvas and start a fresh run."
 		: rc == NB_ERR_AGAIN
 			? "The canvas changed. Inspect its current revision before retrying."
 			: nb_status_str(rc));
@@ -121,7 +124,7 @@ int canvas_execution_tools_register(struct tool_registry *tools, struct tool_con
 		"Then claim a step using run_id and node_id; returns exact input and settings. "
 		"This tool never executes models. Chat executes generation tools or delegates "
 		"every generation step to a Chat child through spawn_agent/followup_task, "
-		"including default text/media. Root claims only reuse completed dependencies. "
+		"including default text/media. Skip steps already marked reused. "
 		"Workers claim their own steps after "
 		"dependencies "
 		"finish. Each variant needs a fresh Chat agent turn. cancel_run stops the owning "
