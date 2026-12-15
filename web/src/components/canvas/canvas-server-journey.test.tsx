@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const streams of sessions.splice(0)) streams.dispose();
-  localStorage.removeItem("morph.panel-width.chat");
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -452,7 +452,6 @@ describe("current Chat-owned Canvas server journey", () => {
       view.client.clear();
 
       const reload = mount(sessionId);
-      fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
       await screen.findByRole("region", { name: `Canvas generation: ${modality} generation` });
       await waitFor(() =>
         expect(generation(reload.stream.canvas.getSnapshot().document)).toMatchObject({

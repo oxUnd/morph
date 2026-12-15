@@ -13,6 +13,7 @@ import {
 import { FileManagerProvider } from "@/components/files/file-manager-provider";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { PanelToggle } from "@/components/ui/panel-toggle";
+import { usePanelPreference } from "@/hooks/use-panel-preference";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { api, errorMessage } from "@/lib/api";
@@ -40,8 +41,11 @@ export function CanvasWorkspace({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const session = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
   const seenArtifacts = useRef(new Set<string>());
-  const [visible, setVisible] = useState(shared);
-  const [visited, setVisited] = useState(shared);
+  const [visible, setVisible] = usePanelPreference(
+    shared ? null : `morph.panel-open.canvas.${sessionId}`,
+    shared,
+  );
+  const [visited, setVisited] = useState(visible);
   const [{ ids: selected, creating }, setSelection] = useState({
     ids: [] as string[],
     creating: false,
@@ -63,12 +67,11 @@ export function CanvasWorkspace({
   const open = useCallback(() => {
     setVisited(true);
     setVisible(true);
-    void store.load();
-  }, [store]);
+  }, [setVisible]);
   const close = useCallback(() => {
     setVisible(false);
     if (shared) onExit?.();
-  }, [shared, onExit]);
+  }, [shared, onExit, setVisible]);
   const reveal = useCallback(
     (uri: string) => {
       const reference = canvasReference(uri, sessionId);
@@ -87,8 +90,8 @@ export function CanvasWorkspace({
     if (uri) reveal(uri);
   }, [reveal]);
   useEffect(() => {
-    if (shared) void store.load();
-  }, [shared, store]);
+    if (visible) void store.load();
+  }, [visible, store]);
   useEffect(() => {
     if (visible && state.ready && state.operations) return store.connect();
   }, [visible, state.ready, state.operations, store]);
@@ -242,6 +245,7 @@ export function CanvasWorkspace({
     <CanvasContext value={context}>
       <FileManagerProvider
         sessionId={sessionId}
+        shared={shared}
         canvasOnly={shared && state.role !== "owner"}
         canvasFiles={state.document.items.flatMap((item) =>
           item.kind === "file" ? [{ itemId: item.id, file: item.file }] : [],

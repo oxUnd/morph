@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileActions } from "@/components/files/file-actions";
+import { FilesButton } from "@/components/files/file-manager-provider";
 import { api } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, emptyCanvas } from "@/lib/canvas";
 import type { ManagedFile } from "@/lib/files";
@@ -45,6 +46,8 @@ const file: ManagedFile = {
 };
 afterEach(() => {
   localStorage.removeItem("morph.panel-width.chat");
+  localStorage.removeItem("morph.panel-open.canvas.session");
+  localStorage.removeItem("morph.panel-open.files.session");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -54,6 +57,7 @@ function Draft({ stream }: { stream: ReturnType<SessionStreams["get"]> }) {
   return (
     <>
       <CanvasButton />
+      <FilesButton />
       <FileActions file={file} />
       <output aria-label="Draft">{state.draft}</output>
       <output aria-label="Attachments">{state.files.length}</output>
@@ -61,9 +65,9 @@ function Draft({ stream }: { stream: ReturnType<SessionStreams["get"]> }) {
   );
 }
 
-function setup(mobile = false, shared = false) {
+function setup(mobile = false, shared = false, sessionId = "session") {
   const streams = new SessionStreams(vi.fn());
-  const stream = streams.get("session");
+  const stream = streams.get(sessionId);
   stream.setDraft("Existing draft");
   vi.stubGlobal("matchMedia", () => ({ matches: !mobile }));
   const view = render(
@@ -71,7 +75,7 @@ function setup(mobile = false, shared = false) {
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <SessionStreamContext value={streams}>
-        <CanvasWorkspace sessionId="session" shared={shared}>
+        <CanvasWorkspace sessionId={sessionId} shared={shared}>
           <Draft stream={stream} />
         </CanvasWorkspace>
       </SessionStreamContext>
@@ -95,6 +99,43 @@ function mockCanvasSize() {
 }
 
 describe("creative workspace integration", () => {
+  it("restores both panels independently on reload and leaves a closed canvas unloaded", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    vi.mocked(api.listArtifacts).mockResolvedValue({
+      items: [],
+      offset: 0,
+      limit: 50,
+      has_more: false,
+    });
+    vi.mocked(api.listFileMessages).mockResolvedValue({ items: [], limit: 50, has_more: false });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    const first = setup();
+    click("Canvas");
+    click("Files");
+    await waitFor(() => expect(first.stream.canvas.getSnapshot().ready).toBe(true));
+    first.unmount();
+
+    const other = setup(false, false, "other");
+    expect(screen.queryByRole("button", { name: "Close canvas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close files" })).toBeNull();
+    other.unmount();
+
+    const restored = setup();
+    await waitFor(() => expect(restored.stream.canvas.getSnapshot().ready).toBe(true));
+    expect(screen.getByRole("button", { name: "Close files" })).toBeTruthy();
+    click("Close canvas");
+    restored.unmount();
+
+    vi.mocked(api.listCanvas).mockClear();
+    const filesOnly = setup();
+    expect(screen.queryByRole("button", { name: "Close canvas" })).toBeNull();
+    click("Files");
+    filesOnly.unmount();
+    setup();
+    expect(screen.queryByRole("button", { name: "Close files" })).toBeNull();
+    expect(api.listCanvas).not.toHaveBeenCalled();
+  });
+
   async function starter() {
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "initial" });
@@ -1404,7 +1445,6 @@ describe("creative workspace integration", () => {
       nodes: [{ id: "board", meta: saved, revision: "saved", updated_at: 1 }],
     });
     const reloaded = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
     await screen.findByRole("button", { name: "Review image versions" });
     const restored = reloaded.stream.canvas
       .getSnapshot()

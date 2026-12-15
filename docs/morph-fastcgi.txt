@@ -148,6 +148,10 @@ On desktop, Hide conversations beside the Morph brand collapses the session
 list to a narrow rail; Show conversations on that rail restores it. This choice
 is remembered in this browser and does not interrupt sessions or clear drafts.
 On narrow screens, Open navigation still opens the conversation drawer.
+This browser remembers whether Files and Canvas are open independently for
+each conversation. Refreshing or returning restores both choices. New
+conversations start with both panels closed. Shared canvas links open the
+board without changing the conversation layout.
 Drag the conversation list's right edge, the divider between chat and Canvas,
 or the file manager's left edge to resize it. Widths are remembered independently
 in this browser. The chat/Canvas divider appears when both panes fit beside each

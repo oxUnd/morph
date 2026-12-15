@@ -32,6 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem("morph.panel-open.files.s");
   vi.restoreAllMocks();
 });
 

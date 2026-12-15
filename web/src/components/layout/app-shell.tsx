@@ -6,27 +6,14 @@ import { SessionStreamsProvider } from "@/components/sessions/session-streams-pr
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { usePanelPreference } from "@/hooks/use-panel-preference";
 import { usePanelWidth } from "@/hooks/use-panel-width";
 import { cn } from "@/lib/utils";
 import { SessionSidebar } from "../sessions/session-sidebar";
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem("morph.sidebar-collapsed") === "true";
-    } catch {
-      return false;
-    }
-  });
-  const setSidebarCollapsed = (value: boolean) => {
-    setCollapsed(value);
-    try {
-      localStorage.setItem("morph.sidebar-collapsed", String(value));
-    } catch {
-      /* Best-effort preference. */
-    }
-  };
+  const [collapsed, setSidebarCollapsed] = usePanelPreference("morph.sidebar-collapsed");
   const container = useRef<HTMLDivElement>(null);
   const panel = usePanelWidth("sessions", container);
 

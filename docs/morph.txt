@@ -333,6 +333,10 @@ orientation before provider calls: export a normalized PNG copy first. Browser
 crop and expansion already render a normalized PNG; background removal has no
 region-coordinate restriction. Unsupported masks, seeds and transparency fail
 explicitly.
+This browser remembers whether Files and Canvas are open independently for
+each conversation. Refreshing or returning restores both choices. New
+conversations start with both panels closed. Shared canvas links open the
+board without changing the conversation layout.
 Web conversation, agent, Canvas and Files panels share title and action styles.
 Compact toolbars adapt to panel width. Keyboard focus and disabled states use
 the same theme across forms and menus. See |morph-web-canvas| for Canvas controls.
