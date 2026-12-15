@@ -1080,6 +1080,13 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+Video inputs and results fit the source aspect ratio once known. Resize the
+card to scale the preview proportionally without cropping. Connections follow
+the displayed card bounds. Videos show a play symbol and, when known, duration.
+Click the cover to open the preview. In Chat, click the video thumbnail or Preview to
+expand the player without autoplay. If no cover is available, the play symbol
+still identifies the video.
+
 Select a step to edit its prompt and settings in Properties. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
@@ -1112,7 +1119,7 @@ Each step shows its result and a compact status/action row. Use the
 row's chevron to expand/collapse its prompt, references, **Revise** and final
 choice. Existing results start collapsed; new steps start expanded, and explicit
 choices remain while the card is mounted. Folding preserves prompts, results and
-running work. Image cards fit the image's aspect ratio and visible controls;
+running work. Image and video cards fit the media aspect ratio and visible controls;
 expansion, folding and version changes update their height and connection bounds.
 Connections select facing left/right or top/bottom edges from displayed positions,
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
@@ -1134,7 +1141,7 @@ show direction. Click a line, or focus it and press Enter/Space, to inspect its
 endpoints, role and intent strength; endpoint names navigate to their cards.
 Disconnect respects viewer permissions, endpoint locks and active planned steps.
 Escape closes the details without editing the graph.
-Image resize handles scale width proportionally. These local measurements and
+Image and video resize handles scale width proportionally. These local measurements and
 folding do not save transient state or change stored positions/widths.
 Errors and the active **Stop** remain visible;
 version review and **Generate** stay accessible from the compact row.
@@ -1989,8 +1996,8 @@ Narrow cards use icon actions with **Add to canvas** and **Use in message** hove
 labels. Narrow file viewers consistently use named icon actions, including
 **Download**, without horizontal overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
-PNG/JPEG/GIF/WebP images up to 2 MiB. Larger images and videos load on preview,
-without autoplay. Visible image/video/audio cards fetch media details separately through
+HEIC/HEIF, video posters and PNG/JPEG/GIF/WebP images up to 2 MiB. Larger
+standard images load on preview. Videos never autoplay in Chat. Visible image/video/audio cards fetch media details separately through
 **GET /api/sessions/:id/files/media**, using the existing authorized root/path or
 artifact reference and optional exact file version. This read-only endpoint uses
 ffprobe on the confined file descriptor, a five-second deadline, bounded output

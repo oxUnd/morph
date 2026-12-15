@@ -101,3 +101,10 @@ export class MediaInfoQueue {
 }
 
 export const mediaInfoRequests = new MediaInfoQueue();
+
+export function mediaClock(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "—:—";
+  const value = Math.floor(seconds);
+  const minutes = Math.floor(value / 60);
+  return `${minutes}:${String(value % 60).padStart(2, "0")}`;
+}

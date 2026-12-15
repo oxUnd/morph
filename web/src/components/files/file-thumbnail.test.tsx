@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { CanvasFile } from "@/components/canvas/canvas-file";
 import { api } from "@/lib/api";
 import type { ManagedFile } from "@/lib/files";
 import { mediaImages } from "@/lib/media-image";
@@ -115,3 +116,42 @@ it.each([
     expect(view.container.querySelector("svg")).not.toBeNull();
   },
 );
+
+it("identifies canvas videos even if the poster cannot be decoded", async () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const file: ManagedFile & { type: "file" } = {
+    root: "output",
+    path: "clip.mp4",
+    name: "clip.mp4",
+    type: "file",
+    mime: "video/mp4",
+    size_bytes: 100,
+    modified_at: 1,
+  };
+  vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  vi.spyOn(mediaImages, "decode").mockResolvedValue(null);
+  vi.spyOn(api, "fileMediaInfo").mockResolvedValue({
+    duration_seconds: 12.08,
+    width: 1280,
+    height: 720,
+    aspect_width: 9,
+    aspect_height: 16,
+  });
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CanvasFile
+        fitContent
+        sessionId="s"
+        item={{ id: "video", kind: "file", x: 0, y: 0, width: 300, height: 200, file }}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await view.findByText("0:12")).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: "Preview clip.mp4" }).parentElement?.style.aspectRatio,
+  ).toMatch(/^0\.5625( \/ 1)?$/);
+  expect(
+    view.getByRole("button", { name: "Preview clip.mp4" }).querySelectorAll(".lucide-play"),
+  ).toHaveLength(1);
+  expect(view.container.querySelector("video")).toBeNull();
+});

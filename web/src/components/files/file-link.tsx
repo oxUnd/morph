@@ -1,5 +1,6 @@
-import { ChevronRight, FileImage, FileText, FileVideo, Music2 } from "lucide-react";
+import { ChevronRight, FileImage, FileText, Music2 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { useFileImage } from "@/hooks/use-file-image";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { useFileManager } from "@/lib/file-context";
 import { type FileReference, fileKey, isHeif, type MediaInfo } from "@/lib/files";
@@ -9,6 +10,7 @@ import { AudioFileCard } from "./audio-file-card";
 import { AudioPlayer } from "./audio-player";
 import { FileActions } from "./file-actions";
 import { FileMediaDetails } from "./file-media-details";
+import { VideoBadge } from "./video-badge";
 
 const FileLinkScope = createContext(false);
 
@@ -79,6 +81,14 @@ export function FileMedia({
   const visual = /^(image|video)\//.test(file?.mime ?? "");
   const video = !!file?.mime.startsWith("video/");
   const audio = !!file?.mime.startsWith("audio/");
+  const cover = useFileImage(
+    sessionId,
+    file,
+    nearby && !nested && (video || (!!file && isHeif(file))),
+    "thumbnail",
+  );
+  const [failedCover, setFailedCover] = useState("");
+  const thumbnail = cover.url || (!video ? objectUrl : "");
   const collapsible = generated || !!file?.generation || visual || audio;
   const identity = file ? `${fileKey(file)}:${file.version ?? file.modified_at}` : "";
   function remember(width: number, height: number, duration?: number) {
@@ -90,10 +100,7 @@ export function FileMedia({
     if (!collapsible || !card.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNearby(true);
-          observer.disconnect();
-        }
+        setNearby(entries.some((entry) => entry.isIntersecting));
       },
       { rootMargin: "160px" },
     );
@@ -174,26 +181,45 @@ export function FileMedia({
         className="@container/file my-3 block w-full min-w-0 max-w-full rounded-xl border border-border bg-card"
       >
         <span className="flex items-center gap-3 px-4 pt-3">
-          <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-            {file?.mime.startsWith("image/") && objectUrl ? (
-              <img
-                src={objectUrl}
-                alt=""
-                className="size-full object-cover"
-                onLoad={(event) =>
-                  remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
-                }
-              />
-            ) : audio ? (
-              <Music2 className="size-5" />
-            ) : video ? (
-              <FileVideo className="size-5" />
-            ) : visual ? (
-              <FileImage className="size-5" />
-            ) : (
-              <FileText className="size-5" />
-            )}
-          </span>
+          {video ? (
+            <button
+              type="button"
+              aria-label={`${file?.name || title} ${expanded ? "Collapse" : "Expand"} video`}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+              className="group/poster relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {thumbnail && thumbnail !== failedCover && (
+                <img
+                  src={thumbnail}
+                  alt=""
+                  className="size-full object-cover"
+                  onError={() => setFailedCover(thumbnail)}
+                />
+              )}
+              <VideoBadge />
+            </button>
+          ) : (
+            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+              {file?.mime.startsWith("image/") && thumbnail && thumbnail !== failedCover ? (
+                <img
+                  src={thumbnail}
+                  onError={() => setFailedCover(thumbnail)}
+                  alt=""
+                  className="size-full object-cover"
+                  onLoad={(event) =>
+                    remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+                  }
+                />
+              ) : audio ? (
+                <Music2 className="size-5" />
+              ) : visual ? (
+                <FileImage className="size-5" />
+              ) : (
+                <FileText className="size-5" />
+              )}
+            </span>
+          )}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium" title={title}>
               {title}

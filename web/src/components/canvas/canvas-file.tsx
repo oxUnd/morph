@@ -2,11 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { File } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
+import { VideoBadge } from "@/components/files/video-badge";
+import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import { useFileManager } from "@/lib/file-context";
 import { fileKey } from "@/lib/files";
+import { mediaClock } from "@/lib/media-info";
 import { cn } from "@/lib/utils";
 
 export function CanvasFile({
@@ -33,6 +36,17 @@ export function CanvasFile({
     [key],
   );
   const image = file.mime.startsWith("image/");
+  const video = file.mime.startsWith("video/");
+  const info = useFileMediaInfo(sessionId, file, video && nearby && !shared).data;
+  const duration = info?.duration_seconds;
+  const width = info?.aspect_width ?? info?.width;
+  const height = info?.aspect_height ?? info?.height;
+  const ratio =
+    video && width && height && width > 0 && height > 0
+      ? width / height
+      : intrinsic?.key === key
+        ? intrinsic.ratio
+        : 16 / 9;
   const query = useQuery({
     queryKey: ["canvas-file", sessionId, item.id, file.version ?? file.modified_at],
     queryFn: ({ signal }) => api.canvasFile(sessionId, item.id, signal),
@@ -64,14 +78,12 @@ export function CanvasFile({
         "relative min-h-0 overflow-hidden rounded-b",
         fitContent ? "w-full shrink-0" : "flex-1",
       )}
-      style={
-        fitContent ? { aspectRatio: intrinsic?.key === key ? intrinsic.ratio : 16 / 9 } : undefined
-      }
+      style={fitContent ? { aspectRatio: ratio } : undefined}
     >
       <button
         type="button"
         aria-label={`Preview ${file.name}`}
-        className="flex size-full items-center justify-center bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group/poster relative flex size-full items-center justify-center bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() =>
           manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file)
         }
@@ -82,6 +94,7 @@ export function CanvasFile({
             file={file}
             className="size-full rounded-none [&>svg]:size-10"
             onImageSize={measureImage}
+            showVideoBadge={false}
           />
         ) : image && url ? (
           <img
@@ -95,11 +108,19 @@ export function CanvasFile({
               })
             }
           />
-        ) : (
+        ) : video ? null : (
           <File className="size-10 text-muted-foreground" />
         )}
+        {video && (
+          <>
+            <VideoBadge large />
+            <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-white">
+              {duration && duration > 0 ? mediaClock(duration) : "Video"}
+            </span>
+          </>
+        )}
       </button>
-      {!image && (
+      {!image && !video && (
         <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-card/90 px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
           {file.mime.split("/")[0] || "file"}
         </span>

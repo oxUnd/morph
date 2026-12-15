@@ -146,6 +146,13 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+Video inputs and results fit the source aspect ratio once known. Resize the
+card to scale the preview proportionally without cropping. Connections follow
+the displayed card bounds. Videos show a play symbol and, when known, duration.
+Click the cover to open the preview. In Chat, click the video thumbnail or Preview to
+expand the player without autoplay. If no cover is available, the play symbol
+still identifies the video.
+
 Select a step to edit its prompt and settings in Properties. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
@@ -207,11 +214,11 @@ connections keep their reading sequence. An explicit `node_ids` list also sets
 the order of chosen units within each dependency layer.
 Existing results start collapsed; new steps start expanded, and explicit choices
 remain while mounted. Folding does not save transient UI state, remount previews
-or cancel work. Image cards follow the loaded image's aspect ratio plus visible
+or cancel work. Image and video cards follow the media aspect ratio plus visible
 controls instead of retaining a fixed empty media area. Folding, expansion and
-image-version changes update their measured height; connections, marquee bounds,
+media version changes update their measured height; connections, marquee bounds,
 minimap and Fit use those displayed bounds. Measurements stay local and preserve
-stored positions/widths; image resize handles scale width proportionally. Errors
+stored positions/widths; image and video resize handles scale width proportionally. Errors
 and Stop stay visible; version review
 and Generate remain available from the compact row. The canvas uses 10 px card
 form text, 11 px panel/button text and 24 px mouse controls, with larger coarse

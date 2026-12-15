@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { FileContext } from "@/lib/file-context";
 import type { ManagedFile } from "@/lib/files";
+import { mediaImages } from "@/lib/media-image";
 import { FileMedia } from "./file-link";
 
 const file: ManagedFile = {
@@ -48,6 +49,11 @@ describe("file media card", () => {
         stream_url: "/api/sessions/s/files/content?path=media",
       };
       vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+      const decode = vi
+        .spyOn(mediaImages, "decode")
+        .mockResolvedValue(new Blob(["cover"], { type: "image/jpeg" }));
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:poster");
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
       const download = vi.spyOn(api, "fileContent");
       const details = vi.spyOn(api, "fileMediaInfo").mockResolvedValue({
         width: 720,
@@ -62,13 +68,26 @@ describe("file media card", () => {
       );
       const preview = await screen.findByRole("button", { name: `${selected.name} Preview` });
       expect(details).not.toHaveBeenCalled();
+      expect(decode).not.toHaveBeenCalled();
       act(() => enter());
       expect(await screen.findByText("9:16")).toBeTruthy();
       expect(screen.getByText("720 × 1280")).toBeTruthy();
       expect(preview.getAttribute("aria-expanded")).toBe("false");
       expect(download).not.toHaveBeenCalled();
-      expect(view.container.querySelector("video,img")).toBeNull();
+      expect(view.container.querySelector("video")).toBeNull();
       if (video) {
+        const cover = screen.getByRole("button", { name: "clip.mp4 Expand video" });
+        await waitFor(() =>
+          expect(cover.querySelector("img")?.getAttribute("src")).toBe("blob:poster"),
+        );
+        expect(decode).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: "video", size: 256 }),
+          expect.any(AbortSignal),
+        );
+        fireEvent.click(cover);
+        expect(view.container.querySelector("video")?.autoplay).toBe(false);
+        fireEvent.click(cover);
+        expect(view.container.querySelector("video")).toBeNull();
         expect(screen.getByText("29.97 fps")).toBeTruthy();
         expect(screen.getByText("No audio")).toBeTruthy();
       } else expect(screen.queryByText(/fps/)).toBeNull();
@@ -188,7 +207,7 @@ describe("file media card", () => {
   it.each([
     { mime: "image/png", size: 10, loadsThumbnail: true, generated: true },
     { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false, generated: true },
-    { mime: "video/mp4", size: 10, loadsThumbnail: false, generated: true },
+
     { mime: "image/png", size: 10, loadsThumbnail: true, generated: false },
     { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false, generated: false },
   ])(

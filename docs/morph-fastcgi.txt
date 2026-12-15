@@ -219,6 +219,13 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+Video inputs and results fit the source aspect ratio once known. Resize the
+card to scale the preview proportionally without cropping. Connections follow
+the displayed card bounds. Videos show a play symbol and, when known, duration.
+Click the cover to open the preview. In Chat, click the video thumbnail or Preview to
+expand the player without autoplay. If no cover is available, the play symbol
+still identifies the video.
+
 Select a step to edit its prompt and settings in Properties. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
@@ -252,9 +259,9 @@ board. Click that row's chevron to expand
 or collapse the prompt, references, Revise and final-choice controls. Steps with
 results start collapsed; new steps start expanded. Each card retains an explicit
 choice while mounted. Folding keeps results and prompts, does not cancel work,
-and never hides errors or the active Stop control. Image card height follows the
-image's aspect ratio and visible controls, removing unused space. Expanding,
-folding and switching image versions update the displayed bounds and connections.
+and never hides errors or the active Stop control. Image and video card heights follow the
+media aspect ratio and visible controls, removing unused space. Expanding,
+folding and switching media versions update the displayed bounds and connections.
 Connections use facing left/right or top/bottom card edges and update during
 moving/resizing without changing dependency direction; exports use the same curves.
 Reference summaries prefer card titles and truncate within the card width.
@@ -263,7 +270,7 @@ Click a reference name to fit/select its card; hidden results lead to their
 owning generation card. Keyboard users and shared viewers can navigate too.
 Tidy layout arranges the whole board or selection in dependency layers, reduces
 crossings and preserves groups. Locked/running groups stay fixed. It uses measured
-image heights and one undo step. Shared endpoints are spread along card edges;
+media heights and one undo step. Shared endpoints are spread along card edges;
 selection emphasizes related connections and dims the others. Exports retain all
 connections. Model and Web layouts share Dagre 3.1.5 and the same layout policy.
 Find card searches card names/IDs, note text and generation directions/results;
@@ -275,7 +282,7 @@ Connections have direction arrows. Click a line, or focus it and press Enter or
 Space, to inspect its endpoints, role and intent strength; endpoint names navigate
 to their cards. Disconnect is disabled for viewers, locked endpoints and steps
 participating in an active workflow. Escape closes connection details.
-Image resize handles scale the width proportionally; saved positions and widths
+Image and video resize handles scale the width proportionally; saved positions and widths
 change only through layout edits. Measuring/folding does not save transient state.
 Version review and Generate remain available in the compact row.
 Canvas controls use a compact type/spacing scale. The floating selection toolbar
@@ -1051,8 +1058,8 @@ File cards and expanded previews fit their available width. Card actions wrap
 when needed and use icons in narrow cards or file previews, with hover labels
 for Add to canvas and Use in message; they do not widen the conversation.
 Full previews stay collapsed until Preview is selected. Visible cards can load
-thumbnails for PNG/JPEG/GIF/WebP images up to 2 MiB; larger files and videos load
-only on preview. For generated files, click the question-mark control to open
+video posters, HEIC/HEIF thumbnails and PNG/JPEG/GIF/WebP thumbnails up to
+2 MiB. Larger standard images load on preview. For generated files, click the question-mark control to open
 the recorded generation prompt in a window that stays within the viewport.
 Long prompts scroll beneath the Copy and Retry controls. Copy preserves the exact
 prompt. Retry sends a new generation message in the current conversation using

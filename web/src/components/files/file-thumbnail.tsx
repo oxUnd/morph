@@ -1,21 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
-import { File, FileAudio, FileImage, FileText, FileVideo, Folder } from "lucide-react";
+import { File, FileAudio, FileImage, FileText, Folder } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFileImage } from "@/hooks/use-file-image";
 import { api } from "@/lib/api";
 import { fileKey, isHeif, type ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
+import { VideoBadge } from "./video-badge";
 
 export function FileThumbnail({
   sessionId,
   file,
   className,
   onImageSize,
+  showVideoBadge = true,
   previewVideo = false,
 }: {
   sessionId: string;
   file: ManagedFile;
   className?: string;
+  showVideoBadge?: boolean;
   previewVideo?: boolean;
   onImageSize?: (size: { width: number; height: number }) => void;
 }) {
@@ -72,13 +75,11 @@ export function FileThumbnail({
       ? Folder
       : image
         ? FileImage
-        : video
-          ? FileVideo
-          : audio
-            ? FileAudio
-            : /^(text\/|application\/(pdf|json))/.test(file.mime)
-              ? FileText
-              : File;
+        : audio
+          ? FileAudio
+          : /^(text\/|application\/(pdf|json))/.test(file.mime)
+            ? FileText
+            : File;
   return (
     <span
       ref={container}
@@ -93,7 +94,7 @@ export function FileThumbnail({
       )}
       aria-hidden="true"
     >
-      <Icon className="size-6" />
+      {!video && <Icon className="size-6" />}
       {url && failedUrl !== url && (
         <img
           ref={mediaRef}
@@ -120,6 +121,7 @@ export function FileThumbnail({
           src={api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)}
         />
       )}
+      {video && showVideoBadge && !playing && <VideoBadge />}
     </span>
   );
 }

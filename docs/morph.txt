@@ -419,6 +419,13 @@ resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
 zoom shortcuts. Canvas contains horizontal overscroll to
 reduce accidental browser history navigation.
 
+Video inputs and results fit the source aspect ratio once known. Resize the
+card to scale the preview proportionally without cropping. Connections follow
+the displayed card bounds. Videos show a play symbol and, when known, duration.
+Click the cover to open the preview. In Chat, click the video thumbnail or Preview to
+expand the player without autoplay. If no cover is available, the play symbol
+still identifies the video.
+
 Select a step to edit its prompt and settings in Properties. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength

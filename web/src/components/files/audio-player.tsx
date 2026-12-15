@@ -2,14 +2,7 @@ import { Loader2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { MediaInfo } from "@/lib/files";
-import { audioFormat } from "@/lib/media-info";
-
-function clock(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return "—:—";
-  const value = Math.floor(seconds);
-  const minutes = Math.floor(value / 60);
-  return `${minutes}:${String(value % 60).padStart(2, "0")}`;
-}
+import { audioFormat, mediaClock } from "@/lib/media-info";
 
 export function AudioPlayer({
   name,
@@ -151,16 +144,16 @@ export function AudioPlayer({
             value={Math.min(position, duration || 0)}
             disabled={!duration}
             aria-label={`Seek ${name}`}
-            aria-valuetext={`${clock(position)} of ${duration ? clock(duration) : "unknown duration"}`}
+            aria-valuetext={`${mediaClock(position)} of ${duration ? mediaClock(duration) : "unknown duration"}`}
             onChange={(event) => seek(Number(event.target.value))}
             className="audio-seek mt-1 block h-6 w-full min-w-0 cursor-pointer disabled:cursor-default"
             style={{ "--audio-progress": `${progress}%` } as CSSProperties}
           />
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <span className="mr-auto tabular-nums">
-              <span>{clock(position)}</span>{" "}
+              <span>{mediaClock(position)}</span>{" "}
               <span className="px-0.5 text-muted-foreground/70">/</span>{" "}
-              <span>{duration ? clock(duration) : "—:—"}</span>
+              <span>{duration ? mediaClock(duration) : "—:—"}</span>
             </span>
             {waiting && (
               <span role="status" className="sr-only">

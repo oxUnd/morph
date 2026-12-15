@@ -146,7 +146,7 @@ Do not assume an older installed binary supports unreleased source changes.
   linked video duration and image/video aspect ratio with manual overrides,
   per-clip and combined input duration checks, **Trim a copy** for long videos,
   queue and generation indicators with elapsed time in the current view,
-  collapsible generation controls, image-fitting card heights and compact controls,
+  collapsible generation controls, proportional image and video card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,
   stable sibling/page order and optional explicit reading order through node_ids,
@@ -214,7 +214,8 @@ Do not assume an older installed binary supports unreleased source changes.
   shared by reply cards and file-manager viewers, compact viewer metadata/actions,
   image fit/actual-pixel zoom/pan, focused viewing with Escape/focus restoration
   and separate preview/header-read retries,
-  lazy thumbnails, backend-owned artifact/message associations,
+  lazy thumbnails, Chat video posters and Canvas video duration badges,
+  backend-owned artifact/message associations,
   generation prompt copying and retry messages, reusing files as message attachments,
   public response snapshot links, copied attachments and share revocation,
   unified morph-file:// and morph-canvas:// references, @ file/card/frame/canvas/template

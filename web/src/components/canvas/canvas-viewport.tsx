@@ -196,7 +196,7 @@ export function CanvasViewport({
           : item.kind === "generation"
             ? versionFile(document, currentVersion(document, item))
             : undefined;
-      return !!file?.file.mime.startsWith("image/");
+      return /^(image|video)\//.test(file?.file.mime ?? "");
     },
     [document],
   );
