@@ -158,6 +158,73 @@ describe("creative workspace integration", () => {
     return { ...view, form, controls, prompt, generate, run };
   }
 
+  it("drops managed files at the transformed canvas position in one undo step without uploading", async () => {
+    mockCanvasSize();
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(480);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(420);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(420);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    const second = { ...file, path: "second.png", name: "second.png" };
+    vi.mocked(api.listFiles).mockResolvedValue({
+      ...file,
+      type: "directory",
+      path: "",
+      name: "",
+      items: [file, second],
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    });
+    vi.mocked(api.listArtifacts).mockResolvedValue({
+      items: [],
+      offset: 0,
+      limit: 50,
+      has_more: false,
+    });
+    vi.mocked(api.listFileMessages).mockResolvedValue({ items: [], limit: 50, has_more: false });
+    const { stream, unmount } = await starter();
+    fireEvent.click(screen.getByRole("button", { name: "Files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Outputs" }));
+    const source = await within(
+      document.getElementById("file-manager-panel") as HTMLElement,
+    ).findByRole("button", { name: file.name });
+    const list = source.closest("[data-file-viewport]") as HTMLElement;
+    list.setPointerCapture = vi.fn();
+    list.hasPointerCapture = () => false;
+    const world = document.querySelector("[data-canvas-world]") as HTMLElement;
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => world });
+    try {
+      fireEvent.click(source, { ctrlKey: true, detail: 1 });
+      fireEvent.click(screen.getByRole("button", { name: second.name }), {
+        ctrlKey: true,
+        detail: 1,
+      });
+      const drag = (cancel = false) => {
+        fireEvent.pointerDown(source, { button: 0, clientX: 40, clientY: 50 });
+        fireEvent.pointerMove(window, { clientX: 600, clientY: 500 });
+        if (cancel) fireEvent.keyDown(window, { key: "Escape" });
+        fireEvent.pointerUp(window, { clientX: 600, clientY: 500 });
+      };
+      drag(true);
+      expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
+      world.dataset.zoom = "2";
+      world.getBoundingClientRect = () => new DOMRect(100, 60, 0, 0);
+      drag();
+      await waitFor(() => expect(stream.canvas.getSnapshot().document.items).toHaveLength(2));
+      const [first, last] = stream.canvas.getSnapshot().document.items;
+      expect(first).toMatchObject({ kind: "file", x: 110, y: 100, file: { path: file.path } });
+      expect(last).toMatchObject({ kind: "file", x: 422, y: 100, file: { path: second.path } });
+      expect(api.uploadFile).not.toHaveBeenCalled();
+      act(() => stream.canvas.undo());
+      expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
+      await act(() => stream.canvas.flush());
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+      unmount();
+    }
+  });
+
   it("retains an empty-board video draft as the first file is added and lets the owner change references", async () => {
     const { stream, unmount, form, prompt, controls, run } = await starter();
     fireEvent.click(controls.getByRole("combobox", { name: "Creation output type" }));

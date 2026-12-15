@@ -1030,8 +1030,13 @@ Large source readers highlight nearby sections independently while retaining
 all text for search and copy. Long source lines scroll horizontally. Rendered
 Markdown wraps fenced code and text to the panel width, preserves original
 line breaks on copy and scrolls as a document. HTML fills and scrolls inside
-its sandboxed frame. Headers
-and actions stay visible, and resizing preserves media playback.
+its sandboxed frame. Headers and actions stay visible, and resizing preserves
+media playback.
+
+Dragging managed files onto the owner's conversation canvas references the
+existing files in a single canvas edit. The client converts the drop position
+to board coordinates, skips folders and reuses existing cards. This uses the
+normal canvas save path without uploading or moving files.
 
 The Web Files panel and all local message links/images/artifacts share the
 session-scoped `/files` protocol. Every operation authenticates the caller and

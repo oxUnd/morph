@@ -32,7 +32,13 @@ import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
-import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
+import {
+  CANVAS_LIMIT,
+  type CanvasItem,
+  canvasObjectCount,
+  type Point,
+  toCanvas,
+} from "@/lib/canvas";
 import { duplicateCanvasItems } from "@/lib/canvas-commands";
 import { useCanvas } from "@/lib/canvas-context";
 import {
@@ -193,7 +199,7 @@ export function CanvasPanel({
   onCreatingChange: (creating: boolean) => void;
   fitVersion: number;
   referenceFocus?: { id?: string; template?: string; version: number };
-  onAddFiles: (files: ManagedFile[]) => Promise<void>;
+  onAddFiles: (files: ManagedFile[], point?: Point) => Promise<void>;
   onClose: () => void;
   onUse: (items: CanvasItem[]) => void;
   error: string;
@@ -261,7 +267,8 @@ export function CanvasPanel({
     source: CanvasFileItem;
     referenceId: string;
   } | null>(null);
-  const shared = useCanvas()?.shared;
+  const canvas = useCanvas();
+  const shared = canvas?.shared;
   const readonly = state.role === "viewer" || !state.ready;
   const presence = useCanvasPresence(
     sessionId,
@@ -331,6 +338,38 @@ export function CanvasPanel({
       setExporting(false);
     }
   }
+  function bindFileDrop(element: HTMLDivElement | null) {
+    const target = canvas?.fileDrop;
+    if (
+      !target ||
+      !element ||
+      !visible ||
+      shared ||
+      !state.ready ||
+      state.role !== "owner" ||
+      editingImage
+    )
+      return;
+    target.current = {
+      element,
+      drop(files, clientX, clientY) {
+        const world = element.querySelector<HTMLElement>("[data-canvas-world]");
+        if (!world) return;
+        const rect = world.getBoundingClientRect();
+        const zoom = Number(world.dataset.zoom);
+        if (!(zoom > 0)) return;
+        const point = toCanvas({ x: clientX, y: clientY }, { x: rect.left, y: rect.top, zoom });
+        world.closest<HTMLElement>('[role="application"]')?.focus({ preventScroll: true });
+        void onAddFiles(files, point)
+          .then(() => setBranchSeeds(null))
+          .catch((error: unknown) => onError(errorMessage(error)));
+      },
+    };
+    return () => {
+      target.current = null;
+    };
+  }
+
   async function upload(files: File[]) {
     if (uploadLock.current || !files.length || !state.ready || state.role !== "owner" || shared)
       return;
@@ -693,7 +732,7 @@ export function CanvasPanel({
         onChange={pick}
       />
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1" ref={bindFileDrop}>
           <section
             aria-label={t("canvas.canvasNotifications")}
             className="absolute inset-x-3 top-3 z-40 mx-auto max-h-[40%] w-fit max-w-[min(36rem,calc(100%-1.5rem))] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border bg-card text-card-foreground shadow-md [overflow-wrap:anywhere] empty:hidden"

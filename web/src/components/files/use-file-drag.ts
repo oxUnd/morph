@@ -1,5 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 import { msg } from "@/i18n";
+import { useCanvas } from "@/lib/canvas-context";
 import type { FileTarget, ManagedFile } from "@/lib/files";
 import { type FileOperations, identity } from "./use-file-operations";
 
@@ -10,6 +11,7 @@ export function useFileDrag(
   rowHeight: number,
   gap: number,
 ) {
+  const canvas = useCanvas();
   const stop = useRef<(() => void) | null>(null);
   const ignore = useRef(false);
   useEffect(() => () => stop.current?.(), []);
@@ -34,6 +36,7 @@ export function useFileDrag(
           ? op.selection
           : [source]
         : null;
+    const canvasFiles = files?.filter((file) => file.type === "file") ?? [];
     const pointer = e.pointerId;
     const x = e.clientX,
       y = e.clientY,
@@ -65,18 +68,26 @@ export function useFileDrag(
         top = r.top + 2;
       const cx = current.clientX,
         cy = current.clientY;
-      const delta = Math.max(
-        -18,
-        Math.min(18, Math.max(0, cy - r.bottom + 32) - Math.max(0, r.top + 32)),
-      );
+      const delta =
+        files && (cx < r.left || cx > r.right)
+          ? 0
+          : Math.max(
+              -18,
+              Math.min(18, Math.max(0, cy - r.bottom + 32) - Math.max(0, r.top + 32 - cy)),
+            );
       if (delta) list.scrollTop += delta;
       if (files) {
         drop?.classList.remove("ring-2", "ring-primary");
-        drop = document.elementFromPoint(cx, cy)?.closest<HTMLElement>("[data-drop]") ?? null;
-        to = drop ? JSON.parse(drop.dataset.drop ?? "null") : null;
+        const hit = document.elementFromPoint(cx, cy);
+        const board = canvasFiles.length ? canvas?.fileDrop?.current?.element : undefined;
+        const overCanvas = board?.contains(hit) ? board : null;
+        drop = overCanvas ?? hit?.closest<HTMLElement>("[data-drop]") ?? null;
+        to = drop?.dataset.drop ? JSON.parse(drop.dataset.drop) : null;
         if (to && files.some((file) => to && identity(file) === identity(to))) to = null;
-        if (to) drop?.classList.add("ring-2", "ring-primary");
-        ghost.textContent = `${msg(current.altKey ? "manager.copy" : "manager.move")} · ${files.length}`;
+        if (to || overCanvas) drop?.classList.add("ring-2", "ring-primary");
+        ghost.textContent = overCanvas
+          ? `${msg("common.addToCanvas")} · ${canvasFiles.length}`
+          : `${msg(current.altKey ? "manager.copy" : "manager.move")} · ${files.length}`;
         ghost.style.left = `${Math.min(innerWidth - 110, cx + 12)}px`;
         ghost.style.top = `${Math.min(innerHeight - 38, cy + 12)}px`;
       } else {
@@ -146,7 +157,12 @@ export function useFileDrag(
       drop?.classList.remove("ring-2", "ring-primary");
       if (list.hasPointerCapture(pointer)) list.releasePointerCapture(pointer);
       if (cancel && (moving || held) && op) op.setKeys(op.keys);
-      if (!cancel && moving && files && to) void op?.transfer(to, { files, move: !current.altKey });
+      if (!cancel && moving && files) {
+        const board = canvas?.fileDrop?.current;
+        if (board && drop === board.element && canvasFiles.length)
+          board.drop(canvasFiles, current.clientX, current.clientY);
+        else if (to) void op?.transfer(to, { files, move: !current.altKey });
+      }
       if (!cancel && !moving && !source && !toggle && !held) op?.setKeys(new Set());
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);

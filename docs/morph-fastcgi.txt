@@ -1252,6 +1252,13 @@ filters the list. Use the header tag button to manage tags.
 
 Use Command/Control+C, X and V within Files. Navigate to Workspace or Outputs
 to paste. Current session aggregates references and has no destination directory.
+With Files and your conversation's Canvas open side by side, drag a filename,
+thumbnail or selection onto the board. The first new file card is centered at
+the drop point. Additional cards appear in rows. Existing cards are selected
+in place and folders are skipped. This references the original files without
+moving or uploading them. Escape cancels the drag. Canvas Undo reverses a
+batch in one step.
+
 Drag names, thumbnails or a selection onto a folder, parent arrow or mount
 to move. Hold Option/Alt to copy. Backspace goes up. If a name is taken, Files keeps
 both entries (report.pdf, report_1.pdf, report_2.pdf). Copies consume storage

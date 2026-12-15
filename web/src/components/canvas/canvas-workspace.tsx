@@ -18,8 +18,15 @@ import { usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
-import { bounds, CANVAS_LIMIT, type CanvasItem, canvasFile, canvasObjectCount } from "@/lib/canvas";
-import { CanvasContext, useCanvas } from "@/lib/canvas-context";
+import {
+  bounds,
+  CANVAS_LIMIT,
+  type CanvasItem,
+  canvasFile,
+  canvasObjectCount,
+  type Point,
+} from "@/lib/canvas";
+import { CanvasContext, type CanvasFileDrop, useCanvas } from "@/lib/canvas-context";
 import { sameCanvasFile } from "@/lib/canvas-creative";
 import type { ManagedFile } from "@/lib/files";
 import { canvasInputResources, canvasReference } from "@/lib/input-resources";
@@ -132,17 +139,25 @@ export function CanvasWorkspace({
     };
   }, [store]);
 
+  const fileDrop = useRef<CanvasFileDrop | null>(null);
   const addFiles = useCallback(
-    async (files: ManagedFile[], reveal = true) => {
+    async (files: ManagedFile[], reveal = true, point?: Point) => {
       if (reveal) open();
       await store.load();
       const state = store.getSnapshot();
       if (!state.ready) throw new Error(t("canvas.openTheCanvasSuccessfullyBeforeAddingFiles"));
+      if (point && state.role !== "owner") return;
       const items = state.document.items;
-      const additions = files.filter(
-        (file, index) =>
-          file.type === "file" && files.findIndex((other) => sameCanvasFile(file, other)) === index,
-      );
+      const paths = new Set<string>();
+      const artifacts = new Set<string>();
+      const additions = files.filter((file) => {
+        if (file.type !== "file") return false;
+        const path = `${file.root}:${file.path}`;
+        const duplicate = paths.has(path) || (file.artifact && artifacts.has(file.artifact));
+        paths.add(path);
+        if (file.artifact) artifacts.add(file.artifact);
+        return !duplicate;
+      });
       if (
         canvasObjectCount(items) +
           additions.filter(
@@ -152,7 +167,12 @@ export function CanvasWorkspace({
         CANVAS_LIMIT
       )
         throw new Error(t("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
-      const rect = bounds(items);
+      const rect = point ? null : bounds(items);
+      const width = 280,
+        height = 240,
+        gutter = 32;
+      const left = point ? point.x - width / 2 : rect ? rect.x + rect.width + 48 : 0;
+      const top = point ? point.y - height / 2 : (rect?.y ?? 0);
       const added: CanvasItem[] = [];
       const selection: string[] = [];
       for (const file of additions) {
@@ -166,13 +186,13 @@ export function CanvasWorkspace({
             id,
             kind: "file",
             file: canvasFile(file),
-            x: Math.min(
-              100_000,
-              rect ? rect.x + rect.width + 48 + (added.length % 3) * 312 : (added.length % 3) * 312,
+            x: Math.max(-100_000, Math.min(100_000, left + (added.length % 3) * (width + gutter))),
+            y: Math.max(
+              -100_000,
+              Math.min(100_000, top + Math.floor(added.length / 3) * (height + gutter)),
             ),
-            y: Math.min(100_000, (rect?.y ?? 0) + Math.floor(added.length / 3) * 272),
-            width: 280,
-            height: 240,
+            width,
+            height,
           });
           selection.push(id);
         }
@@ -192,7 +212,7 @@ export function CanvasWorkspace({
           ...current,
           ids: current.creating ? [...new Set([...current.ids, ...selection])] : selection,
         }));
-        setFitVersion((value) => value + 1);
+        if (!point || !added.length) setFitVersion((value) => value + 1);
       }
       setError("");
     },
@@ -240,6 +260,7 @@ export function CanvasWorkspace({
       shared,
       open,
       close,
+      fileDrop,
       addFile: (file: ManagedFile) =>
         addFiles([file]).catch((error: unknown) => setError(errorMessage(error))),
     }),
@@ -308,7 +329,7 @@ export function CanvasWorkspace({
                 }
                 fitVersion={fitVersion}
                 referenceFocus={referenceFocus}
-                onAddFiles={addFiles}
+                onAddFiles={(files, point) => addFiles(files, true, point)}
                 onClose={close}
                 error={error}
                 onError={setError}
