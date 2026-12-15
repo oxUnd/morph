@@ -1756,11 +1756,12 @@ Ask/Auto through available reviewers. No new configuration keys. See
 The composer remains editable while a turn runs. **Send feedback** targets that
 turn through the existing runtime input queue, with `expedite: false`. It waits
 for the next normal input boundary and never
-starts a second primary turn. The collapsible **Feedback queue** above the composer
-shows a count and an ordered, scrollable list. Each message shows its own status.
-If the turn ends without confirmation, the collapsed header also shows the
-unconfirmed count. Accepted messages show **Queued for this turn** until `react.user.steer` or runtime history confirms
-consumption. It then enters the transcript at that input boundary, between
+starts a second primary turn. Pending feedback appears as right-aligned bubbles
+above the composer in send order. The shared status row collapses the scrollable
+list and shows the count, including unconfirmed messages after a turn ends.
+Mixed delivery states are labeled individually. Each bubble disappears when
+`react.user.steer` or stored history confirms consumption. The last confirmation
+removes the group. It then enters the transcript at that input boundary, between
 earlier work and the steps that follow it. Failed/stale sends
 retain the draft. **Stop** targets the current turn and preserves the draft and
 completed work.

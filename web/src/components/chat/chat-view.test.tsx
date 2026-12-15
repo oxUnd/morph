@@ -627,6 +627,40 @@ describe("execution detail reading", () => {
     expect(screen.getByText("The answer")).toBeTruthy();
   });
 
+  it("removes consumed feedback across repeated sends without leaving duplicate queues", () => {
+    let state = thinking();
+    setStream(state);
+    const chat = () => <ChatView sessionId="session" title="Conversation" />;
+    const view = render(chat());
+    const refresh = () => {
+      setStream(state);
+      view.rerender(chat());
+    };
+    const queues = () => screen.queryAllByRole("region", { name: "Pending feedback" });
+    let sequence = 0;
+    for (const text of ["Third frame", "Fourth frame", "Keep the reference"]) {
+      state = streamReducer(state, { type: "user", id: text, text, turnId: "turn" });
+      refresh();
+      state = streamReducer(state, { type: "accepted", id: text, turnId: "turn", feedback: true });
+      refresh();
+      expect(queues()).toHaveLength(1);
+      expect(within(queues()[0]).getByText(text)).toBeTruthy();
+      sequence++;
+      state = streamReducer(state, {
+        type: "event",
+        eventId: sequence,
+        event: {
+          id: sequence,
+          type: "runtime_event",
+          data: { turn_id: "turn", event: { name: "react.user.steer", data: { text } } },
+        },
+      });
+      refresh();
+      expect(queues()).toHaveLength(0);
+      expect(screen.getAllByText(text)).toHaveLength(1);
+    }
+  });
+
   it("keeps queued feedback outside server output until it is consumed", () => {
     const state = thinking();
     state.items.push({
@@ -641,7 +675,48 @@ describe("execution detail reading", () => {
     render(<ChatView sessionId="session" title="Conversation" />);
     const pending = screen.getByRole("region", { name: "Pending feedback" });
     expect(within(pending).getByText("Queued correction")).toBeTruthy();
-    expect(within(pending).getByText("Queued for this turn")).toBeTruthy();
+    expect(within(pending).getByText("1 message waiting for this turn")).toBeTruthy();
+  });
+
+  it("groups pending bubbles and removes only the confirmed one", () => {
+    let state = thinking();
+    for (const text of ["First", "Second"]) {
+      state.items.push({
+        kind: "user",
+        id: text,
+        turnId: "turn",
+        text,
+        feedback: true,
+        delivery: "queued",
+      });
+    }
+    setStream(state);
+    const chat = () => <ChatView sessionId="session" title="Conversation" />;
+    const view = render(chat());
+    const queue = within(screen.getByRole("region", { name: "Pending feedback" }));
+    expect(queue.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "First",
+      "Second",
+    ]);
+    const toggle = queue.getByRole("button", { name: "2 messages waiting for this turn" });
+    fireEvent.click(toggle);
+    state = streamReducer(state, {
+      type: "event",
+      eventId: 1,
+      event: {
+        id: 1,
+        type: "runtime_event",
+        data: { turn_id: "turn", event: { name: "react.user.steer", data: { text: "First" } } },
+      },
+    });
+    setStream(state);
+    view.rerender(chat());
+    expect(toggle.textContent).toContain("1 message waiting");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(queue.queryByText("First")).toBeNull();
+    expect(queue.getByText("Second")).toBeTruthy();
+    expect(screen.getAllByText("First")).toHaveLength(1);
   });
 
   it("shows ordered feedback with distinct delivery states above the composer", () => {
@@ -659,17 +734,17 @@ describe("execution detail reading", () => {
     setStream(state);
     render(<ChatView sessionId="session" title="Conversation" />);
     const queue = within(screen.getByRole("region", { name: "Pending feedback" }));
-    const toggle = queue.getByRole("button", { name: /Feedback queue/ });
+    const toggle = queue.getByRole("button", { name: /3 pending · 1 unconfirmed/ });
     expect(toggle.textContent).toContain("3");
     const rows = queue.getAllByRole("listitem");
-    expect(rows.map((row) => within(row).getByRole("status").textContent)).toEqual([
+    expect(rows.map((row) => row.lastElementChild?.textContent)).toEqual([
       "Turn ended · delivery unconfirmed",
       "Queued for this turn",
       "Sending…",
     ]);
     fireEvent.click(toggle);
     expect(queue.queryByText("Update sending")).toBeNull();
-    expect(queue.getByText("1 unconfirmed")).toBeTruthy();
+    expect(queue.getByText(/1 unconfirmed/)).toBeTruthy();
     fireEvent.click(toggle);
     expect(queue.getByText("Update sending")).toBeTruthy();
   });

@@ -343,6 +343,12 @@ widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
 for Canvas and 330 px for Files. Each can use the remaining space without a
 fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
 Canvas takes that area while open. Widen it to show Chat alongside it again.
+While a turn runs, Send feedback adds a right-aligned bubble above the composer.
+Select the shared status row to hide or show pending feedback. When the agent
+receives a message, it moves into the transcript. The last confirmation clears
+the group. If the turn ends first, messages without confirmation remain marked
+as unconfirmed.
+
 Inside the expanded process, model-provided reasoning, tool prefaces and
 reflections appear in order alongside tool calls. A leading icon identifies
 the type, followed directly by the text.

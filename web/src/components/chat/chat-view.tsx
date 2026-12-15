@@ -278,7 +278,11 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         </div>
         <div className="mx-auto w-full min-w-0 max-w-[1040px] shrink-0 px-5 pb-5 pt-2 @min-[640px]/chat:px-10">
           {pendingFeedback.length > 0 && (
-            <FeedbackQueue key={sessionId} items={pendingFeedback} sessionId={sessionId} />
+            <FeedbackQueue
+              key={`feedback:${sessionId}`}
+              items={pendingFeedback}
+              sessionId={sessionId}
+            />
           )}
           {fileDrop.failure && (
             <Notice className="mb-3 flex flex-wrap items-center gap-2">

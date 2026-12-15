@@ -132,13 +132,13 @@ session update API. Failed saves keep the proposed name for retry.
 The Web composer stays editable during execution. Send feedback adds text to
 that session's existing runtime input queue, targeting its current turn ID
 with expedite=false. It waits for the next normal input boundary;
-it does not start another primary turn. The collapsible Feedback queue above
-the composer lists messages in order, with a count and per-message status.
-Scroll inside the list to read longer messages. If the turn ends before
-delivery is confirmed, the queue flags that message as unconfirmed even
-when collapsed. Queued for this turn remains visible in the expanded list
-until react.user.steer or persisted runtime history confirms
-consumption. Consumed feedback enters the transcript at that exact input boundary,
+it does not start another primary turn. Pending feedback appears as right-aligned
+bubbles above the composer in send order. The shared control shows the count
+and delivery state and collapses or expands the scrollable list. Mixed states
+also appear on individual messages. If the turn ends without confirmation,
+the unconfirmed count stays visible even when collapsed. A queued bubble leaves
+the list when react.user.steer or persisted runtime history confirms consumption.
+The last confirmation removes the entire group. Consumed feedback enters the transcript at that exact input boundary,
 between earlier work and the steps that follow it. A failed/stale submission
 keeps the draft for retry. Stop interrupts only that
 session's current turn and preserves the draft and completed work.
