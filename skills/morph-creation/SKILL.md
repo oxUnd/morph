@@ -25,9 +25,15 @@ Call the right tool directly with a richly crafted prompt.
 
 **Compound request** (multi-asset, a consistent series, or 3+ subtasks):
 1. Outline a creation plan — list each asset, its style, format/size, and how the assets connect narratively.
-2. Generate the first hero asset and lock a **style anchor** from it: the key style words, color palette, and the output file path.
-3. Reuse that anchor in every later call. Pass all image anchors together in the ordered `reference_images` array (img_gen), or `reference_images` (vid_gen), to carry visual identity forward.
+2. Write a shared style brief covering palette, lighting, setting, lens and texture. Reuse those words across shots.
+3. For each new character, start with an independent text prompt and omit `reference_images` by default. For example, give both the swordsman and the stranger the same rain, blue shadows and lantern light. Keep the swordsman's portrait out of the stranger's prompt. Use image references for deliberate continuity of the same subject, specific composition or requested transformations. Honor explicit references and Canvas bindings.
 4. Refine iteratively — concept, then composition, then lighting/detail polish. Don't assume one pass is enough.
+
+## Planning portraits for Seedance
+
+- Keep each character's original Seedream text-to-image file for video. Even a style-only image reference makes the new portrait image-to-image. A storyboard composed from character images has the same limitation. When the shot allows it, send the relevant original portraits directly to video and describe the staging in words.
+- Check Ark's [portrait guidance](https://www.volcengine.com/docs/82379/2608626#trust-model-output) for supported models, account and age requirements. Original files cannot guarantee acceptance.
+- If Ark reports `PrivacyInformation`, identify the flagged input and check its origin before retrying. Explain any conflict with required references and ask before replacing them. Stop if no suitable authorized input is available.
 
 ## TOOL USAGE
 

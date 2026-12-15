@@ -2222,6 +2222,10 @@ TROUBLESHOOTING					*morph-troubleshooting*
 
 "InputImageSensitiveContentDetected.PrivacyInformation"
 
+	For a new character, reuse the lighting and palette in text. Passing
+	another character's image even for style makes this image-to-image.
+	Check which input was rejected before retrying. Preserve explicitly
+	requested references and discuss any replacement with the user.
 	For Seedream portrait references, use the original generated PNG/JPEG
 	file, not a thumbnail, screenshot, resized copy or edited export.
 	The video adapter preserves these original bytes. Check Ark's supported

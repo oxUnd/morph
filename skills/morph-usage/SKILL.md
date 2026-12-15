@@ -287,6 +287,9 @@ Do not assume an older installed binary supports unreleased source changes.
   failed image download, check the provider before resubmitting. An image
   may already have been generated. See [image timeouts](references/configuration.md#image-timeouts).
 - For Seedream-to-Seedance portrait references, use the original PNG/JPEG file.
+  Generate new characters independently by default. Share style in words.
+  Even a style-only reference makes the result image-to-image. Preserve
+  requested references and Canvas bindings.
   Volcengine image and video requests preserve its bytes and metadata; reference
   images are not reduced to the requested output size. Check Ark's same-account,
   supported text-to-image model and 30-day rules; see

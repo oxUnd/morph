@@ -239,7 +239,9 @@ being reduced to fit. Other decodable formats retain the existing PNG conversion
 For portrait references, use original generated files rather than screenshots,
 thumbnails or edited exports. Ark's trusted-input rules additionally require
 supported Seedream text-to-image models, the same Ark account and a 30-day
-validity window. Preserving bytes alone does not guarantee acceptance. Consult
+validity window. A style-only image reference or a storyboard composed from
+portraits produces an image-to-image result outside this text-to-image category.
+Preserving bytes alone does not guarantee acceptance. Consult
 the [official portrait-input guide](https://www.volcengine.com/docs/82379/2608626#trust-model-output)
 for current eligibility and other content checks.
 
