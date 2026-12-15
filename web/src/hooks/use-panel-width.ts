@@ -1,22 +1,37 @@
-import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
+import { createContext, type RefObject, useCallback, useLayoutEffect, useState } from "react";
 
 export type PanelName = "sessions" | "files" | "chat";
 
 const sizes = {
-  sessions: { defaultWidth: 220, min: 200, max: 480 },
-  files: { defaultWidth: 410, min: 330, max: 1000 },
-  chat: { defaultWidth: 440, min: 340, max: 1600 },
+  sessions: { defaultWidth: 220, min: 200 },
+  files: { defaultWidth: 410, min: 330 },
+  chat: { defaultWidth: 440, min: 340 },
 } as const;
+const canvasMinimum = 420;
 
-export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivElement | null>) {
+export interface WorkspacePanes {
+  files: boolean;
+  canvas: boolean;
+}
+export const WorkspacePanesContext = createContext<((panes: WorkspacePanes | null) => void) | null>(
+  null,
+);
+
+export function usePanelWidth(
+  name: PanelName,
+  container: RefObject<HTMLDivElement | null>,
+  panes?: WorkspacePanes | null,
+) {
   const config = sizes[name];
+  // Below the Chat + Canvas breakpoint only Canvas remains alongside Files.
+  const adjacent = name === "chat" || panes?.canvas ? canvasMinimum : sizes.chat.min;
+  const filesOpen = name === "sessions" && !!panes?.files;
   const storageKey = `morph.panel-width.${name}`;
   const [preferred, setPreferred] = useState(() => {
     try {
       const saved = localStorage.getItem(storageKey);
       const value = saved === null ? Number.NaN : Number(saved);
-      if (Number.isFinite(value) && value > 0)
-        return Math.max(config.min, Math.min(config.max, value));
+      if (Number.isFinite(value) && value > 0) return Math.max(config.min, value);
     } catch {
       // Panel resizing remains available when browser storage is blocked.
     }
@@ -24,19 +39,14 @@ export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivEleme
   });
   const [defaultWidth, setDefaultWidth] = useState<number>(config.defaultWidth);
   const [draft, setDraft] = useState<number | null>(null);
-  const [maximum, setMaximum] = useState<number>(config.max);
+  const [maximum, setMaximum] = useState<number>(config.min);
   useLayoutEffect(() => {
     const measure = () => {
       const available = container.current?.getBoundingClientRect().width || window.innerWidth;
       const reserve =
-        name === "chat"
-          ? 420
-          : name === "files"
-            ? Math.max(320, available * 0.35)
-            : available >= 1024
-              ? 640
-              : 360;
-      setMaximum(Math.max(config.min, Math.min(config.max, Math.floor(available - reserve))));
+        adjacent +
+        (filesOpen && window.matchMedia("(min-width: 64rem)").matches ? sizes.files.min : 0);
+      setMaximum(Math.max(config.min, Math.floor(available - reserve)));
       setDefaultWidth(name === "chat" ? Math.round(available * 0.4) : config.defaultWidth);
     };
     measure();
@@ -47,7 +57,7 @@ export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivEleme
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [container, config, name]);
+  }, [container, config, name, adjacent, filesOpen]);
 
   const clamp = useCallback(
     (value: number) => Math.round(Math.max(config.min, Math.min(maximum, value))),

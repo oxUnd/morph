@@ -1225,7 +1225,8 @@ history reset (including undo); deleting a step remains an explicit board edit.
 
 Files, notes, generation nodes and frames share one card component: the same
 32-pixel world-space title bar, 12-pixel title text, type icons, hover titles,
-contextual drag grips and selection outlines. Drag the lower-right diagonal
+contextual drag grips and selection outlines. Drag an unlocked card by its title
+bar without selecting it first or pausing before release. Drag the lower-right diagonal
 double arrow to resize a selected, unlocked card. Frames have edge and corner handles. Images omit redundant badges.
 File clicks open the original file manager to the right of the canvas, including
 full-canvas views. Owners retain normal browsing/actions; shared viewers/editors
@@ -1835,14 +1836,18 @@ This browser remembers whether Files and Canvas are open independently for
 each conversation. Refreshing or returning restores both choices. New
 conversations start with both panels closed. Shared canvas links open the
 board without changing the conversation layout.
+Desktop dividers use the release position even during a quick drag. Minimum
+widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
+for Canvas and 330 px for Files. Each can use the remaining space without a
+fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
+Canvas takes that area while open. Widen it to show Chat alongside it again.
 Desktop panel widths are adjustable: drag the conversation list's right edge,
 the divider between chat and Canvas, or the Files panel's left edge. The chat/Canvas
 divider is available when both panes fit side by side; its default gives chat 40%
 of that space. Each width is remembered in this browser, independently
 of `config.toml`. Double-click a divider or focus it and press Enter to restore its
 default. Arrow keys adjust by 16 pixels (Shift: 64); Home/End reach the current
-limits, and Escape cancels a drag. Limits adapt to the available space while
-reserving room for chat. Narrow layouts keep the navigation drawer and full-width
+limits, and Escape cancels a drag. Narrow layouts keep the navigation drawer and full-width
 Files view without resize handles. Resizing preserves drafts and media playback.
 Chat spacing and composer controls follow the chat pane's actual width rather
 than the browser window. Narrow panes use compact controls with accessible names.

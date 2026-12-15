@@ -159,13 +159,18 @@ This browser remembers whether Files and Canvas are open independently for
 each conversation. Refreshing or returning restores both choices. New
 conversations start with both panels closed. Shared canvas links open the
 board without changing the conversation layout.
+Desktop dividers use the release position even during a quick drag. Minimum
+widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
+for Canvas and 330 px for Files. Each can use the remaining space without a
+fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
+Canvas takes that area while open. Widen it to show Chat alongside it again.
 Drag the conversation list's right edge, the divider between chat and Canvas,
 or the file manager's left edge to resize it. Widths are remembered independently
 in this browser. The chat/Canvas divider appears when both panes fit beside each
 other and defaults to 40% for chat. Double-click a divider
 or press Enter on it to reset; arrow keys adjust by 16 pixels (Shift: 64), and
-Home/End select the available minimum/maximum. Escape cancels a drag. Panels adapt
-to smaller windows while preserving room for chat. On narrow screens navigation
+Home/End select the available minimum/maximum. Escape cancels a drag.
+On narrow screens navigation
 remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
 Conversation spacing and composer buttons follow the chat pane's actual width.
@@ -401,7 +406,8 @@ Escape dismisses. Shift-F10 or the Menu key opens it from a focused card/canvas.
 Shift-right-click and text editing retain the browser menu. Control/Command-D
 duplicates selected items. Duplicate keeps
 connected inputs and places copies nearby; Read Only disables mutation commands.
-Drag card headers to move. Shift-click or drag empty space to select multiple
+Drag an unlocked card by its header without selecting it first. Release at the
+destination without pausing. Shift-click or drag empty space to select multiple
 cards. Double-click empty space for the creation menu. Control/Command-G
 groups the selection, Shift-Control/Command-G ungroups it and F fits it.
 Alt/Option-drag a header to duplicate. With grid Snap off, moving cards snap to

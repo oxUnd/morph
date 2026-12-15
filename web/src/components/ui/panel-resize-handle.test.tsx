@@ -82,11 +82,34 @@ describe("resizable workspace panels", () => {
       fireEvent.pointerMove(separator, { clientX: name === "files" ? 400 : 600 });
       expect(separator.getAttribute("aria-valuenow")).toBe(String(initial + 100));
       expect(localStorage.getItem(`morph.panel-width.${name}`)).toBeNull();
-      fireEvent.pointerUp(separator);
+      fireEvent.pointerUp(separator, { clientX: name === "files" ? 400 : 600 });
       expect(localStorage.getItem(`morph.panel-width.${name}`)).toBe(String(initial + 100));
       expect(screen.getByLabelText("Preview")).toBe(preview);
       expect(preview.currentTime).toBe(12);
       expect(document.body.style.userSelect).toBe("");
+    },
+  );
+
+  it.each(["sessions", "files", "chat"] as const)(
+    "uses the final %s release position with no fixed or proportional cap",
+    (name) => {
+      available = 3200;
+      render(<Panel name={name} />);
+      const handle = screen.getByRole("separator");
+      const initial = Number(handle.getAttribute("aria-valuenow"));
+      const direction = name === "files" ? -1 : 1;
+      const start = name === "files" ? 2700 : 300;
+      fireEvent.pointerDown(handle, { clientX: start });
+      fireEvent.pointerUp(document.body, { clientX: start + direction * (2300 - initial) });
+      expect(handle.getAttribute("aria-valuenow")).toBe("2300");
+      fireEvent.pointerDown(handle, { clientX: 500 });
+      fireEvent.pointerMove(handle, { clientX: 500 - direction * 10 });
+      fireEvent.pointerUp(handle, { clientX: 500 - direction * 90 });
+      expect(localStorage.getItem(`morph.panel-width.${name}`)).toBe("2210");
+      fireEvent.keyDown(handle, { key: "End" });
+      expect(handle.getAttribute("aria-valuenow")).toBe(
+        String(3200 - (name === "chat" ? 420 : 340)),
+      );
     },
   );
 
@@ -98,7 +121,7 @@ describe("resizable workspace panels", () => {
     fireEvent.keyDown(separator, { key: "ArrowLeft", shiftKey: true });
     expect(separator.getAttribute("aria-valuenow")).toBe("200");
     fireEvent.keyDown(separator, { key: "End" });
-    expect(separator.getAttribute("aria-valuenow")).toBe("480");
+    expect(separator.getAttribute("aria-valuenow")).toBe("1100");
     fireEvent.doubleClick(separator);
     expect(separator.getAttribute("aria-valuenow")).toBe("220");
     expect(localStorage.getItem("morph.panel-width.sessions")).toBeNull();
@@ -138,7 +161,7 @@ describe("resizable workspace panels", () => {
     const separator = screen.getByRole("separator");
     fireEvent.pointerDown(separator, { clientX: 220 });
     fireEvent.pointerMove(separator, { clientX: 320 });
-    fireEvent.pointerUp(document.body);
+    fireEvent.pointerUp(document.body, { clientX: 320 });
     expect(localStorage.getItem("morph.panel-width.sessions")).toBe("320");
     expect(document.body.style.cursor).toBe("");
     view.unmount();
@@ -180,13 +203,13 @@ describe("resizable workspace panels", () => {
       available = 900;
       resize();
     });
-    expect(separator.getAttribute("aria-valuenow")).toBe("580");
+    expect(separator.getAttribute("aria-valuenow")).toBe("560");
     expect(localStorage.getItem("morph.panel-width.files")).toBe("850");
     fireEvent.pointerDown(separator, { clientX: 500 });
     fireEvent.pointerMove(separator, { clientX: 600 });
-    expect(separator.getAttribute("aria-valuenow")).toBe("480");
+    expect(separator.getAttribute("aria-valuenow")).toBe("460");
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(separator.getAttribute("aria-valuenow")).toBe("580");
+    expect(separator.getAttribute("aria-valuenow")).toBe("560");
     act(() => {
       available = 1440;
       resize();

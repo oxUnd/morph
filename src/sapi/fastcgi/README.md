@@ -381,7 +381,8 @@ continues to fit the board.
 
 All card kinds use `CanvasCard`: the same 24-world-pixel title bar, 10-pixel
 text, type icons, hover titles, contextual drag grips and selection/resize frame.
-Images omit the redundant badge; exports share the title dimensions. File clicks
+Card moves use the final pointer release position even when the browser
+coalesces intermediate move events. Images omit the redundant badge; exports share the title dimensions. File clicks
 open the existing file manager on the right, in conversation and full-canvas views.
 Owners keep normal file browsing/actions; shared viewers/editors use the same
 panel with only board references and exact-card reads. Shared HTML/Markdown shows
@@ -607,12 +608,17 @@ On desktop, **Hide conversations** beside the Morph brand collapses the session
 list to a narrow rail; **Show conversations** restores it. This browser remembers
 the choice without clearing drafts or interrupting sessions. **Open navigation**
 still opens the drawer on narrow screens.
+Desktop dividers use the release position even during a quick drag. Minimum
+widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
+for Canvas and 330 px for Files. Each can use the remaining space without a
+fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
+Canvas takes that area while open. Widen it to show Chat alongside it again.
 Drag the conversation list's right edge, the chat/Canvas divider, or the Files
 panel's left edge to resize it. The chat/Canvas divider is available when both
 panes fit side by side and defaults to 40% for chat. Each width is remembered
 independently in this browser. Double-click or Enter
 resets a divider; arrows adjust by 16 px (Shift: 64), Home/End reach its limits,
-and Escape cancels dragging. Width limits preserve room for chat; narrow screens
+and Escape cancels dragging. Narrow screens
 keep their drawer/full-width file layout. Resizing retains drafts and playback.
 Chat spacing and composer controls adapt to the pane's actual width. File cards
 and expanded previews fit their available space; actions wrap and use icons in

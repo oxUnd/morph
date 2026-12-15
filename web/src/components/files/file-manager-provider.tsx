@@ -1,11 +1,21 @@
 import { FolderOpen } from "lucide-react";
-import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { PanelToggle } from "@/components/ui/panel-toggle";
 import { usePanelPreference } from "@/hooks/use-panel-preference";
-import { usePanelWidth } from "@/hooks/use-panel-width";
+import { usePanelWidth, WorkspacePanesContext } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
+import { useCanvas } from "@/lib/canvas-context";
 import { FileContext, useFileManager } from "@/lib/file-context";
 import type { CanvasFileSource, FileReference, ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
@@ -28,10 +38,16 @@ export function FileManagerProvider({
 
   const streams = useSessionStreams();
   const container = useRef<HTMLDivElement>(null);
-  const panel = usePanelWidth("files", container);
   const [visible, setVisible] = usePanelPreference(
     shared ? null : `morph.panel-open.files.${sessionId}`,
   );
+  const canvas = !!useCanvas()?.visible;
+  const setPanes = useContext(WorkspacePanesContext);
+  const panel = usePanelWidth("files", container, { files: visible, canvas });
+  useLayoutEffect(() => {
+    setPanes?.({ files: visible, canvas });
+    return () => setPanes?.(null);
+  }, [setPanes, visible, canvas]);
   const [selected, setSelected] = useState<FileReference | null>(null);
   const [canvasItem, setCanvasItem] = useState<string | null>(null);
   const selectFile = useCallback(

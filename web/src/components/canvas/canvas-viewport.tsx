@@ -81,6 +81,7 @@ interface Gesture {
   pointerId: number;
   kind: "pan" | "move" | "resize" | "select";
   start: Point;
+  lastClient: Point;
   view: Viewport;
   items: CanvasItem[];
   layout: CanvasItem[];
@@ -556,6 +557,7 @@ export function CanvasViewport({
       pointerId: event.pointerId,
       kind: event.button === 1 || tool === "hand" || space ? "pan" : kind,
       start: point(event),
+      lastClient: { x: event.clientX, y: event.clientY },
       view,
       base: document,
       copy,
@@ -572,6 +574,7 @@ export function CanvasViewport({
   function move(event: PointerEvent) {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
+    current.lastClient = { x: event.clientX, y: event.clientY };
     const end = point(event);
     let dx = (end.x - current.start.x) / current.view.zoom;
     let dy = (end.y - current.start.y) / current.view.zoom;
@@ -1079,7 +1082,16 @@ export function CanvasViewport({
       onCopy={clipboard.onCopy}
       onPaste={clipboard.onPaste}
       onPointerUp={(event) => {
-        if (!wires.update(event, point(event), true)) finish();
+        if (wires.update(event, point(event), true)) return;
+        const current = gesture.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        // A quick release can arrive before the last pointermove, or without one.
+        if (
+          current.kind === "move" &&
+          (current.lastClient.x !== event.clientX || current.lastClient.y !== event.clientY)
+        )
+          move(event);
+        finish();
       }}
       onPointerCancel={() => finish(true)}
       onLostPointerCapture={() => finish(true)}

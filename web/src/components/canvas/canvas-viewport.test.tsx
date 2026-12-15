@@ -116,7 +116,7 @@ describe("floating selection toolbar", () => {
     const top = Number.parseFloat(bar.style.top);
     fireEvent.pointerMove(area, { clientX: 150, clientY: 160 });
     expect(bar.style.visibility).toBe("hidden");
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 150, clientY: 160 });
     expect(bar.style.visibility).toBe("");
     expect(Number.parseFloat(bar.style.top)).toBeCloseTo(top + 60);
     act(() => store.undo());
@@ -178,7 +178,7 @@ describe("canvas interaction", () => {
     fireEvent.pointerDown(header, { button: 0, clientX: 300, clientY: 200 });
     act(() => resize(540));
     expect(world.style.transform).toBe(initial);
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 300, clientY: 200 });
     expect(world.style.transform).toBe("translate(244px, 240px) scale(1)");
     const adjusted = world.style.transform;
     act(() => resize(900));
@@ -288,7 +288,7 @@ describe("canvas interaction", () => {
   it("copies selected cards across canvases, offsets repeated paste and undoes each paste once", async () => {
     const { area, header, store } = await setup();
     fireEvent.pointerDown(header, { button: 0, clientX: 10, clientY: 10 });
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 10, clientY: 10 });
     const formats: Record<string, string> = {};
     const clipboardData = {
       setData: (type: string, value: string) => {
@@ -591,7 +591,7 @@ describe("canvas interaction", () => {
     expect(store.getSnapshot().document.items).toEqual([note]);
     fireEvent.pointerDown(header, { button: 0, clientX: 0, clientY: 0, altKey: true });
     fireEvent.pointerMove(area, { clientX: 150, clientY: 60, altKey: true });
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 150, clientY: 60, altKey: true });
     const items = store.getSnapshot().document.items;
     expect(items).toHaveLength(2);
     expect(items[0]).toEqual(note);
@@ -630,10 +630,24 @@ describe("canvas interaction", () => {
     fireEvent.pointerMove(area, { clientX: 100 + 1000 * zoom, clientY: 100 });
     expect(path()).toBe("M1000 110 C946 110,946 110,892 110 L888 110");
     expect(store.getSnapshot().document.items[0].x).toBe(0);
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 100 + 1000 * zoom, clientY: 100 });
     expect(store.getSnapshot().document.items[0].x).toBeCloseTo(1000);
     expect(store.getSnapshot().document.edges).toEqual([edge]);
   });
+
+  it.each([true, false])(
+    "uses the release coordinates on the first drag (intermediate move=%s)",
+    async (intermediate) => {
+      const { area, header, store } = await setup();
+      fireEvent.pointerDown(header, { button: 0, clientX: 300, clientY: 250 });
+      if (intermediate) fireEvent.pointerMove(area, { clientX: 307, clientY: 255 });
+      fireEvent.pointerUp(area, { clientX: 368, clientY: 300 });
+      fireEvent.pointerMove(area, { clientX: 410, clientY: 315 });
+      expect(store.getSnapshot().document.items[0]).toMatchObject({ x: 68, y: 50 });
+      act(() => store.undo());
+      expect(store.getSnapshot().document.items[0]).toEqual(note);
+    },
+  );
 
   it("moves in world coordinates and records one undo step per completed drag", async () => {
     const { area, header, store } = await setup();
@@ -642,7 +656,7 @@ describe("canvas interaction", () => {
     fireEvent.pointerMove(area, { clientX: 330, clientY: 265 });
     fireEvent.pointerMove(area, { clientX: 360, clientY: 280 });
     expect(store.getSnapshot().document.items[0].x).toBe(0);
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 360, clientY: 280 });
     expect(store.getSnapshot().document.items[0].x).toBe(60 / zoom);
     expect(store.getSnapshot().document.items[0].y).toBe(30 / zoom);
     fireEvent.keyDown(area, { key: "z", ctrlKey: true });
@@ -678,7 +692,7 @@ describe("canvas interaction", () => {
     const zoom = Number(area.querySelector("[data-zoom]")?.getAttribute("data-zoom"));
     fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(area, { clientX: 100 + 320 * zoom, clientY: 100 + 40 * zoom });
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 100 + 320 * zoom, clientY: 100 + 40 * zoom });
     const moved = store.getSnapshot().document.items;
     items.forEach((item, index) => {
       expect(moved[index]).toEqual(index < 4 ? { ...item, x: item.x + 320, y: item.y + 40 } : item);
@@ -731,15 +745,15 @@ describe("canvas interaction", () => {
     expect(area.querySelector("[data-frame-target]")).toBeNull();
     expect(current()).toEqual(note);
     drag(500);
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 100 + 500 * zoom, clientY: 100 });
     expect(current()).toMatchObject({ x: 500, group: "nested" });
     drag(800);
     expect(area.querySelector("[data-frame-target=right]")).toBeTruthy();
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 100 + 800 * zoom, clientY: 100 });
     expect(current()).toMatchObject({ x: 1300, group: "right" });
     drag(500);
     expect(area.querySelector("[data-frame-target]")).toBeNull();
-    fireEvent.pointerUp(area);
+    fireEvent.pointerUp(area, { clientX: 100 + 500 * zoom, clientY: 100 });
     expect(current().group).toBeUndefined();
     expect(current().x).toBe(1800);
     fireEvent.keyDown(area, { key: "z", ctrlKey: true });

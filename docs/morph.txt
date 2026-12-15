@@ -337,6 +337,11 @@ This browser remembers whether Files and Canvas are open independently for
 each conversation. Refreshing or returning restores both choices. New
 conversations start with both panels closed. Shared canvas links open the
 board without changing the conversation layout.
+Desktop dividers use the release position even during a quick drag. Minimum
+widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
+for Canvas and 330 px for Files. Each can use the remaining space without a
+fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
+Canvas takes that area while open. Widen it to show Chat alongside it again.
 Inside the expanded process, model-provided reasoning, tool prefaces and
 reflections appear in order alongside tool calls. A leading icon identifies
 the type, followed directly by the text.
@@ -448,7 +453,9 @@ audio recovers failed playback while retaining file actions and original downloa
 Nearby cards request authenticated, version-bound file headers; two detail
 requests run at once. The server requires ffprobe and bounds each probe to five
 seconds. Unavailable details do not block opening or downloading the file.
-Canvas card titles share the same size and zoom together. Drag the diagonal
+Canvas card titles share the same size and zoom together. Drag an unlocked
+card by its title bar and release at the destination. No prior selection or
+pause is needed. Drag the diagonal
 double arrow at the bottom right of a selected, unlocked card to resize it.
 Moving a Canvas frame carries its unlocked members and fully enclosed ungrouped
 cards. Resize a selected frame from any edge or corner. Drag a card's center

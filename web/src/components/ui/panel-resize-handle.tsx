@@ -30,17 +30,19 @@ export function PanelResizeHandle({
 }) {
   const t = useMessages();
 
-  const drag = useRef<{ pointer: number; x: number; start: number; current: number } | null>(null);
+  const drag = useRef<{ pointer: number; x: number; start: number } | null>(null);
   const element = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const direction = edge === "right" ? 1 : -1;
   const clamp = (value: number) => Math.round(Math.max(min, Math.min(max, value)));
-  const finish = (commit: boolean) => {
+  const widthAt = (start: number, origin: number, x: number) =>
+    clamp(start + (x - origin) * direction);
+  const finish = (releaseX?: number) => {
     const current = drag.current;
     if (!current) return;
     drag.current = null;
     setDragging(false);
-    if (commit) onCommit(clamp(current.current));
+    if (releaseX !== undefined) onCommit(widthAt(current.start, current.x, releaseX));
     else onCancel();
     if (element.current?.hasPointerCapture(current.pointer))
       element.current.releasePointerCapture(current.pointer);
@@ -59,17 +61,17 @@ export function PanelResizeHandle({
   }, [dragging]);
   useEffect(() => {
     if (!dragging) return;
-    const blur = () => complete.current(false);
+    const blur = () => complete.current();
     const release = (event: PointerEvent) => {
-      if (drag.current?.pointer === event.pointerId) complete.current(true);
+      if (drag.current?.pointer === event.pointerId) complete.current(event.clientX);
     };
     const cancel = (event: PointerEvent) => {
-      if (drag.current?.pointer === event.pointerId) complete.current(false);
+      if (drag.current?.pointer === event.pointerId) complete.current();
     };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        complete.current(false);
+        complete.current();
       }
     };
     window.addEventListener("blur", blur);
@@ -119,24 +121,22 @@ export function PanelResizeHandle({
             pointer: event.pointerId,
             x: event.clientX,
             start: width,
-            current: width,
           };
           setDragging(true);
         }}
         onPointerMove={(event) => {
           const current = drag.current;
           if (!current || current.pointer !== event.pointerId) return;
-          current.current = clamp(current.start + (event.clientX - current.x) * direction);
-          onChange(current.current);
+          onChange(widthAt(current.start, current.x, event.clientX));
         }}
         onPointerUp={(event) => {
-          if (drag.current?.pointer === event.pointerId) finish(true);
+          if (drag.current?.pointer === event.pointerId) finish(event.clientX);
         }}
         onPointerCancel={(event) => {
-          if (drag.current?.pointer === event.pointerId) finish(false);
+          if (drag.current?.pointer === event.pointerId) finish();
         }}
         onLostPointerCapture={(event) => {
-          if (drag.current?.pointer === event.pointerId) finish(false);
+          if (drag.current?.pointer === event.pointerId) finish();
         }}
         onKeyDown={(event) => {
           if (drag.current) return;
