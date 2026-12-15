@@ -149,7 +149,7 @@ export function AskUserCard({
                 key={choice}
                 aria-pressed={active}
                 className={cn(
-                  "group flex min-h-11 w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm outline-none transition-[border-color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring",
+                  "group flex min-h-11 w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-[border-color,background-color,box-shadow]",
                   active
                     ? "border-primary bg-accent"
                     : "border-input bg-input-background hover:border-primary hover:bg-accent",

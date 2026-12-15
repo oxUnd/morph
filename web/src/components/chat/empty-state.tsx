@@ -20,7 +20,7 @@ export function EmptyState({ onPick }: { onPick: (prompt: string) => void }) {
           <button
             type="button"
             key={prompt}
-            className="flex w-full items-center justify-between gap-3 rounded px-2 py-2.5 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex w-full items-center justify-between gap-3 rounded px-2 py-2.5 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={() => onPick(prompt)}
           >
             {prompt}

@@ -13,7 +13,7 @@ export function Textarea({
       className={
         variant === "embedded"
           ? cn(
-              "block w-full min-w-0 resize-none bg-transparent caret-primary outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              "block w-full min-w-0 resize-none bg-transparent caret-primary placeholder:text-muted-foreground focus-visible:-outline-offset-1",
               className,
             )
           : cn("flex w-full resize-none", fieldVariants({ density: "multiline" }), className)

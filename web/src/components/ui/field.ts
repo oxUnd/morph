@@ -1,7 +1,7 @@
 import { cva } from "class-variance-authority";
 
 export const fieldVariants = cva(
-  "min-w-0 rounded-md border border-input bg-input-background text-foreground outline-none transition-[color,box-shadow,border-color] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground",
+  "min-w-0 rounded-md border border-input bg-input-background text-foreground transition-[color,box-shadow,border-color] placeholder:text-muted-foreground focus-visible:-outline-offset-1 aria-invalid:border-destructive aria-invalid:focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground",
   {
     variants: {
       density: {

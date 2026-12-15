@@ -126,7 +126,7 @@ export function ResourceLink({
     );
   const reference = canvasReference(resource.uri, canvas?.sessionId);
   const style = cn(
-    "inline-flex min-w-0 max-w-full items-center gap-1.5 text-left text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+    "inline-flex min-w-0 max-w-full items-center gap-1.5 text-left text-primary hover:underline",
     className,
   );
   if (reference?.template)

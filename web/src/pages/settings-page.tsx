@@ -32,7 +32,7 @@ export function SettingsPage() {
           <NativeSelect
             id="interface-language"
             aria-describedby="language-help"
-            className="h-10 w-full rounded-lg border bg-background px-3 text-sm focus-visible:outline-ring sm:w-48"
+            className="h-10 w-full rounded-lg border bg-background px-3 text-sm sm:w-48"
             value={choice}
             onChange={(event) => {
               const next = event.target.value as Preference;

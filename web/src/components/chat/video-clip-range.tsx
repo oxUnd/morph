@@ -68,7 +68,7 @@ export function VideoClipRange({
         <button
           type="button"
           aria-label={t("files.moveSelectedVideoRange")}
-          className="absolute inset-y-0 min-w-px touch-none bg-primary/25 focus-visible:outline-2 focus-visible:outline-ring"
+          className="absolute inset-y-0 min-w-px touch-none bg-primary/25"
           style={{ left: `${start}%`, width: `${end - start}%` }}
           onPointerDown={(event) => begin(event, "move")}
           onPointerMove={move}
@@ -90,7 +90,7 @@ export function VideoClipRange({
             aria-valuemax={mode === "start" ? value.end - 0.05 : duration}
             aria-valuenow={value[mode]}
             aria-valuetext={t("common.seconds", { 0: value[mode].toFixed(3) })}
-            className="absolute inset-y-[-4px] w-4 -translate-x-1/2 touch-none rounded border-2 border-background bg-primary shadow focus-visible:outline-2 focus-visible:outline-ring"
+            className="absolute inset-y-[-4px] w-4 -translate-x-1/2 touch-none rounded border-2 border-background bg-primary shadow"
             style={{ left: `${mode === "start" ? start : end}%` }}
             onPointerDown={(event) => begin(event, mode)}
             onPointerMove={move}

@@ -30,8 +30,8 @@ export function AppShell() {
       >
         <div
           className={cn(
-            "fixed inset-y-0 left-0 z-40 w-[220px] max-w-[85vw] shrink-0 md:w-[var(--session-panel-width)] md:max-w-none transition-transform duration-200 ease-out md:static md:translate-x-0",
-            open ? "translate-x-0" : "-translate-x-full",
+            "fixed inset-y-0 left-0 z-40 w-[220px] max-w-[85vw] shrink-0 md:w-[var(--session-panel-width)] md:max-w-none transition-[translate,visibility] duration-200 ease-out md:static md:visible md:translate-x-0",
+            open ? "translate-x-0" : "invisible -translate-x-full",
           )}
         >
           <div className={cn("relative h-full", collapsed && "md:hidden")}>

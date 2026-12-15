@@ -61,6 +61,7 @@
   "canvas.addToCanvas": "Add {{0}} to canvas",
   "canvas.addUpToEightRegionsAndDescribeThe": "Add up to eight regions and describe the change for each one.",
   "canvas.addWorkflowInput": "Add workflow input",
+  "canvas.aboutAgentTasks": "About agent tasks",
   "canvas.agentTaskInstructions": "Agent task instructions",
   "canvas.alignSelection": "Align selection",
   "canvas.alreadyOnCanvas": "Already on canvas",

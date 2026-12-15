@@ -1,7 +1,9 @@
-import { ArrowDownUp, Check, Loader2, TriangleAlert } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
+import { ArrowDownUp, Check, Info, Loader2, TriangleAlert } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PopoverContent } from "@/components/ui/popover";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { quantity, useMessages } from "@/i18n";
 import { canvasOutputType } from "@/lib/canvas";
@@ -15,7 +17,15 @@ import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, type Task, taskInputs, tasks } from "@/lib/canvas-tasks";
 import { toolDisplayName } from "@/lib/tool-labels";
 
-export function TaskActivity({ sessionId, turn }: { sessionId: string; turn: string }) {
+export function TaskActivity({
+  sessionId,
+  turn,
+  embedded = false,
+}: {
+  sessionId: string;
+  turn: string;
+  embedded?: boolean;
+}) {
   const t = useMessages();
 
   const stream = useSessionStreams().get(sessionId);
@@ -30,7 +40,11 @@ export function TaskActivity({ sessionId, turn }: { sessionId: string; turn: str
   }
   return (
     <section
-      className="min-h-16 flex-1 overflow-y-auto px-3 py-1 text-xs"
+      className={
+        embedded
+          ? "shrink-0 px-3 py-1 text-xs"
+          : "min-h-16 flex-1 overflow-y-auto px-3 py-1 text-xs"
+      }
       aria-label={t("common.taskActivity")}
     >
       {state.pending.some((item) => item.turnId === turn) && (
@@ -59,6 +73,7 @@ export function TaskControls({
   store,
   disabled,
   hideInputs = false,
+  compactHint = false,
   onReference,
 }: {
   task: Task;
@@ -66,12 +81,16 @@ export function TaskControls({
   store: CanvasStore;
   disabled: boolean;
   hideInputs?: boolean;
+  compactHint?: boolean;
   onReference: (id: string) => void;
 }) {
   const t = useMessages();
 
   const doc = store.getSnapshot().document;
   const inputs = taskInputs(doc, node.id);
+  const hint = availableTasks(inputs).includes(task)
+    ? tasks[task].hint
+    : t("canvas.connectCompatibleInputsInProperties");
   const pair = inputs.length === 2 && task !== "agent";
   const swap = pair && inputs.every((item) => canvasOutputType(item) === "video");
   function update(key: "duration" | "start_time", value: number) {
@@ -85,13 +104,35 @@ export function TaskControls({
   }
   return (
     <div className="space-y-2 text-caption">
-      <div className="flex items-center gap-2 text-primary">
+      <div className="flex flex-wrap items-center gap-2 text-primary">
         <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium">
           {task === "agent" ? t("common.chatAgent") : t("canvas.localFFmpeg")}
         </span>
         <span className="text-muted-foreground">
           {quantity("canvas.inputCount", inputs.length)}
         </span>
+        {compactHint && (
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground"
+                aria-label={t("canvas.aboutAgentTasks")}
+              >
+                <Info />
+              </Button>
+            </Popover.Trigger>
+            <PopoverContent
+              data-canvas-control
+              aria-label={t("canvas.aboutAgentTasks")}
+              className="w-64 p-3 text-xs leading-5"
+            >
+              {hint}
+            </PopoverContent>
+          </Popover.Root>
+        )}
         {swap && (
           <Button
             size="xs"
@@ -114,8 +155,8 @@ export function TaskControls({
           </Button>
         )}
       </div>
-      {!hideInputs && (
-        <div className="max-h-24 space-y-1 overflow-y-auto">
+      {!hideInputs && inputs.length > 0 && (
+        <div className={task === "agent" ? "space-y-1" : "max-h-24 space-y-1 overflow-y-auto"}>
           {inputs.map((item, index) => {
             const file =
               item.kind === "generation"
@@ -147,11 +188,7 @@ export function TaskControls({
           })}
         </div>
       )}
-      <p className="leading-4 text-muted-foreground">
-        {availableTasks(inputs).includes(task)
-          ? tasks[task].hint
-          : t("canvas.connectCompatibleInputsInProperties")}
-      </p>
+      {!compactHint && <p className="leading-4 text-muted-foreground">{hint}</p>}
       {(task === "trim_video" || task === "extract_frame") && (
         <div className="flex gap-2">
           <label>

@@ -152,15 +152,26 @@ export function CanvasGeneration({
       prompt.current?.focus({ preventScroll: true });
     }
   }, [expanded]);
-  return (
-    <div
-      data-canvas-control
-      className={cn(
-        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b",
-        fitContent ? "shrink-0" : "flex-1 overflow-y-auto overscroll-contain",
-      )}
+  const agent = task === "agent";
+  const activity = agent && running ? progress.taskTurn : undefined;
+  const markFinal = current && (
+    <Button
+      size="icon-xs"
+      variant={node.final_version === current.id ? "secondary" : "ghost"}
+      aria-label={t("canvas.markCurrentVersionFinal")}
+      title={t("canvas.markCurrentVersionFinal")}
+      aria-pressed={node.final_version === current.id}
+      disabled={readonly || (!!current.file_id && !file)}
+      onClick={() => store.change(chooseVersion(document, node.id, current.id, true))}
     >
-      {current ? (
+      <Flag />
+    </Button>
+  );
+  const output = (
+    <>
+      {activity ? (
+        <TaskActivity sessionId={store.sessionId} turn={activity} embedded />
+      ) : current ? (
         <div
           ref={result}
           onAnimationEnd={(event) => {
@@ -168,8 +179,12 @@ export function CanvasGeneration({
               event.currentTarget.classList.remove("canvas-result-ready");
           }}
           className={cn(
-            "relative flex flex-col bg-muted/30",
-            fitContent ? "shrink-0" : "min-h-16 flex-1 overflow-auto",
+            "relative flex flex-col bg-card",
+            fitContent
+              ? "shrink-0"
+              : agent
+                ? "shrink-0 min-h-full"
+                : "min-h-16 flex-1 overflow-auto",
           )}
         >
           {file ? (
@@ -199,24 +214,55 @@ export function CanvasGeneration({
       ) : (
         <OutputPreview modality={node.modality} busy={animating} />
       )}
-      {running && task === "agent" && progress.taskTurn && (
-        <TaskActivity sessionId={store.sessionId} turn={progress.taskTurn} />
-      )}
       {error && (
         <p
           role={step?.status === "cancelled" ? "status" : "alert"}
-          className="max-h-12 shrink-0 overflow-auto px-2 pb-1 text-caption text-destructive"
+          className={cn(
+            "shrink-0 px-2 pb-1 text-caption text-destructive",
+            !agent && "max-h-12 overflow-auto",
+          )}
         >
           {error}
         </p>
       )}
+    </>
+  );
+  return (
+    <div
+      data-canvas-control
+      className={cn(
+        "flex min-h-0 min-w-0 max-w-full flex-col rounded-b",
+        fitContent
+          ? "shrink-0"
+          : agent
+            ? "flex-auto min-h-auto"
+            : "flex-1 overflow-y-auto overscroll-contain",
+      )}
+    >
+      {agent ? (
+        <div
+          key={activity ?? current?.id}
+          className={cn(
+            "flex flex-col overflow-auto overscroll-contain",
+            !fitContent && "min-h-20 flex-1 [contain:size]",
+          )}
+        >
+          {output}
+        </div>
+      ) : (
+        output
+      )}
       <div
         id={controlsId}
         hidden={!expanded}
-        className={cn("min-w-0 max-w-full shrink-0 space-y-2 px-3 pt-3", !expanded && "hidden")}
+        className={cn(
+          "min-w-0 max-w-full shrink-0 space-y-2 border-t bg-muted px-3 pt-2",
+          !expanded && "hidden",
+        )}
       >
         {task && (
           <TaskControls
+            compactHint={agent}
             task={task}
             node={node}
             store={store}
@@ -281,8 +327,7 @@ export function CanvasGeneration({
                   ? t("canvas.describeTheNextChange")
                   : promptHints[node.modality]
             }
-            variant="embedded"
-            className="h-20 rounded-md text-detail leading-5"
+            className="h-20 text-detail leading-5"
             onText={(text) =>
               store.edit(
                 document.items.map((item) =>
@@ -295,8 +340,8 @@ export function CanvasGeneration({
             }
           />
         )}
-        <div className="flex flex-wrap items-center gap-1 empty:hidden">
-          {current && !depth && !task && (
+        {current && !depth && !task && (
+          <div className="flex flex-wrap items-center gap-1">
             <Button
               size="xs"
               variant="outline"
@@ -314,28 +359,20 @@ export function CanvasGeneration({
               <RotateCcw />
               {t("common.revise")}
             </Button>
-          )}
-          {current && (
-            <Button
-              size="icon-xs"
-              variant={node.final_version === current.id ? "secondary" : "ghost"}
-              aria-label={t("canvas.markCurrentVersionFinal")}
-              title={t("canvas.markCurrentVersionFinal")}
-              aria-pressed={node.final_version === current.id}
-              disabled={readonly || (!!current.file_id && !file)}
-              onClick={() => store.change(chooseVersion(document, node.id, current.id, true))}
-            >
-              <Flag />
-            </Button>
-          )}
-        </div>
+          </div>
+        )}
         {shared && canRun === false && store.getSnapshot().role === "owner" && (
           <p className="text-caption text-muted-foreground">
             {t("canvas.openTheConversationToGenerateAndHandleApprovals")}
           </p>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 py-2">
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap items-center gap-1 rounded-b bg-muted px-3 py-2",
+          !expanded && "border-t",
+        )}
+      >
         <Button
           size="compact"
           variant="ghost"
@@ -348,7 +385,7 @@ export function CanvasGeneration({
           title={
             expanded ? t("canvas.collapseGenerationControls") : t("canvas.expandGenerationControls")
           }
-          className="flex min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-9"
+          className="flex min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-9"
           onClick={() => setDetailsOpen(!expanded)}
         >
           {expanded ? (
@@ -369,6 +406,7 @@ export function CanvasGeneration({
           </span>
           {busy && <GenerationElapsed />}
         </Button>
+        {markFinal}
         {versions.length > 0 && (
           <CanvasVersionReview store={store} node={node} compact busy={participating} />
         )}

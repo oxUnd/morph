@@ -261,7 +261,7 @@ export function UsageHeatmap({
                     disabled={item.date > today}
                     tabIndex={index === focusIndex ? 0 : -1}
                     className={cn(
-                      "size-3 rounded-[3px] border border-foreground/5 outline-none disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1",
+                      "size-3 rounded-[3px] border border-foreground/5 disabled:opacity-30",
                       colors[level],
                       selectedDate === item.date && "ring-2 ring-primary ring-offset-1",
                     )}

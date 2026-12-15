@@ -119,7 +119,7 @@ function ImageViewport({
         aria-describedby={help}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: image viewport owns keyboard zoom and pan
         tabIndex={0}
-        className={`relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${canPan ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden focus-visible:-outline-offset-1 ${canPan ? "cursor-grab active:cursor-grabbing" : ""}`}
         onKeyDown={(event) => {
           if (event.ctrlKey || event.metaKey || event.altKey) return;
           if (

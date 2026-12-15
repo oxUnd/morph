@@ -36,7 +36,7 @@ export function AgentMessage({ item }: { item: AgentMailItem }) {
       className="group/agent min-w-0 rounded-md bg-muted/50 px-3 py-2"
       aria-label={t("chat.agentMessageFrom", { 0: sender })}
     >
-      <summary className="flex cursor-pointer list-none items-start gap-2 rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-start gap-2 rounded text-xs [&::-webkit-details-marker]:hidden">
         <Users className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

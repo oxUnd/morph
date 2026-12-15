@@ -27,6 +27,7 @@ export function CanvasItemView({
   onReference,
   readonly = false,
   autoHeight = false,
+  minimumHeight,
   onMeasure,
 }: {
   sessionId: string;
@@ -43,6 +44,7 @@ export function CanvasItemView({
   onReference: (id: string) => void;
   readonly?: boolean;
   autoHeight?: boolean;
+  minimumHeight?: number;
   onMeasure?: (size: { width: number; height: number }) => void;
 }) {
   const t = useMessages();
@@ -92,7 +94,8 @@ export function CanvasItemView({
       })}
       icon={icon}
       rect={item}
-      autoHeight={autoHeight}
+      autoHeight={autoHeight || minimumHeight !== undefined}
+      minimumHeight={minimumHeight}
       onMeasure={onMeasure}
       selected={selected}
       locked={item.locked}
@@ -130,7 +133,7 @@ export function CanvasItemView({
             type="button"
             aria-label={readonly || item.locked ? t("canvas.readOnlyNote") : t("common.editNote")}
             aria-disabled={readonly || item.locked}
-            className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-caption leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-caption leading-4"
             onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
             onClick={() => !readonly && !item.locked && onEdit(true)}
           >

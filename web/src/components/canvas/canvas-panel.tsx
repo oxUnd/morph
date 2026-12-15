@@ -118,7 +118,7 @@ function CanvasFiles({
             key={fileKey(file)}
             type="button"
             aria-label={t("canvas.addToCanvas", { 0: file.name })}
-            className="relative w-28 shrink-0 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative w-28 shrink-0 rounded-lg text-left"
             onClick={() => void onAdd([file])}
           >
             <FileThumbnail

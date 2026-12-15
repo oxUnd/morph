@@ -86,7 +86,7 @@ export function CanvasFile({
       <button
         type="button"
         aria-label={t("common.preview", { 0: file.name })}
-        className="group/poster relative flex size-full items-center justify-center bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group/poster relative flex size-full items-center justify-center bg-muted"
         onClick={() =>
           manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file)
         }

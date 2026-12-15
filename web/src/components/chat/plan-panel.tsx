@@ -64,7 +64,7 @@ export function PlanPanel({
         aria-expanded={open}
         aria-controls={id}
         className={cn(
-          "flex w-full items-center gap-2 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex w-full items-center gap-2 text-left text-xs hover:bg-muted/50 focus-visible:-outline-offset-1",
           "rounded-xl px-3 py-2.5",
         )}
         onClick={() => {
@@ -89,7 +89,7 @@ export function PlanPanel({
         aria-label={t("common.planDetails")}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded plan reader needs keyboard scrolling
         tabIndex={0}
-        className="max-h-[min(28dvh,15rem)] overflow-y-auto overscroll-contain pt-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="max-h-[min(28dvh,15rem)] overflow-y-auto overscroll-contain pt-1 focus-visible:-outline-offset-1"
       >
         {plans.length > 1 && (
           <div className="px-3 pb-2">

@@ -608,6 +608,7 @@ On desktop, **Hide conversations** beside the Morph brand collapses the session
 list to a narrow rail; **Show conversations** restores it. This browser remembers
 the choice without clearing drafts or interrupting sessions. **Open navigation**
 still opens the drawer on narrow screens.
+On narrow screens, Tab skips the navigation drawer while it is closed.
 Desktop dividers use the release position even during a quick drag. Minimum
 widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
 for Canvas and 330 px for Files. Each can use the remaining space without a

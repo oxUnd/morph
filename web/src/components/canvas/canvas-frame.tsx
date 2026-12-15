@@ -47,7 +47,7 @@ export function FrameHandles({
               1: valueLabel(label.replace(" ", "_")),
             })}
             title={t("common.resize", { 0: valueLabel(label.replace(" ", "_")) })}
-            className="pointer-events-auto absolute flex touch-none items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="pointer-events-auto absolute flex touch-none items-center justify-center"
             style={{
               cursor: `${cursor}-resize`,
               left: horizontal ? size / 2 : (edge.includes("e") ? frame.width : 0) - size / 2,

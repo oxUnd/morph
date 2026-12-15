@@ -798,7 +798,7 @@ export function CanvasImageEdit({
                             type="button"
                             aria-label={t("canvas.locateAnnotation", { 0: index + 1 })}
                             onClick={() => selectAnnotation(note, true)}
-                            className="flex h-auto min-w-0 flex-1 px-0 py-0 items-center gap-2 rounded-md text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="flex h-auto min-w-0 flex-1 px-0 py-0 items-center gap-2 rounded-md text-left text-xs font-medium"
                           >
                             <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                               {index + 1}

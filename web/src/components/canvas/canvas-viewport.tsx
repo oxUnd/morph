@@ -64,6 +64,7 @@ import { frameMembers, guideMove, reflowDrop, visibleLayout } from "@/lib/canvas
 import { tidyCanvas } from "@/lib/canvas-layout";
 import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
 import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
@@ -210,7 +211,9 @@ export function CanvasViewport({
   const measuredItem = useCallback(
     (item: CanvasItem): CanvasItem => {
       const size = measurements.current.get(item.id);
-      return autoHeight(item) && size && Math.abs(size.width - item.width) < 1
+      return (autoHeight(item) || taskOf(item) === "agent") &&
+        size &&
+        Math.abs(size.width - item.width) < 1
         ? { ...item, height: size.height }
         : item;
     },
@@ -226,6 +229,12 @@ export function CanvasViewport({
     measurements.current.set(id, size);
     updateLayout((value) => value + 1);
   }, []);
+  // Keep the requested height separate from measured geometry so collapsing
+  // controls can shrink a task back to its user-defined size.
+  const taskHeights = new Map<string, number>();
+  for (const item of preview ?? items) {
+    if (taskOf(item) === "agent" && !autoHeight(item)) taskHeights.set(item.id, item.height);
+  }
   const allDisplayed = layout(preview ?? items);
   const readonly = store.getSnapshot().role === "viewer";
   useEffect(() => {
@@ -1028,7 +1037,7 @@ export function CanvasViewport({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas application owns keyboard navigation and selection
       tabIndex={0}
       className={cn(
-        "relative min-h-0 flex-1 touch-none overflow-hidden overscroll-contain bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "relative min-h-0 flex-1 touch-none overflow-hidden overscroll-contain bg-muted/40 focus-visible:-outline-offset-1",
         (tool === "hand" || space) && "cursor-grab",
       )}
       style={{
@@ -1207,6 +1216,7 @@ export function CanvasViewport({
               </>
             }
             autoHeight={autoHeight(item)}
+            minimumHeight={taskHeights.get(item.id)}
             onMeasure={(size) => measureCard(item.id, size)}
             selected={selected.includes(item.id)}
             editing={editing === item.id}

@@ -361,7 +361,7 @@ export function ImageEditorStage({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The image application supports keyboard selection and pan.
       tabIndex={0}
       className={cn(
-        "relative min-h-64 min-w-0 flex-1 touch-none overflow-hidden bg-muted/35 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "relative min-h-64 min-w-0 flex-1 touch-none overflow-hidden bg-muted/35 focus-visible:-outline-offset-1",
         hand || space
           ? "cursor-grab active:cursor-grabbing"
           : selecting

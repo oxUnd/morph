@@ -26,12 +26,12 @@ const node: Generation = {
   active_version: "old",
 };
 
-async function setup(agent = "/root/first") {
+async function setup(agent = "/root/first", item: Generation = node) {
   vi.mocked(api.listCanvas).mockResolvedValue({
     workflow_api: true,
     role: "owner",
     nodes: [
-      { id: "board", updated_at: 1, revision: "r", meta: { ...emptyCanvas(), items: [node] } },
+      { id: "board", updated_at: 1, revision: "r", meta: { ...emptyCanvas(), items: [item] } },
     ],
   });
   const streams = new SessionStreams(vi.fn());
@@ -55,7 +55,7 @@ async function setup(agent = "/root/first") {
   const tree = () => (
     <QueryClientProvider client={client}>
       <SessionStreamContext value={streams}>
-        <CanvasGeneration store={stream.canvas} node={node} selected onReference={vi.fn()} />
+        <CanvasGeneration store={stream.canvas} node={item} selected onReference={vi.fn()} />
       </SessionStreamContext>
     </QueryClientProvider>
   );
@@ -63,6 +63,31 @@ async function setup(agent = "/root/first") {
 }
 
 describe("generation branch controls", () => {
+  it("keeps task activity and the retained result in one output viewport", async () => {
+    const view = await setup("/root", { ...node, settings: { operation: "agent" } });
+    expect(screen.getByRole("button", { name: "Mark current version final" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Expand generation controls" }));
+    const info = screen.getByRole("button", { name: "About agent tasks" });
+    fireEvent.click(info);
+    expect(screen.getByRole("dialog", { name: "About agent tasks" })).toBeTruthy();
+    fireEvent.click(info);
+    const instructions = screen.getByRole("textbox", { name: "Agent task instructions" });
+    const body = instructions.closest("[data-canvas-control]");
+    if (!body) throw new Error("Missing task card");
+    expect(body.classList.contains("overflow-y-auto")).toBe(false);
+    for (const taskTurn of ["running-turn", undefined]) {
+      view.snapshot.mockReturnValue({ ...view.progress, taskTurn, running: !!taskTurn });
+      view.rerender(view.tree());
+      const output = taskTurn
+        ? screen.getByRole("region", { name: "Task activity" })
+        : screen.getByText("Retained result");
+      const viewport = output.closest(".overflow-auto");
+      expect(viewport?.parentElement).toBe(body);
+      expect(viewport?.contains(instructions)).toBe(false);
+      expect(body.querySelectorAll(".overflow-auto, .overflow-y-auto")).toHaveLength(1);
+    }
+    view.stream.destroy();
+  });
   it("stops only the named child and shows a stopped branch with its retained result", async () => {
     const view = await setup();
     fireEvent.click(screen.getByRole("button", { name: "Stop this branch" }));

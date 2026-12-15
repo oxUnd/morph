@@ -219,9 +219,14 @@
     caret-color: var(--primary);
   }
 
-  :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
+  :focus-visible {
+    outline: 1px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  /* Scrollable viewports can receive keyboard focus even without a tabindex. */
+  :where(.overflow-auto, .overflow-y-auto, .overflow-x-auto):focus-visible {
+    outline-offset: -1px;
   }
 
   :where(input, textarea, select) {
@@ -630,14 +635,12 @@
 
 .prose-morph p { max-width: 72ch; }
 a, summary { text-underline-offset: 3px; }
-:focus-visible { outline-offset: 3px; }
 
 .audio-seek {
   appearance: none;
   background: transparent;
   border-radius: 2px;
 }
-.audio-seek:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .audio-seek::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 999px;

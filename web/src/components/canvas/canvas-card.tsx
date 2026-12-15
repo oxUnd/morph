@@ -28,6 +28,7 @@ export function CanvasCard({
   onResize,
   children,
   autoHeight = false,
+  minimumHeight,
   onMeasure,
 }: {
   id: string;
@@ -47,6 +48,7 @@ export function CanvasCard({
   onResize: (event: PointerEvent) => void;
   children: ReactNode;
   autoHeight?: boolean;
+  minimumHeight?: number;
   onMeasure?: (size: { width: number; height: number }) => void;
 }) {
   const t = useMessages();
@@ -81,6 +83,7 @@ export function CanvasCard({
         top: rect.y,
         width: rect.width,
         height: autoHeight ? "auto" : rect.height,
+        minHeight: minimumHeight,
       }}
     >
       <button
@@ -93,7 +96,7 @@ export function CanvasCard({
           fontSize: CANVAS_CARD_TITLE_SIZE,
         }}
         className={cn(
-          "flex shrink-0 touch-none items-center gap-2 rounded-t px-3 text-left font-medium leading-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex shrink-0 touch-none items-center gap-2 rounded-t px-3 text-left font-medium leading-normal text-foreground",
           movable && "cursor-grab active:cursor-grabbing",
         )}
         onPointerDown={onPointerDown}
@@ -119,7 +122,7 @@ export function CanvasCard({
           type="button"
           aria-label={t("canvas.resizeCanvasItem")}
           title={t("canvas.dragToResizeUseArrowKeysForPrecise")}
-          className="absolute -bottom-2 -right-2 flex size-5 cursor-nwse-resize touch-none items-center justify-center rounded border border-primary bg-card text-primary shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="absolute -bottom-2 -right-2 flex size-5 cursor-nwse-resize touch-none items-center justify-center rounded border border-primary bg-card text-primary shadow-sm"
           onPointerDown={onResize}
           onKeyDown={onKeyDown}
           data-resize

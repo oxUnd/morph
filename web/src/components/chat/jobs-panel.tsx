@@ -76,7 +76,7 @@ export function JobsPanel({ jobs, onInspect }: { jobs: SessionJobs; onInspect: (
           })}
           aria-expanded={jobs.open}
           aria-controls={id}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs hover:bg-muted/50 focus-visible:-outline-offset-1"
           onClick={() => {
             if (!jobs.open) onInspect();
             jobs.setOpen(!jobs.open);
@@ -106,7 +106,7 @@ export function JobsPanel({ jobs, onInspect }: { jobs: SessionJobs; onInspect: (
           aria-label={t("chat.backgroundJobDetails")}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: the bounded jobs reader needs keyboard scrolling
           tabIndex={0}
-          className="max-h-[min(40dvh,24rem)] overflow-auto overscroll-contain px-3 pb-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="max-h-[min(40dvh,24rem)] overflow-auto overscroll-contain px-3 pb-3 focus-visible:-outline-offset-1"
         >
           <div className="mb-1 flex items-center justify-between gap-2 text-caption text-muted-foreground">
             <span>{t("chat.currentConversation")}</span>
@@ -142,7 +142,7 @@ export function JobsPanel({ jobs, onInspect }: { jobs: SessionJobs; onInspect: (
                     type="button"
                     aria-label={t("common.inspect", { 0: job.description || job.command })}
                     className={cn(
-                      "flex w-full items-start gap-2 rounded py-2 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      "flex w-full items-start gap-2 rounded py-2 text-left text-xs hover:bg-muted/50 focus-visible:-outline-offset-1",
                     )}
                     onClick={() => {
                       onInspect();

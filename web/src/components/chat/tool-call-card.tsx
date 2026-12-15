@@ -73,7 +73,7 @@ export function ToolCallCard({ run, onInspect }: { run: ToolRun; onInspect: () =
             type="button"
             aria-label={`${name} ${label}${summary ? `: ${summary}` : ""}`}
             title={run.tool}
-            className="flex min-h-9 min-w-0 items-center after:absolute after:inset-0 gap-2 rounded py-1 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex min-h-9 min-w-0 items-center after:absolute after:inset-0 gap-2 rounded py-1 text-left text-sm text-muted-foreground hover:text-foreground"
           >
             <Icon
               aria-hidden="true"

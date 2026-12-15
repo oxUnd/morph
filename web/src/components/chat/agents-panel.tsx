@@ -110,7 +110,7 @@ export function AgentsPanel({ agents }: { agents: SessionAgents }) {
                   type="button"
                   aria-labelledby={`${labelId}-action ${nameId}`}
                   aria-describedby={detailId}
-                  className="flex w-full items-start gap-2 rounded py-2 text-left text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="flex w-full items-start gap-2 rounded py-2 text-left text-xs hover:bg-muted/50 focus-visible:-outline-offset-1"
                   onClick={() => agents.select(agent.agent_id)}
                 >
                   <Icon

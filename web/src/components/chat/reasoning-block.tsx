@@ -77,7 +77,7 @@ export const ReasoningBlock = memo(function ReasoningBlock({
           aria-expanded={open}
           aria-controls={id}
           className={cn(
-            "absolute right-0 top-1.5 flex size-6 items-center justify-center rounded hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+            "absolute right-0 top-1.5 flex size-6 items-center justify-center rounded hover:text-foreground",
             !open && "w-full justify-end pr-1",
           )}
           onClick={() => {

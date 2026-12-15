@@ -37,16 +37,7 @@ export function Input({
       />
     );
   if (density === "inline")
-    return (
-      <input
-        {...props}
-        type={type}
-        className={cn(
-          "min-w-0 bg-transparent focus-visible:ring-2 focus-visible:ring-ring outline-none",
-          className,
-        )}
-      />
-    );
+    return <input {...props} type={type} className={cn("min-w-0 bg-transparent", className)} />;
   return (
     <input
       type={type}

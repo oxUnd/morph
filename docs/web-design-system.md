@@ -6,6 +6,11 @@ layout, state and behavior. The component owns its type, dimensions, focus
 feedback and disabled appearance. When two callers need a new presentation,
 add a named variant to the component and migrate both callers.
 
+Use the shared 1px focus outline with a 1px gap. For bordered fields and
+clipped controls, use `focus-visible:-outline-offset-1` to draw it inside.
+Keep invalid borders visible by moving the outline outside. Avoid stacking
+focus shadows on top of the outline. Selection and drop cues are separate.
+
 ## Choose a component
 
 | Need | Implementation | Caller supplies |

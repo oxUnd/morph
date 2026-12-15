@@ -42,7 +42,7 @@ export function FeedbackQueue({ items, sessionId }: { items: Feedback[]; session
       className="mb-3 overflow-hidden rounded-xl border border-primary/25 bg-card"
     >
       <Collapsible.Root defaultOpen>
-        <Collapsible.Trigger className="group flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-primary/5 focus-visible:outline-offset-[-2px]">
+        <Collapsible.Trigger className="group flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-primary/5 focus-visible:-outline-offset-1">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <ListOrdered className="size-4" />
           </span>

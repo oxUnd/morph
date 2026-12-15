@@ -33,7 +33,7 @@ describe("shared Web controls", () => {
     for (const field of fields) {
       for (const value of [
         "border-input",
-        "focus-visible:ring-ring",
+        "focus-visible:-outline-offset-1",
         "aria-invalid:border-destructive",
         "disabled:bg-muted",
       ])

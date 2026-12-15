@@ -61,7 +61,7 @@ function SessionRow({
         params={{ sessionId: id }}
         onClick={onNavigate}
         className={cn(
-          "flex min-h-[52px] items-start gap-2.5 rounded-lg px-2.5 py-2 pr-9 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+          "flex min-h-[52px] items-start gap-2.5 rounded-lg px-2.5 py-2 pr-9 text-sm transition-colors focus-visible:-outline-offset-1",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground "
             : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
@@ -303,7 +303,7 @@ export function SessionSidebar({
             onClick={onNavigate}
             title={t("common.settings")}
             aria-label={t("settings.account", { name: auth.username ?? t("common.operator") })}
-            className="min-w-0 flex-1 rounded-md hover:underline focus-visible:outline-ring"
+            className="min-w-0 flex-1 rounded-md hover:underline"
           >
             <div className="truncate text-xs font-medium">
               {auth.username ?? t("common.operator")}

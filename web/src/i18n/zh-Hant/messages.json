@@ -61,6 +61,7 @@
   "canvas.addToCanvas": "將 {{0}} 新增到畫布",
   "canvas.addUpToEightRegionsAndDescribeThe": "最多新增八個區域，分別描述修改要求。",
   "canvas.addWorkflowInput": "新增工作流輸入",
+  "canvas.aboutAgentTasks": "關於代理程式任務",
   "canvas.agentTaskInstructions": "代理程式任務指令",
   "canvas.alignSelection": "對齊選區",
   "canvas.alreadyOnCanvas": "已在畫布上",

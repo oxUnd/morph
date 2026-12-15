@@ -337,6 +337,7 @@ This browser remembers whether Files and Canvas are open independently for
 each conversation. Refreshing or returning restores both choices. New
 conversations start with both panels closed. Shared canvas links open the
 board without changing the conversation layout.
+On narrow screens, Tab skips the navigation drawer while it is closed.
 Desktop dividers use the release position even during a quick drag. Minimum
 widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
 for Canvas and 330 px for Files. Each can use the remaining space without a
@@ -551,6 +552,12 @@ Choose Ask Agent for a free-form instruction and click Run task. The owning
 Chat handles the text model, tools and approvals. The task keeps the reply.
 Turn artifacts can appear as file cards. For other files use the links in
 Chat. Batch generation skips task execution.
+On Agent task cards, activity and results share one scrolling output area.
+The instructions and actions stay in place. The card grows only as needed
+to fit controls and returns to the requested height when they collapse.
+Open About agent tasks beside the input count to review how Chat handles
+permissions. Collapsing the controls keeps the final flag, version history
+and run action available in the footer.
 
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay

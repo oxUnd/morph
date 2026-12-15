@@ -224,7 +224,7 @@ export function AuthScreen() {
                       <>
                         {t("common.haveAnInvitation")}{" "}
                         <button
-                          className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                          className="rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-primary"
                           type="button"
                           onClick={() => switchMode("signup")}
                         >
@@ -236,7 +236,7 @@ export function AuthScreen() {
                     <>
                       {t("common.alreadyRegistered")}{" "}
                       <button
-                        className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                        className="rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-primary"
                         type="button"
                         onClick={() => switchMode("login")}
                       >

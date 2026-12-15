@@ -37,8 +37,8 @@ export function FileLink({
       type="button"
       className={cn(
         mention
-          ? "inline-flex max-w-full items-baseline rounded border border-primary/20 bg-primary/5 px-1 text-left text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring"
-          : "inline break-all text-left text-primary underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+          ? "inline-flex max-w-full items-baseline rounded border border-primary/20 bg-primary/5 px-1 text-left text-primary hover:bg-primary/10"
+          : "inline break-all text-left text-primary underline underline-offset-4 hover:text-foreground",
         className,
       )}
       title={mention ? `${reference.root}/${reference.path}` : undefined}
@@ -191,7 +191,7 @@ export function FileMedia({
               aria-label={`${file?.name || title} ${expanded ? t("common.collapse") : t("common.expand")} ${valueLabel("video")}`}
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
-              className="group/poster relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              className="group/poster relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted"
             >
               {thumbnail && thumbnail !== failedCover && (
                 <img

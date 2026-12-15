@@ -52,7 +52,7 @@ export function ToolParameters({ tool, args }: { tool: string; args: unknown }) 
         <button
           type="button"
           aria-label={t("chat.toolCallParameters")}
-          className="relative inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-ring data-[state=open]:bg-primary/10 data-[state=open]:text-primary"
+          className="relative inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-primary/10 data-[state=open]:text-primary"
           onPointerEnter={(event) => {
             if (event.pointerType === "touch" || event.buttons) return;
             cancelClose();

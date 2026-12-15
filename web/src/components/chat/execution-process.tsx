@@ -69,7 +69,7 @@ export function ExecutionProcess({
         <button
           type="button"
           aria-label={t("chat.executionProcess", { 0: label })}
-          className="inline-flex min-h-8 items-center gap-1 rounded py-1 text-sm leading-6 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-8 items-center gap-1 rounded py-1 text-sm leading-6 text-muted-foreground hover:text-foreground"
         >
           <span className={cn("tabular-nums", active && "working-label")}>{label}</span>
           <ChevronRight aria-hidden="true" className={cn("size-4", open && "rotate-90")} />
