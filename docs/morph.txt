@@ -359,6 +359,65 @@ inline cards, players or preview downloads. Markdown source remains unchanged.
 Cards show actual pixel dimensions and
 display aspect ratio. Video cards also show available duration, average frame
 rate, codec and audio presence. Preview expands the media without autoplay.
+Files starts in thumbnail view and remembers the view you choose. Directories
+come first, then files, newest modification first within each group. Compact
+list hides the dates. Hover over a tag dot beside the size for File actions.
+Use the footer to select all, tag the selection or review shortcuts.
+Source previews highlight large files in sections near the viewport. The
+complete text stays available for search and copy. In Markdown preview, long
+lines inside code and text blocks wrap to the panel width. Copy preserves the
+original line breaks and indentation.
+
+In Files, click to select and double-click or press Enter to open. Space opens
+the preview. On touch screens, tap to open or long-press to start selection.
+Adjacent selected rows share one highlight in both list views. Grid tiles
+remain individually highlighted. A thin outline shows keyboard focus.
+Use Shift for ranges, Command/Control-click to toggle and drag empty space or
+a timestamp to select a rectangle. Escape cancels a drag. Command/Control+A
+loads remaining pages for selection. Check the count before acting. Right-click
+or use File actions to add named color tags, copy or cut. T opens the actions
+menu. Control+1 through 7 toggles tags and Control+0 clears them. All tags
+filters the list. Use the header tag button to manage tags.
+
+Use Command/Control+C, X and V within Files. Navigate to Workspace or Outputs
+to paste. Current session aggregates references and has no destination directory.
+Drag names, thumbnails or a selection onto a folder, parent arrow or mount
+to move. Hold Option/Alt to copy. Backspace goes up. If a name is taken, Files keeps
+both entries (report.pdf, report_1.pdf, report_2.pdf). Copies consume storage
+quota. Moves preserve tags. When an old path is missing, conversation and
+Canvas readers can follow moves made in Files using the recorded identity.
+An existing path takes precedence. Shell moves do not update this history.
+
+The context menu shows keyboard shortcuts beside the actions. Use Up and
+Down to navigate it, Enter to choose an action and Escape to dismiss it.
+Right-click an item to open, rename (F2), tag, copy, cut or move it to Trash
+(Delete or Command+Backspace). Right-click empty space in a directory to
+upload, paste or create a folder (Command/Control+Shift+N). Trash lets you
+restore items to their original parent. Trashed files still occupy storage.
+Enter a folder name or rename a file at the top of the list. Press Enter to
+save or Escape to cancel. Rename selects the stem and keeps the extension.
+Confirm trash and tag deletion in the panel. Right-click empty space to refresh.
+Command/Control+Z and Shift+Command/Control+Z undo and redo tag edits and
+file commands, including copies, while the panel stays open. Clipboard and
+undo stacks are temporary. A changed source can prevent undo. Check individual
+results after partial failures. Cancelling a background copy stops remaining
+work and keeps published files. Open panels periodically refresh server state.
+
+Drop external files on a folder, mount or directory, or use Upload files.
+Dropping on Current session targets the workspace root. Pause and resume in
+the panel. After a reload choose the original file again to resume. The
+browser verifies its saved prefix before sending the rest. Cancel a paused
+upload to release reserved storage. Uploads do not enter the undo stack.
+
+The Web Agent tool file_tags lists the account's named tags and counts with
+{"operation":"list"}. To tag existing files or folders, use for example
+{"operation":"add","name":"Review","color":"#458bd8",
+ "files":[{"root":"output","path":"report.pdf"}]}.
+Add creates missing tags. Remove detaches the named tag from the listed
+items. Use mount-relative paths and up to 256 items in workspace or output.
+Read Only permits listing and blocks edits. Use the shell for ordinary file
+operations.
+
 The file manager groups aspect ratio, dimensions and file size in a compact
 toolbar; videos also show duration and average FPS. Media information opens the
 codec/audio details and can retry failed header reads. Narrow viewers use named

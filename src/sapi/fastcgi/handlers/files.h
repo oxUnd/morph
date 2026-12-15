@@ -3,8 +3,19 @@
 
 #include "sapi/fastcgi/fcgi_io.h"
 
+#include <nb/buf.h>
+#include <sys/stat.h>
+#include <dirent.h>
+
+int fcgi_file_query_string(request_t *request,const char *name,char *out,size_t capacity);
+int fcgi_file_identity(nb_buf *out, const struct stat *info);
+void fcgi_directory_cleanup(DIR **directory);
+int fcgi_directory_next(DIR *directory, struct dirent **out);
+struct cJSON *fcgi_file_metadata(const char *root, const char *path, const struct stat *info,
+				int64_t created_at);
+
 /* Compatibility artifact downloads use the same confined reader. */
-void fcgi_file_send(request_t *request, const char *root, const char *path);
+void fcgi_file_send(request_t *request, const char *user, const char *root, const char *path);
 int fcgi_files_model_input_copy(request_t *request, const struct cJSON *attachments,
 				const char *display, char **out);
 int fcgi_canvas_files_copy(request_t *request, const char *target, const char *session,

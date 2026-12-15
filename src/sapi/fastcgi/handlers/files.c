@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "sapi/fastcgi/handlers/files.h"
+#include "sapi/fastcgi/services/file_manager.h"
 #include "sapi/fastcgi/handlers/handlers.h"
 #include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_sessions.h"
@@ -54,6 +55,7 @@ struct managed_file {
 
 struct file_entry {
 	char *name;
+	time_t modified;
 	int directory;
 };
 
@@ -73,13 +75,27 @@ static void file_cleanup(struct managed_file *file)
 		close(file->fd);
 }
 
-static void directory_cleanup(DIR **directory)
+void fcgi_directory_cleanup(DIR **directory)
 {
 	if (*directory)
 		closedir(*directory);
 }
 
-static int query_string(request_t *request, const char *name, char *out, size_t capacity)
+int fcgi_directory_next(DIR *directory, struct dirent **out)
+{
+	for (;;) {
+		errno = 0;
+		*out = readdir(directory);
+		if (!*out)
+			return errno ? nb_status_from_errno(errno, NULL) : NB_OK;
+
+		const char *name = (*out)->d_name;
+		if (strcmp(name, ".") && strcmp(name, ".."))
+			return NB_OK;
+	}
+}
+
+int fcgi_file_query_string(request_t *request, const char *name, char *out, size_t capacity)
 {
 	const char *cursor = request->query ? request->query : "";
 	out[0] = '\0';
@@ -169,7 +185,7 @@ static int reference_part(request_t *request, const cJSON *reference, const char
 			  size_t capacity)
 {
 	if (!reference)
-		return query_string(request, key, out, capacity);
+		return fcgi_file_query_string(request, key, out, capacity);
 
 	const cJSON *value = cJSON_GetObjectItemCaseSensitive(reference, key);
 	if (value && !cJSON_IsString(value))
@@ -268,6 +284,12 @@ static int file_resolve_reference(request_t *request, struct managed_file *file,
 
 	if (!rc)
 		rc = file_open_under(file, mount, file->path);
+
+	if (rc == NB_ERR_NOT_FOUND) {
+		rc = file_journal_follow(request->bridge, request->user_id, file->root,
+					 file->path, &file->fd, &file->info);
+		mount = !strcmp(file->root, "output") ? output : workspace;
+	}
 
 	nb_buf native_path NB_CLEANUP(nb_buf_cleanup) = {0};
 	if (!rc)
@@ -483,7 +505,24 @@ static int64_t file_created_at(int directory, const char *name, const struct sta
 #endif
 }
 
-static cJSON *file_metadata(const char *root, const char *path, const struct stat *info,
+int fcgi_file_identity(nb_buf *out, const struct stat *info)
+{
+#if defined(__APPLE__)
+	long long birth = (long long)info->st_birthtimespec.tv_sec;
+	long fraction = info->st_birthtimespec.tv_nsec;
+#else
+	long long birth = 0;
+	long fraction = 0;
+#endif
+	if (!nb_buf_printf(out, "%llx-%llx-%llx-%lx", (unsigned long long)info->st_dev,
+			   (unsigned long long)info->st_ino, (unsigned long long)birth,
+			   (unsigned long)fraction))
+		return NB_ERR_NOMEM;
+
+	return NB_OK;
+}
+
+cJSON *fcgi_file_metadata(const char *root, const char *path, const struct stat *info,
 			    int64_t created_at)
 {
 	cJSON *json = cJSON_CreateObject();
@@ -498,8 +537,12 @@ static cJSON *file_metadata(const char *root, const char *path, const struct sta
 #else
 	long nanoseconds = info->st_mtim.tv_nsec;
 #endif
-	if (!nb_buf_printf(&version, "%lld:%lld:%ld", (long long)info->st_mtime,
-			   (long long)info->st_size, nanoseconds)) {
+	/* A rename preserves identity, while replacement invalidates a pending transfer. */
+	nb_buf identity NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (fcgi_file_identity(&identity, info) ||
+	    !cJSON_AddStringToObject(json, "file_id", nb_buf_cstr(&identity)) ||
+	    !nb_buf_printf(&version, "%s:%lld:%lld:%ld", nb_buf_cstr(&identity),
+			   (long long)info->st_mtime, (long long)info->st_size, nanoseconds)) {
 		cJSON_Delete(json);
 		return NULL;
 	}
@@ -645,7 +688,7 @@ static int file_upload_receive(request_t *request, struct file_upload *upload)
 static int file_clip_number(request_t *request, const char *key, double *value, int *present)
 {
 	char text[64];
-	int rc = query_string(request, key, text, sizeof(text));
+	int rc = fcgi_file_query_string(request, key, text, sizeof(text));
 	if (rc || !text[0])
 		return rc;
 
@@ -752,8 +795,19 @@ static int clipboard_file_open(request_t *request, const struct clipboard_file_p
 	char workspace[PATH_MAX], output[PATH_MAX];
 	int rc = fcgi_bridge_file_roots(request->bridge, plan->owner, workspace, output,
 		sizeof(workspace));
-	return rc ? rc : file_open_under(file, !strcmp(plan->root, "output") ? output : workspace,
-		plan->path);
+	if (!rc)
+		rc = file_open_under(file, !strcmp(plan->root, "output") ? output : workspace,
+				     plan->path);
+
+	if (rc != NB_ERR_NOT_FOUND)
+		return rc;
+
+	rc = nb_str_copy_to(nb_str_from_cstr(plan->root), file->root, sizeof(file->root));
+	if (!rc)
+		rc = nb_str_copy_to(nb_str_from_cstr(plan->path), file->path, sizeof(file->path));
+
+	return rc ? rc : file_journal_follow(request->bridge, plan->owner, file->root,
+					    file->path, &file->fd, &file->info);
 }
 
 static int clipboard_file_plan(request_t *request, const struct fcgi_canvas_board *source,
@@ -803,7 +857,7 @@ static int clipboard_file_plan(request_t *request, const struct fcgi_canvas_boar
 	if (file.info.st_size < 0 || file.info.st_size > FILE_UPLOAD_MAX_BYTES)
 		return NB_ERR_TOO_BIG;
 
-	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(root, path, &file.info, 0);
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) = fcgi_file_metadata(root, path, &file.info, 0);
 	const cJSON *size = cJSON_GetObjectItemCaseSensitive(expected, "size_bytes");
 	const cJSON *modified = cJSON_GetObjectItemCaseSensitive(expected, "modified_at");
 	const cJSON *version = cJSON_GetObjectItemCaseSensitive(expected, "version");
@@ -910,7 +964,7 @@ static int clipboard_file_copy(request_t *request, struct clipboard_upload *batc
 		return NB_ERR_NOMEM;
 
 	cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-	cJSON *metadata = file_metadata("workspace", nb_buf_cstr(&path), &copied, 0);
+	cJSON *metadata = fcgi_file_metadata("workspace", nb_buf_cstr(&path), &copied, 0);
 	if (!item || !metadata) {
 		cJSON_Delete(metadata);
 		return NB_ERR_NOMEM;
@@ -1050,7 +1104,7 @@ static void file_upload_reply(request_t *request, struct file_upload *upload, in
 		rc = NB_ERR_NOMEM;
 
 	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
-		rc ? NULL : file_metadata("workspace", nb_buf_cstr(&path), &info,
+		rc ? NULL : fcgi_file_metadata("workspace", nb_buf_cstr(&path), &info,
 					 file_created_at(upload->descriptor, "", &info));
 	char *body NB_CLEANUP(nb_charp_cleanup) = metadata ? cJSON_PrintUnformatted(metadata) : NULL;
 	if (rc || !body) {
@@ -1106,7 +1160,7 @@ void handle_upload_file(request_t *request)
 		return;
 	}
 
-	int rc = query_string(request, "name", upload.name, sizeof(upload.name));
+	int rc = fcgi_file_query_string(request, "name", upload.name, sizeof(upload.name));
 	if (rc || !upload.name[0] || !strcmp(upload.name, ".") || !strcmp(upload.name, "..")) {
 		reply_400(request, "invalid upload filename (maximum 240 UTF-8 bytes)");
 		return;
@@ -1190,7 +1244,7 @@ static int edit_source(request_t *request, const cJSON *input, struct managed_fi
 	const cJSON *version = cJSON_GetObjectItemCaseSensitive(input, "version");
 	if (version) {
 		cJSON *meta NB_CLEANUP(cJSON_DeleteOwner) =
-			file_metadata(file->root, file->path, &file->info, 0);
+			fcgi_file_metadata(file->root, file->path, &file->info, 0);
 		const char *actual = cJSON_GetStringValue(cJSON_GetObjectItem(meta, "version"));
 		if (!actual || !cJSON_IsString(version) || strcmp(actual, version->valuestring))
 			return NB_ERR_AGAIN;
@@ -1330,9 +1384,9 @@ void handle_file_media(request_t *request)
 	}
 
 	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) =
-		file_metadata(file.root, file.path, &file.info, 0);
+		fcgi_file_metadata(file.root, file.path, &file.info, 0);
 	char expected[256] = {0};
-	rc = query_string(request, "version", expected, sizeof(expected));
+	rc = fcgi_file_query_string(request, "version", expected, sizeof(expected));
 	const char *version = cJSON_GetStringValue(
 		cJSON_GetObjectItemCaseSensitive(metadata, "version"));
 	if (!metadata || rc) {
@@ -1362,7 +1416,7 @@ void handle_file_media(request_t *request)
 	}
 
 	cJSON *updated NB_CLEANUP(cJSON_DeleteOwner) =
-		file_metadata(file.root, file.path, &latest, 0);
+		fcgi_file_metadata(file.root, file.path, &latest, 0);
 	const char *current = cJSON_GetStringValue(
 		cJSON_GetObjectItemCaseSensitive(updated, "version"));
 	if (!current || strcmp(version, current)) {
@@ -1387,7 +1441,7 @@ void handle_file_meta(request_t *request)
 		return;
 	}
 
-	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info,
+	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = fcgi_file_metadata(file.root, file.path, &file.info,
 		file_created_at(file.fd, "", &file.info));
 	if (json && !strcmp(file.root, "output")) {
 		nb_buf relative NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -1447,18 +1501,25 @@ static int entry_compare(const void *left, const void *right)
 	const struct file_entry *source = left;
 	const struct file_entry *target = right;
 	int directories = target->directory - source->directory;
-	return directories ? directories : strcmp(source->name, target->name);
+	if (directories)
+		return directories;
+
+	if (source->modified != target->modified)
+		return source->modified > target->modified ? -1 : 1;
+
+	return strcmp(source->name, target->name);
 }
 
-static int file_entry_kind(int descriptor, const struct dirent *entry, int *directory)
+static int file_entry_kind(int descriptor, const struct dirent *entry, int *directory,
+			   time_t *modified)
 {
 #if defined(DT_DIR) && defined(DT_REG) && defined(DT_UNKNOWN)
-	if (entry->d_type == DT_DIR || entry->d_type == DT_REG) {
+	if (!modified && (entry->d_type == DT_DIR || entry->d_type == DT_REG)) {
 		*directory = entry->d_type == DT_DIR;
 		return NB_OK;
 	}
 
-	if (entry->d_type != DT_UNKNOWN)
+	if (entry->d_type != DT_UNKNOWN && entry->d_type != DT_DIR && entry->d_type != DT_REG)
 		return NB_ERR_UNSUPPORTED;
 
 #endif
@@ -1469,14 +1530,18 @@ static int file_entry_kind(int descriptor, const struct dirent *entry, int *dire
 	if (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode))
 		return NB_ERR_UNSUPPORTED;
 
+	if (modified)
+		*modified = info.st_mtime;
+
 	*directory = S_ISDIR(info.st_mode);
 	return NB_OK;
 }
 
 void handle_list_files(request_t *request)
 {
-	int64_t offset = 0, limit = 0;
-	if (fcgi_query_i64(request, "offset", 0, &offset) ||
+	int64_t offset = 0, limit = 0, newest = 0;
+	if (fcgi_query_i64(request, "newest", 0, &newest) || newest > 1 || newest < 0 ||
+	    fcgi_query_i64(request, "offset", 0, &offset) ||
 	    fcgi_query_i64(request, "limit", 200, &limit) || limit < 1 || limit > 500 ||
 	    (uint64_t)offset > SIZE_MAX - (size_t)limit) {
 		reply_400(request, "invalid file pagination");
@@ -1490,9 +1555,9 @@ void handle_list_files(request_t *request)
 		return;
 	}
 
-	/* nbase has no descriptor-owning directory iterator. Directory entry types
-	 * avoid stat calls during sorting; page metadata is rechecked without links. */
-	DIR *directory NB_CLEANUP(directory_cleanup) = fdopendir(file.fd);
+	/* nbase has no descriptor-owning directory iterator. Name ordering can
+	 * use directory entry types alone; page metadata is rechecked without links. */
+	DIR *directory NB_CLEANUP(fcgi_directory_cleanup) = fdopendir(file.fd);
 	if (!directory) {
 		file_error(request, nb_status_from_errno(errno, NULL));
 		return;
@@ -1503,19 +1568,18 @@ void handle_list_files(request_t *request)
 	nb_vec_init(&entries, sizeof(struct file_entry));
 	size_t scanned = 0;
 	for (;;) {
-		errno = 0;
-		struct dirent *entry = readdir(directory);
-		if (!entry) {
-			if (errno) {
-				file_error(request, nb_status_from_errno(errno, NULL));
-				return;
-			}
-
-			break;
+		struct dirent *entry = NULL;
+		rc = fcgi_directory_next(directory, &entry);
+		if (rc) {
+			file_error(request, rc);
+			return;
 		}
 
+		if (!entry)
+			break;
+
 		const char *name = entry->d_name;
-		if (!strcmp(name, ".") || !strcmp(name, ".."))
+		if (!strcmp(name, ".morph-private") || !strncmp(name, ".morph-stage-", 13))
 			continue;
 
 		if (++scanned > FILE_DIRECTORY_MAX) {
@@ -1524,7 +1588,9 @@ void handle_list_files(request_t *request)
 		}
 
 		int is_directory = 0;
-		if (file_entry_kind(dirfd(directory), entry, &is_directory))
+		time_t modified = 0;
+		if (file_entry_kind(dirfd(directory), entry, &is_directory,
+				    newest ? &modified : NULL))
 			continue;
 
 		if (nb_utf8_validate(nb_str_from_cstr(name), NULL) != NB_UTF8_OK)
@@ -1539,13 +1605,14 @@ void handle_list_files(request_t *request)
 
 		item->name = nb_charp_steal(&copy);
 		item->directory = is_directory;
+		item->modified = modified;
 	}
 
 	if (nb_vec_len(&entries) > 1)
 		qsort(nb_vec_at(&entries, 0), nb_vec_len(&entries), sizeof(struct file_entry),
 		      entry_compare);
 
-	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = file_metadata(file.root, file.path, &file.info,
+	cJSON *json NB_CLEANUP(cJSON_DeleteOwner) = fcgi_file_metadata(file.root, file.path, &file.info,
 		file_created_at(dirfd(directory), "", &file.info));
 	cJSON *items = json ? cJSON_AddArrayToObject(json, "items") : NULL;
 	if (!items) {
@@ -1566,7 +1633,7 @@ void handle_list_files(request_t *request)
 
 		nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
 		rc = nb_path_concat(&path, file.path, item->name);
-		cJSON *metadata = rc ? NULL : file_metadata(file.root, nb_buf_cstr(&path), &info,
+		cJSON *metadata = rc ? NULL : fcgi_file_metadata(file.root, nb_buf_cstr(&path), &info,
 			file_created_at(dirfd(directory), item->name, &info));
 		if (!metadata || !cJSON_AddItemToArray(items, metadata)) {
 			cJSON_Delete(metadata);
@@ -1575,6 +1642,18 @@ void handle_list_files(request_t *request)
 		}
 	}
 
+	/* Pagination is conditional on the directory version seen by the first page. */
+	char expected[256];
+	rc = fcgi_file_query_string(request, "snapshot", expected, sizeof(expected));
+	const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, "version"));
+	struct stat after;
+	if (rc || !version || (*expected && strcmp(version, expected)) ||
+	    fstat(dirfd(directory), &after) || file_snapshot_changed(&file.info, &after)) {
+		reply_json(request, 409, "{\"error\":\"file_conflict\"}");
+		return;
+	}
+
+	cJSON_AddNumberToObject(json, "total", (double)nb_vec_len(&entries));
 	cJSON_AddNumberToObject(json, "offset", (double)offset);
 	cJSON_AddNumberToObject(json, "limit", (double)limit);
 	cJSON_AddBoolToObject(json, "has_more", end < nb_vec_len(&entries));
@@ -1730,12 +1809,34 @@ void handle_file_content(request_t *request)
 		file_stream(request, &file);
 }
 
-void fcgi_file_send(request_t *request, const char *root, const char *path)
+void fcgi_file_send(request_t *request, const char *user, const char *root, const char *path)
 {
 	struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
 	int rc = nb_str_copy_to(nb_str_from_cstr(path), file.path, sizeof(file.path));
 	if (!rc)
 		rc = file_open_under(&file, root, path);
+
+	if (rc == NB_ERR_NOT_FOUND) {
+		char workspace[PATH_MAX], output[PATH_MAX];
+		rc = fcgi_bridge_file_roots(request->bridge, user, workspace, output,
+					    sizeof(workspace));
+		if (!rc && !strcmp(root, fcgi_artifact_output_dir_borrow(request->bridge))) {
+			size_t n = strlen(user);
+			if (strncmp(path, user, n) || path[n] != '/')
+				rc = NB_ERR_NOT_FOUND;
+			else
+				rc = nb_str_copy_to(nb_str_from_cstr(path + n + 1), file.path,
+						    sizeof(file.path));
+		}
+
+		if (!rc)
+			rc = nb_str_copy_to(nb_str_from_cstr(!strcmp(root, workspace) ?
+				"workspace" : "output"), file.root, sizeof(file.root));
+
+		if (!rc)
+			rc = file_journal_follow(request->bridge, user, file.root,
+						 file.path, &file.fd, &file.info);
+	}
 
 	if (rc)
 		file_error(request, rc);

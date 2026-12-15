@@ -42,6 +42,7 @@ set(FCGI_SOURCES
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_usage.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_feedback.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_shares.c
+    ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_file_tags.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_invitations.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c
@@ -85,6 +86,11 @@ set(FCGI_SOURCES
     handlers/canvas_runs.c
     handlers/actions.c
     handlers/files.c
+    handlers/file_operations.c
+    services/file_journal.c
+    services/file_worker.c
+    handlers/file_upload_session.c
+    services/file_tools.c
     handlers/artifacts.c
     handlers/events.c)
 

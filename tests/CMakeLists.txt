@@ -130,6 +130,7 @@ set(TEST_SOURCES
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_usage.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_feedback.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_shares.c
+	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_file_tags.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_invitations.c
     ${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_users.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_quota.c

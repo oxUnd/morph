@@ -474,6 +474,9 @@
 .syntax-code .syntax-entity { color: var(--syntax-entity); }
 .syntax-code .syntax-sign,
 .syntax-code .syntax-comment { color: var(--muted-foreground); }
+.syntax-code .syntax-markdown-heading span { color: var(--syntax-property); }
+.syntax-code .syntax-markdown-fence span,
+.syntax-code .syntax-markdown-list .syntax-sign { color: var(--syntax-keyword); }
 .syntax-code .syntax-diff-add span { color: var(--syntax-inserted); }
 .syntax-code .syntax-diff-remove span { color: var(--syntax-deleted); }
 .syntax-code .syntax-diff-hunk span,

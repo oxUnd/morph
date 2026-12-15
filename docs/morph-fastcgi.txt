@@ -170,9 +170,8 @@ remains a drawer and Files uses the available width; drag handles are hidden.
 Resizing retains the current draft, file selection and media playback.
 Conversation spacing and composer buttons follow the chat pane's actual width.
 Narrow panes use compact icon controls with accessible names.
-Conversation (including agent feeds), Canvas and Files top bars share one
-60-pixel PanelHeader with the same padding, center alignment, title typography
-and bottom border at default text size. Canvas toolbar buttons adapt to the
+Conversation, Canvas and file previews use a 60-pixel header. The file browser
+uses a 54-pixel header and defaults to 410 pixels wide on desktop. Canvas toolbar buttons adapt to the
 available panel width. Compact controls have larger touch targets on coarse
 pointers. Forms and menus share focus and disabled states across both themes.
 Titles truncate instead of wrapping the bar; title-edit errors appear below it
@@ -843,7 +842,7 @@ and ordinary logs stay plain text. Supported grammars cover C/C++, CSS, Diff, Go
 HTML/XML, JavaScript/JSX, JSON/JSONC, Lua, Markdown, Python, Rust, Shell, SQL, TOML,
 TypeScript/TSX and YAML. Job commands use Shell and approval arguments use JSON.
 Highlighting loads on demand and coalesces streaming updates while text remains
-immediately visible. Visible blocks above 64,000 UTF-16 code units or 10,000 tokens
+immediately visible. Chat blocks above 64,000 UTF-16 code units or 10,000 tokens
 fall back to plain text. Copy always retains the complete original content,
 including when a long chat block is collapsed. Source-file readers stay unfolded.
 The transcript places each tool invocation at its first
@@ -1231,32 +1230,134 @@ Worker heaps, native video sources and blob URLs are released after use.
 File access only reads original bytes; it does not start ffmpeg or ffprobe.
 Missing covers and failed previews retain icons; original downloads are unchanged.
 Workspace and Outputs browse the authenticated user's two file mounts.
-Every tab offers List and Thumbnail list views; the choice is remembered in this
+Files starts in thumbnail view and remembers the view you choose. Directories
+come first, then files, newest modification first within each group. Compact
+list hides the dates. Hover over a tag dot beside the size for File actions.
+Use the footer to select all, tag the selection or review shortcuts.
+Source previews highlight large files in sections near the viewport. The
+complete text stays available for search and copy. In Markdown preview, long
+lines inside code and text blocks wrap to the panel width. Copy preserves the
+original line breaks and indentation.
+
+In Files, click to select and double-click or press Enter to open. Space opens
+the preview. On touch screens, tap to open or long-press to start selection.
+Adjacent selected rows share one highlight in both list views. Grid tiles
+remain individually highlighted. A thin outline shows keyboard focus.
+Use Shift for ranges, Command/Control-click to toggle and drag empty space or
+a timestamp to select a rectangle. Escape cancels a drag. Command/Control+A
+loads remaining pages for selection. Check the count before acting. Right-click
+or use File actions to add named color tags, copy or cut. T opens the actions
+menu. Control+1 through 7 toggles tags and Control+0 clears them. All tags
+filters the list. Use the header tag button to manage tags.
+
+Use Command/Control+C, X and V within Files. Navigate to Workspace or Outputs
+to paste. Current session aggregates references and has no destination directory.
+Drag names, thumbnails or a selection onto a folder, parent arrow or mount
+to move. Hold Option/Alt to copy. Backspace goes up. If a name is taken, Files keeps
+both entries (report.pdf, report_1.pdf, report_2.pdf). Copies consume storage
+quota. Moves preserve tags. When an old path is missing, conversation and
+Canvas readers can follow moves made in Files using the recorded identity.
+An existing path takes precedence. Shell moves do not update this history.
+
+The context menu shows keyboard shortcuts beside the actions. Use Up and
+Down to navigate it, Enter to choose an action and Escape to dismiss it.
+Right-click an item to open, rename (F2), tag, copy, cut or move it to Trash
+(Delete or Command+Backspace). Right-click empty space in a directory to
+upload, paste or create a folder (Command/Control+Shift+N). Trash lets you
+restore items to their original parent. Trashed files still occupy storage.
+Enter a folder name or rename a file at the top of the list. Press Enter to
+save or Escape to cancel. Rename selects the stem and keeps the extension.
+Confirm trash and tag deletion in the panel. Right-click empty space to refresh.
+Command/Control+Z and Shift+Command/Control+Z undo and redo tag edits and
+file commands, including copies, while the panel stays open. Clipboard and
+undo stacks are temporary. A changed source can prevent undo. Check individual
+results after partial failures. Cancelling a background copy stops remaining
+work and keeps published files. Open panels periodically refresh server state.
+
+Drop external files on a folder, mount or directory, or use Upload files.
+Dropping on Current session targets the workspace root. Pause and resume in
+the panel. After a reload choose the original file again to resume. The
+browser verifies its saved prefix before sending the rest. Cancel a paused
+upload to release reserved storage. Uploads do not enter the undo stack.
+
+The Web Agent tool file_tags lists the account's named tags and counts with
+{"operation":"list"}. To tag existing files or folders, use for example
+{"operation":"add","name":"Review","color":"#458bd8",
+ "files":[{"root":"output","path":"report.pdf"}]}.
+Add creates missing tags. Remove detaches the named tag from the listed
+items. Use mount-relative paths and up to 256 items in workspace or output.
+Read Only permits listing and blocks edits. Use the shell for ordinary file
+operations.
+
+Every tab offers List, Thumbnail list and Grid views; the choice is remembered in this
 browser. Thumbnail rows retain names, sizes and timestamps. Images load only
 near the visible list. HEIC/HEIF uses a browser-compatible JPEG preview; audio
 files such as MP3 show embedded cover art. Videos prefer embedded cover art,
 falling back to a video frame when no cover is present. Missing audio covers and
 failed previews keep file icons. Covers are static images with no autoplay.
 All tabs render only the visible rows and
-a small overscan window; long names and panel resizing are measured dynamically.
+a small overscan window. Grid columns adapt to panel width. Long names truncate.
 Arrow keys and Home/End navigate loaded rows across virtual boundaries. Media
 sources are removed when thumbnails leave view,
 and thumbnail metadata is discarded after its last viewer unmounts. File-page
 caches expire after 30 seconds without viewers. New artifact/tool results and
-final replies refresh the first page while keeping already loaded pages, avoiding
-full-history reloads. File-only changes do not reload the conversation history;
-bursts are coalesced over 100 ms. The Refresh button clears older pages and reloads the head.
-Workspace/Outputs still scan names to sort directories first, but stat only the
-requested page when the filesystem supplies entry types; unknown types use a stat
-fallback. The existing 10,000-entry per-directory safety limit remains.
+final replies refresh the first page. Directory continuations use snapshot=version
+and restart from the head after the version changes. A 409 prompts a refresh. File-only changes do not reload the conversation history;
+bursts are coalesced over 100 ms. Refresh clears older pages and reloads the head.
+Workspace and Outputs request newest=1 to read modification times before
+pagination. Name-ordered API requests can skip metadata outside the requested
+page when the filesystem supplies entry types. The existing 10,000-entry per-directory safety limit remains.
 
 The optional Linux source benchmark is manual only: see tests/manual/README.md.
 It is not registered with ctest, npm test or CI, and regular tests never download
 or scan the Linux tree.
-The list shows each entry's Created and Modified times in the browser's local
-time zone, including the date and year. Times sit between the name and size in
-wider panels and below the name in narrow panels. Created uses the filesystem's
-birth time; unavailable timestamps display a dash, never a substituted ctime.
+Thumbnail rows show local modification time below the name. Hover over a name for
+the full path, available creation and modification dates and tag names.
+Creation time uses filesystem birth time when available.
+
+GET /api/sessions/:id/files/tags reads the owner's shared catalog. POST to
+the same route replaces it with {revision,tags}. Each tag contains a unique
+name (up to 96 UTF-8 bytes), color (#RRGGBB) and members (file_id values).
+The server accepts up to 64 tags and 1 MiB of serialized tags. A conflicting
+revision returns 409. Reload before editing again. Membership follows file
+identity within the mount filesystem. Layout preferences stay in the browser.
+
+POST /api/sessions/:id/files/transfer accepts operation "copy" or "move",
+destination {root,path} and 1–256 items with {root,path,version} from listing
+or metadata. Paths are mount relative. Empty destination path denotes the mount
+root. An optional restore_name on a move specifies one basename for undo.
+The response array follows request order. Each item has either the published
+path or an error (conflict, missing, invalid, limit, quota or failed). A 200
+response can contain partial success. A competing transfer may return 409.
+Copies inherit tags, including nested entries. If a concurrent tag edit or
+size limit prevents inheritance, tags_failed indicates a successful copy with
+incomplete tags. The server never replaces an existing destination. Moves require same-filesystem
+exclusive rename. Copies stage each top-level item, reject symlinks and special
+files and check quota before writing. Synchronous requests have a 15-second cooperative
+budget, up to 256 MiB of copy data, 2048 copied entries and depth 24.
+
+POST /api/sessions/:id/files/commands submits a background command with a
+request_id of 32 lowercase hex digits. Copy and move use the transfer body.
+Use mkdir with destination and items [{name}], rename with versioned items
+and restore_name, trash with versioned items, restore with items [{token}],
+or reverse with original set to the previous request_id. Retry identical
+payloads with the same ID. The server retains the latest 32 command receipts.
+GET files/jobs/:item returns bytes, completed, done and final ordered results.
+POST files/jobs/:item/cancel requests cooperative cancellation. The background
+budget is one hour and 64 GiB, with one active command per user and four
+worker slots per process. GET files/state returns revisions, trash keyed by
+token, active job and pending uploads for the authenticated owner.
+
+POST files/uploads with {request_id,root,path,name,size} starts or resumes
+one upload. Reserve the full size (up to 64 GiB, 16 pending uploads per user).
+POST files/uploads/:item?offset=N&sha256=HEX with exactly 4 MiB of raw bytes
+or the shorter final chunk. Resume from the returned byte offset. The prefix
+starts empty and becomes SHA-256 of the previous prefix followed by the
+chunk digest, both encoded as lowercase ASCII hex. POST the same route with
+?finish=1 to publish, including empty files. final_name includes any numeric
+suffix. Use ?cancel=1 to discard a pending upload. The latest 32 completed
+upload receipts support retries. All relative routes use /api/sessions/:id/.
+
 Message links, local images and registered artifacts use the same authenticated
 file protocol, including restored history. Relative message paths resolve from the
 session working directory; links inside a Markdown/HTML preview resolve from

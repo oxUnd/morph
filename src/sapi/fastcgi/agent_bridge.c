@@ -6,6 +6,7 @@
 #include "sapi/fastcgi/event_store.h"
 #include "sapi/fastcgi/security.h"
 #include "sapi/fastcgi/services/canvas_tools.h"
+#include "sapi/fastcgi/services/file_manager.h"
 #include "sapi/fastcgi/services/canvas_execution.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_canvas_resources.h"
@@ -80,6 +81,7 @@ struct fcgi_bridge {
 	char state[PATH_MAX];
 	char output[PATH_MAX];
 	struct nb_log *logger;
+	struct file_workers *files;
 	struct canvas_execution *canvas;
 };
 
@@ -107,11 +109,24 @@ void fcgi_bridge_share_release(struct fcgi_bridge *bridge)
 	nb_mutex_unlock(bridge->lock);
 }
 
-static int bridge_canvas_tools(struct tool_registry *tools, struct tool_context *context,
+struct file_workers *fcgi_file_workers(struct fcgi_bridge *bridge)
+{
+	return bridge->files;
+}
+
+struct session_store *fcgi_file_store(struct fcgi_bridge *bridge)
+{
+	return bridge->store;
+}
+
+static int bridge_platform_tools(struct tool_registry *tools, struct tool_context *context,
 			       void *user_data)
 {
 	struct fcgi_bridge *bridge = user_data;
-	int rc = fcgi_canvas_tools_register(tools, context, bridge->store);
+	int rc = file_tools_register(tools, bridge);
+	if (!rc)
+		rc = fcgi_canvas_tools_register(tools, context, bridge->store);
+
 	return rc ? rc : canvas_execution_tools_register(tools, context, bridge, bridge->store);
 }
 
@@ -260,7 +275,7 @@ static int tenant_open_locked(struct fcgi_bridge *bridge, const char *user,
 		.workdir = tenant->workspace,
 		.output_dir_override = tenant->output,
 		.front_name = "fastcgi",
-		.platform_tools_cb = bridge_canvas_tools,
+		.platform_tools_cb = bridge_platform_tools,
 		.platform_tools_user_data = bridge,
 		.enable_exec = 1,
 		.enable_apply_patch = 1,
@@ -960,7 +975,10 @@ int fcgi_bridge_init(struct fcgi_bridge **out, struct session_store *store, cons
 	if (rc)
 		return rc;
 
-	rc = tool_concurrency_open(&bridge->concurrency);
+	rc = file_workers_open(&bridge->files);
+	if (!rc)
+		rc = tool_concurrency_open(&bridge->concurrency);
+
 	if (!rc)
 		rc = canvas_execution_open(bridge, store, &bridge->canvas);
 
@@ -977,6 +995,7 @@ void fcgi_bridge_stop(struct fcgi_bridge *bridge)
 	if (!bridge || !bridge->lock)
 		return;
 
+	file_workers_stop(bridge->files);
 	tool_concurrency_stop(bridge->concurrency);
 	canvas_execution_stop(bridge->canvas);
 	nb_mutex_lock(bridge->lock);
@@ -999,6 +1018,7 @@ void fcgi_bridge_shutdown(struct fcgi_bridge *bridge)
 		return;
 
 	fcgi_bridge_stop(bridge);
+	file_workers_join(bridge->files);
 	canvas_execution_close(bridge->canvas);
 	bridge->canvas = NULL;
 	while (!nb_queue_empty(&bridge->channels)) {
@@ -1016,6 +1036,7 @@ void fcgi_bridge_shutdown(struct fcgi_bridge *bridge)
 		free(tenant);
 	}
 
+	file_workers_close(bridge->files);
 	tool_concurrency_free(bridge->concurrency);
 	nb_log_free(bridge->logger);
 	nb_mutex_free(bridge->lock);

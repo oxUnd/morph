@@ -13,6 +13,7 @@
 #include <nb/time.h>
 #include "sapi/fastcgi/services/canvas_execution.h"
 #include "sapi/fastcgi/services/media_info.h"
+#include "sapi/fastcgi/services/file_manager.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -328,6 +329,17 @@ static int run_probe(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 	int fd NB_CLEANUP(run_descriptor_cleanup) = -1;
 	struct stat info = {0};
 	rc = fcgi_open_under(&fd, &info, mount, run_text(file, "path"));
+	if (rc == NB_ERR_NOT_FOUND) {
+		char resolved[PATH_MAX], location[16];
+		rc = nb_str_copy_to(nb_str_from_cstr(root), location, sizeof(location));
+		if (!rc)
+			rc = nb_str_copy_to(nb_str_from_cstr(run_text(file, "path")),
+					    resolved, sizeof(resolved));
+
+		if (!rc)
+			rc = file_journal_follow(bridge, actor, location, resolved, &fd, &info);
+	}
+
 	if (rc || !S_ISREG(info.st_mode) || info.st_nlink != 1)
 		return rc ? rc : NB_ERR_NOT_PERMITTED;
 

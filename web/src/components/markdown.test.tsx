@@ -19,10 +19,10 @@ it("highlights fenced code and keeps unsupported fences as plain text", async ()
   expect(blocks[1]?.querySelector("span")).toBeNull();
 });
 
-it("wraps chat fences without changing code or document readers", () => {
+it.each([false, true])("wraps fences without changing text (document=%s)", (document) => {
   const value = `  const path = "${"a".repeat(220)}";`;
-  const content = ["```js", value, "```", "", "```", value, "```"].join("\n");
-  const view = render(<Markdown content={content} />);
+  const content = ["```js", value, "```", "", "```text", value, "```"].join("\n");
+  const view = render(<Markdown content={content} document={document} />);
   const blocks = view.container.querySelectorAll("pre");
   expect(blocks).toHaveLength(2);
   for (const block of blocks) {
@@ -30,8 +30,6 @@ it("wraps chat fences without changing code or document readers", () => {
     expect(block.closest('[class*="whitespace-pre-wrap"]')).toBeTruthy();
     expect(block.closest('[class*="overflow-wrap:anywhere"]')).toBeTruthy();
   }
-  view.rerender(<Markdown content={content} document />);
-  expect(view.container.querySelector('[class*="whitespace-pre-wrap"]')).toBeNull();
 });
 
 function Preview({

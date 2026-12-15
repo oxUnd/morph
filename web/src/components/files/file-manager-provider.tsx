@@ -109,6 +109,7 @@ export function FileManagerProvider({
         className="hidden lg:flex"
       />
       <FilePanel
+        key={sessionId}
         sessionId={sessionId}
         selected={canvasOnly ? (source?.file ?? null) : selected}
         onSelect={selectFile}

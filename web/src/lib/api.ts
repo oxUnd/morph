@@ -29,11 +29,16 @@ import {
   canvasSignal,
 } from "./canvas-resources";
 import {
+  type FileCatalog,
+  type FileJob,
   type FileListing,
   type FileReference,
   fileQuery,
   type ManagedFile,
+  type ManagerState,
   type MediaInfo,
+  type UploadSpec,
+  type UploadStatus,
 } from "./files";
 import type { InputResource } from "./input-resources";
 import type { ProcessJob } from "./jobs";
@@ -586,14 +591,60 @@ export const api = {
     });
   },
 
+  fileTags(sessionId: string, signal?: AbortSignal) {
+    return request<FileCatalog>(`/api/sessions/${encodeURIComponent(sessionId)}/files/tags`, {
+      signal,
+    });
+  },
+  saveFileTags(sessionId: string, catalog: FileCatalog) {
+    return request<FileCatalog>(`/api/sessions/${encodeURIComponent(sessionId)}/files/tags`, {
+      method: "POST",
+      body: jsonBody(catalog),
+    });
+  },
+  fileState(session: string, signal?: AbortSignal) {
+    return request<ManagerState>(`/api/sessions/${encodeURIComponent(session)}/files/state`, {
+      signal,
+    });
+  },
+  fileCommand(session: string, command: object) {
+    return request<FileJob>(`/api/sessions/${encodeURIComponent(session)}/files/commands`, {
+      method: "POST",
+      body: jsonBody(command),
+    });
+  },
+  fileJob(session: string, id: string, cancel = false) {
+    return request<FileJob>(
+      `/api/sessions/${encodeURIComponent(session)}/files/jobs/${id}${cancel ? "/cancel" : ""}`,
+      { method: cancel ? "POST" : "GET" },
+    );
+  },
+  beginUpload(session: string, id: string, spec: UploadSpec) {
+    return request<UploadStatus>(`/api/sessions/${encodeURIComponent(session)}/files/uploads`, {
+      method: "POST",
+      body: jsonBody({ ...spec, request_id: id }),
+    });
+  },
+  uploadChunk(
+    session: string,
+    id: string,
+    query: string,
+    body?: ArrayBuffer,
+    signal?: AbortSignal,
+  ) {
+    return request<UploadStatus>(
+      `/api/sessions/${encodeURIComponent(session)}/files/uploads/${id}?${query}`,
+      { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body, signal },
+    );
+  },
   listFiles(
     sessionId: string,
-    reference: FileReference,
+    reference: FileReference & { snapshot?: string; newest?: boolean },
     offset = 0,
     signal?: AbortSignal,
   ): Promise<FileListing> {
     return request<FileListing>(
-      `/api/sessions/${encodeURIComponent(sessionId)}/files?${fileQuery(reference)}&offset=${offset}`,
+      `/api/sessions/${encodeURIComponent(sessionId)}/files?${fileQuery(reference)}${reference.newest ? "&newest=1" : ""}&offset=${offset}${offset ? "&limit=500" : ""}${reference.snapshot ? `&snapshot=${encodeURIComponent(reference.snapshot)}` : ""}`,
       { signal },
     );
   },

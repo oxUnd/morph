@@ -1,4 +1,5 @@
-import { ArrowLeft, ChevronRight, File, List, ListVideo, RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronDown, File, Grid2X2, List, ListVideo, LoaderCircle } from "lucide-react";
+import "./file-browser.css";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
@@ -10,6 +11,8 @@ import { errorMessage } from "@/lib/api";
 import type { CanvasFileSource, FileReference, FileRoot, ManagedFile } from "@/lib/files";
 import { FileList } from "./file-list";
 import { FilePreview } from "./file-preview";
+import { FileEditRow, FileFooter, FileHistory, FileTools } from "./file-tools";
+import { useFileOperations } from "./use-file-operations";
 
 export function FilePanel({
   sessionId,
@@ -33,15 +36,16 @@ export function FilePanel({
   const [location, setLocation] = useState<"session" | FileRoot>("session");
   const [root, setRoot] = useState<FileRoot>("workspace");
   const [path, setPath] = useState("");
-  const [layout, setLayout] = useState<"list" | "thumbnails">(() => {
+  const [layout, setLayout] = useState<"list" | "thumbnails" | "grid">(() => {
     try {
-      if (localStorage.getItem("morph.files.layout") === "thumbnails") return "thumbnails";
+      const saved = localStorage.getItem("morph.files.layout");
+      if (saved === "list" || saved === "thumbnails" || saved === "grid") return saved;
     } catch {
       /* Browser storage is optional. */
     }
-    return "list";
+    return "thumbnails";
   });
-  function changeLayout(value: "list" | "thumbnails") {
+  function changeLayout(value: "list" | "thumbnails" | "grid") {
     setLayout(value);
     try {
       localStorage.setItem("morph.files.layout", value);
@@ -62,15 +66,67 @@ export function FilePanel({
     },
     [onSelect, canvasFiles],
   );
-  const query = useFilePages(sessionId, location, root, path, !selected && !canvasFiles);
+  const query = useFilePages(sessionId, location, root, path, !selected && !canvasFiles, true);
+  const op = useFileOperations(
+    sessionId,
+    query,
+    location === "session" ? null : { root, path },
+    !selected && !canvasFiles,
+    (file) => {
+      if (file.type === "directory") setLocation(file.root);
+      locate(file);
+    },
+  );
   const name = selected?.path.split("/").at(-1) || t("common.filePreview");
   return (
     <aside
       id="file-manager-panel"
+      data-browser={(!selected && !canvasFiles) || undefined}
+      onDragOver={(e) => {
+        if (!selected && !canvasFiles && e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "copy";
+          e.currentTarget.dataset.external = "true";
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          delete e.currentTarget.dataset.external;
+      }}
+      onDrop={(e) => {
+        delete e.currentTarget.dataset.external;
+        if (selected || canvasFiles || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const data = (e.target as Element).closest<HTMLElement>("[data-drop]")?.dataset.drop;
+        const to = data ? JSON.parse(data) : (op.location ?? { root: "workspace", path: "" });
+        op.upload.enqueue(e.dataTransfer.files, to);
+        if (!op.location) {
+          setLocation(to.root);
+          setRoot(to.root);
+          setPath(to.path);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (selected || canvasFiles) return;
+        if (
+          path &&
+          location !== "session" &&
+          ((e.key === "Backspace" && !e.metaKey && !e.ctrlKey) ||
+            ((e.metaKey || e.ctrlKey) && e.key === "ArrowUp")) &&
+          !(e.target as Element).closest("input,textarea,select")
+        ) {
+          e.preventDefault();
+          setPath(path.split("/").slice(0, -1).join("/"));
+          return;
+        }
+        op.keyboard(e);
+      }}
       aria-label={t("common.fileManager")}
-      className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
+      className="data-[external=true]:ring-2 data-[external=true]:ring-inset data-[external=true]:ring-primary flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
     >
-      <PanelHeader>
+      <PanelHeader className="gap-1">
         {selected && (
           <Button
             size="icon-sm"
@@ -84,17 +140,7 @@ export function FilePanel({
         <PanelTitle className="flex-1" title={selected?.path}>
           {selected ? name : canvasFiles ? t("common.canvasFiles") : t("common.files")}
         </PanelTitle>
-        {!selected && !canvasFiles && (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t("common.refreshFiles")}
-            disabled={query.isFetching}
-            onClick={() => void query.refresh()}
-          >
-            <RefreshCw className={query.isFetching ? "animate-spin" : ""} />
-          </Button>
-        )}
+        {!selected && !canvasFiles && <FileHistory op={op} />}
         <CloseButton aria-label={t("common.closeFiles")} onClick={onClose} />
       </PanelHeader>
       {selected ? (
@@ -125,15 +171,15 @@ export function FilePanel({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-            <fieldset
-              className="flex min-w-0 flex-wrap gap-1"
-              aria-label={t("common.fileLocation")}
-            >
+          <div className="fm-tabs">
+            <fieldset className="fm-scopes" aria-label={t("common.fileLocation")}>
               {(["session", "workspace", "output"] as const).map((scope) => (
                 <Button
                   key={scope}
-                  size="sm"
+                  data-drop={
+                    scope === "session" ? undefined : JSON.stringify({ root: scope, path: "" })
+                  }
+                  size="compact"
                   variant={location === scope ? "secondary" : "ghost"}
                   aria-pressed={location === scope}
                   onClick={() => {
@@ -152,9 +198,9 @@ export function FilePanel({
                 </Button>
               ))}
             </fieldset>
-            <fieldset className="ml-auto flex gap-1" aria-label={t("common.fileLayout")}>
+            <fieldset className="fm-views" aria-label={t("common.fileLayout")}>
               <Button
-                size="icon-sm"
+                size="icon-compact"
                 variant={layout === "list" ? "secondary" : "ghost"}
                 aria-label={t("common.listView")}
                 title={t("common.listView")}
@@ -164,7 +210,7 @@ export function FilePanel({
                 <List />
               </Button>
               <Button
-                size="icon-sm"
+                size="icon-compact"
                 variant={layout === "thumbnails" ? "secondary" : "ghost"}
                 aria-label={t("files.thumbnailListView")}
                 title={t("files.thumbnailListView")}
@@ -173,44 +219,37 @@ export function FilePanel({
               >
                 <ListVideo />
               </Button>
+              <Button
+                size="icon-compact"
+                variant={layout === "grid" ? "secondary" : "ghost"}
+                aria-label={t("manager.grid")}
+                title={t("manager.grid")}
+                aria-pressed={layout === "grid"}
+                onClick={() => changeLayout("grid")}
+              >
+                <Grid2X2 />
+              </Button>
             </fieldset>
           </div>
-          {location !== "session" && (
-            <nav
-              aria-label={t("files.fileDirectory")}
-              className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-4 py-2 text-xs"
-            >
+          <FileTools op={op} />
+          {location !== "session" && path && (
+            <nav aria-label={t("files.fileDirectory")} className="fm-path">
               <button
                 type="button"
-                className="rounded px-1 py-1 text-primary hover:underline"
-                onClick={() => setPath("")}
+                data-drop={JSON.stringify({ root, path: path.split("/").slice(0, -1).join("/") })}
+                onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}
               >
-                {root === "workspace" ? t("common.workspace") : t("common.outputs")}
+                <ArrowLeft />
+                <span className="fm-name">{t("manager.up", { name: path.split("/").at(-1) })}</span>
               </button>
-              {path
-                .split("/")
-                .filter(Boolean)
-                .map((part, index, all) => (
-                  <span
-                    key={all.slice(0, index + 1).join("/")}
-                    className="inline-flex min-w-0 items-center gap-1"
-                  >
-                    <ChevronRight className="size-3 text-muted-foreground" />
-                    <button
-                      type="button"
-                      className="break-all rounded px-1 py-1 text-primary hover:underline"
-                      onClick={() => setPath(all.slice(0, index + 1).join("/"))}
-                    >
-                      {part}
-                    </button>
-                  </span>
-                ))}
             </nav>
           )}
+          {op.draft && <FileEditRow op={op} draft={op.draft} />}
           <FileList
             key={`${location}:${root}:${path}`}
             sessionId={sessionId}
-            entries={query.entries}
+            entries={op.entries}
+            op={op}
             layout={layout}
             onSelect={onSelect}
             onDirectory={setPath}
@@ -230,13 +269,13 @@ export function FilePanel({
                   size="sm"
                   variant="outline"
                   className="mt-3"
-                  onClick={() => void query.refresh()}
+                  onClick={() => void op.refresh()}
                 >
                   {t("common.retry")}
                 </Button>
               </div>
             )}
-            {query.isSuccess && !query.entries.length && (
+            {query.isSuccess && !op.draft && !query.entries.length && (
               <p className="p-3 text-sm text-muted-foreground">
                 {location === "session"
                   ? query.hasMore
@@ -246,17 +285,29 @@ export function FilePanel({
               </p>
             )}
             {query.hasMore && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="m-3"
-                disabled={query.isFetchingNextPage}
-                onClick={() => void query.loadMore()}
-              >
-                {t("files.loadMoreFiles")}
-              </Button>
+              <div className="flex justify-center py-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="gap-1 font-normal text-muted-foreground disabled:bg-transparent"
+                  aria-busy={query.isFetchingNextPage}
+                  disabled={query.isFetchingNextPage}
+                  onClick={() => void query.loadMore()}
+                >
+                  {t("files.loadMoreFiles")}
+                  {query.isFetchingNextPage ? (
+                    <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />
+                  ) : (
+                    <ChevronDown aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
+            )}
+            {op.filter && !op.entries.length && !!query.entries.length && (
+              <p className="p-4 text-xs text-muted-foreground">{t("manager.noTags")}</p>
             )}
           </FileList>
+          <FileFooter op={op} />
         </>
       )}
     </aside>

@@ -5,7 +5,7 @@ import json
 import test_fastcgi_ask_user as harness
 
 
-def verify_canvas_tools(call, endpoint, user, auth):
+def verify_canvas_tools(call, endpoint, user, auth, workspace):
     """Use actual runtime/model tool dispatch, with different Web and core IDs."""
     status, _, raw = call(endpoint, 'POST', '/api/sessions', {}, extra=auth)
     assert status == 201, (status, raw)
@@ -33,6 +33,21 @@ def verify_canvas_tools(call, endpoint, user, auth):
         names = {tool['function']['name'] for tool in body['tools']}
         assert {'canvas_inspect', 'canvas_apply'} <= names, names
         assert not {'canvas_read', 'canvas_update'} & names, names
+        assert 'file_tags' in names
+        fixture = workspace / "tagged.txt"
+        fixture.write_text("Agent file tag")
+        for operation, count in (("add", 1), ("list", 1), ("remove", 0)):
+            args = dict(operation=operation)
+            if operation != "list":
+                args.update(name="Approved", color="#11aa55",
+                            files=[dict(root="workspace", path=fixture.name)])
+            key = "tag_" + operation
+            respond(release, "file_tags", args, key)
+            body, release = harness.Model.requests.get(timeout=8)
+            assert result(body, key)["tags"] == [dict(name="Approved", color="#11aa55", count=count)]
+            status, _, raw = call(endpoint, "GET", f"/api/sessions/{session}/files/tags", extra=auth)
+            assert status == 200 and len(json.loads(raw)["tags"][0]["members"]) == count, raw
+        fixture.unlink()
         respond(release, 'canvas_inspect', {}, 'canvas_initial')
         body, release = harness.Model.requests.get(timeout=8)
         initial = result(body, 'canvas_initial')

@@ -159,5 +159,5 @@ void handle_canvas_file(request_t *request)
 		return;
 	}
 
-	fcgi_file_send(request, !strcmp(root, "output") ? output : workspace, path);
+	fcgi_file_send(request, owner, !strcmp(root, "output") ? output : workspace, path);
 }

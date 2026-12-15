@@ -36,7 +36,7 @@ try {
           await page.locator("[data-file-row]").first().waitFor();
           if (width === 280) await page.getByRole("button", { name: "Panel 280", exact: true }).click();
           if (location !== "Current session") await page.getByRole("button", { name: location, exact: true }).click();
-          if (location === "Workspace") await page.getByRole("button", { name: "linux-files", exact: true }).click();
+          if (location === "Workspace") await page.getByRole("button", { name: "linux-files", exact: true }).dblclick();
           await page.waitForFunction(({ scope }) => {
             const viewport = document.querySelector("[data-file-viewport]");
             return Number(viewport?.getAttribute("data-file-count")) === (scope === "Current session" ? 50 : 200);

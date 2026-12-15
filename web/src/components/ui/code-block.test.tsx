@@ -50,11 +50,14 @@ it("updates streamed text immediately and replaces stale highlighting when langu
   expect(view.container.querySelector("code")?.textContent).toBe("return 2");
 });
 
-it("falls back to complete plain text for large source readers", () => {
+it("highlights large source readers while keeping the complete text", async () => {
   const value = "const x = 1;\n".repeat(Math.ceil(CODE_HIGHLIGHT_MAX_LENGTH / 12));
   const view = render(<CodeBlock language="javascript" value={value} variant="document" fill />);
   expect(view.container.querySelector("code")?.textContent).toBe(value);
-  expect(view.container.querySelector(".syntax-keyword")).toBeNull();
+  await waitFor(() =>
+    expect(view.container.querySelector(".syntax-keyword")?.textContent).toBe("const"),
+  );
+  expect(view.container.querySelector("code")?.textContent).toBe(value);
 });
 
 it("keeps highlighted output collapsible without truncating what Copy sends", async () => {

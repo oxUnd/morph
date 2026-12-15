@@ -65,7 +65,11 @@ export function CodeBlock({
         )}
       >
         <pre className="!m-0 !overflow-visible !border-0 !bg-transparent p-3 font-mono text-xs leading-6 text-foreground">
-          <HighlightedCode value={preview} language={language} />
+          <HighlightedCode
+            documentMode={variant === "document"}
+            value={preview}
+            language={language}
+          />
         </pre>
       </section>
       {long && (

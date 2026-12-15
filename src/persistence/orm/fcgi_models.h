@@ -130,6 +130,19 @@ struct orm_fcgi_response_feedback_row {
 };
 extern const struct norm_model orm_fcgi_response_feedback;
 
+struct orm_fcgi_file_state_row {
+	nb_str key;
+	int64_t revision;
+	nb_str document;
+};
+extern const struct norm_model orm_fcgi_file_state;
+struct orm_fcgi_file_tags_row {
+	nb_str user_id;
+	int64_t revision;
+	nb_str tags;
+};
+extern const struct norm_model orm_fcgi_file_tags;
+
 struct orm_fcgi_share_row {
 	nb_str id;
 	nb_str user_id;

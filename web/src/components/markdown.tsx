@@ -43,11 +43,7 @@ function MarkdownCode({
         language={language}
         value={String(code.props.children ?? "").replace(/\n$/, "")}
         variant={variant}
-        className={
-          variant === "output"
-            ? "[&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]"
-            : undefined
-        }
+        className="[&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]"
       />
     );
   }

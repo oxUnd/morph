@@ -64,6 +64,15 @@ void handle_post_action(request_t *r);
 void handle_sse(request_t *r);
 
 /* File manager: owned mounts, metadata and authenticated content. */
+void handle_file_command(request_t *request);
+void handle_file_state(request_t *request);
+void handle_file_job(request_t *request);
+void handle_file_cancel(request_t *request);
+void handle_file_upload_session(request_t *request);
+void handle_file_chunk(request_t *request);
+void handle_file_tags(request_t *request);
+void handle_save_file_tags(request_t *request);
+void handle_file_transfer(request_t *request);
 void handle_list_files(request_t *r);
 void handle_process_file(request_t *r);
 void handle_upload_file(request_t *r);

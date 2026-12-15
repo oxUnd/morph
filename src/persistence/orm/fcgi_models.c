@@ -3,6 +3,7 @@
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/internal.h"
 #include <stddef.h>
+#include "persistence/orm/fcgi_file_tags.h"
 
 /* Existing SQLite text values have no application length bound. */
 static const struct norm_field fcgi_artifacts_fields[] = {
@@ -772,6 +773,30 @@ const struct norm_model orm_fcgi_share = {
 	.indexes = share_indexes, .index_count = NB_ARRAY_SIZE(share_indexes),
 };
 
+static const struct norm_field file_tags_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_file_tags_row, user_id, 63, NORM_FIELD_PRIMARY_KEY),
+	NORM_FIELD(struct orm_fcgi_file_tags_row, revision, NORM_TYPE_I64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_file_tags_row, tags, FCGI_TAG_BYTES, 0),
+};
+const struct norm_model orm_fcgi_file_tags = {
+	.table = NB_STR_LIT("fcgi_file_tags"),
+	.size = sizeof(struct orm_fcgi_file_tags_row),
+	.alignment = _Alignof(struct orm_fcgi_file_tags_row),
+	.fields = file_tags_fields, .field_count = NB_ARRAY_SIZE(file_tags_fields),
+};
+
+static const struct norm_field file_state_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_file_state_row, key, 128, NORM_FIELD_PRIMARY_KEY),
+	NORM_FIELD(struct orm_fcgi_file_state_row, revision, NORM_TYPE_I64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_file_state_row, document, FCGI_STATE_BYTES, 0),
+};
+const struct norm_model orm_fcgi_file_state = {
+	.table = NB_STR_LIT("fcgi_file_state"),
+	.size = sizeof(struct orm_fcgi_file_state_row),
+	.alignment = _Alignof(struct orm_fcgi_file_state_row),
+	.fields = file_state_fields, .field_count = NB_ARRAY_SIZE(file_state_fields),
+};
+
 static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 {
 	struct norm_error error = {0};
@@ -1002,7 +1027,8 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_usage_daily,	     &orm_fcgi_usage_storage,
 		&orm_fcgi_user_quota,	     &orm_fcgi_users,
 		&orm_fcgi_invitation,	     &orm_fcgi_invitation_use,
-		&orm_fcgi_response_feedback, &orm_fcgi_share,
+		&orm_fcgi_response_feedback, &orm_fcgi_share, &orm_fcgi_file_tags,
+		&orm_fcgi_file_state,
 		&orm_fcgi_canvas_command,    &orm_fcgi_canvas_resource,
 		&orm_fcgi_canvas_lane,       &orm_fcgi_canvas_operation,
 	};

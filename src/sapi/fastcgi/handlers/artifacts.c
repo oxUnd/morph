@@ -100,5 +100,5 @@ void handle_get_artifact(request_t *r)
 		return;
 	}
 
-	fcgi_file_send(r, fcgi_artifact_output_dir_borrow(r->bridge), artifact.relative_path);
+	fcgi_file_send(r, r->user_id, fcgi_artifact_output_dir_borrow(r->bridge), artifact.relative_path);
 }

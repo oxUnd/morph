@@ -1,0 +1,2404 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Morph · 文件管理器交互稿</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --bg: #fafaf7;
+      --card: #fff;
+      --ink: #18211f;
+      --dim: #5d6b66;
+      --line: #dce2de;
+      --soft: #f2f4f1;
+      --accent: #e6f3ef;
+      --primary: #006d66;
+      color-scheme: light;
+    }
+    .dark {
+      --bg: #151917;
+      --card: #1c211f;
+      --ink: #ebf1ee;
+      --dim: #a6b5ae;
+      --line: #343f39;
+      --soft: #27312d;
+      --accent: #203f38;
+      --primary: #7edcca;
+      color-scheme: dark;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        14px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        "PingFang SC",
+        sans-serif;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      border: 0;
+      cursor: pointer;
+      background: transparent;
+      border-radius: 6px;
+    }
+    button,
+    .bar,
+    .group,
+    .tag,
+    .dots,
+    header,
+    footer,
+    .info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    button {
+      padding: 6px;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    button:hover,
+    select:hover {
+      background: var(--soft);
+    }
+    button[aria-pressed="true"] {
+      color: var(--primary);
+      background: var(--accent);
+    }
+    :focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      flex: none;
+      stroke-width: 1.75;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 16px;
+      letter-spacing: -0.4px;
+    }
+    h2 {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    header {
+      height: 62px;
+      padding: 0 3vw;
+      border-bottom: 1px solid var(--line);
+      background: var(--card);
+      gap: 12px;
+    }
+    header small {
+      border-left: 1px solid var(--line);
+      padding-left: 14px;
+    }
+    small,
+    .muted,
+    time,
+    footer {
+      font-size: 12px;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+    }
+    .push {
+      margin-left: auto;
+    }
+    main {
+      display: flex;
+      height: calc(100dvh - 62px);
+      min-height: 440px;
+    }
+    article {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: clamp(20px, 4vw, 68px);
+      justify-content: center;
+      align-items: center;
+      gap: 18px;
+    }
+    figure {
+      margin: 0;
+      min-height: 0;
+      max-height: 100%;
+      width: min(100%, 920px);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    #art {
+      min-height: 0;
+      display: grid;
+      place-items: center;
+    }
+    #art img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      object-fit: contain;
+      border-radius: 6px;
+    }
+    #art svg {
+      width: 100px;
+      height: 100px;
+      color: var(--dim);
+      stroke-width: 1;
+    }
+    .info {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .info b {
+      font-size: 15px;
+      font-weight: 550;
+      overflow-wrap: anywhere;
+    }
+    .group {
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .tag {
+      font-size: 12px;
+      gap: 6px;
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+    }
+    #panel {
+      display: flex;
+      flex-direction: column;
+      min-width: 330px;
+      width: 410px;
+      max-width: 65%;
+      background: var(--card);
+      position: relative;
+      border-left: 1px solid var(--line);
+      container-type: inline-size;
+    }
+    #handle {
+      position: absolute;
+      inset: 0 auto 0 -4px;
+      width: 8px;
+      cursor: col-resize;
+      touch-action: none;
+      z-index: 1;
+    }
+    #handle:hover,
+    #handle:focus-visible {
+      background: var(--primary);
+      opacity: 0.45;
+    }
+    .bar {
+      padding: 0 16px;
+      height: 54px;
+      flex: none;
+      border-bottom: 1px solid var(--line);
+    }
+    .tabs {
+      gap: 2px;
+      height: 48px;
+      padding: 0 10px;
+      font-weight: 500;
+      font-size: 13px;
+    }
+    .tabs button {
+      padding: 6px 9px;
+    }
+    .views {
+      display: flex;
+      background: var(--soft);
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .views button {
+      padding: 5px 7px;
+      color: var(--dim);
+    }
+    .views button[aria-pressed="true"] {
+      background: var(--card);
+      box-shadow: 0 1px 3px #1021181c;
+      color: var(--ink);
+    }
+    #filters {
+      padding: 0 13px;
+      gap: 4px;
+      height: 42px;
+      font-size: 12px;
+      color: var(--dim);
+      border: 0;
+    }
+    #filters button {
+      padding: 4px 6px;
+      gap: 5px;
+    }
+    #filters svg {
+      width: 15px;
+    }
+    #filters select {
+      min-width: 0;
+      max-width: 112px;
+      padding: 4px;
+    }
+    #path:empty {
+      display: none;
+    }
+    #path {
+      padding: 0 14px 5px;
+      font-size: 12px;
+      color: var(--primary);
+    }
+    #undo,
+    #redo {
+      font-size: 20px;
+      line-height: 1;
+    }
+    #list {
+      overflow: auto;
+      flex: 1;
+      padding: 2px 9px 14px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
+    }
+    .item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      border-radius: 8px;
+    }
+    .item:hover,
+    .item:focus-within {
+      background: var(--soft);
+    }
+    .item.active {
+      background: var(--accent);
+    }
+    .open {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      background: none !important;
+      justify-content: start;
+      gap: 12px;
+      padding: 10px;
+      height: 72px;
+    }
+    .thumb {
+      display: grid;
+      place-items: center;
+      position: relative;
+      flex: none;
+      width: 52px;
+      aspect-ratio: 1;
+      background: var(--soft);
+      border-radius: 6px;
+      overflow: hidden;
+      color: var(--dim);
+    }
+    .thumb img {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      object-fit: cover;
+    }
+    .thumb svg {
+      width: 26px;
+      height: 26px;
+      stroke-width: 1.5;
+    }
+    .thumb .play {
+      position: absolute;
+      bottom: 3px;
+      right: 3px;
+      font-size: 10px;
+      color: white;
+      background: #101514ad;
+      border-radius: 3px;
+      padding: 0 3px;
+      line-height: 16px;
+    }
+    .desc {
+      display: flex;
+      min-width: 0;
+      flex: 1;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .name {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .size {
+      margin-left: auto;
+      white-space: nowrap;
+    }
+    .mark {
+      padding: 0 8px 0 2px;
+      min-width: 34px;
+      height: 32px;
+      position: relative;
+    }
+    .mark:hover {
+      background: none;
+    }
+    .mark svg {
+      width: 16px;
+      color: var(--dim);
+    }
+    .dots {
+      gap: 0;
+      justify-content: center;
+    }
+    i {
+      display: inline-block;
+      border-radius: 50%;
+      width: 10px;
+      height: 10px;
+      flex: none;
+      background: var(--color);
+    }
+    .dots i + i {
+      margin-left: -3px;
+      outline: 1.5px solid var(--card);
+    }
+    .active .dots i + i {
+      outline-color: var(--accent);
+    }
+    .mark .dots + svg {
+      display: none;
+    }
+    .mark:hover .dots {
+      display: none;
+    }
+    .mark:hover .dots + svg {
+      display: block;
+    }
+    .compact .open {
+      height: 36px;
+      gap: 9px;
+      padding: 6px 9px;
+    }
+    .compact .thumb {
+      width: 17px;
+      background: none;
+    }
+    .compact .thumb svg {
+      width: 16px;
+      height: 16px;
+    }
+    .compact time {
+      display: none;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+      gap: 14px 8px;
+      align-content: start;
+    }
+    .grid .item {
+      min-width: 0;
+      display: block;
+      padding: 5px;
+    }
+    .grid .open {
+      height: auto;
+      flex-direction: column;
+      width: 100%;
+      padding: 0;
+      gap: 6px;
+    }
+    .grid .thumb {
+      width: 100%;
+    }
+    .grid .desc {
+      width: 100%;
+      text-align: center;
+    }
+    .grid .size,
+    .grid time {
+      display: none;
+    }
+    .grid .mark {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: var(--card);
+      height: 22px;
+      min-width: 22px;
+      border-radius: 14px;
+      padding: 0 6px;
+      box-shadow: 0 1px 5px #0001;
+    }
+    .grid .thumb svg {
+      width: 36px;
+      height: 36px;
+    }
+    .grid .play {
+      font-size: 11px;
+      bottom: 6px;
+      right: 6px;
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 9px 15px;
+      font-size: 11px;
+    }
+    #popup {
+      position: fixed;
+      z-index: 5;
+      width: 245px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      border-radius: 12px;
+      padding: 7px;
+      box-shadow:
+        0 10px 36px #0c211723,
+        0 2px 5px #0c211709;
+      max-height: 85dvh;
+      overflow: auto;
+      font-size: 13px;
+    }
+    #popup .entry {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    #popup .entry button:first-child {
+      flex: 1;
+      min-width: 0;
+      justify-content: start;
+      padding: 8px;
+    }
+    #popup .entry span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #popup .entry .edit {
+      opacity: 0.65;
+    }
+    #popup small {
+      display: block;
+      padding: 5px 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #popup input {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px;
+      width: 100%;
+      background: var(--bg);
+    }
+    form {
+      padding: 5px;
+    }
+    hr {
+      border: none;
+      border-bottom: 1px solid var(--line);
+    }
+    .palette {
+      display: flex;
+      justify-content: space-between;
+      margin: 14px 0;
+    }
+    .palette button {
+      padding: 4px;
+      border-radius: 50%;
+    }
+    .palette i {
+      width: 17px;
+      height: 17px;
+    }
+    .palette [aria-pressed="true"] {
+      outline: 2px solid var(--primary);
+      background: none;
+    }
+    .primary {
+      background: var(--primary);
+      color: var(--card);
+      padding: 6px 13px;
+    }
+    .primary:hover {
+      background: var(--primary);
+      opacity: 0.9;
+    }
+    .empty {
+      text-align: center;
+      margin: 60px auto;
+      font-size: 13px;
+      color: var(--dim);
+      grid-column: 1/-1;
+    }
+    #restore {
+      position: absolute;
+      right: 16px;
+      top: 80px;
+      background: var(--card);
+      border: 1px solid var(--line);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @container (max-width:360px) {
+      .tabs button {
+        padding: 5px 6px;
+      }
+      .grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .tabs {
+        font-size: 12px;
+      }
+    }
+    @media (max-width: 750px) {
+      #panel {
+        min-width: 0;
+        width: 100% !important;
+        max-width: none;
+      }
+      article,
+      #handle,
+      #close {
+        display: none;
+      }
+      main.preview article {
+        display: flex;
+      }
+      main.preview #panel {
+        display: none;
+      }
+      body:has(main.preview) #back {
+        display: flex !important;
+      }
+      header small {
+        font-size: 11px;
+      }
+      .info {
+        gap: 12px;
+      }
+      header {
+        height: 50px;
+      }
+      main {
+        height: calc(100dvh - 50px);
+      }
+    }
+
+    #list {
+      user-select: none;
+      -webkit-user-select: none;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+    }
+    #list img {
+      -webkit-user-drag: none;
+      pointer-events: none;
+    }
+    #list:focus {
+      outline: none;
+    }
+    .item.active {
+      box-shadow: inset 0 0 0 1px
+        color-mix(in srgb, var(--primary) 24%, transparent);
+    }
+    .item.active .name {
+      color: var(--primary);
+    }
+
+    #box {
+      position: fixed;
+      pointer-events: none;
+      z-index: 3;
+      border: 1px solid var(--primary);
+      background: color-mix(in srgb, var(--primary) 12%, transparent);
+      border-radius: 3px;
+    }
+    footer {
+      padding: 7px 12px;
+      gap: 3px;
+      font-size: 12px;
+    }
+    footer button,
+    #multi {
+      font-size: 12px;
+      color: var(--primary);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    #batch:enabled {
+      background: var(--accent);
+    }
+    #tips {
+      color: var(--dim);
+    }
+    #popup [aria-pressed="mixed"] {
+      color: var(--primary);
+    }
+    .contact {
+      display: grid;
+      gap: 6px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-width: min(100%, 90dvh);
+    }
+    .contact img {
+      aspect-ratio: 1.55;
+      object-fit: cover !important;
+    }
+    .contact img:only-child {
+      grid-column: span 2;
+    }
+    dialog {
+      background: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 0;
+      box-shadow: 0 16px 80px #0002;
+      width: min(420px, 92vw);
+    }
+    dialog::backdrop {
+      background: #0a19175c;
+      backdrop-filter: blur(4px);
+    }
+    dialog section {
+      padding: 18px;
+    }
+    dialog h2,
+    dialog p {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    dialog p {
+      padding: 7px 0;
+      gap: 12px;
+      font-size: 13px;
+    }
+    kbd {
+      font: 12px system-ui;
+      padding: 3px 7px;
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+    }
+    #quick {
+      width: fit-content;
+      max-width: 92vw;
+    }
+    #quickArt img {
+      display: block;
+      max-width: 85vw;
+      max-height: 72dvh;
+      border-radius: 6px;
+    }
+    #quickArt svg {
+      width: 100px;
+      height: 100px;
+      margin: 50px;
+    }
+    #quickTitle {
+      font-size: 13px;
+      margin-right: 25px;
+    }
+    @media (max-width: 500px) {
+      header small {
+        font-size: 10px;
+      }
+      footer {
+        padding-inline: 8px;
+      }
+      #count {
+        font-size: 11px;
+      }
+    }
+
+    #clip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 14px;
+      background: var(--accent);
+      color: var(--primary);
+      font-size: 12px;
+    }
+    #clip button {
+      font-size: 12px;
+    }
+    .cut .open {
+      opacity: 0.45;
+    }
+    .drop {
+      outline: 2px solid var(--primary);
+      outline-offset: -2px;
+      background: var(--accent) !important;
+    }
+    #notice,
+    #dragBadge {
+      position: fixed;
+      pointer-events: none;
+      z-index: 12;
+      background: var(--ink);
+      color: var(--card);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 3px 16px #0002;
+    }
+    #notice {
+      bottom: 58px;
+      right: 24px;
+      max-width: 85vw;
+    }
+    #path button {
+      max-width: 100%;
+    }
+    #popup .actions {
+      display: flex;
+      gap: 4px;
+      margin: 3px 0;
+    }
+    #popup .actions button {
+      flex: 1;
+      background: var(--soft);
+      font-size: 13px;
+    }
+    #popup .actions button:hover {
+      background: var(--accent);
+    }
+  </style>
+  <header>
+    <h1>Morph</h1>
+    <small>文件管理器 · 示例数据</small
+    ><button id="back" hidden>返回文件</button
+    ><button class="push" id="theme" title="切换主题"></button>
+  </header>
+  <main>
+    <article>
+      <figure>
+        <div id="art"></div>
+        <div id="info" class="info"></div>
+      </figure>
+    </article>
+    <button hidden id="restore">显示文件</button>
+    <aside id="panel">
+      <div
+        id="handle"
+        role="separator"
+        tabindex="0"
+        aria-label="调整面板宽度"
+        aria-orientation="vertical"
+      ></div>
+      <div class="bar">
+        <h2>文件</h2>
+        <button
+          id="undo"
+          class="push"
+          aria-label="撤销操作"
+          title="撤销操作"
+          disabled
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2"/></svg></button
+        ><button id="redo" aria-label="重做操作" title="重做操作" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="transform: scaleX(-1)"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2"/></svg></button
+        ><button id="multi">多选</button
+        ><button id="tags" title="筛选和管理标签"></button
+        ><button id="close" title="收起文件"></button>
+      </div>
+      <div class="bar tabs">
+        <div class="group" id="scopes"></div>
+        <div class="views push" id="views"></div>
+      </div>
+      <div id="filters" class="bar">
+        <button id="filter"></button
+        ><select class="push" id="sort" aria-label="排序">
+          <option value="date">修改时间</option>
+          <option value="name">名称</option>
+          <option value="size">大小</option>
+          <option value="tag">标签</option></select
+        ><button id="order" title="切换排序方向"></button>
+      </div>
+      <div id="clip" hidden>
+        <span id="clipCount" role="status"></span
+        ><button class="push" id="paste">粘贴到此处</button
+        ><button id="cancelClip" aria-label="取消剪贴板操作">✕</button>
+      </div>
+      <div id="path"></div>
+      <div id="list" tabindex="-1" role="group" aria-label="文件列表"></div>
+      <footer>
+        <span id="count" aria-live="polite"></span
+        ><button id="all" class="push">全选</button
+        ><button id="batch">标签</button
+        ><button id="tips" title="手势和快捷键 (?)">快捷键</button>
+      </footer>
+    </aside>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <div id="dragBadge" hidden></div>
+  <div id="box" hidden></div>
+  <dialog id="help">
+    <section>
+      <h2>手势和快捷键<button id="dismiss" aria-label="关闭">✕</button></h2>
+      <p>框选，靠近边缘自动滚动<kbd>拖动空白或时间栏</kbd></p>
+      <p>移动至文件夹、上级或其他分区<kbd>拖动文件名、缩略图或选区</kbd></p>
+      <p>拖动时复制<kbd>Option / Alt + 拖动</kbd></p>
+      <p>复制、剪切、粘贴<kbd>⌘ / Ctrl + C、X、V</kbd></p>
+      <p>将已复制项目移至此处<kbd>⌘ + Option + V</kbd></p>
+      <p>逐项加选或取消<kbd>⌘ / Ctrl + 点击</kbd></p>
+      <p>连续选择<kbd>Shift + 点击 / 方向键</kbd></p>
+      <p>全选当前目录或筛选结果<kbd>⌘ / Ctrl + A</kbd></p>
+      <p>取消选择或撤销本次拖动<kbd>Esc</kbd></p>
+      <p>移动选择<kbd>方向键 · Home / End</kbd></p>
+      <p>打开文件或文件夹<kbd>双击 / Enter</kbd></p>
+      <p>快速预览，方向键切换<kbd>空格</kbd></p>
+      <p>返回上级目录<kbd>Backspace</kbd></p>
+      <p>编辑所选项目的标签<kbd>右键 / T</kbd></p>
+      <p>撤销操作<kbd>⌘ / Ctrl + Z</kbd></p>
+      <p>重做操作<kbd>⌘ / Ctrl + Shift + Z</kbd></p>
+      <p>切换前七个标签<kbd>Ctrl + 1–7</kbd></p>
+      <p>移除所选项目的所有标签<kbd>Ctrl + 0</kbd></p>
+      <hr />
+      <small
+        >触屏可长按文件或点“多选”，再逐项点选。标签菜单中的横线表示仅部分项目有此标签。</small
+      >
+    </section>
+  </dialog>
+  <dialog id="quick">
+    <section>
+      <h2>
+        <span id="quickTitle"></span
+        ><button id="exitQuick" aria-label="关闭预览">✕</button>
+      </h2>
+      <div id="quickArt"></div>
+    </section>
+  </dialog>
+  <div id="popup" role="dialog" aria-label="文件操作与标签" hidden></div>
+  <!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+  <script>
+    const icons = {
+      Sun: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>',
+      Moon: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg>',
+      List: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg>',
+      ListVideo:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-video" aria-hidden="true"><path d="M21 5H3"></path><path d="M10 12H3"></path><path d="M10 19H3"></path><path d="M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z"></path></svg>',
+      Grid2X2:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-grid-2x2 lucide-grid-2-x-2" aria-hidden="true"><path d="M12 3v18"></path><path d="M3 12h18"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect></svg>',
+      ArrowLeft:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>',
+      ArrowDown:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down" aria-hidden="true"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg>',
+      ArrowUp:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg>',
+      X: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>',
+      Tags: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-tags" aria-hidden="true"><path d="M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z"></path><path d="M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193"></path><circle cx="10.5" cy="6.5" r=".5" fill="currentColor"></circle></svg>',
+      Tag: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-tag" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"></path><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"></circle></svg>',
+      ListFilter:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-filter" aria-hidden="true"><path d="M2 5h20"></path><path d="M6 12h12"></path><path d="M9 19h6"></path></svg>',
+      ChevronDown:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>',
+      ChevronRight:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>',
+      Ellipsis:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal" aria-hidden="true"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>',
+      Check:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>',
+      Pencil:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg>',
+      Plus: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>',
+      Trash2:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash lucide-trash-2" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>',
+      Folder:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>',
+      Image:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-image" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg>',
+      Film: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-film" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M7 3v18"></path><path d="M3 7.5h4"></path><path d="M3 12h18"></path><path d="M3 16.5h4"></path><path d="M17 3v18"></path><path d="M17 7.5h4"></path><path d="M17 16.5h4"></path></svg>',
+      Music:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eighth-notes lucide-music" aria-hidden="true"><path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"></path><circle cx="18" cy="16" r="3"></circle><circle cx="6" cy="19" r="3"></circle></svg>',
+      FileText:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></svg>',
+    };
+    const $ = (id) => document.getElementById(id),
+      icon = (k) => icons[k],
+      esc = (s) =>
+        String(s)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+    const colors = [
+      "#eb5c52",
+      "#f19739",
+      "#e3bd34",
+      "#44ae78",
+      "#4796ed",
+      "#9973de",
+      "#e675ab",
+      "#87938e",
+    ];
+    const defaults = {
+      mode: "thumb",
+      dark: false,
+      sort: "date",
+      desc: true,
+      tags: [
+        { id: 1, name: "已定稿", color: colors[3] },
+        { id: 2, name: "待确认", color: colors[1] },
+        { id: 3, name: "参考", color: colors[4] },
+        { id: 4, name: "精选", color: colors[5] },
+      ],
+      links: {
+        0: [3],
+        1: [1, 4],
+        2: [2],
+        3: [3],
+        5: [4],
+        6: [2, 3],
+        8: [1],
+        10: [4],
+      },
+    };
+    const key = "morph.labs.files.v1";
+    let state = structuredClone(defaults);
+    try {
+      Object.assign(state, JSON.parse(localStorage.getItem(key)));
+    } catch {}
+
+    const undo = [],
+      redo = [];
+    const snapshot = () =>
+      JSON.stringify({
+        tags: state.tags,
+        links: state.links,
+        tree: state.tree,
+      });
+    let last;
+    function revert(back) {
+      const source = back ? undo : redo;
+      if (!source.length) return;
+      (back ? redo : undo).push(last);
+      last = source.pop();
+      Object.assign(state, JSON.parse(last));
+      records = state.tree;
+      clipboard = null;
+      let top = folder;
+      while (top >= 0 && records[top]) top = records[top].parent;
+      if (top !== root()) folder = root();
+      if (!state.tags.some((t) => t.id === filter)) filter = null;
+      hide();
+      save();
+      render();
+    }
+    function save() {
+      const change = snapshot();
+      if (change !== last) {
+        undo.push(last);
+        if (undo.length > 50) undo.shift();
+        redo.length = 0;
+        last = change;
+      }
+      $("undo").disabled = !undo.length;
+      $("redo").disabled = !redo.length;
+
+      try {
+        localStorage.setItem(key, JSON.stringify(state));
+      } catch {}
+    }
+    const samples = [
+      ["分镜与参考", 0, "Folder", 0],
+      ["远山余晖_定稿.png", 2740, "Image", 1],
+      ["湖面运镜.mp4", 941, "Film", 2],
+      ["松林晨雾.jpg", 857, "Image", 3],
+      ["海岸线_横版.png", 1680, "Image", 4],
+      ["山间月色.png", 388, "Image", 5],
+      ["赤霞_调色稿.png", 1560, "Image", 6],
+      ["林间风声.wav", 4260, "Music", 0],
+      ["群峰_封面.jpg", 570, "Image", 7],
+      ["镜头说明.md", 12, "FileText", 0],
+      ["配色参考.jpg", 732, "Image", 8],
+      ["场景草图.png", 910, "Image", 3],
+      ["分镜脚本.md", 8, "FileText", 0],
+      ["渲染参数.json", 3, "FileText", 0],
+    ].map(([name, kb, type, scene], id) => ({
+      id,
+      name,
+      kb,
+      type,
+      scene,
+      date:
+        "12/" +
+        String(15 - Math.floor(id / 3)).padStart(2, "0") +
+        " " +
+        (17 - (id % 3) * 2) +
+        ":" +
+        String(51 - id * 3).padStart(2, "0"),
+      size: kb > 1023 ? (kb / 1024).toFixed(1) + " MB" : kb ? kb + " KB" : "",
+    }));
+    const files = [
+      [1, 2, 3, 5, 6, 7, 9, 11],
+      [0, 3, 7, 9, 12, 13],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    ];
+    let current = 1,
+      scope = 2,
+      folder = -scope - 1,
+      filter = null,
+      anchor = null;
+    if (!state.tree) {
+      // Each location owns its entries, even when the sample names overlap.
+      state.tree = Array(samples.length);
+      const initialLinks = structuredClone(state.links);
+      function seed(id, parent) {
+        const localId = state.tree[id] ? state.tree.length : id;
+        state.tree[localId] = { ...samples[id], id: localId, parent };
+        state.links[localId] = [...(initialLinks[id] || [])];
+        if (samples[id].type === "Folder")
+          for (const child of [11, 12]) seed(child, localId);
+      }
+      for (const index of [2, 1, 0])
+        for (const id of files[index]) seed(id, -1 - index);
+    }
+    let records = state.tree;
+    last = snapshot();
+    const cache = {};
+    function landscape(seed) {
+      if (cache[seed]) return cache[seed];
+      const canvas = document.createElement("canvas"),
+        c = canvas.getContext("2d"),
+        w = 1200,
+        h = 840;
+      canvas.width = w;
+      canvas.height = h;
+      const palettes = [
+        ["#f2c2a0", "#fff1d2", "#ce7755", "#154449", "#082d32"],
+        ["#accdcd", "#f6e9d7", "#799da1", "#2b565e", "#102d40"],
+        ["#ccd9c8", "#fffae6", "#8aab93", "#24504c", "#0f3532"],
+        ["#8dc3cf", "#f8e7c5", "#589ca0", "#15567b", "#09344b"],
+        ["#273c66", "#dfb8b0", "#8a82a3", "#233b58", "#0b1930"],
+        ["#ed8875", "#ffdaab", "#c75434", "#763136", "#321d2c"],
+        ["#d5dbe6", "#fbf7ed", "#97aab3", "#42556b", "#1f2e3e"],
+        ["#efd395", "#fff2d4", "#d69953", "#71463a", "#433633"],
+      ];
+      const [sky, mist, far, mid, near] = palettes[seed - 1];
+      let n = seed * 991;
+      const r = () =>
+        (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
+      function blend(a, b, t) {
+        return (
+          "#" +
+          [1, 3, 5]
+            .map((i) =>
+              Math.round(
+                parseInt(a.slice(i, i + 2), 16) * (1 - t) +
+                  parseInt(b.slice(i, i + 2), 16) * t,
+              )
+                .toString(16)
+                .padStart(2, "0"),
+            )
+            .join("")
+        );
+      }
+      const bg = c.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, sky);
+      bg.addColorStop(0.62, mist);
+      bg.addColorStop(1, blend(mid, mist, 0.56));
+      c.fillStyle = bg;
+      c.fillRect(0, 0, w, h);
+      const sun = seed % 2 ? 750 : 415;
+      c.fillStyle = seed === 1 ? "#fa6838" : "#fff6d7";
+      c.beginPath();
+      c.arc(sun, 218, seed === 1 ? 84 : 58, 0, Math.PI * 2);
+      c.fill();
+      function layer(y, amp, tilt, color, forest) {
+        const phase = r() * 8,
+          phase2 = r() * 10,
+          edge = [];
+        let noise = 0;
+        c.fillStyle = color;
+        c.beginPath();
+        c.moveTo(0, h);
+        for (let x = 0; x <= w; x++) {
+          noise = noise * 0.966 + (r() - 0.5) * 4;
+          const p =
+            y +
+            tilt * (x / w - 0.5) +
+            amp *
+              (Math.sin(x / 182 + phase) +
+                0.45 * Math.sin(x / 78 + phase2) +
+                0.14 * Math.cos(x / 33 + phase) +
+                0.08 * Math.sin(x / 14)) +
+            noise;
+          edge.push(p);
+          c.lineTo(x, p);
+        }
+        c.lineTo(w, h);
+        c.fill();
+        if (forest)
+          for (let x = 0; x < w; x += 2 + Math.floor(r() * 7)) {
+            const a = edge[x] + 7,
+              b = 5 + r() * forest;
+            c.beginPath();
+            c.moveTo(x, a - b);
+            for (const side of [1, -1]) {
+              c.moveTo(x, a - b);
+              for (let j = 1; j < 10; j++) {
+                c.lineTo(x + side * b * j * 0.017, a - b + j * b * 0.11);
+                c.lineTo(x + side * b * j * 0.008, a - b + j * b * 0.1);
+              }
+              c.lineTo(x, a);
+              c.closePath();
+            }
+            c.fill();
+          }
+      }
+      c.save();
+      c.beginPath();
+      c.rect(0, 0, w, 568);
+      c.clip();
+      for (let j = 0; j < 7; j++)
+        layer(
+          318 + j * 43,
+          56 - j * 3,
+          (j % 2 ? 1 : -1) * (78 + j * 24),
+          j < 3
+            ? blend(mist, far, 0.32 + j * 0.2)
+            : blend(far, mid, (j - 2) / 4),
+          j > 3 ? 15 : 0,
+        );
+      c.restore();
+      c.fillStyle = blend(mid, mist, 0.75);
+      c.fillRect(0, 568, w, 272);
+      for (let j = 0; j < 4000; j++) {
+        let x = r() * w,
+          y = 568 + r() * 270;
+        c.fillStyle =
+          Math.abs(x - sun) < r() * 120
+            ? "#ffffe4aa"
+            : r() > 0.5
+              ? mid + "22"
+              : mist + "66";
+        c.fillRect(x, y, r() * 47, 0.5 + r() * 1.8);
+      }
+      layer(815, 34, seed % 2 ? 510 : -540, blend(mid, near, 0.48), 50);
+      layer(822, 40, seed % 2 ? -410 : 370, near, 100);
+      c.fillStyle = near;
+      c.beginPath();
+      c.moveTo(570, 645);
+      c.lineTo(629, 645);
+      c.lineTo(618, 652);
+      c.lineTo(579, 652);
+      c.fill();
+      c.fillRect(596, 614, 2, 34);
+      c.moveTo(600, 614);
+      c.lineTo(621, 641);
+      c.lineTo(600, 641);
+      c.fill();
+      c.strokeStyle = near;
+      c.lineWidth = 2;
+      for (let j = 0; j < 8; j++) {
+        const x = (sun > 600 ? 250 : 730) + r() * 195,
+          y = 124 + r() * 102,
+          b = 4 + r() * 9;
+        c.beginPath();
+        c.moveTo(x - b, y - 3);
+        c.quadraticCurveTo(x - b / 2, y - 5, x, y);
+        c.quadraticCurveTo(x + b * 0.5, y - 6, x + b, y - 5);
+        c.stroke();
+      }
+      const pixels = c.getImageData(0, 0, w, h);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const grain = (r() - 0.5) * 17;
+        for (let k = 0; k < 3; k++) pixels.data[i + k] += grain;
+      }
+      c.putImageData(pixels, 0, 0);
+      return (cache[seed] = canvas.toDataURL("image/jpeg", 0.91));
+    }
+    const links = (id) => state.links[id] || [],
+      labels = (id) => state.tags.filter((t) => links(id).includes(t.id)),
+      dot = (t) => '<i style="--color:' + esc(t.color) + '"></i>';
+    function buttons(id, options, active, action) {
+      $(id).replaceChildren(
+        ...options.map(([value, name, svg]) => {
+          const b = document.createElement("button");
+          b.title = name;
+          b.setAttribute("aria-label", name);
+          b.setAttribute("aria-pressed", value === active);
+          b.innerHTML = svg ? icon(svg) : esc(name);
+          b.onclick = () => action(value);
+          return b;
+        }),
+      );
+    }
+    function entries() {
+      const order = state.desc ? -1 : 1;
+      const field = (f) =>
+        ({
+          date: f.date,
+          name: f.name,
+          size: f.kb,
+          tag: labels(f.id)[0]?.name || "～",
+        })[state.sort];
+      return children(folder)
+        .filter((f) => filter === null || links(f.id).includes(filter))
+        .sort(
+          (a, b) =>
+            Number(b.type === "Folder") - Number(a.type === "Folder") ||
+            order *
+              (state.sort === "size"
+                ? a.kb - b.kb
+                : field(a).localeCompare(field(b), "zh-CN", { numeric: true })),
+        );
+    }
+    function render() {
+      document.documentElement.classList.toggle("dark", state.dark);
+      $("theme").innerHTML = icon(state.dark ? "Sun" : "Moon");
+      buttons(
+        "scopes",
+        [
+          [0, "当前会话"],
+          [1, "工作区"],
+          [2, "输出"],
+        ],
+        scope,
+        (v) => {
+          scope = v;
+          folder = -scope - 1;
+          filter = null;
+          reset();
+        },
+      );
+      buttons(
+        "views",
+        [
+          ["compact", "紧凑列表", "List"],
+          ["thumb", "缩略图列表", "ListVideo"],
+          ["grid", "网格", "Grid2X2"],
+        ],
+        state.mode,
+        (v) => {
+          state.mode = v;
+          save();
+          render();
+          $("list")
+            .querySelector(".active")
+            ?.scrollIntoView({ block: "nearest" });
+        },
+      );
+      $("path").replaceChildren();
+      if (folder >= 0) {
+        const up = document.createElement("button");
+        up.innerHTML =
+          icon("ArrowLeft") +
+          '<span class="name">返回上级 · ' +
+          esc(records[folder].name) +
+          "</span>";
+        up.onclick = goUp;
+        $("path").append(up);
+      }
+      $("sort").value = state.sort;
+      $("order").innerHTML = icon(state.desc ? "ArrowDown" : "ArrowUp");
+      const tag = state.tags.find((t) => t.id === filter);
+      $("filter").innerHTML = tag
+        ? dot(tag) +
+          '<span class="name">' +
+          esc(tag.name) +
+          "</span>" +
+          icon("X")
+        : icon("ListFilter") + "全部标签" + icon("ChevronDown");
+      $("filter").style.maxWidth = "50%";
+      $("filter").setAttribute("aria-pressed", !!tag);
+      $("filter").onclick = (e) => {
+        if (tag) {
+          filter = null;
+          reset();
+        } else menu(e.currentTarget, null);
+      };
+      const items = entries(),
+        list = $("list");
+      selected = new Set(
+        items.filter((f) => selected.has(f.id)).map((f) => f.id),
+      );
+      if (!items.some((f) => f.id === current))
+        current = [...selected][0] ?? items[0]?.id;
+      if (!items.some((f) => f.id === pivot)) pivot = current;
+      list.className = state.mode === "thumb" ? "thumbnails" : state.mode;
+      list.replaceChildren();
+      $("count").textContent = items.length + " 个项目";
+      if (!items.length)
+        list.innerHTML = '<div class="empty">这里没有符合条件的文件</div>';
+      for (const f of items) {
+        const row = document.createElement("div"),
+          tags = labels(f.id),
+          title = tags.map((t) => t.name).join("、");
+        row.className = "item" + (current === f.id ? " active" : "");
+        const media =
+          f.scene && state.mode !== "compact"
+            ? '<img alt="" src="' +
+              landscape(f.scene) +
+              '">' +
+              (f.type === "Film" ? '<span class="play">▶ 0:04</span>' : "")
+            : icon(f.type);
+        row.innerHTML =
+          '<button class="open" title="' +
+          esc(f.name) +
+          "&#10;创建于 2026/" +
+          f.date.slice(0, 5) +
+          " 09:18&#10;修改于 2026/" +
+          f.date +
+          '"><span class="thumb">' +
+          media +
+          '</span><span class="desc"><span class="name">' +
+          esc(f.name) +
+          "</span><time>" +
+          f.date +
+          '</time></span><small class="size">' +
+          (f.type === "Folder" ? icon("ChevronRight") : f.size) +
+          '</small></button><button class="mark" title="' +
+          esc(title || "文件操作与标签") +
+          '" aria-label="文件操作与标签 · ' +
+          esc(f.name) +
+          '">' +
+          (tags.length
+            ? '<span class="dots">' +
+              tags.slice(0, 3).map(dot).join("") +
+              "</span>"
+            : "") +
+          icon("Ellipsis") +
+          "</button>";
+        bindRow(row, f);
+        list.append(row);
+      }
+      updateClipboard();
+      showSelection();
+    }
+    function preview(f) {
+      $("art").innerHTML = !f
+        ? "<small>暂无预览</small>"
+        : f.scene
+          ? '<img src="' + landscape(f.scene) + '" alt="' + esc(f.name) + '">'
+          : icon(f.type);
+      $("info").innerHTML = f
+        ? "<div><b>" +
+          esc(f.name) +
+          "</b><br><small>" +
+          (f.type === "Film" ? "视频封面 · 0:04 · " : "") +
+          (f.size ? f.size + " · " : "") +
+          "修改于 2026/" +
+          f.date +
+          '</small></div><div class="group">' +
+          labels(f.id)
+            .map(
+              (t) =>
+                '<button class="tag" data-filter="' +
+                t.id +
+                '">' +
+                dot(t) +
+                esc(t.name) +
+                "</button>",
+            )
+            .join("") +
+          '<button id="add" title="编辑标签">' +
+          icon("Tag") +
+          "标签</button></div>"
+        : "";
+      if (f) {
+        $("add").onclick = (e) => menu(e.currentTarget, f.id);
+        $("info")
+          .querySelectorAll("[data-filter]")
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                filter = Number(b.dataset.filter);
+                reset();
+              }),
+          );
+      }
+    }
+    const popup = $("popup");
+    function hide() {
+      popup.hidden = true;
+    }
+    function reset(keep = false) {
+      if (!keep) {
+        multi = false;
+        selected.clear();
+        current = pivot = entries()[0]?.id;
+      }
+      hide();
+      document.querySelector("main").classList.remove("preview");
+      $("list").scrollTop = 0;
+      render();
+    }
+    function position() {
+      popup.hidden = false;
+      popup.style.left =
+        Math.max(
+          8,
+          Math.min(
+            innerWidth - popup.offsetWidth - 8,
+            anchor.right - popup.offsetWidth,
+          ),
+        ) + "px";
+      popup.style.top =
+        Math.max(
+          8,
+          Math.min(innerHeight - popup.offsetHeight - 8, anchor.bottom + 5),
+        ) + "px";
+    }
+    function menu(button, id) {
+      if (button) {
+        anchor = button.getBoundingClientRect();
+        if (id !== null) {
+          if (
+            !selected.has(id) &&
+            button !== $("batch") &&
+            button !== $("applyTags")
+          )
+            choose(id);
+          targets = [...selected];
+        }
+      }
+      const assigning = id !== null;
+      popup.innerHTML =
+        "<small>" +
+        esc(
+          assigning
+            ? targets.length > 1
+              ? "为 " + targets.length + " 个项目设置标签"
+              : records[targets[0]].name
+            : "按标签筛选",
+        ) +
+        "</small>";
+      if (assigning) {
+        popup.insertAdjacentHTML(
+          "beforeend",
+          '<div class="actions"><button id="copy">复制</button><button id="cut">剪切</button><button id="pasteItem">粘贴</button></div><hr>',
+        );
+        $("copy").onclick = () => stage(false);
+        $("cut").onclick = () => stage(true);
+        const into = records[id]?.type === "Folder" && targets.length === 1;
+        $("pasteItem").disabled = !clipboard;
+        if (into) $("pasteItem").textContent = "粘贴到此";
+        $("pasteItem").onclick = () => paste(into ? id : folder);
+      }
+      for (const t of state.tags) {
+        const count = assigning
+          ? targets.filter((k) => links(k).includes(t.id)).length
+          : 0;
+        const checked = assigning ? count === targets.length : filter === t.id;
+        const partial = assigning && count > 0 && !checked;
+        const line = document.createElement("div");
+        line.className = "entry";
+        line.innerHTML =
+          '<button aria-pressed="' +
+          (partial ? "mixed" : checked) +
+          '">' +
+          dot(t) +
+          "<span>" +
+          esc(t.name) +
+          "</span>" +
+          (checked
+            ? '<span class="push">' + icon("Check") + "</span>"
+            : partial
+              ? '<span class="push">−</span>'
+              : "") +
+          '</button><button title="编辑 ' +
+          esc(t.name) +
+          '" class="edit">' +
+          icon("Pencil") +
+          "</button>";
+        line.firstChild.onclick = () => {
+          if (!assigning) {
+            filter = checked ? null : t.id;
+            reset();
+            return;
+          }
+          for (const k of targets)
+            state.links[k] = checked
+              ? links(k).filter((v) => v !== t.id)
+              : [...new Set([...links(k), t.id])];
+          save();
+          render();
+          menu(null, id);
+        };
+        line.lastChild.onclick = () => edit(t, id);
+        popup.append(line);
+      }
+      popup.insertAdjacentHTML(
+        "beforeend",
+        '<hr><div class="entry"><button id="new">' +
+          icon("Plus") +
+          "新建标签</button></div>",
+      );
+      $("new").onclick = () => edit(null, id);
+      if (assigning && targets.some((k) => links(k).length)) {
+        popup.insertAdjacentHTML(
+          "beforeend",
+          '<div class="entry"><button id="clear">' +
+            icon("Tag") +
+            "移除所选项目的所有标签</button></div>",
+        );
+        $("clear").onclick = () => {
+          for (const k of targets) state.links[k] = [];
+          save();
+          render();
+          hide();
+        };
+      }
+      position();
+    }
+    function edit(t, id) {
+      let color = t?.color || colors[0];
+      popup.innerHTML =
+        "<form><small>" +
+        (t ? "编辑标签" : "新建标签") +
+        '</small><input required maxlength="18" aria-label="标签名称" placeholder="标签名称"><div class="palette"></div><div class="group">' +
+        (t
+          ? '<button type="button" id="remove" title="删除标签">' +
+            icon("Trash2") +
+            "</button>"
+          : "") +
+        '<button type="button" class="push" id="cancel">取消</button><button class="primary" type="submit">保存</button></div></form>';
+      const input = popup.querySelector("input");
+      input.value = t?.name || "";
+      input.oninput = () => input.setCustomValidity("");
+      const palette = popup.querySelector(".palette");
+      colors.forEach((v, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.title = [
+          "红色",
+          "橙色",
+          "黄色",
+          "绿色",
+          "蓝色",
+          "紫色",
+          "粉色",
+          "灰色",
+        ][i];
+        b.setAttribute("aria-label", b.title);
+        b.innerHTML = dot({ color: v });
+        b.setAttribute("aria-pressed", v === color);
+        b.onclick = () => {
+          color = v;
+          for (const el of palette.children)
+            el.setAttribute("aria-pressed", el === b);
+        };
+        palette.append(b);
+      });
+      $("cancel").onclick = () => menu(null, id);
+      if (t)
+        $("remove").onclick = () => {
+          if (
+            !confirm(
+              "删除标签“" +
+                t.name +
+                "”？所有示例文件上的此标签都会移除，文件将保留。",
+            )
+          )
+            return;
+          state.tags = state.tags.filter((v) => v !== t);
+          for (const k of Object.keys(state.links))
+            state.links[k] = links(k).filter((v) => v !== t.id);
+          if (filter === t.id) filter = null;
+          save();
+          render();
+          menu(null, id);
+        };
+      popup.querySelector("form").onsubmit = (e) => {
+        e.preventDefault();
+        const name = input.value.trim();
+        if (
+          !name ||
+          state.tags.some(
+            (v) => v !== t && v.name.toLowerCase() === name.toLowerCase(),
+          )
+        ) {
+          input.setCustomValidity(name ? "此标签已存在" : "请输入名称");
+          input.reportValidity();
+          return;
+        }
+        if (t) Object.assign(t, { name, color });
+        else {
+          const key = Date.now();
+          state.tags.push({ id: key, name, color });
+          if (id !== null)
+            for (const k of targets) state.links[k] = [...links(k), key];
+        }
+        save();
+        render();
+        menu(null, id);
+      };
+      position();
+      input.focus();
+    }
+    $("theme").onclick = () => {
+      state.dark = !state.dark;
+      save();
+      render();
+    };
+    $("sort").onchange = (e) => {
+      state.sort = e.target.value;
+      state.desc = ["date", "size"].includes(state.sort);
+      save();
+      reset(true);
+    };
+    $("order").onclick = () => {
+      state.desc = !state.desc;
+      save();
+      reset(true);
+    };
+    $("tags").innerHTML = icon("Tags");
+    $("tags").onclick = (e) => menu(e.currentTarget, null);
+    $("close").innerHTML = icon("X");
+    $("close").onclick = () => {
+      $("panel").hidden = true;
+      $("restore").hidden = false;
+    };
+    $("restore").onclick = () => {
+      $("panel").hidden = false;
+      $("restore").hidden = true;
+    };
+    $("back").onclick = () =>
+      document.querySelector("main").classList.remove("preview");
+    document.addEventListener("pointerdown", (e) => {
+      if (!popup.contains(e.target)) hide();
+    });
+    const list = $("list"),
+      main = document.querySelector("main"),
+      quick = $("quick"),
+      help = $("help");
+    let selected = new Set(
+        matchMedia("(max-width:750px)").matches ? [] : [current],
+      ),
+      pivot = current,
+      multi = false,
+      drag = null,
+      frame = 0,
+      targets = [],
+      ignoreClick = false;
+    const rows = () => [...list.querySelectorAll(".item")];
+    const ids = () => rows().map((row) => Number(row.dataset.id));
+    const activeRow = () => list.querySelector('[data-id="' + current + '"]');
+    const modified = (e) => e.metaKey || e.ctrlKey;
+    function paint() {
+      const items = rows();
+      for (const row of items) {
+        const id = Number(row.dataset.id),
+          on = selected.has(id);
+        row.classList.toggle("active", on);
+        const button = row.querySelector(".open");
+        button.setAttribute("aria-pressed", on);
+        button.tabIndex = id === current ? 0 : -1;
+      }
+      const n = selected.size;
+      $("count").textContent = n
+        ? "已选 " + n + " / " + items.length
+        : items.length + " 个项目";
+      $("all").textContent = n && n === items.length ? "取消全选" : "全选";
+      $("all").disabled = !items.length;
+      $("batch").disabled = !n;
+      $("batch").textContent = n > 1 ? "批量标签" : "标签";
+      $("multi").setAttribute("aria-pressed", multi);
+      $("multi").textContent = multi ? "完成" : "多选";
+    }
+    function showSelection() {
+      paint();
+      const f = records[current];
+      if (!selected.size) {
+        $("art").innerHTML =
+          "<small>选择文件以预览，拖动空白处框选，拖动文件名移入文件夹</small>";
+        $("info").replaceChildren();
+        return;
+      }
+      if (selected.size === 1) {
+        preview(records[[...selected][0]]);
+        return;
+      }
+      const chosen = records.filter((r) => selected.has(r.id));
+      const size = chosen.reduce((total, r) => total + r.kb, 0);
+      const images = chosen.filter((r) => r.scene).slice(0, 4);
+      $("art").innerHTML = images.length
+        ? '<div class="contact">' +
+          images
+            .map(
+              (r) =>
+                '<img alt="' +
+                esc(r.name) +
+                '" src="' +
+                landscape(r.scene) +
+                '">',
+            )
+            .join("") +
+          "</div>"
+        : icon(f?.type || "Folder");
+      $("info").innerHTML =
+        "<div><b>已选 " +
+        chosen.length +
+        " 个项目</b><br><small>文件合计 " +
+        (size >= 1024 ? (size / 1024).toFixed(1) + " MB" : size + " KB") +
+        ' · 不含文件夹内容</small></div><button id="applyTags" class="primary">' +
+        icon("Tag") +
+        "批量标签</button>";
+      $("applyTags").onclick = (e) => menu(e.currentTarget, current);
+    }
+    function focusCurrent() {
+      const row = activeRow();
+      row?.querySelector(".open").focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+    }
+    function choose(id, options = {}) {
+      const order = ids();
+      if (options.shiftKey && order.includes(pivot)) {
+        const a = order.indexOf(pivot),
+          b = order.indexOf(id);
+        selected = new Set([
+          ...(modified(options) ? selected : []),
+          ...order.slice(Math.min(a, b), Math.max(a, b) + 1),
+        ]);
+      } else {
+        if (modified(options) || options.toggle) {
+          if (selected.has(id)) selected.delete(id);
+          else selected.add(id);
+        } else selected = new Set([id]);
+        pivot = id;
+      }
+      current = id;
+      showSelection();
+    }
+    function selectAll(clear = false) {
+      const order = ids();
+      selected = new Set(clear ? [] : order);
+      if (!order.includes(current)) current = order[0];
+      pivot = current;
+      showSelection();
+    }
+    function enter(id) {
+      if (id === undefined) return;
+      if (records[id].type === "Folder") {
+        folder = id;
+        filter = null;
+        reset();
+        return;
+      }
+      choose(id);
+      if (matchMedia("(max-width:750px)").matches)
+        main.classList.add("preview");
+      else inspect();
+    }
+    function inspect() {
+      if (!selected.size) return;
+      const id = selected.has(current) ? current : [...selected][0],
+        f = records[id];
+      $("quickArt").innerHTML = f.scene
+        ? '<img src="' + landscape(f.scene) + '" alt="">'
+        : icon(f.type);
+      $("quickTitle").textContent = f.name + (f.size ? " · " + f.size : "");
+      if (!quick.open) quick.showModal();
+    }
+    function bindRow(row, f) {
+      row.dataset.id = f.id;
+      const button = row.querySelector(".open");
+      button.onclick = (e) => {
+        if (ignoreClick && e.detail) return;
+        choose(f.id, {
+          shiftKey: e.shiftKey,
+          ctrlKey: modified(e),
+          toggle: multi,
+        });
+        if (
+          !multi &&
+          !modified(e) &&
+          !e.shiftKey &&
+          matchMedia("(max-width:750px)").matches
+        )
+          enter(f.id);
+      };
+      button.ondblclick = (e) => {
+        if (!multi && !modified(e) && !e.shiftKey) enter(f.id);
+      };
+      const mark = row.querySelector(".mark");
+      mark.onclick = (e) => {
+        if (!ignoreClick || !e.detail) menu(e.currentTarget, f.id);
+      };
+      row.oncontextmenu = (e) => {
+        e.preventDefault();
+        if (e.ctrlKey && e.button === 0) {
+          choose(f.id, { toggle: true });
+          ignoreClick = true;
+          return;
+        }
+        if (e.pointerType !== "touch" && !drag?.moved && !drag?.held)
+          menu(mark, f.id);
+      };
+    }
+    const root = () => -scope - 1;
+    const children = (parent) => records.filter((f) => f.parent === parent);
+    let clipboard = null,
+      noticeTimer;
+    function notify(message) {
+      clearTimeout(noticeTimer);
+      $("notice").textContent = message;
+      $("notice").hidden = false;
+      noticeTimer = setTimeout(() => ($("notice").hidden = true), 2400);
+    }
+    function goUp() {
+      folder = records[folder].parent;
+      filter = null;
+      reset();
+    }
+    function updateClipboard() {
+      $("clip").hidden = !clipboard;
+      $("clipCount").textContent = clipboard
+        ? (clipboard.cut ? "待移动" : "已复制") +
+          " · " +
+          clipboard.ids.length +
+          " 项"
+        : "";
+      for (const row of rows())
+        row.classList.toggle(
+          "cut",
+          !!clipboard?.cut && clipboard.ids.includes(Number(row.dataset.id)),
+        );
+    }
+    function stage(cut) {
+      if (!selected.size) return;
+      clipboard = { cut, ids: [...selected] };
+      hide();
+      multi = false;
+      paint();
+      updateClipboard();
+      list.focus();
+    }
+    function clearClipboard() {
+      clipboard = null;
+      updateClipboard();
+    }
+    function transfer(batch, to, move) {
+      hide();
+      for (let parent = to; parent >= 0; parent = records[parent].parent) {
+        if (batch.includes(parent)) {
+          notify("不能将文件夹放入自身或其子目录");
+          return;
+        }
+      }
+      if (move && batch.every((id) => records[id].parent === to)) {
+        notify("项目已在此目录中");
+        return;
+      }
+      const names = new Set(children(to).map((f) => f.name));
+      function available(name) {
+        const dot = name.lastIndexOf(".");
+        const stem = dot > 0 ? name.slice(0, dot) : name,
+          ext = name.slice(stem.length);
+        let candidate = name;
+        for (let i = 1; names.has(candidate); i++)
+          candidate = stem + "_" + i + ext;
+        names.add(candidate);
+        return candidate;
+      }
+      function duplicate(id, parent, name) {
+        const item = { ...records[id], id: records.length, parent, name };
+        records.push(item);
+        state.links[item.id] = [...links(id)];
+        if (item.type === "Folder")
+          for (const child of children(id))
+            duplicate(child.id, item.id, child.name);
+        return item.id;
+      }
+      const result = batch.map((id) => {
+        const name = available(records[id].name);
+        if (!move) return duplicate(id, to, name);
+        Object.assign(records[id], { name, parent: to });
+        return id;
+      });
+      if (move && clipboard?.ids.some((id) => batch.includes(id)))
+        clipboard = null;
+      if (to === folder) {
+        filter = null;
+        selected = new Set(result);
+        current = pivot = result[0];
+      }
+      save();
+      render();
+      if (to === folder) focusCurrent();
+      notify(
+        (move ? "已移动" : "已复制") +
+          " " +
+          batch.length +
+          " 项至 " +
+          (records[to]?.name ?? ["当前会话", "工作区", "输出"][-to - 1]),
+      );
+    }
+    function paste(to = folder, forceMove = false) {
+      if (clipboard) transfer(clipboard.ids, to, clipboard.cut || forceMove);
+    }
+    $("paste").onclick = () => paste();
+    $("cancelClip").onclick = clearClipboard;
+    list.oncontextmenu = (e) => {
+      if (e.target.closest(".item") || !clipboard) return;
+      e.preventDefault();
+      anchor = { right: e.clientX + 150, bottom: e.clientY };
+      popup.innerHTML =
+        '<div class="entry"><button id="pasteHere">粘贴到此处</button></div>';
+      $("pasteHere").onclick = () => paste();
+      position();
+    };
+    function updateDrop() {
+      const d = drag;
+      d.target?.classList.remove("drop");
+      const hit = document
+        .elementFromPoint(d.x, d.y)
+        ?.closest(".item,#path button,#scopes button");
+      d.target = null;
+      if (hit?.matches(".item")) {
+        const id = Number(hit.dataset.id);
+        if (records[id].type === "Folder" && !selected.has(id)) {
+          d.to = id;
+          d.target = hit;
+        }
+      } else if (hit) {
+        d.to = hit.closest("#path")
+          ? records[folder].parent
+          : -1 - [...$("scopes").children].indexOf(hit);
+        if (d.to !== folder) d.target = hit;
+      }
+      d.target?.classList.add("drop");
+      const badge = $("dragBadge");
+      badge.hidden = false;
+      badge.textContent =
+        (d.copy ? "＋ 复制" : "移动") + " " + selected.size + " 项";
+      badge.style.left =
+        Math.min(innerWidth - badge.offsetWidth - 6, d.x + 14) + "px";
+      badge.style.top =
+        Math.min(innerHeight - badge.offsetHeight - 6, d.y + 14) + "px";
+    }
+
+    function intersect() {
+      if (drag.file !== undefined) return updateDrop();
+      const d = drag;
+      if (!d?.moved) return;
+      const r = list.getBoundingClientRect(),
+        x = Math.min(r.right, Math.max(r.left, d.x)),
+        y = Math.min(r.bottom, Math.max(r.top, d.y));
+      const origin = d.startY - list.scrollTop;
+      const left = Math.min(x, d.startX),
+        right = Math.max(x, d.startX),
+        top = Math.min(origin, y),
+        bottom = Math.max(origin, y);
+      Object.assign($("box").style, {
+        left: left + "px",
+        top: Math.max(top, r.top) + "px",
+        width: Math.max(1, right - left) + "px",
+        height:
+          Math.max(1, Math.min(bottom, r.bottom) - Math.max(top, r.top)) + "px",
+      });
+      $("box").hidden = false;
+      const next = new Set(d.base),
+        hits = [];
+      for (const row of rows()) {
+        const rect = row.getBoundingClientRect();
+        if (
+          rect.right < left ||
+          rect.left > right ||
+          rect.bottom < top ||
+          rect.top > bottom
+        )
+          continue;
+        const id = Number(row.dataset.id);
+        hits.push(id);
+        if (d.toggle && next.has(id)) next.delete(id);
+        else next.add(id);
+      }
+      if (
+        next.size === selected.size &&
+        [...next].every((k) => selected.has(k))
+      )
+        return;
+      selected = next;
+      if (hits.length) {
+        current = y >= origin ? hits.at(-1) : hits[0];
+        pivot = y >= origin ? hits[0] : hits.at(-1);
+      }
+      showSelection();
+    }
+    function scrollDrag() {
+      if (!drag?.moved) return;
+      const r = list.getBoundingClientRect();
+      const speed =
+        Math.min(18, Math.max(0, (drag.y - r.bottom + 32) / 2)) -
+        Math.min(18, Math.max(0, (r.top + 32 - drag.y) / 2));
+      if (speed) {
+        list.scrollTop += speed;
+        intersect();
+      }
+      frame = requestAnimationFrame(scrollDrag);
+    }
+    function finish(cancel = false) {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      clearTimeout(d.timer);
+      cancelAnimationFrame(frame);
+      if (list.hasPointerCapture(d.pointer))
+        list.releasePointerCapture(d.pointer);
+      $("box").hidden = true;
+      d.target?.classList.remove("drop");
+      $("dragBadge").hidden = true;
+      if (!cancel && d.moved && d.target)
+        transfer([...selected], d.to, !d.copy);
+      if (cancel) {
+        selected = d.previous;
+        current = d.current;
+        pivot = d.pivot;
+      }
+      if (d.moved || d.held || cancel) {
+        ignoreClick = true;
+        showSelection();
+        if (d.moved) list.focus({ preventScroll: true });
+      } else if (d.blank && !d.toggle && !d.add) selectAll(true);
+    }
+    list.ondragstart = (e) => e.preventDefault();
+    list.onpointerdown = (e) => {
+      ignoreClick = false;
+      if (
+        e.button !== 0 ||
+        !e.isPrimary ||
+        e.target.closest(".mark") ||
+        e.clientX >= list.getBoundingClientRect().left + list.clientWidth
+      )
+        return;
+      const row = e.target.closest(".item");
+      const d = (drag = {
+        pointer: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY + list.scrollTop,
+        initialY: e.clientY,
+        previous: new Set(selected),
+        current,
+        pivot,
+        base: modified(e) || e.shiftKey || multi ? new Set(selected) : [],
+        toggle: modified(e),
+        add: e.shiftKey || multi,
+        blank: !row,
+        file:
+          row &&
+          !modified(e) &&
+          !e.shiftKey &&
+          (selected.has(Number(row.dataset.id)) ||
+            e.target.closest(".thumb,.name") ||
+            e.altKey)
+            ? Number(row.dataset.id)
+            : undefined,
+      });
+      if (e.pointerType === "touch" && row)
+        d.timer = setTimeout(() => {
+          if (d !== drag) return;
+          d.held = true;
+          multi = true;
+          if (!selected.has(Number(row.dataset.id)))
+            choose(Number(row.dataset.id), { toggle: true });
+          else paint();
+        }, 480);
+    };
+    window.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.pointer) return;
+      if (
+        Math.hypot(e.clientX - drag.startX, e.clientY - drag.initialY) < 5 &&
+        !drag.moved
+      )
+        return;
+      clearTimeout(drag.timer);
+      if (e.pointerType === "touch") return;
+      drag.copy = e.altKey;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      if (!drag.moved) {
+        drag.moved = true;
+        if (drag.file !== undefined && !selected.has(drag.file))
+          choose(drag.file);
+        list.setPointerCapture(e.pointerId);
+        frame = requestAnimationFrame(scrollDrag);
+      }
+      intersect();
+    });
+    window.addEventListener("pointerup", (e) => {
+      if (drag?.pointer === e.pointerId) {
+        if (drag.moved && drag.file !== undefined) {
+          drag.x = e.clientX;
+          drag.y = e.clientY;
+          drag.copy = e.altKey;
+          updateDrop();
+        }
+        finish();
+      }
+    });
+    window.addEventListener("pointercancel", (e) => {
+      if (drag?.pointer === e.pointerId) finish(true);
+    });
+    window.addEventListener("blur", () => finish(true));
+    $("undo").onclick = () => revert(true);
+    $("redo").onclick = () => revert(false);
+    $("multi").onclick = () => {
+      multi = !multi;
+      paint();
+    };
+    $("all").onclick = () => selectAll(selected.size === ids().length);
+    $("batch").onclick = (e) => menu(e.currentTarget, current);
+    $("tips").onclick = () => help.showModal();
+    $("dismiss").onclick = () => help.close();
+    $("exitQuick").onclick = () => quick.close();
+    for (const dialog of [quick, help])
+      dialog.onclick = (e) => {
+        if (e.target === dialog) dialog.close();
+      };
+    function setTags(tag) {
+      const remove = [...selected].every((id) => links(id).includes(tag));
+      for (const id of selected)
+        state.links[id] = remove
+          ? links(id).filter((k) => k !== tag)
+          : [...new Set([...links(id), tag])];
+      save();
+      render();
+    }
+    document.addEventListener("keydown", (e) => {
+      if (help.open || e.isComposing) return;
+      if (quick.open) {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          quick.close();
+        } else if (e.key.startsWith("Arrow")) {
+          e.preventDefault();
+          const order = ids().filter((id) => selected.has(id));
+          const delta = ["ArrowUp", "ArrowLeft"].includes(e.key) ? -1 : 1;
+          if (order.length > 1)
+            current =
+              order[
+                (order.indexOf(current) + delta + order.length) % order.length
+              ];
+          else
+            choose(
+              ids()[
+                (ids().indexOf(current) + delta + ids().length) % ids().length
+              ],
+            );
+          inspect();
+        }
+        return;
+      }
+      if (
+        modified(e) &&
+        !e.target.closest("input,textarea,[contenteditable]") &&
+        !drag &&
+        !$("panel").hidden &&
+        ["z", "y"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        revert(e.key.toLowerCase() === "z" && !e.shiftKey);
+        return;
+      }
+      if (
+        modified(e) &&
+        !drag &&
+        !$("panel").hidden &&
+        !e.target.closest("input,textarea,[contenteditable]") &&
+        ["c", "x", "v"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === "v") paste(folder, e.altKey);
+        else stage(e.key.toLowerCase() === "x");
+        return;
+      }
+      if (!popup.hidden) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          hide();
+          focusCurrent();
+        }
+        return;
+      }
+      if (
+        e.target.closest("input,textarea,[contenteditable]") ||
+        $("panel").hidden
+      )
+        return;
+      if (e.key === "Escape") {
+        if (drag) finish(true);
+        else if (clipboard) clearClipboard();
+        else if (main.classList.contains("preview")) $("back").click();
+        else {
+          multi = false;
+          selectAll(true);
+        }
+        return;
+      }
+      if (
+        drag ||
+        (matchMedia("(max-width:750px)").matches &&
+          main.classList.contains("preview"))
+      )
+        return;
+      if (e.target.closest("select") && !modified(e)) return;
+      if (e.key === "?") {
+        help.showModal();
+        return;
+      }
+      if (modified(e) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        selectAll(e.shiftKey);
+        return;
+      }
+      if (e.ctrlKey && /^[0-7]$/.test(e.key) && selected.size) {
+        e.preventDefault();
+        if (e.key === "0") {
+          for (const id of selected) state.links[id] = [];
+          save();
+          render();
+        } else if (state.tags[e.key - 1]) setTags(state.tags[e.key - 1].id);
+        return;
+      }
+      if (
+        e.key.toLowerCase() === "t" &&
+        !modified(e) &&
+        !e.altKey &&
+        selected.size
+      ) {
+        e.preventDefault();
+        menu($("batch"), current);
+        return;
+      }
+      if (
+        e.target.closest("#handle") ||
+        (e.target.closest("button:not(.open)") &&
+          ["Enter", " "].includes(e.key))
+      )
+        return;
+      const order = ids();
+      if (
+        (e.key === "Backspace" || (modified(e) && e.key === "ArrowUp")) &&
+        folder >= 0
+      ) {
+        e.preventDefault();
+        goUp();
+        return;
+      }
+      if (!order.length) return;
+      if (e.key === " ") {
+        e.preventDefault();
+        if (modified(e)) choose(current, { toggle: true });
+        else inspect();
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        enter(current);
+        return;
+      }
+      const cells = rows(),
+        cols = cells.filter(
+          (row) => row.offsetTop === cells[0].offsetTop,
+        ).length;
+      const index = order.indexOf(current);
+      const next = {
+        ArrowLeft: index - 1,
+        ArrowRight: index + 1,
+        ArrowUp: index - cols,
+        ArrowDown: index + cols,
+        Home: 0,
+        End: order.length - 1,
+      }[e.key];
+      if (next === undefined || e.altKey) return;
+      e.preventDefault();
+      const id = order[Math.max(0, Math.min(order.length - 1, next))];
+      if (modified(e) && !e.shiftKey) {
+        current = id;
+        paint();
+      } else choose(id, e);
+      focusCurrent();
+    });
+    window.addEventListener("resize", hide);
+    $("list").onscroll = hide;
+    const h = $("handle");
+    h.onpointerdown = (e) => h.setPointerCapture(e.pointerId);
+    h.onpointermove = (e) => {
+      if (h.hasPointerCapture(e.pointerId))
+        $("panel").style.width = innerWidth - e.clientX + "px";
+    };
+    h.onkeydown = (e) => {
+      if (["ArrowLeft", "ArrowRight"].includes(e.key))
+        $("panel").style.width =
+          $("panel").offsetWidth + (e.key === "ArrowLeft" ? 24 : -24) + "px";
+    };
+    h.ondblclick = () => ($("panel").style.width = "");
+    render();
+  </script>
+</html>

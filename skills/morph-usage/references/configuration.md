@@ -1817,11 +1817,9 @@ type. They are not human messages, even though the model-facing history role is
 secondary details; snapshot/reconnect presentation follows the same rule.
 
 The Web **Files** panel browses the authenticated user's Workspace and Outputs.
-List rows show Created and Modified timestamps (date, year and time) in the
-browser's local time zone, between the filename and size on wide panels and
-below the name on narrow panels. Created is the filesystem birth time; an
-unavailable timestamp displays a dash. Metadata-change time is never substituted
-for creation time.
+Thumbnail rows show local modification time below the name. Hover over a name for
+the full path, available creation and modification dates and tag names.
+Creation time uses filesystem birth time when available.
 On desktop, **Hide conversations** beside the Morph brand collapses the session
 list to a narrow rail. **Show conversations** on the rail restores it; the choice
 is remembered in this browser without clearing drafts or interrupting sessions.
@@ -1851,7 +1849,7 @@ Diff, Go, HTML/XML, JavaScript/JSX, JSON/JSONC, Lua, Markdown, Python, Rust, She
 SQL, TOML, TypeScript/TSX or YAML. Unknown languages and plain logs remain uncolored.
 Job commands use Shell; approval argument blocks use JSON. Streaming text appears
 immediately while highlighting updates are coalesced. Highlighting falls back to
-plain text above 64,000 UTF-16 code units or 10,000 tokens per visible block.
+plain text above 64,000 UTF-16 code units or 10,000 tokens per chat block.
 Collapsed chat output still copies the complete original text, and source-file
 readers remain unfolded with scrolling.
 Each tool invocation uses one row at
@@ -2187,7 +2185,66 @@ when the current batch has no files. Duplicate resolved paths appear once; unava
 directories are omitted. Script-created files require a recorded artifact or
 message link for this tab. **Workspace** and **Outputs** retain shared directory
 browsing. Draft-only attachments do not survive reload until submitted.
-All three tabs support **List** and **Thumbnail list** views, remembered in this
+Files starts in thumbnail view and remembers the view you choose. Directories
+come first, then files, newest modification first within each group. Compact
+list hides the dates. Hover over a tag dot beside the size for File actions.
+Use the footer to select all, tag the selection or review shortcuts.
+Source previews highlight large files in sections near the viewport. The
+complete text stays available for search and copy. In Markdown preview, long
+lines inside code and text blocks wrap to the panel width. Copy preserves the
+original line breaks and indentation.
+
+In Files, click to select and double-click or press Enter to open. Space opens
+the preview. On touch screens, tap to open or long-press to start selection.
+Adjacent selected rows share one highlight in both list views. Grid tiles
+remain individually highlighted. A thin outline shows keyboard focus.
+Use Shift for ranges, Command/Control-click to toggle and drag empty space or
+a timestamp to select a rectangle. Escape cancels a drag. Command/Control+A
+loads remaining pages for selection. Check the count before acting. Right-click
+or use File actions to add named color tags, copy or cut. T opens the actions
+menu. Control+1 through 7 toggles tags and Control+0 clears them. All tags
+filters the list. Use the header tag button to manage tags.
+
+Use Command/Control+C, X and V within Files. Navigate to Workspace or Outputs
+to paste. Current session aggregates references and has no destination directory.
+Drag names, thumbnails or a selection onto a folder, parent arrow or mount
+to move. Hold Option/Alt to copy. Backspace goes up. If a name is taken, Files keeps
+both entries (report.pdf, report_1.pdf, report_2.pdf). Copies consume storage
+quota. Moves preserve tags. When an old path is missing, conversation and
+Canvas readers can follow moves made in Files using the recorded identity.
+An existing path takes precedence. Shell moves do not update this history.
+
+The context menu shows keyboard shortcuts beside the actions. Use Up and
+Down to navigate it, Enter to choose an action and Escape to dismiss it.
+Right-click an item to open, rename (F2), tag, copy, cut or move it to Trash
+(Delete or Command+Backspace). Right-click empty space in a directory to
+upload, paste or create a folder (Command/Control+Shift+N). Trash lets you
+restore items to their original parent. Trashed files still occupy storage.
+Enter a folder name or rename a file at the top of the list. Press Enter to
+save or Escape to cancel. Rename selects the stem and keeps the extension.
+Confirm trash and tag deletion in the panel. Right-click empty space to refresh.
+Command/Control+Z and Shift+Command/Control+Z undo and redo tag edits and
+file commands, including copies, while the panel stays open. Clipboard and
+undo stacks are temporary. A changed source can prevent undo. Check individual
+results after partial failures. Cancelling a background copy stops remaining
+work and keeps published files. Open panels periodically refresh server state.
+
+Drop external files on a folder, mount or directory, or use Upload files.
+Dropping on Current session targets the workspace root. Pause and resume in
+the panel. After a reload choose the original file again to resume. The
+browser verifies its saved prefix before sending the rest. Cancel a paused
+upload to release reserved storage. Uploads do not enter the undo stack.
+
+The Web Agent tool file_tags lists the account's named tags and counts with
+{"operation":"list"}. To tag existing files or folders, use for example
+{"operation":"add","name":"Review","color":"#458bd8",
+ "files":[{"root":"output","path":"report.pdf"}]}.
+Add creates missing tags. Remove detaches the named tag from the listed
+items. Use mount-relative paths and up to 256 items in workspace or output.
+Read Only permits listing and blocks edits. Use the shell for ordinary file
+operations.
+
+All three tabs support **List**, **Thumbnail list** and **Grid** views, remembered in this
 browser. Images load only near the viewport. HEIC/HEIF images use compatible
 JPEG previews. Audio files such as MP3 show embedded cover art; videos prefer
 embedded cover art and otherwise show a video frame. Covers are static images,
@@ -2205,14 +2262,14 @@ Unmounting cancels work; worker heaps, video sources and blob URLs are released.
 Content access reads original bytes and never starts ffmpeg/ffprobe. The separate
 media-details endpoint uses bounded ffprobe header reads as described above. Downloads
 retain original data, including when the visible preview is a converted JPEG.
-Names, sizes and creation/modification times remain visible in both layouts.
-All tabs virtualize rows with dynamic heights; Arrow keys and Home/End navigate
+All tabs virtualize rows with fixed heights per layout; Arrow keys and Home/End navigate
 loaded entries. File-page caches expire after 30 idle seconds. Artifact/tool
-results and final replies refresh the first page while retaining loaded older
-pages; file-only events do not invalidate conversation history and refresh bursts
+results and final replies refresh the first page. A changed directory version
+discards stale continuation pages; file-only events do not invalidate conversation history and refresh bursts
 are coalesced over 100 ms. Manual Refresh clears the older pages. Directory listing keeps its
-10,000-entry limit and avoids stat calls outside the requested page when native
-entry types are available.
+10,000-entry limit. Workspace and Outputs use `newest=1` to read modification
+times before pagination. Name ordering can skip metadata outside the page
+when native entry types are available.
 `GET /api/sessions/:id/artifacts` accepts `limit` (1-200, default 50) and `offset`
 (nonnegative), returning `items`, `limit`, `offset` and `has_more`. Ordering uses
 creation time and ID descending. `GET /api/sessions/:id/messages?file_refs=1`

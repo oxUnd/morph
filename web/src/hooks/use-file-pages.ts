@@ -5,9 +5,11 @@ import type { FileRoot, ManagedFile } from "@/lib/files";
 import { listSessionFiles, type SessionFilesCursor } from "@/lib/session-files";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 
-type Cursor = { session: SessionFilesCursor } | { offset: number };
+type Cursor = { session: SessionFilesCursor } | { offset: number; snapshot?: string };
 interface FilePage {
   items: ManagedFile[];
+  total?: number;
+  version?: string;
   next: Cursor | null;
 }
 
@@ -17,12 +19,15 @@ export function useFilePages(
   root: FileRoot,
   path: string,
   enabled: boolean,
+  newest = false,
 ) {
   const streams = useContext(SessionStreamContext);
   const client = useQueryClient();
   const key =
-    location === "session" ? ["session-files", sessionId] : ["files", sessionId, root, path];
-  const tailKey = ["file-pages", ...key];
+    location === "session"
+      ? ["session-files", sessionId]
+      : ["files", sessionId, root, path, newest];
+
   async function load(cursor: Cursor | null, signal: AbortSignal): Promise<FilePage> {
     if (location === "session") {
       const page = await listSessionFiles(
@@ -35,11 +40,21 @@ export function useFilePages(
     }
     const page = await api.listFiles(
       sessionId,
-      { root, path },
+      {
+        root,
+        path,
+        ...(newest ? { newest } : {}),
+        ...(cursor && "offset" in cursor && cursor.snapshot ? { snapshot: cursor.snapshot } : {}),
+      },
       cursor && "offset" in cursor ? cursor.offset : 0,
       signal,
     );
-    return { items: page.items, next: page.has_more ? { offset: page.offset + page.limit } : null };
+    return {
+      items: page.items,
+      total: page.total,
+      version: page.version,
+      next: page.has_more ? { offset: page.offset + page.limit, snapshot: page.version } : null,
+    };
   }
   const head = useQuery({
     queryKey: key,
@@ -49,6 +64,7 @@ export function useFilePages(
     retry: false,
     gcTime: 30_000,
   });
+  const tailKey = ["file-pages", ...key, head.data?.version];
   const tail = useInfiniteQuery({
     queryKey: tailKey,
     queryFn: ({ signal, pageParam }) => load(pageParam, signal),
@@ -76,6 +92,7 @@ export function useFilePages(
   }
   return {
     entries,
+    total: head.data?.total,
     hasMore: !!next,
     isPending: head.isPending,
     isSuccess: head.isSuccess,
@@ -83,6 +100,6 @@ export function useFilePages(
     isFetchingNextPage: tail.isFetching,
     error: head.error ?? tail.error,
     refresh,
-    loadMore: () => tail.fetchNextPage(),
+    loadMore: tail.fetchNextPage,
   };
 }

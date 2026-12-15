@@ -9,10 +9,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
     this: HTMLElement,
   ) {
-    return this.hasAttribute("data-file-viewport") ? 480 : 80;
+    return this.hasAttribute("data-file-viewport") ? 480 : 36;
   });
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(620);
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(16_000);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(7_200);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     configurable: true,
@@ -65,7 +65,7 @@ it("keeps a bounded row window while scrolling and supports keyboard navigation 
     expect(document.activeElement?.getAttribute("aria-label")).toBe("file-0.txt"),
   );
   const viewport = view.container.querySelector("[data-file-viewport]") as HTMLElement;
-  viewport.scrollTop = 8_000;
+  viewport.scrollTop = 3_600;
   fireEvent.scroll(viewport);
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "file-100.txt" })).not.toBeNull(),

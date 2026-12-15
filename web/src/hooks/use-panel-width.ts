@@ -4,7 +4,7 @@ export type PanelName = "sessions" | "files" | "chat";
 
 const sizes = {
   sessions: { defaultWidth: 220, min: 200, max: 480 },
-  files: { defaultWidth: 620, min: 280, max: 1000 },
+  files: { defaultWidth: 410, min: 330, max: 1000 },
   chat: { defaultWidth: 440, min: 340, max: 1600 },
 } as const;
 
@@ -29,7 +29,13 @@ export function usePanelWidth(name: PanelName, container: RefObject<HTMLDivEleme
     const measure = () => {
       const available = container.current?.getBoundingClientRect().width || window.innerWidth;
       const reserve =
-        name === "chat" ? 420 : name === "files" ? 320 : available >= 1024 ? 640 : 360;
+        name === "chat"
+          ? 420
+          : name === "files"
+            ? Math.max(320, available * 0.35)
+            : available >= 1024
+              ? 640
+              : 360;
       setMaximum(Math.max(config.min, Math.min(config.max, Math.floor(available - reserve))));
       setDefaultWidth(name === "chat" ? Math.round(available * 0.4) : config.defaultWidth);
     };

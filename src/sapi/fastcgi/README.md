@@ -207,8 +207,16 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | POST | `/api/sessions/:id/turns` | Nonempty string `{prompt}` → 202 `{accepted,turn_id,status,...}` |
 | POST | `/api/sessions/:id/actions` | Targeted execution controls and interaction replies |
 | GET | `/api/sessions/:id/events` | SSE with optional `Last-Event-ID` |
-| GET | `/api/sessions/:id/files` | File manager directory page: `root?`, `path?`, `offset?`, `limit?` |
+| GET | `/api/sessions/:id/files` | File manager directory page with `root?`, `path?`, `offset?`, `limit?`, `snapshot?`, `newest?` |
 | POST | `/api/sessions/:id/files?name=...` | Raw `application/octet-stream` upload (64 MiB), returns file metadata (201) |
+| GET, POST | `/api/sessions/:id/files/tags` | Read or conditionally replace the owner's tag catalog |
+| GET | `/api/sessions/:id/files/state` | Revisions, pending uploads, background job and Trash |
+| POST | `/api/sessions/:id/files/commands` | Submit a versioned file command |
+| GET | `/api/sessions/:id/files/jobs/:item` | Poll progress and results |
+| POST | `/api/sessions/:id/files/jobs/:item/cancel` | Request cancellation |
+| POST | `/api/sessions/:id/files/uploads` | Start or resume a chunked upload |
+| POST | `/api/sessions/:id/files/uploads/:item` | Append a chunk, finish or cancel |
+| POST | `/api/sessions/:id/files/transfer` | Copy or move versioned entries, returning ordered per-item outcomes |
 | GET | `/api/sessions/:id/files/meta` | File metadata by `root?` + `path`, or `artifact` ID |
 | GET | `/api/sessions/:id/files/media` | Actual image/video dimensions and video stream details; optional exact `version` |
 | GET | `/api/sessions/:id/files/content` | Authenticated binary download using the same reference |
@@ -582,7 +590,7 @@ Lua, Markdown, Python, Rust, Shell, SQL, TOML, TypeScript/TSX and YAML presets.
 Job commands select Shell; approval arguments select JSON. Unknown languages and
 plain logs stay uncolored. Text renders immediately; highlighting is debounced by
 80 ms and retains existing prefix colors during appended stream output. Stale
-loads are discarded. Blocks over 64,000 UTF-16 code units or 10,000 tokens stay
+loads are discarded. Chat blocks over 64,000 UTF-16 code units or 10,000 tokens stay
 plain text, and rendering failures retain the original text. React renders token
 strings as text nodes. Copy, chat folding and full-height source readers retain
 their existing behavior.
@@ -1018,8 +1026,11 @@ Preview contents stay inside the resizable panel. Image/video players are center
 and fit its available width and height without stretching; audio controls stay
 bounded. Code/text and HTML/Markdown source readers use the full available height
 and show the complete file, with no chat-output folding or fixed height cap.
-Long lines scroll horizontally. Rendered Markdown shows complete fenced code and
-scrolls as a document; HTML fills and scrolls inside its sandboxed frame. Headers
+Large source readers highlight nearby sections independently while retaining
+all text for search and copy. Long source lines scroll horizontally. Rendered
+Markdown wraps fenced code and text to the panel width, preserves original
+line breaks on copy and scrolls as a document. HTML fills and scrolls inside
+its sandboxed frame. Headers
 and actions stay visible, and resizing preserves media playback.
 
 The Web Files panel and all local message links/images/artifacts share the
@@ -1030,16 +1041,62 @@ paths resolve against the session workdir obtained through public `session.get`.
 Absolute legacy paths are canonicalized and must stay within these mounts.
 Core databases and runtime configuration are outside the mounts. Existing
 artifact downloads use the same confined descriptor-relative content reader.
-No additional persistent file index, SQL or copies of generated files are used.
+Directory listings read the filesystem. The Web ORM stores user tag catalogs.
+
+GET /api/sessions/:id/files/tags reads the owner's shared catalog. POST to
+the same route replaces it with {revision,tags}. Each tag contains a unique
+name (up to 96 UTF-8 bytes), color (#RRGGBB) and members (file_id values).
+The server accepts up to 64 tags and 1 MiB of serialized tags. A conflicting
+revision returns 409. Reload before editing again. Membership follows file
+identity within the mount filesystem. Layout preferences stay in the browser.
+
+POST /api/sessions/:id/files/transfer accepts operation "copy" or "move",
+destination {root,path} and 1–256 items with {root,path,version} from listing
+or metadata. Paths are mount relative. Empty destination path denotes the mount
+root. An optional restore_name on a move specifies one basename for undo.
+The response array follows request order. Each item has either the published
+path or an error (conflict, missing, invalid, limit, quota or failed). A 200
+response can contain partial success. A competing transfer may return 409.
+Copies inherit tags, including nested entries. If a concurrent tag edit or
+size limit prevents inheritance, tags_failed indicates a successful copy with
+incomplete tags. The server never replaces an existing destination. Moves require same-filesystem
+exclusive rename. Copies stage each top-level item, reject symlinks and special
+files and check quota before writing. Synchronous requests have a 15-second cooperative
+budget, up to 256 MiB of copy data, 2048 copied entries and depth 24.
+
+POST /api/sessions/:id/files/commands submits a background command with a
+request_id of 32 lowercase hex digits. Copy and move use the transfer body.
+Use mkdir with destination and items [{name}], rename with versioned items
+and restore_name, trash with versioned items, restore with items [{token}],
+or reverse with original set to the previous request_id. Retry identical
+payloads with the same ID. The server retains the latest 32 command receipts.
+GET files/jobs/:item returns bytes, completed, done and final ordered results.
+POST files/jobs/:item/cancel requests cooperative cancellation. The background
+budget is one hour and 64 GiB, with one active command per user and four
+worker slots per process. GET files/state returns revisions, trash keyed by
+token, active job and pending uploads for the authenticated owner.
+
+POST files/uploads with {request_id,root,path,name,size} starts or resumes
+one upload. Reserve the full size (up to 64 GiB, 16 pending uploads per user).
+POST files/uploads/:item?offset=N&sha256=HEX with exactly 4 MiB of raw bytes
+or the shorter final chunk. Resume from the returned byte offset. The prefix
+starts empty and becomes SHA-256 of the previous prefix followed by the
+chunk digest, both encoded as lowercase ASCII hex. POST the same route with
+?finish=1 to publish, including empty files. final_name includes any numeric
+suffix. Use ?cancel=1 to discard a pending upload. The latest 32 completed
+upload receipts support retries. All relative routes use /api/sessions/:id/.
+
 
 Metadata contains `root`, `path`, `name`, `type`, `mime`, `size_bytes`,
 `created_at` and `modified_at`. Times are Unix seconds. `created_at` is the
 filesystem birth time (macOS stat / Linux statx where available), or null when
-unsupported; POSIX ctime is never used as creation time. List rows display both
-times in the browser's local time zone, between name and size on wide panels
-and below the name on narrow panels; unavailable values display a dash.
-Directory responses add `items`, `offset`, `limit`, `has_more`;
-entries sort directories first then by name. Pages default to 200, maximum 500;
+unsupported. POSIX ctime is never used as creation time. The server also returns
+`file_id` and `version`. Thumbnail rows display modification time. Hover for full dates.
+Pass the directory version as `snapshot` on subsequent pages to detect changes (409).
+Directory responses add `items`, `total`, `offset`, `limit`, `has_more`;
+entries sort directories first then by name. The Web browser requests
+`newest=1` to stat entries before paging and sort each group by descending
+modification time with names breaking ties. Pages default to 200, maximum 500;
 directories exceeding 10000 entries return 413. Symlink
 entries and special files are excluded. Descriptor-relative opens reject symlink
 traversal and avoid FIFO/device blocking. Unknown/unowned files return 404;

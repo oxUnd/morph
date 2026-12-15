@@ -236,6 +236,32 @@ retry_count = 0
                     stream.wait('turn_end', turn=current)
                     previous_request = request_id
                 assert target.read_text() == 'approved\n'
+                # Read Only can inspect account tags but cannot edit them.
+                status, admitted = call('POST', base + '/turns', {'prompt': 'Tag approved.txt'})
+                assert status == 202, (status, admitted)
+                current = admitted['turn_id']
+                _, release = harness.Model.requests.get(timeout=8)
+                releases.append(release)
+                for operation in ('list', 'add'):
+                    args = dict(operation=operation)
+                    if operation == 'add':
+                        args.update(name='Review', files=[dict(root='workspace', path=target.name)])
+                    release.delta = {'tool_calls': [{'index': 0, 'id': 'tag-' + operation,
+                        'type': 'function', 'function': {'name': 'file_tags',
+                        'arguments': json.dumps(args)}}]}
+                    release.set()
+                    body, release = harness.Model.requests.get(timeout=8)
+                    releases.append(release)
+                    result = next(item['content'] for item in body['messages']
+                                  if item.get('tool_call_id') == 'tag-' + operation)
+                    if operation == 'list':
+                        assert json.loads(result)['data']['tags'] == []
+                    else:
+                        assert 'not permitted' in result, result
+                    assert call('GET', base + '/files/tags')[1]['tags'] == []
+                release.delta = {'content': 'Tag request finished'}
+                release.set()
+                stream.wait('turn_end', turn=current)
                 # Restart loses ephemeral replay, while history and ownership survive.
                 for opened in streams:
                     opened.close()

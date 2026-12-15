@@ -19,6 +19,7 @@ const labels: Record<string, Parameters<typeof msg>[0]> = {
   file_info: "common.inspectFile",
   apply_patch: "common.editFiles",
   checkpoint: "tools.restoreCheckpoint",
+  file_tags: "tools.fileTags",
   canvas_inspect: "tools.inspectCanvas",
   canvas_apply: "tools.applyCanvasOperations",
   config_validate: "tools.checkConfiguration",

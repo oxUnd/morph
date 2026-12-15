@@ -13,6 +13,14 @@ import { FilePreview } from "./file-preview";
 
 beforeEach(() => {
   localStorage.removeItem("morph.files.layout");
+  vi.spyOn(api, "fileState").mockResolvedValue({
+    revision: 0,
+    upload_revision: 0,
+    job: {},
+    trash: {},
+    uploads: {},
+  });
+  vi.spyOn(api, "fileTags").mockResolvedValue({ revision: 0, tags: [] });
   vi.spyOn(api, "listArtifacts").mockResolvedValue({
     items: [],
     offset: 0,
@@ -108,6 +116,10 @@ it("opens current-session files by default and shares the layout across all loca
     "true",
   );
   expect(listing).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("button", { name: "Thumbnail list view" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "List view" }));
   expect(view.container.querySelector("img")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Thumbnail list view" }));
   await waitFor(() =>
@@ -259,7 +271,7 @@ it("browses real directory results and closes the panel", async () => {
   await waitFor(() =>
     expect(api.listFiles).toHaveBeenLastCalledWith(
       "s",
-      { root: "workspace", path: "demo" },
+      { root: "workspace", path: "demo", newest: true },
       0,
       expect.any(AbortSignal),
     ),
@@ -417,4 +429,231 @@ it("resizes the open file manager without remounting or reloading a playing vide
   expect(video.currentTime).toBe(8);
   expect(meta).toHaveBeenCalledTimes(1);
   expect(content).not.toHaveBeenCalled();
+});
+
+it("selects multiple pages, copies versioned files and reports partial server results", async () => {
+  const rows: ManagedFile[] = Array.from({ length: 3 }, (_, i) => ({
+    name: `note-${i}.txt`,
+    path: `note-${i}.txt`,
+    root: "workspace",
+    type: "file",
+    size_bytes: 12,
+    mime: "text/plain",
+    modified_at: 1234,
+    version: `v${i}`,
+    file_id: `a-${i}`,
+  }));
+  vi.spyOn(api, "listFiles").mockImplementation(async (_session, ref, offset = 0) => ({
+    ...rows[0],
+    root: ref.root ?? "workspace",
+    type: "directory",
+    offset,
+    limit: 2,
+    has_more: ref.root === "workspace" && offset === 0,
+    items: ref.root === "workspace" ? rows.slice(offset, offset + 2) : [],
+  }));
+  const transfer = vi.spyOn(api, "fileCommand").mockResolvedValue({
+    request_id: "id",
+    bytes: 0,
+    completed: 3,
+    done: true,
+    results: [{ path: "note-0.txt" }, { error: "conflict" }, { path: "note-2.txt" }],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePanel sessionId="s" selected={null} onSelect={vi.fn()} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+  const first = await screen.findByRole("button", { name: "note-0.txt" });
+  fireEvent.keyDown(first, { ctrlKey: true, key: "a" });
+  await screen.findByText("3 selected / 3");
+  const selectedRows = Array.from(document.querySelectorAll('.fm-item[data-selected="true"]'));
+  expect(
+    selectedRows.map((row) => [
+      row.hasAttribute("data-join-before"),
+      row.hasAttribute("data-join-after"),
+    ]),
+  ).toEqual([
+    [false, true],
+    [true, true],
+    [true, false],
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Grid view" }));
+  expect(document.querySelector("[data-join-before],[data-join-after]")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Thumbnail list view" }));
+  fireEvent.keyDown(first, { ctrlKey: true, key: "c" });
+  fireEvent.click(screen.getByRole("button", { name: "Outputs" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Paste here" }));
+  await waitFor(() =>
+    expect(transfer).toHaveBeenCalledWith(
+      "s",
+      expect.objectContaining({
+        operation: "copy",
+        destination: { root: "output", path: "" },
+        items: rows.map(({ root, path, version }) => ({ root, path, version })),
+      }),
+    ),
+  );
+  await screen.findByText(/1 failed · note-1.txt/);
+});
+
+it("commits named color tags and undo against the returned catalog revision", async () => {
+  const row: ManagedFile = {
+    root: "output",
+    type: "file",
+    path: "asset.png",
+    name: "asset.png",
+    size_bytes: 12,
+    modified_at: 7,
+    mime: "image/png",
+    version: "v",
+    file_id: "abcd",
+  };
+  vi.spyOn(api, "listFiles").mockResolvedValue({
+    ...row,
+    items: [row],
+    offset: 0,
+    limit: 200,
+    has_more: false,
+  });
+  const save = vi
+    .spyOn(api, "saveFileTags")
+    .mockImplementation(async (_id, data) => ({ ...data, revision: data.revision + 1 }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePanel sessionId="s" selected={null} onSelect={vi.fn()} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Outputs" }));
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "asset.png" }));
+  const menu = screen.getByRole("dialog");
+  const copy = within(menu).getByRole("button", { name: "Copy" });
+  expect(copy.textContent).toMatch(/(?:Ctrl\+|⌘)C$/);
+  expect(within(menu).getByRole("button", { name: "Rename" }).textContent).toContain("F2");
+  fireEvent.keyDown(menu, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(within(menu).getByRole("button", { name: "Open" }));
+  fireEvent.keyDown(menu, { key: "End" });
+  expect(document.activeElement).toBe(within(menu).getByRole("button", { name: "Move to Trash" }));
+  fireEvent.click(screen.getByRole("button", { name: "New tag" }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Review" } });
+  fireEvent.click(screen.getByRole("button", { name: "Blue" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith("s", {
+      revision: 0,
+      tags: [{ name: "Review", color: "#458bd8", members: ["abcd"] }],
+    }),
+  );
+  await screen.findAllByTitle("Review");
+  expect(document.querySelector(".fm-mark .fm-dots span")?.getAttribute("title")).toBe("Review");
+  const asset = screen.getByRole("button", { name: "asset.png" });
+  fireEvent.contextMenu(asset);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rename" }));
+  const rename = screen.getByRole("textbox", { name: "Rename" }) as HTMLInputElement;
+  expect(rename.value.slice(rename.selectionStart ?? 0, rename.selectionEnd ?? 0)).toBe("asset");
+  fireEvent.keyDown(rename, { key: "Escape" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.keyDown(asset, { key: "Delete" });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("s", { revision: 1, tags: [] }));
+});
+
+it("uploads dropped files to the current directory and accepts a server-assigned suffix", async () => {
+  vi.spyOn(api, "listFiles").mockResolvedValue({
+    root: "output",
+    name: "",
+    type: "directory",
+    mime: "",
+    size_bytes: 0,
+    modified_at: 0,
+    path: "",
+    items: [],
+    has_more: false,
+    limit: 200,
+    offset: 0,
+  });
+  const spec = { root: "output" as const, path: "", name: "note.txt", size: 0 };
+  const status = { ...spec, offset: 0, prefix: "" };
+  const begin = vi.spyOn(api, "beginUpload").mockResolvedValue(status);
+  const chunk = vi
+    .spyOn(api, "uploadChunk")
+    .mockResolvedValue({ ...status, done: true, final_name: "note_1.txt" });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePanel sessionId="s" selected={null} onSelect={vi.fn()} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Outputs" }));
+  const panel = screen.getByRole("complementary", { name: "File manager" });
+  fireEvent.drop(panel, { dataTransfer: { files: [new File([], "note.txt")] } });
+  await waitFor(() =>
+    expect(begin).toHaveBeenCalledWith("s", expect.stringMatching(/^[a-f0-9]{32}$/), spec),
+  );
+  await waitFor(() =>
+    expect(chunk).toHaveBeenCalledWith("s", begin.mock.calls[0]?.[1], "finish=1"),
+  );
+});
+
+it("offers folder creation on empty space and reverses the server command", async () => {
+  vi.spyOn(api, "listFiles").mockResolvedValue({
+    root: "output",
+    name: "",
+    type: "directory",
+    mime: "",
+    size_bytes: 0,
+    modified_at: 0,
+    path: "",
+    items: [],
+    has_more: false,
+    limit: 200,
+    offset: 0,
+  });
+  const submit = vi.spyOn(api, "fileCommand").mockResolvedValue({
+    request_id: "id",
+    bytes: 0,
+    completed: 1,
+    done: true,
+    results: [{ path: "Review" }],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilePanel sessionId="s" selected={null} onSelect={vi.fn()} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Outputs" }));
+  fireEvent.contextMenu(document.querySelector("[data-file-viewport]") as HTMLElement, {
+    clientX: 200,
+    clientY: 100,
+  });
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New folder" }));
+  const input = screen.getByRole("textbox", { name: "New folder" });
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value: "../bad" } });
+  expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input, { target: { value: "Review" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      "s",
+      expect.objectContaining({
+        operation: "mkdir",
+        items: [{ name: "Review" }],
+        destination: { root: "output", path: "" },
+      }),
+    ),
+  );
+  const undo = screen.getByRole("button", { name: "Undo" });
+  await waitFor(() => expect((undo as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(undo);
+  await waitFor(() =>
+    expect(submit).toHaveBeenLastCalledWith(
+      "s",
+      expect.objectContaining({
+        operation: "reverse",
+        original: (submit.mock.calls[0]?.[1] as { request_id: string } | undefined)?.request_id,
+      }),
+    ),
+  );
 });

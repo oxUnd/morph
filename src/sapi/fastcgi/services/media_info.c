@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 struct media_info_job {
@@ -293,7 +294,8 @@ int fcgi_open_under(int *fd, struct stat *info, const char *root, const char *pa
 	char *save = NULL;
 	char *part = strtok_r(relative, "/", &save);
 	while (part) {
-		if (!strcmp(part, "..") || !strcmp(part, ".") || strchr(part, '\\'))
+		if (!strcasecmp(part, ".morph-private") || !strncasecmp(part, ".morph-stage-", 13) ||
+		    !strcmp(part, "..") || !strcmp(part, ".") || strchr(part, '\\'))
 			return NB_ERR_NOT_PERMITTED;
 
 		char *next = strtok_r(NULL, "/", &save);

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+import hashlib
 import urllib.parse
 
 import test_fastcgi_ask_user as harness
@@ -189,6 +190,122 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
     for name in ['range #fixture.mp4', 'range-large.mp4', 'range-empty.mp4']:
         (workspace / name).unlink()
     print('PASS: authenticated native media, byte ranges, HEAD, confinement and revocation')
+
+
+def verify_file_operations(endpoint, files, workspace, output, user, other_auth):
+    def meta(path, root="workspace"):
+        status, _, raw = call(endpoint, "GET", files + "/meta", user=user,
+                              query=urllib.parse.urlencode(dict(root=root, path=path)))
+        assert status == 200, (status, raw)
+        return json.loads(raw)
+
+    def transfer(items, path, operation="copy", root="workspace", expected=200):
+        body = dict(operation=operation, items=items, destination=dict(root=root, path=path))
+        status, _, raw = call(endpoint, "POST", files + "/transfer", body, user)
+        assert status == expected, (status, raw)
+        return json.loads(raw)
+
+    folder = workspace / "operations"
+    folder.mkdir()
+    (folder / "target").mkdir()
+    source = folder / "note.txt"
+    listing = "root=workspace&path=operations"
+    version = json.loads(call(endpoint,"GET",files,user=user,query=listing)[2])["version"]
+    source.write_text("original")
+    assert call(endpoint, "GET", files, user=user, query=listing+"&snapshot="+version)[0] == 409
+    older = folder / "earlier.txt"
+    older.write_text("older")
+    os.utime(older, (1000, 1000))
+    recent = call(endpoint, "GET", files, user=user, query=listing+"&newest=1&limit=2")
+    assert [f["name"] for f in json.loads(recent[2])["items"]] == ["target", "note.txt"]
+    older.unlink()
+    item = meta("operations/note.txt")
+    route = files + "/tags"
+    assert call(endpoint, "GET", route, extra=other_auth)[0] == 403
+    tags = [dict(name="Review", color="#8877bb", members=[item["file_id"]])]
+    revision = json.loads(call(endpoint, "GET", route, user=user)[2])["revision"]
+    payload = dict(revision=revision, tags=tags)
+    status, _, raw = call(endpoint, "POST", route, payload, user)
+    assert status == 200 and json.loads(raw) == dict(revision=revision+1, tags=tags), (status, raw)
+    assert call(endpoint, "POST", route, payload, user)[0] == 409
+    assert call(endpoint, "POST", route, dict(revision=revision+1, tags=tags*2), user)[0] == 400
+    assert json.loads(call(endpoint, "GET", route, user=user)[2])["tags"] == tags
+    transfer([item], "../", expected=400)
+    transfer([dict(item, path=item["path"]+"\x00other")], "", expected=400)
+    assert transfer([dict(item, restore_name="../outside")], "", "move")[0]["error"] == "invalid"
+    transfer([item]*257, "", expected=413)
+    result = transfer([item, dict(item, version="old"), dict(item, path="/outside")],
+                      "operations/target")
+    assert result == [{"path": "operations/target/note.txt"}, {"error": "conflict"},
+                      {"error": "invalid"}], result
+    saved = json.loads(call(endpoint, "GET", route, user=user)[2])
+    copy_id = meta("operations/target/note.txt")["file_id"]
+    assert copy_id != item["file_id"] and saved["tags"][0]["members"] == [item["file_id"], copy_id]
+    assert call(endpoint, "POST", route, dict(revision=saved["revision"], tags=[]), user)[0] == 200
+    duplicate = transfer([item], "operations/target")
+    assert duplicate[0]["path"].endswith("note_1.txt"), duplicate
+    assert transfer([item], "", "move", "output") == [{"path": "note.txt"}]
+    assert not source.exists() and (output / "note.txt").read_text() == "original"
+    assert meta("note.txt", "output")["file_id"] == item["file_id"]
+    nested = meta("operations/target")
+    assert transfer([nested], "operations/target")[0]["error"] == "invalid"
+    assert transfer([nested], "", root="output") == [{"path": "target"}]
+    assert (output / "target/note.txt").read_text() == "original"
+    (folder / "target/link").symlink_to(output)
+    assert "error" in transfer([meta("operations/target")], "", root="output")[0]
+    assert not list(output.glob(".morph-stage-*"))
+    assert not (output / "target_1").exists()
+    assert call(endpoint, "POST", files + "/transfer", {}, extra=other_auth)[0] == 403
+    def post(path, body, query="", expected=200):
+        status, _, raw = call(endpoint, "POST", files + path, body, user, query=query)
+        assert status == expected, (path, status, raw)
+        return json.loads(raw)
+
+    target = dict(root="workspace", path="operations")
+    job = dict(request_id="1"*32, operation="mkdir", destination=target, items=[dict(name="temp")])
+    assert post("/commands", job)["request_id"] == job["request_id"]
+    for _ in range(100):
+        status, _, raw = call(endpoint, "GET", files+"/jobs/"+job["request_id"], user=user)
+        assert status == 200, (status, raw)
+        if json.loads(raw)["done"]:
+            break
+        time.sleep(.02)
+    assert json.loads(raw)["results"] == [dict(path="operations/temp")], raw
+    assert post("/transfer", job) == [dict(path="operations/temp")]
+    post("/transfer", dict(job, items=[dict(name="other")]), expected=409)
+    rename = dict(request_id="2"*32, operation="rename",
+                  items=[dict(meta("operations/temp"), restore_name="renamed")])
+    assert post("/transfer", rename) == [dict(path="operations/renamed")]
+    assert meta("operations/temp")["file_id"] == meta("operations/renamed")["file_id"]
+    post("/transfer", dict(operation="trash", request_id="3"*32, items=[meta("operations/renamed")]))
+    assert not (folder/"renamed").exists()
+    for key in (4, 5, 6):
+        result = post("/transfer", dict(operation="reverse", request_id=str(key)*32,
+                                        original=str(key-1)*32))
+        assert "path" in result[0] and (folder/"renamed").exists() == (key != 5), result
+    part = b"a" * (4*1024*1024)
+    upload = dict(target, request_id="a"*32, name="complete.bin", size=len(part)+1)
+    chunk = "/uploads/" + upload["request_id"]
+    assert post("/uploads", upload)["offset"] == 0
+    assert call(endpoint, "POST", files+chunk, b"", extra=other_auth)[0] == 403
+    post(chunk, part, "offset=0&sha256=bad", 400)
+    checksum = hashlib.sha256(part).hexdigest()
+    assert post(chunk, part, "offset=0&sha256="+checksum)["offset"] == len(part)
+    assert post("/uploads", upload)["offset"] == len(part)
+    assert not (folder/upload["name"]).exists()
+    post(chunk, b"x", "offset=0&sha256="+checksum, 409)
+    post(chunk, b"x", f"offset={len(part)}&sha256="+hashlib.sha256(b"x").hexdigest())
+    for _ in range(2):
+        assert post(chunk, b"", "finish=1")["done"]
+    assert (folder/upload["name"]).read_bytes() == part+b"x"
+    for number, key in enumerate(("c", "d"), 1):
+        post("/uploads", dict(upload, request_id=key*32, size=0))
+        saved = post("/uploads/"+key*32, b"", "finish=1")
+        assert saved["final_name"] == f"complete_{number}.bin", saved
+    assert (folder/upload["name"]).read_bytes() == part+b"x"
+    post("/uploads", dict(upload, request_id="b"*32, name="cancel.bin"))
+    assert post("/uploads/"+"b"*32, b"", "cancel=1")["cancelled"]
+    post("/uploads/"+"b"*32, b"", "finish=1", 404)
 
 
 def verify_file_times(endpoint, files, folder, user):
@@ -836,9 +953,10 @@ api_key = "audio-controls-test-key"
                 other_auth = login('other-user', 'other-password')
                 verify_session_titles(call, endpoint, user, admin_auth)
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
-                verify_canvas_tools(call, endpoint, user, admin_auth)
+                verify_canvas_tools(call, endpoint, user, admin_auth, workspace)
                 verify_canvas_runs(call, endpoint, admin_auth, user)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
+                verify_file_operations(endpoint, files, workspace, output, user, other_auth)
                 # Response feedback is durable Web data, scoped to the authenticated owner.
                 messages_path = f'/api/sessions/{session}/messages'
                 status, _, raw = call(endpoint, 'GET', messages_path, extra=admin_auth)

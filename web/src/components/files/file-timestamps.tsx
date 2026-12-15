@@ -13,7 +13,6 @@ function Timestamp({ value, label }: { value: number | null | undefined; label: 
       {valid ? (
         <time dateTime={date.toISOString()} title={date.toLocaleString(locale())}>
           {date.toLocaleString(locale(), {
-            year: "numeric",
             month: "2-digit",
             day: "2-digit",
             hour: "2-digit",
@@ -43,7 +42,7 @@ export function FileTimestamps({
     <span
       id={id}
       className={cn(
-        "col-span-2 col-start-1 row-start-2 grid gap-x-5 gap-y-0.5 pl-7 text-xs tabular-nums text-muted-foreground @min-[520px]:col-span-1 @min-[520px]:col-start-2 @min-[520px]:row-start-1 @min-[520px]:pl-0 @min-[820px]:grid-cols-2",
+        "block text-xs tabular-nums text-muted-foreground [&>span:first-child]:sr-only [&>span:last-child>span:first-child]:sr-only",
         className,
       )}
     >

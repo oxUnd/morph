@@ -21,6 +21,7 @@ export interface FileReference {
   artifact?: string;
 }
 export interface ManagedFile extends FileReference {
+  file_id?: string;
   root: FileRoot;
   name: string;
   type: "directory" | "file";
@@ -44,6 +45,7 @@ export interface CanvasFileSource {
   file: ManagedFile;
 }
 export interface FileListing extends ManagedFile {
+  total?: number;
   items: ManagedFile[];
   offset: number;
   limit: number;
@@ -141,3 +143,34 @@ export function hasUnsafeResourceCharacters(value: string) {
       character === "\\" || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
   );
 }
+
+export type FileTarget = { root: FileRoot; path: string };
+export type FileTag = { name: string; color: string; members: string[] };
+export type FileCatalog = { revision: number; tags: FileTag[] };
+export type TransferResult =
+  | { path: string; error?: never; tags_failed?: boolean }
+  | {
+      path?: never;
+      error: "cancelled" | "quota" | "conflict" | "limit" | "invalid" | "missing" | "failed";
+    };
+export type FileJob = {
+  request_id: string;
+  done: boolean;
+  bytes: number;
+  completed: number;
+  results?: TransferResult[];
+};
+export type UploadSpec = FileTarget & { name: string; size: number };
+export type UploadStatus = UploadSpec & {
+  offset: number;
+  prefix: string;
+  done?: boolean;
+  final_name?: string;
+};
+export type ManagerState = {
+  revision: number;
+  upload_revision: number;
+  uploads: Record<string, UploadStatus>;
+  trash: Record<string, { root: FileRoot; from: string }>;
+  job: Partial<FileJob>;
+};
