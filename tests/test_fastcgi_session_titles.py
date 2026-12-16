@@ -50,15 +50,23 @@ def verify_session_titles(call, endpoint, user, auth):
         assert title_body['messages'][-1]['content'] == intent, title_body
         assert not title_body.get('tools'), title_body
         assert any(prompt in str(message.get('content', '')) for message in body['messages']), body
-        brief = body['messages'][-1]['content']
+        brief, _, submitted = body['messages'][-1]['content'].partition('\n\nCreative brief:\n')
+        assert submitted == prompt, submitted
         assert 'spawn_agent' in brief and 'canvas_run_id' in brief and 'canvas_node_id' in brief, brief
         assert brief.index('canvas_inspect') < brief.index('canvas_apply') < brief.index('add_generation')
         assert brief.index('add_generation') < brief.index('canvas_run') < brief.index('spawn_agent')
         assert 'view=models' in brief and 'Never search memory' in brief, brief
         assert 'Otherwise omit size, ratio, duration' in brief, brief
         assert 'direct=true' in brief and 'one separate card for EACH' in brief, brief
-        edge = '{"op":"connect","source":"@visual","target":"@film"}'
-        assert brief.index('add_generation') < brief.index(edge) < brief.index('canvas_run')
+        planning, execution = brief.split('canvas_apply', 1)
+        assert planning.index('output types and quantities') < planning.index('which inputs')
+        assert 'brief, conversation and current canvas' in planning, planning
+        assert 'avoid unnecessary deliverables' in planning, planning
+        assert 'shared theme alone does not imply a dependency' in planning, planning
+        assert all(term not in planning.lower() for term in ('key visual', 'image', 'video')), planning
+        assert '@visual' not in execution and '@film' not in execution, execution
+        assert execution.index('add_generation') < execution.index('use connect') < execution.index('canvas_run')
+        assert 'source to the input and target to the card that uses it' in execution, execution
         assert 'before spawning its dependent worker' in brief and 'reference_images' in brief
         assert 'Run independent tasks in parallel' in brief
         foreground.delta = {'content': 'Edit complete.'}

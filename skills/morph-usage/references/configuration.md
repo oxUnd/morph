@@ -1062,16 +1062,16 @@ Create, Finals and Close stay on the single-row top bar.
 Choose Create and type in the floating bar. Use + to add references.
 Create from selection includes the selected cards. Click the up arrow or
 press Enter to send to this Chat. Shift-Enter adds a line.
-A rejected submission keeps the draft. Chat is instructed to
-infer output types, add one card per task or alternative in a batch and
-immediately run those cards together. Chat can handle one output directly or
-assign ready branches to workers. Cards show the same queue and progress as Generate once the run
-starts. Results fill the original cards.
-For a key visual and a video of the same concept, Create asks Chat to
-connect the image to the video by default. Both cards can appear together.
-The video waits for the image and uses it as a reference. Independent work
-can run in parallel. Specify independent versions or a different order if
-needed. Check the connecting arrow to confirm the planned dependency.
+A rejected submission keeps the draft. Specify the outputs and quantities
+you want. Create asks Chat to infer missing details from your brief, the
+conversation and the canvas while keeping the work within your goal.
+If one output should use another as a reference, say which one to use.
+A shared theme alone does not require a connection. Check the arrows to
+see which cards supply inputs to others.
+Chat adds one card per task or requested alternative and queues them together.
+It can handle a single output directly or assign ready tasks to workers.
+Each task waits for its required inputs. Independent tasks can run in
+parallel. Cards show the same progress as Generate and keep their results.
 Open the arrow beside Create for AI creation, a blank image, video, audio
 or text card, or Workflow templates. Choosing a card focuses its prompt
 without starting a run. Add offers uploads, Session files, notes and frames.

@@ -320,13 +320,15 @@ cmake --install build --prefix /usr/local
 ### Web conversation workflow
 
 **Create** and **Create from selection** send a regular turn with the optional
-boolean `canvas_create: true`. Chat receives instructions to inspect the board,
-batch cards through `canvas_apply`, immediately queue them through the same
-execution service as Generate via `canvas_run` and
-bind ready steps to Chat workers or handle one output directly. History
-shows the original brief. The Create menu opens typed generation settings.
-The brief asks Chat to connect a shared key visual to its video in that batch
-unless the user specifies otherwise. Only recorded edges gate claims. A
+boolean `canvas_create: true`. Chat is instructed to inspect the board, honor
+requested output types and quantities, and infer missing details from the
+brief, conversation and canvas without expanding the scope unnecessarily.
+Chat then identifies required inputs. A shared theme alone implies no edge.
+Chat batches cards and their connections through `canvas_apply`, immediately
+queues them through the same execution service as Generate via `canvas_run`
+and binds ready steps to Chat workers or handles one output directly.
+History shows the original brief. The Create menu opens typed generation
+settings. Only recorded edges gate claims. A
 dependent video receives the resolved image in `reference_images` when
 claimed. Independent steps can run in parallel.
 A step exposes its prompt, references, current

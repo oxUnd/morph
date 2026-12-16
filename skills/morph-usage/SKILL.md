@@ -137,11 +137,12 @@ Do not assume an older installed binary supports unreleased source changes.
   floating selection toolbar, selection shortcuts and prompt focus, port connections, automatic layout, folding, storyboard grids, PNG splitting
   and merging, reference-to-generation flow,
   **Create** opens a floating bar (+ for references, up arrow or Enter to send),
-  sends the brief and references to the owning Chat with instructions
-  to add one card per task, queue them together through the standard Generate
-  workflow and dispatch ready branches automatically through Chat. Chat is asked to connect
-  a key visual to its video by default, wait for upstream outputs and run
-  independent work in parallel. Check the arrow for the actual dependency,
+  sends the brief and references to the owning Chat. Chat uses the brief,
+  conversation and canvas to infer unspecified output types and quantities.
+  It queues one card per task or requested alternative through Generate.
+  Specify when one output should use another as an input. Chat waits for
+  required inputs and can run independent work in parallel. Check the
+  connecting arrows for actual dependencies,
   the **Create** menu opens image, video, audio or text settings,
   output-specific prompt hints and inline generation, **Add references** from
   uploads, session files or board cards, draft retention while adding files,

@@ -104,6 +104,11 @@ Menu key opens them from the keyboard; Shift-right-click and text editors keep t
 browser menu. Shared viewers can navigate but mutation commands remain disabled.
 
 The persistent chrome is one compact header. **Create** opens the direction form.
+Submitting a brief asks Chat to honor requested output types and quantities
+and infer missing details from the brief, conversation and current canvas.
+Chat plans the outputs before deciding which cards need other cards as inputs.
+A shared theme alone does not require a connection. Arrows show the planned
+dependencies. Independent tasks can run in parallel.
 For a specific output, open **Generation settings** in the bar and choose a type.
 Write a prompt. **Add references** offers
 uploads, **Session files** and visible board cards. The form retains its draft
