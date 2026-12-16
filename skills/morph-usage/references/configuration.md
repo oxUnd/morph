@@ -938,7 +938,8 @@ This behavior requires no configuration.
 Read `*morph-fastcgi*` in `morph-fastcgi.txt`, beside `morph.txt`; resolve the
 manual relative to the activated skill as described in [the skill](../SKILL.md).
 The source `src/sapi/fastcgi/README.md` documents the full API and deployment.
-Build with `-DBUILD_FASTCGI=ON`. Set `MORPH_FCGI_CONFIG` to the model/tool config;
+Build with `-DBUILD_FASTCGI=ON`, libfcgi and libuv ≥ 1.44.
+Set `MORPH_FCGI_CONFIG` to the model/tool config;
 credentials belong in `api_key_env` environment variables.
 
 FastCGI startup inherits `[permissions]` from that configuration. Auto is
@@ -1932,6 +1933,16 @@ to every API call. First entry requires a successful account check.
 Another primary turn in a busy session returns 409.
 Cancel/steer actions require the expected `turn_id`; answers/approvals require
 the exact interaction `request_id`. Late/repeated replies are rejected.
+
+Idle SSE connections share workers. New events wake the matching session's
+subscribers. Each worker delivers up to 32 events per pass. The total connection
+limit is `MORPH_FCGI_STREAM_THREADS` (default 32) plus `MORPH_FCGI_STREAM_QUEUE`
+(default 256). A full pool returns a retryable 503. The libuv loop watches for
+disconnects and drops streams when a record write stalls for five seconds.
+Keep client abort propagation enabled on the reverse proxy. Idle heartbeats
+and authentication checks use a 15-second interval. For high concurrency,
+check proxy and file descriptor limits. On macOS, if model calls fail with
+an OS error under load, see the libcurl setup in `src/sapi/fastcgi/README.md`.
 
 Streaming deltas use a 4096-record / 16 MiB memory ring. SSE reconnects replay
 retained records; expired cursors and service restarts return `resync_required`

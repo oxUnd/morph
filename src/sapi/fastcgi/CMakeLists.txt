@@ -4,15 +4,14 @@
 # libraries already produced by the parent project (nbase::nbase morph-cjson, morph-db,
 # morph-session, morph-agent, etc).  Optional; gated on BUILD_FASTCGI.
 
-find_package(PkgConfig QUIET)
+find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
+pkg_check_modules(FCGI_UV REQUIRED IMPORTED_TARGET libuv>=1.44)
 set(_FCGI_FOUND FALSE)
 
-if(PkgConfig_FOUND)
-    pkg_check_modules(FCGI QUIET fcgi)
-    if(FCGI_FOUND)
-        set(_FCGI_FOUND TRUE)
-    endif()
+pkg_check_modules(FCGI QUIET fcgi)
+if(FCGI_FOUND)
+    set(_FCGI_FOUND TRUE)
 endif()
 
 # Fallback: probe the legacy header location directly.
@@ -57,6 +56,7 @@ set(FCGI_SOURCES
     auth.c
     router.c
     stream_pool.c
+    stream_transport.c
     agent_bridge.c
     main.c
     handlers/health.c
@@ -107,6 +107,7 @@ target_include_directories(morph-fastcgi PRIVATE
 # The runtime facade exports its core static-library dependencies.
 target_link_libraries(morph-fastcgi PRIVATE
     ${FCGI_LIBRARIES}
+    PkgConfig::FCGI_UV
     morph-runtime
     morph-canvas-layout
     morph-media

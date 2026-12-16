@@ -8,12 +8,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* mu/cv protect only the memory replay buffer. ORM owns database locking. */
+/* mu/cv protect replay state and the notification hook. ORM owns database locking. */
 struct session_store {
 	struct db db;
 	nb_mutex *mu;
 	nb_cond *cv;
 	nb_queue events;
+	void (*notify)(void *, const char *);
+	void *notify_context;
 	size_t event_count;
 	size_t event_bytes;
 	int64_t event_epoch;

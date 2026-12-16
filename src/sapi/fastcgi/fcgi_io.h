@@ -93,9 +93,4 @@ void reply_403(request_t *r);
 void reply_404(request_t *r);
 void reply_500(request_t *r, const char *msg);
 
-void sse_write_headers(request_t *r);
-void sse_write_event(request_t *r, int64_t id, const char *type, const char *json_payload);
-void sse_write_heartbeat(request_t *r);
-int sse_flush(request_t *r);
-
 #endif

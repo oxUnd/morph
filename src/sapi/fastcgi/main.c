@@ -372,6 +372,8 @@ static int server_run_workers(struct fcgi_server *server, const char *database,
 		result = 6;
 		return result;
 	}
+
+	events_set_notify(server->store, fcgi_stream_pool_notify, server->streams);
 	if (nb_thread_create(&server->maintenance_thread, maintenance_main, server, NULL) == 0)
 		server->maintenance_started = 1;
 	fprintf(stderr, "morph-fastcgi: listening on %s, %d workers, db=%s\n", listen_spec, workers,
@@ -447,6 +449,7 @@ int main(int argc, char **argv)
 	if (!nb_atomic_int_load(&server->listen_closed))
 		server_stop(server);
 	nb_signal_listener_stop(&server->signals, NULL);
+	events_set_notify(server->store, NULL, NULL);
 	fcgi_stream_pool_destroy(server->streams);
 	server->streams = NULL;
 	if (server->socket_path[0])

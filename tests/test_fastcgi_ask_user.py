@@ -101,25 +101,30 @@ def request(path, route, payload, user=''):
     return json.loads(body)
 
 
+def event_socket(endpoint, session, user, last_id=0):
+    client = socket.socket(socket.AF_UNIX)
+    client.settimeout(20)
+    client.connect(str(endpoint))
+    route = f'/api/sessions/{session}/events'
+    params = {'REQUEST_METHOD': 'GET', 'REQUEST_URI': route,
+              'QUERY_STRING': '', 'CONTENT_LENGTH': '0',
+              'HTTP_X_REMOTE_USER': user}
+    if last_id:
+        params['HTTP_LAST_EVENT_ID'] = str(last_id)
+    encoded = b''
+    for key, value in params.items():
+        key, value = key.encode(), value.encode()
+        def length(n):
+            return bytes([n]) if n < 128 else struct.pack('!I', n | 0x80000000)
+        encoded += length(len(key)) + length(len(value)) + key + value
+    client.sendall(record(1, struct.pack('!HB5x', 1, 0)) +
+                   record(4, encoded) + record(4) + record(5))
+    return client
+
+
 class EventStream:
     def __init__(self, endpoint, session, user, last_id=0):
-        self.socket = socket.socket(socket.AF_UNIX)
-        self.socket.settimeout(20)
-        self.socket.connect(str(endpoint))
-        route = f'/api/sessions/{session}/events'
-        params = {'REQUEST_METHOD': 'GET', 'REQUEST_URI': route,
-                  'QUERY_STRING': '', 'CONTENT_LENGTH': '0',
-                  'HTTP_X_REMOTE_USER': user}
-        if last_id:
-            params['HTTP_LAST_EVENT_ID'] = str(last_id)
-        encoded = b''
-        for key, value in params.items():
-            key, value = key.encode(), value.encode()
-            def length(n):
-                return bytes([n]) if n < 128 else struct.pack('!I', n | 0x80000000)
-            encoded += length(len(key)) + length(len(value)) + key + value
-        self.socket.sendall(record(1, struct.pack('!HB5x', 1, 0)) +
-                            record(4, encoded) + record(4) + record(5))
+        self.socket = event_socket(endpoint, session, user, last_id)
         self.condition = threading.Condition()
         self.events = []
         self.error = None

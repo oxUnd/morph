@@ -45,7 +45,7 @@ cmake --install build --prefix /usr/local
 
 | Option | Purpose |
 | --- | --- |
-| `-DBUILD_FASTCGI=ON` | Build the Web backend; requires libfcgi |
+| `-DBUILD_FASTCGI=ON` | Build the Web backend with libfcgi and libuv ≥ 1.44 |
 | `-DENABLE_POSTGRESQL=ON` | Enable PostgreSQL; requires libpq |
 | `-DENABLE_ASAN=ON` | Enable AddressSanitizer and UndefinedBehaviorSanitizer |
 

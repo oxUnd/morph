@@ -8,7 +8,7 @@ front of it. The supplied Web application consumes this API.
 
 ## Build and verification
 
-Install libfcgi and the prerequisites in the root [build guide](../../../README.md#build).
+Install libfcgi, libuv 1.44 or newer and the prerequisites in the root [build guide](../../../README.md#build).
 
 ```sh
 cmake -S . -B build -DBUILD_FASTCGI=ON
@@ -24,8 +24,30 @@ covers login token persistence/revocation, quota, session mappings, execution,
 approvals, replay and process restart through the real API. Use a fresh database
 for each integration run.
 
-The enabled build requires libfcgi; configuration fails if it is absent. Tests
-exercise the actual executable and SSE transport with a local mock model.
+The SSE integration test runs the real executable with a local mock model.
+To test a larger number of subscribers, give the test and its child process
+enough file descriptors. For example, in a shell that permits this soft limit:
+
+```sh
+(ulimit -n 16384 && python3 tests/test_fastcgi_streams.py build/bin/morph-fastcgi --connections 10000 --workers 8)
+```
+
+This opens Unix sockets in bursts against one session, checks heartbeats,
+broadcasts a turn and exercises recovery and slow readers. It overrides
+capacity only for its disposable server. Measure API throughput and reverse
+proxy capacity separately.
+
+On macOS, the system libcurl 8.7.1 can fail in `curl_multi_poll` with high
+descriptor numbers. Symptoms include a received `turn_start` followed by an
+OS error before the model receives a request. Use a poll-capable build such
+as Homebrew curl (tested with 8.23.0). For a fresh build directory:
+
+```sh
+curl_prefix="$(brew --prefix curl)"
+PKG_CONFIG_PATH="$curl_prefix/lib/pkgconfig:$PKG_CONFIG_PATH" cmake -S . -B build-web -DBUILD_FASTCGI=ON -DCURL_ROOT="$curl_prefix"
+cmake --build build-web --target morph-fastcgi
+otool -L build-web/bin/morph-fastcgi
+```
 
 ## Runtime boundary
 
@@ -126,7 +148,7 @@ clients. The HTTP gateway should also enforce body and request time limits.
 | `MORPH_FCGI_LOG_FILE` | `/tmp/morph-fastcgi.log` for runtime logging | Log file |
 | `MORPH_FCGI_WORKERS` | `128` | Short request workers, clamped to 1–512 |
 | `MORPH_FCGI_STREAM_THREADS` | `32` | SSE workers, clamped to 1–256 |
-| `MORPH_FCGI_STREAM_QUEUE` | `256` | Pending SSE capacity, clamped to 1–65536 |
+| `MORPH_FCGI_STREAM_QUEUE` | `256` | Additional SSE connection slots beyond the worker count, clamped to 1–65536 |
 | `MORPH_FCGI_TRUST_HDR` | unset | Trusted proxy identity header |
 | `MORPH_FCGI_ALLOW_SIGNUP` | unset | Invitation-only signup enabled; set `0` to close registration |
 | `MORPH_FCGI_TURN_STALE_SECONDS` | `120` | Stale Web quota reservation expiry |
@@ -273,6 +295,17 @@ admission; completion/result/persistence status arrives in `turn_end`.
 Live delta events are never written to a Web database. A process-wide memory
 ring retains at most 4096 records / 16 MiB. SSE reads directly from this ring,
 sends heartbeats every 15 seconds, and reconnects after a one-hour lifetime.
+After the adapter authenticates a subscription, a dedicated libuv loop
+owns the socket, disconnect detection, writes and timers. A session index wakes
+only the affected subscribers. Workers prepare snapshots, recheck identity and
+read up to 32 events per pass, yielding after reaching 256 KiB. An individual
+event or snapshot can exceed this threshold. Each connection writes one FastCGI
+record at a time. A write that fails to finish in five seconds closes the stream.
+The proxy must close the upstream socket on client abort.
+
+Open streams are capped at the sum of the stream thread and queue settings.
+Excess requests get a retryable 503. Size proxy connections and file descriptor
+limits for both sides of each proxied stream, with room for other requests.
 Large records and eviction produce an explicit replay gap.
 
 Initial connections receive `ready` and `snapshot`. A snapshot includes runtime

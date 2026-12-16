@@ -31,10 +31,25 @@ static void cached_event_cleanup(struct cached_event **owner)
 	}
 }
 
+void events_set_notify(struct session_store *store, void (*notify)(void *, const char *),
+		       void *context)
+{
+	if (!store)
+		return;
+
+	nb_mutex_lock(store->mu);
+	store->notify = notify;
+	store->notify_context = context;
+	nb_mutex_unlock(store->mu);
+}
+
 void events_invalidate(struct session_store *store)
 {
 	nb_mutex_lock(store->mu);
 	store->event_evicted = ++store->event_next;
+	if (store->notify)
+		store->notify(store->notify_context, NULL);
+
 	nb_cond_broadcast(store->cv);
 	nb_mutex_unlock(store->mu);
 }
@@ -91,6 +106,9 @@ int events_publish(struct session_store *store, const char *session, const char 
 		cached_event_free(old);
 	}
 
+	if (store->notify)
+		store->notify(store->notify_context, session);
+
 	nb_cond_broadcast(store->cv);
 	nb_mutex_unlock(store->mu);
 	return NB_OK;
@@ -117,17 +135,19 @@ int events_wait_after(struct session_store *store, const char *session, int64_t 
 			break;
 		}
 
-		nb_queue *entry;
-		NB_QUEUE_FOREACH (entry, &store->events) {
-			struct cached_event *event =
-				NB_QUEUE_DATA(entry, struct cached_event, link);
-			if (event->event.id <= cursor || strcmp(event->session, session))
-				continue;
+		if (cursor != store->event_next) {
+			nb_queue *entry;
+			NB_QUEUE_FOREACH (entry, &store->events) {
+				struct cached_event *event =
+					NB_QUEUE_DATA(entry, struct cached_event, link);
+				if (event->event.id <= cursor || strcmp(event->session, session))
+					continue;
 
-			*out = event->event;
-			out->payload_json = strdup(event->event.payload_json);
-			rc = out->payload_json ? 1 : NB_ERR_NOMEM;
-			break;
+				*out = event->event;
+				out->payload_json = strdup(event->event.payload_json);
+				rc = out->payload_json ? 1 : NB_ERR_NOMEM;
+				break;
+			}
 		}
 
 		if (rc || !nb_time_remaining_ns(deadline))

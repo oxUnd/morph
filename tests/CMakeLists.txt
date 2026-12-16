@@ -561,6 +561,11 @@ if(Python3_Interpreter_FOUND AND UNIX)
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_ask_user.py
 				$<TARGET_FILE:morph-fastcgi>)
 		set_tests_properties(fastcgi_ask_user_integration PROPERTIES TIMEOUT 45)
+		add_test(NAME fastcgi_streams_integration
+			COMMAND ${Python3_EXECUTABLE}
+				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_streams.py
+				$<TARGET_FILE:morph-fastcgi>)
+		set_tests_properties(fastcgi_streams_integration PROPERTIES TIMEOUT 60)
 		add_test(NAME fastcgi_turn_control_integration
 			COMMAND ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_queue.py

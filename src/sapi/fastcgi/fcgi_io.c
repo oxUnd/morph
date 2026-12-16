@@ -265,43 +265,6 @@ void reply_body_error(request_t *r, int rc)
 		reply_400(r, "invalid request body");
 }
 
-void sse_write_headers(request_t *r)
-{
-	const char *rid = r->request_id[0] ? r->request_id : "-";
-
-	fcgi_record_status(r, 200);
-	FCGX_FPrintF(r->fcgx->out,
-		     "Status: 200 OK\r\n"
-		     "Content-Type: text/event-stream; charset=utf-8\r\n"
-		     "Cache-Control: no-cache, no-transform\r\n"
-		     "Connection: keep-alive\r\n"
-		     "X-Accel-Buffering: no\r\n"
-		     "X-Request-Id: %s\r\n"
-		     "\r\n",
-		     rid);
-	FCGX_FFlush(r->fcgx->out);
-}
-
-void sse_write_event(request_t *r, int64_t id, const char *type, const char *json_payload)
-{
-	FCGX_FPrintF(r->fcgx->out, "id: %lld\nevent: %s\ndata: %s\n\n", (long long)id,
-		     type ? type : "message", json_payload ? json_payload : "{}");
-}
-
-void sse_write_heartbeat(request_t *r)
-{
-	FCGX_FPrintF(r->fcgx->out, ": hb %lld\n\n", (long long)time(NULL));
-}
-
-int sse_flush(request_t *r)
-{
-	if (FCGX_FFlush(r->fcgx->out) < 0)
-		return NB_ERR_IO;
-	if (FCGX_GetError(r->fcgx->out) != 0)
-		return NB_ERR_IO;
-	return 0;
-}
-
 int fcgi_request_object(request_t *request, cJSON **out)
 {
 	char *body NB_CLEANUP(nb_charp_cleanup) = NULL;

@@ -7,9 +7,10 @@ configuration, models, tools and permissions, see morph.txt |morph|.
 ==============================================================================
 FASTCGI WEB ADAPTER				*morph-fastcgi*
 
-Build the optional server with -DBUILD_FASTCGI=ON and place an HTTP/FastCGI
-reverse proxy in front of it. It uses runtime request/response/event clients
-for session CRUD, history, models, execution, cancellation and human replies.
+Build the optional server with -DBUILD_FASTCGI=ON, libfcgi and libuv 1.44 or
+newer. Place an HTTP/FastCGI reverse proxy in front of it. The adapter uses
+runtime request/response/event clients for session CRUD, history, models,
+execution, cancellation and human replies.
 
 MORPH_FCGI_CONFIG selects the shared model/tool/permission configuration (default
 ~/.morph/config.toml). FastCGI uses the same permission presets as the CLI. To
@@ -1512,7 +1513,15 @@ must name payload.turn_id. Answers and approvals must name payload.request_id
 from the pending runtime interaction. Late/repeated replies are rejected.
 
 SSE deltas are kept only in bounded memory (4096 records / 16 MiB), with 15-second
-heartbeats. Initial connections get a snapshot of history, live turn state and
+heartbeats. A libuv loop monitors disconnects and writes asynchronously.
+Idle connections release their workers. Publishing an event wakes subscribers
+to its session. A stalled record write closes the stream after five seconds.
+Enable client abort propagation on the proxy. The connection limit
+is MORPH_FCGI_STREAM_THREADS plus MORPH_FCGI_STREAM_QUEUE (32 + 256 by default).
+Additional subscriptions receive a retryable HTTP 503 when the pool is full.
+For high connection counts, check proxy and descriptor limits and test model
+requests under load. See src/sapi/fastcgi/README.md for macOS libcurl setup.
+Initial connections get a snapshot of history, live turn state and
 pending interactions. Last-Event-ID replays retained events; gaps and restarts
 produce resync_required and a new snapshot. Core history remains authoritative.
 There is no token/delta SQL log, persisted action queue or FastCGI runtime pool.
