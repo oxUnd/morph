@@ -1236,7 +1236,8 @@ TEST_F(ReactTest, RunWithCallback)
 }
 
 TEST_F(MockLlmTest, CallbackReceivesStructuredToolStatus) {
-	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "test_tool", "A test tool", "{}",
+	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "test_tool", "A test tool",
+			     R"({"type":"object","properties":{"prompt":{"type":"string"}}})",
 			     test_tool_fn, nullptr, nullptr);
 	const char *responses[] = {
 		"Thought: use tool.\nAction: test_tool({\"prompt\":\"hi\"})\n",
@@ -2152,7 +2153,8 @@ TEST_F(MockLlmTest, StreamingDeltasDoNotSplitUtf8Codepoints) {
 }
 
 TEST_F(MockLlmTest, EmitsStructuredToolEvents) {
-	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "test_tool", "A test tool", "{}",
+	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "test_tool", "A test tool",
+			     R"({"type":"object","properties":{"p":{"type":"string"}}})",
 			     test_tool_fn, nullptr, nullptr);
 	const char *responses[] = {
 		"Thought: Using tool.\nAction: test_tool({\"p\":\"1\"})\n",
@@ -2357,9 +2359,11 @@ TEST_F(MockLlmTest, MultipleToolCallsUseSlotArray) {
 	int slot_b_count = 0;
 	struct slot_mock_data *slot_data = nullptr;
 
-	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_a", "Slot A", "{}",
+	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_a", "Slot A",
+			     R"({"type":"object","properties":{"n":{"type":"integer"}}})",
 			     call_count_tool_fn, &slot_a_count, nullptr);
-	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_b", "Slot B", "{}",
+	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_b", "Slot B",
+			     R"({"type":"object","properties":{"n":{"type":"integer"}}})",
 			     call_count_tool_fn, &slot_b_count, nullptr);
 	llm = create_slot_mock_llm(&slot_data);
 	ASSERT_NE(llm, nullptr);
@@ -8533,7 +8537,8 @@ TEST_F(MockLlmTest, HookRewriteReachesToolAndPostHook)
 		*static_cast<std::string *>(ud) = args;
 		return tool_result_success_json_text_copy(result, "executed");
 	};
-	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "test_tool", "test", "{}", tool,
+	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "test_tool", "test",
+			     R"({"type":"object","properties":{"value":{"type":"string"}}})", tool,
 			     &observed, nullptr);
 	const char *responses[] = {"Action: test_tool({\"value\":\"original\"})", "Final: done"};
 	llm = create_multi_mock_llm(responses, 2);
@@ -8795,10 +8800,12 @@ TEST_F(MockLlmTest, HistoryFailureRetiresEveryOutstandingWorker)
 	ctx->history_session_id = 1;
 	ctx->history_enabled = 1;
 	late_tool_state state;
-	ASSERT_EQ(tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_a", "First result", "{}",
+	ASSERT_EQ(tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_a", "First result",
+			     R"({"type":"object","properties":{"n":{"type":"integer"}}})",
 				       wait_for_peer_tool, &state, nullptr),
 		  0);
-	ASSERT_EQ(tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_b", "Blocked peer", "{}",
+	ASSERT_EQ(tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "slot_b", "Blocked peer",
+			     R"({"type":"object","properties":{"n":{"type":"integer"}}})",
 				       late_callback_tool, &state, nullptr),
 		  0);
 	EXPECT_EQ(react_run(ctx, "run both tools", nullptr, nullptr), MORPH_ERR_DB);

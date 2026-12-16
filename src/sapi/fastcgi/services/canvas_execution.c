@@ -2,6 +2,7 @@
 #include "errors.h"
 #include "agent/tool_runtime.h"
 #include "agent/react.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_model.h"
 #include "runtime/model.h"
 #include "agent/tool_context.h"
@@ -544,6 +545,9 @@ static int execution_retry_plan(struct session_store *store, const char *session
 		if (!old || execution_done(old))
 			return NB_ERR_STALE;
 
+		if (*execution_text(old, "retry"))
+			return MORPH_ERR_RETRY_BLOCKED;
+
 		int variant = execution_integer(old, "variant");
 		if (variant > 0) {
 			char fingerprint[65];
@@ -602,6 +606,12 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 	rc = canvas_run_plan(bridge, actor, document, request, &plan);
 	if (!rc)
 		rc = execution_retry_plan(store, session, actor, document, request, plan);
+
+	if (rc == MORPH_ERR_RETRY_BLOCKED && error) {
+		snprintf(error->message, sizeof(error->message),
+			 "Retry is blocked. Check the original step and resolve its blocker.");
+		return NB_ERR_INVAL;
+	}
 
 	if (rc == NB_ERR_STALE && error)
 		snprintf(error->message, sizeof(error->message),
@@ -807,6 +817,8 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 		    "final text or generated asset automatically. Do not ask workers to claim "
 		    "steps, search files or call canvas_result. Wait for completed upstream "
 		    "outputs. Run independent branches in parallel within thread limits. "
+		    "Respect terminal failures. Report the blocked branch without rewriting, "
+		    "reassigning or investigating history. Continue only independent work. "
 		    "Collect workers before finishing. Use a fresh worker for each variant.\n"
 		    "Run plan:\n%s\n",
 		    id, id, plan))
@@ -1151,10 +1163,14 @@ static int execution_fail_branch(struct session_store *store, cJSON *record, cJS
 
 		const cJSON *deps = cJSON_GetObjectItemCaseSensitive(step, "dependencies");
 		bool failed = step == selected;
+		bool restricted = false;
 		for (const cJSON *dep = deps ? deps->child : NULL; dep; dep = dep->next) {
 			const cJSON *source = execution_step(steps, cJSON_GetStringValue(dep));
-			if (!strcmp(execution_text(source, "status"), "failed"))
+			if (!strcmp(execution_text(source, "status"), "failed")) {
 				failed = true;
+				if (*execution_text(source, "retry"))
+					restricted = true;
+			}
 		}
 
 		if (!failed) {
@@ -1164,7 +1180,8 @@ static int execution_fail_branch(struct session_store *store, cJSON *record, cJS
 
 		if (!execution_set(step, "status", "failed") ||
 		    !execution_set(step, "error_code", step == selected ? code :
-				   "dependency_failed") ||
+				   restricted ? "dependency_blocked" : "dependency_failed") ||
+		    (restricted && !execution_set(step, "retry", "never")) ||
 		    !execution_set(step, "error", step == selected ? reason :
 				"An upstream step failed. Retry after restoring its output."))
 			return NB_ERR_NOMEM;
@@ -1368,6 +1385,7 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 			const char *call = cJSON_GetStringValue(cJSON_GetArrayItem(calls, 0));
 			const cJSON *contract = cJSON_GetObjectItemCaseSensitive(step, "contract");
 			int failure = NB_OK;
+			struct tool_failure detail = {0};
 			for (const struct react_step *obs = observations; obs; obs = obs->next) {
 				if (obs->type != REACT_STEP_OBSERVATION || !obs->tool_name ||
 				    strcmp(obs->tool_name, execution_text(contract, "tool")) ||
@@ -1375,6 +1393,7 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 					continue;
 
 				failure = obs->error_code;
+				detail = obs->failure;
 				if (call)
 					break;
 			}
@@ -1411,8 +1430,20 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 
 			const char *code = "output_missing";
 			const char *reason = "No verified output was retained. Check existing assets.";
-			if (failure == NB_ERR_PERMISSION || failure == NB_ERR_NOT_PERMITTED) {
+			if (detail.kind >= TOOL_FAILURE_PENDING &&
+			    failure != NB_ERR_PERMISSION && failure != NB_ERR_NOT_PERMITTED) {
+				code = guardrail_failure_code(detail.kind);
+				reason = guardrail_failure_message(detail.kind);
+				if (!execution_set(step, "retry", detail.kind == TOOL_FAILURE_PENDING
+					? "query_only" : "never") ||
+				    !execution_set(step, "provider_code", detail.provider_code) ||
+				    !execution_set(step, "stage", detail.stage))
+					return NB_ERR_NOMEM;
+			} else if (failure == NB_ERR_PERMISSION || failure == NB_ERR_NOT_PERMITTED) {
 				code = "permission_denied";
+				if (!execution_set(step, "retry", "never"))
+					return NB_ERR_NOMEM;
+
 				reason = "Generation permission was denied. Check the approval decision.";
 				rc = NB_ERR_PERMISSION;
 			} else if (failure) {
@@ -1502,6 +1533,18 @@ static int execution_validate_once(struct session_store *store,
 			 * arbitrates racing calls before either reaches the provider. */
 			if (cJSON_GetArraySize(calls))
 				return NB_ERR_EXISTS;
+
+			if (!authorized && runtime->target) {
+				struct tool_target *target = runtime->target;
+				if (nb_str_copy_to(nb_str_from_cstr(execution_text(record, "id")),
+						   target->workflow, sizeof(target->workflow)) ||
+				    nb_str_copy_to(nb_str_from_cstr(execution_text(step, "node_id")),
+						   target->node, sizeof(target->node)))
+					return NB_ERR_RANGE;
+
+				return guardrail_fingerprint("prompt", execution_text(step, "prompt"),
+							     target->prompt_hash);
+			}
 
 			if (!authorized)
 				return NB_OK;

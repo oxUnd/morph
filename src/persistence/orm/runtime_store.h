@@ -77,6 +77,13 @@ int runtime_video_visit(const struct runtime_video_scope *owner,
 	int (*visit)(const char *, int, void *), void *data);
 
 int runtime_store_init(struct db *db);
+int runtime_rejection_save(struct db *db, int64_t session, const char *key,
+			   int kind, const char *task, const char *evidence);
+int runtime_rejection_get(struct db *db, int64_t session, const char *key,
+			  int *kind);
+int runtime_rejection_evidence(struct db *db, int64_t session, const char *task, char **out);
+int runtime_rejection_remove(struct db *db, int64_t session, const char *task);
+
 int runtime_store_session_update(struct db *db,
 	const struct runtime_store_session_update *update, struct session *out);
 /* Candidate ownership rows only. The caller decides whether an instance is

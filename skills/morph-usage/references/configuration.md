@@ -267,7 +267,7 @@ the input shows `Reconnecting`, the attempt and countdown; Esc cancels promptly.
 response restores normal activity. Authentication/configuration failures stop;
 429/5xx keep the finite budget and honor Retry-After. Interrupted partial output
 uses the separate finite continuation budget; uncommitted tool calls are discarded.
-`retry_count = 0` disables all automatic retries and stream recovery. Auxiliary
+`retry_count = 0` disables text and vision retries and stream recovery. Auxiliary
 calls such as session titles, recaps and reviewers do not reconnect indefinitely.
 
 ## Seed Audio Generation
@@ -1142,7 +1142,7 @@ The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
 Expand it to locate a step or inspect an error. Open Chat to answer questions
 or review approvals. Success clears after three seconds. Failed runs keep
-their details and offer a retry when unfinished steps are available.
+their details and offer a retry for eligible unfinished steps.
 
 Video inputs and results fit the source aspect ratio once known. Resize the
 card to scale the preview proportionally without cropping. Connections follow
@@ -1627,7 +1627,7 @@ board-edge edits cannot broaden or narrow the cancellation scope.
 Independent branches continue. **Stop entire workflow** targets the owning Chat
 turn and descendants, and is also used for legacy root-owned work. Completed
 effects remain. Unrelated properties remain editable; unfinished participating
-steps are protected. **Retry incomplete steps** targets only noncompleted/nonreused
+steps are protected. **Retry incomplete steps** targets only eligible unfinished
 steps through the existing Chat runner. Identical request IDs replay accepted
 runs rather than starting Chat twice. Restart never independently schedules pending Canvas
 steps; abandoned turns require explicit retry. Only owners run models.
@@ -1712,6 +1712,31 @@ Until a successful apply, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
+Chat, CLI and Canvas share tool recovery checks. A tool can explicitly mark
+a request safe to replay, for example after a rate limit refusal. Morph waits
+250 ms and then 500 ms for at most two retries, subject to cancellation and
+the deadline. A rejected generation parameter allows one corrected attempt.
+An unchanged invalid request cannot run again. Access, credential or quota
+failures require user action. Fatal errors stop automatic retries.
+
+For uncertain delivery, check the original job before doing anything else.
+Use vid_gen with action=list and the original model, then action=resume with
+the saved task_id to collect it. A missing task ID does not establish that
+submission failed. Check the provider. An existing job may still finish.
+
+A content review refusal stops the affected generation. Do not reword it,
+switch models or delegate it again in the same turn. To start a new attempt,
+replace a rejected real-person reference, or change the creative content
+after a copyright refusal. Other review refusals require an explicit
+Submit once response when prompted. Cancel or an unavailable prompt keeps
+the submission blocked. The conversation retains fingerprints across restarts.
+Renaming a rejected local file does not change its fingerprint. Remote
+references are matched by their supplied identifiers.
+
+Canvas shows the reason on the affected step. Retry skips blocked steps and
+their dependents. Independent branches may continue. Resolve the issue and
+start a new generation from the edited card when appropriate.
+
 In Canvas properties, choosing an image format clears any old separate
 ratio. On older cards, choose Remove old ratio to keep the current format
 and reference settings. Video quality and aspect ratio remain independent.
@@ -1760,7 +1785,7 @@ variant admits one submission per run, including calls with different IDs.
 Chat records verified outputs. The run observer checks delayed media for up
 to 60 additional seconds without calling a provider. Check assets and remote
 job status before a new submission. Expand workflow progress to retry one
-failed branch or all incomplete steps. Approval cards show the requesting
+eligible branch or all eligible steps. Approval cards show the requesting
 agent, matching Canvas node and reason when available. Legacy manual binding
 via canvas_run({run_id,node_id}) remains available. For explicit selection,
 canvas_result({run_id,node_id,text or asset_id})

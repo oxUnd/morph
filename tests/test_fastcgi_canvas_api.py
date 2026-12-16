@@ -222,6 +222,58 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}/runs', extra=auth)
         assert status == 200 and not json.loads(raw)['items'] and harness.Model.requests.empty()
         print('PASS: unsupported formats never launch work or search memory, and repeated attempts stop')
+        legacy['items'][-1]['settings'] = {}
+        route = f'/api/canvas/{session}'
+        status, _, raw = call(endpoint, 'PUT', route, legacy,
+                              extra={**auth, 'HTTP_IF_MATCH': args['revision']})
+        assert status == 200, raw
+        args.update(request_id='review-run', revision=json.loads(raw)['revision'])
+        status, _, raw = call(endpoint, 'POST', route + '/runs', args, extra=auth)
+        assert status == 200, raw
+        run = json.loads(raw)
+        turn = run['value']['turn_id']
+        body, release = harness.Model.requests.get(timeout=8)
+        respond(release, 'canvas_run', dict(run_id=run['id'], node_id='old-picture',
+                                             direct=True), 'review-claim')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'img_gen' in observation('review-claim'), observation('review-claim')
+        respond(release, 'img_gen', dict(prompt='Policy fixture', model_key=''), 'review-generation')
+        _, event = stream.wait('error', turn=turn)
+        assert 'copyright' in str(event), event
+        stream.wait('turn_end', turn=turn)
+        assert harness.Model.rejected_media.qsize() == 1 and harness.Model.requests.empty()
+        harness.Model.rejected_media.get_nowait()
+        status, _, raw = call(endpoint, 'GET', route + '/runs/' + run['id'], extra=auth)
+        assert status == 200, raw
+        step = json.loads(raw)['value']['steps'][0]
+        assert step['status'] == 'failed' and step['error_code'] == 'media_copyright', step
+        assert step['retry'] == 'never' and step['stage'] == 'output', step
+        retry = dict(args, request_id='review-replay', retry_of=run['id'])
+        status, _, raw = call(endpoint, 'POST', route + '/runs', retry, extra=auth)
+        assert status == 400 and 'Retry is blocked' in json.loads(raw)['error'], raw
+        assert harness.Model.rejected_media.empty() and harness.Model.requests.empty()
+        # A fresh run may reach Chat, but a model rewrite leaves the card unchanged.
+        status, _, raw = call(endpoint, 'POST', route + '/runs',
+                              dict(args, request_id='review-fresh'), extra=auth)
+        assert status == 200, raw
+        fresh = json.loads(raw)
+        turn = fresh['value']['turn_id']
+        body, release = harness.Model.requests.get(timeout=8)
+        respond(release, 'canvas_run', dict(run_id=fresh['id'], node_id='old-picture',
+                                             direct=True), 'fresh-claim')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'img_gen' in observation('fresh-claim'), observation('fresh-claim')
+        respond(release, 'img_gen', dict(prompt='Rewritten fixture', model_key=''), 'fresh-image')
+        _, event = stream.wait('error', turn=turn)
+        assert 'copyright' in str(event), event
+        stream.wait('turn_end', turn=turn)
+        assert harness.Model.rejected_media.empty() and harness.Model.requests.empty()
+        status, _, raw = call(endpoint, 'GET', route + '/runs/' + fresh['id'], extra=auth)
+        assert status == 200, raw
+        step = json.loads(raw)['value']['steps'][0]
+        assert step['status'] == 'failed' and step['error_code'] == 'media_copyright', step
+        print('PASS: copyright stops generation and fresh runs cannot replay rejected content')
+
     finally:
         stream.close()
     status, _, _ = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=auth)

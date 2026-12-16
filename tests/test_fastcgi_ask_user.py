@@ -16,6 +16,7 @@ import time
 
 class Model(http.server.BaseHTTPRequestHandler):
     requests = queue.Queue()
+    rejected_media = queue.Queue()
     title_requests = queue.Queue()
     gate_titles = False
 
@@ -24,6 +25,16 @@ class Model(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path.endswith('/images/generations') and body.get('prompt') in (
+                'Policy fixture', 'Rewritten fixture'):
+            self.rejected_media.put(body['model'])
+            self.send_response(400)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({'error': {
+                'code': 'OutputImageSensitiveContentDetected.PolicyViolation',
+                'message': 'Output may be related to copyright restrictions.'}}).encode())
+            return
         release = threading.Event()
         if any(m.get('role') == 'system' and
                m.get('content', '').startswith("Summarize the user's underlying task")

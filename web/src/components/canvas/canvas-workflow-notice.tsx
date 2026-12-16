@@ -16,6 +16,7 @@ import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import { canvasInputLabel } from "@/lib/canvas-creative";
+import { canRetryCanvasStep, canvasRecoveryMessages } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
@@ -101,8 +102,7 @@ export function CanvasWorkflowNotice({
   const queued = remoteStatus === "queued" || step?.status === "queued" || !!queue;
   const multi = total > 1;
   const preparing = remoteStatus === "running" && !active.length;
-  const canRetry =
-    owner && !running && failed && steps.some((s) => !["completed", "reused"].includes(s.status));
+  const canRetry = owner && !running && failed && steps.some(canRetryCanvasStep);
   const activity = () => {
     if (success) return t("canvas.activityDone");
     if (cancelled) return t("canvas.workflowCancelled");
@@ -111,6 +111,8 @@ export function CanvasWorkflowNotice({
       return interaction.kind === "ask_user"
         ? t("canvas.activityAnswer")
         : t("canvas.activityApproval");
+    if (failed && !running && steps.some((s) => s.error_code?.startsWith("media_")))
+      return t("canvas.reviewBlocked");
     if (failed) return t(running ? "canvas.activityWarning" : "canvas.activityFailed");
     if (step?.verify_until && running) return t("canvas.verifyingOutput");
     if (queued) return t("common.queuedLabel");
@@ -145,6 +147,7 @@ export function CanvasWorkflowNotice({
       ? [{ node_id: node.id, status: queued ? "queued" : "running" }]
       : [];
   const failureMessages = {
+    ...canvasRecoveryMessages,
     permission_denied: "canvas.failurePermission",
     generation_failed: "canvas.failureGeneration",
     dependency_failed: "canvas.failureDependency",
@@ -282,27 +285,35 @@ export function CanvasWorkflowNotice({
                   <Crosshair className="size-3.5 shrink-0 text-primary" />
                   <span className="flex-1 truncate">{name}</span>
                   <span className="text-caption text-muted-foreground">
-                    {row.verify_until && row.status === "running"
-                      ? t("canvas.verifyingOutput")
-                      : Object.hasOwn(statuses, row.status)
-                        ? t(statuses[row.status as keyof typeof statuses])
-                        : row.status}
+                    {row.error_code?.startsWith("media_")
+                      ? t("canvas.reviewBlocked")
+                      : row.error_code === "dependency_blocked"
+                        ? t("canvas.activityBlocked")
+                        : row.verify_until && row.status === "running"
+                          ? t("canvas.verifyingOutput")
+                          : Object.hasOwn(statuses, row.status)
+                            ? t(statuses[row.status as keyof typeof statuses])
+                            : row.status}
                   </span>
                 </button>
                 {reason && (row.error_code || reason !== error) && (
                   <p className="px-2 text-destructive">{reason}</p>
                 )}
-                {canRetry && multi && item && ["failed", "cancelled"].includes(row.status) && (
-                  <Button
-                    variant="ghost"
-                    size="compact"
-                    className="text-primary"
-                    aria-label={t("canvas.retryBranch", { 0: name })}
-                    onClick={() => void runner.retryIncomplete(row.node_id)}
-                  >
-                    {t("canvas.retryOnlyBranch")}
-                  </Button>
-                )}
+                {canRetry &&
+                  multi &&
+                  item &&
+                  canRetryCanvasStep(row) &&
+                  ["failed", "cancelled"].includes(row.status) && (
+                    <Button
+                      variant="ghost"
+                      size="compact"
+                      className="text-primary"
+                      aria-label={t("canvas.retryBranch", { 0: name })}
+                      onClick={() => void runner.retryIncomplete(row.node_id)}
+                    >
+                      {t("canvas.retryOnlyBranch")}
+                    </Button>
+                  )}
               </div>
             );
           })}

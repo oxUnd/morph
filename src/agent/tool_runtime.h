@@ -66,7 +66,18 @@ struct tool_image_source {
 	int height;
 };
 
+struct guardrail_recovery;
+
+/* Filled by the trusted task adapter, never by tool arguments. */
+struct tool_target {
+	char workflow[97];
+	char node[201];
+	char prompt_hash[65];
+};
+
 struct tool_runtime_context {
+	struct guardrail_recovery *recovery;
+	struct tool_target *target;
 	/* Immutable platform data, borrowed from the worker for this turn only. */
 	const cJSON *task;
 	/* Per-call output of authorized guards. Never shared across workers. */

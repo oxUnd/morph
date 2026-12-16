@@ -9,7 +9,7 @@ import {
   versionFile,
 } from "./canvas-creative";
 import { canvasDeadline, canvasRequest } from "./canvas-request";
-import type { CanvasResource, CanvasRunState } from "./canvas-resources";
+import { type CanvasResource, type CanvasRunState, canRetryCanvasStep } from "./canvas-resources";
 import { canvasSelectionContext } from "./canvas-selection";
 import { editFiles, taskInputs, taskOf, workflowOrder } from "./canvas-tasks";
 import type { ManagedFile } from "./files";
@@ -592,10 +592,7 @@ export class CanvasWorkflow {
   retryIncomplete = async (nodeId?: string) => {
     if (this.state.running) return;
     const targets = this.state.steps
-      .filter(
-        (step) =>
-          (!nodeId || nodeId === step.node_id) && !["completed", "reused"].includes(step.status),
-      )
+      .filter((step) => (!nodeId || nodeId === step.node_id) && canRetryCanvasStep(step))
       .map((step) => step.node_id);
     if (!targets.length) return;
     const prior = this.failedRun;

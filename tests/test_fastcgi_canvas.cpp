@@ -1534,9 +1534,12 @@ TEST_F(FastcgiCanvasToolTest, MissingMediaFailsTheBranchWithoutClaimingAnotherWo
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(steps->child, "error_code")),
 		     "permission_denied");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(steps->child->next, "error_code")),
-		     "dependency_failed");
-	for (auto *step = steps->child; step; step = step->next)
+		     "dependency_blocked");
+	for (auto *step = steps->child; step; step = step->next) {
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(step, "retry")), "never");
 		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(step, "status")), "failed");
+	}
+
 
 	EXPECT_EQ(Document(), source);
 }

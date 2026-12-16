@@ -1,4 +1,5 @@
 #include "react_tool_worker.h"
+#include "agent/agent_control.h"
 #include <nb/time.h>
 #include <nb/cleanup.h>
 
@@ -209,6 +210,8 @@ struct async_tool_call *react_tool_worker_create(struct tool_registry *tools,
 	call->react = react;
 	call->started_ms = nb_time_monotonic_ms();
 	call->runtime = react->tool_runtime;
+	call->runtime.recovery = react->agents ? agent_control_recovery(react->agents)
+					       : react->local_recovery;
 	call->runtime.event_cb = react->event_cb;
 	call->runtime.event_user_data = react->event_user_data;
 	call->runtime.ask_user_fn = react->ask_user_fn;
@@ -421,6 +424,7 @@ static void *react_tool_worker_run(void *arg)
 		}
 
 		nb_mutex_lock(call->mutex);
+		call->failure = res.failure;
 		int was_cancelled = call->cancelled;
 		if (was_cancelled) {
 			call->completed = 1;

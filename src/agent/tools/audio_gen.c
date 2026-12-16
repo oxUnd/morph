@@ -2,6 +2,7 @@
 
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_model.h"
 #include "models/audio_gen.h"
 #include "models/llm.h"
@@ -127,6 +128,10 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 			return audio_gen_error(result, rc,
 					       "Cannot read reference audio: access denied "
 					       "or file unavailable");
+
+		rc = guardrail_check_reference(result, request.reference_audios[i]);
+		if (rc)
+			return rc;
 	}
 
 	rc = audio_gen_resolve(context->permissions, request.reference_image, 0, image_path,
@@ -135,6 +140,18 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 		return audio_gen_error(result, rc,
 				       "Cannot read reference image: access denied "
 				       "or file unavailable");
+
+	if (request.reference_image) {
+		rc = guardrail_check_reference(result, request.reference_image);
+		if (rc)
+			return rc;
+	}
+
+	if (request.reference_video) {
+		rc = guardrail_check_reference(result, request.reference_video);
+		if (rc)
+			return rc;
+	}
 
 	struct tool_model_request selected NB_CLEANUP(tool_model_request_cleanup) = {0};
 	rc = tool_model_request_init(&selected, "audio", root, result->runtime, context->model);
@@ -149,6 +166,9 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 
 	rc = audio_gen_create(model, &request, tool_context_output_dir_borrow(context->permissions),
 			      &generated);
+	if (rc != 0 && model)
+		result->failure = model->failure;
+
 	if (rc != 0)
 		return audio_gen_error(
 			result, rc,

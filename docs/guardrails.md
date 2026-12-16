@@ -28,6 +28,25 @@ commentary and reasoning previews for that turn. Tool output and diagnostics
 have their own presentation paths; an output rule is not a universal screen
 over all UI content.
 
+## Tool recovery
+
+The adapter supplies a typed outcome to shared tool dispatch. Only an
+explicit transient classification permits replay. An ambiguous response
+to a generation request is pending. A provider review is terminal for the
+branch, including a refusal delivered while polling. Tool history carries
+recovery metadata with the reason, disposition, retry count and available
+provider code, stage and reference index. Display text cannot authorize a
+retry. Terminal generation evidence ends the worker after observations are
+recorded, so a missing artifact cannot force another generation.
+
+The primary turn and its children share the retry budget. Canvas bindings
+identify independent branches. Without a binding, a terminal generation
+failure stops further generation for the turn. The root conversation stores
+fingerprints for pending work and review decisions. Local file fingerprints
+use authorized file bytes. Other references use their supplied identifiers.
+A resumed job resolves its original fingerprints when it reaches a terminal
+state. These checks also run with optional output rules disabled.
+
 ## Deterministic verification
 
 The runtime enables these built-in checks by default:

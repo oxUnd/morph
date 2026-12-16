@@ -1,5 +1,6 @@
 #include "tool_execution.h"
 #include "tool_arguments.h"
+#include "guardrail_recovery.h"
 
 #include "permission/context.h"
 #include "agent/agent_control.h"
@@ -45,7 +46,8 @@ static void permit_cleanup(struct tool_concurrency_permit *permit)
 
 static int tool_execute_admitted(const struct tool_handle *handle, const char *name,
 				 const char *args_json, struct tool_result *result,
-				 struct tool_image_source *source)
+				 struct tool_image_source *source, struct tool_target *target,
+				 unsigned *retries)
 {
 	const struct tool_runtime_context *saved = result->runtime;
 	struct tool_runtime_context execution = {0};
@@ -55,6 +57,9 @@ static int tool_execute_admitted(const struct tool_handle *handle, const char *n
 		execution = *saved;
 
 	execution.image_source = source;
+	if (tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION)
+		execution.target = target;
+
 	if (handle->permission_context)
 		execution.permission_context = handle->permission_context;
 
@@ -95,7 +100,23 @@ static int tool_execute_admitted(const struct tool_handle *handle, const char *n
 	if (saved || handle->permission_context)
 		result->runtime = &execution;
 
-	int rc = handle->exec(args_json, result, handle->user_data);
+	int rc;
+	for (;;) {
+		rc = handle->exec(args_json, result, handle->user_data);
+		/* Only the executing adapter can assert that replay is safe. */
+		if (!rc || result->failure.kind != TOOL_FAILURE_TRANSIENT || *retries >= 2)
+			break;
+
+		int wait = guardrail_retry_delay(&execution, *retries);
+		if (wait) {
+			rc = wait;
+			break;
+		}
+
+		(*retries)++;
+		tool_result_clear(result);
+	}
+
 	result->runtime = saved;
 	return rc;
 }
@@ -180,7 +201,15 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 		(void)tool_result_finalize(result);
 		return NB_ERR_PERMISSION;
 	}
-	rc = tool_registry_validate_call(reg, name, args_json, result->runtime, false);
+	struct tool_target target = {0};
+	struct tool_runtime_context probe = {0};
+	if (result->runtime) {
+		probe = *result->runtime;
+		probe.target = &target;
+	}
+
+	rc = tool_registry_validate_call(reg, name, args_json, result->runtime ? &probe : NULL,
+					  false);
 	if (rc) {
 		tool_handle_release(&handle);
 		result_rc = rc == NB_ERR_EXISTS ?
@@ -199,8 +228,22 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	rc = tool_arguments_check(&handle, name, args_json, result);
 	if (rc) {
 		tool_handle_release(&handle);
+		if (rc == NB_ERR_INVAL)
+			rc = guardrail_after_tool(name, args_json, result, &target, rc, 0);
+
 		result_rc = tool_result_finalize(result);
 		return result_rc ? result_rc : rc;
+	}
+
+	rc = guardrail_before_tool(name, args_json, result, &target);
+	if (rc) {
+		tool_handle_release(&handle);
+		if (result->envelope) {
+			result_rc = tool_result_finalize(result);
+			return result_rc ? result_rc : rc;
+		}
+
+		return rc;
 	}
 
 	if (handle.permission_context &&
@@ -250,9 +293,10 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 				"Check its status. Do not resubmit.", name);
 	}
 
+	unsigned retries = 0;
 	if (rc == 0)
 		rc = tool_execute_admitted(&handle, name, args_json, result,
-			!strcmp(name, "img_gen") ? &source : NULL);
+			!strcmp(name, "img_gen") ? &source : NULL, &target, &retries);
 
 	tool_handle_release(&handle);
 	if (rc > 0) {
@@ -300,6 +344,7 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 			return result_rc;
 		}
 	}
+	rc = guardrail_after_tool(name, args_json, result, &target, rc, retries);
 	result_rc = tool_result_finalize(result);
 	return result_rc != 0 ? result_rc : rc;
 }

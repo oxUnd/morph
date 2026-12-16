@@ -422,6 +422,22 @@ TEST_F(AudioTest, PreservesProviderErrorsAndRejectsMalformedResponses)
 	}
 }
 
+TEST_F(AudioTest, ProviderReviewStopsWithoutDownloadingAudio)
+{
+	AudioServer server;
+	server.error = R"({"error":{"code":"OutputAudioSensitiveContentDetected.Copyright"}})";
+	server.start();
+	connect(server);
+	struct audio_request request{};
+	request.prompt = "Mock review";
+	struct audio_result result{};
+	EXPECT_EQ(audio_gen_create(&model, &request, directory.c_str(), &result), MORPH_ERR_API);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_COPYRIGHT);
+	EXPECT_STREQ(model.failure.stage, "output");
+	EXPECT_TRUE(std::filesystem::is_empty(directory));
+	EXPECT_EQ(server.snapshot().size(), 1U);
+}
+
 TEST_F(AudioTest, CancelsGenerationAndDownloadAndBoundsTotalWait)
 {
 	for (int mode : {0, 1, 2}) {

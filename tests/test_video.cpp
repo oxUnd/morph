@@ -2,6 +2,7 @@
 
 extern "C" {
 #include "agent/tool.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_runtime.h"
 #include "persistence/orm/runtime_store.h"
 #include "persistence/orm/session.h"
@@ -29,6 +30,7 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <memory>
 
 static struct model make_video_model(const char *provider,
 				     const char *adapter,
@@ -231,7 +233,9 @@ TEST(VideoAdapterTest, RejectsOversizedLocalVideoBeforeNetworkRequest)
 class VideoTaskServer
 {
       public:
-	enum Mode { RECOVER, STALE, WAITING, BLOCK_QUERY, FAILED, SUCCESS, UPLOAD_FAILED, MISSING_URL,
+	enum Mode { PRIVACY, COPYRIGHT, OTHER_POLICY, BUSY, BUSY_ONCE, UNCERTAIN,
+		    RECOVER, STALE, WAITING, BLOCK_QUERY,
+		    FAILED, SUCCESS, UPLOAD_FAILED, MISSING_URL,
 		DEFERRED_URL, BLOCK_UPLOAD, PROCESSING_UPLOAD };
 	std::atomic<int> posts{0}, polls{0};
 	std::atomic<bool> submitted{false};
@@ -330,7 +334,21 @@ class VideoTaskServer
 
 			std::string body = "{\"id\":\"task\",\"status\":\"running\"}";
 			int status = 200;
-			if (upload || metadata) {
+			if (post && mode == PRIVACY) {
+				status = 400;
+				body = R"({"error":{"code":"InputImageSensitiveContentDetected.)"
+				       R"(PrivacyInformation","param":"content[1]",)"
+				       R"("message":"may contain real person. secret"}})";
+			} else if (post && mode == OTHER_POLICY) {
+				status = 400;
+				body = R"({"error":{"code":"content_policy_violation"}})";
+			} else if (post && mode == UNCERTAIN) {
+				status = 503;
+				body = "hidden provider details";
+			} else if (post && (mode == BUSY || (mode == BUSY_ONCE && posts == 1))) {
+				status = 429;
+				body = R"({"error":{"code":"RateLimit"}})";
+			} else if (upload || metadata) {
 				if (upload) {
 					upload_body = request.substr(request.find("\r\n\r\n") + 4);
 					upload_headers = request.substr(0, request.find("\r\n\r\n"));
@@ -364,7 +382,8 @@ class VideoTaskServer
 				body = "{}";
 			} else if (output) {
 				body = "synthetic-video-output";
-			} else if (post && (mode == SUCCESS || mode == DEFERRED_URL)) {
+			} else if (post && (mode == SUCCESS || mode == DEFERRED_URL ||
+					    mode == BUSY_ONCE)) {
 				body = "{\"id\":\"task\",\"status\":\"succeeded\",\"content\":{"
 					"\"video_url\":\"" + base + "/output.mp4\"}}";
 			} else if (!post) {
@@ -387,6 +406,11 @@ class VideoTaskServer
 					close(peer);
 					continue;
 				}
+				if (mode == COPYRIGHT)
+					body = R"({"status":"failed","error":{)"
+					       R"("code":"OutputVideoSensitiveContentDetected.PolicyViolation",)"
+					       R"("message":"related to copyright restrictions"}})";
+
 				if (mode == FAILED)
 					body = "{\"status\":\"failed\",\"error\":{\"code\":\"bad_"
 					       "task\","
@@ -725,12 +749,16 @@ TEST(VideoPollingTest, ReopenResumeAndRenewWithoutAnotherSubmission)
 	runtime.db = &db;
 	runtime.user_id = "owner";
 	runtime.memory_session_id = current.id;
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	runtime.recovery = state.get();
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
 	tool_result_init(&result);
 	auto invoke = [&](const char *args) {
 		tool_result_clear(&result);
 		result.runtime = &runtime;
-		return entry->exec(args, &result, entry->user_data);
+		return tool_exec(&registry, "vid_gen", args, &result);
 	};
 	ASSERT_EQ(invoke(R"({"prompt":"test"})"), NB_ERR_TIMEOUT);
 	ASSERT_EQ(server.posts.load(), 1);
@@ -740,6 +768,10 @@ TEST(VideoPollingTest, ReopenResumeAndRenewWithoutAnotherSubmission)
 	model.poll_interval_seconds = 1;
 	model.poll_timeout_seconds = 0;
 	model.poll_idle_timeout_seconds = 3;
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(invoke(R"({"prompt":"test"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(server.posts.load(), 1);
 	const char *resume = R"({"action":"resume","task_id":"task"})";
 	runtime.user_id = "stranger";
 	EXPECT_EQ(invoke(resume), NB_ERR_INVAL);
@@ -757,4 +789,269 @@ TEST(VideoPollingTest, ReopenResumeAndRenewWithoutAnotherSubmission)
 	EXPECT_EQ(server.polls.load(), 4);
 	db_close(&db);
 	unlink(file);
+}
+
+class MediaRecoveryTest : public testing::Test
+{
+      protected:
+	struct db database{};
+	struct session conversation{};
+	struct tool_registry tools{};
+	struct tool_runtime_context runtime{};
+	struct tool_result result{};
+	struct model provider{};
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	void SetUp() override
+	{
+		ASSERT_NE(state, nullptr);
+		ASSERT_EQ(db_open(nullptr, &database, ":memory:"), NB_OK);
+		ASSERT_EQ(db_init_schema(&database), NB_OK);
+		ASSERT_EQ(runtime_store_init(&database), NB_OK);
+		ASSERT_EQ(session_create(&database, "recovery", "mock", &conversation), NB_OK);
+		runtime.db = &database;
+		runtime.memory_session_id = conversation.id;
+		runtime.recovery = state.get();
+		runtime.user_id = "owner";
+		tool_registry_init(nullptr, &tools);
+		tool_result_init(&result);
+		result.runtime = &runtime;
+	}
+	void TearDown() override
+	{
+		tool_result_cleanup(&result);
+		tool_registry_cleanup(&tools);
+		db_close(&database);
+	}
+	void Start(VideoTaskServer &server)
+	{
+		ASSERT_TRUE(server.start());
+		provider = video_poll_model(server);
+		ASSERT_EQ(vid_gen_init(&tools, &provider, nullptr), NB_OK);
+	}
+	int Submit(const char *args)
+	{
+		return tool_exec(&tools, "vid_gen", args, &result);
+	}
+};
+
+TEST_F(MediaRecoveryTest, RejectsPrivacyReplayAcrossAgentModelAndTurn)
+{
+	VideoTaskServer server(VideoTaskServer::PRIVACY);
+	Start(server);
+	struct video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {
+		"/tmp/morph_privacy_XXXXXX"};
+	int fd = mkstemp(file.path);
+	ASSERT_GE(fd, 0);
+	close(fd);
+	std::vector<unsigned char> pixels(512 * 512 * 3, 0x80);
+	ASSERT_TRUE(stbi_write_png(file.path, 512, 512, 3, pixels.data(), 512 * 3));
+	std::string refs = std::string(R"(,"reference_images":[")") + file.path + R"("]})";
+	std::string first = R"({"prompt":"one")" + refs;
+	std::string changed = R"({"prompt":"two")" + refs;
+	ASSERT_NE(Submit(first.c_str()), NB_OK);
+	ASSERT_EQ(result.failure.kind, TOOL_FAILURE_PRIVACY) << result.text.ptr;
+	EXPECT_EQ(result.failure.input_index, 1);
+	EXPECT_EQ(std::strstr(result.text.ptr, "secret"), nullptr);
+	EXPECT_NE(std::strstr(result.text.ptr, "media_privacy"), nullptr);
+	runtime.agent_id = "/root/other";
+	std::strcpy(provider.model_id, "doubao-seedance-2-0-260128");
+	EXPECT_EQ(Submit(R"({"prompt":"rewrite"})"), MORPH_ERR_RETRY_BLOCKED);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(Submit(R"({"prompt":"one"})"), MORPH_ERR_RETRY_BLOCKED);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(Submit(changed.c_str()), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.posts.load(), 1);
+	guardrail_recovery_reset(state.get());
+	pixels[0]++;
+	ASSERT_TRUE(stbi_write_png(file.path, 512, 512, 3, pixels.data(), 512 * 3));
+	EXPECT_NE(Submit(changed.c_str()), NB_OK);
+	EXPECT_EQ(server.posts.load(), 2);
+}
+
+TEST_F(MediaRecoveryTest, StopsCopyrightAfterPollUntilContentChanges)
+{
+	VideoTaskServer server(VideoTaskServer::COPYRIGHT);
+	Start(server);
+	ASSERT_NE(Submit(R"({"prompt":"one"})"), NB_OK);
+	ASSERT_EQ(result.failure.kind, TOOL_FAILURE_COPYRIGHT) << result.text.ptr;
+	EXPECT_STREQ(result.failure.stage, "output");
+	EXPECT_EQ(Submit(R"({"prompt":"rewrite"})"), MORPH_ERR_RETRY_BLOCKED);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(Submit(R"({"prompt":" one ","duration":5})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.posts.load(), 1);
+	guardrail_recovery_reset(state.get());
+	EXPECT_NE(Submit(R"({"prompt":"new creative direction"})"), NB_OK);
+	EXPECT_EQ(server.posts.load(), 2);
+}
+
+TEST_F(MediaRecoveryTest, OtherReviewNeedsExplicitSingleUseConfirmation)
+{
+	VideoTaskServer server(VideoTaskServer::OTHER_POLICY);
+	Start(server);
+	const char *args = R"({"prompt":"one"})";
+	ASSERT_NE(Submit(args), NB_OK);
+	ASSERT_EQ(result.failure.kind, TOOL_FAILURE_POLICY);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(Submit(args), MORPH_ERR_RETRY_BLOCKED);
+	guardrail_recovery_reset(state.get());
+	int questions = 0;
+	runtime.ask_user_user_data = &questions;
+	runtime.ask_user_fn = [](const char *, const char *const *choices, int,
+		const char *, int, int, const ask_user_options *options, char ***answers,
+		int *count, void *data) {
+		EXPECT_FALSE(options->optional);
+		++*static_cast<int *>(data);
+		*count = 1;
+		*answers = static_cast<char **>(calloc(1, sizeof(char *)));
+		(*answers)[0] = strdup(choices[1]);
+		return 0;
+	};
+	EXPECT_NE(Submit(args), NB_OK);
+	EXPECT_EQ(Submit(args), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.posts.load(), 2);
+	EXPECT_EQ(questions, 1);
+}
+
+TEST_F(MediaRecoveryTest, RateLimitRetriesAreBoundedAndChargedToOneTurn)
+{
+	VideoTaskServer server(VideoTaskServer::BUSY);
+	Start(server);
+	ASSERT_NE(Submit(R"({"prompt":"one"})"), NB_OK);
+	EXPECT_EQ(server.posts.load(), 3);
+	EXPECT_EQ(Submit(R"({"prompt":"two"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.posts.load(), 3);
+}
+
+TEST_F(MediaRecoveryTest, ReviewAfterResumeReplacesPendingState)
+{
+	VideoTaskServer server(VideoTaskServer::COPYRIGHT);
+	Start(server);
+	ASSERT_EQ(guardrail_recovery_objective(state.get(), "first request"), NB_OK);
+	provider.poll_interval_seconds = 2;
+	provider.poll_timeout_seconds = 1;
+	const char *args = R"({"prompt":"original creative content"})";
+	ASSERT_EQ(Submit(args), NB_ERR_TIMEOUT);
+	guardrail_recovery_reset(state.get());
+	ASSERT_EQ(guardrail_recovery_objective(state.get(), "retry"), NB_OK);
+	ASSERT_EQ(Submit(args), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	provider.poll_timeout_seconds = 10;
+	ASSERT_NE(Submit(R"({"action":"resume","task_id":"task"})"), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_COPYRIGHT) << result.text.ptr;
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(Submit(args), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_COPYRIGHT);
+	EXPECT_EQ(server.posts.load(), 1);
+	EXPECT_EQ(server.polls.load(), 1);
+}
+
+TEST_F(MediaRecoveryTest, RelatedWorkStopsButSiblingAndCancellationRemainAvailable)
+{
+	const tool_target rejected{"run", "first", ""};
+	const tool_target sibling{"run", "second", ""};
+	const tool_target other{"new", "second", ""};
+	const tool_target unbound{};
+	result.failure.kind = TOOL_FAILURE_COPYRIGHT;
+	ASSERT_EQ(guardrail_after_tool("vid_gen", R"({"prompt":"one"})", &result, &rejected,
+				       MORPH_ERR_API, 0), MORPH_ERR_API);
+	auto before = [&](const char *name, const char *args, tool_target target) {
+		tool_result_clear(&result);
+		return guardrail_before_tool(name, args, &result, &target);
+	};
+	const char *changed = R"({"prompt":"new prompt"})";
+	EXPECT_EQ(before("img_gen", changed, rejected), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(before("audio_gen", changed, other), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(before("img_gen", changed, sibling), NB_OK);
+	EXPECT_EQ(before("spawn_agent", R"({"canvas_run_id":"run","canvas_node_id":"second"})",
+			 unbound), NB_OK);
+	EXPECT_EQ(before("spawn_agent", "{}", unbound), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(before("canvas_run", R"({"cancel_run":"run"})", unbound), NB_OK);
+	EXPECT_EQ(before("wait_agent", "{}", unbound), NB_OK);
+}
+
+TEST_F(MediaRecoveryTest, GenericDispatchAllowsOneChangedCorrection)
+{
+	int calls = 0;
+	struct tool_spec spec{};
+	spec.origin = TOOL_ORIGIN_BUILTIN;
+	spec.name = "example";
+	spec.description = "Validate input";
+	spec.input_schema = R"({"type":"object","properties":{"n":{"type":"integer"}}})";
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.user_data = &calls;
+	spec.exec = [](const char *, tool_result *output, void *data) -> int {
+		++*static_cast<int *>(data);
+		output->failure.kind = TOOL_FAILURE_CORRECTABLE;
+		int rc = tool_result_error_copy(output, "invalid_arguments", "example: change n");
+		return rc ? rc : NB_ERR_INVAL;
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), NB_OK);
+	auto run = [&](const char *args) { return tool_exec(&tools, "example", args, &result); };
+	ASSERT_EQ(run(R"({"n":1})"), NB_ERR_INVAL);
+	EXPECT_EQ(run(R"({ "n": 1 })"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(run(R"({"n":2})"), NB_ERR_INVAL);
+	EXPECT_EQ(run(R"({"n":3})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(calls, 2);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(run(R"({"n":3})"), NB_ERR_INVAL);
+	EXPECT_EQ(calls, 3);
+}
+
+TEST_F(MediaRecoveryTest, CredentialsQuotaAndUnknownDeliveryNeverReplay)
+{
+	model_media_failure_body(&provider, 429, R"({"error":{"code":"insufficient_quota"}})");
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	model_media_failure_body(&provider, 401, R"({"error":{"message":"invalid token"}})");
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	model_media_failure_body(&provider, 503, nullptr);
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	model_media_failure_body(&provider, 400, R"({"error":{"code":"invalid_parameter"}})");
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	model_media_failure_body(&provider, 400, R"({"error":{"code":"content_filter"}})");
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_POLICY);
+}
+
+TEST_F(MediaRecoveryTest, SafeRetrySucceedsAndRecordsActualCount)
+{
+	VideoTaskServer server(VideoTaskServer::BUSY_ONCE);
+	Start(server);
+	ASSERT_EQ(Submit(R"({"prompt":"one"})"), NB_OK) << result.text.ptr;
+	EXPECT_EQ(server.posts.load(), 2);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_NONE);
+	const auto *info = cJSON_GetObjectItem(result.meta, "recovery");
+	ASSERT_NE(info, nullptr);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(info, "retries")), 1);
+	ASSERT_EQ(result.artifacts.count, 1);
+	unlink(result.artifacts.items[0].path);
+}
+
+TEST_F(MediaRecoveryTest, UnknownSubmissionNeverReplaysAfterPromptRewrite)
+{
+	VideoTaskServer server(VideoTaskServer::UNCERTAIN);
+	Start(server);
+	ASSERT_EQ(guardrail_recovery_objective(state.get(), "Make a clip"), NB_OK);
+	ASSERT_NE(Submit(R"({"prompt":"one"})"), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(std::strstr(result.text.ptr, "hidden provider details"), nullptr);
+	guardrail_recovery_reset(state.get());
+	ASSERT_EQ(guardrail_recovery_objective(state.get(), "Make a clip"), NB_OK);
+	EXPECT_EQ(Submit(R"({"prompt":"rephrased"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.posts.load(), 1);
+}
+
+TEST_F(MediaRecoveryTest, InvalidSchemaCannotConsumeProviderAttempts)
+{
+	VideoTaskServer server(VideoTaskServer::SUCCESS);
+	Start(server);
+	const char *invalid = R"({"prompt":"one","duration":"5"})";
+	ASSERT_EQ(Submit(invalid), NB_ERR_INVAL);
+	ASSERT_NE(std::strstr(result.text.ptr, "duration"), nullptr);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_EQ(Submit(invalid), NB_ERR_INVAL);
+	EXPECT_EQ(server.posts.load(), 0);
+	ASSERT_EQ(Submit(R"({"prompt":"one","duration":5})"), NB_OK) << result.text.ptr;
+	EXPECT_EQ(server.posts.load(), 1);
+	ASSERT_EQ(result.artifacts.count, 1);
+	unlink(result.artifacts.items[0].path);
 }

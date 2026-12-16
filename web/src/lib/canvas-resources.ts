@@ -35,9 +35,37 @@ export interface CanvasRunState {
     agent_id?: string;
     error?: string;
     error_code?: string;
+    retry?: "never" | "query_only";
+    provider_code?: string;
+    stage?: string;
     verify_until?: number;
     deadline_at?: number;
   }[];
+}
+
+export const canvasRecoveryMessages = {
+  media_privacy: "canvas.reviewPrivacy",
+  media_copyright: "canvas.reviewCopyright",
+  media_policy: "canvas.reviewOther",
+  submission_pending: "canvas.reviewPending",
+  dependency_blocked: "canvas.reviewDependency",
+  needs_user: "canvas.reviewAccess",
+  transient: "canvas.retryLimit",
+  fatal: "canvas.retryStopped",
+} as const;
+
+export function canvasRecoveryMessage(code?: string) {
+  return code && Object.hasOwn(canvasRecoveryMessages, code)
+    ? canvasRecoveryMessages[code as keyof typeof canvasRecoveryMessages]
+    : undefined;
+}
+
+export function canRetryCanvasStep(step: CanvasRunState["steps"][number]) {
+  return (
+    !step.retry &&
+    !canvasRecoveryMessage(step.error_code) &&
+    !["completed", "reused"].includes(step.status)
+  );
 }
 
 export interface CanvasPresence {

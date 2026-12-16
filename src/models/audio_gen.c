@@ -76,6 +76,7 @@ int audio_gen_create(struct model *model, const struct audio_request *request,
 		return MORPH_ERR_NOT_CONFIGURED;
 	}
 
+	model->failure = (struct tool_failure){0};
 	int rc = audio_gen_validate(request);
 	if (rc != 0)
 		return rc;

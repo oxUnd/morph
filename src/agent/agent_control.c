@@ -1,4 +1,5 @@
 #include "agent_control.h"
+#include "guardrail_recovery.h"
 #include "persistence/orm/business_store.h"
 #include "persistence/orm/agent_store.h"
 #include "persistence/orm/runtime_store.h"
@@ -79,6 +80,7 @@ struct controlled_agent {
 };
 
 struct agent_control {
+	struct guardrail_recovery *recovery;
 	struct tool_registry *tools;
 	struct model *model;
 	agent_plan_initializer_fn plan_initializer;
@@ -581,6 +583,11 @@ static int budget_running_locked(struct agent_control *control)
 	return 0;
 }
 
+struct guardrail_recovery *agent_control_recovery(struct agent_control *control)
+{
+	return control ? control->recovery : NULL;
+}
+
 void agent_control_begin_turn(struct agent_control *control, struct react_context *root)
 {
 	if (!control)
@@ -590,6 +597,7 @@ void agent_control_begin_turn(struct agent_control *control, struct react_contex
 						: budget_load_locked(control);
 	control->budget.persistence_error = rc;
 	control->finishing = 0;
+	guardrail_recovery_reset(control->recovery);
 	control->root = root;
 	control->evidence_received = 0;
 	control->root_checker = root ? root->guardrail_model : NULL;
@@ -831,6 +839,14 @@ struct agent_control *agent_control_create(struct tool_registry *tools, struct m
 		free(control);
 		return NULL;
 	}
+	control->recovery = guardrail_recovery_create();
+	if (!control->recovery) {
+		nb_cond_free(control->changed);
+		nb_mutex_free(control->mutex);
+		free(control);
+		return NULL;
+	}
+
 	control->budget_sink =
 		(struct model_usage_sink){.callback = budget_usage, .user_data = control};
 	budget_policy_locked(control);
@@ -901,6 +917,7 @@ void agent_control_destroy(struct agent_control *control)
 		nb_queue_remove(item);
 		agent_cleanup(&agent);
 	}
+	guardrail_recovery_free(control->recovery);
 	if (control->model->budget_sink == &control->budget_sink)
 		control->model->budget_sink = NULL;
 	(nb_cond_free(control->changed), control->changed = NULL);
@@ -1270,7 +1287,8 @@ static char *agent_report_copy(const struct react_context *react, int error)
 			      : NB_ERR_NOMEM);
 	if (!rc && react && react->last_error_detail &&
 	    (!strcmp(react->outcome_reason, "task_binding_failed") ||
-	     !strcmp(react->outcome_reason, "task_output_failed")) &&
+	     !strcmp(react->outcome_reason, "task_output_failed") ||
+	     !strcmp(react->outcome_reason, "non_retryable_tool_error")) &&
 	    !nb_buf_printf(&partial, "\n%s", react->last_error_detail))
 		rc = NB_ERR_NOMEM;
 

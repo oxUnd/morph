@@ -2,6 +2,7 @@
 #define MORPH_TOOL_RESULT_H
 
 #include "agent/tool_artifact.h"
+#include "tool_failure.h"
 #include <nb/str.h>
 
 #ifdef __cplusplus
@@ -13,6 +14,8 @@ struct tool_runtime_context;
 struct tool_result {
 	/* Borrowed execution input, valid until the tool call returns. */
 	const struct tool_runtime_context *runtime;
+	struct tool_failure failure;
+	cJSON *reference_keys;
 	cJSON *envelope;
 	nb_str text;
 	char *owned;

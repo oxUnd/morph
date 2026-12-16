@@ -13,6 +13,7 @@ import {
   generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
+import { canvasRecoveryMessage } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
@@ -79,7 +80,8 @@ export function CanvasGeneration({
       : branchStop
         ? t("canvas.stopThisBranch")
         : t("canvas.stopEntireWorkflow");
-  const error = running && task ? undefined : step?.error || node.error;
+  const recovery = canvasRecoveryMessage(step?.error_code);
+  const error = recovery ? t(recovery) : running && task ? undefined : step?.error || node.error;
   const depth = node.settings?.operation === "depth";
   const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
   const busy = running || (participating && !!step) || (!step && node.status === "running");
@@ -123,22 +125,26 @@ export function CanvasGeneration({
           : depth
             ? t("canvas.extractingDepth")
             : t("common.generating")
-        : step?.status === "cancelled"
-          ? t("canvas.branchStopped")
-          : error
-            ? task
-              ? t("common.taskFailed")
-              : t("canvas.generationFailed")
-            : node.status === "stale"
-              ? t("canvas.directionChanged")
-              : current
-                ? t("canvas.versionOf", {
-                    0: versions.findIndex((version) => version.id === current.id) + 1,
-                    1: versions.length,
-                  })
-                : task
-                  ? t("common.readyToRun")
-                  : t("canvas.readyToCreate");
+        : step?.error_code?.startsWith("media_")
+          ? t("canvas.reviewBlocked")
+          : step?.error_code === "dependency_blocked"
+            ? t("canvas.activityBlocked")
+            : step?.status === "cancelled"
+              ? t("canvas.branchStopped")
+              : error
+                ? task
+                  ? t("common.taskFailed")
+                  : t("canvas.generationFailed")
+                : node.status === "stale"
+                  ? t("canvas.directionChanged")
+                  : current
+                    ? t("canvas.versionOf", {
+                        0: versions.findIndex((version) => version.id === current.id) + 1,
+                        1: versions.length,
+                      })
+                    : task
+                      ? t("common.readyToRun")
+                      : t("canvas.readyToCreate");
   useEffect(() => {
     if (selected && !node.prompt) {
       setDetailsOpen(true);

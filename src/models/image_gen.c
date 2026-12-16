@@ -314,6 +314,7 @@ int image_provider_post_json(struct model *model, const char *path, const char *
 	nb_buf_cleanup(&url);
 	if (rc == 0) {
 		if (response->status_code != 200) {
+			model_media_failure_body(model, response->status_code, response_body.ptr);
 			snprintf(model->last_error, sizeof(model->last_error),
 				 "%s returned HTTP %d: %.400s", label, response->status_code,
 				 response_body.ptr ? response_body.ptr : "");
@@ -512,11 +513,23 @@ int image_provider_parse_response(struct model *model, const char *response_json
 	root = cJSON_Parse(response_json);
 	if (!root)
 		return NB_ERR_PARSE;
+	const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
+	if (cJSON_IsObject(error)) {
+		model_media_failure(model, 200, error);
+		return MORPH_ERR_API;
+	}
+
 	data = cJSON_GetObjectItem(root, "data");
 	if (!cJSON_IsArray(data) || cJSON_GetArraySize(data) == 0) {
 		return NB_ERR_PROTOCOL;
 	}
 	first = cJSON_GetArrayItem(data, 0);
+	error = cJSON_GetObjectItemCaseSensitive(first, "error");
+	if (cJSON_IsObject(error)) {
+		model_media_failure(model, 200, error);
+		return MORPH_ERR_API;
+	}
+
 	value = cJSON_GetObjectItem(first, "b64_json");
 	if (cJSON_IsString(value) && value->valuestring) {
 		parsed.kind = IMAGE_PAYLOAD_BASE64;
@@ -596,10 +609,12 @@ static int image_materialize(struct model *model,
 		nb_http_timeouts timeouts = image_provider_timeouts(model);
 		rc = media_output_download_timed(&model->http, payload->data, out_dir, "img",
 			NULL, out_path, sizeof(out_path), &timeouts);
-		if (rc != NB_OK)
+		if (rc != NB_OK) {
+			model->failure.kind = TOOL_FAILURE_PENDING;
 			snprintf(model->last_error, sizeof(model->last_error),
 				"Image generated but download failed (%s). Do not resubmit.",
 				nb_status_str(rc));
+		}
 
 		if (rc != 0)
 			return rc;
@@ -857,8 +872,12 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		request.seed = (int)number;
 	}
 
+	self->failure = (struct tool_failure){0};
 	self->last_error[0] = 0;
 	rc = ops->execute(self, &request, &payload);
+	if (rc && !self->failure.kind && !self->last_error[0] && rc != NB_ERR_INVAL)
+		self->failure.kind = TOOL_FAILURE_PENDING;
+
 	if (rc == NB_ERR_TIMEOUT || rc == NB_ERR_CANCELLED || (rc && !self->last_error[0]))
 		snprintf(self->last_error, sizeof(self->last_error),
 			"Image request failed (%s). Remote outcome unknown. Do not resubmit.",
@@ -869,9 +888,14 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		image_payload_cleanup(&payload);
 		return rc;
 	}
+	/* The provider already returned an output. A save or edit failure
+	 * must never authorize another billable POST. */
+	self->failure.kind = TOOL_FAILURE_PENDING;
 	rc = image_materialize(self, &payload, output_dir, result);
-	if (rc == 0)
+	if (rc == 0) {
 		image_report_usage(self, &payload, result);
+		self->failure.kind = TOOL_FAILURE_FATAL;
+	}
 
 	if (!rc && image_count > 0) {
 		memcpy(result->source_sha256, snapshots.references[0].sha256,
@@ -917,6 +941,9 @@ int image_gen_create_masked(struct model *self, const char *prompt, const char *
 		       sizeof(result->source_sha256));
 		rc = nb_str_copy_to(nb_buf_str(&output), result->path, sizeof(result->path));
 	}
+
+	if (!rc)
+		self->failure.kind = TOOL_FAILURE_NONE;
 
 	image_payload_cleanup(&payload);
 	return rc;

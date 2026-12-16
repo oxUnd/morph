@@ -122,6 +122,7 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 	    (num_videos > 0 && !video_paths) || (num_audios > 0 && !audio_paths) ||
 	    generate_audio < -1 || generate_audio > 1)
 		return NB_ERR_INVAL;
+	self->failure = (struct tool_failure){0};
 	memset(result, 0, sizeof(*result));
 	if (!self->model_id[0]) {
 		snprintf(result->error_msg, sizeof(result->error_msg),

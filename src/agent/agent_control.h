@@ -82,6 +82,7 @@ struct agent_budget {
 	int exhausted;
 	int persistence_error;
 };
+struct guardrail_recovery *agent_control_recovery(struct agent_control *control);
 void agent_control_begin_turn(struct agent_control *control, struct react_context *root);
 void agent_control_end_turn(struct agent_control *control);
 int agent_control_budget_copy(struct agent_control *control, struct agent_budget *out);

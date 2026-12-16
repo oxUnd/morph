@@ -244,6 +244,7 @@ static int openai_post_edit(struct model *model,
 		return rc;
 	}
 	if (resp->status_code != 200) {
+		model_media_failure_body(model, resp->status_code, resp_body.ptr);
 		snprintf(model->last_error, sizeof(model->last_error),
 			 "OpenAI image edit API returned HTTP %d: %.400s", resp->status_code,
 			 resp_body.ptr ? resp_body.ptr : "");

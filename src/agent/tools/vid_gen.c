@@ -5,6 +5,7 @@
 #include "cJSON.h"
 #include <nb/cleanup.h>
 #include "agent/tool_runtime.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_model.h"
 #include "models/llm.h"
 #include "agent/tool_context.h"
@@ -57,6 +58,8 @@ static int is_supported_audio_path(const char *path)
 
 struct video_pending {
 	struct runtime_video_scope owner;
+	struct tool_result *result;
+	const cJSON *input;
 	const char *id;
 	int duration;
 	int saved;
@@ -68,7 +71,9 @@ static int video_pending_save(void *context, const char *id, int duration)
 	struct video_pending *pending = context;
 	int rc = runtime_video_save(&pending->owner, id, duration);
 	pending->saved = rc == NB_OK;
-	return rc;
+	int saved = guardrail_video_accepted(pending->result, pending->input,
+					    pending->owner.key, id);
+	return rc ? rc : saved;
 }
 
 static int video_pending_remove(void *context, const char *id)
@@ -134,6 +139,13 @@ static int video_pending_init(struct video_pending *pending, struct model *model
 static int video_complete(struct tool_result *result, struct video_pending *pending,
 	int rc, const struct video_result *video)
 {
+	if (pending->owner.db && *video->task_id && (!rc || video->terminal_failure)) {
+		int saved = guardrail_video_finished(result, pending->owner.key, video->task_id);
+		if (saved)
+			nb_log_write(result->runtime->http.logger, NB_LOG_WARN,
+				"vid_gen: could not resolve task evidence (%d)", saved);
+	}
+
 	if (pending->saved && (rc == NB_OK || video->terminal_failure)) {
 		int removed = runtime_video_remove(&pending->owner, video->task_id);
 		if (removed != NB_OK)
@@ -144,14 +156,20 @@ static int video_complete(struct tool_result *result, struct video_pending *pend
 	if (rc != NB_OK) {
 		const char *message = video->error_msg[0] ? video->error_msg :
 			nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc);
-		if (video->task_id[0] && !video->terminal_failure)
+		if (video->task_id[0] && !video->terminal_failure) {
+			result->failure.kind = TOOL_FAILURE_PENDING;
+			memcpy(result->failure.task, video->task_id, sizeof(result->failure.task));
 			tool_result_error_format(result, "video_pending",
 				"%s. Remote task %s may still be running. Do not resubmit. %s",
 				message, video->task_id, pending->saved ?
 				"Use action=resume with this task_id and the same model." :
 				"Task was not saved. Check the provider using this ID.");
-		else
+		} else {
+			if (!result->failure.kind && video->terminal_failure)
+				result->failure.kind = TOOL_FAILURE_FATAL;
+
 			tool_result_error_copy(result, "video_failed", message);
+		}
 
 		return rc;
 	}
@@ -282,6 +300,9 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		rc = video_gen_resume(local.video_llm, pending.id, pending.duration,
 			output_dir, &resumed);
 		cJSON_Delete(root);
+		if (local.video_llm)
+			result->failure = local.video_llm->failure;
+
 		return video_complete(result, &pending, rc, &resumed);
 	}
 
@@ -389,6 +410,12 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 			}
 			image_paths_to_send[i] = resolved_images[i];
 		}
+
+		int checked = guardrail_check_reference(result, image_paths_to_send[i]);
+		if (checked) {
+			cJSON_Delete(root);
+			return checked;
+		}
 	}
 
 	for (int i = 0; i < num_videos; i++) {
@@ -411,6 +438,12 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 				return rc;
 			}
 			video_paths_to_send[i] = resolved_videos[i];
+		}
+
+		int checked = guardrail_check_reference(result, video_paths_to_send[i]);
+		if (checked) {
+			cJSON_Delete(root);
+			return checked;
 		}
 	}
 
@@ -440,9 +473,16 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 			}
 			audio_paths_to_send[i] = resolved_audios[i];
 		}
+
+		int checked = guardrail_check_reference(result, audio_paths_to_send[i]);
+		if (checked) {
+			cJSON_Delete(root);
+			return checked;
+		}
 	}
 
-
+	pending.result = result;
+	pending.input = root;
 	struct video_result vid_res = {0};
 	int rc = video_gen_create(ctx ? ctx->video_llm : NULL, prompt,
 				  num_images > 0 ? image_paths_to_send : NULL,
@@ -453,6 +493,9 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 				  num_audios, generate_audio,
 				  duration, output_dir, &vid_res);
 	cJSON_Delete(root);
+
+	if (local.video_llm)
+		result->failure = local.video_llm->failure;
 
 	return video_complete(result, &pending, rc, &vid_res);
 }
@@ -484,7 +527,9 @@ int vid_gen_init(struct tool_registry *reg, struct model *video_llm,
 		"For excess duration, honor the requested interval or select a relevant "
 		"segment. Use FFmpeg via exec to trim to a new MP4, verify it and keep "
 		"all originals and reference order. If explicitly rejected for input "
-		"limits, retry once with corrected inputs. Never resubmit an accepted "
+		"limits, retry once with corrected inputs. Stop on moderation, copyright or "
+		"privacy rejection. Never rewrite, replace, delegate or switch models to "
+		"retry a rejected goal. Never resubmit an accepted "
 		"or uncertain job. Respect exact Canvas bindings. If a bound path must "
 		"change, report the required replacement for a new run. "
 		"Generate requires prompt. After interruption use action=list then "

@@ -40,6 +40,9 @@ void tool_result_clear(struct tool_result *result)
 	if (!result)
 		return;
 	tool_result_release_payload(result);
+	cJSON_Delete(result->reference_keys);
+	result->reference_keys = NULL;
+	memset(&result->failure, 0, sizeof(result->failure));
 	memset(&result->artifacts, 0, sizeof(result->artifacts));
 }
 

@@ -244,7 +244,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 			break;
 
 		delay = delay < 15000 ? delay * 2 : 30000;
-		if (qrc != NB_OK || !qresp || qresp->status_code != 200 || !qresp_body.ptr)
+		if (qrc != NB_OK || !qresp || !qresp_body.ptr)
 			continue;
 
 		cJSON *root NB_CLEANUP(cJSON_DeleteOwner) =
@@ -252,8 +252,24 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 		cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "id");
 		const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
 			root, "status"));
-		if (!status || (id && (!cJSON_IsString(id) || strcmp(id->valuestring, task_id))))
+		if (id && (!cJSON_IsString(id) || strcmp(id->valuestring, task_id)))
 			continue;
+
+		if (qresp->status_code != 200 || !status) {
+			const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
+			if (error) {
+				model_media_failure(self, qresp->status_code, error);
+				if (self->failure.kind >= TOOL_FAILURE_PRIVACY) {
+					result->terminal_failure = 1;
+					*remote_in_use = 0;
+					return MORPH_ERR_API;
+				}
+
+				self->failure = (struct tool_failure){0};
+			}
+
+			continue;
+		}
 
 		if (!strcmp(status, "running") || !strcmp(status, "queued")) {
 			tool_liveness_renew(&timer, now);
@@ -281,6 +297,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 			*remote_in_use = 0;
 			result->terminal_failure = 1;
 			cJSON *error = cJSON_GetObjectItem(root, "error");
+			model_media_failure(self, 200, error);
 			const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(error, "code"));
 			const char *msg = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
 			snprintf(result->error_msg, sizeof(result->error_msg),
@@ -333,6 +350,7 @@ int video_gen_resume(struct model *self, const char *id, int duration,
 	    strcmp(video_gen_adapter_name(self), VIDEO_VOLCENGINE_ADAPTER))
 		return NB_ERR_INVAL;
 
+	self->failure = (struct tool_failure){0};
 	memset(result, 0, sizeof(*result));
 	if (nb_str_copy_to(nb_str_from_cstr(id), result->task_id, sizeof(result->task_id)))
 		return NB_ERR_RANGE;
@@ -557,6 +575,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		rc = nb_http_call_take_body(http_call, &resp_body, NULL);
 
 	if (rc < 0) {
+		model_media_failure(self, 0, NULL);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "video_gen: submit request failed: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
@@ -576,6 +595,10 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 			     resp_body.ptr);
 		cJSON *root = cJSON_Parse(resp_body.ptr);
 		if (root) {
+			const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
+			if (cJSON_IsObject(error))
+				model_media_failure(self, 200, error);
+
 			cJSON *id_item = cJSON_GetObjectItem(root, "id");
 			if (cJSON_IsString(id_item) && video_task_valid(id_item->valuestring) &&
 			    nb_str_copy_to(nb_str_from_cstr(id_item->valuestring), task_id,
@@ -606,6 +629,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 				     resp_body.ptr);
 		}
 	} else {
+		model_media_failure_body(self, resp->status_code, resp_body.ptr);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "video_gen: submit HTTP %d, body: %s", resp->status_code,
 			 resp_body.ptr ? resp_body.ptr : "(empty)");
@@ -614,6 +638,9 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 	}
 
 	if (!task_id[0]) {
+		if (!self->failure.kind)
+			model_media_failure(self, 0, NULL);
+
 		if (!result->error_msg[0])
 			snprintf(result->error_msg, sizeof(result->error_msg),
 				 "video_gen: no task id in submit response");
@@ -629,7 +656,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		nb_log_write(self ? self->http.logger : NULL, NB_LOG_INFO,
 			     "video_gen: task submitted: %s", task_id);
 
-	if (video_terminal_failure(task_status)) {
+	if (video_terminal_failure(task_status) || self->failure.kind >= TOOL_FAILURE_PRIVACY) {
 		uploads.remote_in_use = 0;
 		result->terminal_failure = 1;
 		snprintf(result->error_msg, sizeof(result->error_msg),

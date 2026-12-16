@@ -56,6 +56,7 @@ struct model *model_request_view_init(const struct model *source,
 	if (!source || !storage)
 		return NULL;
 	*storage = *source;
+	storage->failure = (struct tool_failure){0};
 	if (control)
 		storage->http = *control;
 	return storage;

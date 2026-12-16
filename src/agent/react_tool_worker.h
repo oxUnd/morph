@@ -14,6 +14,7 @@ extern "C" {
 struct async_tool_call {
 	struct tool_registry *tools;
 	struct react_context *react;
+	struct tool_failure failure;
 	struct tool_runtime_context runtime;
 	struct async_tool_call *retired_next;
 	nb_thread *thread;

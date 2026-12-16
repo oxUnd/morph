@@ -1,4 +1,5 @@
 #include "guardrail_evidence.h"
+#include "guardrail_recovery.h"
 
 #include "react.h"
 #include "models/llm.h"
@@ -144,6 +145,9 @@ static cJSON *evidence_call_create(const struct react_step *action,
 		    !cJSON_AddNumberToObject(call, "error_code", observation->error_code) ||
 		    !cJSON_AddNumberToObject(call, "retry_policy",
 					     guardrail_tool_retry_policy(observation)) ||
+		    (observation->failure.kind &&
+		     !cJSON_AddStringToObject(call, "failure_reason",
+					      guardrail_failure_code(observation->failure.kind))) ||
 		    !evidence_text_add(call, "result", observation->content, truncated) ||
 		    !cJSON_AddItemToObject(call, "artifacts", artifacts))
 			return NULL;

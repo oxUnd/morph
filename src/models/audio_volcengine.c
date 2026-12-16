@@ -299,6 +299,7 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	int status = 0;
 	rc = audio_post(model, body, &response, &status);
 	if (rc != 0) {
+		model_media_failure(model, 0, NULL);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "audio_gen: generation request failed: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
@@ -309,6 +310,7 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 		cJSON_ParseWithOpts(nb_buf_cstr(&response), NULL, 1);
 	const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 	if (status != 200 || error) {
+		model_media_failure(model, status, error ? error : root);
 		const char *code =
 			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "code"));
 		const char *message =
@@ -319,6 +321,8 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 		return MORPH_ERR_API;
 	}
 
+	/* A malformed success can still correspond to a billable generation. */
+	model->failure.kind = TOOL_FAILURE_PENDING;
 	if (!cJSON_IsObject(root))
 		return audio_protocol_error(result, "generation response is not a JSON object");
 
@@ -356,10 +360,13 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	const char *extension = !strcmp(format, "ogg_opus") ? "ogg" : format;
 	rc = media_output_download(&model->http, url, output_dir, "audio", extension, result->path,
 				   sizeof(result->path));
-	if (rc != 0)
+	if (rc != 0) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "audio_gen: audio download failed: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+	} else {
+		model->failure.kind = TOOL_FAILURE_NONE;
+	}
 
 	return rc;
 }

@@ -42,6 +42,12 @@ enum guardrail_retry_policy guardrail_tool_retry_policy(const struct react_step 
 
 	if (!observation || observation->error_code >= 0)
 		return GUARDRAIL_RETRY_UNSPECIFIED;
+	if (observation->failure.kind == TOOL_FAILURE_NEEDS_USER)
+		return GUARDRAIL_RETRY_NEEDS_USER;
+
+	if (observation->failure.kind >= TOOL_FAILURE_PENDING)
+		return GUARDRAIL_RETRY_NEVER;
+
 	if (text && strncmp(text, prefix, sizeof(prefix) - 1) == 0)
 		text += sizeof(prefix) - 1;
 	payload = text ? cJSON_ParseWithOpts(text, NULL, 1) : NULL;

@@ -52,7 +52,7 @@ static inline const nb_err_desc *morph_error_descriptions(void)
 		{MORPH_ERR_REACT_MAX_ITERATIONS, "MORPH_ERR_REACT_MAX_ITERATIONS",
 		 "maximum ReAct iterations reached"},
 		{MORPH_ERR_RETRY_BLOCKED, "MORPH_ERR_RETRY_BLOCKED",
-		 "repeated attempts without correcting invalid tool input"},
+		 "automatic tool retry is blocked"},
 		{MORPH_ERR_CONFIG, "MORPH_ERR_CONFIG", "invalid configuration"},
 	};
 	return descriptions;

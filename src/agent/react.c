@@ -18,6 +18,7 @@
 #include <nb/file.h>
 #include "agent/memory.h"
 #include "tool_runtime.h"
+#include "guardrail_recovery.h"
 #include "permission/context.h"
 #include "tool_execution.h"
 #include "models/llm.h"
@@ -730,6 +731,12 @@ struct react_context *react_context_create(struct tool_registry *tools, struct t
 	ctx->hitl.approval_cb = NULL;
 	ctx->hitl.approval_user_data = NULL;
 	ctx->hitl.auto_approved_count = 0;
+	ctx->local_recovery = guardrail_recovery_create();
+	if (!ctx->local_recovery) {
+		react_context_destroy(ctx);
+		return NULL;
+	}
+
 	return ctx;
 }
 
@@ -738,6 +745,7 @@ void react_context_destroy(struct react_context *ctx)
 	if (!ctx)
 		return;
 	react_reset(ctx);
+	guardrail_recovery_free(ctx->local_recovery);
 	for (int i = 0; i < ctx->guardrail.rule_count; i++)
 		guardrail_ext_so_unload(&ctx->guardrail.rules[i]);
 	model_destroy(ctx->guardrail_model);
@@ -2256,6 +2264,7 @@ static int react_record_tool_observation(struct react_context *ctx, struct async
 				call->tool_call_id);
 	if (obs) {
 		obs->error_code = rc;
+		obs->failure = call->failure;
 		if (guardrail_tool_retry_policy(obs) == GUARDRAIL_RETRY_BLOCKED)
 			ctx->terminal_tool_error = rc;
 		if (artifacts && artifacts->count > 0) {
@@ -2490,7 +2499,9 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 		call = slots[i].call;
 		react_tool_worker_collect(call, &rc, &result, &artifacts, &data, &ui, &meta);
 		obs_text = result ? result : "";
-		react_set_error_detail_copy(ctx, rc < 0 ? obs_text : NULL);
+		if (ctx->terminal_tool_error != MORPH_ERR_RETRY_BLOCKED)
+			react_set_error_detail_copy(ctx, rc < 0 ? obs_text : NULL);
+
 		{
 			cJSON *history_content =
 				meta ? cJSON_GetObjectItem(meta, "history_content") : NULL;
@@ -2623,6 +2634,12 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 					 "history_persistence_error");
 			return 1;
 		}
+		if (call->failure.kind >= TOOL_FAILURE_PENDING &&
+		    tool_media_operation_for_name(call->tool_name) == TOOL_MEDIA_GENERATION) {
+			react_set_error_detail_copy(ctx, obs_text);
+			ctx->terminal_tool_error = MORPH_ERR_RETRY_BLOCKED;
+		}
+
 		free(prepared_obs);
 		free(result);
 		cJSON_Delete(data);
@@ -2632,6 +2649,13 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 
 	if (react_drain_actions(ctx, messages, -1, NULL))
 		return 1;
+
+	if (ctx->terminal_tool_error == MORPH_ERR_RETRY_BLOCKED) {
+		react_set_result(ctx, REACT_OUTCOME_TOOL_ERROR, MORPH_ERR_RETRY_BLOCKED,
+				 "non_retryable_tool_error");
+		return 1;
+	}
+
 	return ctx->state == REACT_STATE_DONE || ctx->state == REACT_STATE_ABORT;
 }
 
@@ -3469,6 +3493,15 @@ int react_run(struct react_context *ctx, const char *user_input, react_output_cb
 	}
 	int use_user_turn_id = ctx->turn_id_user_set && ctx->turn_id[0];
 	react_reset(ctx);
+	guardrail_recovery_reset(ctx->local_recovery);
+	if (!ctx->agent_depth) {
+		struct guardrail_recovery *state = ctx->agents ?
+			agent_control_recovery(ctx->agents) : ctx->local_recovery;
+		int bound = guardrail_recovery_objective(state, user_input);
+		if (bound)
+			return bound;
+	}
+
 	ctx->guardrail_user_input = strdup(user_input);
 	if (!ctx->guardrail_user_input)
 		return NB_ERR_NOMEM;

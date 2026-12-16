@@ -562,7 +562,7 @@ The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
 Expand it to locate a step or inspect an error. Open Chat to answer questions
 or review approvals. Success clears after three seconds. Failed runs keep
-their details and offer a retry when unfinished steps are available.
+their details and offer a retry for eligible unfinished steps.
 
 Video inputs and results fit the source aspect ratio once known. Resize the
 card to scale the preview proportionally without cropping. Connections follow
@@ -611,6 +611,32 @@ effects.
 Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.
+
+Chat, CLI and Canvas share tool recovery checks. A tool can explicitly mark
+a request safe to replay, for example after a rate limit refusal. Morph waits
+250 ms and then 500 ms for at most two retries, subject to cancellation and
+the deadline. A rejected generation parameter allows one corrected attempt.
+An unchanged invalid request cannot run again. Access, credential or quota
+failures require user action. Fatal errors stop automatic retries.
+
+For uncertain delivery, check the original job before doing anything else.
+Use vid_gen with action=list and the original model, then action=resume with
+the saved task_id to collect it. A missing task ID does not establish that
+submission failed. Check the provider. An existing job may still finish.
+
+A content review refusal stops the affected generation. Do not reword it,
+switch models or delegate it again in the same turn. To start a new attempt,
+replace a rejected real-person reference, or change the creative content
+after a copyright refusal. Other review refusals require an explicit
+Submit once response when prompted. Cancel or an unavailable prompt keeps
+the submission blocked. The conversation retains fingerprints across restarts.
+Renaming a rejected local file does not change its fingerprint. Remote
+references are matched by their supplied identifiers.
+
+Canvas shows the reason on the affected step. Retry skips blocked steps and
+their dependents. Independent branches may continue. Resolve the issue and
+start a new generation from the edited card when appropriate.
+
 In Canvas properties, choosing an image format clears any old separate
 ratio. On older cards, choose Remove old ratio to keep the current format
 and reference settings. Video quality and aspect ratio remain independent.
@@ -630,7 +656,7 @@ Duplicate/mixed-case hard arguments are rejected.
 Each media variant accepts one authorized submission per run. Repeated calls
 are rejected even with a new call ID. Chat verifies delayed media for up to
 60 more seconds. Check existing assets and provider status before starting
-another run. Expand progress to retry one failed branch or all incomplete
+another run. Expand progress to retry one eligible branch or all eligible
 steps. Unchanged successful inputs are reused. Approval cards show the agent
 and matching Canvas node when available. Text assignments also verify the
 actual complete configured connection, including Default. Result publication
@@ -881,8 +907,8 @@ returns when response headers arrive. Authentication/configuration errors stop;
 transient HTTP responses (including 429/5xx) retain the finite retry_count budget
 and honor Retry-After. Partial output uses a separate finite continuation budget;
 uncommitted tool calls are discarded rather than replayed. Auxiliary model calls
-(titles, recaps, reviewers) retain finite retries. retry_count = 0 disables all
-automatic retries and stream recovery.
+(titles, recaps, reviewers) retain finite retries. retry_count = 0 disables text
+and vision retries and stream recovery.
 
 Text and vision adapters are openai-chat-compatible, openai-responses and
 deepseek. Omitted adapters infer deepseek for provider = "deepseek" and
@@ -1108,7 +1134,7 @@ input limits are independent of the requested output duration.
 For long local references, the agent is instructed to honor requested ranges
 or select relevant motion, check duration with ffprobe and use FFmpeg via
 exec to write a new clip. It should verify the result, preserve originals
-and reference order, and retry once after correcting an explicit rejection.
+and reference order, and retry once after correcting an input format error.
 Do not resubmit an accepted or uncertain task. A claimed Canvas step requires
 the exact reference paths. Connect a replacement before starting a new run.
 Reference audio supports local MP3/WAV files or

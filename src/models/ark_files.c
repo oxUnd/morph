@@ -81,6 +81,13 @@ static int ark_files_request(struct model *model, const char *method, const char
 	const nb_http_response *response = result ? result->response : NULL;
 	if (!response || (response->status_code != 200 && response->status_code != 201 &&
 	    !(response->status_code == 204 && !strcmp(method, "DELETE")))) {
+		if (response && strcmp(method, "DELETE")) {
+			nb_buf detail NB_CLEANUP(nb_buf_destroy) = {0};
+			if (!nb_http_call_take_body(call, &detail, NULL))
+				model_media_failure_body(model, response->status_code,
+							 nb_buf_cstr(&detail));
+		}
+
 		nb_log_write(model->http.logger, NB_LOG_DEBUG, "Ark Files %s returned HTTP %d",
 			method, response ? response->status_code : 0);
 		return MORPH_ERR_API;
@@ -165,8 +172,11 @@ int ark_file_video_url_copy(struct ark_file_uploads *uploads, const char *path, 
 			return *out ? NB_OK : NB_ERR_NOMEM;
 		}
 
-		if (!strcmp(state, "failed"))
+		if (!strcmp(state, "failed")) {
+			model_media_failure(uploads->model, 200,
+				cJSON_GetObjectItemCaseSensitive(metadata, "error"));
 			return MORPH_ERR_API;
+		}
 
 		if (!strcmp(state, "active") && queried)
 			return NB_ERR_PROTOCOL;

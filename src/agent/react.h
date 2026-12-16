@@ -46,6 +46,7 @@ enum react_outcome {
 struct nb_log;
 
 struct react_step {
+	struct tool_failure failure;
 	enum react_step_type type;
 	int error_code;
 	struct tool_artifact *artifacts;
@@ -197,6 +198,7 @@ struct react_context {
 	char agent_id[256];
 	char turn_id[64];
 	int turn_id_user_set;
+	struct guardrail_recovery *local_recovery;
 	struct tool_runtime_context tool_runtime;
 	struct tool_runtime_models tool_models;
 };

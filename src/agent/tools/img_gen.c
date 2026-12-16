@@ -2,6 +2,7 @@
 #include "cJSON.h"
 #include <nb/cleanup.h>
 #include "agent/tool_runtime.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_model.h"
 #include "models/llm.h"
 #include "agent/tool_context.h"
@@ -352,12 +353,23 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		mask = mask_path;
 	}
 
+	for (int i = 0; i < reference_count; i++) {
+		int checked = guardrail_check_reference(result, references_to_send[i]);
+		if (checked) {
+			cJSON_Delete(root);
+			return checked;
+		}
+	}
+
 	int rc = image_gen_create_masked(ctx ? ctx->image_llm : NULL, prompt, NULL, size,
 					 reference_count > 0 ? references_to_send : NULL,
 					 reference_count, mask, output_dir, &img_res);
 	cJSON_Delete(root);
 
 	if (rc < 0) {
+		if (local.image_llm)
+			result->failure = local.image_llm->failure;
+
 		if (ctx && ctx->image_llm &&
 		    ctx->image_llm->last_error[0])
 			tool_result_success_format(result, "image generation failed: %s",
@@ -371,6 +383,7 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	if (edit.count) {
 		rc = img_regions_apply(&edit, &pinned_source, &img_res);
 		if (rc != NB_OK) {
+			result->failure.kind = TOOL_FAILURE_FATAL;
 			tool_result_error_copy(result, "region_composite_failed",
 				"Could not preserve pixels outside the selected regions.");
 			return rc;

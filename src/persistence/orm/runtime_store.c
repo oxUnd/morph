@@ -408,6 +408,147 @@ int runtime_video_visit(const struct runtime_video_scope *owner,
 	return rc;
 }
 
+/* Retain only opaque fingerprints, including the provider-scoped task key. */
+struct rejection_row {
+	int64_t session_id;
+	nb_str fingerprint;
+	int32_t kind;
+	nb_str task;
+	nb_str evidence;
+};
+
+static const struct norm_field rejection_fields[] = {
+	NORM_FIELD(struct rejection_row, session_id, NORM_TYPE_I64, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct rejection_row, fingerprint, 64, NORM_FIELD_PRIMARY_KEY),
+	NORM_FIELD(struct rejection_row, kind, NORM_TYPE_I32, 0),
+	NORM_TEXT_FIELD(struct rejection_row, task, 64, 0),
+	NORM_TEXT_FIELD(struct rejection_row, evidence, SIZE_MAX, 0),
+};
+static const struct norm_foreign_key rejection_keys[] = {
+	{.name = NB_STR_LIT("runtime_rejection_session_fk"),
+	 .fields = &runtime_video_session,
+	 .field_count = 1,
+	 .references = &session_model,
+	 .reference_fields = &runtime_session_id,
+	 .on_delete = NORM_FK_CASCADE},
+};
+static const struct norm_model rejection_model =
+	NORM_MODEL_WITH(struct rejection_row, "runtime_media_rejections",
+		rejection_fields, NORM_FOREIGN_KEYS(rejection_keys));
+
+int runtime_rejection_save(struct db *db, int64_t session, const char *key,
+			   int kind, const char *task, const char *evidence)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	const struct rejection_row row = {
+		.session_id = session, .fingerprint = nb_str_from_cstr(key),
+		.kind = kind, .task = nb_str_from_cstr(task),
+		.evidence = nb_str_from_cstr(evidence),
+	};
+	const size_t fields[] = {0, 1};
+	const struct norm_term reason = norm_term_excluded(norm_col(&rejection_model, 2));
+	const struct norm_term job = norm_term_excluded(norm_col(&rejection_model, 3));
+	const struct norm_term data = norm_term_excluded(norm_col(&rejection_model, 4));
+	const struct norm_assignment changes[] = {
+		{.column = norm_col(&rejection_model, 2), .expression = &reason},
+		{.column = norm_col(&rejection_model, 3), .expression = &job},
+		{.column = norm_col(&rejection_model, 4), .expression = &data},
+	};
+	const struct norm_conflict conflict = {
+		.action = NORM_CONFLICT_UPDATE, .fields = fields, .field_count = 2,
+		.set = changes, .set_count = NB_ARRAY_SIZE(changes),
+	};
+	const struct norm_insert_options options = {.conflict = &conflict};
+	int rc = orm_scope_begin(db, &scope);
+	if (rc)
+		return rc;
+
+	return orm_status(db, norm_insert(scope.connection, &rejection_model, &row,
+		&options, orm_scope_call(&scope), NULL, &error), &error);
+}
+
+int runtime_rejection_get(struct db *db, int64_t session, const char *key,
+			  int *kind)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_col(&rejection_model, 0), norm_i64(session)),
+		norm_eq(norm_col(&rejection_model, 1), orm_string(key)),
+	};
+	const struct norm_select_query query = {
+		.where = norm_and(conditions, NB_ARRAY_SIZE(conditions)),
+		.max_rows = 1, .max_bytes = SIZE_MAX,
+	};
+	int rc = orm_scope_begin(db, &scope);
+	if (rc)
+		return rc;
+
+	rc = orm_status(db, norm_select(scope.connection, &rejection_model,
+		&query, orm_scope_call(&scope), &rows, &error), &error);
+	if (!rc && norm_rows_count(rows)) {
+		const struct rejection_row *row = norm_rows_at(rows, 0);
+		*kind = row->kind;
+		return NB_OK;
+	}
+
+	*kind = 0;
+	return rc;
+}
+
+int runtime_rejection_evidence(struct db *db, int64_t session, const char *task, char **out)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_col(&rejection_model, 0), norm_i64(session)),
+		norm_eq(norm_col(&rejection_model, 3), orm_string(task)),
+	};
+	const struct norm_select_query query = {
+		.where = norm_and(conditions, NB_ARRAY_SIZE(conditions)),
+		.max_rows = 2, .max_bytes = SIZE_MAX,
+	};
+	int rc = orm_scope_begin(db, &scope);
+	if (rc)
+		return rc;
+
+	rc = orm_status(db, norm_select(scope.connection, &rejection_model,
+		&query, orm_scope_call(&scope), &rows, &error), &error);
+	if (!rc && norm_rows_count(rows)) {
+		const struct rejection_row *row = norm_rows_at(rows, 0);
+		*out = orm_text_copy(row->evidence);
+		if (!*out)
+			return NB_ERR_NOMEM;
+	}
+
+	return rc;
+}
+
+int runtime_rejection_remove(struct db *db, int64_t session, const char *task)
+{
+	if (!task || !*task)
+		return NB_ERR_INVAL;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_error error = {0};
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_col(&rejection_model, 0), norm_i64(session)),
+		norm_eq(norm_col(&rejection_model, 3), orm_string(task)),
+	};
+	const struct norm_delete_query query = {
+		.where = norm_and(conditions, NB_ARRAY_SIZE(conditions)),
+	};
+	int rc = orm_scope_begin(db, &scope);
+	if (rc)
+		return rc;
+
+	return orm_status(db, norm_delete(scope.connection, &rejection_model,
+		&query, orm_scope_call(&scope), NULL, &error), &error);
+}
+
 int runtime_store_init(struct db *db)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
@@ -415,7 +556,8 @@ int runtime_store_init(struct db *db)
 	const struct norm_schema_options options = {.if_not_exists = true};
 	const struct norm_model *const models[] = {
 		&runtime_turn_model, &runtime_instance_model, &runtime_settings_model,
-		&runtime_turn_order_model, &runtime_model_choice_model, &runtime_video_model};
+		&runtime_turn_order_model, &runtime_model_choice_model, &runtime_video_model,
+		&rejection_model};
 	int rc = orm_scope_begin(db, &scope);
 
 	if (rc != NB_OK)

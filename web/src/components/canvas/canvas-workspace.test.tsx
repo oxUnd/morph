@@ -998,6 +998,30 @@ describe("creative workspace integration", () => {
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
   });
+  it("shows review and dependency blockers without retrying them", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("art"), title: "Cover" },
+      { ...completedText("clip"), title: "Movie" },
+    ]);
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      remoteStatus: "failed",
+      total: 2,
+      steps: [
+        { node_id: "art", status: "failed", error_code: "media_privacy", retry: "never" },
+        { node_id: "clip", status: "failed", error_code: "dependency_blocked" },
+      ],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Cover" }), { key: "Enter" });
+    const bar = within(await screen.findByRole("region", { name: "Canvas notifications" }));
+    fireEvent.click(await bar.findByText("Review blocked"));
+    expect(bar.getByText(/Replace the rejected reference/)).toBeTruthy();
+    expect(bar.getByText(/Blocked by an upstream/)).toBeTruthy();
+    expect(bar.queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
   it("tidies dependencies from Canvas options in one undo step", async () => {
     mockCanvasSize();
     vi.mocked(api.listCanvas).mockResolvedValue({
