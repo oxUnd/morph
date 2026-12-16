@@ -65,6 +65,7 @@ struct controlled_agent {
 	char *workdir;
 	cJSON *write_paths;
 	cJSON *assignment;
+	cJSON *task;
 	int evidence_received;
 	nb_mutex *event_mutex;
 	int events_initialized;
@@ -352,6 +353,7 @@ static void agent_cleanup(struct controlled_agent **owner)
 		agent->child_state.destroy(agent->child_state.data);
 	cJSON_Delete(agent->write_paths);
 	cJSON_Delete(agent->assignment);
+	cJSON_Delete(agent->task);
 	cJSON_Delete(agent->pending_event);
 	nb_buf_cleanup(&agent->event_text);
 	if (agent->events_initialized)
@@ -1266,6 +1268,12 @@ static char *agent_report_copy(const struct react_context *react, int error)
 			      nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, error))
 			      ? 0
 			      : NB_ERR_NOMEM);
+	if (!rc && react && react->last_error_detail &&
+	    (!strcmp(react->outcome_reason, "task_binding_failed") ||
+	     !strcmp(react->outcome_reason, "task_output_failed")) &&
+	    !nb_buf_printf(&partial, "\n%s", react->last_error_detail))
+		rc = NB_ERR_NOMEM;
+
 	if (rc == 0 && report && *report)
 		rc = (nb_buf_printf(&partial,
 				    "\nPartial assistant report (not a completed review):\n%s",
@@ -1510,6 +1518,9 @@ static void *agent_worker(void *opaque)
 			agent->info.error_code = store_rc;
 			again = 0;
 		}
+		agent->runtime.task = NULL;
+		cJSON_Delete(agent->task);
+		agent->task = NULL;
 		if (again) {
 			free(agent->input);
 			agent->input = input;
@@ -1540,7 +1551,7 @@ static int execution_slots_used(struct agent_control *control, int64_t session)
 }
 
 static int start_agent(struct controlled_agent *agent, const char *input, const cJSON *args,
-		       const struct tool_runtime_context *runtime)
+		       const struct tool_runtime_context *runtime, cJSON **task)
 {
 	if (agent->control->interactions_blocked)
 		return NB_ERR_BUSY;
@@ -1607,6 +1618,10 @@ static int start_agent(struct controlled_agent *agent, const char *input, const 
 	agent->user_id = nb_charp_steal(&user);
 	agent->credit_session_id = nb_charp_steal(&credit);
 	agent->runtime = *runtime;
+	cJSON_Delete(agent->task);
+	agent->task = task ? cJSON_StealOwner(task) : NULL;
+	agent->runtime.task = agent->task;
+
 	/* The parent tool's scoped permit, callbacks and execution deadline
 	 * expire on return. The child owns an independent task deadline. */
 	agent->runtime.deadline_ms = 0;
@@ -1970,7 +1985,7 @@ int agent_control_shell_scope_copy(struct agent_control *control, const char *id
 
 static int spawn_agent(struct agent_control *control, const cJSON *args,
 		       const struct tool_runtime_context *runtime, const char *sender, int64_t root,
-		       cJSON *out)
+		       cJSON *out, cJSON **task)
 {
 	nb_buf session_name_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 	int session_name_status = NB_OK;
@@ -2084,7 +2099,7 @@ static int spawn_agent(struct agent_control *control, const cJSON *args,
 	if (rc == NB_OK && (!fork || !strcmp(fork, "all")))
 		rc = fork_history(control, runtime->memory_session_id, session.id);
 	if (rc == 0)
-		rc = start_agent(agent, message, args, runtime);
+		rc = start_agent(agent, message, args, runtime, task);
 	if (rc != 0) {
 		(void)session_delete(control->db, session.id);
 		return rc;
@@ -2393,8 +2408,44 @@ static int validate_arguments(const char *operation, const cJSON *args)
 int agent_control_call(struct agent_control *control, const char *operation, const cJSON *args,
 		       const struct tool_runtime_context *runtime, cJSON **out)
 {
-	if (!control || !operation || !cJSON_IsObject(args) || !runtime || !out || *out)
+	const char *diagnostic = NULL;
+	return agent_control_call_checked(control, operation, args, runtime, out, &diagnostic);
+}
+
+int agent_control_call_checked(struct agent_control *control, const char *operation,
+			       const cJSON *args, const struct tool_runtime_context *runtime,
+			       cJSON **out, const char **diagnostic)
+{
+	if (!control || !operation || !cJSON_IsObject(args) || !runtime || !out || *out ||
+	    !diagnostic)
 		return NB_ERR_INVAL;
+
+	*diagnostic = NULL;
+	cJSON *prepared NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	cJSON *task NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	if (control->tools && !strcmp(operation, "spawn_agent")) {
+		struct tool_handle handle NB_CLEANUP(tool_handle_release) = {0};
+		int lookup = tool_registry_task_acquire(control->tools, &handle);
+		if (lookup && lookup != NB_ERR_NOT_FOUND)
+			return lookup;
+
+		if (!lookup) {
+			prepared = cJSON_Duplicate(args, true);
+			if (!prepared)
+				return NB_ERR_NOMEM;
+
+			int status = handle.task_adapter->prepare(handle.user_data, prepared,
+								  runtime, &task, diagnostic);
+			if (status)
+				return status;
+
+			if (task && handle.disabled)
+				return NB_ERR_NOT_PERMITTED;
+
+			args = prepared;
+		}
+	}
+
 	if (validate_arguments(operation, args) != 0)
 		return NB_ERR_INVAL;
 	cJSON *result = cJSON_CreateObject();
@@ -2420,7 +2471,7 @@ int agent_control_call(struct agent_control *control, const char *operation, con
 		     : control->interactions_blocked ? NB_ERR_BUSY
 						     : budget_dispatch_locked(control);
 		if (rc == 0)
-			rc = spawn_agent(control, args, runtime, sender, root, result);
+			rc = spawn_agent(control, args, runtime, sender, root, result, &task);
 	} else if (rc == 0 && !strcmp(operation, "list_agents")) {
 		rc = agent_list_json_locked(control, args, sender, result);
 	} else if (rc == 0 && !strcmp(operation, "wait_agent")) {
@@ -2455,7 +2506,7 @@ int agent_control_call(struct agent_control *control, const char *operation, con
 				if (rc == 0)
 					rc = scope_assign(agent, args, runtime);
 				if (rc == 0)
-					rc = start_agent(agent, message, args, runtime);
+					rc = start_agent(agent, message, args, runtime, NULL);
 			} else if (!strcmp(operation, "followup_task") &&
 				   (cJSON_GetObjectItemCaseSensitive(args, "write_paths") ||
 				    cJSON_GetObjectItemCaseSensitive(args, "assignment")))

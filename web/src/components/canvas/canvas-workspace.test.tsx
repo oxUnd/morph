@@ -979,13 +979,18 @@ describe("creative workspace integration", () => {
       total: 2,
       steps: [
         { node_id: "done", status: "completed" },
-        { node_id: "failed", status: "failed" },
+        { node_id: "failed", status: "failed", error_code: "permission_denied" },
       ],
     });
     const retry = vi.spyOn(runner, "retryIncomplete").mockResolvedValue(undefined);
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Failed step" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Retry incomplete steps" }));
     expect(retry).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText("Workflow failed"));
+    expect(screen.getByText("Permission denied. Check the approval decision.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry branch Completed step" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry branch Failed step" }));
+    expect(retry).toHaveBeenLastCalledWith("failed");
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
   });

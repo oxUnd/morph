@@ -280,6 +280,11 @@ export const api = {
       },
     );
   },
+  canvasRun(sessionId: string, id: string): Promise<CanvasResource<CanvasRunState>> {
+    return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(id)}`, {
+      signal: canvasSignal(),
+    });
+  },
   canvasRuns(sessionId: string): Promise<{ items: CanvasResource<CanvasRunState>[] }> {
     return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs`, { signal: canvasSignal() });
   },

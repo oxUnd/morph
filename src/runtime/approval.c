@@ -1,4 +1,5 @@
 #include "runtime/approval.h"
+#include "runtime/client_internal.h"
 #include <nb/cleanup.h>
 
 #include "runtime/runtime_internal.h"
@@ -96,9 +97,11 @@ static int review_user(const struct tool_operation *operation, struct permission
 	approval_event(runtime, operation, "user", "begin", NULL);
 	if (operation->kind == TOOL_OP_TOOL_CALL && !operation->host && !operation->network &&
 	    ctx->react->hitl.approval_cb) {
-		enum hitl_verdict verdict =
-			ctx->react->hitl.approval_cb(operation->tool_name, operation->details_json,
-						     ctx->react->hitl.approval_user_data);
+		struct hitl_config *hitl = &ctx->react->hitl;
+		enum hitl_verdict verdict = hitl->approval_cb == runtime_client_hitl ?
+			runtime_client_tool_review(operation, hitl->approval_user_data) :
+			hitl->approval_cb(operation->tool_name, operation->details_json,
+					  hitl->approval_user_data);
 
 		out->verdict = verdict == HITL_APPROVE	? TOOL_OP_ALLOW
 			       : verdict == HITL_ALWAYS ? TOOL_OP_SESSION

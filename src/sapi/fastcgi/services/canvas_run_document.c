@@ -118,8 +118,11 @@ static int run_visit(const cJSON *document, const char *id, cJSON *visited, cJSO
 	if (strcmp(run_text(node, "kind"), "generation"))
 		return NB_OK;
 
-	char definition[65];
+	char definition[65], fixed[65];
 	int rc = canvas_run_definition(document, id, definition);
+	if (!rc)
+		rc = canvas_run_fixed_inputs(document, id, fixed);
+
 	if (rc)
 		return rc;
 
@@ -134,6 +137,7 @@ static int run_visit(const cJSON *document, const char *id, cJSON *visited, cJSO
 		return rc;
 
 	if (!cJSON_AddStringToObject(step, "definition", definition) ||
+	    !cJSON_AddStringToObject(step, "fixed_inputs", fixed) ||
 	    !cJSON_AddStringToObject(step, "node_id", id) ||
 	    !cJSON_AddStringToObject(step, "status", "pending") ||
 	    !cJSON_AddItemToArray(steps, step))
@@ -168,7 +172,8 @@ static const cJSON *run_file(const cJSON *document, const cJSON *item)
 	return id ? cJSON_GetObjectItemCaseSensitive(run_item(document, id), "file") : NULL;
 }
 
-static int run_fingerprint(const cJSON *document, const char *node_id, bool outputs, char out[65])
+static int run_fingerprint(const cJSON *document, const char *node_id, bool outputs,
+			   bool fixed, char out[65])
 {
 	const cJSON *node = run_item(document, node_id);
 	cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
@@ -182,6 +187,23 @@ static int run_fingerprint(const cJSON *document, const char *node_id, bool outp
 	if (settings &&
 	    !cJSON_AddItemToObject(payload, "settings", cJSON_Duplicate(settings, true)))
 		return NB_ERR_NOMEM;
+
+	if (fixed && settings) {
+		cJSON *copy = cJSON_GetObjectItemCaseSensitive(payload, "settings");
+		const char *const format[] = {"size", "ratio", "ratio_source", "duration",
+			"duration_source"};
+		for (size_t index = 0; index < NB_ARRAY_SIZE(format); index++)
+			cJSON_DeleteItemFromObjectCaseSensitive(copy, format[index]);
+
+		if (!*run_text(copy, "model_key"))
+			cJSON_DeleteItemFromObjectCaseSensitive(copy, "model_key");
+
+		if (cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(copy, "count")) == 1)
+			cJSON_DeleteItemFromObjectCaseSensitive(copy, "count");
+
+		if (!copy->child)
+			cJSON_DeleteItemFromObjectCaseSensitive(payload, "settings");
+	}
 
 	const cJSON *edges = cJSON_GetObjectItemCaseSensitive(document, "edges");
 	for (const cJSON *edge = edges ? edges->child : NULL; edge; edge = edge->next) {
@@ -227,12 +249,17 @@ static int run_fingerprint(const cJSON *document, const char *node_id, bool outp
 
 int canvas_run_fingerprint(const cJSON *document, const char *node_id, char out[65])
 {
-	return run_fingerprint(document, node_id, true, out);
+	return run_fingerprint(document, node_id, true, false, out);
 }
 
 int canvas_run_definition(const cJSON *document, const char *node_id, char out[65])
 {
-	return run_fingerprint(document, node_id, false, out);
+	return run_fingerprint(document, node_id, false, false, out);
+}
+
+int canvas_run_fixed_inputs(const cJSON *document, const char *node_id, char out[65])
+{
+	return run_fingerprint(document, node_id, false, true, out);
 }
 
 static void run_descriptor_cleanup(int *fd)
@@ -621,7 +648,8 @@ static int run_follow_value(cJSON *settings, const cJSON *info, const cJSON *con
 	double height = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(info, "aspect_height"));
 	const cJSON *values = cJSON_GetObjectItemCaseSensitive(controls, video ? "ratios" : "sizes");
 	const char *best = NULL;
-	double distance = 0.0300001;
+	/* Video models accept reference images at a different aspect ratio. */
+	double distance = video ? INFINITY : 0.0300001;
 	for (const cJSON *item = values ? values->child : NULL; item; item = item->next) {
 		const char *value = video ? cJSON_GetStringValue(item) : run_text(item, "value");
 		int x = 0, y = 0;
@@ -635,6 +663,9 @@ static int run_follow_value(cJSON *settings, const cJSON *info, const cJSON *con
 			distance = difference;
 		}
 	}
+
+	if (!best && video && !cJSON_GetArraySize(values))
+		return NB_OK;
 
 	if (!best) {
 		snprintf(error->message, sizeof(error->message),
@@ -852,20 +883,16 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 			return NB_ERR_NOMEM;
 
 		nb_buf_append_cstr(&prompt, "Use vid_depth locally. Never call vid_gen or "
-			"add a prompt or model_key for this step. After extraction, call "
-			"canvas_inspect with view=assets and match the returned MP4 filename "
-			"to its asset ID before calling canvas_result.\n");
-	} else if (*model_key)
-		nb_buf_printf(&prompt,
-			"\nUse configured model_key=%s for this modality. Pass this exact key to "
-			"media generation tools. For text, run in a Chat child with this model_key "
-			"and fork_turns=none. Never substitute a raw model name.\n", model_key);
-	else
-		nb_buf_append_cstr(&prompt,
-			"\nUse the configured default for this modality. Pass model_key=\"\" "
-			"and omit model in media calls. For text, spawn a Chat child with "
-			"fork_turns=none and "
-			"model_key=\"\" so it uses the configured default.\n");
+			"add a prompt or model_key for this step.\n");
+	} else if (!*tool) {
+		nb_buf_append_cstr(&prompt, "\nWrite the requested text yourself in this turn.\n");
+	} else if (*model_key) {
+		nb_buf_printf(&prompt, "\nPass the configured model_key=%s exactly to the "
+			      "media tool. Never substitute a raw model name.\n", model_key);
+	} else {
+		nb_buf_append_cstr(&prompt, "\nUse the configured default for this modality. "
+			"Pass model_key=\"\" and omit model in media calls.\n");
+	}
 
 	if (!depth && !strcmp(run_text(node, "modality"), "video")) {
 		const char *resolution = run_text(settings, "size");
@@ -1105,7 +1132,7 @@ int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON 
 		"and exact mask or regions for local edits. "
 		"Create exactly one variant in this turn. "
 		"Do not substitute an unsupported parameter silently: report it. "
-		"Record the chosen generated asset with canvas_result before finishing.\n",
+		"Chat retains the generated asset or final text on automatic dispatch.\n",
 		files);
 	if (!nb_buf_ok(&prompt))
 		return NB_ERR_NOMEM;

@@ -486,8 +486,8 @@ Create from selection includes the selected cards. Click the up arrow or
 press Enter to send to this Chat. Shift-Enter adds a line.
 A rejected submission keeps the draft. Chat is instructed to
 infer output types, add one card per task or alternative in a batch and
-immediately run those cards together. Each task goes to a separate child
-agent. Cards show the same queue and progress as Generate once the run
+immediately run those cards together. Chat can handle one output directly or
+assign ready branches to workers. Cards show the same queue and progress as Generate once the run
 starts. Results fill the original cards.
 For a key visual and a video of the same concept, Create asks Chat to
 connect the image to the video by default. Both cards can appear together.
@@ -517,8 +517,10 @@ another result updates the next run. Video model changes keep manual choices.
 Output type changes reset them.
 
 Canvas reads local media with ffprobe. It rounds output length to the nearest
-whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
-Choose another value or model if no match exists. Input clips use their actual
+whole second (11.96s becomes 12s). Image output sizes must match within
+3 percent. Video follows the nearest supported ratio or the model default
+when no ratios are listed. A 2:3 cover maps to 3:4 when available. Choose
+9:16 explicitly for a vertical short. The source stays unchanged. Input clips use their actual
 lengths. Each clip and each type's total must fit even with a shorter output.
 For an oversized video, open Trim a copy, set start and length in seconds,
 then choose Use trimmed copy. Local FFmpeg replaces only this reference.
@@ -544,9 +546,13 @@ reduce accidental browser history navigation.
 During preview and submission the server checks dependencies in order. It marks
 a completed input as reused when its fingerprint still matches, its result is
 available and its own dependencies are reusable. Explicit targets always run.
-Chat workers skip reused steps. The server rechecks reused inputs at claim time.
-If canvas_run reports canvas_dependency_pending, finish the named dependency
-before claiming the downstream step again. A revision conflict requires a fresh
+Chat skips reused steps and rechecks them at dispatch. The runtime binds each
+worker to its step, supplies its references and saves the verified media or
+complete final text. This internal handoff requires no separate approval.
+Generation tools still follow normal permissions. Before the first variant
+starts, pending media steps can pick up validated format and duration edits.
+A change to the prompt, model or connections requires a new run. Wait for
+the named dependency on canvas_dependency_pending. A revision conflict requires a fresh
 inspection of the board.
 
 The floating workflow bar shows the current activity and elapsed time in
@@ -603,11 +609,17 @@ Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.
 Chat is the only entry point for generation execution. Canvas submits creative
-intent to its owning conversation; every new step/variant executes in an existing
-Chat child-agent turn. The root Chat agent coordinates and skips reused
-dependencies. Claimed media steps bind their required tool, model and hard
+intent to its owning conversation. One ready output can run directly in Chat
+with direct=true. For branches, pass canvas_run_id and canvas_node_id to
+spawn_agent. Use a fresh worker for each variant. Media steps bind their required tool, model and hard
 parameters to the ordinary tool permission path and verify output provenance.
-Duplicate/mixed-case hard arguments are rejected. Text claims also verify the
+Duplicate/mixed-case hard arguments are rejected.
+Each media variant accepts one authorized submission per run. Repeated calls
+are rejected even with a new call ID. Chat verifies delayed media for up to
+60 more seconds. Check existing assets and provider status before starting
+another run. Expand progress to retry one failed branch or all incomplete
+steps. Unchanged successful inputs are reused. Approval cards show the agent
+and matching Canvas node when available. Text assignments also verify the
 actual complete configured connection, including Default. Result publication
 and run progress commit atomically; a cancelled claim cannot publish a late result.
 New runs freeze generation dependencies at acceptance for readiness and branch

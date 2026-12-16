@@ -323,7 +323,7 @@ cmake --install build --prefix /usr/local
 boolean `canvas_create: true`. Chat receives instructions to inspect the board,
 batch cards through `canvas_apply`, immediately queue them through the same
 execution service as Generate via `canvas_run` and
-delegate each task to a distinct child for claim and `canvas_result`. History
+bind ready steps to Chat workers or handle one output directly. History
 shows the original brief. The Create menu opens typed generation settings.
 The brief asks Chat to connect a shared key visual to its video in that batch
 unless the user specifies otherwise. Only recorded edges gate claims. A
@@ -456,9 +456,8 @@ Twenty browser templates coexist with synced personal/board templates. Original
 files survive card removal.
 
 Typed text/image/video/audio graphs run selected dependencies or all nodes through
-the owning conversation's Chat turn, approvals and quotas. Every new step/variant
-executes in an existing Chat child-agent turn; the root coordinates and may reuse
-completed dependencies. There is no Canvas model loop or generation scheduler.
+the owning conversation's Chat turn, approvals and quotas. A single output can run directly in Chat.
+Delegate parallel branches and additional variants to fresh workers. There is no Canvas model loop or generation scheduler.
 Claims bind required tools, configured model keys, selected hard parameters and
 exact references/masks to the worker/turn. The inherited ordinary tool guard
 rejects mismatches before provider calls; media result recording verifies the
@@ -560,9 +559,29 @@ select version, mark final, dependency layout, or standalone undo. File metadata
 layout are supplied by the server; files must belong to this owner/conversation.
 Creation refs allow later actions to use `@ref` in the same batch. Existing assets
 and connections are reused. Names persist for all card kinds and exports.
-`canvas_run({run_id,node_id})` claims a ready step in a Chat child and returns its
-structured contract. The root may only reuse completed inputs. `canvas_result`
-records that child's own approved output without marking final. POST
+Use `direct:true` on a single-output submission or on an existing
+`canvas_run({run_id,node_id,direct:true})` in the owning turn. Pass
+`canvas_run_id` and `canvas_node_id` to `spawn_agent` for ready branches.
+Chat binds inputs, verifies media provenance and saves the generated asset
+or final text. Manual `canvas_result` remains available for explicit selection.
+
+A single pending media output with one variant uses `dispatch=direct`. Chat
+uses `canvas_run` with `direct=true`. A second generation call for the same
+run, node and variant returns `duplicate_submission` even with a new call ID.
+A new run is a separate submission. Check the provider job before retrying.
+The existing run observer checks delayed assets for 60 additional seconds
+using the original turn, agent, tool call and generation contract. It never
+starts a generation. Approval cards identify the requester and matching
+node when known. A missing association does not change approval policy.
+
+Expand progress to retry one failed branch. POST `/api/canvas/:session/runs`
+with a fresh request ID, current revision, `retry_of` set to the failed or
+cancelled run ID and `node_ids` selecting unfinished targets. Verified
+dependencies are reused. Changed completed dependencies require a fresh
+plan. Partially completed variants resume at the saved index if their
+inputs still match. Poll the individual run by ID while active.
+Pending video steps follow the closest supported aspect ratio. Format edits
+are validated before dispatch and do not change frozen dependencies. POST
 `/api/canvas/:session/runs/:run/cancel` accepts optional `{node_id:...}` for branch
 cancellation; without it, the entire owning Chat turn is stopped. Invalid or
 unknown selectors return 400 instead of broadening the cancellation scope.

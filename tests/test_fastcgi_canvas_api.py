@@ -241,6 +241,14 @@ def verify_follow(call, endpoint, auth):
     route = f'/api/canvas/{session}'
     clips = {}
     with tempfile.TemporaryDirectory() as folder:
+        cover = Path(folder) / 'cover.png'
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                        'color=s=1664x2496', '-frames:v', '1', str(cover)], check=True, timeout=10)
+        status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/files',
+                              cover.read_bytes(), query='name=cover.png',
+                              extra={**auth, 'CONTENT_TYPE': 'application/octet-stream'})
+        assert status == 201, raw
+        clips['cover'] = json.loads(raw)
         for seconds in (12, 10, 16, 3):
             name = f'clip-{seconds}.mp4'
             path = Path(folder) / name
@@ -263,7 +271,8 @@ def verify_follow(call, endpoint, auth):
             key = f'input-{index}'
             board['items'].append(dict(id=key, kind='file', file=clips[length],
                                        x=0, y=300*index, width=300, height=260))
-            board['edges'].append(dict(id='edge-'+key, source=key, target='result', type='video'))
+            board['edges'].append(dict(id='edge-'+key, source=key, target='result',
+                                       type='image' if length == 'cover' else 'video'))
         status, _, raw = call(endpoint, 'PUT', route, board,
                               extra={**auth, 'HTTP_IF_MATCH': revision})
         assert status == 200, raw
@@ -277,8 +286,11 @@ def verify_follow(call, endpoint, auth):
             return
         status, _, raw = call(endpoint, 'POST', route+'/plan', data, extra=auth)
         assert status == 200, (status, raw)
+        assert json.loads(raw)['steps'][-1]['dispatch'] == 'direct', raw
         return json.loads(raw)['steps'][-1]['resolved_settings']
 
+    assert plan(['cover'], {}) == dict(ratio='3:4')
+    assert plan(['cover'], dict(ratio='9:16', duration=10)) == dict(ratio='9:16', duration=10)
     assert plan([12], {}) == dict(duration=12, ratio='16:9')
     assert plan([10], {})['duration'] == 10
     assert plan([12], dict(duration=8, ratio='9:16')) == dict(duration=8, ratio='9:16')
@@ -545,7 +557,8 @@ def verify_canvas_runs(call, endpoint, auth, owner):
             return (f'spawn-{name}', 'spawn_agent', {
                 'task_name': name, 'message': f'Canvas worker {name}',
                 'fork_turns': 'none',
-                **({'model_key': 'alternate'} if name == 'first' else {})})
+                **({'model_key': 'alternate', 'canvas_run_id': run['id'],
+                    'canvas_node_id': name} if name == 'first' else {})})
 
         tools(release, [('question', 'ask_user', {'question': 'Canvas direction?',
             'choices': ['Warm', 'Cool'], 'selection_mode': 'single',
@@ -563,6 +576,11 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         assert status == 202, (status, raw)
         body, release = harness.Model.requests.get(timeout=8)
         held.append(release)
+        tools(release, [('missing-node', 'spawn_agent', {
+            'task_name': 'first', 'message': 'Do not start', 'canvas_run_id': run['id']})])
+        body, release = harness.Model.requests.get(timeout=8)
+        held.append(release)
+        assert 'canvas_node_id' in body['messages'][-1]['content'], body['messages'][-1]
         tools(release, [child('first'), child('second')])
         stages = {}
         children = []
@@ -574,15 +592,22 @@ def verify_canvas_runs(call, endpoint, auth, owner):
             worker = next((name for name in ['first', 'second']
                            if users[-1].endswith('Canvas worker ' + name)), None)
             if worker:
+                if worker == 'first':
+                    assert 'Workflow first' in users[-1] and 'already bound' in users[-1], users
                 children.append((worker, release))
                 assert body['model'] == ('canvas-alternate-text' if worker == 'first' else 'api-test'), body
             else:
                 tools(release, [('collect', 'wait_agent', {'timeout_ms': 5000})])
+        finished = set()
         for name, release in children:
+            if name == 'first':
+                release.delta = {'content': 'Branch first output'}
+                release.set()
+                held.remove(release)
+                finished.add(name)
+                continue
             tools(release, [('claim-' + name, 'canvas_run', {'run_id': run['id'], 'node_id': name})])
             stages[name] = 'claimed'
-
-        finished = set()
         root_done = False
         deadline = time.monotonic() + 15
         while not root_done and time.monotonic() < deadline:
@@ -627,6 +652,7 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         assert value['status'] == 'cancelled' and value['completed'] == 2, value
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
         nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
+        assert nodes['first']['output_text'] == 'Branch first output', nodes['first']
         assert len(nodes['first']['versions']) == len(nodes['second']['versions']) == 1, nodes
         assert all(event[1] != 'canvas.turn.event' for event in stream.events), stream.events
         assert any(event[1] == 'tool_call' and event[2].get('tool') == 'spawn_agent' for event in stream.events), stream.events
@@ -718,7 +744,8 @@ def verify_canvas_runs(call, endpoint, auth, owner):
             ('spawn-cancel-' + name, 'spawn_agent', {
                 'task_name': 'cancel-' + name, 'message': 'Cancellable Canvas ' + name,
                 'fork_turns': 'none',
-                **({'model_key': 'alternate'} if name == 'first' else {})})
+                **({'model_key': 'alternate', 'canvas_run_id': run['id'],
+                    'canvas_node_id': name} if name == 'first' else {})})
             for name in ['first', 'second']])
         ready = {}
         stages = {}
@@ -811,8 +838,38 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         assert value['status'] == 'cancelled' and value['completed'] == 1, value
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
         nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
+        assert nodes['first']['output_text'] == 'Branch first output', nodes['first']
         assert len(nodes['first']['versions']) == 1, nodes
         assert nodes['second']['output_text'] == 'Independent branch survived', nodes
+        # A matching single-output request can finish in Chat without a child.
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        saved = json.loads(raw)['nodes'][0]
+        retry = {'request_id': 'retry-preview', 'revision': saved['revision'],
+                 'node_ids': ['first'], 'retry_of': run['id']}
+        status, _, raw = call(endpoint, 'POST', route + '/plan', retry, extra=auth)
+        assert status == 200 and [s['node_id'] for s in json.loads(raw)['steps']] == ['first'], raw
+        retry['node_ids'] = ['second']
+        status, _, raw = call(endpoint, 'POST', route + '/plan', retry, extra=auth)
+        assert status == 400 and 'saved dependency' in json.loads(raw)['error'], raw
+        status, _, raw = call(endpoint, 'POST', route + '/runs', {
+            'request_id': 'direct-text', 'revision': saved['revision'],
+            'node_ids': ['second']}, extra=auth)
+        assert status == 200, raw
+        direct = json.loads(raw)
+        body, release = harness.Model.requests.get(timeout=8)
+        held.append(release)
+        tools(release, [('direct', 'canvas_run', {
+            'run_id': direct['id'], 'node_id': 'second', 'direct': True})])
+        body, release = harness.Model.requests.get(timeout=8)
+        held.append(release)
+        assert 'already bound' in body['messages'][-1]['content'], body['messages'][-1]
+        release.delta = {'content': 'Direct Chat output'}
+        release.set()
+        held.remove(release)
+        stream.wait('turn_end', turn=direct['value']['turn_id'])
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
+        assert nodes['second']['output_text'] == 'Direct Chat output', nodes['second']
         print('PASS: empty Canvas requests run through one Chat turn, parallel Chat agents use configured models, questions/processes recover, cancellation retains outputs, and dependency reuse plus two variants complete')
         print('PASS: cancelling a claimed child branch leaves its independent sibling and owning Chat turn running')
     finally:

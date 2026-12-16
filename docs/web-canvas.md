@@ -129,7 +129,9 @@ another result updates the next run. Video model changes keep manual choices.
 Output type changes reset them.
 
 Canvas reads local media with ffprobe. It rounds output length to the nearest
-whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
+whole second (11.96s becomes 12s) and matches image sizes within 3 percent.
+Video follows the closest supported aspect ratio or the model default if
+no ratios are listed. A manual setting takes precedence.
 Choose another value or model if no match exists. Input clips use their actual
 lengths. Each clip and each type's total must fit even with a shorter output.
 For an oversized video, open Trim a copy, set start and length in seconds,
@@ -149,9 +151,9 @@ reduce accidental browser history navigation.
 During preview and submission the server checks dependencies in order. It marks
 a completed input as reused when its fingerprint still matches, its result is
 available and its own dependencies are reusable. Explicit targets always run.
-Chat workers skip reused steps. The server rechecks reused inputs at claim time.
+Chat workers skip reused steps. The server rechecks reused inputs at dispatch.
 If canvas_run reports canvas_dependency_pending, finish the named dependency
-before claiming the downstream step again. A revision conflict requires a fresh
+before dispatching the downstream step again. A revision conflict requires a fresh
 inspection of the board.
 
 The floating workflow bar shows the current activity and elapsed time in
@@ -363,15 +365,14 @@ Create, Finals and Close stay on the single-row top bar.
 - Chat is the only generation executor. Canvas starts a normal turn in its owning
   conversation, including an empty conversation. Process/tool events, approvals and
   cancellation use the ordinary Chat lifecycle. Canvas never owns an LLM loop or
-  starts hidden runtime sessions. Every new generation step/variant executes in a
-  Chat child-agent turn under configured agent/account limits. The root coordinates
-  and skips reused steps, but cannot claim new execution.
+  starts hidden runtime sessions. A single ready output can run in the owning
+  Chat turn. Delegate independent branches and variants to fresh workers.
   Configured text aliases use spawn_agent with fork_turns=none and model_key;
   idle workers can receive followup_task for a fresh turn. Text claims verify the
   actual complete configured connection, including the configured default.
 - Server resources retain the dependency plan, claimed steps, variant index,
-  settings and exact chosen result. Workers claim ready steps with canvas_run and
-  persist their own output with canvas_result. Claims also bind a structured
+  settings and exact chosen result. Chat binds each worker before the first
+  model request and saves the verified output. The binding includes a structured
   required tool/parameter contract to the worker/turn. The normal inherited tool
   guard rejects wrong tools, changed or unselected hard-parameter overrides,
   raw-model substitution and unselected reference/mask inputs before provider calls.
@@ -573,12 +574,35 @@ declaration before retrying the batch.
 (or null), and `set_reference` updates an edge’s role and strength. These changes
 use the same atomic revision and invalidation rules. `canvas_plan` previews a
 revision-bound run; `canvas_run` prepares it inside the active root Chat turn, then
-Chat children claim ready steps with run_id/node_id and receive structured contracts.
-The root skips reused inputs and cannot claim new execution. It never executes
-a model. `canvas_result` records the claiming agent turn's text or exact ready
+Chat dispatches ready steps through `spawn_agent` with `canvas_run_id` and
+`canvas_node_id`. Use `direct:true` for a single ready target with a matching
+model. Chat records final text or verified assets automatically. For explicit
+selection `canvas_result` records the executing turn's text or exact ready
 artifact from an approved call with matching hard parameters. Chat's existing
 agents provide parallelism and cancellation.
-It requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
+
+FastCGI registers the Canvas fields and lifecycle callbacks with the built-in
+`canvas_run` tool before Chat registers `spawn_agent`. The worker owns the
+assignment for its initial turn only. Follow-ups do not rebind the step.
+Registries without this adapter expose the ordinary spawn schema.
+
+A single pending media output with one variant uses `dispatch=direct`. Chat
+uses `canvas_run` with `direct=true`. A second generation call for the same
+run, node and variant returns `duplicate_submission` even with a new call ID.
+A new run is a separate submission. Check the provider job before retrying.
+The existing run observer checks delayed assets for 60 additional seconds
+using the original turn, agent, tool call and generation contract. It never
+starts a generation. Approval cards identify the requester and matching
+node when known. A missing association does not change approval policy.
+
+Expand progress to retry one failed branch. POST `/api/canvas/:session/runs`
+with a fresh request ID, current revision, `retry_of` set to the failed or
+cancelled run ID and `node_ids` selecting unfinished targets. Verified
+dependencies are reused. Changed completed dependencies require a fresh
+plan. Partially completed variants resume at the saved index if their
+inputs still match. Poll the individual run by ID while active.
+
+`canvas_apply` requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
 operations are `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`,
 `move`, `resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
 `select_version`, `mark_final`, `layout` and standalone `undo`. Each has an explicit schema;

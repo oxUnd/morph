@@ -131,6 +131,9 @@ int agent_control_events_copy(struct agent_control *control, const char *id, cha
 void agent_control_free_events(char **items, int count);
 
 /* Codex MultiAgentV2 tool operations. Outputs must be empty. */
+int agent_control_call_checked(struct agent_control *control, const char *operation,
+			       const cJSON *args, const struct tool_runtime_context *runtime,
+			       cJSON **out, const char **diagnostic);
 int agent_control_call(struct agent_control *control, const char *operation, const cJSON *arguments,
 		       const struct tool_runtime_context *runtime, cJSON **out);
 /* Owner-thread safe point. Drains persisted mailbox into an independent string. */

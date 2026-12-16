@@ -388,8 +388,27 @@ static void approval_decisions(cJSON *request)
 	cJSON_AddItemToObject(request, "allowed_decisions", choices);
 }
 
+static void approval_source(cJSON *request, const struct tool_operation *operation)
+{
+	if (operation->agent_id && *operation->agent_id)
+		cJSON_AddStringToObject(request, "agent_id", operation->agent_id);
+
+	if (operation->source_turn_id && *operation->source_turn_id)
+		cJSON_AddStringToObject(request, "source_turn_id", operation->source_turn_id);
+}
+
 enum hitl_verdict runtime_client_hitl(const char *tool, const char *args, void *data)
 {
+	struct tool_operation operation = {
+		.tool_name = tool, .details_json = args, .agent_id = "/root",
+	};
+	return runtime_client_tool_review(&operation, data);
+}
+
+enum hitl_verdict runtime_client_tool_review(const struct tool_operation *operation, void *data)
+{
+	const char *tool = operation->tool_name;
+	const char *args = operation->details_json;
 	struct runtime_client_lane *lane = data;
 	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *reply NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -398,6 +417,9 @@ enum hitl_verdict runtime_client_hitl(const char *tool, const char *args, void *
 
 	cJSON_AddStringToObject(request, "tool_name", tool ? tool : "");
 	cJSON_AddStringToObject(request, "arguments_json", args ? args : "{}");
+	if (operation->reason && *operation->reason)
+		cJSON_AddStringToObject(request, "reason", operation->reason);
+	approval_source(request, operation);
 	approval_decisions(request);
 	if (runtime_client_interaction_request(lane, "tool_approval", request,
 		NULL, 0, &reply) != 0)
@@ -432,6 +454,7 @@ enum tool_operation_verdict runtime_client_approval(const struct tool_operation 
 	cJSON_AddBoolToObject(request, "host", operation->host);
 	cJSON_AddBoolToObject(request, "network", operation->network);
 	cJSON_AddNumberToObject(request, "path_access", operation->path_access);
+	approval_source(request, operation);
 	approval_decisions(request);
 	if (runtime_client_interaction_request(lane, "operation_approval", request,
 		NULL, 0, &reply) != 0)

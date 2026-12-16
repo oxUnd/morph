@@ -89,6 +89,7 @@ export class CanvasWorkflow {
   private controller: AbortController | null = null;
   private turnId: string | null = null;
   private remoteId: string | null = null;
+  private failedRun?: CanvasResource<CanvasRunState>;
   private remoteTimer: ReturnType<typeof setTimeout> | null = null;
   private remoteRelease: (() => void) | null = null;
   private remoteSubmitting = false;
@@ -520,6 +521,7 @@ export class CanvasWorkflow {
     const value = record.value;
     const running = ["queued", "running", "cancelling"].includes(value.status);
     this.remoteId = running ? record.id : null;
+    this.failedRun = ["failed", "cancelled"].includes(value.status) ? record : undefined;
     this.update({
       running,
       remoteStatus: value.status,
@@ -562,11 +564,16 @@ export class CanvasWorkflow {
     this.remoteSyncing = true;
     const epoch = this.remoteEpoch;
     try {
-      const result = await api.canvasRuns(this.stream.id);
-      const record =
-        result.items.find((item) =>
-          ["queued", "running", "cancelling"].includes(item.value.status),
-        ) ?? result.items[0];
+      const record = this.remoteId
+        ? await api.canvasRun(this.stream.id, this.remoteId)
+        : await api
+            .canvasRuns(this.stream.id)
+            .then(
+              ({ items }) =>
+                items.find((item) =>
+                  ["queued", "running", "cancelling"].includes(item.value.status),
+                ) ?? items[0],
+            );
       if (record && epoch === this.remoteEpoch) this.acceptRemote(record);
       if (!store.getSnapshot().live || record) await store.sync();
     } catch (error) {
@@ -582,14 +589,29 @@ export class CanvasWorkflow {
       this.remoteSyncing = false;
     }
   };
-  retryIncomplete = async () => {
+  retryIncomplete = async (nodeId?: string) => {
     if (this.state.running) return;
     const targets = this.state.steps
-      .filter((step) => !["completed", "reused"].includes(step.status))
+      .filter(
+        (step) =>
+          (!nodeId || nodeId === step.node_id) && !["completed", "reused"].includes(step.status),
+      )
       .map((step) => step.node_id);
-    if (targets.length) await this.run(targets);
+    if (!targets.length) return;
+    const prior = this.failedRun;
+    if (!prior) return this.run(targets);
+    const request = prior.value.request;
+    const revision =
+      request.revision_node && request.revision_version && targets.includes(request.revision_node)
+        ? { nodeId: request.revision_node, versionId: request.revision_version }
+        : undefined;
+    await this.runRemote(targets, revision, prior.id);
   };
-  private async runRemote(targets: string[], revision?: { nodeId: string; versionId: string }) {
+  private async runRemote(
+    targets: string[],
+    revision?: { nodeId: string; versionId: string },
+    retryOf?: string,
+  ) {
     const store = this.stream.canvas;
     if (this.state.running || this.remoteSubmitting) return;
     if (store.getSnapshot().role !== "owner") {
@@ -628,6 +650,7 @@ export class CanvasWorkflow {
           request_id: crypto.randomUUID(),
           revision: store.getRevision(),
           node_ids: targets,
+          ...(retryOf ? { retry_of: retryOf } : {}),
           ...(revision
             ? { revision_node: revision.nodeId, revision_version: revision.versionId }
             : {}),

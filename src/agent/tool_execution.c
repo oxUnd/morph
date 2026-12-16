@@ -183,10 +183,13 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	rc = tool_registry_validate_call(reg, name, args_json, result->runtime, false);
 	if (rc) {
 		tool_handle_release(&handle);
-		result_rc = tool_result_error_copy(result, "tool_constraint_violation",
-			"This call does not match the active task's claimed model, inputs or "
-			"generation parameters. Claim the correct step and use its exact "
-			"tool_parameters before retrying. No tool side effect was started.");
+		result_rc = rc == NB_ERR_EXISTS ?
+			tool_result_error_format(result, "duplicate_submission",
+				"%s: this output already has a submission. Check its status "
+				"and retained assets. Do not resubmit.", name) :
+			tool_result_error_format(result, "tool_constraint_violation",
+				"%s: use the assigned model, inputs and exact tool_parameters. "
+				"Check task status before retrying. No side effect started.", name);
 		if (!result_rc)
 			result_rc = tool_result_finalize(result);
 
@@ -207,6 +210,8 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 		struct tool_operation operation = {
 			.review_out = &review,
 			.kind = TOOL_OP_TOOL_CALL,
+			.agent_id = result->runtime ? result->runtime->agent_id : NULL,
+			.source_turn_id = result->runtime ? result->runtime->turn_id : NULL,
 			.tool_name = name,
 			.principal = name,
 			.action = args_json,
@@ -239,6 +244,10 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 			validation.permission_context = handle.permission_context;
 
 		rc = tool_registry_validate_call(reg, name, args_json, &validation, true);
+		if (rc == NB_ERR_EXISTS)
+			tool_result_error_format(result, "duplicate_submission",
+				"%s: another submission already owns this output. "
+				"Check its status. Do not resubmit.", name);
 	}
 
 	if (rc == 0)

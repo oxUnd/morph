@@ -187,9 +187,10 @@ export function followSettings(
         display = target ? format(target) : msg("common.unknown");
         if (!target)
           errors.push(msg("canvas.cannotReadFromChooseAValue", { 0: name, 1: selected.label }));
+        else if (video && !duration && !supported.length) display = fallback;
         else if (
           !match ||
-          (!duration && Math.abs(ratioOf(target) / ratioOf(match) - 1) > 0.0300001)
+          (!duration && !video && Math.abs(ratioOf(target) / ratioOf(match) - 1) > 0.0300001)
         ) {
           if (duration) {
             const below = supported.filter((v) => Number(v) < Number(target)).at(-1);

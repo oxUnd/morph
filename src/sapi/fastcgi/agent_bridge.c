@@ -892,7 +892,16 @@ int fcgi_bridge_action(struct fcgi_bridge *bridge, const char *user, const char 
 int fcgi_bridge_snapshot(struct fcgi_bridge *bridge, const char *user, const char *session,
 			 cJSON **out)
 {
-	return fcgi_bridge_session_request(bridge, user, session, "session.subscribe", NULL, out);
+	int rc = fcgi_bridge_session_request(bridge, user, session, "session.subscribe", NULL, out);
+	if (rc)
+		return rc;
+
+	cJSON *pending = cJSON_GetObjectItemCaseSensitive(*out, "pending_interactions");
+	for (cJSON *item = pending ? pending->child : NULL; item; item = item->next)
+		canvas_approval_source(bridge->store, session, user,
+				       cJSON_GetObjectItemCaseSensitive(item, "request"));
+
+	return NB_OK;
 }
 
 static int bridge_configuration(struct fcgi_bridge *bridge, const char *state_path)

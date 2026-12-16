@@ -2626,8 +2626,11 @@ TEST_F(MockLlmTest, ToolFailThenFinal) {
 }
 
 TEST_F(MockLlmTest, InvalidToolArgumentsAreReplayedSafelyAndRetried) {
-	tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "json_tool", "Requires a JSON object",
-			     "{}", json_object_tool_fn, nullptr, nullptr);
+	ASSERT_EQ(tool_register_borrow(TOOL_ORIGIN_BUILTIN, &tools, "json_tool",
+		"Requires a JSON object",
+		R"({"type":"object","properties":{"ok":{"type":"boolean"}},
+"required":["ok"],"additionalProperties":false})",
+		json_object_tool_fn, nullptr, nullptr), NB_OK);
 	const char *responses[] = {
 		"Thought: malformed.\nAction: json_tool({not-json)\n",
 		"Thought: correct arguments.\nAction: json_tool({\"ok\":true})\n",

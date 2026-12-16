@@ -152,6 +152,68 @@ TEST_F(AgentControlTest, ReplacesLegacyToolsAndUsesCodexSchemas)
 		  NB_ERR_INVAL);
 }
 
+TEST_F(AgentControlTest, PlatformAssignmentOnlyAppliesToInitialTurn)
+{
+	const auto *spawn = tool_borrow(&tools, "spawn_agent");
+	ASSERT_NE(spawn, nullptr);
+	EXPECT_EQ(strstr(spawn->desc.input_schema, "canvas_"), nullptr);
+	EXPECT_EQ(strstr(spawn->desc.input_schema, "ticket"), nullptr);
+	const char *args = R"({"task_name":"reader","message":"read","ticket":"alpha"})";
+	EXPECT_EQ(call("spawn_agent", args), NB_ERR_INVAL);
+
+	static const struct tool_task_adapter adapter = {
+		"project",
+		[](cJSON *fields) -> int {
+			auto *field = cJSON_AddObjectToObject(fields, "ticket");
+			return field && cJSON_AddStringToObject(field, "type", "string")
+				? NB_OK : NB_ERR_NOMEM;
+		},
+		[](void *, cJSON *fields, const tool_runtime_context *, cJSON **task,
+		   const char **) -> int {
+			*task = cJSON_DetachItemFromObjectCaseSensitive(fields, "ticket");
+			return NB_OK;
+		},
+		[](void *, const tool_runtime_context *ctx, nb_buf *input) -> int {
+			EXPECT_STREQ(cJSON_GetStringValue(ctx->task), "alpha");
+			return nb_buf_append_cstr(input, "Project brief") ? NB_OK : NB_ERR_NOMEM;
+		},
+		[](void *data, const tool_runtime_context *ctx, const char *answer,
+		   const react_step *) -> int {
+			EXPECT_STREQ(cJSON_GetStringValue(ctx->task), "alpha");
+			EXPECT_STREQ(answer, "child result");
+			++*static_cast<int *>(data);
+			return NB_OK;
+		},
+	};
+	int completed = 0;
+	struct tool_spec spec{};
+	spec.origin = TOOL_ORIGIN_BUILTIN;
+	spec.name = adapter.name;
+	spec.description = "Project tasks";
+	spec.input_schema = TOOL_EMPTY_INPUT_SCHEMA;
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.flags = TOOL_FLAG_READONLY;
+	spec.user_data = &completed;
+	spec.task_adapter = &adapter;
+	spec.exec = [](const char *, struct tool_result *result, void *) {
+		return tool_result_success_text_copy(result, "ok");
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), NB_OK);
+	ASSERT_EQ(multi_agents_register(&tools, control), NB_OK);
+	spawn = tool_borrow(&tools, "spawn_agent");
+	ASSERT_NE(spawn, nullptr);
+	EXPECT_NE(strstr(spawn->desc.input_schema, "ticket"), nullptr);
+	ASSERT_EQ(call("spawn_agent", args), NB_OK);
+	agent_control_join(control);
+	EXPECT_EQ(completed, 1);
+	ASSERT_EQ(call("followup_task", R"({"target":"reader","message":"continue"})"), NB_OK);
+	agent_control_join(control);
+	EXPECT_EQ(completed, 1);
+	auto requests = server.snapshot();
+	ASSERT_EQ(requests.size(), 2u);
+	EXPECT_NE(requests.front().find("Project brief"), std::string::npos);
+}
+
 TEST_F(AgentControlTest, SpawnsIndependentClientsAndDeliversAttributedResult)
 {
 	ASSERT_EQ(call("spawn_agent",

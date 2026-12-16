@@ -9,6 +9,8 @@ struct session_store;
 
 /* Resource revisions are opaque compare-and-swap tokens. All public access is
  * authorized against the board; runtime-only run access stays in this module. */
+int canvas_active_runs(struct session_store *store, const char *session, const char *actor,
+		       char **out);
 int canvas_resource_list(struct session_store *store, const char *session, const char *actor,
 			 const char *kind, char **out);
 int canvas_resource_get(struct session_store *store, const char *session, const char *actor,

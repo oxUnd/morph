@@ -139,7 +139,7 @@ Do not assume an older installed binary supports unreleased source changes.
   **Create** opens a floating bar (+ for references, up arrow or Enter to send),
   sends the brief and references to the owning Chat with instructions
   to add one card per task, queue them together through the standard Generate
-  workflow and delegate each to a separate child. Chat is asked to connect
+  workflow and dispatch ready branches automatically through Chat. Chat is asked to connect
   a key visual to its video by default, wait for upstream outputs and run
   independent work in parallel. Check the arrow for the actual dependency,
   the **Create** menu opens image, video, audio or text settings,
@@ -170,7 +170,9 @@ Do not assume an older installed binary supports unreleased source changes.
   frames/groups, Chat-owned workflows and existing multi-agent parallel generation,
   cross-session/tab canvas copy/paste with media ownership transfer, frozen upstream
   references or recursive workflow copy, preserved groups/versions and one-step undo,
-  child-only claimed generation with exact tool/parameter/provenance guards,
+  direct or delegated generation, automatic input binding and result recording,
+  exact tool/parameter/provenance guards, per-variant duplicate prevention,
+  delayed media verification, approval attribution and individual branch retry,
   unambiguous hard arguments and atomic late-result rejection after cancellation,
   recursive frame run scope and reference-only exact selected-version Chat context,
   per-branch/global Stop with frozen run scope, incomplete-step retry and unrelated-node editing,

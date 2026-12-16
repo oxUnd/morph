@@ -17,6 +17,7 @@ int canvas_run_check_inputs(struct fcgi_bridge *bridge, const char *actor,
 
 int canvas_run_plan(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
 		    const cJSON *request, cJSON **out);
+int canvas_run_fixed_inputs(const cJSON *document, const char *node_id, char out[65]);
 int canvas_run_definition(const cJSON *document, const char *node_id, char out[65]);
 int canvas_run_fingerprint(const cJSON *document, const char *node_id, char out[65]);
 int canvas_run_input(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,

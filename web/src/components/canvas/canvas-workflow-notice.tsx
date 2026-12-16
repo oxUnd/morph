@@ -112,6 +112,7 @@ export function CanvasWorkflowNotice({
         ? t("canvas.activityAnswer")
         : t("canvas.activityApproval");
     if (failed) return t(running ? "canvas.activityWarning" : "canvas.activityFailed");
+    if (step?.verify_until && running) return t("canvas.verifyingOutput");
     if (queued) return t("common.queuedLabel");
     if (preparing) return t("canvas.activityReady");
     if (multi || node?.kind !== "generation") return t("canvas.activityRun");
@@ -143,6 +144,15 @@ export function CanvasWorkflowNotice({
     : node
       ? [{ node_id: node.id, status: queued ? "queued" : "running" }]
       : [];
+  const failureMessages = {
+    permission_denied: "canvas.failurePermission",
+    generation_failed: "canvas.failureGeneration",
+    dependency_failed: "canvas.failureDependency",
+    output_timeout: "canvas.failureTimeout",
+    output_missing: "canvas.failureOutput",
+    inputs_changed: "canvas.failureChanged",
+    turn_stopped: "canvas.failureStopped",
+  } as const;
   const statuses = {
     completed: "common.completed",
     reused: "canvas.activityReused",
@@ -245,11 +255,17 @@ export function CanvasWorkflowNotice({
       </div>
       {expanded && (
         <div className="w-80 max-w-full space-y-1 border-t border-border px-2 py-2">
-          {error && <p className="px-2 py-1 text-destructive">{error}</p>}
+          {error && !rows.some((row) => row.error_code && row.error === error) && (
+            <p className="px-2 py-1 text-destructive">{error}</p>
+          )}
           {queue && <p className="px-2 py-1 text-muted-foreground">{queue}</p>}
           {rows.map((row) => {
             const item = items.find((i) => i.id === row.node_id);
             const name = item ? canvasInputLabel(item) : row.node_id;
+            const reason =
+              row.error_code && Object.hasOwn(failureMessages, row.error_code)
+                ? t(failureMessages[row.error_code as keyof typeof failureMessages])
+                : row.error;
             return (
               <div key={row.node_id}>
                 <button
@@ -266,13 +282,26 @@ export function CanvasWorkflowNotice({
                   <Crosshair className="size-3.5 shrink-0 text-primary" />
                   <span className="flex-1 truncate">{name}</span>
                   <span className="text-caption text-muted-foreground">
-                    {Object.hasOwn(statuses, row.status)
-                      ? t(statuses[row.status as keyof typeof statuses])
-                      : row.status}
+                    {row.verify_until && row.status === "running"
+                      ? t("canvas.verifyingOutput")
+                      : Object.hasOwn(statuses, row.status)
+                        ? t(statuses[row.status as keyof typeof statuses])
+                        : row.status}
                   </span>
                 </button>
-                {row.error && row.error !== error && (
-                  <p className="px-2 text-destructive">{row.error}</p>
+                {reason && (row.error_code || reason !== error) && (
+                  <p className="px-2 text-destructive">{reason}</p>
+                )}
+                {canRetry && multi && item && ["failed", "cancelled"].includes(row.status) && (
+                  <Button
+                    variant="ghost"
+                    size="compact"
+                    className="text-primary"
+                    aria-label={t("canvas.retryBranch", { 0: name })}
+                    onClick={() => void runner.retryIncomplete(row.node_id)}
+                  >
+                    {t("canvas.retryOnlyBranch")}
+                  </Button>
                 )}
               </div>
             );

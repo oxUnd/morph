@@ -251,6 +251,46 @@ static int react_emit_outcome_event(struct react_context *ctx, const char *name,
 	return rc;
 }
 
+static struct tool_runtime_context react_task_runtime(struct react_context *ctx)
+{
+	struct tool_runtime_context runtime = ctx->tool_runtime;
+	runtime.turn_id = ctx->turn_id;
+	runtime.agent_id = ctx->agent_id[0] ? ctx->agent_id : "/root";
+	runtime.agent_depth = ctx->agent_depth;
+	runtime.permission_context = ctx->tools->permission_context;
+	runtime.http.cancel_token = &ctx->cancel_token;
+	runtime.models = ctx->tool_models;
+	runtime.models.text = ctx->llm_model;
+	return runtime;
+}
+
+static int react_task_finish(struct react_context *ctx)
+{
+	bool assigned = ctx->tool_runtime.task != NULL;
+	if (!assigned && (ctx->agent_depth || !ctx->steps || !ctx->tools))
+		return NB_OK;
+
+	struct tool_handle handle NB_CLEANUP(tool_handle_release) = {0};
+	int rc = tool_registry_task_acquire(ctx->tools, &handle);
+	if (rc)
+		return !assigned && rc == NB_ERR_NOT_FOUND ? NB_OK : rc;
+
+	if (!assigned) {
+		const struct react_step *step = ctx->steps;
+		const char *name = handle.task_adapter->name;
+		while (step && (!step->tool_name || strcmp(step->tool_name, name)))
+			step = step->next;
+
+		if (!step)
+			return NB_OK;
+	}
+
+	struct tool_runtime_context runtime = react_task_runtime(ctx);
+	const char *answer = ctx->outcome == REACT_OUTCOME_SUCCESS &&
+		!nb_cancel_requested(&ctx->cancel_token) ? ctx->final_answer : NULL;
+	return handle.task_adapter->end(handle.user_data, &runtime, answer, ctx->steps);
+}
+
 static int react_finish(struct react_context *ctx)
 {
 	const char *event_name = "react.failed";
@@ -270,6 +310,15 @@ static int react_finish(struct react_context *ctx)
 			react_set_result(ctx, REACT_OUTCOME_INTERNAL_ERROR, NB_ERR_CANCELLED,
 					 "internal_error");
 		}
+	}
+
+	int task_rc = react_task_finish(ctx);
+	if (task_rc && ctx->outcome == REACT_OUTCOME_SUCCESS) {
+		react_set_error_detail_copy(ctx, task_rc == NB_ERR_IN_PROGRESS ?
+			"Output verification is pending. Do not submit another generation." :
+			task_rc == NB_ERR_PERMISSION ? "Generation permission was denied." :
+			"Could not retain the assigned output. Inspect results before retrying.");
+		react_set_result(ctx, REACT_OUTCOME_INTERNAL_ERROR, task_rc, "task_output_failed");
 	}
 
 	rc = ctx->last_error_code < 0 ? ctx->last_error_code : 0;
@@ -3430,8 +3479,27 @@ int react_run(struct react_context *ctx, const char *user_input, react_output_cb
 		if (id_rc != 0)
 			return id_rc;
 	}
-	ctx->history_error = 0;
+
 	nb_cancel_reset(&ctx->cancel_token);
+	nb_buf assigned NB_CLEANUP(nb_buf_destroy) = {0};
+	if (ctx->tool_runtime.task) {
+		struct tool_handle handle NB_CLEANUP(tool_handle_release) = {0};
+		if (tool_registry_task_acquire(ctx->tools, &handle) || handle.disabled)
+			return NB_ERR_NOT_PERMITTED;
+
+		struct tool_runtime_context runtime = react_task_runtime(ctx);
+		int rc = handle.task_adapter->begin(handle.user_data, &runtime, &assigned);
+		if (rc || !nb_buf_printf(&assigned, "\n%s", user_input)) {
+			react_set_result(ctx, REACT_OUTCOME_INTERNAL_ERROR,
+				rc ? rc : NB_ERR_NOMEM, "task_binding_failed");
+			react_set_error_detail_copy(ctx, nb_buf_cstr(&assigned));
+			return react_finish_run(ctx);
+		}
+
+		user_input = nb_buf_cstr(&assigned);
+	}
+
+	ctx->history_error = 0;
 	react_set_state(ctx, REACT_STATE_THINKING);
 	react_emit_text_event(react_events_borrow(ctx), MORPH_EVENT_REACT, "react.turn.begin",
 			      "begin", "turn started", user_input);

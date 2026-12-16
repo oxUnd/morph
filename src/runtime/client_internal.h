@@ -192,6 +192,7 @@ int runtime_client_lane_emit(struct runtime_client_lane *lane,
 int runtime_client_interaction_request(struct runtime_client_lane *lane,
 	const char *kind, const cJSON *request, const struct nb_cancel *cancel,
 	int timeout_seconds, cJSON **out);
+enum hitl_verdict runtime_client_tool_review(const struct tool_operation *operation, void *data);
 enum hitl_verdict runtime_client_hitl(const char *tool, const char *args, void *data);
 enum tool_operation_verdict runtime_client_approval(
 	const struct tool_operation *operation, void *data);

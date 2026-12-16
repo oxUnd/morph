@@ -3,11 +3,13 @@
 
 #include "cJSON.h"
 #include <stdbool.h>
+#include <nb/buf.h>
 
 struct fcgi_bridge;
 struct session_store;
 struct canvas_execution;
 struct tool_context;
+struct react_step;
 struct tool_registry;
 struct tool_runtime_context;
 
@@ -27,6 +29,18 @@ int canvas_execution_cancel(struct fcgi_bridge *bridge, struct session_store *st
 int canvas_execution_cancel_step(struct fcgi_bridge *bridge, struct session_store *store,
 				 const char *session, const char *actor, const char *id,
 				 const char *node_id, char **out);
+int canvas_execution_check_spawn(struct session_store *store,
+				 const struct tool_runtime_context *parent, const char *id,
+				 const char *target, const char **diagnostic);
+int canvas_execution_dispatch(struct fcgi_bridge *bridge, struct session_store *store,
+			      const struct tool_runtime_context *runtime, nb_buf *input);
+int canvas_execution_finish(struct fcgi_bridge *bridge, struct session_store *store,
+			    const struct tool_runtime_context *runtime, const char *answer,
+			    const struct react_step *observations);
+void canvas_approval_source(struct session_store *store, const char *session,
+			    const char *user, cJSON *request);
+int canvas_execution_reconcile(struct fcgi_bridge *bridge, struct session_store *store,
+			       cJSON *record);
 int canvas_execution_validate_call(struct session_store *store,
 				   const struct tool_runtime_context *runtime,
 				   const char *tool, const char *input, bool authorized);

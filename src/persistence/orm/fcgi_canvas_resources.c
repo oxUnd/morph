@@ -23,12 +23,13 @@ static bool resource_kind(const char *kind)
 }
 
 static int resource_rows(struct session_store *store, const char *session, const char *actor,
-			 const char *kind, struct norm_rows **out)
+			 const char *kind, const char *id, struct norm_rows **out)
 {
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_expr predicates[] = {
 		norm_eq(norm_col(&orm_fcgi_canvas_resource, 3), orm_string(kind)),
 		norm_eq(norm_col(&orm_fcgi_canvas_resource, 1), orm_string(session)),
+		norm_eq(norm_col(&orm_fcgi_canvas_resource, 0), orm_string(id)),
 	};
 	const struct norm_expr run_kinds[] = {
 		norm_eq(norm_col(&orm_fcgi_canvas_resource, 3), orm_string("run")),
@@ -52,7 +53,7 @@ static int resource_rows(struct session_store *store, const char *session, const
 		 .direction = session ? NORM_DESC : NORM_ASC},
 	};
 	const struct norm_select_query query = {
-		.where = norm_and(predicates, session ? 2 : 1),
+		.where = norm_and(predicates, id ? 3 : session ? 2 : 1),
 		.order = order,
 		.order_count = NB_ARRAY_SIZE(order),
 		.has_limit = session == NULL,
@@ -91,8 +92,8 @@ static cJSON *resource_json(const struct orm_fcgi_canvas_resource_row *row, bool
 	return result;
 }
 
-int canvas_resource_list(struct session_store *store, const char *session, const char *actor,
-			 const char *kind, char **out)
+static int resource_list(struct session_store *store, const char *session, const char *actor,
+			 const char *kind, bool active, char **out)
 {
 	if (!store || !session || !actor || !resource_kind(kind) || !out || *out)
 		return NB_ERR_INVAL;
@@ -105,7 +106,7 @@ int canvas_resource_list(struct session_store *store, const char *session, const
 		rc = NB_ERR_NOT_PERMITTED;
 
 	if (!rc)
-		rc = resource_rows(store, session, actor, kind, &rows);
+		rc = resource_rows(store, session, actor, active ? "run.active" : kind, NULL, &rows);
 
 	if (rc)
 		return rc;
@@ -138,6 +139,18 @@ int canvas_resource_list(struct session_store *store, const char *session, const
 
 	*out = cJSON_PrintUnformatted(json);
 	return *out ? NB_OK : NB_ERR_NOMEM;
+}
+
+int canvas_resource_list(struct session_store *store, const char *session, const char *actor,
+			 const char *kind, char **out)
+{
+	return resource_list(store, session, actor, kind, false, out);
+}
+
+int canvas_active_runs(struct session_store *store, const char *session, const char *actor,
+		       char **out)
+{
+	return resource_list(store, session, actor, "run", true, out);
 }
 
 static int template_confine(cJSON *record, const char *owner)
@@ -205,7 +218,7 @@ int canvas_resource_get(struct session_store *store, const char *session, const 
 		rc = NB_ERR_NOT_PERMITTED;
 
 	if (!rc)
-		rc = resource_rows(store, session, actor, kind, &rows);
+		rc = resource_rows(store, session, actor, kind, id, &rows);
 
 	if (rc)
 		return rc;
@@ -254,7 +267,7 @@ static int resource_write(struct session_store *store, const char *session, cons
 					 (!strcmp(kind, "run") && strcmp(board.role, "owner"))))
 		return NB_ERR_NOT_PERMITTED;
 
-	rc = resource_rows(store, session, actor, kind, &rows);
+	rc = resource_rows(store, session, actor, kind, NULL, &rows);
 	if (rc)
 		return rc;
 
@@ -465,7 +478,7 @@ int canvas_history_record(struct session_store *store, const char *session, cons
 		return rc;
 
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
-	rc = resource_rows(store, session, actor, "history", &rows);
+	rc = resource_rows(store, session, actor, "history", NULL, &rows);
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	if (!rc)
 		rc = orm_scope_begin(&store->db, &scope);
@@ -491,7 +504,7 @@ int canvas_history_record(struct session_store *store, const char *session, cons
 int canvas_runs_pending(struct session_store *store, char **out)
 {
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
-	int rc = resource_rows(store, NULL, NULL, "run", &rows);
+	int rc = resource_rows(store, NULL, NULL, "run", NULL, &rows);
 	if (rc)
 		return rc;
 

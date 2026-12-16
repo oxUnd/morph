@@ -20,6 +20,7 @@ vi.mock("./api", () => ({
     runCanvas: vi.fn(),
     processMedia: vi.fn(),
     canvasRuns: vi.fn(),
+    canvasRun: vi.fn(),
     cancelCanvasRun: vi.fn(),
   },
   errorMessage: (error: Error) => error.message,
@@ -422,6 +423,9 @@ describe("durable server workflow client", () => {
     };
     vi.mocked(api.canvasRuns).mockResolvedValue({ items: [record] });
     await runner.syncRemote();
+    vi.mocked(api.canvasRun).mockResolvedValue(record);
+    await runner.syncRemote();
+    expect(api.canvasRun).toHaveBeenCalledWith("session", "parallel-run");
     const stop = vi.spyOn(stream, "stop").mockResolvedValue();
     vi.mocked(api.cancelCanvasRun).mockResolvedValue({
       ...record,
@@ -465,9 +469,17 @@ describe("durable server workflow client", () => {
       ],
     });
     await runner.syncRemote();
-    const run = vi.spyOn(runner, "run").mockResolvedValue();
-    await runner.retryIncomplete();
-    expect(run).toHaveBeenCalledWith(["failed"]);
+    vi.mocked(api.runCanvas).mockRejectedValueOnce(new Error("offline"));
+    await runner.retryIncomplete("done");
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    await runner.retryIncomplete("failed");
+    expect(api.runCanvas).toHaveBeenCalledWith(
+      "session",
+      expect.objectContaining({
+        node_ids: ["failed"],
+        retry_of: "failed-run",
+      }),
+    );
     stream.destroy();
   });
   it("attaches an empty Canvas submission to the ordinary Chat turn without consuming its draft", async () => {

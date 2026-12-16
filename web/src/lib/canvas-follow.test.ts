@@ -34,6 +34,16 @@ function video(seconds: number, id = "a") {
 }
 const photo = { ...video(0, "photo"), kind: "image", info: { width: 1080, height: 1920 } };
 describe("linked Canvas generation settings", () => {
+  it("fits a 2:3 cover to supported video ratios and respects explicit choices", () => {
+    const cover = { ...video(0), kind: "image", info: { width: 1664, height: 2496 } };
+    const catalog = { ...controls, ratios: [...controls.ratios, "3:4"] };
+    const result = followSettings(catalog, true, {}, [cover]);
+    expect(result.error).toBeFalsy();
+    expect(result.resolved.ratio).toBe("3:4");
+    expect(followSettings(catalog, true, { ratio: "9:16" }, [cover]).resolved.ratio).toBe("9:16");
+    expect(followSettings({ ...catalog, ratios: [] }, true, {}, [cover]).error).toBeFalsy();
+  });
+
   it("tracks the selected video, independent of reference order and resolution", () => {
     const result = followSettings(controls, true, {}, [photo, video(11.96)]);
     expect(result.error).toBeUndefined();

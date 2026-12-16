@@ -1064,8 +1064,8 @@ Create from selection includes the selected cards. Click the up arrow or
 press Enter to send to this Chat. Shift-Enter adds a line.
 A rejected submission keeps the draft. Chat is instructed to
 infer output types, add one card per task or alternative in a batch and
-immediately run those cards together. Each task goes to a separate child
-agent. Cards show the same queue and progress as Generate once the run
+immediately run those cards together. Chat can handle one output directly or
+assign ready branches to workers. Cards show the same queue and progress as Generate once the run
 starts. Results fill the original cards.
 For a key visual and a video of the same concept, Create asks Chat to
 connect the image to the video by default. Both cards can appear together.
@@ -1097,8 +1097,10 @@ another result updates the next run. Video model changes keep manual choices.
 Output type changes reset them.
 
 Canvas reads local media with ffprobe. It rounds output length to the nearest
-whole second (11.96s becomes 12s) and matches aspect ratios within 3 percent.
-Choose another value or model if no match exists. Input clips use their actual
+whole second (11.96s becomes 12s). Image output sizes must match within
+3 percent. Video follows the nearest supported ratio or the model default
+when no ratios are listed. A 2:3 cover maps to 3:4 when available. Choose
+9:16 explicitly for a vertical short. The source stays unchanged. Input clips use their actual
 lengths. Each clip and each type's total must fit even with a shorter output.
 For an oversized video, open Trim a copy, set start and length in seconds,
 then choose Use trimmed copy. Local FFmpeg replaces only this reference.
@@ -1124,9 +1126,13 @@ reduce accidental browser history navigation.
 During preview and submission the server checks dependencies in order. It marks
 a completed input as reused when its fingerprint still matches, its result is
 available and its own dependencies are reusable. Explicit targets always run.
-Chat workers skip reused steps. The server rechecks reused inputs at claim time.
-If canvas_run reports canvas_dependency_pending, finish the named dependency
-before claiming the downstream step again. A revision conflict requires a fresh
+Chat skips reused steps and rechecks them at dispatch. The runtime binds each
+worker to its step, supplies its references and saves the verified media or
+complete final text. This internal handoff requires no separate approval.
+Generation tools still follow normal permissions. Before the first variant
+starts, pending media steps can pick up validated format and duration edits.
+A change to the prompt, model or connections requires a new run. Wait for
+the named dependency on canvas_dependency_pending. A revision conflict requires a fresh
 inspection of the board.
 
 The floating workflow bar shows the current activity and elapsed time in
@@ -1594,9 +1600,9 @@ an open selector before closing the review.
 
 Chat is the only generation execution entry point. Canvas starts a normal turn
 in its owning conversation, including an empty one; process/tool events and
-approvals remain in Chat. Every newly executed step and variant runs in a Chat
-child-agent turn under configured agent/account limits; the root coordinates
-and skips reused steps. For a configured text choice, spawn_agent uses
+approvals remain in Chat. One ready output can run in the owning turn with a matching
+model. Delegate branches to Chat workers within agent and account limits.
+For a configured text choice, spawn_agent uses
 fork_turns="none" and model_key (mutually exclusive with raw model); the complete
 connection is independently bound and retained across follow-up/recovery. Text
 claims verify the actual complete configured connection, including Default.
@@ -1723,10 +1729,19 @@ in the desired reading sequence; it controls order within each dependency layer.
 or null, and `set_reference` sets connection role/strength. `canvas_plan` previews
 node_ids at the inspected revision with request_id. `canvas_run` prepares that
 request within the current Chat turn (identical ID retries replay), or cancels via
-cancel_run. `canvas_run({run_id,node_id})` claims a dependency-ready step and returns
-exact inputs/settings and a structured contract; it never calls a model. New
-execution claims require a Chat child; the root coordinates and skips
-reused steps. `canvas_result({run_id,node_id,text or asset_id})`
+cancel_run. For one ready output, include direct=true at submission or use
+canvas_run({run_id,node_id,direct:true}) in the owning turn. Otherwise pass
+canvas_run_id and canvas_node_id to spawn_agent. Workers receive the exact
+inputs automatically. Return complete text or generate the requested media
+once. A step marked dispatch=direct runs in the owning turn. Each media
+variant admits one submission per run, including calls with different IDs.
+Chat records verified outputs. The run observer checks delayed media for up
+to 60 additional seconds without calling a provider. Check assets and remote
+job status before a new submission. Expand workflow progress to retry one
+failed branch or all incomplete steps. Approval cards show the requesting
+agent, matching Canvas node and reason when available. Legacy manual binding
+via canvas_run({run_id,node_id}) remains available. For explicit selection,
+canvas_result({run_id,node_id,text or asset_id})
 records only the claiming agent turn's chosen output; media must be its own ready
 asset from an approved tool call with matching hard parameters. Each variant needs
 a fresh agent turn. Optional revision_node/revision_version

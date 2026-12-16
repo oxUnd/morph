@@ -3,6 +3,7 @@
 #include "sapi/fastcgi/event_store.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
 #include "runtime/protocol.h"
+#include "sapi/fastcgi/services/canvas_execution.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
 #include <nb/str.h>
@@ -32,6 +33,7 @@ static int interaction(struct fcgi_turn_job *view, const struct runtime_message 
 		return NB_ERR_NOMEM;
 	}
 
+	canvas_approval_source(view->store, view->session_id, view->user_id, data);
 	cJSON_AddItemToObject(payload, "data", data);
 	cJSON_AddStringToObject(payload, "turn_id", message->turn_id ? message->turn_id : "");
 	cJSON_AddStringToObject(payload, "message", kind);

@@ -40,6 +40,8 @@ static int authorize_patch_path(const char *path, int deletion, void *opaque)
 	struct permission_review review = {0};
 	struct tool_operation operation = {
 		.review_out = &review,
+		.agent_id = application->runtime ? application->runtime->agent_id : NULL,
+		.source_turn_id = application->runtime ? application->runtime->turn_id : NULL,
 		.kind = deletion ? TOOL_OP_PATH_DELETE : TOOL_OP_PATH_WRITE,
 		.tool_name = "apply_patch",
 		.principal = "tool:*",

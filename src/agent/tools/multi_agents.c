@@ -26,10 +26,12 @@ static int multi_agent_exec(const char *arguments, struct tool_result *result, v
 	struct multi_agent_binding *binding = opaque;
 	cJSON *args NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(arguments ? arguments : "{}");
 	cJSON *out NB_CLEANUP(cJSON_DeleteOwner) = NULL;
-	int rc = agent_control_call(binding->control, binding->operation, args, result->runtime,
-				    &out);
+	const char *diagnostic = NULL;
+	int rc = agent_control_call_checked(binding->control, binding->operation, args,
+					    result->runtime, &out, &diagnostic);
 	if (rc != 0) {
-		const char *code = rc == NB_ERR_AGAIN		  ? "capacity_exceeded"
+		const char *code = rc == NB_ERR_IN_PROGRESS ? "dependency_pending"
+				   : rc == NB_ERR_AGAIN		  ? "capacity_exceeded"
 				   : rc == MORPH_ERR_TOKEN_BUDGET ? "token_budget_exhausted"
 				   : rc == MORPH_ERR_AGENT_BUDGET ? "agent_budget_reserved"
 				   : rc == NB_ERR_INVAL		  ? "invalid_arguments"
@@ -39,7 +41,7 @@ static int multi_agent_exec(const char *arguments, struct tool_result *result, v
 				   : rc == NB_ERR_LOOP		  ? "agent_depth_exceeded"
 				   : rc == NB_ERR_EXISTS	  ? "agent_exists"
 								  : "invalid_operation";
-		const char *message =
+		const char *message = diagnostic ? diagnostic :
 			rc == NB_ERR_CLOSED ? "This task is collecting final results. "
 					      "Return current verified work and limitations; "
 					      "do not spawn or restart more agents."
@@ -175,11 +177,36 @@ int multi_agents_register(struct tool_registry *tools, struct agent_control *con
 			return NB_ERR_NOMEM;
 		binding->control = control;
 		binding->operation = specs[i].name;
+		char *schema NB_CLEANUP(cJSON_FreeTextOwner) = NULL;
+		if (!strcmp(binding->operation, "spawn_agent")) {
+			struct tool_handle handle NB_CLEANUP(tool_handle_release) = {0};
+			int status = tool_registry_task_acquire(tools, &handle);
+			if (!status && !handle.disabled) {
+				cJSON *base NB_CLEANUP(cJSON_DeleteOwner) =
+					cJSON_Parse(specs[i].schema);
+				cJSON *fields = cJSON_GetObjectItemCaseSensitive(base, "properties");
+				status = fields ? handle.task_adapter->extend_schema(fields)
+						: NB_ERR_NOMEM;
+				if (!status) {
+					schema = cJSON_PrintUnformatted(base);
+					if (!schema)
+						status = NB_ERR_NOMEM;
+				}
+			} else if (status == NB_ERR_NOT_FOUND) {
+				status = NB_OK;
+			}
+
+			if (status) {
+				free(binding);
+				return status;
+			}
+		}
+
 		struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 			.origin = TOOL_ORIGIN_BUILTIN,
 			.name = specs[i].name,
 			.description = specs[i].description,
-			.input_schema = specs[i].schema,
+			.input_schema = schema ? schema : specs[i].schema,
 			.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 			.flags = TOOL_FLAG_READONLY,
 			.exec = multi_agent_exec,

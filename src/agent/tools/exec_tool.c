@@ -278,6 +278,8 @@ static int policy_check(struct exec_runtime *runtime, const char *command,
 		{
 			struct permission_review review = {0};
 			struct tool_operation operation = {
+				.agent_id = result->runtime ? result->runtime->agent_id : NULL,
+				.source_turn_id = result->runtime ? result->runtime->turn_id : NULL,
 				.review_out = &review,
 				.kind = TOOL_OP_COMMAND,
 				.host = host, .network = network,
@@ -905,6 +907,8 @@ static int background_run(const char *args_json, struct tool_result *result,
 		rc = exec_jobs_authority(runtime->jobs, session_id, &host, &network);
 		if (rc == 0) {
 			struct tool_operation operation = {
+				.agent_id = result->runtime ? result->runtime->agent_id : NULL,
+				.source_turn_id = result->runtime ? result->runtime->turn_id : NULL,
 				.kind = TOOL_OP_TOOL_CALL, .tool_name = "background",
 				.principal = session_id, .action = input, .target = session_id,
 				.scope = "Input to an existing process",

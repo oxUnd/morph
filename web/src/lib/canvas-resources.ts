@@ -16,6 +16,7 @@ export interface CanvasRunRequest {
   request_id: string;
   revision: string;
   node_ids: string[];
+  retry_of?: string;
   revision_node?: string;
   revision_version?: string;
 }
@@ -33,6 +34,8 @@ export interface CanvasRunState {
     turn_id?: string;
     agent_id?: string;
     error?: string;
+    error_code?: string;
+    verify_until?: number;
     deadline_at?: number;
   }[];
 }

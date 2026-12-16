@@ -221,6 +221,8 @@ retry_count = 0
                         'arguments': patch}}]}
                     release.set()
                     _, approval = stream.wait('operation_approval_required', turn=current)
+                    assert approval['data']['agent_id'] == '/root', approval
+                    assert approval['data']['source_turn_id'] == current, approval
                     request_id = approval['data']['request_id']
                     if previous_request:
                         assert call('POST', base + '/actions', {'type': 'approve',

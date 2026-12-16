@@ -85,13 +85,20 @@ export interface AskUserData {
   timeout_seconds?: number;
 }
 
-export interface ToolApprovalData {
+interface ApprovalSource {
+  agent_id?: string;
+  source_turn_id?: string;
+  canvas_node_id?: string;
+}
+
+export interface ToolApprovalData extends ApprovalSource {
+  reason?: string;
   request_id?: string;
   tool: string;
   args: unknown;
 }
 
-export interface OperationApprovalData {
+export interface OperationApprovalData extends ApprovalSource {
   request_id?: string;
   tool: string;
   action: string;

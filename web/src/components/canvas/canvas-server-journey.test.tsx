@@ -18,6 +18,7 @@ vi.mock("@/lib/api", () => ({
     saveCanvas: vi.fn(),
     canvasModels: vi.fn(),
     canvasRuns: vi.fn(),
+    canvasRun: vi.fn(),
     runCanvas: vi.fn(),
     cancelCanvasRun: vi.fn(),
     fileMeta: vi.fn(),
@@ -241,6 +242,10 @@ describe("current Chat-owned Canvas server journey", () => {
       vi.mocked(api.saveCanvas).mockImplementation(async (_session, _board, next, expected) => {
         expect(expected).toBe(`revision-${revision}`);
         return save(next);
+      });
+      vi.mocked(api.canvasRun).mockImplementation(async (_session, id) => {
+        if (!run || run.id !== id) throw new Error("Unknown workflow");
+        return structuredClone(run);
       });
       vi.mocked(api.canvasRuns).mockImplementation(async () => ({
         items: run ? [structuredClone(run)] : [],

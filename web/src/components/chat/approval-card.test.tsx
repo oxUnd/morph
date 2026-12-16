@@ -38,6 +38,17 @@ function approval(
 }
 
 describe("ApprovalCard", () => {
+  it("shows the requesting worker, bound node and reason", () => {
+    const request = approval("tool");
+    Object.assign(request.data, {
+      agent_id: "/root/artist",
+      canvas_node_id: "cover",
+      reason: "Generate artwork",
+    });
+    render(<ApprovalCard busy={false} interaction={request} onSubmit={vi.fn()} />);
+    for (const text of ["/root/artist", "cover", "Generate artwork"])
+      expect(screen.getByText(text)).toBeTruthy();
+  });
   it("approves a tool once", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);

@@ -4,6 +4,7 @@
 #include "agent/tool_result.h"
 #include "tool_concurrency_spec.h"
 #include <nb/map.h>
+#include <nb/buf.h>
 #include <nb/vec.h>
 #include <nb/cleanup.h>
 #include <nb/thread.h>
@@ -76,6 +77,21 @@ struct tool_runtime_context;
 typedef int (*tool_validate_call_fn)(void *user_data, const char *name, const char *args_json,
 				   const struct tool_runtime_context *runtime, bool authorized);
 
+/* Optional platform task adapter on a built-in tool. The descriptor and
+ * diagnostic strings have static lifetime. A successful prepare removes its
+ * fields from the private spawn arguments and returns an owned task, or NULL
+ * for ordinary work. The host supplies the authenticated parent context. */
+struct react_step;
+struct tool_task_adapter {
+	const char *name;
+	int (*extend_schema)(cJSON *properties);
+	int (*prepare)(void *data, cJSON *args, const struct tool_runtime_context *parent,
+		       cJSON **task, const char **diagnostic);
+	int (*begin)(void *, const struct tool_runtime_context *, nb_buf *);
+	int (*end)(void *, const struct tool_runtime_context *, const char *,
+		   const struct react_step *);
+};
+
 struct prompt_context_input;
 typedef void (*tool_environment_fn)(void *user_data, struct prompt_context_input *out);
 /* Refresh domain-owned prompt state before the next model request. */
@@ -100,6 +116,7 @@ struct tool_spec {
 	tool_environment_fn get_environment;
 	tool_refresh_context_fn refresh_context;
 	tool_validate_call_fn validate_call;
+	const struct tool_task_adapter *task_adapter;
 	tool_background_list_fn background_list;
 	tool_background_collect_fn background_collect;
 	tool_background_cancel_fn background_cancel;
@@ -119,6 +136,7 @@ struct tool_entry {
 	tool_environment_fn get_environment;
 	tool_refresh_context_fn refresh_context;
 	tool_validate_call_fn validate_call;
+	const struct tool_task_adapter *task_adapter;
 	tool_background_list_fn background_list;
 	tool_background_collect_fn background_collect;
 	tool_background_cancel_fn background_cancel;
@@ -143,6 +161,7 @@ struct tool_handle {
 	tool_environment_fn get_environment;
 	tool_refresh_context_fn refresh_context;
 	tool_validate_call_fn validate_call;
+	const struct tool_task_adapter *task_adapter;
 	tool_background_list_fn background_list;
 	tool_background_collect_fn background_collect;
 	tool_background_cancel_fn background_cancel;
@@ -208,6 +227,8 @@ struct tool_entry *tool_borrow(struct tool_registry *reg, const char *name);
  * out must be zero-initialized and empty; occupied handles are preserved.
  * Failure leaves an empty handle. No allocation or descriptor copy is needed. */
 int tool_registry_acquire(struct tool_registry *reg, const char *name, struct tool_handle *out);
+/* Retains the platform adapter's binding while invoking its callbacks. */
+int tool_registry_task_acquire(struct tool_registry *reg, struct tool_handle *out);
 void tool_handle_release(struct tool_handle *handle);
 /* Missing tools and tools without a refresh callback are successful no-ops.
  * The registry retains the binding while running the callback outside its lock. */

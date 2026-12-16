@@ -67,6 +67,9 @@ struct tool_operation {
 	int forbidden;
 	/* Optional caller-owned decision, copied before releasing the review lock. */
 	struct permission_review *review_out;
+	/* Presentation only. Never use these fields to decide authority. */
+	const char *agent_id;
+	const char *source_turn_id;
 };
 
 typedef enum tool_operation_verdict (*tool_operation_approval_fn)(

@@ -67,6 +67,8 @@ struct tool_image_source {
 };
 
 struct tool_runtime_context {
+	/* Immutable platform data, borrowed from the worker for this turn only. */
+	const cJSON *task;
 	/* Per-call output of authorized guards. Never shared across workers. */
 	struct tool_image_source *image_source;
 	void *concurrency;

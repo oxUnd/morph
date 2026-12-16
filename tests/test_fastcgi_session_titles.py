@@ -51,10 +51,10 @@ def verify_session_titles(call, endpoint, user, auth):
         assert not title_body.get('tools'), title_body
         assert any(prompt in str(message.get('content', '')) for message in body['messages']), body
         brief = body['messages'][-1]['content']
-        assert 'spawn_agent' in brief and 'one distinct child agent' in brief, brief
+        assert 'spawn_agent' in brief and 'canvas_run_id' in brief and 'canvas_node_id' in brief, brief
         assert brief.index('canvas_inspect') < brief.index('canvas_apply') < brief.index('add_generation')
         assert brief.index('add_generation') < brief.index('canvas_run') < brief.index('spawn_agent')
-        assert 'canvas_result' in brief and 'one separate card for EACH' in brief, brief
+        assert 'direct=true' in brief and 'one separate card for EACH' in brief, brief
         edge = '{"op":"connect","source":"@visual","target":"@film"}'
         assert brief.index('add_generation') < brief.index(edge) < brief.index('canvas_run')
         assert 'before spawning its dependent worker' in brief and 'reference_images' in brief

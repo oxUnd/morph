@@ -112,6 +112,17 @@ export function ApprovalCard({
         </>
       }
     >
+      {(interaction.data.agent_id || interaction.data.canvas_node_id) && (
+        <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+          <Field label={t("common.agent")} value={interaction.data.agent_id ?? ""} />
+          <Field label={t("chat.canvasNode")} value={interaction.data.canvas_node_id ?? ""} />
+        </dl>
+      )}
+      {(toolData || !operationData?.reason) && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          <strong>{t("common.why")}</strong> {toolData?.reason || t("chat.toolReviewReason")}
+        </p>
+      )}
       {operationData ? (
         <div className="mt-4 space-y-3">
           <dl className="grid gap-3 rounded-xl border border-border/60 bg-background/55 p-3 sm:grid-cols-2">

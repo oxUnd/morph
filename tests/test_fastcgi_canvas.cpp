@@ -7,6 +7,7 @@
 #include <vector>
 extern "C" {
 #include "agent/tool.h"
+#include "agent/react.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
 #include "canvas/layout.h"
@@ -1252,6 +1253,17 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})",
 		&result), NB_OK);
 	EXPECT_EQ(calls, 1);
+	for (const char *id : {"approved-image", "second-attempt"}) {
+		runtime.tool_call_id = id;
+		EXPECT_EQ(tool_exec(&child, "img_gen",
+			R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})",
+			&result), NB_ERR_EXISTS);
+		const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			     "duplicate_submission");
+		EXPECT_EQ(calls, 1);
+	}
+
 	char *stored NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "contract-run",
 				     &stored), NB_OK);
@@ -1291,6 +1303,189 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 	ASSERT_EQ(canvas_run_record(store, "canvas-session", owner, "image", "child", "",
 		fingerprint, correct, step), NB_OK);
 	EXPECT_NE(Document().find(correct), std::string::npos);
+}
+
+TEST_F(FastcgiCanvasToolTest, DispatchRevalidatesPendingVideoAndRetainsOnlyItsApprovedAsset)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"film","kind":"generation","modality":"video","prompt":"Animate",
+"x":0,"y":0,"width":360,"height":440}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &board), NB_OK);
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(source);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"request_id":"video-run","node_ids":["film"]})");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_plan(nullptr, owner, document, request, &plan), NB_OK);
+	auto *step = cJSON_GetArrayItem(cJSON_GetObjectItem(plan, "steps"), 0);
+	cJSON_AddStringToObject(step, "dispatch", "direct");
+	cJSON_AddItemToObject(step, "follow_controls", cJSON_Parse(R"({
+"ratios":["9:16","3:4"],"sizes":[{"value":"720p"}],"duration_mode":"exact",
+"min_duration":4,"max_duration":15})"));
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "video-run",
+		"0", plan, &run), NB_OK);
+	char *bound NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_execution_bind(store, "canvas-session", owner, "video-run",
+		"parent", &bound), NB_OK);
+	ASSERT_EQ(Apply("set-format", board.revision, R"([{"op":"configure","node_id":"film",
+"settings":{"model_key":"","count":1,"ratio":"9:16","duration":10,"size":"720p"}}])"), NB_OK);
+
+	runtime.turn_id = "parent";
+	const char *diagnostic = nullptr;
+	EXPECT_EQ(canvas_execution_check_spawn(store, &runtime, "video-run", "film",
+					       &diagnostic), NB_ERR_INVAL);
+	ASSERT_NE(diagnostic, nullptr);
+	EXPECT_NE(strstr(diagnostic, "direct=true"), nullptr);
+	runtime.agent_id = "/root/film";
+	runtime.agent_depth = 1;
+	runtime.root_session_id = 1;
+	runtime.turn_id = "child";
+	runtime.permission_context = context;
+	cJSON *wrong NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"run_id":"video-run","node_id":"film","owner_turn":"other"})");
+	ASSERT_NE(wrong, nullptr);
+	runtime.task = wrong;
+	nb_buf input NB_CLEANUP(nb_buf_destroy) = {};
+	EXPECT_EQ(canvas_execution_dispatch(nullptr, store, &runtime, &input), NB_ERR_NOT_PERMITTED);
+	cJSON *correct NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"run_id":"video-run","node_id":"film","owner_turn":"parent"})");
+	ASSERT_NE(correct, nullptr);
+	runtime.task = correct;
+	const permission_policy readonly = {PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST,
+		PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &readonly), NB_OK);
+	EXPECT_EQ(canvas_execution_dispatch(nullptr, store, &runtime, &input), NB_ERR_NOT_PERMITTED);
+	const permission_policy automatic = {PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST,
+		PERMISSION_MODEL};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &automatic), NB_OK);
+	nb_buf_clear(&input);
+	ASSERT_EQ(canvas_execution_dispatch(nullptr, store, &runtime, &input), NB_OK);
+	EXPECT_NE(std::string(nb_buf_cstr(&input)).find("9:16"), std::string::npos);
+	runtime.tool_call_id = "approved-film";
+	const char *args = R"({"prompt":"Animate","model_key":"","duration":10,
+"ratio":"9:16","resolution":"720p"})";
+	cJSON *approval NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"agent_id":"/root/film","source_turn_id":"child"})");
+	canvas_approval_source(store, "canvas-session", owner, approval);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(approval, "canvas_node_id")), "film");
+	cJSON *unrelated NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"agent_id":"/root/film","source_turn_id":"another"})");
+	canvas_approval_source(store, "canvas-session", owner, unrelated);
+	EXPECT_FALSE(cJSON_HasObjectItem(unrelated, "canvas_node_id"));
+	ASSERT_EQ(canvas_execution_validate_call(store, &runtime, "vid_gen", args, true), NB_OK);
+	runtime.tool_call_id = "different-call";
+	EXPECT_EQ(canvas_execution_validate_call(store, &runtime, "vid_gen", args, true),
+		  NB_ERR_EXISTS);
+	ASSERT_EQ(canvas_execution_finish(nullptr, store, &runtime, nullptr, nullptr),
+		  NB_ERR_IN_PROGRESS);
+	char *waiting NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "video-run",
+				     &waiting), NB_OK);
+	cJSON *pending NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(waiting);
+	ASSERT_NE(pending, nullptr);
+	ASSERT_NE(strstr(waiting, "verify_until"), nullptr);
+	EXPECT_EQ(canvas_execution_reconcile(nullptr, store, pending), NB_ERR_IN_PROGRESS);
+	char asset[64] = {};
+	ASSERT_EQ(store_artifact_register_generated(store, owner, "canvas-session", "video",
+		"video/mp4", "film.mp4", (std::string(owner) + "/film.mp4").c_str(), 5,
+		R"({"turn_id":"child","agent_id":"/root/film","tool_call_id":"approved-film",
+"tool":"vid_gen","parameters":{"model_key":"","duration":10,"ratio":"9:16","resolution":"720p"}})",
+		asset), NB_OK);
+	ASSERT_EQ(canvas_execution_reconcile(nullptr, store, pending), NB_ERR_IN_PROGRESS);
+	ASSERT_EQ(canvas_execution_finish(nullptr, store, &runtime, "Ready", nullptr), NB_OK);
+	EXPECT_NE(Document().find(asset), std::string::npos);
+	std::string retained = Document();
+	ASSERT_EQ(canvas_execution_finish(nullptr, store, &runtime, "Again", nullptr), NB_OK);
+	EXPECT_EQ(Document(), retained);
+}
+
+TEST_F(FastcgiCanvasToolTest, ExpiredVerificationDoesNotGenerateOrPublishAnotherResult)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"film","kind":"generation","modality":"video","prompt":"Animate",
+"x":0,"y":0,"width":360,"height":440}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &board), NB_OK);
+	cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"status":"running",
+"turn_id":"parent","completed":0,"total":1,"request":{"node_ids":["film"]},
+"steps":[{"node_id":"film","status":"running","agent_id":"/root/film","dependencies":[],
+"turn_id":"child","tool_call_ids":["approved"],"verify_until":1,"automatic":true,
+"contract":{"tool":"vid_gen","modality":"video","parameters":{}}}]})");
+	auto *request = cJSON_GetObjectItem(value, "request");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "expired", "0",
+				      value, &run), NB_OK);
+	cJSON *pending NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(run);
+	ASSERT_EQ(canvas_execution_reconcile(nullptr, store, pending), NB_ERR_IN_PROGRESS);
+	char *saved NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "expired",
+				      &saved), NB_OK);
+	EXPECT_NE(strstr(saved, "output_timeout"), nullptr);
+	EXPECT_EQ(Document(), source);
+}
+
+TEST_F(FastcgiCanvasToolTest, MissingMediaFailsTheBranchWithoutClaimingAnotherWorkersFiles)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"cover","kind":"generation","modality":"image","prompt":"Cover",
+"x":0,"y":0,"width":360,"height":440},
+{"id":"film","kind":"generation","modality":"video","prompt":"Film",
+"x":400,"y":0,"width":360,"height":440}],
+"edges":[{"id":"guide","source":"cover","target":"film","type":"image"}]})";
+	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &board), NB_OK);
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(source);
+	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"request_id":"incomplete","node_ids":["film"]})");
+	cJSON_AddStringToObject(request, "revision", board.revision);
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(canvas_run_plan(nullptr, owner, document, request, &plan), NB_OK);
+	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "incomplete",
+		"0", plan, &run), NB_OK);
+	char *bound NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_execution_bind(store, "canvas-session", owner, "incomplete",
+		"parent", &bound), NB_OK);
+	runtime.agent_id = "/root/cover";
+	runtime.agent_depth = 1;
+	runtime.root_session_id = 1;
+	runtime.turn_id = "cover-turn";
+	runtime.permission_context = context;
+	cJSON *assigned NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"run_id":"incomplete","node_id":"cover","owner_turn":"parent"})");
+	ASSERT_NE(assigned, nullptr);
+	runtime.task = assigned;
+	nb_buf input NB_CLEANUP(nb_buf_destroy) = {};
+	ASSERT_EQ(canvas_execution_dispatch(nullptr, store, &runtime, &input), NB_OK);
+	runtime.agent_id = "/root/sibling";
+	EXPECT_EQ(canvas_execution_finish(nullptr, store, &runtime, "Done", nullptr), NB_OK);
+	runtime.agent_id = "/root/cover";
+	struct react_step observation = {};
+	observation.type = REACT_STEP_OBSERVATION;
+	observation.error_code = NB_ERR_PERMISSION;
+	char tool[] = "img_gen";
+	observation.tool_name = tool;
+	EXPECT_EQ(canvas_execution_finish(nullptr, store, &runtime, "Done", &observation),
+		  NB_ERR_PERMISSION);
+	char *saved NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(canvas_resource_get(store, "canvas-session", owner, "run", "incomplete",
+		&saved), NB_OK);
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved);
+	auto *value = cJSON_GetObjectItem(record, "value");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(value, "status")), "failed");
+	auto *steps = cJSON_GetObjectItem(value, "steps");
+	ASSERT_EQ(cJSON_GetArraySize(steps), 2);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(steps->child, "error_code")),
+		     "permission_denied");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(steps->child->next, "error_code")),
+		     "dependency_failed");
+	for (auto *step = steps->child; step; step = step->next)
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(step, "status")), "failed");
+
+	EXPECT_EQ(Document(), source);
 }
 
 TEST_F(FastcgiCanvasTest, NumberedImageEditsValidateBoundsIdentityAndPinnedSourceSettings)

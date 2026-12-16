@@ -312,6 +312,19 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 	     !tool_concurrency_group_valid(nb_str_from_cstr(spec->concurrency.group))))
 		return NB_ERR_INVAL;
 
+	if (spec->task_adapter) {
+		const struct tool_task_adapter *adapter = spec->task_adapter;
+		if (spec->origin != TOOL_ORIGIN_BUILTIN || !adapter->name ||
+		    strcmp(spec->name, adapter->name) || !adapter->extend_schema ||
+		    !adapter->prepare || !adapter->begin || !adapter->end)
+			return NB_ERR_INVAL;
+
+		for (int i = 0; i < reg->count; i++) {
+			if (reg->entries[i].task_adapter)
+				return NB_ERR_EXISTS;
+		}
+	}
+
 	if (reg->count >= INT_MAX)
 		return NB_ERR_RANGE;
 	if (find_tool(reg, spec->name) >= 0)
@@ -352,6 +365,7 @@ static int tool_register_unlocked(struct tool_registry *reg, const struct tool_s
 	e->get_environment = spec->get_environment;
 	e->refresh_context = spec->refresh_context;
 	e->validate_call = spec->validate_call;
+	e->task_adapter = spec->task_adapter;
 	e->background_list = spec->background_list;
 	e->background_collect = spec->background_collect;
 	e->background_cancel = spec->background_cancel;
@@ -565,6 +579,7 @@ int tool_register_copy(struct tool_registry *out, const struct tool_entry *entry
 		.get_environment = entry->get_environment,
 		.refresh_context = entry->refresh_context,
 		.validate_call = entry->validate_call,
+		.task_adapter = entry->task_adapter,
 		.background_list = entry->background_list,
 		.background_collect = entry->background_collect,
 		.background_cancel = entry->background_cancel,
@@ -704,8 +719,8 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	if (!out)
 		return NB_ERR_INVAL;
 	if (out->binding || out->permission_context || out->exec || out->get_environment ||
-	    out->refresh_context || out->validate_call || out->background_list ||
-	    out->background_collect ||
+	    out->refresh_context || out->validate_call || out->task_adapter ||
+	    out->background_list || out->background_collect ||
 	    out->background_cancel || out->user_data)
 		return NB_ERR_STATE;
 	if (!reg || !name)
@@ -729,6 +744,7 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	out->get_environment = entry->get_environment;
 	out->refresh_context = entry->refresh_context;
 	out->validate_call = entry->validate_call;
+	out->task_adapter = entry->task_adapter;
 	out->background_list = entry->background_list;
 	out->background_collect = entry->background_collect;
 	out->background_cancel = entry->background_cancel;
@@ -740,6 +756,25 @@ int tool_registry_acquire(struct tool_registry *reg, const char *name, struct to
 	out->disabled = tool_is_disabled_locked(reg, name);
 	tool_registry_unlock(reg);
 	return 0;
+}
+
+int tool_registry_task_acquire(struct tool_registry *reg, struct tool_handle *out)
+{
+	if (!reg || !out)
+		return NB_ERR_INVAL;
+
+	int rc = NB_ERR_NOT_FOUND;
+	tool_registry_lock(reg);
+	for (int i = 0; i < reg->count; i++) {
+		const struct tool_entry *entry = &reg->entries[i];
+		if (entry->task_adapter) {
+			rc = tool_registry_acquire(reg, entry->desc.name, out);
+			break;
+		}
+	}
+
+	tool_registry_unlock(reg);
+	return rc;
 }
 
 void tool_handle_release(struct tool_handle *handle)
