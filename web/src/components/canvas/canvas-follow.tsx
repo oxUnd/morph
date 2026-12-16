@@ -117,10 +117,12 @@ export function FollowFields({
   change,
   replace,
   labeled = false,
+  showError = true,
   store,
   nodeId,
 }: {
   labeled?: boolean;
+  showError?: boolean;
   follow: Follow;
   disabled?: boolean;
   change: (s: Settings) => void;
@@ -159,7 +161,7 @@ export function FollowFields({
           </div>
         ))}
       </div>
-      {follow.error && (
+      {showError && follow.error && (
         <p className="text-destructive [overflow-wrap:anywhere]" role="alert">
           {follow.error}
         </p>

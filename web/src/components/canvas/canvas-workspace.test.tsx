@@ -1110,10 +1110,57 @@ describe("creative workspace integration", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry incomplete steps" }));
     expect(retry).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByText("Workflow failed"));
-    expect(screen.getByText("Permission denied. Check the approval decision.")).toBeTruthy();
+    const bar = within(screen.getByRole("region", { name: "Canvas notifications" }));
+    expect(bar.getByText("Permission denied. Check the approval decision.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry branch Completed step" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry branch Failed step" }));
     expect(retry).toHaveBeenLastCalledWith("failed");
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("shows a saved image failure only under its step in workflow details", async () => {
+    const error = "Output could not be verified. Check existing assets before resubmitting.";
+    const { stream, unmount } = await serverBoard([
+      {
+        ...completedText("art"),
+        title: "Banquet",
+        modality: "image",
+        status: "failed",
+        error,
+        versions: [{ id: "version-art", file_id: "image", prompt: "Scene", created_at: 1 }],
+      },
+      {
+        id: "image",
+        kind: "file",
+        file: { ...file, type: "file" },
+        provenance: { parent_id: "art" },
+        x: 400,
+        y: 0,
+        width: 280,
+        height: 240,
+      },
+    ]);
+    const card = within(screen.getByRole("region", { name: "Canvas generation: Banquet" }));
+    const toggle = card.getByRole("button", { name: "Expand generation controls" });
+    expect(toggle.textContent).toBe("Version 1 of 1");
+    expect(toggle.title).toBe("Expand generation controls");
+    expect(toggle.getAttribute("aria-description")).toBeNull();
+    expect(card.queryByText(error)).toBeNull();
+    expect(card.getByRole("button", { name: "Review image versions" })).toBeTruthy();
+    fireEvent.click(toggle);
+    await screen.findByRole("dialog", { name: "Banquet" });
+    expect(screen.queryByText(error)).toBeNull();
+    fireEvent.click(toggle);
+    const bar = within(screen.getByRole("region", { name: "Canvas notifications" }));
+    fireEvent.click(bar.getByRole("button", { name: "Workflow failed" }));
+    const row = bar.getByRole("button", { name: "Locate Banquet" });
+    expect(screen.getByText(error).closest("button")).toBe(row);
+    expect(bar.queryByRole("button", { name: /Retry/ })).toBeNull();
+    fireEvent.click(row);
+    expect(screen.queryByText(error)).toBeNull();
+    expect(screen.getByRole("button", { name: "Select Banquet", pressed: true })).toBeTruthy();
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
+    expect(api.runCanvas).not.toHaveBeenCalled();
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
   });
@@ -1136,7 +1183,9 @@ describe("creative workspace integration", () => {
     const bar = within(await screen.findByRole("region", { name: "Canvas notifications" }));
     const cover = within(screen.getByRole("region", { name: "Canvas generation: Cover" }));
     expect(cover.getByText("Exact selected result")).toBeTruthy();
-    expect(cover.getByRole("alert").textContent).toContain("Replace the rejected reference");
+    expect(cover.getByText("Version 1 of 1")).toBeTruthy();
+    expect(cover.queryByText("Review blocked")).toBeNull();
+    expect(screen.queryByText(/Replace the rejected reference/)).toBeNull();
     fireEvent.click(await bar.findByText("Review blocked"));
     expect(bar.getByText(/Replace the rejected reference/)).toBeTruthy();
     expect(bar.getByText(/Blocked by an upstream/)).toBeTruthy();
@@ -1144,7 +1193,7 @@ describe("creative workspace integration", () => {
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
   });
-  it("distinguishes a review refusal from its blocked output on empty cards", async () => {
+  it("keeps empty cards clear and distinguishes review and upstream errors in workflow details", async () => {
     const card = (id: string, title: string, modality: "image" | "video") => ({
       ...completedText(id),
       title,
@@ -1187,18 +1236,20 @@ describe("creative workspace integration", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Cover" }), { key: "Enter" });
     const cover = within(screen.getByRole("region", { name: "Canvas generation: Cover" }));
     const movie = within(screen.getByRole("region", { name: "Canvas generation: Movie" }));
-    expect(cover.getByRole("alert").textContent).toContain("Review blocked");
-    expect(cover.getByText(/possible copyright/)).toBeTruthy();
+    expect(cover.queryByRole("alert")).toBeNull();
     expect(movie.queryByRole("alert")).toBeNull();
-    expect(movie.getByRole("status").textContent).toContain("Blocked by an upstream step");
+    expect(screen.queryByText(/possible copyright|Blocked by an upstream/)).toBeNull();
     fireEvent.click(cover.getByRole("button", { name: "Collapse generation controls" }));
-    expect(cover.getByText("Review blocked")).toBeTruthy();
-    expect(cover.getByText(/possible copyright/)).toBeTruthy();
+    expect(cover.queryByText("Review blocked")).toBeNull();
+    expect(movie.queryByText("Blocked")).toBeNull();
     const bar = within(screen.getByRole("region", { name: "Canvas notifications" }));
     const toggle = bar.getByRole("button", { name: "Review blocked", expanded: false });
     expect(toggle.title).toBe("Workflow details");
     fireEvent.click(toggle);
     expect(bar.queryByText(error)).toBeNull();
+    expect(
+      bar.getByRole("button", { name: "Locate Cover", description: /possible copyright/ }),
+    ).toBeTruthy();
     const locate = bar.getByRole("button", { name: "Locate Movie", description: /upstream step/ });
     fireEvent.click(within(locate).getByText(/Blocked by an upstream/));
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -1630,7 +1681,7 @@ describe("creative workspace integration", () => {
     unmount();
   });
 
-  it("keeps generation errors and Stop available when controls are collapsed", async () => {
+  it("keeps errors out of empty cards and Stop available when controls are collapsed", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({
       nodes: [
         {
@@ -1659,15 +1710,20 @@ describe("creative workspace integration", () => {
     });
     const { stream, unmount } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Expand generation controls" }));
+    const toggle = await screen.findByRole("button", { name: "Expand generation controls" });
+    expect(toggle.textContent).toBe("Ready to create");
+    expect(toggle.title).toBe("Expand generation controls");
+    fireEvent.click(toggle);
     await screen.findByRole("textbox", { name: "Generation node prompt" });
+    expect(screen.queryByText(/The model is unavailable/)).toBeNull();
     const runner = stream.canvasWorkflow;
     const running = { ...runner.getSnapshot(), running: true, current: "step", total: 1 };
     vi.spyOn(runner, "getSnapshot").mockReturnValue(running);
     const cancel = vi.spyOn(runner, "cancel").mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole("button", { name: "Collapse generation controls" }));
     expect(screen.queryByRole("textbox", { name: "Generation node prompt" })).toBeNull();
-    expect(screen.getByRole("alert").textContent).toContain("The model is unavailable");
+    expect(screen.queryByText(/The model is unavailable/)).toBeNull();
+    expect(toggle.title).not.toContain("The model is unavailable");
     fireEvent.click(screen.getByRole("button", { name: "Stop entire workflow" }));
     expect(cancel).toHaveBeenCalledOnce();
     unmount();

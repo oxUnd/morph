@@ -69,7 +69,25 @@ export function CanvasWorkflowNotice({
     return () => window.clearTimeout(timer);
   }, [finishedAt]);
   const cancelled = remoteStatus === "cancelled";
-  const failed = !!error || remoteStatus === "failed";
+  const items = state.document.items;
+  // Older boards and local tasks may have a saved failure but no server run.
+  // Never attach those failures to another run or make them retry targets.
+  const savedFailures: typeof steps =
+    !running &&
+    !remoteStatus &&
+    !steps.length &&
+    !progress.unconfirmedId &&
+    (finishedAt === undefined || error)
+      ? items.flatMap((item) =>
+          item.kind === "generation" &&
+          item.status === "failed" &&
+          item.error &&
+          (!error || item.error === error)
+            ? [{ node_id: item.id, status: "failed", error: item.error }]
+            : [],
+        )
+      : [];
+  const failed = !!error || remoteStatus === "failed" || savedFailures.length > 0;
   const success =
     !running &&
     !failed &&
@@ -78,7 +96,6 @@ export function CanvasWorkflowNotice({
     total > 0 &&
     finishedAt !== undefined;
   if (!running && !failed && (!success || finishedAt === expired)) return null;
-  const items = state.document.items;
   const node = items.find((i) => i.id === progress.current);
   const task = taskOf(node);
   const local = task && task !== "agent";
@@ -144,7 +161,7 @@ export function CanvasWorkflowNotice({
     ? steps
     : node
       ? [{ node_id: node.id, status: queued ? "queued" : "running" }]
-      : [];
+      : savedFailures;
   const hasDetails = !!error || rows.length > 0;
   const expanded = hasDetails && expandedRun === (startedAt ?? -1);
   // Chat can finish with a run diagnostic and only a status on unfinished steps.
@@ -277,7 +294,12 @@ export function CanvasWorkflowNotice({
             const review = row.error_code?.startsWith("media_");
             const statusId = `${detailsId}-status-${index}`;
             const reasonId = `${detailsId}-reason-${index}`;
-            const detail = row.error || (row === errorOwner ? runError : null);
+            const detail =
+              row.error ||
+              (row === errorOwner ? runError : null) ||
+              (row.status === "failed" && item?.kind === "generation" && item.status === "failed"
+                ? item.error
+                : null);
             const reason =
               row.error_code && Object.hasOwn(failureMessages, row.error_code)
                 ? t(failureMessages[row.error_code as keyof typeof failureMessages])

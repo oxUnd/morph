@@ -119,6 +119,7 @@ const diagnostics = new Map<string, keyof typeof en>(
       "canvas.duplicateOrInvalidCanvasOperationTarget",
       "canvas.expectedPlainCanvasText",
       "canvas.failureIncompleteResults",
+      "canvas.failureUnverified",
       "canvas.groupsMustReferToFramesWithoutCircularNesting",
       "canvas.incompleteOrOversizedCanvasTextUpdate",
       "canvas.invalidCanvasFieldRemoval",

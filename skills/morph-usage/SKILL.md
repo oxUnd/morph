@@ -166,8 +166,9 @@ Do not assume an older installed binary supports unreleased source changes.
   Web agent assignments before execution and expandable **Original instructions**,
   Canvas prompt history, reference previews and **Locate on Canvas** in Chat,
   automatic dependency reuse, canvas_dependency_pending, floating workflow progress and alerts,
-  step errors and locating cards from workflow details, review refusals and
-  blocked dependencies on cards, Chat prompts and step navigation,
+  locating cards from workflow details, step errors, unverified results,
+  review refusals and blocked dependencies in the workflow bar,
+  Chat prompts and step navigation,
   collapsible generation controls, proportional image and video card heights and compact controls,
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,

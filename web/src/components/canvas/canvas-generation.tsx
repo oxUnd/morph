@@ -14,20 +14,13 @@ import {
   generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
-import { canvasRecoveryMessage } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { FollowFields, useCanvasFollow } from "./canvas-follow";
-import {
-  BlockedPreview,
-  GenerationElapsed,
-  GenerationGlow,
-  OutputPreview,
-  promptHints,
-} from "./canvas-prompt";
+import { GenerationElapsed, GenerationGlow, OutputPreview, promptHints } from "./canvas-prompt";
 import { taskIcons } from "./canvas-task-actions";
 import { TaskActivity, TaskControls } from "./canvas-task-controls";
 import { CanvasTextarea } from "./canvas-textarea";
@@ -135,8 +128,6 @@ export function CanvasGeneration({
   const [detailsOpen, setDetailsOpen] = useState<boolean | null>(null);
   const expanded = editor ? editor.open : (detailsOpen ?? !current);
   const openEditor = editor ? () => editor.change(node.id) : undefined;
-  const recovery = canvasRecoveryMessage(step?.error_code);
-  const error = recovery ? t(recovery) : running && task ? undefined : step?.error || node.error;
   const depth = node.settings?.operation === "depth";
   const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
   const busy = running || (participating && !!step) || (!step && node.status === "running");
@@ -148,9 +139,6 @@ export function CanvasGeneration({
       step?.status === "pending" ||
       step?.status === "queued");
   const animating = busy && !waiting && !stopping;
-  const review = step?.error_code?.startsWith("media_");
-  const upstream = step?.error_code === "dependency_blocked";
-  const previewReason = !current && !task && !busy && (review || upstream) ? error : undefined;
   const result = useRef<HTMLDivElement>(null);
   const lastVersion = useRef(current?.id);
   useLayoutEffect(() => {
@@ -171,6 +159,8 @@ export function CanvasGeneration({
       : current
         ? t("canvas.generateAgain")
         : t("common.generate");
+  // A failed branch can leave its previous result marked stale by an upstream change.
+  const failed = step?.status === "failed" || step?.status === "blocked";
   const status = stopping
     ? t("common.stopping")
     : waiting
@@ -183,26 +173,18 @@ export function CanvasGeneration({
           : depth
             ? t("canvas.extractingDepth")
             : t("common.generating")
-        : review
-          ? t("canvas.reviewBlocked")
-          : upstream
-            ? t("canvas.activityBlocked")
-            : step?.status === "cancelled"
-              ? t("canvas.branchStopped")
-              : error
-                ? task
-                  ? t("common.taskFailed")
-                  : t("canvas.generationFailed")
-                : node.status === "stale"
-                  ? t("canvas.directionChanged")
-                  : current
-                    ? t("canvas.versionOf", {
-                        0: versions.findIndex((version) => version.id === current.id) + 1,
-                        1: versions.length,
-                      })
-                    : task
-                      ? t("common.readyToRun")
-                      : t("canvas.readyToCreate");
+        : step?.status === "cancelled"
+          ? t("canvas.branchStopped")
+          : node.status === "stale" && !failed
+            ? t("canvas.directionChanged")
+            : current
+              ? t("canvas.versionOf", {
+                  0: versions.findIndex((version) => version.id === current.id) + 1,
+                  1: versions.length,
+                })
+              : task
+                ? t("common.readyToRun")
+                : t("canvas.readyToCreate");
   useEffect(() => {
     if (selected && !node.prompt) {
       setDetailsOpen(true);
@@ -291,22 +273,8 @@ export function CanvasGeneration({
             {local ? t("canvas.noModelRequired") : t("canvas.useExistingInputs")}
           </div>
         </div>
-      ) : previewReason ? (
-        <BlockedPreview status={status} reason={previewReason} upstream={upstream} />
       ) : (
         <OutputPreview modality={node.modality} busy={animating} />
-      )}
-      {error && !previewReason && (
-        <p
-          role={upstream || step?.status === "cancelled" ? "status" : "alert"}
-          className={cn(
-            "shrink-0 px-3 py-1.5 text-xs leading-4 [overflow-wrap:anywhere]",
-            upstream ? "text-muted-foreground" : "text-destructive",
-            !agent && "max-h-12 overflow-auto",
-          )}
-        >
-          {error}
-        </p>
       )}
     </>
   );
@@ -397,6 +365,7 @@ export function CanvasGeneration({
             </details>
           )}
           <FollowFields
+            showError={false}
             store={store}
             nodeId={node.id}
             follow={follow}
@@ -505,20 +474,15 @@ export function CanvasGeneration({
           ) : (
             <ChevronRight className="size-3 shrink-0" />
           )}
-          <span
-            role={previewReason ? undefined : "status"}
-            className="truncate"
-            title={previewReason ? undefined : status}
-          >
-            {previewReason ? t("canvas.generationSettings") : status}
+          <span role="status" className="truncate" title={status}>
+            {status}
             {(!expanded || editor) &&
               !busy &&
               follow &&
-              (follow.error
-                ? " · Check references"
-                : follow.pending
-                  ? " · Reading…"
-                  : follow.fields.map((f) => ` · ${f.display}`).join(""))}
+              !follow.error &&
+              (follow.pending
+                ? " · Reading…"
+                : follow.fields.map((f) => ` · ${f.display}`).join(""))}
           </span>
           {busy && <GenerationElapsed />}
         </Button>

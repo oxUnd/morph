@@ -25,7 +25,7 @@ checks. Existing documents and original media must remain recoverable.
 | ID | Requirement | Acceptance scenario |
 | --- | --- | --- |
 | C1 | Start with an intention | The empty board and **Create** share a form for choosing the output type, writing a direction, adding optional references and generating. **Create from selection** includes the selected cards. |
-| C2 | Create in place | A creation step shows its editable direction, connected references, Generate/Stop, errors and current result on the board. Advanced graph/settings controls remain secondary. Normal model permissions, quotas and approvals still apply. |
+| C2 | Create in place | A creation step shows its editable direction, connected references, Generate/Stop and current result on the board. Workflow details show step errors. Advanced graph/settings controls remain secondary. Normal model permissions, quotas and approvals still apply. |
 | C3 | Keep results with their step | A run producing several artifacts adds versions to its owning step. It does not add one visible standalone card per artifact. Re-running preserves previous versions and original files. |
 | C4 | Revise a selected result | Select a version, enter a new direction and choose Revise. The selected file/text is explicitly included as input; the previous result and its prompt remain available. Ordinary regeneration reuses the step's original references. |
 | C5 | Compare before choosing | Open version review, choose any two versions and compare media/text alongside their prompts. Choosing the current version updates downstream inputs and invalidates dependent completed steps. |
@@ -206,6 +206,9 @@ with just the light effect. Reduced motion and forced colors disable these
 effects.
 Each step keeps its result and a compact status/action row. A chevron expands
 or collapses its direction, references, revision and final-choice controls.
+Open workflow details for generation errors. Each reason appears under
+the affected step. Click that row to locate the card. A failed attempt
+leaves the preview and version controls clear.
 The reference summary stays within the card width and prefers card titles over
 note text. Expand it to read the full name list; long names wrap inside the card.
 Each name is a keyboard-accessible navigation button: it centers/fits and selects
@@ -607,12 +610,11 @@ the submission blocked. The conversation retains fingerprints across restarts.
 Renaming a rejected local file does not change its fingerprint. Remote
 references are matched by their supplied identifiers.
 
-An empty generation preview shows an alert for a review refusal and a
-pause icon for a step blocked by that refusal. The reason stays visible
-when you collapse the controls. If the card has a saved result, the reason
-appears below it. Retry skips blocked steps and their dependents. Independent
-branches may continue. Resolve the issue and start a new generation from
-the edited card when appropriate.
+Workflow details distinguish a review refusal from steps blocked by it.
+Expand the workflow bar to read each reason under its step, even when
+the card has no result. Retry skips blocked steps and their dependents.
+Independent branches may continue. Resolve the issue and start a new
+generation from the edited card when appropriate.
 
 In Canvas properties, choosing an image format clears any old separate
 ratio. On older cards, choose Remove old ratio to keep the current format

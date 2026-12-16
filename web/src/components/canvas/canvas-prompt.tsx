@@ -1,15 +1,7 @@
-import {
-  AudioLines,
-  CircleAlert,
-  CirclePause,
-  Clapperboard,
-  Image as ImageIcon,
-  TextAlignStart,
-} from "lucide-react";
+import { AudioLines, Clapperboard, Image as ImageIcon, TextAlignStart } from "lucide-react";
 import { useEffect, useState } from "react";
 import { msg, useMessages } from "@/i18n";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
-import { cn } from "@/lib/utils";
 
 type Output = CanvasGeneration["modality"];
 
@@ -64,41 +56,6 @@ export function GenerationGlow() {
       aria-hidden="true"
       className="canvas-generation-glow pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
     />
-  );
-}
-
-export function BlockedPreview({
-  status,
-  reason,
-  upstream,
-}: {
-  status: string;
-  reason: string;
-  upstream: boolean;
-}) {
-  const Icon = upstream ? CirclePause : CircleAlert;
-  return (
-    <div
-      role={upstream ? "status" : "alert"}
-      className="mx-2 mb-2 flex min-h-24 flex-1 overflow-y-auto overscroll-contain rounded-lg bg-muted/70 px-4 py-3 text-center"
-    >
-      <div className="m-auto flex max-w-64 flex-col items-center gap-1.5">
-        <span
-          className={cn(
-            "mb-1 rounded-full p-2",
-            upstream
-              ? "bg-muted-foreground/10 text-muted-foreground"
-              : "bg-destructive/10 text-destructive",
-          )}
-        >
-          <Icon aria-hidden className="size-5" />
-        </span>
-        <span className="text-detail font-medium">{status}</span>
-        <p className="text-balance text-xs leading-[1.5] text-muted-foreground [overflow-wrap:anywhere]">
-          {reason}
-        </p>
-      </div>
-    </div>
   );
 }
 

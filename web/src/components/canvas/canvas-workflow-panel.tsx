@@ -565,9 +565,6 @@ export function CanvasWorkflowPanel({
             </div>
           ) : (
             <>
-              {error && (
-                <p className="max-h-16 overflow-y-auto break-words text-destructive">{error}</p>
-              )}
               {!error && (
                 <p className="text-muted-foreground">
                   {progress.running

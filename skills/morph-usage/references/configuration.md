@@ -1229,10 +1229,13 @@ still. During generation a scan line crosses the icon and a soft light moves
 across the card. When you regenerate, the previous result stays available
 with just the light effect. Reduced motion and forced colors disable these
 effects.
-Each generation card keeps its result, status, errors and active **Stop**
-control on the board. Its chevron opens or closes the editor. Closing it
-leaves running work intact. Image and video card heights follow the media
-aspect ratio. Switching versions updates card bounds and connections.
+Each generation card keeps its result, status and active **Stop** control on
+the board. Generation errors appear only in workflow details. Expand the
+workflow bar and click the affected step to locate its card. If a result
+cannot be verified, check existing assets before trying again.
+The chevron opens or closes the editor without stopping work. Image and
+video card heights follow the media aspect ratio. Switching versions
+updates card bounds and connections.
 Connections select facing left/right or top/bottom edges from displayed positions,
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
 exports share this geometry. Arrows point straight into the target edge and
@@ -1794,12 +1797,11 @@ the submission blocked. The conversation retains fingerprints across restarts.
 Renaming a rejected local file does not change its fingerprint. Remote
 references are matched by their supplied identifiers.
 
-An empty generation preview shows an alert for a review refusal and a
-pause icon for a step blocked by that refusal. The reason stays visible
-when you collapse the controls. If the card has a saved result, the reason
-appears below it. Retry skips blocked steps and their dependents. Independent
-branches may continue. Resolve the issue and start a new generation from
-the edited card when appropriate.
+Workflow details distinguish a review refusal from steps blocked by it.
+Expand the workflow bar to read each reason under its step, even when
+the card has no result. Retry skips blocked steps and their dependents.
+Independent branches may continue. Resolve the issue and start a new
+generation from the edited card when appropriate.
 
 In Canvas properties, choosing an image format clears any old separate
 ratio. On older cards, choose Remove old ratio to keep the current format

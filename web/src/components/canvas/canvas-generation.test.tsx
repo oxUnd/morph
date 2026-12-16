@@ -63,6 +63,33 @@ async function setup(agent = "/root/first", item: Generation = node) {
 }
 
 describe("generation branch controls", () => {
+  it("keeps failure details out of the result, footer and inline controls", async () => {
+    const view = await setup("/root", { ...node, status: "stale" });
+    view.snapshot.mockReturnValue({
+      ...view.progress,
+      running: false,
+      steps: [
+        {
+          node_id: "first",
+          status: "failed",
+          error_code: "output_timeout",
+          error: "Raw diagnostic",
+        },
+      ],
+    });
+    view.rerender(view.tree());
+    const toggle = screen.getByRole("button", { name: "Expand generation controls" });
+    for (const expanded of [false, true]) {
+      expect(toggle.getAttribute("aria-expanded")).toBe(String(expanded));
+      expect(toggle.textContent).toBe("Version 1 of 1");
+      expect(screen.getByText("Retained result")).toBeTruthy();
+      expect(view.container.innerHTML).not.toMatch(
+        /Raw diagnostic|verification timed out|Generation failed/i,
+      );
+      fireEvent.click(toggle);
+    }
+    view.stream.destroy();
+  });
   it("keeps task activity and the retained result in one output viewport", async () => {
     const view = await setup("/root", { ...node, settings: { operation: "agent" } });
     expect(screen.getByRole("button", { name: "Mark current version final" })).toBeTruthy();
