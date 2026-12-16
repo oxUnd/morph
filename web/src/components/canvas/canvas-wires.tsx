@@ -265,12 +265,10 @@ export function useCanvasWires(
 
 export function WirePorts({
   item,
-  zoom,
   begin,
   active,
 }: {
   item: CanvasItem;
-  zoom: number;
   begin: ReturnType<typeof useCanvasWires>["begin"];
   active: boolean;
 }) {
@@ -288,7 +286,7 @@ export function WirePorts({
           className={`absolute top-1/2 z-20 flex size-5 touch-none cursor-crosshair items-center justify-center rounded-full bg-card text-primary shadow-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/canvas-item:opacity-100 ${active ? "opacity-100" : "opacity-0"}`}
           style={{
             left: reverse ? 0 : "100%",
-            transform: `translate(-50%,-50%) scale(${1 / zoom})`,
+            transform: "translate(-50%,-50%) scale(var(--canvas-port-scale, 1))",
           }}
           onPointerDown={(event) => begin(event, item, reverse)}
         >

@@ -72,13 +72,18 @@ export function mediaCodec(codec: string) {
 }
 
 export class MediaInfoQueue {
+  constructor(
+    private concurrency = 2,
+    private capacity = 64,
+  ) {}
   private pending: (() => void)[] = [];
   private active = 0;
 
   run<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) return reject(signal.reason);
-      if (this.pending.length >= 64) return reject(new Error(msg("common.mediaDetailQueueIsFull")));
+      if (this.pending.length >= this.capacity)
+        return reject(new Error(msg("common.mediaDetailQueueIsFull")));
       const abort = () => {
         this.pending = this.pending.filter((entry) => entry !== start);
         reject(signal.reason);
@@ -101,7 +106,7 @@ export class MediaInfoQueue {
   }
 
   private drain() {
-    while (this.active < 2 && this.pending.length) this.pending.shift()?.();
+    while (this.active < this.concurrency && this.pending.length) this.pending.shift()?.();
   }
 }
 

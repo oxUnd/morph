@@ -11,6 +11,7 @@ import {
   emptyCanvas,
   isCanvasRecord,
 } from "./canvas";
+import { indexCanvasOutputs } from "./canvas-creative";
 import { invalidateCanvas, mergeCanvas, mergeOrderedCanvas } from "./canvas-document";
 import { CanvasLive, type Head, type LiveUpdate } from "./canvas-live";
 import { diffCanvas, rebaseHistory } from "./canvas-operations";
@@ -118,6 +119,14 @@ export class CanvasStore {
     const next = this.queued;
     this.queued = undefined;
     if (next && this.snapshot.ready && next.seq >= this.seq) this.reconcile(next.board, next);
+  }
+
+  private outputIndex?: { items: CanvasItem[]; index: ReturnType<typeof indexCanvasOutputs> };
+  getOutputIndex() {
+    const document = this.getSnapshot().document;
+    if (this.outputIndex?.items !== document.items)
+      this.outputIndex = { items: document.items, index: indexCanvasOutputs(document) };
+    return this.outputIndex.index;
   }
 
   getSnapshot = () => this.snapshot;
@@ -509,7 +518,6 @@ export class CanvasStore {
   private reconcile(response: CanvasResponse, live?: LiveUpdate) {
     if (getToken() !== this.owner) return;
     const record = response.nodes.find(isCanvasRecord);
-    const remote = record ? canvasSchema.parse(record.meta) : emptyCanvas();
     const revision = record?.revision ?? (record ? JSON.stringify(record.meta) : "0");
     const wasViewer = this.snapshot.role === "viewer";
     const wasOffline = this.snapshot.offline;
@@ -521,14 +529,27 @@ export class CanvasStore {
       this.epoch = live?.epoch ?? (same ? this.epoch : "");
       this.seq = response.seq ?? 0;
     };
-    this.update({
+    const metadata = {
       operations: response.operation_api ?? false,
       role: response.role ?? "owner",
       members: response.members ?? [],
       comments: response.comments ?? [],
       serverRuns: response.workflow_api ?? false,
       offline: false,
-    });
+    };
+    const unchanged = same && !this.remote && !(response.role === "viewer" && !wasViewer);
+    // The board revision covers the document, but not collaboration metadata.
+    // Validate changed documents before publishing anything from the response.
+    const remote = unchanged ? this.base : record ? canvasSchema.parse(record.meta) : emptyCanvas();
+    if (
+      wasOffline ||
+      metadata.operations !== this.snapshot.operations ||
+      metadata.role !== this.snapshot.role ||
+      metadata.serverRuns !== this.snapshot.serverRuns ||
+      JSON.stringify(metadata.members) !== JSON.stringify(this.snapshot.members) ||
+      JSON.stringify(metadata.comments) !== JSON.stringify(this.snapshot.comments)
+    )
+      this.update(metadata);
     if (response.role === "viewer" && (!wasViewer || !same)) {
       // Keep any outstanding draft in recovery storage, outside the read-only board.
       advance();
@@ -554,7 +575,7 @@ export class CanvasStore {
       this.schedule();
       return;
     }
-    if (same && !this.remote) {
+    if (unchanged) {
       advance();
       if (
         this.retryable ||

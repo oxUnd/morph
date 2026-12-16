@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CanvasFile } from "@/components/canvas/canvas-file";
 import { api } from "@/lib/api";
 import type { ManagedFile } from "@/lib/files";
 import { mediaImages } from "@/lib/media-image";
+import { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { FileThumbnail } from "./file-thumbnail";
 
 afterEach(() => {
@@ -154,4 +155,128 @@ it("identifies canvas videos even if the poster cannot be decoded", async () => 
     view.getByRole("button", { name: "Preview clip.mp4" }).querySelectorAll(".lucide-play"),
   ).toHaveLength(1);
   expect(view.container.querySelector("video")).toBeNull();
+});
+
+it("reuses versioned Canvas images across viewport remounts and evicts the oldest bytes", async () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const cache = new ThumbnailCache(6);
+  const fetchImage = vi.fn(async () => new Response("abc"));
+  vi.stubGlobal("fetch", fetchImage);
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cached");
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const client = new QueryClient();
+  const file: ManagedFile = {
+    root: "output",
+    path: "x.png",
+    name: "x.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 3,
+    modified_at: 1,
+    stream_url: "/api/sessions/s/files/content?path=x.png",
+  };
+  const metadata = vi.spyOn(api, "fileMeta");
+  async function show(version: string) {
+    metadata.mockResolvedValue({ ...file, version });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <FileThumbnail sessionId="s" file={{ ...file, version }} imageCache={cache} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelector("img")?.getAttribute("src")).toBe("blob:cached"),
+    );
+    view.unmount();
+  }
+  for (const version of ["one", "two", "one", "three", "two"]) await show(version);
+  expect(fetchImage).toHaveBeenCalledTimes(4);
+  expect(metadata).toHaveBeenCalledTimes(3);
+  expect(create).toHaveBeenCalledTimes(4);
+  expect(revoke).toHaveBeenCalledTimes(2);
+  cache.clear();
+  expect(revoke).toHaveBeenCalledTimes(4);
+  client.clear();
+});
+
+it("keeps one canvas image and source through repeated intersection changes", async () => {
+  let report: (inside: boolean) => void = () => {};
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        report = (inside) =>
+          callback(
+            [{ isIntersecting: inside }] as IntersectionObserverEntry[],
+            this as unknown as IntersectionObserver,
+          );
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const cache = new ThumbnailCache();
+  const client = new QueryClient();
+  const file: ManagedFile = {
+    root: "output",
+    path: "art.png",
+    name: "art.png",
+    type: "file",
+    mime: "image/png",
+    size_bytes: 3,
+    modified_at: 1,
+    version: "first",
+    stream_url: "/api/sessions/s/files/content?path=art.png",
+  };
+  const meta = vi.spyOn(api, "fileMeta").mockResolvedValue(file);
+  const load = vi.fn(async () => new Response("abc"));
+  vi.stubGlobal("fetch", load);
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:art");
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FileThumbnail sessionId="s" file={file} imageCache={cache} />
+    </QueryClientProvider>,
+  );
+  expect(meta).not.toHaveBeenCalled();
+  act(() => report(true));
+  await waitFor(() => expect(view.container.querySelector("img")?.src).toBe("blob:art"));
+  const image = view.container.querySelector("img");
+  for (const inside of [false, true, false, true]) {
+    act(() => report(inside));
+    expect(view.container.querySelector("img")).toBe(image);
+    expect(image?.getAttribute("src")).toBe("blob:art");
+  }
+  expect(meta).toHaveBeenCalledTimes(1);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(revoke).not.toHaveBeenCalled();
+  view.unmount();
+  expect(image?.hasAttribute("src")).toBe(false);
+  cache.clear();
+  expect(revoke).toHaveBeenCalledTimes(1);
+  client.clear();
+});
+
+it("keeps a shared object URL valid for every live card during cache eviction", async () => {
+  const cache = new ThumbnailCache(3);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("abc")),
+  );
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first");
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const signal = new AbortController().signal;
+  const data = await cache.load("a", signal);
+  if (!data) throw new Error("Expected an image");
+  const a = cache.acquire("a", data);
+  const b = cache.acquire("a", data);
+  expect(a.src).toBe(b.src);
+  expect(create).toHaveBeenCalledTimes(1);
+  await cache.load("b", signal);
+  expect(cache.peek("a")).toBeUndefined();
+  a.release();
+  cache.clear();
+  expect(revoke).not.toHaveBeenCalled();
+  b.release();
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:first");
 });

@@ -713,3 +713,39 @@ it("keeps each branch's latest queue position until the matching tool is admitte
   await running;
   expect(runner.getSnapshot().queues).toEqual({});
 });
+
+it("does not publish a settled run or fetch the live board again for the same revision", async () => {
+  vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+  const { runner, stream } = await setup();
+  const store = stream.canvas;
+  vi.spyOn(store, "getSnapshot").mockReturnValue({
+    ...store.getSnapshot(),
+    live: {} as NonNullable<ReturnType<typeof store.getSnapshot>["live"]>,
+  });
+  const sync = vi.spyOn(store, "sync").mockResolvedValue();
+  const run = {
+    id: "done",
+    session_id: "session",
+    author: "owner",
+    revision: "r",
+    updated_at: 1,
+    value: {
+      status: "completed" as const,
+      completed: 1,
+      total: 1,
+      request: { request_id: "done", revision: "0", node_ids: ["a"] },
+      steps: [{ node_id: "a", status: "completed" }],
+    },
+  };
+  vi.mocked(api.canvasRuns).mockImplementation(async () => ({ items: [structuredClone(run)] }));
+  const changed = vi.fn();
+  runner.subscribe(changed);
+  await runner.syncRemote();
+  await runner.syncRemote();
+  expect(changed).toHaveBeenCalledOnce();
+  expect(sync).toHaveBeenCalledOnce();
+  run.revision = "new";
+  await runner.syncRemote();
+  expect(changed).toHaveBeenCalledTimes(2);
+  stream.destroy();
+});

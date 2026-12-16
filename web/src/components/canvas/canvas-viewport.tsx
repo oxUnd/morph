@@ -21,12 +21,16 @@ import {
   Upload,
 } from "lucide-react";
 import {
+  type CSSProperties,
   type KeyboardEvent,
+  memo,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -52,6 +56,7 @@ import {
   zoomAt,
 } from "@/lib/canvas";
 import { createCanvasItem, duplicateCanvasItems, groupCanvasItems } from "@/lib/canvas-commands";
+import { useCanvas } from "@/lib/canvas-context";
 import {
   canvasBoardItems,
   canvasLayoutConnections,
@@ -98,6 +103,34 @@ interface Gesture {
 
 // Wheel events have no end marker. Keep a pan through momentum and hit-test changes.
 const PAN_IDLE_MS = 180;
+const MAX_HIDDEN_IMAGES = 64;
+
+// Remember only images that entered the measured viewport or its overscan.
+// Keep the original document order when drawing so overlapping cards stay put.
+function useHiddenImages(
+  displayed: CanvasItem[],
+  rendered: CanvasItem[],
+  isImage: (item: CanvasItem) => boolean,
+  enabled: boolean,
+) {
+  const [recent, setRecent] = useState<string[]>([]);
+  const current = new Set(enabled ? rendered.filter(isImage).map((item) => item.id) : []);
+  const hidden = new Set<string>();
+  if (enabled && recent.length) {
+    const available = new Map(displayed.map((item) => [item.id, item]));
+    for (const id of recent) {
+      if (current.has(id)) continue;
+      const item = available.get(id);
+      if (item && isImage(item)) hidden.add(id);
+      if (hidden.size === MAX_HIDDEN_IMAGES) break;
+    }
+  }
+  const next = [...current, ...hidden];
+  useLayoutEffect(() => {
+    if (next.length !== recent.length || next.some((id, i) => recent[i] !== id)) setRecent(next);
+  });
+  return hidden;
+}
 
 function scrollableTarget(root: HTMLElement, event: WheelEvent) {
   const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
@@ -181,11 +214,16 @@ export function CanvasViewport({
   const wheelSurface = useRef<HTMLDivElement>(null);
   const { view, setView, restored } = useCanvasView(sessionId);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!root.current || typeof ResizeObserver === "undefined") return;
+    const measure = ({ width, height }: DOMRectReadOnly) => {
+      setViewportSize((previous) =>
+        previous.width === width && previous.height === height ? previous : { width, height },
+      );
+    };
+    measure(root.current.getBoundingClientRect());
     const observer = new ResizeObserver(([entry]) => {
-      if (entry)
-        setViewportSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+      if (entry) measure(entry.contentRect);
     });
     observer.observe(root.current);
     return () => observer.disconnect();
@@ -201,41 +239,59 @@ export function CanvasViewport({
   const previewRef = useRef<CanvasItem[] | null>(null);
   const fitRequest = useRef(restored ? fitVersion : -1);
   const focused = useRef<CanvasFocusRequest>(undefined);
-  const measurements = useRef(new Map<string, { width: number; height: number }>());
-  const [, updateLayout] = useState(0);
-  const document = store.getSnapshot().document;
-  const autoHeight = useCallback(
-    (item: CanvasItem) => {
-      const file =
-        item.kind === "file"
-          ? item
-          : item.kind === "generation"
-            ? versionFile(document, currentVersion(document, item))
-            : undefined;
-      return /^(image|video)\//.test(file?.file.mime ?? "");
-    },
-    [document],
+  const [measurements, setMeasurements] = useState(
+    () => new Map<string, { width: number; height: number }>(),
   );
+  const document = store.getSnapshot().document;
+  const mediaType = useMemo(() => {
+    // Geometry previews keep the same output even when the card moves.
+    const media = new Map<string, string>();
+    return (item: CanvasItem) => {
+      if (item.kind === "file") return item.file.mime;
+      if (item.kind !== "generation") return "";
+      const cached = media.get(item.id);
+      if (cached !== undefined) return cached;
+      const index = store.getOutputIndex();
+      const versions = generationVersions(document, item, index);
+      const file = versionFile(document, currentVersion(document, item, versions), index);
+      const result = file?.file.mime ?? "";
+      media.set(item.id, result);
+      return result;
+    };
+  }, [document, store]);
+  const autoHeight = useCallback(
+    (item: CanvasItem) => /^(image|video)\//.test(mediaType(item)),
+    [mediaType],
+  );
+  const [measured] = useState(() => new WeakMap<CanvasItem, CanvasItem>());
   const measuredItem = useCallback(
     (item: CanvasItem): CanvasItem => {
-      const size = measurements.current.get(item.id);
-      return (autoHeight(item) || taskOf(item) === "agent") &&
-        size &&
-        Math.abs(size.width - item.width) < 1
-        ? { ...item, height: size.height }
-        : item;
+      const size = measurements.get(item.id);
+      if (
+        !size ||
+        Math.abs(size.width - item.width) >= 1 ||
+        size.height === item.height ||
+        (!autoHeight(item) && taskOf(item) !== "agent")
+      )
+        return item;
+      const cached = measured.get(item);
+      if (cached?.height === size.height) return cached;
+      const card = { ...item, height: size.height };
+      measured.set(item, card);
+      return card;
     },
-    [autoHeight],
+    [autoHeight, measurements, measured],
   );
   const layout = useCallback(
     (items: CanvasItem[]) => canvasBoardItems({ ...document, items }).map(measuredItem),
     [document, measuredItem],
   );
   const measureCard = useCallback((id: string, size: { width: number; height: number }) => {
-    const before = measurements.current.get(id);
-    if (before?.width === size.width && before.height === size.height) return;
-    measurements.current.set(id, size);
-    updateLayout((value) => value + 1);
+    setMeasurements((current) => {
+      const before = current.get(id);
+      if (before?.width === size.width && before.height === size.height) return current;
+      return new Map(current).set(id, size);
+    });
   }, []);
   // Keep the requested height separate from measured geometry so collapsing
   // controls can shrink a task back to its user-defined size.
@@ -243,17 +299,19 @@ export function CanvasViewport({
   for (const item of preview ?? items) {
     if (taskOf(item) === "agent" && !autoHeight(item)) taskHeights.set(item.id, item.height);
   }
-  const allDisplayed = layout(preview ?? items);
+  const allDisplayed = useMemo(() => layout(preview ?? items), [layout, preview, items]);
   const readonly = store.getSnapshot().role === "viewer";
   useEffect(() => {
     if (readonly) setEditing(null);
   }, [readonly]);
-  const reveal = selected.filter(
-    (id) => !allDisplayed.some((item) => item.id === id && item.kind === "frame" && item.collapsed),
-  );
-  const displayed = (readonly ? allDisplayed : visibleLayout(allDisplayed, reveal)).filter(
-    (item) => !focusedIds || focusedIds.includes(item.id),
-  );
+  const displayed = useMemo(() => {
+    const reveal = selected.filter(
+      (id) =>
+        !allDisplayed.some((item) => item.id === id && item.kind === "frame" && item.collapsed),
+    );
+    const layout = readonly ? allDisplayed : visibleLayout(allDisplayed, reveal);
+    return focusedIds ? layout.filter((item) => focusedIds.includes(item.id)) : layout;
+  }, [allDisplayed, selected, readonly, focusedIds]);
   // A side pane can open on pointer down. Keep the gesture's coordinate
   // system stable until release, then reveal the card without changing zoom.
   const previousWidth = useRef(0);
@@ -299,18 +357,30 @@ export function CanvasViewport({
   useEffect(() => {
     if (selected.length) setSelectedEdge(null);
   }, [selected]);
+  const measuredViewport = viewportSize.width > 0 && viewportSize.height > 0;
   const rendered = displayed.filter(
     (item) =>
-      !viewportSize.width ||
-      !viewportSize.height ||
+      (!measuredViewport && typeof ResizeObserver === "undefined") ||
       selected.includes(item.id) ||
       editing === item.id ||
-      (item.x * view.zoom + view.x < viewportSize.width + 300 &&
+      (measuredViewport &&
+        item.x * view.zoom + view.x < viewportSize.width + 300 &&
         (item.x + item.width) * view.zoom + view.x > -300 &&
         item.y * view.zoom + view.y < viewportSize.height + 300 &&
         (item.y + item.height) * view.zoom + view.y > -300),
   );
 
+  const cacheImages = !!useCanvas()?.imageCache;
+  const hiddenImages = useHiddenImages(
+    displayed,
+    rendered,
+    (item) => mediaType(item).startsWith("image/"),
+    cacheImages && measuredViewport,
+  );
+  const visibleCards = new Set(rendered);
+  const mounted = hiddenImages.size
+    ? displayed.filter((item) => visibleCards.has(item) || hiddenImages.has(item.id))
+    : rendered;
   const [context, setContext] = useState<{ point: Point; world: Point; ids: string[] } | null>(
     null,
   );
@@ -1056,6 +1126,34 @@ export function CanvasViewport({
       ]);
     }
   }
+  // Cards keep stable props while the camera moves. Events still need the
+  // latest selection, tool and coordinate transform from the committed view.
+  const actions: CardActions = {
+    begin: wires.begin,
+    measure: measureCard,
+    reference: revealReference,
+    editGeneration: onEditGeneration,
+    edit: (id, editing) => {
+      onSelect([id]);
+      setEditing(editing ? id : null);
+    },
+    pointer: (event, id) => {
+      if (event.button !== 0 && event.button !== 1) return;
+      if (event.shiftKey) {
+        onSelect(selected.includes(id) ? selected.filter((key) => key !== id) : [...selected, id]);
+        return;
+      }
+      const ids = selected.includes(id) ? selected : [id];
+      if (tool !== "hand" && !space && event.button !== 1) onSelect(ids);
+      start(event, "move", ids);
+    },
+    resize: (event, id) => start(event, "resize", [id]),
+    keyboard,
+  };
+  const cardActions = useRef(actions);
+  useLayoutEffect(() => {
+    cardActions.current = actions;
+  });
   const surface = (
     <div
       ref={root}
@@ -1164,7 +1262,12 @@ export function CanvasViewport({
         className="absolute left-0 top-0 origin-top-left"
         data-canvas-world
         data-zoom={view.zoom}
-        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+        style={
+          {
+            transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+            "--canvas-port-scale": 1 / view.zoom,
+          } as CSSProperties
+        }
       >
         <CanvasConnections
           document={document}
@@ -1213,93 +1316,35 @@ export function CanvasViewport({
                 />
               )),
             )}
-        {rendered.map((item) => (
-          <CanvasItemView
-            key={item.id}
-            editor={
-              onEditGeneration && hasGenerationSheet(item)
-                ? { open: editorId === item.id, change: onEditGeneration }
-                : undefined
-            }
-            sessionId={sessionId}
-            store={store}
-            item={item}
-            ports={
-              <>
-                {item.kind === "frame" && item.collapsed && !readonly && (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    type="button"
-                    data-canvas-control
-                    className="absolute right-0 top-0 bg-card text-primary"
-                    aria-label={t("common.expandWithValue", { 0: item.title })}
-                    onClick={() =>
-                      store.edit(
-                        items.map((i) => (i.id === item.id ? { ...i, collapsed: false } : i)),
-                      )
-                    }
-                  >
-                    {t("common.expand")}
-                  </Button>
-                )}
-                {shots.has(item.id) && (
-                  <span className="pointer-events-none absolute left-1 top-7 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">
-                    {String(shots.get(item.id)).padStart(2, "0")}
-                  </span>
-                )}
-                {!readonly &&
-                  !item.locked &&
-                  item.kind !== "frame" &&
-                  !blockedIds.includes(item.id) && (
-                    <WirePorts
-                      item={item}
-                      zoom={view.zoom}
-                      begin={wires.begin}
-                      active={selected.includes(item.id) || !!wires.line}
-                    />
-                  )}
-              </>
-            }
-            autoHeight={autoHeight(item)}
-            minimumHeight={taskHeights.get(item.id)}
-            onMeasure={(size) => measureCard(item.id, size)}
-            selected={selected.includes(item.id)}
-            editing={editing === item.id}
-            readonly={readonly}
-            onReference={revealReference}
-            onEdit={(value) => {
-              onSelect([item.id]);
-              setEditing(value ? item.id : null);
-            }}
-            onText={(text) =>
-              store.edit(
-                items.map((current) =>
-                  current.id === item.id && current.kind === "note"
-                    ? { ...current, text }
-                    : current,
-                ),
-                `note:${item.id}`,
-              )
-            }
-            onPointerDown={(event) => {
-              if (event.button !== 0 && event.button !== 1) return;
-              if (event.shiftKey) {
-                onSelect(
-                  selected.includes(item.id)
-                    ? selected.filter((id) => id !== item.id)
-                    : [...selected, item.id],
-                );
-                return;
+        {mounted.map((item) => {
+          const card = (
+            <ViewportCard
+              key={item.id}
+              item={item}
+              document={document}
+              sessionId={sessionId}
+              store={store}
+              readonly={readonly}
+              editor={
+                onEditGeneration && hasGenerationSheet(item) ? editorId === item.id : undefined
               }
-              const ids = selected.includes(item.id) ? selected : [item.id];
-              if (tool !== "hand" && !space && event.button !== 1) onSelect(ids);
-              start(event, "move", ids);
-            }}
-            onResize={(event) => start(event, "resize", [item.id])}
-            onKeyDown={(event) => keyboard(event, item.id)}
-          />
-        ))}
+              shot={shots.get(item.id)}
+              blocked={blockedIds.includes(item.id)}
+              wiring={!!wires.line}
+              autoHeight={autoHeight(item)}
+              minimumHeight={taskHeights.get(item.id)}
+              selected={selected.includes(item.id)}
+              editing={editing === item.id}
+              actions={cardActions}
+            />
+          );
+          if (!cacheImages || !mediaType(item).startsWith("image/")) return card;
+          return (
+            <div key={item.id} style={{ display: hiddenImages.has(item.id) ? "none" : "contents" }}>
+              {card}
+            </div>
+          );
+        })}
         {guides.x !== undefined && (
           <div
             data-snap-guide="x"
@@ -1690,6 +1735,115 @@ export function CanvasViewport({
     </div>
   );
 }
+
+interface CardActions {
+  begin: ReturnType<typeof useCanvasWires>["begin"];
+  measure: (id: string, size: { width: number; height: number }) => void;
+  reference: (id: string) => void;
+  editGeneration?: (id?: string) => void;
+  edit: (id: string, editing: boolean) => void;
+  pointer: (event: PointerEvent, id: string) => void;
+  resize: (event: PointerEvent, id: string) => void;
+  keyboard: (event: KeyboardEvent, id: string) => void;
+}
+
+const ViewportCard = memo(function ViewportCard({
+  sessionId,
+  store,
+  document,
+  item,
+  editor,
+  shot,
+  readonly,
+  selected,
+  editing,
+  blocked,
+  wiring,
+  autoHeight,
+  minimumHeight,
+  actions,
+}: {
+  sessionId: string;
+  store: CanvasStore;
+  document: CanvasDocument;
+  item: CanvasItem;
+  editor?: boolean;
+  shot?: number;
+  readonly: boolean;
+  selected: boolean;
+  editing: boolean;
+  blocked: boolean;
+  wiring: boolean;
+  autoHeight: boolean;
+  minimumHeight?: number;
+  actions: RefObject<CardActions>;
+}) {
+  const t = useMessages();
+  return (
+    <CanvasItemView
+      editor={
+        editor === undefined
+          ? undefined
+          : { open: editor, change: (id) => actions.current.editGeneration?.(id) }
+      }
+      sessionId={sessionId}
+      store={store}
+      item={item}
+      ports={
+        <>
+          {item.kind === "frame" && item.collapsed && !readonly && (
+            <Button
+              size="xs"
+              variant="ghost"
+              type="button"
+              data-canvas-control
+              className="absolute right-0 top-0 bg-card text-primary"
+              aria-label={t("common.expandWithValue", { 0: item.title })}
+              onClick={() =>
+                store.edit(
+                  document.items.map((i) => (i.id === item.id ? { ...i, collapsed: false } : i)),
+                )
+              }
+            >
+              {t("common.expand")}
+            </Button>
+          )}
+          {shot !== undefined && (
+            <span className="pointer-events-none absolute left-1 top-7 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white">
+              {String(shot).padStart(2, "0")}
+            </span>
+          )}
+          {!readonly && !item.locked && item.kind !== "frame" && !blocked && (
+            <WirePorts
+              item={item}
+              begin={(...args) => actions.current.begin(...args)}
+              active={selected || wiring}
+            />
+          )}
+        </>
+      }
+      autoHeight={autoHeight}
+      minimumHeight={minimumHeight}
+      onMeasure={(size) => actions.current.measure(item.id, size)}
+      selected={selected}
+      editing={editing}
+      readonly={readonly}
+      onReference={(id) => actions.current.reference(id)}
+      onEdit={(value) => actions.current.edit(item.id, value)}
+      onText={(text) =>
+        store.edit(
+          document.items.map((current) =>
+            current.id === item.id && current.kind === "note" ? { ...current, text } : current,
+          ),
+          `note:${item.id}`,
+        )
+      }
+      onPointerDown={(event) => actions.current.pointer(event, item.id)}
+      onResize={(event) => actions.current.resize(event, item.id)}
+      onKeyDown={(event) => actions.current.keyboard(event, item.id)}
+    />
+  );
+});
 
 function CanvasMinimap({
   items,

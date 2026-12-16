@@ -853,6 +853,9 @@ message and returns for a new empty session.
 In Web Canvas, click an editable generation card to open a floating editor.
 Its text and controls stay at screen size as the board zooms. See
 |morph-web-canvas| in morph-fastcgi.txt for inputs, settings and shortcuts.
+When you pan or zoom your own board, Canvas hides up to 64 recent image
+cards outside the viewport buffer so they can reappear without reloading.
+Small versioned previews can also be reused from memory after a card closes.
 If Canvas loses the submission response, it checks the original run ID.
 If submission remains unconfirmed, check the conversation and run status
 before retrying to avoid generating duplicate outputs.

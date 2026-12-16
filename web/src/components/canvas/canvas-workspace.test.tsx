@@ -1159,16 +1159,31 @@ describe("creative workspace integration", () => {
     );
     const runner = stream.canvasWorkflow;
     const error = "Provider diagnostic";
-    vi.spyOn(runner, "getSnapshot").mockReturnValue({
-      ...runner.getSnapshot(),
-      remoteStatus: "failed",
-      error,
-      total: 2,
-      steps: [
-        { node_id: "art", status: "failed", error_code: "media_copyright", error },
-        { node_id: "clip", status: "failed", error_code: "dependency_blocked" },
+    // Deliver the update through the workflow subscription, including to cards
+    // whose selection and geometry do not change.
+    vi.mocked(api.canvasRuns).mockResolvedValue({
+      items: [
+        {
+          id: "review",
+          session_id: "session",
+          author: "owner",
+          revision: "reviewed",
+          updated_at: 1,
+          value: {
+            request: { request_id: "review", revision: "saved", node_ids: ["art", "clip"] },
+            status: "failed",
+            completed: 0,
+            error,
+            total: 2,
+            steps: [
+              { node_id: "art", status: "failed", error_code: "media_copyright", error },
+              { node_id: "clip", status: "failed", error_code: "dependency_blocked" },
+            ],
+          },
+        },
       ],
     });
+    await act(() => runner.syncRemote());
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Cover" }), { key: "Enter" });
     const cover = within(screen.getByRole("region", { name: "Canvas generation: Cover" }));
     const movie = within(screen.getByRole("region", { name: "Canvas generation: Movie" }));

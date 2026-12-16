@@ -30,6 +30,7 @@ import { CanvasContext, type CanvasFileDrop, useCanvas } from "@/lib/canvas-cont
 import { sameCanvasFile } from "@/lib/canvas-creative";
 import type { ManagedFile } from "@/lib/files";
 import { canvasInputResources, canvasReference } from "@/lib/input-resources";
+import { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { cn } from "@/lib/utils";
 import { CanvasPanel } from "./canvas-panel";
 
@@ -106,16 +107,27 @@ export function CanvasWorkspace({
   }, [visible, state.ready, state.operations, store]);
   useEffect(() => {
     if (!visible || !state.ready) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") {
-        if (!store.getSnapshot().live) void store.sync();
-        void stream.canvasWorkflow.syncRemote();
-      }
-    }, 1500);
+    let lastCheck = performance.now();
     const synchronize = () => {
-      if (!store.getSnapshot().live) void store.sync();
+      lastCheck = performance.now();
+      const state = store.getSnapshot();
+      if (!state.live) void store.sync();
       void stream.canvasWorkflow.syncRemote();
     };
+    const timer = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      const run = stream.canvasWorkflow.getSnapshot();
+      const live = store.getSnapshot().live && stream.getSnapshot().state.connection === "live";
+      // Accepted runs poll themselves. Idle connected boards also receive SSE
+      // updates, so only keep a slower fallback in case a notification is lost.
+      if (
+        (live || (run.running && run.remoteStatus)) &&
+        !run.unconfirmedId &&
+        performance.now() - lastCheck < 15_000
+      )
+        return;
+      synchronize();
+    }, 1500);
     void stream.canvasWorkflow.syncRemote();
     window.addEventListener("focus", synchronize);
     return () => {
@@ -250,9 +262,15 @@ export function CanvasWorkspace({
     addFiles,
     t,
   ]);
+  const imageCache = useMemo(
+    () => (shared || !sessionId || state.role !== "owner" ? undefined : new ThumbnailCache()),
+    [shared, sessionId, state.role],
+  );
+  useEffect(() => () => imageCache?.clear(), [imageCache]);
   const context = useMemo(
     () => ({
       sessionId,
+      imageCache,
       reveal,
       visible,
       shared,
@@ -262,7 +280,7 @@ export function CanvasWorkspace({
       addFile: (file: ManagedFile) =>
         addFiles([file]).catch((error: unknown) => setError(errorMessage(error))),
     }),
-    [visible, shared, open, close, addFiles, sessionId, reveal],
+    [visible, shared, open, close, addFiles, sessionId, reveal, imageCache],
   );
   return (
     <CanvasContext value={context}>

@@ -394,3 +394,21 @@ describe("shared canvas races", () => {
     expect(store.getSnapshot().document.items).toEqual([]);
   });
 });
+
+it("skips an unchanged board without discarding permission updates", async () => {
+  remote = [
+    { id: "board", meta: { ...emptyCanvas(), items: [note] }, revision: "r", updated_at: 1 },
+  ];
+  const store = new CanvasStore("session");
+  await store.load();
+  const before = store.getSnapshot();
+  const changed = vi.fn();
+  store.subscribe(changed);
+  await store.sync();
+  expect(changed).not.toHaveBeenCalled();
+  expect(store.getSnapshot()).toBe(before);
+  vi.mocked(api.listCanvas).mockResolvedValue({ nodes: remote, role: "viewer" });
+  await store.sync();
+  expect(changed).toHaveBeenCalled();
+  expect(store.getSnapshot().role).toBe("viewer");
+});

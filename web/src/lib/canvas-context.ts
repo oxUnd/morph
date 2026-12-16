@@ -1,5 +1,6 @@
 import { createContext, type RefObject, useContext } from "react";
 import type { ManagedFile } from "./files";
+import type { ThumbnailCache } from "./thumbnail-cache";
 
 export interface CanvasFileDrop {
   element: HTMLElement;
@@ -8,6 +9,7 @@ export interface CanvasFileDrop {
 
 export interface CanvasContextValue {
   sessionId?: string;
+  imageCache?: ThumbnailCache;
   reveal?: (uri: string) => void;
   shared?: boolean;
   visible: boolean;

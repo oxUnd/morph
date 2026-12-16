@@ -26,7 +26,8 @@ export function CanvasFile({
 }) {
   const t = useMessages();
 
-  const shared = useCanvas()?.shared;
+  const canvas = useCanvas();
+  const shared = canvas?.shared;
   const manager = useFileManager();
   const container = useRef<HTMLDivElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
@@ -60,13 +61,14 @@ export function CanvasFile({
     gcTime: 0,
   });
   useEffect(() => {
-    if (!container.current || typeof IntersectionObserver === "undefined") return;
+    if ((!shared && !video) || !container.current || typeof IntersectionObserver === "undefined")
+      return;
     const observer = new IntersectionObserver((entries) =>
       setNearby(entries.some((entry) => entry.isIntersecting)),
     );
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, []);
+  }, [shared, video]);
   useEffect(() => {
     if (!query.data) {
       setUrl("");
@@ -97,6 +99,8 @@ export function CanvasFile({
       >
         {!shared ? (
           <FileThumbnail
+            key={key}
+            imageCache={canvas?.imageCache}
             sessionId={sessionId}
             file={file}
             className="size-full rounded-none [&>svg]:size-10"

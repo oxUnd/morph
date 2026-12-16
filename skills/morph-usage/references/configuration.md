@@ -1731,6 +1731,16 @@ out, no submission is sent. If the submission response is lost, Web checks
 repeating the POST. If the status remains unconfirmed, check the owning Chat
 and run history before retrying to avoid generating duplicate outputs.
 
+On the owner's private board, pan and zoom keep up to 64 recent image cards
+hidden beyond the viewport buffer. Returning to a hidden card reuses its image
+element. Versioned image metadata stays fresh for one minute. Canvas reuses
+preview URLs and up to 32 MiB of encoded data for ordinary versioned images
+up to 2 MiB each. Active cards and decoded images can use additional memory.
+A changed version, eviction or a page reload can require another fetch.
+Shared board links bypass this caching. With live board and session
+connections, idle workflow checks run every 15 seconds as a fallback. Run
+events and focus still refresh status, and active runs keep polling.
+
 Share & discuss grants existing accounts viewer/editor access to the board and
 exact referenced files at /canvases/:session, without chat or file browsing.
 Editors change definitions but only owners add new file references, manage

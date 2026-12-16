@@ -783,6 +783,19 @@ receives a commit. If a draft shows "Canvas edit rejected" after an upgrade,
 keep it open, verify the relay version, then click Retry save after reconnecting.
 Wait for Saved before running the workflow.
 
+On large boards, panning and zooming reuse unchanged cards and connections.
+On your own board, Canvas hides up to 64 recently viewed image cards outside
+the viewport buffer. Returning to them reuses the same image elements. Cards
+beyond this limit are removed from the page until needed again.
+For ordinary versioned images up to 2 MiB each, Canvas also reuses preview
+URLs and up to 32 MiB of encoded image data per workspace. This limit excludes
+active cards and browser decoding memory. Versioned image metadata stays
+fresh for one minute. Files may load again after eviction, a version change
+or a page reload. Shared Canvas links bypass this caching.
+With live board and session connections, idle workflow checks fall back to
+15-second intervals. Run events and window focus still request an update.
+Active runs keep their own status checks.
+
 Limits: 300 visible objects plus 3,000 file records, 8 MiB JSON,
 300 versions/step, 20,000 characters/note, 64 invited accounts, 500 comments.
 Synced resources use /api/canvas/:session/resources/{template,history,presence}

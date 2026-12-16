@@ -45,16 +45,43 @@ export function sameCanvasFile(left: ManagedFile, right: ManagedFile): boolean {
   );
 }
 
+// Build once per board snapshot. A saved output may belong to several
+// cards and older documents can identify it solely by provenance.
+export function indexCanvasOutputs(document: CanvasDocument) {
+  const files = new Map<string, CanvasFileItem>();
+  const outputs = new Map<string, CanvasFileItem[]>();
+  const owners = new Map<string, Set<string>>();
+  for (const node of document.items) {
+    if (node.kind !== "generation") continue;
+    outputs.set(node.id, []);
+    for (const id of node.output_ids ?? []) {
+      const parents = owners.get(id) ?? new Set<string>();
+      parents.add(node.id);
+      owners.set(id, parents);
+    }
+  }
+  for (const item of document.items) {
+    if (item.kind !== "file") continue;
+    files.set(item.id, item);
+    const parents = owners.get(item.id);
+    const parent = item.provenance?.parent_id;
+    if (parent && !parents?.has(parent)) outputs.get(parent)?.push(item);
+    for (const id of parents ?? []) outputs.get(id)?.push(item);
+  }
+  return { files, outputs };
+}
+
 export function generationVersions(
   document: CanvasDocument,
   node: CanvasGeneration,
+  index?: ReturnType<typeof indexCanvasOutputs>,
 ): CanvasVersion[] {
   const versions = [...(node.versions ?? [])];
   const known = versions.flatMap((version) => {
-    const file = document.items.find((item) => item.id === version.file_id);
+    const file = versionFile(document, version, index);
     return file?.kind === "file" ? [file.file] : [];
   });
-  for (const item of document.items) {
+  for (const item of index?.outputs.get(node.id) ?? document.items) {
     if (
       item.kind !== "file" ||
       !(item.provenance?.parent_id === node.id || node.output_ids?.includes(item.id)) ||
@@ -84,8 +111,8 @@ export function generationVersions(
 export function currentVersion(
   document: CanvasDocument,
   node: CanvasGeneration,
+  versions = generationVersions(document, node),
 ): CanvasVersion | undefined {
-  const versions = generationVersions(document, node);
   return (
     versions.find((version) => version.id === node.active_version) ??
     [...versions]
@@ -98,7 +125,10 @@ export function currentVersion(
 export function versionFile(
   document: CanvasDocument,
   version?: CanvasVersion,
+  index?: ReturnType<typeof indexCanvasOutputs>,
 ): CanvasFileItem | undefined {
+  if (!version?.file_id) return;
+  if (index) return index.files.get(version.file_id);
   const file = document.items.find((item) => item.id === version?.file_id);
   return file?.kind === "file" ? file : undefined;
 }
@@ -154,10 +184,13 @@ export function canvasLayoutConnections(
 ) {
   const visible = new Map(displayed.map((item) => [item.id, item]));
   const owners = new Map<string, string>();
-  for (const node of document.items) {
-    if (node.kind !== "generation") continue;
-    for (const version of generationVersions(document, node)) {
-      if (version.file_id) owners.set(version.file_id, node.id);
+  if (document.edges?.some((edge) => !visible.has(edge.source))) {
+    const index = indexCanvasOutputs(document);
+    for (const node of document.items) {
+      if (node.kind !== "generation") continue;
+      for (const version of generationVersions(document, node, index)) {
+        if (version.file_id) owners.set(version.file_id, node.id);
+      }
     }
   }
   const connections = (document.edges ?? []).flatMap((edge) => {

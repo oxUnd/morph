@@ -1,26 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { authHeaders } from "@/lib/auth";
 import { fileKey, isHeif, type ManagedFile } from "@/lib/files";
 import { mediaImages } from "@/lib/media-image";
+import type { ThumbnailCache } from "@/lib/thumbnail-cache";
 
 export function useFileImage(
   sessionId: string,
   file: ManagedFile | undefined,
   enabled: boolean,
   size: "thumbnail" | "preview",
+  cache?: ThumbnailCache,
 ) {
+  const source =
+    cache && file?.stream_url && file.version
+      ? api.fileStreamUrl(file.stream_url, file.version)
+      : undefined;
   const conversion = useQuery({
     queryKey: [
-      "file-image",
+      cache ? "canvas-thumbnail" : "file-image",
       sessionId,
       file ? fileKey(file) : "",
       file?.version ?? file?.modified_at,
       size,
     ],
+    initialData: () => (source ? cache?.peek(source) : undefined),
     queryFn: ({ signal }) => {
       if (!file) return null;
+      if (cache && source) return cache.load(source, signal);
       return mediaImages.decode(
         {
           kind: isHeif(file) ? "heif" : file.mime.startsWith("video/") ? "video" : "audio",
@@ -41,14 +49,19 @@ export function useFileImage(
     retry: false,
   });
   const [url, setUrl] = useState("");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled || !conversion.data) {
       setUrl("");
       return;
     }
+    if (source && cache) {
+      const image = cache.acquire(source, conversion.data);
+      setUrl(image.src);
+      return image.release;
+    }
     const next = URL.createObjectURL(conversion.data);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
-  }, [enabled, conversion.data]);
+  }, [enabled, conversion.data, cache, source]);
   return { ...conversion, url };
 }

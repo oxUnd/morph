@@ -47,9 +47,10 @@ export function useGeneration(store: CanvasStore, node: Generation) {
       : true);
   const readonly = store.getSnapshot().role === "viewer" || node.locked || participating;
   const canRun = store.getSnapshot().role === "owner" && !shared;
-  const versions = generationVersions(document, node);
-  const current = currentVersion(document, node);
-  const file = versionFile(document, current);
+  const index = store.getOutputIndex();
+  const versions = generationVersions(document, node, index);
+  const current = currentVersion(document, node, versions);
+  const file = versionFile(document, current, index);
   const task = taskOf(node);
   const local = task && task !== "agent";
   const inputs = task

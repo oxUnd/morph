@@ -6,11 +6,13 @@ import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import { api } from "@/lib/api";
 import { fileKey, isHeif, type ManagedFile } from "@/lib/files";
 import { mediaClock } from "@/lib/media-info";
+import type { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { cn } from "@/lib/utils";
 import { VideoBadge } from "./video-badge";
 
 export function FileThumbnail({
   sessionId,
+  imageCache,
   file,
   className,
   onImageSize,
@@ -19,6 +21,7 @@ export function FileThumbnail({
   managerLayout,
 }: {
   sessionId: string;
+  imageCache?: ThumbnailCache;
   file: ManagedFile;
   className?: string;
   showVideoBadge?: boolean;
@@ -37,26 +40,46 @@ export function FileThumbnail({
   const duration = useFileMediaInfo(sessionId, file, !!managerLayout && visible && video).data
     ?.duration_seconds;
   const rendered = isHeif(file) || video || audio;
+  // Owner canvas cards are already virtualized. Once loaded, keep their image
+  // element and its source until the viewport actually evicts the card.
+  const retain = !!imageCache && image;
+  const reuseMeta = retain && !!file.version;
   const metadata = useQuery({
-    queryKey: ["file-thumbnail", sessionId, fileKey(file), file.version ?? file.modified_at],
+    queryKey: [
+      reuseMeta ? "canvas-thumbnail-meta" : "file-thumbnail",
+      sessionId,
+      fileKey(file),
+      file.version ?? file.modified_at,
+    ],
     queryFn: ({ signal }) => api.fileMeta(sessionId, file, signal),
     enabled: visible && (image || video || audio),
-    staleTime: 3000,
-    gcTime: 0,
+    staleTime: reuseMeta ? 60_000 : 3000,
+    gcTime: reuseMeta ? 60_000 : 0,
     refetchOnWindowFocus: false,
     retry: false,
   });
+  // Unversioned, large and shared images retain their ordinary streaming path.
+  const cache =
+    image &&
+    !rendered &&
+    metadata.data?.version &&
+    metadata.data.stream_url &&
+    metadata.data.size_bytes <= 2 * 1024 * 1024
+      ? imageCache
+      : undefined;
   const conversion = useFileImage(
     sessionId,
     metadata.data,
-    visible && rendered && !!metadata.data,
+    visible && (rendered || !!cache) && !!metadata.data,
     "thumbnail",
+    cache,
   );
-  const url = rendered
-    ? conversion.url
-    : visible && metadata.data?.stream_url
-      ? api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)
-      : "";
+  const url =
+    rendered || (cache && !conversion.isError && conversion.data !== null)
+      ? conversion.url
+      : visible && metadata.data?.stream_url
+        ? api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)
+        : "";
   const mediaRef = useCallback(
     (node: HTMLImageElement | null) => {
       if (!node) return;
@@ -70,13 +93,16 @@ export function FileThumbnail({
     if (!container.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        setNearby(entries.some((entry) => entry.isIntersecting));
+        const inside = entries.some((entry) => entry.isIntersecting);
+        if (retain && !inside) return;
+        setNearby(inside);
+        if (retain) observer.disconnect();
       },
       { rootMargin: "160px" },
     );
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, []);
+  }, [retain]);
   const Icon =
     file.type === "directory"
       ? Folder
@@ -109,7 +135,7 @@ export function FileThumbnail({
           ref={mediaRef}
           src={url}
           alt=""
-          loading="lazy"
+          loading={retain ? "eager" : "lazy"}
           decoding="async"
           className="absolute inset-0 size-full bg-muted object-contain"
           onLoad={(event) => {

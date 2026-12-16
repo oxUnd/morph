@@ -10,6 +10,7 @@ import {
   creativeStep,
   currentVersion,
   generationVersions,
+  indexCanvasOutputs,
   recordVersions,
   sameCanvasFile,
 } from "./canvas-creative";
@@ -265,4 +266,35 @@ describe("primary creative journey data", () => {
       ),
     ).toThrow("300-version");
   });
+});
+
+it("indexes shared and legacy outputs in the original board order", () => {
+  const other: CanvasGeneration = { ...node, id: "other", output_ids: ["shared"] };
+  const first: CanvasGeneration = { ...node, output_ids: ["shared", "new"] };
+  const document: CanvasDocument = {
+    ...emptyCanvas(),
+    items: [
+      first,
+      other,
+      ...["old", "new", "shared"].map((id) => ({
+        id,
+        kind: "file" as const,
+        x: 0,
+        y: 0,
+        width: 160,
+        height: 200,
+        file: { ...file, path: id },
+        provenance: { parent_id: node.id, prompt: id },
+      })),
+    ],
+  };
+  const index = indexCanvasOutputs(document);
+  for (const step of [first, other])
+    expect(generationVersions(document, step, index)).toEqual(generationVersions(document, step));
+  expect(generationVersions(document, first, index).map((v) => v.file_id)).toEqual([
+    "old",
+    "new",
+    "shared",
+  ]);
+  expect(generationVersions(document, other, index).map((v) => v.file_id)).toEqual(["shared"]);
 });

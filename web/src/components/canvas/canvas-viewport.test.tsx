@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { canvasFragment, clipboardFormats } from "@/lib/canvas-clipboard";
+import { CanvasContext } from "@/lib/canvas-context";
 import { CanvasStore } from "@/lib/canvas-store";
+import { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { generationSheetPosition } from "./canvas-generation-sheet";
 import { selectionToolbarPosition } from "./canvas-selection-toolbar";
 import { CanvasViewport } from "./canvas-viewport";
@@ -16,7 +18,8 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/auth", () => ({ getToken: () => "owner" }));
 vi.mock("@/components/files/file-thumbnail", () => ({ FileThumbnail: () => null }));
 vi.mock("./canvas-file", () => ({ CanvasFile: () => null }));
-vi.mock("./canvas-generation", () => ({ CanvasGeneration: () => null }));
+const drawGeneration = vi.hoisted(() => vi.fn(() => null));
+vi.mock("./canvas-generation", () => ({ CanvasGeneration: drawGeneration }));
 const note: CanvasItem = {
   id: "brief",
   kind: "note",
@@ -994,4 +997,129 @@ describe("canvas interaction", () => {
       false,
     );
   });
+});
+
+it("pans and zooms a 2,000-output board without rendering its card contents again", async () => {
+  const items: CanvasItem[] = [];
+  for (let n = 0; n < 285; n++) {
+    const id = `card-${n}`;
+    const outputs = Array.from({ length: n < 245 ? 8 : 1 }, (_, k) => `${id}-${k}`);
+    items.push({
+      ...note,
+      id,
+      x: n * 300,
+      kind: "generation",
+      prompt: id,
+      modality: "image",
+      output_ids: outputs,
+      versions: outputs.map((file_id) => ({ file_id, id: file_id, prompt: id, created_at: 1 })),
+    });
+    for (const output of outputs) {
+      items.push({
+        ...note,
+        id: output,
+        kind: "file",
+        file: {
+          root: "output",
+          path: output,
+          name: output,
+          type: "file",
+          mime: "image/png",
+          size_bytes: 1,
+          modified_at: 1,
+        },
+      });
+    }
+  }
+  const store = new CanvasStore("session");
+  vi.spyOn(store, "getSnapshot").mockReturnValue({
+    ...store.getSnapshot(),
+    ready: true,
+    document: { format: "morph.canvas", version: 1, items },
+  });
+  drawGeneration.mockClear();
+  const view = render(<TestCanvas store={store} />);
+  const area = view.container.querySelector("[role=application]") as HTMLElement;
+  const world = view.container.querySelector("[data-canvas-world]") as HTMLElement;
+  expect(items).toHaveLength(2285);
+  expect(view.container.querySelectorAll("[data-canvas-item]")).toHaveLength(285);
+  expect(drawGeneration).toHaveBeenCalledTimes(285);
+  const before = world.style.transform;
+  fireEvent.wheel(area, { deltaX: 20, deltaY: 25 });
+  expect(world.style.transform).not.toBe(before);
+  fireEvent.wheel(area, { ctrlKey: true, deltaY: 14 });
+  expect(world.dataset.zoom).not.toBe("1");
+  expect(drawGeneration).toHaveBeenCalledTimes(285);
+});
+
+it("hides recent image cards on pan, caps offscreen cards and never preloads the entire board", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  localStorage.setItem("morph.canvas.view.session", JSON.stringify({ x: 0, y: 0, zoom: 1 }));
+  const items: CanvasItem[] = Array.from({ length: 68 }, (_, i) => ({
+    ...note,
+    id: `image-${i}`,
+    kind: "file",
+    x: i < 65 ? 0 : 2000 * (i - 64),
+    file: {
+      root: "output",
+      path: `${i}.png`,
+      name: `${i}.png`,
+      type: "file",
+      mime: "image/png",
+      size_bytes: 3,
+      modified_at: 1,
+    },
+  }));
+  const store = new CanvasStore("session");
+  vi.spyOn(store, "getSnapshot").mockReturnValue({
+    ...store.getSnapshot(),
+    ready: true,
+    document: { format: "morph.canvas", version: 1, items: [note, ...items] },
+  });
+  const context = {
+    imageCache: new ThumbnailCache(),
+    visible: true,
+    open: vi.fn(),
+    close: vi.fn(),
+    addFile: vi.fn(),
+  };
+  const view = render(
+    <CanvasContext value={context}>
+      <TestCanvas store={store} />
+    </CanvasContext>,
+  );
+  const area = view.container.querySelector("[role=application]") as HTMLElement;
+  const cards = () => area.querySelectorAll("[data-canvas-item]");
+  const card = (id: string) => area.querySelector<HTMLElement>(`[data-canvas-item="${id}"]`);
+  const first = card("image-0");
+  expect(first).toBeTruthy();
+  expect(cards()).toHaveLength(66);
+  expect(card("image-65")).toBeNull();
+  fireEvent.wheel(area, { deltaX: 2000 });
+  expect(card("brief")).toBeNull();
+  expect(cards()).toHaveLength(65);
+  expect(card("image-0")).toBe(first);
+  expect(first?.parentElement?.style.display).toBe("none");
+  const recent = card("image-65");
+  expect(recent).toBeTruthy();
+  fireEvent.wheel(area, { deltaX: 2000 });
+  expect(cards()).toHaveLength(65);
+  expect(recent?.parentElement?.style.display).toBe("none");
+  fireEvent.wheel(area, { deltaX: -2000 });
+  expect(card("image-65")).toBe(recent);
+  expect(recent?.parentElement?.style.display).toBe("contents");
+  expect(card("image-67")).toBeNull();
+  view.rerender(
+    <CanvasContext value={{ ...context, shared: true, imageCache: undefined }}>
+      <TestCanvas store={store} />
+    </CanvasContext>,
+  );
+  expect(cards()).toHaveLength(1);
+  expect(card("image-0")).toBeNull();
 });

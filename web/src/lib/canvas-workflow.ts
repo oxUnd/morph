@@ -90,6 +90,7 @@ export class CanvasWorkflow {
   private controller: AbortController | null = null;
   private turnId: string | null = null;
   private remoteId: string | null = null;
+  private settledRun?: { id: string; revision: string };
   private failedRun?: CanvasResource<CanvasRunState>;
   private remoteTimer: ReturnType<typeof setTimeout> | null = null;
   private remoteRelease: (() => void) | null = null;
@@ -523,6 +524,7 @@ export class CanvasWorkflow {
     const value = record.value;
     const running = ["queued", "running", "cancelling"].includes(value.status);
     this.remoteId = running ? record.id : null;
+    this.settledRun = running ? undefined : { id: record.id, revision: record.revision };
     this.failedRun = ["failed", "cancelled"].includes(value.status) ? record : undefined;
     this.update({
       running,
@@ -580,8 +582,14 @@ export class CanvasWorkflow {
                   ? items.find((item) => item.id === this.state.unconfirmedId)
                   : items[0]),
             );
-      if (record && epoch === this.remoteEpoch) this.acceptRemote(record);
-      if (!store.getSnapshot().live || record) await store.sync();
+      const changed =
+        record &&
+        (!record.revision ||
+          record.id !== this.settledRun?.id ||
+          record.revision !== this.settledRun.revision);
+      if (epoch !== this.remoteEpoch) return;
+      if (record && changed) this.acceptRemote(record);
+      if (!store.getSnapshot().live || changed) await store.sync();
     } catch (error) {
       if (this.remoteId) {
         this.update({
@@ -630,6 +638,7 @@ export class CanvasWorkflow {
     const signal = this.controller.signal;
     const deadline = canvasDeadline(signal, 30_000);
     this.remoteSubmitting = true;
+    this.settledRun = undefined;
     this.remoteEpoch++;
     this.update({
       running: true,
