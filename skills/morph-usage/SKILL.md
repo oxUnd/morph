@@ -125,7 +125,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - Checkpoints and rewind: `*morph-checkpoints*`.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
-  Web Settings and interface language, light/dark themes, storage boundaries, SSE concurrency, recovery and idle stream cleanup, Web Working indicators, collapsed execution process, elapsed time
+  Web Settings and interface language, light/dark themes, storage boundaries, SSE concurrency, hidden-tab recovery and Canvas submission checks, Web Working indicators, collapsed execution process, elapsed time
   and scroll following, animated elapsed-time summaries without duplicate Working rows,
   inline reasoning, tool prefaces and reflections with icons and expandable text,
   a persistent Working summary through Plan creation/updates until turn end,

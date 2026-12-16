@@ -105,6 +105,8 @@ export function CanvasWorkflowNotice({
   const preparing = remoteStatus === "running" && !active.length;
   const canRetry = owner && !running && failed && steps.some(canRetryCanvasStep);
   const activity = () => {
+    if (progress.unconfirmedId)
+      return t(running ? "canvas.checkingSubmission" : "canvas.submissionUnconfirmed");
     if (success) return t("canvas.activityDone");
     if (cancelled) return t("canvas.workflowCancelled");
     if (stopping) return t("common.stopping");

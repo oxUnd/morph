@@ -690,6 +690,11 @@ claim revision check prevents a late output from being published.
 An active Chat turn must finish before a new Canvas request starts. Canvas keeps
 the dependency plan, claimed steps and exact chosen result versions, without its
 own generation scheduler. Matching completed fingerprints reuse dependency inputs.
+The Web client allows 30 seconds for saving and submitting a workflow. If
+saving times out, it skips submission. If a submission response is lost, it
+checks GET /api/canvas/:session/runs/:request_id for up to five seconds
+without repeating the POST. An unconfirmed submission can still be running.
+Check the owning conversation and run status before retrying.
 Browser close/reload does not stop the owning Chat turn. Stop this branch
 interrupts its exact Chat worker turn and cancels unfinished descendants in the
 accepted run's frozen dependency plan; later board-edge edits cannot change that
@@ -1527,6 +1532,9 @@ is MORPH_FCGI_STREAM_THREADS plus MORPH_FCGI_STREAM_QUEUE (32 + 256 by default).
 Additional subscriptions receive a retryable HTTP 503 when the pool is full.
 For high connection counts, check proxy and descriptor limits and test model
 requests under load. See src/sapi/fastcgi/README.md for macOS libcurl setup.
+Hidden Web tabs release idle event streams to leave HTTP/1.1 connections
+available for other requests. Active turns keep streaming. Returning to
+a tab resumes the viewed session using its last event ID when available.
 Initial connections get a snapshot of history, live turn state and
 pending interactions. Last-Event-ID replays retained events; gaps and restarts
 produce resync_required and a new snapshot. Core history remains authoritative.

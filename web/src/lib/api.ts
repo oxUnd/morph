@@ -280,9 +280,13 @@ export const api = {
       },
     );
   },
-  canvasRun(sessionId: string, id: string): Promise<CanvasResource<CanvasRunState>> {
+  canvasRun(
+    sessionId: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<CanvasResource<CanvasRunState>> {
     return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(id)}`, {
-      signal: canvasSignal(),
+      signal: canvasSignal(signal),
     });
   },
   canvasRuns(sessionId: string): Promise<{ items: CanvasResource<CanvasRunState>[] }> {
@@ -342,11 +346,15 @@ export const api = {
       signal: canvasSignal(),
     });
   },
-  runCanvas(sessionId: string, value: CanvasRunRequest): Promise<CanvasResource<CanvasRunState>> {
+  runCanvas(
+    sessionId: string,
+    value: CanvasRunRequest,
+    signal?: AbortSignal,
+  ): Promise<CanvasResource<CanvasRunState>> {
     return request(`/api/canvas/${encodeURIComponent(sessionId)}/runs`, {
       method: "POST",
       body: jsonBody(value),
-      signal: canvasSignal(),
+      signal: canvasSignal(signal),
     });
   },
   cancelCanvasRun(

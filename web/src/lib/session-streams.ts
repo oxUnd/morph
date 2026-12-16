@@ -211,9 +211,25 @@ export class SessionStream {
     };
   };
 
+  private needsStream() {
+    // Hidden, idle tabs must leave HTTP/1.1 connections free for API requests.
+    return (
+      (this.viewers > 0 && document.visibilityState !== "hidden") ||
+      !!this.view.state.turnId ||
+      this.view.sending ||
+      this.naming
+    );
+  }
   private closeIfIdle() {
-    if (!this.viewers && !this.view.state.turnId && !this.view.sending && !this.naming)
+    if (!this.needsStream()) this.disconnect();
+  }
+  visibilityChanged() {
+    if (!this.needsStream()) {
       this.disconnect();
+    } else if (!this.controller && !this.reconnectTimer && !this.disposed) {
+      this.dispatch({ type: "connection", connection: "reconnecting" });
+      void this.connect();
+    }
   }
   destroy = () => {
     this.disposed = true;
@@ -233,7 +249,7 @@ export class SessionStream {
 
   // This stream remains owned by the session while it works, even off screen.
   private async connect() {
-    if (this.disposed) return;
+    if (this.disposed || !this.needsStream()) return;
     const controller = new AbortController();
     this.controller = controller;
     try {
@@ -267,6 +283,7 @@ export class SessionStream {
       const parser = new SSEParser();
       while (!controller.signal.aborted) {
         const { value, done } = await reader.read();
+        if (controller.signal.aborted) return;
         if (done) break;
         for (const frame of parser.push(decoder.decode(value, { stream: true })))
           this.receive(frame);
@@ -280,7 +297,7 @@ export class SessionStream {
     }
     if (controller.signal.aborted) return;
     this.controller = null;
-    if (!this.viewers && !this.view.state.turnId && !this.view.sending && !this.naming) return;
+    if (!this.needsStream()) return;
     this.dispatch({ type: "connection", connection: "reconnecting" });
     const delay = Math.min(8000, 500 * 2 ** this.attempt++) + Math.random() * 250;
     this.reconnectTimer = setTimeout(() => {
@@ -642,6 +659,9 @@ export class SessionStreams {
     return () => this.listeners.delete(listener);
   };
   getSnapshot = () => this.overview;
+  visibilityChanged = () => {
+    for (const stream of this.streams.values()) stream.visibilityChanged();
+  };
   forget = (id: string) => {
     this.streams.get(id)?.destroy();
     this.streams.delete(id);

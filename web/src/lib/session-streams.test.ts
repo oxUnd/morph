@@ -387,6 +387,43 @@ describe("session stream ownership", () => {
     expect(first.getSnapshot().draft).toBe("");
     registry.dispose();
   });
+  it("releases idle HTTP slots in hidden tabs and resumes once from the last event", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { registry, signals } = fixture();
+    try {
+      const idle = registry.get("idle");
+      idle.setDraft("Keep this draft");
+      idle.retain();
+      idle.receive(event("ready", { resume_from: 71 }));
+      const busy = registry.get("busy");
+      busy.retain();
+      busy.receive(event("turn_start", { turn_id: "chat" }));
+      visibility.mockReturnValue("hidden");
+      registry.visibilityChanged();
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+      busy.receive(event("turn_end", { turn_id: "chat" }));
+      expect(signals[1].aborted).toBe(true);
+      const leave = registry.get("opened-hidden").retain();
+      leave();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      visibility.mockReturnValue("visible");
+      registry.visibilityChanged();
+      registry.visibilityChanged();
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(fetch).toHaveBeenNthCalledWith(
+        3,
+        "/api/sessions/idle/events",
+        expect.objectContaining({ headers: expect.objectContaining({ "Last-Event-ID": "71" }) }),
+      );
+      expect(idle.getSnapshot().draft).toBe("Keep this draft");
+      expect(api.postAction).not.toHaveBeenCalled();
+    } finally {
+      registry.dispose();
+      visibility.mockRestore();
+    }
+  });
   it("keeps running sessions independent off screen and closes idle background streams", async () => {
     vi.useFakeTimers();
     const { registry, signals } = fixture();

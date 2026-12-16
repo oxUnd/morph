@@ -1,5 +1,5 @@
 import { msg } from "@/i18n";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, isApiError } from "./api";
 import { type CanvasDocument, type CanvasItem, canvasFile } from "./canvas";
 import {
   currentVersion,
@@ -65,6 +65,7 @@ interface WorkflowSnapshot {
   workflowTurn?: string;
   taskTurn?: string;
   remoteStatus?: CanvasRunState["status"];
+  unconfirmedId?: string;
   queues?: Record<string, { call: string; text: string }>;
   running: boolean;
   completed: number;
@@ -113,6 +114,7 @@ export class CanvasWorkflow {
     if (patch.running && !this.state.running) {
       patch.startedAt = performance.now();
       patch.finishedAt = undefined;
+      patch.unconfirmedId = undefined;
     }
     if (patch.running === false) {
       patch.queues = {};
@@ -524,6 +526,7 @@ export class CanvasWorkflow {
     this.failedRun = ["failed", "cancelled"].includes(value.status) ? record : undefined;
     this.update({
       running,
+      unconfirmedId: undefined,
       remoteStatus: value.status,
       workflowTurn: value.turn_id,
       completed: value.completed,
@@ -572,7 +575,10 @@ export class CanvasWorkflow {
               ({ items }) =>
                 items.find((item) =>
                   ["queued", "running", "cancelling"].includes(item.value.status),
-                ) ?? items[0],
+                ) ??
+                (this.state.unconfirmedId
+                  ? items.find((item) => item.id === this.state.unconfirmedId)
+                  : items[0]),
             );
       if (record && epoch === this.remoteEpoch) this.acceptRemote(record);
       if (!store.getSnapshot().live || record) await store.sync();
@@ -642,31 +648,57 @@ export class CanvasWorkflow {
         store.getSnapshot().conflicts.length
       )
         throw new Error(msg("canvas.saveTheCanvasAndResolveConflictsBeforeRunning"));
+      const requestId = crypto.randomUUID();
+      const transport = new AbortController();
+      const cancelIfStopped = (record: CanvasResource<CanvasRunState>) => {
+        if (signal.aborted) void api.cancelCanvasRun(this.stream.id, record.id).catch(() => {});
+        return record;
+      };
       const request = api
-        .runCanvas(this.stream.id, {
-          request_id: crypto.randomUUID(),
-          revision: store.getRevision(),
-          node_ids: targets,
-          ...(retryOf ? { retry_of: retryOf } : {}),
-          ...(revision
-            ? { revision_node: revision.nodeId, revision_version: revision.versionId }
-            : {}),
-        })
-        .then((record) => {
-          if (signal.aborted) void api.cancelCanvasRun(this.stream.id, record.id).catch(() => {});
-          return record;
-        });
-      const record = await canvasRequest(request, deadline.signal);
-      if (record.value.turn_id)
+        .runCanvas(
+          this.stream.id,
+          {
+            request_id: requestId,
+            revision: store.getRevision(),
+            node_ids: targets,
+            ...(retryOf ? { retry_of: retryOf } : {}),
+            ...(revision
+              ? { revision_node: revision.nodeId, revision_version: revision.versionId }
+              : {}),
+          },
+          transport.signal,
+        )
+        .then(cancelIfStopped);
+      let record: CanvasResource<CanvasRunState>;
+      try {
+        record = await canvasRequest(request, deadline.signal);
+      } catch (error) {
+        // Explicit stops still need the late acceptance to cancel that exact run.
+        if (
+          signal.aborted ||
+          (isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408)
+        )
+          throw error;
+        // A queued POST must not start after our deadline. If it already reached
+        // Chat, recover the durable run by its original key without a second POST.
+        transport.abort();
+        this.update({ unconfirmedId: requestId });
+        const lookup = api.canvasRun(this.stream.id, requestId, AbortSignal.timeout(5000));
+        record = await canvasRequest(lookup.then(cancelIfStopped), signal);
+      }
+      if (record.value.turn_id && ["queued", "running", "cancelling"].includes(record.value.status))
         this.stream.observeCanvasTurn(record.value.turn_id, record.value.questions);
       this.acceptRemote(record);
     } catch (error) {
       this.update({
         running: false,
         current: null,
+        unconfirmedId: signal.aborted ? undefined : this.state.unconfirmedId,
         error: signal.aborted
           ? msg("canvas.workflowStoppedALateAcceptanceWillReceiveA")
-          : errorMessage(error),
+          : this.state.unconfirmedId
+            ? msg("canvas.submissionCheckFailed")
+            : errorMessage(error),
       });
     } finally {
       deadline.dispose();

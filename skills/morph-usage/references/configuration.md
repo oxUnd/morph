@@ -1719,6 +1719,12 @@ and never fall back to a global stop. Retention is 32 recent runs, 64 templates 
 originating conversation deletion. Editor templates cannot introduce owner file
 references; reuse under another owner clears file inputs/results for rebinding.
 
+Web allows 30 seconds to save and submit a Canvas workflow. If saving times
+out, no submission is sent. If the submission response is lost, Web checks
+`GET /api/canvas/:session/runs/:request_id` for up to five seconds without
+repeating the POST. If the status remains unconfirmed, check the owning Chat
+and run history before retrying to avoid generating duplicate outputs.
+
 Share & discuss grants existing accounts viewer/editor access to the board and
 exact referenced files at /canvases/:session, without chat or file browsing.
 Editors change definitions but only owners add new file references, manage
@@ -1875,7 +1881,9 @@ replayed notices.
 
 Session drafts and active SSE streams survive navigation within the browser tab.
 The sidebar marks running sessions, pending interactions and new background
-responses. Idle background streams close automatically. This state is in memory;
+responses. Hidden tabs close idle streams to free HTTP/1.1 connections.
+Active turns keep streaming. When a tab becomes visible, the viewed session
+resumes from its last event ID when available. This state is in memory;
 reload clears drafts and activity indicators, and opening a session restores its
 runtime snapshot. Execution process defaults to a compact **Took Ns** disclosure
 (**Working Ns** with a moving text shimmer while active). Main and child-agent

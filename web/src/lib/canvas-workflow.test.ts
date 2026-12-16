@@ -470,6 +470,7 @@ describe("durable server workflow client", () => {
     });
     await runner.syncRemote();
     vi.mocked(api.runCanvas).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(api.canvasRun).mockRejectedValueOnce(new Error("offline"));
     await runner.retryIncomplete("done");
     expect(api.runCanvas).not.toHaveBeenCalled();
     await runner.retryIncomplete("failed");
@@ -479,6 +480,7 @@ describe("durable server workflow client", () => {
         node_ids: ["failed"],
         retry_of: "failed-run",
       }),
+      expect.any(AbortSignal),
     );
     stream.destroy();
   });
@@ -574,6 +576,76 @@ describe("durable server workflow client", () => {
     });
     await runner.cancel();
     expect(runner.getSnapshot().running).toBe(false);
+  });
+  it("recovers a 285-step run after a lost acknowledgement without resubmitting", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { stream, runner } = await setup();
+    const targets = Array.from({ length: 285 }, (_, i) => `step-${i}`);
+    vi.mocked(api.runCanvas).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(api.canvasRun).mockImplementation(async (session, id) => ({
+      id,
+      session_id: session,
+      author: "owner",
+      revision: "r",
+      updated_at: 1,
+      value: {
+        turn_id: "batch",
+        status: "running",
+        completed: 0,
+        total: targets.length,
+        request: { request_id: id, revision: "0", node_ids: targets },
+        steps: targets.map((node_id) => ({ node_id, status: "pending" })),
+      },
+    }));
+    const submitting = runner.run(targets);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await submitting;
+    const [, request, transport] = vi.mocked(api.runCanvas).mock.calls[0];
+    expect(transport?.aborted).toBe(true);
+    expect(api.canvasRun).toHaveBeenCalledWith(
+      "session",
+      request.request_id,
+      expect.any(AbortSignal),
+    );
+    expect(runner.getSnapshot()).toMatchObject({ running: true, total: 285, error: null });
+    expect(stream.getSnapshot().state.turnId).toBe("batch");
+    expect(api.runCanvas).toHaveBeenCalledOnce();
+    expect(api.cancelCanvasRun).not.toHaveBeenCalled();
+    stream.destroy();
+  });
+  it("does not present an old success as confirmation of an uncertain submission", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });
+    const { stream, runner } = await setup();
+    vi.mocked(api.runCanvas).mockRejectedValueOnce(new TypeError("connection lost"));
+    vi.mocked(api.canvasRun).mockRejectedValueOnce(new TypeError("offline"));
+    vi.mocked(api.canvasRuns).mockResolvedValue({
+      items: [
+        {
+          id: "old",
+          session_id: "session",
+          author: "owner",
+          revision: "r",
+          updated_at: 1,
+          value: {
+            status: "completed",
+            completed: 1,
+            total: 1,
+            request: { request_id: "old", revision: "0", node_ids: ["a"] },
+            steps: [{ node_id: "a", status: "completed" }],
+          },
+        },
+      ],
+    });
+    await runner.run(["a"]);
+    const request = vi.mocked(api.runCanvas).mock.calls[0][1];
+    await runner.syncRemote();
+    expect(runner.getSnapshot()).toMatchObject({
+      running: false,
+      completed: 0,
+      unconfirmedId: request.request_id,
+    });
+    expect(api.runCanvas).toHaveBeenCalledOnce();
+    stream.destroy();
   });
   it("cancels the exact late accepted run after cancellation during submission", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ workflow_api: true, role: "owner", nodes: [] });

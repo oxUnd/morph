@@ -31,8 +31,10 @@ export function SessionStreamsProvider({ children }: { children: ReactNode }) {
   const disposal = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (disposal.current) clearTimeout(disposal.current);
+    document.addEventListener("visibilitychange", streams.visibilityChanged);
     // React StrictMode reconnects effects before this disposal runs.
     return () => {
+      document.removeEventListener("visibilitychange", streams.visibilityChanged);
       disposal.current = setTimeout(() => {
         for (const timer of fileRefreshes.current.values()) clearTimeout(timer);
         fileRefreshes.current.clear();
