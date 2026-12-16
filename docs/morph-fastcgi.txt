@@ -198,8 +198,11 @@ connect the image to the video by default. Both cards can appear together.
 The video waits for the image and uses it as a reference. Independent work
 can run in parallel. Specify independent versions or a different order if
 needed. Check the connecting arrow to confirm the planned dependency.
-For explicit settings, open the arrow beside Create and choose Generate image,
-video, audio or text.
+Open the arrow beside Create for AI creation, a blank image, video, audio
+or text card, or Workflow templates. Choosing a card focuses its prompt
+without starting a run. Add offers uploads, Session files, notes and frames.
+For an output-specific form, choose Generation settings in the floating
+creation bar and select Generate image, video, audio or text.
 Use Add references to pick cards, upload files or open Session files. Look for
 the title or the start of the prompt to identify a generation card. You can
 also drop files on the board or paste them into the prompt. Adding files keeps
@@ -399,8 +402,8 @@ Open Canvas in a conversation's header to collect notes and file references.
 Chat stays beside it when at least 760 pixels are available; narrower layouts
 show the board with a Back to conversation action. Closing Canvas keeps the
 conversation and draft mounted. Each conversation has its own saved board.
-The compact header's Add menu offers generation nodes, notes, frames, uploads
-and Session files, with Templates on its second tab. Drop/paste files onto the
+The Create menu includes blank generation cards and Workflow templates.
+Use Add for uploads, Session files, notes and frames. Drop/paste files onto the
 board to add references. Selection actions appear only after selection; More
 selection actions provides grouping, locking and alignment. Generation/reference/
 frame properties open at the side on wide canvases, or in a dismissible bottom

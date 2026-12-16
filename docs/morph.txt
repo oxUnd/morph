@@ -494,8 +494,11 @@ connect the image to the video by default. Both cards can appear together.
 The video waits for the image and uses it as a reference. Independent work
 can run in parallel. Specify independent versions or a different order if
 needed. Check the connecting arrow to confirm the planned dependency.
-For explicit settings, open the arrow beside Create and choose Generate image,
-video, audio or text.
+Open the arrow beside Create for AI creation, a blank image, video, audio
+or text card, or Workflow templates. Choosing a card focuses its prompt
+without starting a run. Add offers uploads, Session files, notes and frames.
+For an output-specific form, choose Generation settings in the floating
+creation bar and select Generate image, video, audio or text.
 Add references lets you upload files, browse Session files or select cards.
 You can also drop files or paste them into the prompt. The open form keeps
 the direction, settings and earlier references as you add files. Removing a

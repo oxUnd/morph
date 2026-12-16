@@ -194,7 +194,8 @@ Do not assume an older installed binary supports unreleased source changes.
   view=models, model_options, unsupported card settings, Remove old ratio and retry limits,
   uniform card titles, diagonal resize handles, automatic panning when a pane
   opens, shared panel headers, per-conversation Files and Canvas visibility,
-  responsive toolbar controls, right-side file-manager previews, compact Add menu,
+  responsive toolbar controls, right-side file-manager previews, Create and Add menus,
+  blank generation cards, workflow templates and floating Generation settings,
   contextual selection/properties, right-click actions, draft context, autosave, retry
   editable zoom percentages, fixed magnification steps,
   and undo/redo; `*morph-web-canvas*` in `morph-fastcgi.txt`),

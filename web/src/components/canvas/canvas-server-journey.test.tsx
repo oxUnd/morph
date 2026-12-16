@@ -113,8 +113,8 @@ function generation(document: CanvasDocument): Generation {
 
 describe("current Chat-owned Canvas server journey", () => {
   async function chooseCreationTool(label: string) {
-    fireEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
-    const menu = await screen.findByRole("dialog", { name: "Choose a creation tool" });
+    fireEvent.click(screen.getByRole("button", { name: "Generation settings" }));
+    const menu = await screen.findByRole("dialog", { name: "Generation settings" });
     fireEvent.click(within(menu).getByRole("button", { name: label }));
   }
   it("keeps session references and the draft visible when a new model cannot accept them", async () => {

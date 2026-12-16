@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
-  ChevronDown,
   Copy,
   CornerDownLeft,
   Loader2,
@@ -31,7 +30,7 @@ import { PanelHeader, PanelTitle } from "@/components/ui/panel-header";
 import { useCanvasPresence } from "@/hooks/use-canvas-presence";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useSessionStreams } from "@/hooks/use-session-stream";
-import { useMessages, valueLabel } from "@/i18n";
+import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import {
   CANVAS_LIMIT,
@@ -67,9 +66,8 @@ import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasDepth } from "./canvas-depth";
 import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
-import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
+import { CanvasMenu } from "./canvas-menu";
 import { CanvasNavigator } from "./canvas-navigator";
-import { outputIcons } from "./canvas-prompt";
 import { CanvasQuickTools } from "./canvas-quick-tools";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { CanvasViewport } from "./canvas-viewport";
@@ -456,7 +454,7 @@ export function CanvasPanel({
           aria-label={t("canvas.createFromSelection")}
         >
           <Sparkles />
-          {t("common.createLabel")}
+          {t("canvas.createLabel")}
         </Button>
       )}
       {!shared && state.role === "owner" && (
@@ -597,47 +595,8 @@ export function CanvasPanel({
           <PanelsTopLeft className="size-4 text-muted-foreground" />
           {t("common.canvas")}
         </PanelTitle>
-        {!shared && state.role === "owner" && (
-          <div className="flex shrink-0 items-center">
-            <Button
-              size="toolbar"
-              className="rounded-r-none"
-              disabled={readonly}
-              onClick={() => openCreation()}
-              aria-label={t("canvas.startACreation")}
-            >
-              <Sparkles />
-              <span className="hidden @min-[480px]/canvas:inline">{t("common.createLabel")}</span>
-            </Button>
-            <CanvasMenu
-              label={t("canvas.chooseCreationTool")}
-              onCloseAutoFocus={(event) => {
-                if (creationInput.current === document.activeElement) event.preventDefault();
-              }}
-              trigger={
-                <Button
-                  disabled={readonly}
-                  size="toolbar-icon"
-                  className="rounded-l-none border-l border-primary-foreground/30"
-                  aria-label={t("canvas.chooseCreationTool")}
-                >
-                  <ChevronDown />
-                </Button>
-              }
-            >
-              {(["image", "video", "audio", "text"] as const).map((type) => (
-                <CanvasMenuAction
-                  key={type}
-                  icon={outputIcons[type]}
-                  onClick={() => openCreation(type)}
-                >
-                  {t("canvas.generate", { 0: valueLabel(type) })}
-                </CanvasMenuAction>
-              ))}
-            </CanvasMenu>
-          </div>
-        )}
         <CanvasStudio
+          onCreate={!shared && state.role === "owner" ? () => openCreation() : undefined}
           store={store}
           selected={selected}
           onSelect={select}
@@ -934,6 +893,7 @@ export function CanvasPanel({
                 <CanvasCreation
                   inputRef={creationInput}
                   type={creationType}
+                  onConfigure={openCreation}
                   catalog={catalog}
                   store={store}
                   references={selected}

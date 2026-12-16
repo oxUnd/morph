@@ -103,8 +103,8 @@ function mockCanvasSize() {
 
 describe("creative workspace integration", () => {
   async function chooseCreationTool(label: string) {
-    fireEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
-    const menu = await screen.findByRole("dialog", { name: "Choose a creation tool" });
+    fireEvent.click(screen.getByRole("button", { name: "Generation settings" }));
+    const menu = await screen.findByRole("dialog", { name: "Generation settings" });
     fireEvent.click(within(menu).getByRole("button", { name: label }));
   }
   it("restores both panels independently on reload and leaves a closed canvas unloaded", async () => {
@@ -194,7 +194,11 @@ describe("creative workspace integration", () => {
       target: { value: "My idea" },
     });
     for (const type of ["image", "video", "audio", "text"]) {
-      await chooseCreationTool(`Generate ${type}`);
+      if (type === "image") await chooseCreationTool("Generate image");
+      else {
+        fireEvent.click(screen.getByRole("combobox", { name: "Creation output type" }));
+        fireEvent.click(await screen.findByRole("option", { name: new RegExp(type, "i") }));
+      }
       expect(await screen.findByRole("heading", { name: `Create ${type}` })).toBeTruthy();
     }
     fireEvent.click(screen.getByRole("button", { name: "Start a creation" }));
@@ -1877,7 +1881,7 @@ describe("creative workspace integration", () => {
     const { stream, unmount } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
     await waitFor(() => expect(stream.canvas.getSnapshot().ready).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: "Add to canvas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
     fireEvent.click(screen.getByRole("button", { name: "Add text generation node" }));
     fireEvent.change(screen.getByLabelText("Generation node prompt"), {
       target: { value: "Write a warm creative brief" },
@@ -1896,8 +1900,8 @@ describe("creative workspace integration", () => {
     fireEvent.keyDown(screen.getAllByRole("button", { name: "Select Untitled frame" })[1], {
       key: "Enter",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add to canvas" }));
-    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
+    fireEvent.click(screen.getByRole("button", { name: "Workflow templates" }));
     fireEvent.change(screen.getByLabelText("Workflow template name"), {
       target: { value: "Warm brief workflow" },
     });
@@ -1933,10 +1937,36 @@ describe("creative workspace integration", () => {
     expect(screen.queryByRole("checkbox", { name: "Snap" })).toBeNull();
     const add = screen.getByRole("button", { name: "Add to canvas" });
     await userEvent.click(add);
-    expect(screen.getByRole("dialog", { name: "Add to canvas" })).toBeTruthy();
+    const menu = within(screen.getByRole("dialog", { name: "Add to canvas" }));
+    expect(menu.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Upload canvas files",
+      "Session files",
+      "Add note",
+      "Add frame",
+    ]);
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Add to canvas" })).toBeNull();
     expect(document.activeElement).toBe(add);
+  });
+
+  it("separates AI creation, blank generation cards and workflows from Add", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    const { stream } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await waitFor(() => expect(stream.canvas.getSnapshot().ready).toBe(true));
+    const trigger = screen.getByRole("button", { name: "Choose a creation tool" });
+    await userEvent.click(trigger);
+    const menu = within(screen.getByRole("dialog", { name: "Choose a creation tool" }));
+    for (const type of ["image", "video", "audio", "text"]) {
+      expect(menu.getByRole("button", { name: `Add ${type} generation node` })).toBeTruthy();
+    }
+    await userEvent.click(menu.getByRole("button", { name: "Workflow templates" }));
+    await userEvent.click(menu.getByRole("button", { name: "Choose a creation tool" }));
+    await userEvent.click(menu.getByRole("button", { name: "AI creation" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Creative direction")),
+    );
+    expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
   });
 
   it("keeps canvas shortcuts active when selecting empty generation steps together", async () => {
@@ -1970,7 +2000,7 @@ describe("creative workspace integration", () => {
     const { stream, unmount } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
     await waitFor(() => expect(stream.canvas.getSnapshot().ready).toBe(true));
-    await userEvent.click(screen.getByRole("button", { name: "Add to canvas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose a creation tool" }));
     await userEvent.click(screen.getByRole("button", { name: "Add image generation node" }));
     const prompt = screen.getByLabelText("Generation node prompt");
     await waitFor(() => expect(document.activeElement).toBe(prompt));

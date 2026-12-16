@@ -104,7 +104,8 @@ Menu key opens them from the keyboard; Shift-right-click and text editors keep t
 browser menu. Shared viewers can navigate but mutation commands remain disabled.
 
 The persistent chrome is one compact header. **Create** opens the direction form.
-Choose the output type at the top and write a prompt. **Add references** offers
+For a specific output, open **Generation settings** in the bar and choose a type.
+Write a prompt. **Add references** offers
 uploads, **Session files** and visible board cards. The form retains its draft
 when the first file arrives. Each batch adds the successful uploads to the
 current selection once, including drops and files pasted into the prompt.
@@ -308,9 +309,10 @@ The server rejects outdated clients that omit retained version arrays, preventin
 silent history loss. Current clients use an explicit empty array for a deliberate
 history reset (including undo); deleting a step remains an explicit board edit.
 
-**Add** opens labeled image/video/
-audio/text choices, notes, frames, uploads and session files; its **Templates**
-tab saves/reuses workflows. Selection actions appear only when items are selected.
+**Create** opens the Chat intent bar. Its arrow offers AI creation, blank image,
+video, audio and text cards, and **Workflow templates** for saving or reusing
+workflows. In the floating bar, **Generation settings** opens the form for a
+specific output. **Add** offers uploads, session files, notes and frames. Selection actions appear only when items are selected.
 Grouping, locking and alignment live in **More selection actions**. Node/file/
 frame properties open beside the board on wide canvases and as a dismissible
 bottom sheet on narrow ones. Closing properties retains the edit. New generation

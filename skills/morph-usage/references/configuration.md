@@ -1072,8 +1072,11 @@ connect the image to the video by default. Both cards can appear together.
 The video waits for the image and uses it as a reference. Independent work
 can run in parallel. Specify independent versions or a different order if
 needed. Check the connecting arrow to confirm the planned dependency.
-For explicit settings, open the arrow beside Create and choose Generate image,
-video, audio or text.
+Open the arrow beside Create for AI creation, a blank image, video, audio
+or text card, or Workflow templates. Choosing a card focuses its prompt
+without starting a run. Add offers uploads, Session files, notes and frames.
+For an output-specific form, choose Generation settings in the floating
+creation bar and select Generate image, video, audio or text.
 This uses existing Chat permissions and agent limits. Use **Add references** for uploads, session files or existing cards. Dropping files
 and pasting files into the prompt also work. The open form keeps its draft and
 combines the successful uploads with earlier selections. Removing a reference
@@ -1287,8 +1290,8 @@ position, undo/redo, arrange or fit. Duplicates stay nearby and retain inputs.
 Control/Command-D duplicates the canvas selection. Arrow/Home/End/Enter/Escape
 navigation and Shift-F10/Menu-key opening are supported.
 Shift-right-click and text editors keep the browser menu. Viewer mutations stay
-disabled. The canvas uses one compact header. **Add** offers generation types, notes,
-frames, uploads and session files; its **Templates** tab manages saved workflows.
+disabled. In the compact header, **Create** offers blank generation cards and
+**Workflow templates**. **Add** offers uploads, session files, notes and frames.
 Selection commands appear on selection, with grouping/lock/alignment in **More
 selection actions**. Dragging a frame or moving it with arrow keys carries its
 unlocked members and fully enclosed ungrouped cards. Partial overlap alone does

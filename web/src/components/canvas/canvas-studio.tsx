@@ -1,11 +1,14 @@
 import {
   AlignCenter,
+  ArrowLeft,
   ChevronDown,
+  ChevronRight,
   FileInput,
   FolderOpen,
   Group,
   Image as ImageIcon,
   Layers,
+  LayoutTemplate,
   Lock,
   MoreHorizontal,
   Music2,
@@ -24,7 +27,8 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { msg, useMessages, valueLabel } from "@/i18n";
+import { MenuAction } from "@/components/ui/menu-action";
+import { displayName, msg, useMessages, valueLabel } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { getAuthSnapshot } from "@/lib/auth";
 import {
@@ -91,11 +95,13 @@ export function CanvasStudio({
   selected,
   onSelect,
   onError,
+  onCreate,
   onUpload,
   onFiles,
   filesDisabled,
   uploading,
 }: StudioProps & {
+  onCreate?: () => void;
   onUpload: () => void;
   onFiles: () => void;
   filesDisabled: boolean;
@@ -105,9 +111,9 @@ export function CanvasStudio({
 
   const state = store.getSnapshot();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"add" | "templates">("add");
+  const [showTemplates, setShowTemplates] = useState(false);
   const [name, setName] = useState("");
-  const inserted = useRef(false);
+  const keepPromptFocus = useRef(false);
   const key = `morph.canvas.templates.${getAuthSnapshot().username ?? "local"}`;
   const [templates, setTemplates] = useState<{ name: string; document: CanvasDocument }[]>(() => {
     try {
@@ -127,9 +133,8 @@ export function CanvasStudio({
   const readonly = !state.ready || state.role === "viewer";
   function add(kind: InsertKind) {
     try {
-      inserted.current = kind !== "note" && kind !== "frame";
       onSelect([addItem(store, kind)]);
-      setOpen(false);
+      keepPromptFocus.current = kind !== "note" && kind !== "frame";
     } catch (error) {
       onError(errorMessage(error));
     }
@@ -139,214 +144,259 @@ export function CanvasStudio({
     setTemplates(next);
   }
   return (
-    <CanvasMenu
-      label={t("common.addToCanvas")}
-      open={open}
-      onOpenChange={setOpen}
-      onCloseAutoFocus={(event) => {
-        if (inserted.current) event.preventDefault();
-        inserted.current = false;
-      }}
-      trigger={
-        <Button
-          size="toolbar"
-          variant="secondary"
-          disabled={readonly}
-          aria-label={t("common.addToCanvas")}
-          className="gap-1.5"
-        >
-          <Plus />
-          <span className="hidden @min-[480px]/canvas:inline">{t("common.add")}</span>
-          <ChevronDown className="hidden size-3 @min-[480px]/canvas:inline" />
-        </Button>
-      }
-    >
-      <div className="mb-2 flex gap-1 rounded-lg bg-muted p-1">
-        <Button
-          size="xs"
-          variant={tab === "add" ? "outline" : "ghost"}
-          className="flex-1"
-          aria-pressed={tab === "add"}
-          onClick={() => setTab("add")}
-        >
-          {t("common.createLabel")}
-        </Button>
-        <Button
-          size="xs"
-          variant={tab === "templates" ? "outline" : "ghost"}
-          className="flex-1"
-          aria-pressed={tab === "templates"}
-          onClick={() => setTab("templates")}
-        >
-          {t("common.templates")}
-        </Button>
-      </div>
-      {tab === "add" ? (
-        <>
-          <CanvasMenuHeading>{t("canvas.generateWithMorph")}</CanvasMenuHeading>
-          <div className="grid grid-cols-2 gap-1 p-1">
-            {(
-              [
-                { kind: "image", icon: ImageIcon, label: t("common.image") },
-                { kind: "video", icon: Video, label: t("common.video") },
-                { kind: "audio", icon: Music2, label: t("common.audio") },
-                { kind: "text", icon: Type, label: t("common.text") },
-              ] as const
-            ).map(({ kind, icon: Icon, label }) => (
-              <Button
-                size="tile"
-                key={kind}
-                variant="ghost"
-                className="bg-muted/40"
-                aria-label={t("canvas.addGenerationNode", { 0: valueLabel(kind) })}
-                onClick={() => add(kind)}
-              >
-                <Icon className="size-5 text-primary" />
-                {label}
-              </Button>
-            ))}
-          </div>
-          <CanvasMenuHeading>{t("canvas.collectOrganize")}</CanvasMenuHeading>
-          <CanvasMenuAction
-            icon={StickyNote}
-            onClick={() => add("note")}
-            label={t("common.addNote")}
+    <>
+      <div className="flex shrink-0 items-center">
+        {onCreate && (
+          <Button
+            size="toolbar"
+            className="rounded-r-none"
+            disabled={readonly}
+            onClick={onCreate}
+            aria-label={t("canvas.startACreation")}
           >
-            {t("common.note")}
-          </CanvasMenuAction>
-          <CanvasMenuAction icon={Layers} onClick={() => add("frame")} label={t("common.addFrame")}>
-            {t("common.frame")}
-          </CanvasMenuAction>
-          <div className="my-1 border-t border-border" />
-          <CanvasMenuAction
-            icon={Upload}
-            onClick={onUpload}
-            disabled={filesDisabled || uploading}
-            label={t("canvas.uploadCanvasFiles")}
-          >
-            {t("common.uploadFiles")}
-          </CanvasMenuAction>
-          <CanvasMenuAction
-            icon={FolderOpen}
-            onClick={onFiles}
-            disabled={filesDisabled}
-            label={t("common.sessionFiles")}
-            description={t("canvas.useReferencesAndResultsFromThisChat")}
-          >
-            {t("common.sessionFiles")}
-          </CanvasMenuAction>
-        </>
-      ) : (
-        <section aria-label={t("canvas.workflowTemplates")} className="px-2 py-1">
-          {state.serverRuns && (
-            <CanvasCloudTemplates
-              store={store}
-              selected={selected}
-              onSelect={onSelect}
-              onError={onError}
-            />
-          )}
-          <p className="mb-3 text-xs leading-5 text-muted-foreground">
-            {t("canvas.reuseConnectedStepsAndReferencesSavedInThis")}
-          </p>
-          {templates.map((template) => (
-            <div key={template.name} className="mb-1 flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="xs"
-                className="min-w-0 flex-1 justify-start truncate"
-                onClick={() => {
-                  try {
-                    const next = appendCanvas(state.document, template.document, true);
-                    store.change(next);
-                    onSelect(next.items.slice(state.document.items.length).map((item) => item.id));
-                    setOpen(false);
-                  } catch (error) {
-                    onError(errorMessage(error));
-                  }
-                }}
-              >
-                <Sparkles />
-                {template.name}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t("canvas.deleteTemplate", { 0: template.name })}
-                onClick={() => {
-                  try {
-                    saveTemplates(templates.filter((item) => item.name !== template.name));
-                  } catch (error) {
-                    onError(errorMessage(error));
-                  }
-                }}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-          {!templates.length && (
-            <p className="mb-4 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-              {t("canvas.noSavedTemplatesYetBuildAFewSteps")}
-            </p>
-          )}
-          <form
-            className="mt-3 border-t border-border pt-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              try {
-                const document = state.document;
-                const ids = canvasSelection(
-                  document.items,
-                  selected.length ? selected : document.items.map((item) => item.id),
-                );
-                const template = canvasSchema.parse({
-                  ...document,
-                  items: document.items
-                    .filter((item) => ids.has(item.id))
-                    .map((item) =>
-                      item.group && !ids.has(item.group) ? { ...item, group: undefined } : item,
-                    ),
-                  edges: document.edges?.filter(
-                    (edge) => ids.has(edge.source) && ids.has(edge.target),
-                  ),
-                });
-                saveTemplates([
-                  ...templates.filter((entry) => entry.name !== name.trim()).slice(-19),
-                  { name: name.trim(), document: template },
-                ]);
-                setName("");
-              } catch (error) {
-                onError(errorMessage(error));
+            <Sparkles />
+            <span className="hidden @min-[480px]/canvas:inline">{t("canvas.createLabel")}</span>
+          </Button>
+        )}
+        <CanvasMenu
+          label={t("canvas.chooseCreationTool")}
+          open={open}
+          onOpenChange={(next) => {
+            if (next) setShowTemplates(false);
+            setOpen(next);
+          }}
+          onCloseAutoFocus={(event) => {
+            if (keepPromptFocus.current) event.preventDefault();
+            keepPromptFocus.current = false;
+          }}
+          trigger={
+            <Button
+              disabled={readonly}
+              size={onCreate ? "toolbar-icon" : "toolbar"}
+              className={
+                onCreate ? "rounded-l-none border-l border-primary-foreground/30" : undefined
               }
-            }}
+              aria-label={t("canvas.chooseCreationTool")}
+            >
+              {!onCreate && (
+                <>
+                  <Sparkles />
+                  <span className="hidden @min-[480px]/canvas:inline">
+                    {t("canvas.createLabel")}
+                  </span>
+                </>
+              )}
+              <ChevronDown />
+            </Button>
+          }
+        >
+          {!showTemplates ? (
+            <>
+              {onCreate && (
+                <>
+                  <CanvasMenuAction
+                    icon={Sparkles}
+                    onClick={() => {
+                      keepPromptFocus.current = true;
+                      onCreate();
+                    }}
+                  >
+                    {t("canvas.smartCreation")}
+                  </CanvasMenuAction>
+                  <div className="my-1 border-t border-border" />
+                </>
+              )}
+              {(
+                [
+                  ["image", ImageIcon],
+                  ["video", Video],
+                  ["audio", Music2],
+                  ["text", Type],
+                ] as const
+              ).map(([kind, icon]) => (
+                <CanvasMenuAction
+                  key={kind}
+                  icon={icon}
+                  onClick={() => add(kind)}
+                  label={t("canvas.addGenerationNode", { 0: valueLabel(kind) })}
+                >
+                  {t("canvas.generation", { 0: displayName(kind) })}
+                </CanvasMenuAction>
+              ))}
+              <div className="my-1 border-t border-border" />
+              <MenuAction onClick={() => setShowTemplates(true)}>
+                <LayoutTemplate className="size-3.5 text-muted-foreground" />
+                {t("canvas.workflowTemplates")}
+                <ChevronRight className="ml-auto size-3.5 text-muted-foreground" />
+              </MenuAction>
+            </>
+          ) : (
+            <>
+              <MenuAction autoFocus onClick={() => setShowTemplates(false)}>
+                <ArrowLeft className="size-3.5" />
+                {t("canvas.chooseCreationTool")}
+              </MenuAction>
+              <section aria-label={t("canvas.workflowTemplates")} className="px-2 py-1">
+                {state.serverRuns && (
+                  <CanvasCloudTemplates
+                    store={store}
+                    selected={selected}
+                    onSelect={onSelect}
+                    onError={onError}
+                  />
+                )}
+                <p className="mb-3 text-xs leading-5 text-muted-foreground">
+                  {t("canvas.reuseConnectedStepsAndReferencesSavedInThis")}
+                </p>
+                {templates.map((template) => (
+                  <div key={template.name} className="mb-1 flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="min-w-0 flex-1 justify-start truncate"
+                      onClick={() => {
+                        try {
+                          const next = appendCanvas(state.document, template.document, true);
+                          store.change(next);
+                          onSelect(
+                            next.items.slice(state.document.items.length).map((item) => item.id),
+                          );
+                          setOpen(false);
+                        } catch (error) {
+                          onError(errorMessage(error));
+                        }
+                      }}
+                    >
+                      <Sparkles />
+                      {template.name}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={t("canvas.deleteTemplate", { 0: template.name })}
+                      onClick={() => {
+                        try {
+                          saveTemplates(templates.filter((item) => item.name !== template.name));
+                        } catch (error) {
+                          onError(errorMessage(error));
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                ))}
+                {!templates.length && (
+                  <p className="mb-4 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
+                    {t("canvas.noSavedTemplatesYetBuildAFewSteps")}
+                  </p>
+                )}
+                <form
+                  className="mt-3 border-t border-border pt-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    try {
+                      const document = state.document;
+                      const ids = canvasSelection(
+                        document.items,
+                        selected.length ? selected : document.items.map((item) => item.id),
+                      );
+                      const template = canvasSchema.parse({
+                        ...document,
+                        items: document.items
+                          .filter((item) => ids.has(item.id))
+                          .map((item) =>
+                            item.group && !ids.has(item.group)
+                              ? { ...item, group: undefined }
+                              : item,
+                          ),
+                        edges: document.edges?.filter(
+                          (edge) => ids.has(edge.source) && ids.has(edge.target),
+                        ),
+                      });
+                      saveTemplates([
+                        ...templates.filter((entry) => entry.name !== name.trim()).slice(-19),
+                        { name: name.trim(), document: template },
+                      ]);
+                      setName("");
+                    } catch (error) {
+                      onError(errorMessage(error));
+                    }
+                  }}
+                >
+                  <label
+                    className="text-xs font-medium"
+                    htmlFor={`template-name-${store.sessionId}`}
+                  >
+                    {selected.length ? t("canvas.saveSelection") : t("canvas.saveThisBoard")}
+                  </label>
+                  <div className="mt-2 flex gap-2">
+                    <Input
+                      density="compact"
+                      id={`template-name-${store.sessionId}`}
+                      aria-label={t("canvas.workflowTemplateName")}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      maxLength={80}
+                      placeholder={t("common.templateName")}
+                      className="flex-1"
+                    />
+                    <Button
+                      size="xs"
+                      disabled={!name.trim() || !state.document.items.length}
+                      aria-label={t("canvas.saveSelection")}
+                    >
+                      {t("common.save")}
+                    </Button>
+                  </div>
+                </form>
+              </section>
+            </>
+          )}
+        </CanvasMenu>
+      </div>
+      <CanvasMenu
+        label={t("common.addToCanvas")}
+        trigger={
+          <Button
+            size="toolbar"
+            variant="secondary"
+            disabled={readonly}
+            aria-label={t("common.addToCanvas")}
+            className="gap-1.5"
           >
-            <label className="text-xs font-medium" htmlFor={`template-name-${store.sessionId}`}>
-              {selected.length ? t("canvas.saveSelection") : t("canvas.saveThisBoard")}
-            </label>
-            <div className="mt-2 flex gap-2">
-              <Input
-                density="compact"
-                id={`template-name-${store.sessionId}`}
-                aria-label={t("canvas.workflowTemplateName")}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={80}
-                placeholder={t("common.templateName")}
-                className="flex-1"
-              />
-              <Button
-                size="xs"
-                disabled={!name.trim() || !state.document.items.length}
-                aria-label={t("canvas.saveSelection")}
-              >
-                {t("common.save")}
-              </Button>
-            </div>
-          </form>
-        </section>
-      )}
-    </CanvasMenu>
+            <Plus />
+            <span className="hidden @min-[480px]/canvas:inline">{t("common.add")}</span>
+            <ChevronDown className="hidden size-3 @min-[480px]/canvas:inline" />
+          </Button>
+        }
+      >
+        <CanvasMenuAction
+          icon={Upload}
+          onClick={onUpload}
+          disabled={filesDisabled || uploading}
+          label={t("canvas.uploadCanvasFiles")}
+        >
+          {t("common.uploadFiles")}
+        </CanvasMenuAction>
+        <CanvasMenuAction
+          icon={FolderOpen}
+          onClick={onFiles}
+          disabled={filesDisabled}
+          label={t("common.sessionFiles")}
+          description={t("canvas.useReferencesAndResultsFromThisChat")}
+        >
+          {t("common.sessionFiles")}
+        </CanvasMenuAction>
+        <div className="my-1 border-t border-border" />
+        <CanvasMenuAction icon={StickyNote} onClick={() => add("note")} label={t("common.addNote")}>
+          {t("common.note")}
+        </CanvasMenuAction>
+        <CanvasMenuAction icon={Layers} onClick={() => add("frame")} label={t("common.addFrame")}>
+          {t("common.frame")}
+        </CanvasMenuAction>
+      </CanvasMenu>
+    </>
   );
 }
 

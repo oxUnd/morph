@@ -29,6 +29,7 @@ import { useFileManager } from "@/lib/file-context";
 import { canvasInputResources } from "@/lib/input-resources";
 import { CanvasCreationReferences } from "./canvas-creation-references";
 import { FollowFields, remapFollow, useCanvasFollow } from "./canvas-follow";
+import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { outputIcons, promptHints } from "./canvas-prompt";
 import { type ModelCatalog, referenceUsage, selectedModel } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
@@ -54,6 +55,7 @@ function settingsSummary(
 interface CreationProps {
   inputRef: Ref<HTMLTextAreaElement>;
   type?: CanvasGeneration["modality"];
+  onConfigure: (type: CanvasGeneration["modality"]) => void;
   store: CanvasStore;
   references: string[];
   onReferencesChange: (ids: string[]) => void;
@@ -80,6 +82,7 @@ export function CanvasCreation(props: CreationProps) {
 type DraftProps = CreationProps & { direction: string; setDirection: (value: string) => void };
 
 function IntentCreation({
+  onConfigure,
   store,
   references,
   inputRef,
@@ -123,7 +126,7 @@ function IntentCreation({
     <form
       aria-label={t("canvas.createWithMorph")}
       data-canvas-control
-      className="absolute inset-x-3 bottom-16 z-20 mx-auto grid max-h-[calc(100%-6rem)] max-w-xl grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-x-1 overflow-y-auto overscroll-contain rounded-[1.75rem] border border-border bg-card p-2 shadow-[0_3px_8px_rgb(0_0_0/0.04),0_12px_34px_rgb(0_0_0/0.09)] transition-colors has-[textarea:focus]:border-ring @min-[420px]/canvas:gap-x-2"
+      className="absolute inset-x-3 bottom-16 z-20 mx-auto grid max-h-[calc(100%-6rem)] max-w-xl grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-end gap-x-1 overflow-y-auto overscroll-contain rounded-[1.75rem] border border-border bg-card p-2 shadow-[0_3px_8px_rgb(0_0_0/0.04),0_12px_34px_rgb(0_0_0/0.09)] transition-colors has-[textarea:focus]:border-ring @min-[420px]/canvas:gap-x-2"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -170,6 +173,32 @@ function IntentCreation({
           }
         }}
       />
+      <CanvasMenu
+        label={t("canvas.generationSettings")}
+        onCloseAutoFocus={(event) => {
+          if (window.document.activeElement?.hasAttribute("data-creation-prompt"))
+            event.preventDefault();
+        }}
+        trigger={
+          <Button
+            type="button"
+            disabled={pending}
+            size="icon-sm"
+            variant="ghost"
+            className="my-0.5 rounded-full text-muted-foreground"
+            aria-label={t("canvas.generationSettings")}
+            title={t("canvas.generationSettings")}
+          >
+            <SlidersHorizontal />
+          </Button>
+        }
+      >
+        {(["image", "video", "audio", "text"] as const).map((type) => (
+          <CanvasMenuAction key={type} icon={outputIcons[type]} onClick={() => onConfigure(type)}>
+            {t("canvas.generate", { 0: valueLabel(type) })}
+          </CanvasMenuAction>
+        ))}
+      </CanvasMenu>
       <CloseButton
         size="icon-sm"
         className="my-0.5 rounded-full text-muted-foreground"
