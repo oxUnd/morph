@@ -608,6 +608,12 @@ effects.
 Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.
+Use canvas_inspect with view=models for current generation options. Omit
+unrequested settings. canvas_apply checks new or reconfigured cards before
+saving the batch. Correct invalid settings on older cards before running.
+Repeated invalid calls or memory searches can end the turn. See
+|morph-web-canvas| in morph-fastcgi.txt for recovery.
+
 Chat is the only entry point for generation execution. Canvas submits creative
 intent to its owning conversation. One ready output can run directly in Chat
 with direct=true. For branches, pass canvas_run_id and canvas_node_id to

@@ -18,9 +18,13 @@ int canvas_execution_open(struct fcgi_bridge *bridge, struct session_store *stor
 void canvas_execution_stop(struct canvas_execution *service);
 void canvas_execution_close(struct canvas_execution *service);
 struct canvas_reference_error {
-	char message[192];
+	char message[1024];
+	bool invalid_settings;
+	int operation_index;
 };
 
+int canvas_validate_changes(const struct tool_runtime_context *runtime, const char *json,
+			    const cJSON *changes, struct canvas_reference_error *error);
 int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const cJSON *request,
 			    bool preview, char **out, struct canvas_reference_error *error);

@@ -54,6 +54,8 @@ def verify_session_titles(call, endpoint, user, auth):
         assert 'spawn_agent' in brief and 'canvas_run_id' in brief and 'canvas_node_id' in brief, brief
         assert brief.index('canvas_inspect') < brief.index('canvas_apply') < brief.index('add_generation')
         assert brief.index('add_generation') < brief.index('canvas_run') < brief.index('spawn_agent')
+        assert 'view=models' in brief and 'Never search memory' in brief, brief
+        assert 'Otherwise omit size, ratio, duration' in brief, brief
         assert 'direct=true' in brief and 'one separate card for EACH' in brief, brief
         edge = '{"op":"connect","source":"@visual","target":"@film"}'
         assert brief.index('add_generation') < brief.index(edge) < brief.index('canvas_run')

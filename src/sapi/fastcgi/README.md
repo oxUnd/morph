@@ -559,6 +559,21 @@ select version, mark final, dependency layout, or standalone undo. File metadata
 layout are supplied by the server; files must belong to this owner/conversation.
 Creation refs allow later actions to use `@ref` in the same batch. Existing assets
 and connections are reused. Names persist for all card kinds and exports.
+The first unfiltered items page includes up to eight model_options. Use
+canvas_inspect with view=models to page through the current model keys,
+sizes, ratios and duration limits. Omit unrequested settings so defaults
+and reference-based sizing can apply. For a requested image format, use
+a listed size without ratio. For video, size is a listed preset such as
+1080p. Use a separate ratio only when supported and requested.
+
+To set options on a new card, add_generation with ref "poster", then
+configure node_id "@poster" in the same canvas_apply batch. Unsupported
+settings reject the entire batch. For an existing card that fails plan
+or run, inspect the named field and correct it with canvas_apply.
+Until a successful apply, plan or run in this turn, Chat blocks memory
+lookups and repeats of the failed request even with a new request_id.
+The third blocked attempt ends the turn. Report any unresolved constraint.
+
 Use `direct:true` on a single-output submission or on an existing
 `canvas_run({run_id,node_id,direct:true})` in the owning turn. Pass
 `canvas_run_id` and `canvas_node_id` to `spawn_agent` for ready branches.

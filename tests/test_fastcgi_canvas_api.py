@@ -62,6 +62,45 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         body, release = harness.Model.requests.get(timeout=8)
         initial = result(body, 'canvas_initial')
         assert initial['revision'] == '0' and initial['items'] == [], initial
+        options = initial['model_options']
+        video = next(item for item in options if item['modality'] == 'video')
+        assert '720p' in video['sizes'] and '1920x1080' not in video['sizes'], video
+        assert '16:9' in video['ratios'] and video['max_duration'] == 15, video
+        image = next(item for item in options if item['modality'] == 'image')
+        assert '2816x1584' in image['sizes'] and '2048x1152' not in image['sizes'], image
+        assert 'api_key' not in str(options) and 'api_base' not in str(options)
+        respond(release, 'canvas_inspect', {'view': 'models'}, 'capabilities')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert video in result(body, 'capabilities')['items']
+        bad = {'request_id': 'invalid-format', 'revision': '0', 'operations': [
+            {'op': 'add_generation', 'modality': 'video', 'ref': 'clip', 'prompt': 'Waves'},
+            {'op': 'configure', 'node_id': '@clip', 'settings': {'size': '1920x1080'}}]}
+        respond(release, 'canvas_apply', bad, 'bad_format')
+        body, release = harness.Model.requests.get(timeout=8)
+        def observation(key):
+            return next(m['content'] for m in body['messages'] if m.get('tool_call_id') == key)
+        feedback = observation('bad_format')
+        assert all(x in feedback for x in ('canvas_apply:', 'operations[1]', 'settings.size',
+                   '1920x1080', '720p', 'No changes saved')), feedback
+        respond(release, 'memory', {'type': 'past_tasks', 'query': 'canvas_run'}, 'bad_lookup')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'Resolve the Canvas parameter error' in observation('bad_lookup'), observation('bad_lookup')
+        respond(release, 'canvas_inspect', {}, 'unchanged')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert result(body, 'unchanged')['revision'] == '0'
+        respond(release, 'canvas_apply', dict(bad, request_id='changed-id'), 'same_error')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'Changing request_id' in observation('same_error'), observation('same_error')
+        for key, settings, expected in [
+            ('bad_pixels', {'size': '2048x1152', 'ratio': '16:9'}, 'settings.size'),
+            ('bad_ratio', {'size': '2816x1584', 'ratio': '16:9'}, 'settings.ratio')]:
+            picture = copy.deepcopy(bad)
+            picture['operations'][0]['modality'] = 'image'
+            picture['operations'][1]['settings'] = settings
+            respond(release, 'canvas_apply', picture, key)
+            body, release = harness.Model.requests.get(timeout=8)
+            feedback = observation(key)
+            assert expected in feedback and '2816x1584' in feedback, feedback
         respond(release, 'canvas_apply', {'request_id': 'create-brief', 'revision': '0',
             'operations': [{'op': 'add_note', 'text': 'Created through typed canvas operations'}]},
             'canvas_create')
@@ -112,6 +151,8 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
             {'op': 'rename', 'node_id': 'reference', 'name': 'Scene one'},
             {'op': 'add_generation', 'modality': 'video', 'prompt': 'Fight scene',
              'name': 'Video step', 'ref': 'video'},
+            {'op': 'configure', 'node_id': '@video',
+             'settings': {'size': '720p', 'ratio': '16:9', 'duration': 10}},
             {'op': 'connect', 'source': 'script', 'target': '@video'}]}
         respond(release, 'canvas_apply', batch, 'canvas_apply_large')
         body, release = harness.Model.requests.get(timeout=8)
@@ -144,6 +185,43 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}', extra=auth)
         assert status == 200 and json.loads(raw)['nodes'][0]['meta'] == document, (status, raw)
         print('PASS: typed canvas batches retain large histories, resolve node refs, replay and undo atomically')
+        # Old saved cards can predate model-aware validation. A new request ID,
+        # a preview and interleaved inspections must not restart the retry budget.
+        board = json.loads(raw)['nodes'][0]
+        legacy = copy.deepcopy(document)
+        legacy['items'].append(dict(id='old-picture', kind='generation', modality='image',
+            prompt='Clouds', x=10, y=10, width=360, height=440,
+            settings={'ratio': '16:9', 'size': '2048x1152'}))
+        status, _, raw = call(endpoint, 'PUT', f'/api/canvas/{session}', legacy,
+                              extra={**auth, 'HTTP_IF_MATCH': board['revision']})
+        assert status == 200, raw
+        args = dict(request_id='bad-run', revision=json.loads(raw)['revision'], node_ids=['old-picture'])
+        status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
+                              {'prompt': 'Check this saved card.'}, extra=auth)
+        assert status == 202, raw
+        turn = json.loads(raw)['turn_id']
+        body, release = harness.Model.requests.get(timeout=8)
+        respond(release, 'canvas_run', args, 'legacy')
+        body, release = harness.Model.requests.get(timeout=8)
+        feedback = observation('legacy')
+        assert all(x in feedback for x in ('canvas_run:', 'old-picture', 'settings.size',
+                   '2048x1152', '2816x1584')), feedback
+        respond(release, 'memory', {'type': 'past_tasks', 'query': 'canvas_run'}, 'lookup')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'Resolve the Canvas parameter error' in observation('lookup'), observation('lookup')
+        respond(release, 'canvas_inspect', {'view': 'models'}, 'lookup_models')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert image in result(body, 'lookup_models')['items']
+        respond(release, 'canvas_plan', dict(args, request_id='new-id'), 'preview_again')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'Changing request_id' in observation('preview_again'), observation('preview_again')
+        respond(release, 'memory', {'scope': 'project', 'query': 'other'}, 'another_lookup')
+        _, event = stream.wait('error', turn=turn)
+        assert 'Stopped repeated attempts' in str(event), event
+        stream.wait('turn_end', turn=turn)
+        status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}/runs', extra=auth)
+        assert status == 200 and not json.loads(raw)['items'] and harness.Model.requests.empty()
+        print('PASS: unsupported formats never launch work or search memory, and repeated attempts stop')
     finally:
         stream.close()
     status, _, _ = call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=auth)
@@ -511,6 +589,10 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         for action in ['plan', 'runs']:
             status, _, raw = call(endpoint, 'POST', route + '/' + action, invalid, extra=auth)
             assert status == expected, (action, status, raw)
+            if 'model' not in settings:
+                field = 'model_key' if 'model_key' in settings else (
+                    'duration' if settings.get('duration') == 30 else 'size')
+                assert 'node first' in raw and 'settings.' + field in raw, raw
         assert harness.Model.requests.empty(), 'Invalid selection reached a provider'
     board['items'][0]['settings'] = {'model_key': 'alternate'}
     board['items'][0]['modality'] = 'text'

@@ -100,7 +100,7 @@ void handle_canvas_runs(request_t *request)
 			cJSON_AddStringToObject(body, "error", diagnostic.message)
 				? cJSON_PrintUnformatted(body) : NULL;
 		if (json)
-			reply_json(request, 400, json);
+			reply_json(request, rc == NB_ERR_NOT_FOUND ? 404 : 400, json);
 		else
 			reply_runtime_error(request, NB_ERR_NOMEM);
 	} else if (rc == NB_ERR_INVAL || rc == NB_ERR_NOT_FOUND)

@@ -22,8 +22,9 @@
 #define MORPH_ERR_AGENT_BUDGET NB_ERR_USER(17)
 #define MORPH_ERR_REQUEST_BUDGET NB_ERR_USER(18)
 #define MORPH_ERR_DB_OUTCOME_UNKNOWN NB_ERR_USER(19)
+#define MORPH_ERR_RETRY_BLOCKED NB_ERR_USER(20)
 
-#define MORPH_ERROR_COUNT 16u
+#define MORPH_ERROR_COUNT 17u
 
 static inline const nb_err_desc *morph_error_descriptions(void)
 {
@@ -50,6 +51,8 @@ static inline const nb_err_desc *morph_error_descriptions(void)
 		{MORPH_ERR_LLM, "MORPH_ERR_LLM", "LLM error"},
 		{MORPH_ERR_REACT_MAX_ITERATIONS, "MORPH_ERR_REACT_MAX_ITERATIONS",
 		 "maximum ReAct iterations reached"},
+		{MORPH_ERR_RETRY_BLOCKED, "MORPH_ERR_RETRY_BLOCKED",
+		 "repeated attempts without correcting invalid tool input"},
 		{MORPH_ERR_CONFIG, "MORPH_ERR_CONFIG", "invalid configuration"},
 	};
 	return descriptions;

@@ -3,6 +3,7 @@
 #include "agent/tool_runtime.h"
 #include "agent/react.h"
 #include "agent/tool_model.h"
+#include "runtime/model.h"
 #include "agent/tool_context.h"
 #include "sapi/fastcgi/services/canvas_run_document.h"
 #include "sapi/fastcgi/services/canvas_tools.h"
@@ -94,8 +95,36 @@ static int execution_save(struct session_store *store, cJSON *record)
 	return rc;
 }
 
+static int setting_error(const cJSON *node, const char *field, const char *received,
+			 const cJSON *options, const char *hint, struct canvas_reference_error *error)
+{
+	if (!error)
+		return NB_ERR_INVAL;
+
+	nb_buf choices NB_CLEANUP(nb_buf_destroy) = {0};
+	for (const cJSON *option = options ? options->child : NULL; option; option = option->next) {
+		const char *value = cJSON_IsString(option) ? option->valuestring :
+			execution_text(option, "value");
+		if (*value && !nb_buf_printf(&choices, "%s%s", choices.len ? ", " : "", value))
+			return NB_ERR_NOMEM;
+	}
+
+	/* Only echo short format literals, never a prompt or an arbitrary string. */
+	bool literal = received && *received && strlen(received) <= 24 &&
+		strspn(received, "0123456789xX:pPkK.-") == strlen(received);
+	error->invalid_settings = true;
+	snprintf(error->message, sizeof(error->message),
+		 "node %s (%s) settings.%s is unsupported%s%s. %s%s%s%s "
+		 "Omit unrequested settings. Correct settings with canvas_apply before retrying.",
+		 execution_text(node, "id"), execution_text(node, "modality"), field,
+		 literal ? ", received " : "", literal ? received : "", hint,
+		 choices.len ? " Allowed values: " : "", choices.len ? nb_buf_cstr(&choices) : "",
+		 choices.len ? "." : "");
+	return NB_ERR_INVAL;
+}
+
 static int execution_settings_validate(const cJSON *document, const cJSON *node,
-				       const cJSON *choice)
+				       const cJSON *choice, struct canvas_reference_error *error)
 {
 	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
 	const cJSON *controls = cJSON_GetObjectItemCaseSensitive(choice, "controls");
@@ -135,7 +164,10 @@ static int execution_settings_validate(const cJSON *document, const cJSON *node,
 		}
 
 		if (!supported)
-			return NB_ERR_INVAL;
+			return setting_error(node, "size", size, sizes,
+				!strcmp(execution_text(node, "modality"), "image") ?
+				"Image size encodes the aspect ratio. Remove settings.ratio." :
+				"Use the model's size preset, not pixel dimensions.", error);
 	}
 
 	const char *ratio = execution_text(settings, "ratio");
@@ -147,8 +179,15 @@ static int execution_settings_validate(const cJSON *document, const cJSON *node,
 				supported = true;
 		}
 
-		if (!supported)
-			return NB_ERR_INVAL;
+		if (!supported) {
+			if (!strcmp(execution_text(node, "modality"), "image"))
+				return setting_error(node, "ratio", ratio,
+					cJSON_GetObjectItemCaseSensitive(controls, "sizes"),
+					"Remove ratio. Select an image size instead.", error);
+
+			return setting_error(node, "ratio", ratio, ratios,
+				"Use a supported aspect ratio or omit ratio.", error);
+		}
 	}
 
 	const cJSON *duration = cJSON_GetObjectItemCaseSensitive(settings, "duration");
@@ -158,8 +197,19 @@ static int execution_settings_validate(const cJSON *document, const cJSON *node,
 		    duration->valuedouble < execution_integer(controls, "min_duration") ||
 		    duration->valuedouble > execution_integer(controls, "max_duration") ||
 		    (!strcmp(mode, "exact") &&
-		     floor(duration->valuedouble) != duration->valuedouble))
-			return NB_ERR_INVAL;
+		     floor(duration->valuedouble) != duration->valuedouble)) {
+			char received[32], hint[128];
+			snprintf(received, sizeof(received), "%.12g", duration->valuedouble);
+			if (!strcmp(mode, "none") || !*mode)
+				snprintf(hint, sizeof(hint), "Remove duration for this model.");
+			else
+				snprintf(hint, sizeof(hint), "Use %sseconds from %d to %d.",
+					 !strcmp(mode, "exact") ? "whole " : "",
+					 execution_integer(controls, "min_duration"),
+					 execution_integer(controls, "max_duration"));
+
+			return setting_error(node, "duration", received, NULL, hint, error);
+		}
 	}
 
 	return NB_OK;
@@ -223,6 +273,31 @@ static int execution_reference_check(const cJSON *document, const cJSON *node,
 
 	return reference_counts_check(limits, counts[0], counts[1], counts[2],
 				      error->message, sizeof(error->message));
+}
+
+static int model_key_error(const cJSON *node, const cJSON *choices,
+			   struct canvas_reference_error *error)
+{
+	if (error)
+		error->invalid_settings = true;
+
+	nb_buf keys NB_CLEANUP(nb_buf_destroy) = {0};
+	for (const cJSON *item = choices ? choices->child : NULL; item; item = item->next) {
+		const char *key = execution_text(item, "key");
+		if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "configured")) &&
+		    !nb_buf_printf(&keys, "%s%s", keys.len ? ", " : "", *key ? key : "default"))
+			return NB_ERR_NOMEM;
+	}
+
+	if (error)
+		snprintf(error->message, sizeof(error->message),
+			 "node %s (%s) settings.model_key is unavailable. %s%s. "
+			 "Inspect view=models. Use an empty key for a configured default.",
+			 execution_text(node, "id"), execution_text(node, "modality"),
+			 keys.len ? "Configured keys: " : "Configure this modality first",
+			 keys.len ? nb_buf_cstr(&keys) : "");
+
+	return NB_ERR_NOT_FOUND;
 }
 
 static int execution_models_validate(struct fcgi_bridge *bridge, const char *session,
@@ -317,7 +392,7 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 
 				if (!settings_rc)
 					settings_rc = execution_settings_validate(document, check,
-						choice);
+						choice, error);
 
 				const char *type = execution_text(node, "modality");
 				if (!preview && !settings_rc && controls &&
@@ -340,7 +415,7 @@ static int execution_models_validate(struct fcgi_bridge *bridge, const char *ses
 		}
 
 		if (!found)
-			return NB_ERR_NOT_FOUND;
+			return model_key_error(node, choices, error);
 	}
 
 	return NB_OK;
@@ -365,6 +440,74 @@ static const cJSON *execution_step(const cJSON *steps, const char *id)
 	}
 
 	return NULL;
+}
+
+int canvas_validate_changes(const struct tool_runtime_context *runtime, const char *json,
+			    const cJSON *changes, struct canvas_reference_error *error)
+{
+	if (!runtime->config)
+		return NB_OK;
+
+	cJSON *catalog NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	int index = 0;
+	for (const cJSON *item = changes->child; item; item = item->next, index++) {
+		error->operation_index = index;
+		const char *op = execution_text(item, "op");
+		if (strcmp(op, "configure") && strcmp(op, "add_generation"))
+			continue;
+
+		if (!catalog) {
+			int rc = runtime_model_catalog_copy(runtime->config, &catalog);
+			if (rc)
+				return rc;
+
+			document = cJSON_Parse(json);
+			if (!document)
+				return NB_ERR_NOMEM;
+		}
+
+		const char *id = execution_text(item, "node_id");
+		const cJSON *node = execution_node(document, id);
+		if (!node)
+			continue;
+
+		const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
+		const char *operation = execution_text(settings, "operation");
+		if (*operation && strcmp(operation, "generate") && strcmp(operation, "inpaint") &&
+		    strcmp(operation, "expand") && strcmp(operation, "remove_background"))
+			continue;
+
+		/* Validate the final configuration once, after resolving batch refs. */
+		const cJSON *later = item->next;
+		while (later && (strcmp(execution_text(later, "op"), "configure") ||
+		       strcmp(execution_text(later, "node_id"), id)))
+			later = later->next;
+
+		if (later)
+			continue;
+
+		const char *key = execution_text(settings, "model_key");
+		const cJSON *options = cJSON_GetObjectItemCaseSensitive(catalog,
+			execution_text(node, "modality"));
+		const cJSON *choice = options ? options->child : NULL;
+		while (choice && (strcmp(execution_text(choice, "key"), key) ||
+		       !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(choice, "configured"))))
+			choice = choice->next;
+
+		int rc = choice ? execution_settings_validate(document, node, choice, error)
+				: model_key_error(node, options, error);
+		if (rc) {
+			if (!*error->message)
+				snprintf(error->message, sizeof(error->message),
+					 "node %s settings.operation is incompatible with the "
+					 "selected model or mask. Inspect view=models.", id);
+
+			return rc;
+		}
+	}
+
+	return NB_OK;
 }
 
 static int execution_retry_plan(struct session_store *store, const char *session,
@@ -926,7 +1069,7 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 							      controls))
 			return NB_ERR_NOMEM;
 
-		rc = execution_settings_validate(document, variant_node, choice);
+		rc = execution_settings_validate(document, variant_node, choice, diagnostic);
 		if (rc)
 			return rc;
 	}

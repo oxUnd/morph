@@ -1688,11 +1688,26 @@ request and clears the board at next sync; comments use server authors.
 Only FastCGI registers `canvas_inspect`, `canvas_apply`, `canvas_plan`, `canvas_run` and `canvas_result`; other frontends omit
 these tools, and no legacy aliases are registered. They use the authenticated
 Web mapping for the runtime/root conversation, with no caller-selected actor or
-session. `canvas_inspect` pages `items`, `connections`, `runs`, `assets` or `versions`
+session. `canvas_inspect` pages `items`, `connections`, `runs`, `assets`, `models` or `versions`
 using `offset`/`limit` (default 10, maximum 20). Versions requires `node_id`; items
 can filter by `node_id`. The result contains the revision and bounded previews,
 never an editable internal document. `assets` supplies resource IDs for this
 conversation's registered generated files. Reduce the page limit if truncated.
+
+The first unfiltered items page includes up to eight model_options. Use
+canvas_inspect with view=models to page through the current model keys,
+sizes, ratios and duration limits. Omit unrequested settings so defaults
+and reference-based sizing can apply. For a requested image format, use
+a listed size without ratio. For video, size is a listed preset such as
+1080p. Use a separate ratio only when supported and requested.
+
+To set options on a new card, add_generation with ref "poster", then
+configure node_id "@poster" in the same canvas_apply batch. Unsupported
+settings reject the entire batch. For an existing card that fails plan
+or run, inspect the named field and correct it with canvas_apply.
+Until a successful apply, plan or run in this turn, Chat blocks memory
+lookups and repeats of the failed request even with a new request_id.
+The third blocked attempt ends the turn. Report any unresolved constraint.
 
 For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
 next_offset as offset to continue. A rejected page does not require a write.

@@ -90,6 +90,10 @@ struct tool_task_adapter {
 	int (*begin)(void *, const struct tool_runtime_context *, nb_buf *);
 	int (*end)(void *, const struct tool_runtime_context *, const char *,
 		   const struct react_step *);
+	/* Called on the turn owner before dispatch. Return a static diagnostic
+	 * to block a retry, optionally ending a non-progressing turn. */
+	const char *(*retry_blocker)(const struct react_step *, const char *, const char *,
+				     bool *stop);
 };
 
 struct prompt_context_input;

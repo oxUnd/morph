@@ -83,7 +83,12 @@ void handle_post_turn(request_t *request)
 			"Chat injects exact inputs including reference_images for video and "
 			"records generated assets or complete final text. "
 			"Do not ask workers to claim, search files, or call canvas_result. "
-			"Set explicit requested ratios, durations and resolutions in the batch. "
+			"Only configure formats explicitly requested by the user. Otherwise omit "
+			"size, ratio, duration, count and model_key so defaults and reference "
+			"following apply. Use model_options or canvas_inspect view=models. "
+			"Image size encodes ratio. Video size is a listed preset, not pixels. "
+			"On a parameter error, correct the named fields with canvas_apply or "
+			"report the blocker. Never search memory or past runs for tool usage. "
 			"Wait for all workers and verify results on the original cards. "
 			"Do not add duplicate files. Report failures honestly." FCGI_CREATE_BRIEF) ||
 		    !nb_buf_append_cstr(&direction, prompt)) {

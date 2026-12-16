@@ -93,6 +93,9 @@ char *runtime_react_error_message_copy(struct react_context *react, int rc)
 	const char *outcome;
 	char *out = NULL;
 
+	if (rc == MORPH_ERR_RETRY_BLOCKED && react && react->last_error_detail)
+		return strdup(react->last_error_detail);
+
 	if ((nb_buf_init(&buf), nb_buf_reserve(&buf, 256) ? 0 : NB_ERR_NOMEM) != 0)
 		return NULL;
 	answer = react && react->final_answer ? react->final_answer : "";

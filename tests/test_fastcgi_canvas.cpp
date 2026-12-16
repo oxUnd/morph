@@ -1,6 +1,7 @@
 #include <atomic>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -103,6 +104,58 @@ class FastcgiCanvasToolTest : public FastcgiCanvasTest
 		return tool_exec(&registry, "canvas_apply", input.c_str(), &result);
 	}
 };
+
+TEST_F(FastcgiCanvasToolTest, InvalidImageSettingsAreAtomicAndCorrectable)
+{
+	auto configured = std::make_unique<struct config>();
+	auto &image = configured->models.image;
+	std::strcpy(image.provider, "volcengine");
+	std::strcpy(image.adapter, "volcengine-images");
+	std::strcpy(image.model, "doubao-seedream-5-0-pro-260628");
+	runtime.config = configured.get();
+	const std::string prefix =
+		R"([{"op":"add_generation","modality":"image","ref":"art","prompt":"Waves"},)"
+		R"({"op":"configure","node_id":"@art","settings":)";
+	EXPECT_EQ(Apply("bad", "0", prefix + R"({"size":"2048x1152","ratio":"16:9"}}])"),
+		  NB_ERR_INVAL);
+	const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+		     "invalid_arguments");
+	const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+	ASSERT_NE(message, nullptr);
+	for (auto field : {"canvas_apply", "operations[1]", "settings.size", "2816x1584"})
+		EXPECT_NE(std::strstr(message, field), nullptr);
+
+	EXPECT_EQ(Revision(), "0");
+	ASSERT_EQ(Apply("fixed", "0", prefix + R"({"size":"2816x1584"}}])"), NB_OK);
+	EXPECT_NE(Document().find("2816x1584"), std::string::npos);
+	runtime.config = nullptr;
+}
+
+TEST_F(FastcgiCanvasToolTest, RetryGuardAllowsCorrectedDispatch)
+{
+	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);
+	struct tool_handle handle NB_CLEANUP(tool_handle_release) = {};
+	ASSERT_EQ(tool_registry_task_acquire(&registry, &handle), NB_OK);
+	auto guard = handle.task_adapter->retry_blocker;
+	ASSERT_NE(guard, nullptr);
+	char name[] = "canvas_run";
+	char args[] = R"({"node_ids":["a","b"],"direct":true})";
+	struct react_step failure = {};
+	failure.type = REACT_STEP_OBSERVATION;
+	failure.tool_name = name;
+	failure.tool_args = args;
+	failure.error_code = NB_ERR_INVAL;
+	bool stop = false;
+	EXPECT_EQ(guard(&failure, name, R"({"node_ids":["a","b"],"direct":false})", &stop),
+		  nullptr);
+	EXPECT_NE(guard(&failure, "memory", "{}", &stop), nullptr);
+	struct react_step success = {};
+	success.type = REACT_STEP_OBSERVATION;
+	success.tool_name = name;
+	failure.next = &success;
+	EXPECT_EQ(guard(&failure, "memory", "{}", &stop), nullptr);
+}
 
 TEST_F(FastcgiCanvasToolTest, LayoutIsAtomicReplayableUndoableAndPreservesGenerationState)
 {

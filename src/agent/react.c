@@ -2068,6 +2068,10 @@ static void react_start_tool_calls(struct react_context *ctx, struct chat_respon
 				   void *user_data)
 {
 	react_check_hitl_approvals(ctx, response, slots, cb, user_data);
+	struct tool_handle platform NB_CLEANUP(tool_handle_release) = {0};
+	const struct tool_task_adapter *adapter =
+		tool_registry_task_acquire(ctx->tools, &platform) == NB_OK && !platform.disabled ?
+			platform.task_adapter : NULL;
 
 	for (int i = 0; i < response->tool_call_count; i++) {
 		struct tool_call *tc;
@@ -2110,6 +2114,10 @@ static void react_start_tool_calls(struct react_context *ctx, struct chat_respon
 					 "internal_error");
 			break;
 		}
+
+		if (adapter && adapter->retry_blocker)
+			slots[i].call->retry_blocker = adapter->retry_blocker(
+				ctx->steps, tool_name, tool_args, &slots[i].call->stop_retries);
 
 		int timeout = react_tool_call_timeout(ctx, tc);
 		struct tool_runtime_context *runtime = &slots[i].call->runtime;
@@ -2491,8 +2499,15 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 				obs_text = history_content->valuestring;
 		}
 
-		if (react_track_tool_failure(ctx, call->tool_name, call->tool_args, rc, cb,
-					     user_data)) {
+		bool stop = call->stop_retries && rc == MORPH_ERR_RETRY_BLOCKED;
+		if (stop) {
+			react_tool_call_finish(ctx, call, obs_text, rc);
+			react_set_result(ctx, REACT_OUTCOME_TOOL_ERROR, rc, "retry_blocked");
+		}
+
+		if (stop || (!call->retry_blocker &&
+		    react_track_tool_failure(ctx, call->tool_name, call->tool_args, rc, cb,
+					     user_data))) {
 			if (agent_history_record_tool_result_ex(
 				    ctx, call->tool_call_id, call->provider_tool_call_id,
 				    call->tool_name, obs_text, rc, &artifacts, meta) != 0)

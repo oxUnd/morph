@@ -786,12 +786,27 @@ the independent Web-session mapping; callers cannot supply a session or actor.
 Database access, atomic commits and durable command records remain in ORM models.
 
 canvas_inspect returns bounded previews with revision, item_count, offset,
-has_more and next_offset. Choose view=items (default), connections, runs, assets or
-versions. node_id selects one item; versions requires a generation node_id.
+has_more and next_offset. Choose view=items (default), connections, runs, assets,
+models or versions. node_id selects one item; versions requires a generation node_id.
 Assets lists this conversation's registered generated files and their resource
 IDs. Pages default to 10 entries, at most 20; follow next_offset while has_more.
 Text and file-string previews may be shortened. No editable internal document
 is returned, even for a small board. If history_truncated appears, reduce limit.
+
+The first unfiltered items page includes up to eight model_options. Use
+canvas_inspect with view=models to page through the current model keys,
+sizes, ratios and duration limits. Omit unrequested settings so defaults
+and reference-based sizing can apply. For a requested image format, use
+a listed size without ratio. For video, size is a listed preset such as
+1080p. Use a separate ratio only when supported and requested.
+
+To set options on a new card, add_generation with ref "poster", then
+configure node_id "@poster" in the same canvas_apply batch. Unsupported
+settings reject the entire batch. For an existing card that fails plan
+or run, inspect the named field and correct it with canvas_apply.
+Until a successful apply, plan or run in this turn, Chat blocks memory
+lookups and repeats of the failed request even with a new request_id.
+The third blocked attempt ends the turn. Report any unresolved constraint.
 
 For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
 next_offset as offset to continue. A rejected page does not require a write.

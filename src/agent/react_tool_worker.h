@@ -27,6 +27,8 @@ struct async_tool_call {
 	int questions_active;
 	int64_t question_started_ms;
 	int64_t question_wait_ms;
+	const char *retry_blocker;
+	bool stop_retries;
 	char *tool_name;
 	char *tool_args;
 	char *tool_call_id;

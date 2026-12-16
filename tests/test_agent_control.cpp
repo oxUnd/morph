@@ -184,6 +184,7 @@ TEST_F(AgentControlTest, PlatformAssignmentOnlyAppliesToInitialTurn)
 			++*static_cast<int *>(data);
 			return NB_OK;
 		},
+		nullptr,
 	};
 	int completed = 0;
 	struct tool_spec spec{};

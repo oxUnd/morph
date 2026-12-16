@@ -2,6 +2,8 @@
 #include "sapi/fastcgi/services/canvas_tools.h"
 #include "persistence/orm/fcgi_canvas_resources.h"
 #include "agent/tool.h"
+#include "agent/react.h"
+#include "errors.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
 #include <nb/cleanup.h>
@@ -93,12 +95,94 @@ static int execution_prepare_spawn(void *data, cJSON *args,
 	return NB_OK;
 }
 
+static bool execution_request_tool(const char *name)
+{
+	return !strcmp(name, "canvas_plan") || !strcmp(name, "canvas_run") ||
+	       !strcmp(name, "canvas_apply");
+}
+
+static bool execution_same_request(const struct react_step *failure, const char *name,
+				   const char *args)
+{
+	if (!failure->tool_args || !args ||
+	    (!strcmp(name, "canvas_apply") != !strcmp(failure->tool_name, "canvas_apply")))
+		return false;
+
+	cJSON *previous NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(failure->tool_args);
+	cJSON *current NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(args);
+	if (!previous || !current)
+		return false;
+
+	const char *id = cJSON_GetStringValue(
+		cJSON_GetObjectItemCaseSensitive(previous, "request_id"));
+	if (id && *id && strlen(id) <= 96) {
+		cJSON_DeleteItemFromObjectCaseSensitive(previous, "request_id");
+		cJSON_DeleteItemFromObjectCaseSensitive(current, "request_id");
+	}
+
+	if (!strcmp(name, "canvas_apply"))
+		return cJSON_Compare(previous, current, true);
+
+	/* Plan and submit validate the same persisted inputs. */
+	if (!cJSON_HasObjectItem(previous, "node_ids") ||
+	    !cJSON_HasObjectItem(current, "node_ids"))
+		return !strcmp(name, failure->tool_name) && cJSON_Compare(previous, current, true);
+
+	if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(previous, "direct")))
+		cJSON_DeleteItemFromObjectCaseSensitive(previous, "direct");
+
+	if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(current, "direct")))
+		cJSON_DeleteItemFromObjectCaseSensitive(current, "direct");
+
+	return cJSON_Compare(previous, current, true);
+}
+
+static const char *execution_retry_blocker(const struct react_step *steps, const char *name,
+					   const char *args, bool *stop)
+{
+	bool memory = !strcmp(name, "memory");
+	if (!memory && !execution_request_tool(name))
+		return NULL;
+
+	const struct react_step *failure = NULL;
+	unsigned blocked = 0;
+	for (const struct react_step *step = steps; step; step = step->next) {
+		if (step->type != REACT_STEP_OBSERVATION || !step->tool_name)
+			continue;
+
+		bool request = execution_request_tool(step->tool_name);
+		if (request && !step->error_code) {
+			failure = NULL;
+			blocked = 0;
+		} else if (request && step->error_code == NB_ERR_INVAL) {
+			failure = step;
+		} else if (failure && step->error_code == MORPH_ERR_RETRY_BLOCKED &&
+			   (request || !strcmp(step->tool_name, "memory"))) {
+			blocked++;
+		}
+	}
+
+	if (!failure || (!memory && !execution_same_request(failure, name, args)))
+		return NULL;
+
+	*stop = blocked >= 2;
+	if (*stop)
+		return "Stopped repeated attempts after a Canvas parameter error. "
+		       "Check the card settings against canvas_inspect view=models. "
+		       "No new generation was submitted by this call.";
+
+	return "Resolve the Canvas parameter error first. Use canvas_inspect view=models "
+	       "and correct the named fields with canvas_apply, or report the blocker. "
+	       "Changing request_id or searching memory cannot fix the parameters.";
+}
+
 static const struct tool_task_adapter execution_adapter = {
 	.name = "canvas_run",
 	.extend_schema = execution_spawn_schema,
 	.prepare = execution_prepare_spawn,
 	.begin = execution_begin,
 	.end = execution_end,
+	.retry_blocker = execution_retry_blocker,
 };
 
 static int execution_validate_call(void *data, const char *tool, const char *input,
@@ -206,10 +290,29 @@ static int execution_tool_call(const char *input, struct tool_result *result, vo
 	if (!rc)
 		return tool_result_success_json_text_copy(result, json);
 
+	const char *name = context->preview ? "canvas_plan" :
+		context->result ? "canvas_result" : "canvas_run";
+	if (diagnostic.invalid_settings) {
+		int failure = tool_result_error_format(result, "invalid_arguments",
+			"%s: %s Inspect view=models for options. Do not search memory "
+			"or retry unchanged settings.", name, diagnostic.message);
+		return failure ? failure : NB_ERR_INVAL;
+	}
+
 	if (*diagnostic.message) {
 		const char *code = rc == NB_ERR_IN_PROGRESS ? "canvas_dependency_pending"
 							   : "reference_limit";
 		int failure = tool_result_error_copy(result, code, diagnostic.message);
+		return failure ? failure : rc;
+	}
+
+	if (rc == NB_ERR_INVAL) {
+		int failure = tool_result_error_format(result, "invalid_arguments",
+			"%s: %s", name, context->result ?
+			"Check run_id, node_id and the assigned text or asset_id." :
+			run_id ? "Check run_id and node_id against the active run." :
+			"Supply request_id, current revision and node_ids with 1 to 300 "
+			"existing generation IDs. Inspect the board, not memory.");
 		return failure ? failure : rc;
 	}
 

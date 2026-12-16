@@ -409,9 +409,16 @@ static void *react_tool_worker_run(void *arg)
 		runtime.ask_user_user_data = call;
 		runtime.tool_call_id = call->tool_call_id;
 		res.runtime = &runtime;
-		rc = nb_cancel_requested(&call->cancel_token)
-			     ? NB_ERR_CANCELLED
-			     : tool_exec(call->tools, call->tool_name, call->tool_args, &res);
+		if (nb_cancel_requested(&call->cancel_token)) {
+			rc = NB_ERR_CANCELLED;
+		} else if (call->retry_blocker) {
+			rc = tool_result_error_format(&res, "retry_blocked", "%s: %s",
+						      call->tool_name, call->retry_blocker);
+			if (!rc)
+				rc = MORPH_ERR_RETRY_BLOCKED;
+		} else {
+			rc = tool_exec(call->tools, call->tool_name, call->tool_args, &res);
+		}
 
 		nb_mutex_lock(call->mutex);
 		int was_cancelled = call->cancelled;
