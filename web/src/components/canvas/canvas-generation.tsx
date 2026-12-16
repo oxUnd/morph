@@ -2,6 +2,7 @@ import { ArrowUpRight, ChevronDown, ChevronRight, Flag, RotateCcw, Square } from
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
+import { fieldVariants } from "@/components/ui/field";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { quantity, useMessages, valueLabel } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
@@ -20,7 +21,13 @@ import { cn } from "@/lib/utils";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { FollowFields, useCanvasFollow } from "./canvas-follow";
-import { GenerationElapsed, GenerationGlow, OutputPreview, promptHints } from "./canvas-prompt";
+import {
+  BlockedPreview,
+  GenerationElapsed,
+  GenerationGlow,
+  OutputPreview,
+  promptHints,
+} from "./canvas-prompt";
 import { taskIcons } from "./canvas-task-actions";
 import { TaskActivity, TaskControls } from "./canvas-task-controls";
 import { CanvasTextarea } from "./canvas-textarea";
@@ -93,6 +100,9 @@ export function CanvasGeneration({
       step?.status === "pending" ||
       step?.status === "queued");
   const animating = busy && !waiting && !stopping;
+  const review = step?.error_code?.startsWith("media_");
+  const upstream = step?.error_code === "dependency_blocked";
+  const previewReason = !current && !task && !busy && (review || upstream) ? error : undefined;
   const result = useRef<HTMLDivElement>(null);
   const lastVersion = useRef(current?.id);
   useLayoutEffect(() => {
@@ -125,9 +135,9 @@ export function CanvasGeneration({
           : depth
             ? t("canvas.extractingDepth")
             : t("common.generating")
-        : step?.error_code?.startsWith("media_")
+        : review
           ? t("canvas.reviewBlocked")
-          : step?.error_code === "dependency_blocked"
+          : upstream
             ? t("canvas.activityBlocked")
             : step?.status === "cancelled"
               ? t("canvas.branchStopped")
@@ -217,14 +227,17 @@ export function CanvasGeneration({
             {local ? t("canvas.noModelRequired") : t("canvas.useExistingInputs")}
           </div>
         </div>
+      ) : previewReason ? (
+        <BlockedPreview status={status} reason={previewReason} upstream={upstream} />
       ) : (
         <OutputPreview modality={node.modality} busy={animating} />
       )}
-      {error && (
+      {error && !previewReason && (
         <p
-          role={step?.status === "cancelled" ? "status" : "alert"}
+          role={upstream || step?.status === "cancelled" ? "status" : "alert"}
           className={cn(
-            "shrink-0 px-2 pb-1 text-caption text-destructive",
+            "shrink-0 px-3 py-1.5 text-xs leading-4 [overflow-wrap:anywhere]",
+            upstream ? "text-muted-foreground" : "text-destructive",
             !agent && "max-h-12 overflow-auto",
           )}
         >
@@ -320,31 +333,44 @@ export function CanvasGeneration({
           }
         />
         {!local && (
-          <CanvasTextarea
-            inputRef={prompt}
-            aria-label={task ? t("canvas.agentTaskInstructions") : t("canvas.generationNodePrompt")}
-            disabled={readonly}
-            maxLength={20_000}
-            value={node.prompt}
-            placeholder={
-              task
-                ? t("canvas.whatShouldTheAgentDoWithTheseInputs")
-                : current
-                  ? t("canvas.describeTheNextChange")
-                  : promptHints[node.modality]
-            }
-            className="h-20 text-detail leading-5"
-            onText={(text) =>
-              store.edit(
-                document.items.map((item) =>
-                  item.id === node.id && item.kind === "generation"
-                    ? { ...item, prompt: text }
-                    : item,
-                ),
-                `direction:${node.id}`,
-              )
-            }
-          />
+          <label
+            htmlFor={`${controlsId}-prompt`}
+            className={cn(
+              fieldVariants({ density: "multiline" }),
+              "block focus-within:outline-1 focus-within:-outline-offset-1 focus-within:outline-ring has-disabled:bg-muted has-disabled:text-muted-foreground",
+            )}
+          >
+            <CanvasTextarea
+              id={`${controlsId}-prompt`}
+              variant="embedded"
+              rows={3}
+              inputRef={prompt}
+              aria-label={
+                task ? t("canvas.agentTaskInstructions") : t("canvas.generationNodePrompt")
+              }
+              disabled={readonly}
+              maxLength={20_000}
+              value={node.prompt}
+              placeholder={
+                task
+                  ? t("canvas.whatShouldTheAgentDoWithTheseInputs")
+                  : current
+                    ? t("canvas.describeTheNextChange")
+                    : promptHints[node.modality]
+              }
+              className="text-detail leading-5 focus-visible:outline-none"
+              onText={(text) =>
+                store.edit(
+                  document.items.map((item) =>
+                    item.id === node.id && item.kind === "generation"
+                      ? { ...item, prompt: text }
+                      : item,
+                  ),
+                  `direction:${node.id}`,
+                )
+              }
+            />
+          </label>
         )}
         {current && !depth && !task && (
           <div className="flex flex-wrap items-center gap-1">
@@ -399,8 +425,12 @@ export function CanvasGeneration({
           ) : (
             <ChevronRight className="size-3 shrink-0" />
           )}
-          <span role="status" className="truncate" title={status}>
-            {status}
+          <span
+            role={previewReason ? undefined : "status"}
+            className="truncate"
+            title={previewReason ? undefined : status}
+          >
+            {previewReason ? t("canvas.generationSettings") : status}
             {!expanded &&
               !busy &&
               follow &&

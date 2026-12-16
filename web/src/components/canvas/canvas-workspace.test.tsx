@@ -1015,10 +1015,63 @@ describe("creative workspace integration", () => {
     });
     fireEvent.keyDown(screen.getByRole("button", { name: "Select Cover" }), { key: "Enter" });
     const bar = within(await screen.findByRole("region", { name: "Canvas notifications" }));
+    const cover = within(screen.getByRole("region", { name: "Canvas generation: Cover" }));
+    expect(cover.getByText("Exact selected result")).toBeTruthy();
+    expect(cover.getByRole("alert").textContent).toContain("Replace the rejected reference");
     fireEvent.click(await bar.findByText("Review blocked"));
     expect(bar.getByText(/Replace the rejected reference/)).toBeTruthy();
     expect(bar.getByText(/Blocked by an upstream/)).toBeTruthy();
     expect(bar.queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("distinguishes a review refusal from its blocked output on empty cards", async () => {
+    const card = (id: string, title: string, modality: "image" | "video") => ({
+      ...completedText(id),
+      title,
+      modality,
+      status: "failed" as const,
+      active_version: undefined,
+      versions: [],
+    });
+    const { stream, unmount } = await serverBoard(
+      [card("art", "Cover", "image"), card("clip", "Movie", "video")],
+      [{ id: "wire", source: "art", target: "clip" }],
+    );
+    const runner = stream.canvasWorkflow;
+    const error = "Provider diagnostic";
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      remoteStatus: "failed",
+      error,
+      total: 2,
+      steps: [
+        { node_id: "art", status: "failed", error_code: "media_copyright", error },
+        { node_id: "clip", status: "failed", error_code: "dependency_blocked" },
+      ],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Cover" }), { key: "Enter" });
+    const cover = within(screen.getByRole("region", { name: "Canvas generation: Cover" }));
+    const movie = within(screen.getByRole("region", { name: "Canvas generation: Movie" }));
+    expect(cover.getByRole("alert").textContent).toContain("Review blocked");
+    expect(cover.getByText(/possible copyright/)).toBeTruthy();
+    expect(movie.queryByRole("alert")).toBeNull();
+    expect(movie.getByRole("status").textContent).toContain("Blocked by an upstream step");
+    fireEvent.click(cover.getByRole("button", { name: "Collapse generation controls" }));
+    expect(cover.getByText("Review blocked")).toBeTruthy();
+    expect(cover.getByText(/possible copyright/)).toBeTruthy();
+    const bar = within(screen.getByRole("region", { name: "Canvas notifications" }));
+    const toggle = bar.getByRole("button", { name: "Review blocked", expanded: false });
+    expect(toggle.title).toBe("Workflow details");
+    fireEvent.click(toggle);
+    expect(bar.queryByText(error)).toBeNull();
+    const locate = bar.getByRole("button", { name: "Locate Movie", description: /upstream step/ });
+    fireEvent.click(within(locate).getByText(/Blocked by an upstream/));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(
+      screen.getByRole("application", { name: "Creative canvas" }),
+    );
+    expect(api.runCanvas).not.toHaveBeenCalled();
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
   });

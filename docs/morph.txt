@@ -560,9 +560,10 @@ inspection of the board.
 
 The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
-Expand it to locate a step or inspect an error. Open Chat to answer questions
-or review approvals. Success clears after three seconds. Failed runs keep
-their details and offer a retry for eligible unfinished steps.
+On wide canvases the bar sits at the top right when shown alone. Expand it
+and click a step name or its explanation to locate the card. Open Chat to
+answer questions or review approvals. Success clears after three seconds.
+Failed runs keep their details and offer a retry for eligible unfinished steps.
 
 Video inputs and results fit the source aspect ratio once known. Resize the
 card to scale the preview proportionally without cropping. Connections follow
@@ -633,9 +634,12 @@ the submission blocked. The conversation retains fingerprints across restarts.
 Renaming a rejected local file does not change its fingerprint. Remote
 references are matched by their supplied identifiers.
 
-Canvas shows the reason on the affected step. Retry skips blocked steps and
-their dependents. Independent branches may continue. Resolve the issue and
-start a new generation from the edited card when appropriate.
+An empty generation preview shows an alert for a review refusal and a
+pause icon for a step blocked by that refusal. The reason stays visible
+when you collapse the controls. If the card has a saved result, the reason
+appears below it. Retry skips blocked steps and their dependents. Independent
+branches may continue. Resolve the issue and start a new generation from
+the edited card when appropriate.
 
 In Canvas properties, choosing an image format clears any old separate
 ratio. On older cards, choose Remove old ratio to keep the current format

@@ -538,7 +538,7 @@
   "canvas.reviewAccess": "請檢查權限、金鑰和剩餘額度，再發起新的生成。",
   "canvas.retryLimit": "服務繁忙，已達自動重試上限。",
   "canvas.retryStopped": "生成已停止。請先核對服務商的任務結果，再決定是否重新生成。",
-  "canvas.reviewDependency": "上游步驟受阻，請先處理上游問題。",
+  "canvas.reviewDependency": "請先解決上游步驟的問題。",
   "canvas.failureDependency": "上游步驟失敗，請先恢復其結果。",
   "canvas.failureTimeout": "結果核驗逾時，請先檢查已有素材，避免重複生成。",
   "canvas.failureOutput": "沒有可核驗的結果，請檢查對話和已有素材。",

@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Square,
 } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
@@ -59,6 +59,7 @@ export function CanvasWorkflowNotice({
   const shared = useCanvas()?.shared;
   const state = store.getSnapshot();
   const owner = state.role === "owner" && !shared;
+  const detailsId = useId();
   const [expandedRun, setExpandedRun] = useState<number | null>(null);
   const expanded = expandedRun === (startedAt ?? -1);
   const [expired, setExpired] = useState<number>();
@@ -169,12 +170,14 @@ export function CanvasWorkflowNotice({
   } as const;
   return (
     <div data-canvas-control data-workflow-notice="" className="text-xs">
-      <div className="flex min-h-10 items-center gap-2 px-2.5">
+      <div className="flex min-h-9 items-center gap-2 px-2.5">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 text-left font-medium hover:text-primary"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left font-medium hover:text-primary"
           aria-expanded={expanded}
-          title={error || t("canvas.activityDetails")}
+          aria-controls={expanded ? detailsId : undefined}
+          aria-label={label}
+          title={t("canvas.activityDetails")}
           onClick={() => setExpandedRun(expanded ? null : (startedAt ?? -1))}
         >
           <Icon
@@ -209,7 +212,7 @@ export function CanvasWorkflowNotice({
           />
         </button>
         {multi && (
-          <div className="flex shrink-0 items-center gap-2 tabular-nums">
+          <div className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
             <progress
               className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted accent-primary @min-[540px]/canvas:block [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
               aria-label={t("common.completed")}
@@ -257,37 +260,52 @@ export function CanvasWorkflowNotice({
         )}
       </div>
       {expanded && (
-        <div className="w-80 max-w-full space-y-1 border-t border-border px-2 py-2">
+        <div id={detailsId} className="w-80 max-w-full border-t border-border p-1.5">
           {error && !rows.some((row) => row.error_code && row.error === error) && (
             <p className="px-2 py-1 text-destructive">{error}</p>
           )}
           {queue && <p className="px-2 py-1 text-muted-foreground">{queue}</p>}
-          {rows.map((row) => {
+          {rows.map((row, index) => {
             const item = items.find((i) => i.id === row.node_id);
             const name = item ? canvasInputLabel(item) : row.node_id;
+            const upstream = row.error_code === "dependency_blocked";
+            const review = row.error_code?.startsWith("media_");
+            const statusId = `${detailsId}-status-${index}`;
+            const reasonId = `${detailsId}-reason-${index}`;
             const reason =
               row.error_code && Object.hasOwn(failureMessages, row.error_code)
                 ? t(failureMessages[row.error_code as keyof typeof failureMessages])
-                : row.error;
+                : row.error_code || row.error !== error
+                  ? row.error
+                  : undefined;
             return (
               <div key={row.node_id}>
                 <button
                   type="button"
                   aria-label={t("canvas.activityLocate", { 0: name })}
+                  aria-describedby={reason ? `${statusId} ${reasonId}` : statusId}
                   title={name}
                   disabled={!item}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left enabled:hover:bg-muted"
+                  className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 text-left enabled:hover:bg-muted"
                   onClick={() => {
                     onLocate(row.node_id);
                     setExpandedRun(null);
                   }}
                 >
-                  <Crosshair className="size-3.5 shrink-0 text-primary" />
-                  <span className="flex-1 truncate">{name}</span>
-                  <span className="text-caption text-muted-foreground">
-                    {row.error_code?.startsWith("media_")
+                  <Crosshair aria-hidden className="size-3.5 text-primary" />
+                  <span className="truncate font-medium">{name}</span>
+                  <span
+                    id={statusId}
+                    className={cn(
+                      "text-caption",
+                      !upstream && (review || row.status === "failed")
+                        ? "text-destructive"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {review
                       ? t("canvas.reviewBlocked")
-                      : row.error_code === "dependency_blocked"
+                      : upstream
                         ? t("canvas.activityBlocked")
                         : row.verify_until && row.status === "running"
                           ? t("canvas.verifyingOutput")
@@ -295,10 +313,15 @@ export function CanvasWorkflowNotice({
                             ? t(statuses[row.status as keyof typeof statuses])
                             : row.status}
                   </span>
+                  {reason && (
+                    <span
+                      id={reasonId}
+                      className="col-start-2 col-end-4 text-balance leading-[1.5] text-muted-foreground"
+                    >
+                      {reason}
+                    </span>
+                  )}
                 </button>
-                {reason && (row.error_code || reason !== error) && (
-                  <p className="px-2 text-destructive">{reason}</p>
-                )}
                 {canRetry &&
                   multi &&
                   item &&
