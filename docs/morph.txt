@@ -426,6 +426,14 @@ Morph uses separate configuration roles for each model workload:
 	[model.video]	vid_gen.
 	[model.audio]	Optional audio_gen; independent credentials and timeout.
 
+In a source checkout with FastCGI built, run the local media regression:
+	python3 scripts/mock-server/test_agent.py
+It uses a scripted text model, creates an image, animates it and submits
+both outputs as references for a second video. The mock checks video uploads
+by hash. To test with a real text model, see scripts/mock-server/README.md.
+Only calls routed to the mock are free of provider charges. Use a separate
+test configuration.
+
 OpenAI-compatible text example:
 
 	[model.text]

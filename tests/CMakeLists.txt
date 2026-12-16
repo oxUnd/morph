@@ -556,6 +556,15 @@ if(ENABLE_GLOBAL_STATE_AUDIT)
 endif()
 if(Python3_Interpreter_FOUND AND UNIX)
 	if(TARGET morph-fastcgi)
+		add_test(NAME mock_media_provider
+			COMMAND ${Python3_EXECUTABLE}
+				${CMAKE_SOURCE_DIR}/scripts/mock-server/test_server.py)
+		add_test(NAME fastcgi_mock_media_integration
+			COMMAND ${Python3_EXECUTABLE}
+				${CMAKE_SOURCE_DIR}/scripts/mock-server/test_agent.py
+				$<TARGET_FILE:morph-fastcgi>)
+		set_tests_properties(mock_media_provider fastcgi_mock_media_integration
+			PROPERTIES TIMEOUT 60)
 		add_test(NAME fastcgi_ask_user_integration
 			COMMAND ${Python3_EXECUTABLE}
 				${CMAKE_CURRENT_SOURCE_DIR}/test_fastcgi_ask_user.py

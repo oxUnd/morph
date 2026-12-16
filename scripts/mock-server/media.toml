@@ -1,0 +1,18 @@
+# Test profile fragment. Replace complete media sections, including all named aliases.
+[model.image]
+provider = "volcengine"
+adapter = "volcengine-images"
+model = "doubao-seedream-5-0-flash-260915"
+api_base = "http://127.0.0.1:9900/api/v3"
+api_key_env = "MORPH_MOCK_KEY"
+retry_count = 0
+
+[model.video]
+provider = "volcengine"
+adapter = "volcengine-videos"
+model = "doubao-seedance-2-0-mini-260615"
+api_base = "http://127.0.0.1:9900/api/v3"
+api_key_env = "MORPH_MOCK_KEY"
+poll_interval_seconds = 1
+poll_timeout_seconds = 30
+retry_count = 0

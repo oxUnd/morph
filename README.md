@@ -65,7 +65,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-FastCGI API tests also require ffmpeg and ffprobe. See
+FastCGI API tests also require ffmpeg and ffprobe. The [local media mock](scripts/mock-server/README.md)
+exercises image and video generation through the real agent tools without provider charges. See
 [concurrency checks](docs/concurrency-checks.md) for sanitizer and diagnostic runs.
 
 ## Configuration
