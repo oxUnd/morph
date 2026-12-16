@@ -133,6 +133,7 @@ export function CanvasItemView({
         ) : (
           <button
             type="button"
+            data-canvas-pan
             aria-label={readonly || item.locked ? t("canvas.readOnlyNote") : t("common.editNote")}
             aria-disabled={readonly || item.locked}
             className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-caption leading-4"
@@ -164,6 +165,7 @@ export function CanvasItemView({
       ) : (
         <button
           type="button"
+          data-canvas-pan
           aria-label={t("canvas.selectFrame", { 0: item.title })}
           className="min-h-0 flex-1"
           onPointerDown={onPointerDown}

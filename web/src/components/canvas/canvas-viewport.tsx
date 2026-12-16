@@ -89,6 +89,7 @@ interface Gesture {
   kind: "pan" | "move" | "resize" | "select";
   start: Point;
   lastClient: Point;
+  right?: { point: Point; id?: string; dragged: boolean };
   view: Viewport;
   items: CanvasItem[];
   layout: CanvasItem[];
@@ -103,6 +104,7 @@ interface Gesture {
 
 // Wheel events have no end marker. Keep a pan through momentum and hit-test changes.
 const PAN_IDLE_MS = 180;
+const RIGHT_DRAG_PX = 4;
 const MAX_HIDDEN_IMAGES = 64;
 
 // Remember only images that entered the measured viewport or its overscan.
@@ -230,12 +232,14 @@ export function CanvasViewport({
   }, []);
   const [tool, setTool] = useState<"select" | "hand">("select");
   const [space, setSpace] = useState(false);
+  const [panning, setPanning] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [preview, setPreview] = useState<CanvasItem[] | null>(null);
   const [dropTargets, setDropTargets] = useState<CanvasItem[]>([]);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const gesture = useRef<Gesture | null>(null);
+  const suppressContextMenu = useRef(false);
   const previewRef = useRef<CanvasItem[] | null>(null);
   const fitRequest = useRef(restored ? fitVersion : -1);
   const focused = useRef<CanvasFocusRequest>(undefined);
@@ -627,8 +631,33 @@ export function CanvasViewport({
     const rect = root.current?.getBoundingClientRect();
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
   }
+  function startRightPan(event: PointerEvent) {
+    suppressContextMenu.current = false;
+    if (
+      event.button !== 2 ||
+      event.shiftKey ||
+      (event.pointerType && event.pointerType !== "mouse") ||
+      gesture.current ||
+      wires.active()
+    )
+      return;
+    const target = event.target as Element;
+    if (target !== event.currentTarget && !target.closest("[data-canvas-world]")) return;
+    // Card faces are buttons too. Leave links, editors and action buttons to their own handlers.
+    if (
+      target.closest(
+        "a, input, textarea, select, summary, [contenteditable=true], [role=textbox], button:not([data-canvas-pan])",
+      )
+    )
+      return;
+    // Browsers dispatch contextmenu on either press or release. Decide once
+    // on pointerup, using the original card even after pointer capture.
+    suppressContextMenu.current = true;
+    event.stopPropagation();
+    start(event, "pan", []);
+  }
   function start(event: PointerEvent, kind: Gesture["kind"], ids: string[], edge?: FrameEdge) {
-    if (event.button !== 0 && event.button !== 1) return;
+    if (kind !== "pan" && event.button !== 0 && event.button !== 1) return;
     if (
       (kind === "move" || kind === "resize") &&
       (readonly || items.find((item) => item.id === ids[0])?.locked) &&
@@ -638,7 +667,7 @@ export function CanvasViewport({
     )
       return;
     event.preventDefault();
-    root.current?.focus({ preventScroll: true });
+    if (kind !== "pan" || !editing) root.current?.focus({ preventScroll: true });
     root.current?.setPointerCapture(event.pointerId);
     let moving = kind === "move" ? movementIds(ids) : ids;
     let copy: CanvasDocument | undefined;
@@ -676,12 +705,25 @@ export function CanvasViewport({
       frames: displayed.filter((item) => item.kind === "frame" && !item.locked && !item.collapsed),
       additive: event.shiftKey ? selected : [],
     };
-    setEditing(null);
+    if (event.button === 2) {
+      gesture.current.right = {
+        point: gesture.current.lastClient,
+        id: (event.target as Element).closest<HTMLElement>("[data-canvas-item]")?.dataset
+          .canvasItem,
+        dragged: false,
+      };
+    } else setEditing(null);
   }
   function move(event: PointerEvent) {
     const current = gesture.current;
     if (!current || current.pointerId !== event.pointerId) return;
     current.lastClient = { x: event.clientX, y: event.clientY };
+    if (current.right && !current.right.dragged) {
+      const { x, y } = current.right.point;
+      if (Math.hypot(event.clientX - x, event.clientY - y) < RIGHT_DRAG_PX) return;
+      current.right.dragged = true;
+      setPanning(true);
+    }
     const end = point(event);
     let dx = (end.x - current.start.x) / current.view.zoom;
     let dy = (end.y - current.start.y) / current.view.zoom;
@@ -785,7 +827,10 @@ export function CanvasViewport({
         (onError ?? setContextError)(errorMessage(error));
       }
     }
-    if (cancelled && current.kind === "pan") setView(current.view);
+    if (current.kind === "pan") {
+      setPanning(false);
+      if (cancelled) setView(current.view);
+    }
     if (previewRef.current) onDragPreview?.(undefined);
     previewRef.current = null;
     setPreview(null);
@@ -1164,13 +1209,14 @@ export function CanvasViewport({
       tabIndex={0}
       className={cn(
         "relative min-h-0 flex-1 touch-none overflow-hidden overscroll-contain bg-muted/40 focus-visible:-outline-offset-1",
-        (tool === "hand" || space) && "cursor-grab",
+        panning ? "cursor-grabbing" : (tool === "hand" || space) && "cursor-grab",
       )}
       style={{
         backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
         backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px`,
         backgroundPosition: `${view.x}px ${view.y}px`,
       }}
+      onPointerDownCapture={startRightPan}
       onPointerDown={(event) => {
         if (event.button !== 0 && event.button !== 1) return;
         if ((event.target as HTMLElement).closest("[data-canvas-item], [data-canvas-control]"))
@@ -1194,6 +1240,12 @@ export function CanvasViewport({
         openContext({ x: event.clientX, y: event.clientY });
       }}
       onContextMenu={(event) => {
+        if (suppressContextMenu.current) {
+          suppressContextMenu.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         const target = event.target as HTMLElement;
         if (
           event.shiftKey ||
@@ -1223,7 +1275,7 @@ export function CanvasViewport({
         if (!current || current.pointerId !== event.pointerId) return;
         // A quick release can arrive before the last pointermove, or without one.
         if (
-          current.kind === "move" &&
+          (current.kind === "move" || current.right) &&
           (current.lastClient.x !== event.clientX || current.lastClient.y !== event.clientY)
         )
           move(event);
@@ -1236,7 +1288,9 @@ export function CanvasViewport({
             (current.kind === "pan" &&
               Math.hypot(point(event).x - current.start.x, point(event).y - current.start.y) < 3));
         finish();
-        if (tap && onEditGeneration) {
+        if (current.right && !current.right.dragged) {
+          openContext(current.right.point, current.right.id);
+        } else if (tap && onEditGeneration) {
           const item = items.find((item) => item.id === current.ids[0]);
           if (item && hasGenerationSheet(item)) onEditGeneration(item.id);
         }

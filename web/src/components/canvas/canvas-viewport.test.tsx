@@ -912,6 +912,98 @@ describe("canvas interaction", () => {
     expect(store.getSnapshot().document.items).toEqual([]);
   });
 
+  it.each(["press", "release"])(
+    "waits for release before opening a right-click menu (contextmenu on %s)",
+    async (when) => {
+      const { area, header, store } = await setup();
+      const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+      const before = world?.style.transform;
+      const down = { button: 2, clientX: 350, clientY: 280 };
+      const up = { button: 2, clientX: 352, clientY: 281 };
+      fireEvent.pointerDown(header, down);
+      if (when === "press") expect(fireEvent.contextMenu(header, down)).toBe(false);
+      fireEvent.pointerMove(area, { ...up, buttons: 2 });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(header.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.pointerUp(area, up);
+      if (when === "release") expect(fireEvent.contextMenu(area, up)).toBe(false);
+      expect(screen.getByRole("menuitem", { name: "Duplicate" })).toBeTruthy();
+      expect(header.getAttribute("aria-pressed")).toBe("true");
+      expect(world?.style.transform).toBe(before);
+      expect(store.getSnapshot().dirty).toBe(false);
+    },
+  );
+
+  it.each(["press", "release"])(
+    "right-drags the view over cards without selecting or showing a menu (contextmenu on %s)",
+    async (when) => {
+      localStorage.setItem("morph.canvas.view.session", '{"x":20,"y":30,"zoom":0.5}');
+      const { area, header, store } = await setup();
+      const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+      const down = { button: 2, clientX: 300, clientY: 250 };
+      const up = { button: 2, clientX: 360, clientY: 220 };
+      fireEvent.pointerDown(
+        when === "press" ? header : screen.getByRole("button", { name: "Edit note" }),
+        down,
+      );
+      if (when === "press") fireEvent.contextMenu(header, down);
+      fireEvent.pointerMove(area, { buttons: 2, clientX: 350, clientY: 230 });
+      expect(area.classList.contains("cursor-grabbing")).toBe(true);
+      expect(world?.style.transform).toBe("translate(70px, 10px) scale(0.5)");
+      fireEvent.pointerUp(area, up);
+      if (when === "release") expect(fireEvent.contextMenu(area, up)).toBe(false);
+      expect(area.classList.contains("cursor-grabbing")).toBe(false);
+      expect(world?.style.transform).toBe("translate(80px, 0px) scale(0.5)");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(header.getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getByRole("button", { name: "Select tool", pressed: true })).toBeTruthy();
+      expect(store.getSnapshot().document.items).toEqual([note]);
+      expect(store.getSnapshot().canUndo).toBe(false);
+      expect(store.getSnapshot().dirty).toBe(false);
+    },
+  );
+
+  it("preserves selection on fast right drags and cancels without a stray menu", async () => {
+    const { area, header, store } = await setup();
+    fireEvent.keyDown(header, { key: "Enter" });
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const before = world?.style.transform;
+    const origin = { button: 2, clientX: 100, clientY: 120 };
+    const end = { button: 2, clientX: 150, clientY: 140 };
+    fireEvent.pointerDown(area, origin);
+    fireEvent.pointerMove(area, end);
+    fireEvent.pointerCancel(area);
+    fireEvent.contextMenu(area, end);
+    expect(world?.style.transform).toBe(before);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(area, origin);
+    fireEvent.pointerMove(area, { ...origin, clientX: origin.clientX + 4 });
+    fireEvent.pointerUp(area, origin);
+    fireEvent.contextMenu(area, origin);
+    expect(world?.style.transform).toBe(before);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(area, origin);
+    fireEvent.pointerUp(area, end);
+    fireEvent.contextMenu(area, end);
+    expect(world?.style.transform).not.toBe(before);
+    expect(header.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(store.getSnapshot().dirty).toBe(false);
+    fireEvent.pointerDown(area, origin);
+    fireEvent.pointerUp(area, origin);
+    expect(screen.getByRole("menu", { name: "Canvas context menu" })).toBeTruthy();
+  });
+
+  it("keeps Command-left drag as a normal card move", async () => {
+    const { area, header, store } = await setup();
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const before = world?.style.transform;
+    fireEvent.pointerDown(header, { button: 0, metaKey: true, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(area, { button: 0, metaKey: true, clientX: 130, clientY: 120 });
+    expect(world?.style.transform).toBe(before);
+    expect(store.getSnapshot().document.items[0]).toMatchObject({ x: 30, y: 20 });
+  });
+
   it("opens card commands on right click and duplicates nearby without changing the original", async () => {
     const { header, store, area } = await setup();
     fireEvent.contextMenu(header, { clientX: 350, clientY: 280 });
@@ -963,7 +1055,10 @@ describe("canvas interaction", () => {
   });
 
   it("preserves the browser menu for Shift-right-click and text editing", async () => {
-    const { header } = await setup();
+    const { header, area } = await setup();
+    fireEvent.pointerDown(header, { button: 2, shiftKey: true });
+    fireEvent.pointerUp(header, { button: 2, shiftKey: true });
+    expect(area.setPointerCapture).not.toHaveBeenCalled();
     const shifted = new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
@@ -974,7 +1069,11 @@ describe("canvas interaction", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
     const editing = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-    screen.getByRole("textbox", { name: "Edit canvas note" }).dispatchEvent(editing);
+    const editor = screen.getByRole("textbox", { name: "Edit canvas note" });
+    fireEvent.pointerDown(editor, { button: 2 });
+    fireEvent.pointerUp(editor, { button: 2 });
+    expect(area.setPointerCapture).not.toHaveBeenCalled();
+    editor.dispatchEvent(editing);
     expect(editing.defaultPrevented).toBe(false);
     expect(screen.queryByRole("menu")).toBeNull();
   });

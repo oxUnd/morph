@@ -159,7 +159,8 @@ Do not assume an older installed binary supports unreleased source changes.
   Properties prompt editing, input ordering, linked settings and version review,
   per-conversation canvas zoom and pan, card dragging and location, Fit all, pinch zoom
   and focused Control/Command zoom shortcuts,
-  continuous trackpad panning across cards and connections,
+  right-button drag to pan, right-click menus and continuous trackpad
+  panning across cards and connections,
   linked video duration and image/video aspect ratio with manual overrides,
   per-clip and combined input duration checks, **Trim a copy** for long videos,
   queue and generation indicators with elapsed time in the current view,

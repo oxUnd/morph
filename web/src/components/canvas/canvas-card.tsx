@@ -88,6 +88,7 @@ export function CanvasCard({
     >
       <button
         type="button"
+        data-canvas-pan
         aria-label={selectionLabel ?? t("common.select", { 0: title })}
         aria-pressed={selected}
         title={title}

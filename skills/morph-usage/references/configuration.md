@@ -1326,6 +1326,10 @@ full-canvas views. Owners retain normal browsing/actions; shared viewers/editors
 see only board references through exact-card reads. Shared HTML/Markdown shows
 source without fetching other files. Revocation clears open shared previews.
 Closing Files preserves the board and message draft.
+Drag with the right mouse button on the board or a card to pan without
+changing the selection or moving cards. Moving at least four screen pixels
+starts a pan, even if you return to the starting point. Release without
+dragging to open the menu at the original position.
 Right-click cards for selection commands or empty space to create at that world
 position, undo/redo, arrange or fit. Duplicates stay nearby and retain inputs.
 Control/Command-D duplicates the canvas selection. Arrow/Home/End/Enter/Escape

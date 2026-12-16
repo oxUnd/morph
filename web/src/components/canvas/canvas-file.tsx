@@ -91,6 +91,7 @@ export function CanvasFile({
     >
       <button
         type="button"
+        data-canvas-pan
         aria-label={
           onEditGeneration ? t("canvas.generationSettings") : t("common.preview", { 0: file.name })
         }

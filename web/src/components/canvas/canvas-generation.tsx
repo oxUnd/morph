@@ -295,6 +295,7 @@ export function CanvasGeneration({
           {output}
           <button
             type="button"
+            data-canvas-pan
             className="absolute inset-0 rounded-lg hover:bg-primary/5"
             aria-label={t("canvas.generationSettings")}
             onClick={openEditor}

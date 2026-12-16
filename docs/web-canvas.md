@@ -94,6 +94,10 @@ in conversation and full-canvas views. Owners retain file browsing and file
 actions; shared viewers/editors see only files referenced by that board, using
 the exact-card endpoint. Shared HTML/Markdown files show source without fetching
 other files. Closing the panel preserves the board and conversation draft.
+Drag with the right mouse button on the board or a card to pan without
+changing the selection or moving cards. Moving at least four screen pixels
+starts a pan, even if you return to the starting point. Release without
+dragging to open the menu at the original position.
 Right-click a card for selection actions (duplicate, lock/unlock, remove, properties,
 group/ungroup where applicable). Right-click empty canvas for a note/image step/frame,
 uploads, undo/redo, tidy layout, select-all or fit-all. Creation uses the clicked

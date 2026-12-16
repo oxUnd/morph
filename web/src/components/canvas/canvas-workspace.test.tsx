@@ -2391,6 +2391,46 @@ describe("creative workspace integration", () => {
     },
   );
 
+  it("right-drags a generated image without opening, selecting or editing it", async () => {
+    const { stream, unmount } = await serverBoard([
+      {
+        ...completedText("poster"),
+        title: "Poster",
+        modality: "image",
+        versions: [{ id: "version-poster", file_id: "asset", prompt: "Draft", created_at: 1 }],
+      },
+      {
+        id: "asset",
+        kind: "file",
+        file: { ...file, type: "file" },
+        provenance: { parent_id: "poster" },
+        x: 400,
+        y: 0,
+        width: 280,
+        height: 240,
+      },
+    ]);
+    const area = screen.getByRole("application", { name: "Creative canvas" });
+    area.setPointerCapture = vi.fn();
+    area.hasPointerCapture = vi.fn(() => false);
+    const card = within(screen.getByRole("region", { name: "Canvas generation: Poster" }));
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const before = world?.style.transform;
+    const start = { button: 2, clientX: 210, clientY: 170 };
+    fireEvent.pointerDown(card.getByText("Thumbnail"), start);
+    fireEvent.contextMenu(area, start);
+    fireEvent.pointerUp(area, { button: 2, clientX: 245, clientY: 205 });
+    expect(world?.style.transform).not.toBe(before);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(card.getByRole("button", { name: "Select Poster", pressed: false })).toBeTruthy();
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    fireEvent.click(card.getByRole("button", { name: "Generation settings" }));
+    expect(screen.getByRole("dialog", { name: "Poster" })).toBeTruthy();
+    unmount();
+  });
+
   it("opens an owner image from the full canvas in the right file manager instead of a fullscreen dialog", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({
       role: "owner",

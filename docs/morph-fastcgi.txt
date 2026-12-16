@@ -464,6 +464,10 @@ Files preserves the board and conversation draft.
 Files, notes, generation nodes and frames share one card component with the same
 32-world-pixel title bar, 12-pixel text, type icons, selection and drag/resize
 behavior. Full titles appear on hover. Idle drag grips and IMAGE badges are hidden.
+Drag with the right mouse button on the board or a card to pan without
+changing the selection or moving cards. Moving at least four screen pixels
+starts a pan, even if you return to the starting point. Release without
+dragging to open the menu at the original position.
 Right-click a card for duplicate, lock, remove and relevant properties/grouping;
 right-click empty space for new content at that position, uploads, undo/redo,
 arrangement and view commands. Arrows/Home/End navigate; Enter activates and
