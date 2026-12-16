@@ -675,20 +675,18 @@ messages or parallel invocations. Separate calls of the same tool never merge;
 records without a call ID remain independent. Execution records default to a
 collapsed Working/Took elapsed-time disclosure. Opening it shows one borderless
 row per invocation; opening a row shows its output/result and generated-file links.
-While active and collapsed, the latest tool invocation
-has a compact preview of its command/path/query
-and latest received output line in a compact neutral status strip. A state icon
-and Running/Done/Failed/Stopped label identify the latest call's actual state,
-independently of the overall Working turn. Operation and output use secondary
-text; a chevron opens full details. A terminal result remains authoritative if
-late stream output arrives. Only a new invocation rolls the
-whole old block upward and the new block in from below. Streamed output and
-results update in place, including new lines. Selection follows first-event call
-order, so older parallel results cannot take over the preview. Waiting stays
-static, without a repeating ticker or horizontal motion. Long text truncates
-with full text on hover. Reduced motion replaces blocks immediately. Expanding
-unmounts the preview; collapsing shows current data without replaying motion.
-The preview is absent after turn end. A tiny braces icon next to each tool row's
+While active and collapsed, the preview shows the two most recent tool
+invocations in start order, excluding Plan tools. The quieter upper row shows
+the preceding call and its latest output or operation. The lower row shows the
+latest call, its operation and its latest output. Icons indicate running,
+completed, failed and stopped calls. Times use recorded call timestamps.
+A count shows other running calls outside the preview. Later output updates
+its own row in place and cannot override a terminal result or reorder calls.
+Only a new invocation fades in with a slight upward motion. Reduced motion
+disables this transition. Hover for truncated text. Click either row to open
+details. Collapsing restores both rows without replaying the transition.
+The preview disappears at turn end.
+A tiny braces icon next to each tool row's
 disclosure arrow exposes original request parameters as formatted JSON on hover;
 missing requests are marked unavailable. Arguments remain hidden inline, and
 clicking the row still expands/collapses results. Duplicate raw responses are hidden. Stable call keys preserve

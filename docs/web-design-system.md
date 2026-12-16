@@ -69,6 +69,20 @@ Drag targets, image masks, media, timeline scales and SVG paths have their own
 coordinates. Native buttons remain appropriate for these specialized surfaces,
 interactive rows, disclosure controls and custom selection targets.
 
+## Motion studies
+
+The Web build keeps both standalone experiments under `/labs/`. Open
+[the original three variants](../web/public/labs/activity.html) or
+[the five follow-up variants](../web/public/labs/motion.html) from disk.
+On the local preview, use [A–C](http://127.0.0.1:5173/labs/activity.html)
+or [D–H](http://127.0.0.1:5173/labs/motion.html). These pages use simulated
+events and work independently of a signed-in session.
+
+The live chat uses E. ToolActivityPreview renders the last two real calls,
+using tool identity for row keys and a 240 ms fade with a 6 px rise on the
+incoming row. Keep the previous step legible and update output without
+restarting motion. Use the same interaction in child transcripts.
+
 ## Before merging
 
 1. Run `npm test -- design-` in web for component behavior, source conventions

@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Morph · 执行预览动效对比</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        14px/1.6 system-ui,
+        sans-serif;
+      color: #172623;
+      background: #fafaf7;
+      margin: 0;
+    }
+    main {
+      max-width: 960px;
+      margin: auto;
+      padding: 5vh 5vw;
+    }
+    header,
+    .line,
+    footer,
+    nav,
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 23px;
+      margin: 6px 0;
+    }
+    small,
+    summary,
+    .line,
+    footer {
+      color: #586863;
+    }
+    small {
+      font:
+        12px ui-monospace,
+        monospace;
+    }
+    button {
+      font: inherit;
+      border: 1px solid #ccd6d1;
+      padding: 5px 14px;
+      border-radius: 7px;
+      color: inherit;
+      background: white;
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      color: #126c62;
+      background: #e0f0eb;
+      border-color: #126c62;
+    }
+    section {
+      border-top: 1px solid #dfe4df;
+      margin-top: 22px;
+      padding: 19px 0 5px;
+    }
+    h2 {
+      font-size: 14px;
+      margin: 0 0 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    em {
+      font-size: 12px;
+      color: #126c62;
+      font-style: normal;
+    }
+    details {
+      min-height: 88px;
+    }
+    summary {
+      list-style: none;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary:after {
+      content: "›";
+      font-size: 18px;
+      line-height: 1;
+    }
+    details[open] summary:after {
+      transform: rotate(90deg);
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+      line-height: 2;
+    }
+    details[open] + div {
+      display: none;
+    }
+    .stage {
+      margin-top: -60px;
+      position: relative;
+      overflow: hidden;
+      display: grid;
+      pointer-events: none;
+    }
+    .line {
+      min-width: 0;
+      gap: 8px;
+      height: 30px;
+      font-size: 13px;
+    }
+    .item {
+      min-width: 0;
+      grid-area: 1/1;
+    }
+    b {
+      color: #22312e;
+      font-weight: 550;
+      white-space: nowrap;
+    }
+    .detail,
+    .out {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .out {
+      font-size: 12px;
+      color: #63736c;
+      padding-left: 23px;
+      line-height: 22px;
+    }
+    .old .stage {
+      border: 1px solid #dce4df;
+      background: #f6f7f4;
+      border-radius: 6px;
+      padding: 4px 12px;
+    }
+    .old .line {
+      font-size: 12px;
+    }
+    .old .line:after {
+      content: "›";
+      margin-left: auto;
+    }
+    i {
+      font-style: normal;
+      color: #116e62;
+      font-size: 16px;
+      flex: none;
+    }
+    mark {
+      font-size: 11px;
+      background: #e1ede9;
+      color: #116e62;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      background: #157469;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    .compact .stage {
+      margin-top: -88px;
+      padding-left: 125px;
+    }
+    .compact .line {
+      height: 23px;
+    }
+    .compact .detail {
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+    }
+    .compact details {
+      min-height: 88px;
+    }
+    .compact {
+      padding-bottom: 46px;
+    }
+    .compact summary {
+      width: max-content;
+    }
+    .compact .stage {
+      margin-bottom: 12px;
+    }
+    .paused * {
+      animation-play-state: paused !important;
+    }
+    .paused .dot {
+      opacity: 0.7;
+    }
+    footer {
+      border-top: 1px solid #dfe4df;
+      padding-top: 16px;
+      font-size: 12px;
+    }
+    input {
+      accent-color: #146f63;
+      width: min(320px, 48vw);
+    }
+    @keyframes pulse {
+      50% {
+        opacity: 0.35;
+      }
+    }
+    @media (max-width: 550px) {
+      main {
+        padding-top: 20px;
+      }
+      .compact .stage {
+        padding-left: 113px;
+      }
+      .line {
+        gap: 5px;
+      }
+      .compact .line b {
+        display: none;
+      }
+      header nav {
+        margin-top: 6px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dot {
+        animation: none;
+      }
+    }
+    .quiet .stage {
+      min-height: 54px;
+      align-items: start;
+    }
+    .old {
+      min-height: 174px;
+    }
+    .quiet {
+      min-height: 164px;
+    }
+    .compact summary {
+      max-width: 120px;
+    }
+    .stage {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .compact b {
+      max-width: 46%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small
+          >MORPH / CHAT　<a href="motion.html" style="color: var(--green, #126e62)"
+            >下一组 D – H ↗</a
+          ></small
+        >
+        <h1>执行预览动效对比</h1>
+      </div>
+      <nav>
+        <button id="play">暂停</button><button id="next">下一步</button
+        ><button id="again">重播</button>
+      </nav>
+    </header>
+    <section class="old">
+      <h2><small>A</small>整块滚动 <small>早期版本</small></h2>
+    </section>
+    <section class="quiet">
+      <h2><small>B</small>固定位置，轻淡入 </h2>
+    </section>
+    <section class="compact">
+      <h2><small>C</small>单行摘要</h2>
+    </section>
+    <footer>
+      <span>模拟数据 · 点击 Working 查看已执行的命令</span
+      ><input type="range" min="0" max="8" value="0" aria-label="模拟进度" />
+    </footer>
+  </main>
+  <script>
+    const steps = [
+      [0, "ls src/canvas/", "", false, "查看画布目录"],
+      [0, "ls src/canvas/", "canvas_store.c", true, "已查看画布目录"],
+      [1, 'rg -n "canvas" src/persistence/', "", false, "搜索画布存储逻辑"],
+      [
+        1,
+        'rg -n "canvas" src/persistence/',
+        "src/persistence/orm/canvas.c",
+        true,
+        "已找到画布存储文件",
+      ],
+      [2, "npm test -- canvas", "", false, "运行画布测试"],
+      [2, "npm test -- canvas", "Test Files  12 passed", false, "运行画布测试"],
+      [2, "npm test -- canvas", "Tests  86 passed", true, "画布测试已通过"],
+      [3, "npm run build", "transforming modules…", false, "构建前端"],
+      [3, "npm run build", "✓ built in 3.2s", true, "前端构建完成"],
+    ];
+    const $ = (s) => document.querySelector(s),
+      all = [...document.querySelectorAll("section")],
+      reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let index = 0,
+      playing = !reduce,
+      timer,
+      prior = -1;
+    for (const block of all)
+      block.insertAdjacentHTML(
+        "beforeend",
+        '<details><summary></summary><pre></pre></details><div class="stage"></div>',
+      );
+    function show(n) {
+      index = n;
+      const [id, cmd, out, done, desc] = steps[n];
+      $("input").value = n;
+      for (const [mode, block] of all.entries()) {
+        const stage = block.querySelector(".stage"),
+          old = stage.lastElementChild;
+        block.querySelector("summary").innerHTML =
+          (mode ? '<span class="dot"></span>' : "") + "Working " + (n + 1) + "s";
+        block.querySelector("pre").textContent = steps
+          .slice(0, n + 1)
+          .filter((r, i) => i === n || r[0] !== steps[i + 1][0])
+          .map((r) => [r[1], r[2]].filter(Boolean).join("  ·  "))
+          .join("\n");
+        const item = document.createElement("div");
+        item.className = "item";
+        item.innerHTML =
+          '<div class="line"><i>' +
+          (mode === 0 ? (done ? "✓" : "◉") : "›_") +
+          "</i><b>" +
+          (mode === 0 ? "Run command" : desc) +
+          "</b>" +
+          (mode === 0 ? "<mark>" + (done ? "Done" : "Running") + "</mark>" : "") +
+          '<span class="detail"></span></div>';
+        item.querySelector(".detail").textContent = mode === 2 && done ? out : cmd;
+        if (mode !== 2 && out) {
+          const line = document.createElement("div");
+          line.className = "out";
+          line.textContent = out;
+          item.append(line);
+        }
+        stage.replaceChildren(item);
+        if (!reduce && old && prior !== id) {
+          if (!mode) {
+            stage.prepend(old);
+            old.animate([{ transform: "translateY(0)" }, { transform: "translateY(-105%)" }], {
+              duration: 240,
+              easing: "ease-out",
+            }).onfinish = () => old.remove();
+            item.animate([{ transform: "translateY(105%)" }, { transform: "translateY(0)" }], {
+              duration: 240,
+              easing: "ease-out",
+            });
+          } else if (mode === 1)
+            item.animate(
+              [
+                { opacity: 0.18, transform: "translateY(3px)" },
+                { opacity: 1, transform: "none" },
+              ],
+              { duration: 170, easing: "ease-out" },
+            );
+        }
+      }
+      prior = id;
+      clearTimeout(timer);
+      if (playing)
+        timer = setTimeout(() => show((index + 1) % steps.length), index === 8 ? 2500 : 1450);
+    }
+    function setPlay(p) {
+      playing = p;
+      $("#play").textContent = p ? "暂停" : "播放";
+      document.body.classList.toggle("paused", !p);
+      clearTimeout(timer);
+    }
+    $("#play").onclick = () => {
+      setPlay(!playing);
+      show(index);
+    };
+    $("#next").onclick = () => {
+      setPlay(false);
+      show((index + 1) % steps.length);
+    };
+    $("#again").onclick = () => {
+      setPlay(true);
+      show(0);
+    };
+    $("input").oninput = (e) => {
+      setPlay(false);
+      show(+e.target.value);
+    };
+    setPlay(playing);
+    show(0);
+  </script>
+</html>

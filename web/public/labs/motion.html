@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Morph · 执行动态 02</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #fafaf7;
+      color: #202c29;
+      font:
+        14px/1.55 system-ui,
+        -apple-system,
+        "PingFang SC",
+        sans-serif;
+      --muted: #5e6e69;
+      --green: #126e64;
+      --line: #dfe4de;
+      --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+      --speed: 1;
+    }
+    main,
+    .bar {
+      max-width: 1080px;
+      margin: auto;
+      padding-inline: 4vw;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+    }
+    .bar,
+    nav,
+    .row,
+    button,
+    .head,
+    .stage,
+    .foot,
+    .transport,
+    .identity,
+    .chip {
+      display: flex;
+      align-items: center;
+    }
+    .bar,
+    .head,
+    .foot {
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .bar {
+      height: 62px;
+    }
+    .identity {
+      gap: 10px;
+      font-weight: 600;
+    }
+    .identity b {
+      font-size: 17px;
+      letter-spacing: -0.5px;
+    }
+    .logo {
+      width: 26px;
+      height: 26px;
+      color: var(--green);
+    }
+    .slash {
+      color: #a3b3ab;
+      font-weight: 400;
+    }
+    small,
+    .sub,
+    .foot,
+    a,
+    .meta {
+      color: var(--muted);
+    }
+    small {
+      font: 11px var(--mono);
+      letter-spacing: 1px;
+    }
+    a {
+      text-decoration: none;
+    }
+    a:hover {
+      color: var(--green);
+    }
+    h1 {
+      font-size: 26px;
+      letter-spacing: -0.7px;
+      margin: 0;
+    }
+    .head {
+      margin: 28px 0 18px;
+      flex-wrap: wrap;
+    }
+    .sub {
+      font-size: 13px;
+      margin-top: 5px;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      border-radius: 7px;
+      gap: 6px;
+      justify-content: center;
+      padding: 6px 10px;
+    }
+    button:hover,
+    select:hover {
+      background: #e8eeea;
+    }
+    button:focus-visible,
+    a:focus-visible,
+    select:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 3px;
+    }
+    svg {
+      width: 16px;
+      height: 16px;
+      flex: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+    nav {
+      flex-wrap: wrap;
+      gap: 3px;
+      background: #ecefe9;
+      border-radius: 9px;
+      padding: 3px;
+      font-size: 13px;
+    }
+    button[aria-pressed="true"] {
+      background: white;
+      box-shadow: 0 1px 3px #132c2320;
+      color: var(--green);
+      font-weight: 550;
+    }
+    .transport {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      gap: 7px;
+      min-height: 62px;
+      padding-block: 10px;
+      border-block: 1px solid #d7dfd9;
+      background: #fafaf7f7;
+      backdrop-filter: blur(10px);
+      font-size: 13px;
+    }
+    .transport button {
+      height: 33px;
+      padding: 0 8px;
+    }
+    #play {
+      width: 80px;
+      background: var(--green);
+      color: white;
+    }
+    #play:hover {
+      background: #0a5b52;
+    }
+    input {
+      flex: 1;
+      min-width: 50px;
+      accent-color: var(--green);
+      height: 4px;
+      cursor: pointer;
+      margin: 0 9px;
+    }
+    .clock {
+      font: 12px var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+    .sep {
+      height: 17px;
+      border-left: 1px solid var(--line);
+      margin-inline: 6px;
+    }
+    .case {
+      display: grid;
+      grid-template-columns: 215px minmax(0, 1fr);
+      gap: 22px;
+      padding: 22px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: center;
+    }
+    .cap {
+      display: grid;
+      grid-template-columns: 22px 1fr;
+      gap: 0 10px;
+      align-items: center;
+    }
+    .letter {
+      font: 600 13px var(--mono);
+      color: var(--green);
+      background: #e2efea;
+      border-radius: 5px;
+      display: grid;
+      place-items: center;
+      height: 22px;
+    }
+    .cap strong {
+      font-size: 15px;
+      font-weight: 580;
+    }
+    .cap span:last-child {
+      grid-column: 2;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 5px;
+    }
+    .demo {
+      min-width: 0;
+      width: 100%;
+      justify-self: start;
+      max-width: 100%;
+      container-type: inline-size;
+    }
+    .narrow .demo {
+      width: min(346px, 100%);
+      border-right: 1px dashed #bdc9c1;
+      padding-right: 12px;
+    }
+    .stage {
+      min-width: 0;
+      overflow: hidden;
+      align-items: stretch;
+      justify-content: center;
+      width: 100%;
+      flex-direction: column;
+      min-height: 62px;
+      text-align: left;
+      gap: 0;
+      padding: 4px 0;
+      color: #51635d;
+      border-radius: 4px;
+    }
+    .stage:hover {
+      background: transparent;
+      color: #1e413b;
+    }
+    .stage:hover .chev {
+      color: var(--green);
+      transform: translateX(2px);
+    }
+    .row {
+      gap: 8px;
+      min-width: 0;
+      min-height: 26px;
+    }
+    .row b {
+      font-weight: 510;
+      color: #233832;
+    }
+    .meta {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .chev {
+      width: 14px;
+      height: 14px;
+      transition: transform 0.18s;
+    }
+    .stage[aria-expanded="true"] .chev {
+      transform: rotate(90deg);
+    }
+    .trim {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .ink {
+      color: var(--green);
+    }
+    .warn {
+      color: #ad462c;
+    }
+    .mute {
+      color: #72807a;
+    }
+    .detail {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .code {
+      font: 12px/1.65 var(--mono);
+    }
+    .signal {
+      display: flex;
+      gap: 3px;
+      width: 19px;
+      height: 19px;
+      align-items: center;
+      justify-content: center;
+      color: var(--green);
+    }
+    .signal i {
+      display: block;
+      width: 2.5px;
+      height: 13px;
+      background: currentColor;
+      border-radius: 3px;
+      animation: wave 1.1s ease-in-out infinite alternate;
+      transform: scaleY(0.36);
+    }
+    .signal i:nth-child(2) {
+      animation-delay: -0.75s;
+    }
+    .signal i:nth-child(3) {
+      animation-delay: -0.4s;
+    }
+    @keyframes wave {
+      0%,
+      30% {
+        transform: scaleY(0.3);
+      }
+      80%,
+      100% {
+        transform: scaleY(1);
+      }
+    }
+    @keyframes lift {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+    }
+    @keyframes fade {
+      from {
+        opacity: 0;
+      }
+    }
+    @keyframes flip {
+      from {
+        opacity: 0.1;
+        transform: translateY(-7px) scale(0.9);
+      }
+    }
+    @keyframes blink {
+      50% {
+        opacity: 0;
+      }
+    }
+    @keyframes pop {
+      from {
+        transform: scale(0.35);
+        opacity: 0.4;
+      }
+    }
+    @keyframes glow {
+      0%,
+      100% {
+        box-shadow: 0 0 0 0 #19796b26;
+      }
+      50% {
+        box-shadow: 0 0 0 5px #19796b15;
+      }
+    }
+    .fade {
+      animation: fade 0.32s ease-out;
+    }
+    .lift {
+      animation: lift 0.24s ease-out;
+    }
+    .last {
+      font-size: 13px;
+      color: #72807a;
+      position: relative;
+    }
+    .last:after {
+      position: absolute;
+      left: 7px;
+      top: 21px;
+      height: 11px;
+      width: 1px;
+      background: #cbd8d2;
+      content: "";
+    }
+    .last + .row {
+      margin-top: 4px;
+    }
+    .spin {
+      animation: turn 1.6s linear infinite;
+    }
+    @keyframes turn {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    .chip {
+      gap: 5px;
+      white-space: nowrap;
+      min-width: 0;
+      font-size: 13px;
+    }
+    .chip + .chip {
+      margin-left: 6px;
+    }
+    .chip span {
+      font: 550 13px var(--mono);
+      color: var(--green);
+    }
+    .flip {
+      animation: flip 0.27s ease-out;
+    }
+    .chips {
+      flex-wrap: wrap;
+      gap: 5px 8px;
+    }
+    .cursor {
+      display: inline-block;
+      width: 6px;
+      height: 12px;
+      background: var(--green);
+      vertical-align: -1px;
+      animation: blink 1.2s steps(1) infinite;
+    }
+    .terminal {
+      padding-left: 11px;
+      border-left: 2px solid #bfdbd3;
+    }
+    .terminal .row {
+      min-height: 23px;
+    }
+    .lane {
+      display: flex;
+      align-items: center;
+      gap: 1px;
+      min-height: 26px;
+    }
+    .bead {
+      padding: 0;
+      width: 19px;
+      height: 24px;
+      position: relative;
+    }
+    .bead:before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      background: #92b6ad;
+      border-radius: 50%;
+      animation: pop 0.3s ease-out;
+    }
+    .bead[aria-current="true"]:before {
+      background: var(--green);
+      animation: glow 1.5s infinite;
+    }
+    .bead.bad:before {
+      background: #bc573a;
+    }
+    .bead.selected:before {
+      outline: 1px solid var(--green);
+      outline-offset: 3px;
+    }
+    .lane .meta {
+      margin-left: 6px;
+    }
+    .lane button.live {
+      margin-left: 5px;
+      font-size: 12px;
+      color: var(--green);
+      padding: 2px 6px;
+    }
+    .history {
+      margin-top: 8px;
+      border-left: 1px solid #c2d2c9;
+      padding-left: 14px;
+      max-height: 185px;
+      overflow: auto;
+    }
+    .history p {
+      margin: 6px 0;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    .history code {
+      font: 11px var(--mono);
+      color: var(--muted);
+    }
+    .foot {
+      padding: 20px 0 28px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .foot a {
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .paused * {
+      animation-play-state: paused !important;
+    }
+    .paused .fade,
+    .paused .lift,
+    .paused .flip,
+    .paused .bead:before {
+      animation: none;
+    }
+    .paused .cursor {
+      opacity: 0.45;
+    }
+    @container (max-width:400px) {
+      .optional {
+        display: none;
+      }
+      .row {
+        gap: 6px;
+      }
+      .chip + .chip {
+        margin-left: 1px;
+      }
+      .chip {
+        font-size: 12px;
+      }
+      .code {
+        font-size: 11px;
+      }
+    }
+    @media (max-width: 730px) {
+      .case {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+        padding: 16px 0;
+      }
+      .cap {
+        display: flex;
+        gap: 8px;
+      }
+      .cap span:last-child {
+        margin: 0;
+      }
+      .letter {
+        width: 22px;
+      }
+      .transport {
+        gap: 2px;
+      }
+      .sep,
+      .total,
+      .wide {
+        display: none;
+      }
+      #play {
+        width: 40px;
+      }
+      .head {
+        margin-top: 18px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      .bar {
+        height: 50px;
+      }
+      .transport button,
+      select {
+        padding-inline: 5px;
+      }
+      .foot {
+        gap: 8px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *:before {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+  <header>
+    <div class="bar">
+      <div class="identity">
+        <svg viewBox="0 0 32 32" class="logo">
+          <path d="M4 25V7l12 12L28 7v18M4 18l7 7 5-5 5 5 7-7" stroke-width="3.2" /></svg
+        ><b>Morph</b><span class="slash">/</span>动效实验室
+      </div>
+      <a href="activity.html">上一组 A – C ↗</a>
+    </div>
+  </header>
+  <main>
+    <div class="head">
+      <div>
+        <h1>等待时，你想看到什么？</h1>
+        <div class="sub">五种执行预览，同步播放同一段模拟任务。点击任一行可查看原始记录。</div>
+      </div>
+      <nav aria-label="场景">
+        <button aria-pressed="true">代码检查</button><button aria-pressed="false">视频处理</button
+        ><button aria-pressed="false">失败重试</button>
+      </nav>
+    </div>
+    <div class="transport">
+      <button id="play"></button><button id="next" title="下一步" aria-label="下一步"></button
+      ><button id="reset" title="重新播放" aria-label="重新播放"></button
+      ><input type="range" min="0" value="0" step="1" aria-label="播放位置" /><span
+        class="clock"
+      ></span
+      ><select aria-label="速度">
+        <option value=".5">0.5×</option>
+        <option selected value="1">1×</option>
+        <option value="2">2×</option></select
+      ><span class="sep"></span><button id="size" aria-pressed="false">窄屏</button>
+    </div>
+    <div id="cases"></div>
+    <div class="foot">
+      <span>模拟事件 · 上方进度条只控制演示播放，不代表任务完成比例。</span
+      ><span
+        >参考　<a href="https://cursor.com/changelog/3-4">Cursor</a>　<a
+          href="https://linear.app/developers/agent-interaction"
+          >Linear</a
+        >　<a href="https://elements.ai-sdk.dev/components/chain-of-thought">AI Elements</a>　<a
+          href="https://openai.com/index/introducing-deep-research/"
+          >OpenAI</a
+        ></span
+      >
+    </div>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      $$ = (s) => [...document.querySelectorAll(s)];
+    const paths = {
+      pause: "M9 5v14M15 5v14",
+      play: "M6 4l13 8-13 8z",
+      next: "M5 5l10 7-10 7zM18 5v14",
+      reset: "M3 5v6h6M3 11a9 9 0 1 1 2 7",
+      chev: "M9 6l6 6-6 6",
+      ok: "M5 12l4 4 10-10",
+      bad: "M12 7v6M12 17v.1M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20",
+      spin: "M12 3a9 9 0 1 1-9 9",
+      read: "M5 3h10l4 4v14H5zM9 11h6m-6 4h5",
+      search: "M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6",
+      run: "M4 6l6 6-6 6M13 18h7",
+      film: "M3 5h18v14H3zM7 5v14M17 5v14M3 10h4m10 0h4M3 14h4m10 0h4",
+    };
+    const icon = (k, c = "") =>
+      '<svg aria-hidden="true" viewBox="0 0 24 24" class="' +
+      c +
+      '"><path d="' +
+      paths[k] +
+      '"/></svg>';
+    const names = { read: "读取", search: "搜索", run: "命令", film: "处理" };
+    const scenarios = [
+      [
+        ["read", "查看画布目录", "ls src/canvas", "找到 12 个文件", 2],
+        ["read", "读取画布存储逻辑", "cat src/canvas/store.c", "已读取 store.c", 2],
+        ["search", "查找持久化入口", "rg canvas src/persistence", "找到 8 处引用", 2],
+        [
+          "read",
+          "核对会话历史",
+          "cat src/persistence/orm/session_history.c",
+          "已读取 session_history.c",
+          2,
+        ],
+        ["run", "运行画布测试", "npm test -- canvas", "86 项测试通过", 5, "正在运行 12 个测试文件"],
+        ["run", "构建前端", "npm run build", "构建完成", 4, "正在打包前端资源"],
+      ],
+      [
+        ["read", "检查视频尺寸", "ffprobe source.mp4", "1080 × 1920 · 18 秒", 2],
+        [
+          "film",
+          "截取开头 10 秒",
+          "ffmpeg -i source.mp4 -t 10 clip.mp4",
+          "已保存 clip.mp4",
+          3,
+          "正在编码画面",
+        ],
+        ["film", "提取音轨", "ffmpeg -i clip.mp4 -vn music.aac", "已提取音乐", 2],
+        [
+          "film",
+          "生成深度视频",
+          "vid_depth clip.mp4 --height 720",
+          "深度视频已生成",
+          7,
+          "正在处理画面",
+        ],
+        [
+          "film",
+          "合并画面和音乐",
+          "ffmpeg -i depth.mp4 -i music.aac final.mp4",
+          "已保存 final.mp4",
+          3,
+        ],
+        ["read", "核对成片时长", "ffprobe final.mp4", "10 秒 · 音画同步", 2],
+      ],
+      [
+        ["search", "查找图片素材", 'find assets -name "*.png"', "找到 6 张图片", 2],
+        ["read", "读取封面", "identify cover.png", "找不到 cover.png", 3, "", true],
+        [
+          "search",
+          "在子目录中重新查找",
+          "find assets -name cover.png",
+          "在 assets/poster 找到封面",
+          3,
+        ],
+        ["read", "重新读取封面", "identify assets/poster/cover.png", "已读取 1600 × 900 封面", 2],
+        [
+          "run",
+          "生成缩略图",
+          "magick assets/poster/cover.png -resize 480 thumb.png",
+          "已保存 thumb.png",
+          4,
+          "正在缩放图片",
+        ],
+      ],
+    ];
+    const modes = [
+      ["一句话", "只换动作，保留时间"],
+      ["前后两步", "已采用 · 上一步淡出，下一步接上"],
+      ["同类合并", "看工作量，数字随调用更新"],
+      ["微型终端", "命令固定，输出就地更新"],
+      ["事件回放", "点按圆点，回看之前的步骤"],
+    ];
+    const chev = icon("chev", "chev"),
+      signal = '<span class="signal"><i></i><i></i><i></i></span>';
+    let scenario = 0,
+      time = 0,
+      timer,
+      playing = !matchMedia("(prefers-reduced-motion: reduce)").matches,
+      selected = null,
+      events = [],
+      total = 0;
+    $("#cases").innerHTML = modes
+      .map(
+        ([title, sub], i) =>
+          '<section class="case"><div class="cap"><span class="letter">' +
+          "DEFGH"[i] +
+          "</span><strong>" +
+          title +
+          "</strong><span>" +
+          sub +
+          '</span></div><div class="demo"><button class="stage" aria-expanded="false" aria-controls="log' +
+          i +
+          '"></button>' +
+          (i === 4 ? '<div class="lane"></div>' : "") +
+          '<div hidden class="history" id="log' +
+          i +
+          '"></div></div></section>',
+      )
+      .join("");
+    $("#next").innerHTML = icon("next");
+    $("#reset").innerHTML = icon("reset");
+    const row = (s, c = "") => '<div class="row ' + c + '">' + s + "</div>",
+      trim = (t, c = "") => '<span class="trim ' + c + '">' + t + "</span>",
+      meta = (t) => '<span class="meta">' + t + "</span>";
+    const status = (e) =>
+      !e.done ? icon("spin", "spin ink") : e.fail ? icon("bad", "warn") : icon("ok", "ink");
+    const label = (e) => (e.done ? e.result : e.title);
+    const set = (el, s) => {
+      if (el.dataset.render !== s) {
+        el.innerHTML = s;
+        el.dataset.render = s;
+      }
+    };
+    function draw() {
+      const seen = events
+          .filter((e) => e.start <= time)
+          .map((e) => ({ ...e, done: time >= e.end })),
+        e = seen.at(-1),
+        prev = seen.at(-2),
+        end = time === total,
+        wait = !e.done && time - e.start >= 3,
+        failed = e.fail && e.done;
+      if (selected >= seen.length) selected = null;
+      const text = failed ? "读取失败，准备重试" : end ? "任务完成" : label(e),
+        current = wait ? "仍在" + e.title : text;
+
+      const blocks = $$(".stage");
+      function update(i, body, key) {
+        const b = blocks[i];
+        if (b.dataset.key !== key) {
+          b.innerHTML = body;
+          b.dataset.key = key;
+        } else b.querySelectorAll("[data-time]").forEach((n) => (n.textContent = time + "s"));
+      }
+      const clock = '<span class="meta" data-time>' + time + "s</span>";
+      const key = [scenario, e.index, e.done, wait, end].join("-");
+      update(
+        0,
+        row(
+          (failed || end ? status(e) : signal) +
+            trim(current, "fade " + (failed ? "warn" : "")) +
+            clock +
+            chev,
+        ),
+        key,
+      );
+      update(
+        1,
+        (prev
+          ? row(
+              status(prev) +
+                trim(prev.result, prev.fail ? "warn" : "") +
+                meta(prev.end - prev.start + "s"),
+              "last",
+            )
+          : "") + row(status(e) + trim(label(e), failed ? "warn" : "") + clock + chev, "lift"),
+        key,
+      );
+      const counts = {};
+      for (const a of seen) counts[a.type] = (counts[a.type] || 0) + 1;
+      const chips = Object.entries(counts)
+        .map(
+          ([k, n]) =>
+            '<span class="chip">' +
+            icon(k, k === e.type ? "ink" : "") +
+            names[k] +
+            '<span class="' +
+            (k === e.type ? "flip" : "") +
+            '">' +
+            n +
+            "</span></span>",
+        )
+        .join("");
+      const group = blocks[2];
+      if (!group.firstChild) group.innerHTML = row("", "chips") + row("", "detail");
+      set(group.firstChild, chips);
+      set(group.lastChild, status(e) + trim(current, failed ? "warn" : "") + chev);
+      const output = e.done ? e.result : time > e.start && e.output ? e.output : "";
+      update(
+        3,
+        '<div class="terminal">' +
+          row(icon("run", "ink") + trim(e.cmd, "code") + clock + chev) +
+          row(
+            (e.done ? status(e) : "") +
+              trim(output, "code " + (failed ? "warn" : "mute")) +
+              (!e.done ? '<span class="cursor"></span>' : ""),
+            "fade",
+          ) +
+          "</div>",
+        key + output,
+      );
+      const focus = seen[selected] || e;
+      update(
+        4,
+        row(
+          status(focus) +
+            trim(label(focus), focus.done && focus.fail ? "warn" : "") +
+            meta(Math.min(time, focus.end) - focus.start + "s") +
+            chev,
+        ),
+        key + "-" + selected + "-" + Math.min(time, focus.end),
+      );
+      const lane = $(".lane"),
+        active = document.activeElement?.dataset?.point;
+      const points = seen
+        .map(
+          (a) =>
+            '<button data-point="' +
+            a.index +
+            '" aria-label="第 ' +
+            (a.index + 1) +
+            " 步 " +
+            a.title +
+            '" title="' +
+            a.title +
+            '" aria-current="' +
+            (a === e && !end) +
+            '" class="bead ' +
+            (a.done && a.fail ? "bad " : "") +
+            (selected === a.index ? "selected" : "") +
+            '"></button>',
+        )
+        .join("");
+      set(
+        lane,
+        points +
+          meta("第 " + (focus.index + 1) + " 步") +
+          (selected !== null ? '<button class="live">回到最新</button>' : ""),
+      );
+      if (active !== undefined && document.activeElement === document.body)
+        lane.querySelector('[data-point="' + active + '"]')?.focus({ preventScroll: true });
+      const log = seen
+        .map(
+          (a) =>
+            "<p>" +
+            a.start +
+            "s　" +
+            a.title +
+            "　<code>" +
+            a.cmd +
+            '</code><br><span class="' +
+            (a.done && a.fail ? "warn" : "mute") +
+            '">' +
+            (a.done ? a.result : "执行中…") +
+            "</span></p>",
+        )
+        .join("");
+      $$(".history").forEach((h) => {
+        if (!h.hidden) set(h, log);
+      });
+      $("input").value = time;
+      $(".clock").innerHTML = time + 's<span class="total"> / ' + total + "s</span>";
+    }
+    function play(on) {
+      playing = on;
+      clearInterval(timer);
+      document.body.classList.toggle("paused", !on);
+      $("#play").innerHTML =
+        icon(on ? "pause" : "play") + '<span class="wide">' + (on ? "暂停" : "播放") + "</span>";
+      $("#play").setAttribute("aria-label", on ? "暂停" : "播放");
+      if (on)
+        timer = setInterval(
+          () => {
+            if (time === total) {
+              time = 0;
+              selected = null;
+            } else time++;
+            draw();
+          },
+          1000 / Number($("select").value),
+        );
+    }
+    function load(i) {
+      scenario = i;
+      time = 0;
+      total = 0;
+      selected = null;
+      events = scenarios[i].map(([type, title, cmd, result, duration, output, fail], index) => {
+        const start = total;
+        total += duration;
+        const end = total;
+        if (index < scenarios[i].length - 1) total++;
+        return { type, title, cmd, result, output, fail, index, start, end };
+      });
+      $("input").max = total;
+      $$("nav button").forEach((b, k) => b.setAttribute("aria-pressed", i === k));
+      draw();
+      play(playing);
+    }
+    $$("nav button").forEach((b, i) => (b.onclick = () => load(i)));
+    $("#play").onclick = () => play(!playing);
+    $("#reset").onclick = () => {
+      load(scenario);
+      play(true);
+    };
+    $("#next").onclick = () => {
+      play(false);
+      time = events.find((e) => e.start > time)?.start ?? (time === total ? 0 : total);
+      selected = null;
+      draw();
+    };
+    $("input").oninput = (e) => {
+      play(false);
+      time = +e.target.value;
+      selected = null;
+      draw();
+    };
+    $("select").onchange = () => play(playing);
+    $("#size").onclick = () =>
+      $("#size").setAttribute("aria-pressed", document.body.classList.toggle("narrow"));
+    $$(".stage").forEach(
+      (b) =>
+        (b.onclick = () => {
+          const h = document.getElementById(b.getAttribute("aria-controls"));
+          h.hidden = !h.hidden;
+          b.setAttribute("aria-expanded", !h.hidden);
+          if (!h.hidden) play(false);
+          draw();
+        }),
+    );
+    $(".lane").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      selected = b.hasAttribute("data-point") ? +b.dataset.point : null;
+      draw();
+    };
+    load(0);
+  </script>
+</html>

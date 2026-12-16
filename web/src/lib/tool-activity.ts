@@ -8,12 +8,18 @@ import {
   toolPhase,
 } from "./tool-presentation";
 
-export interface ToolActivity {
+export interface ToolActivityStep {
   id: string;
   name: string;
   detail: string;
   output: string;
   status: ToolItem["status"];
+  startedAt?: number;
+  endedAt?: number;
+}
+
+export interface ToolActivity extends ToolActivityStep {
+  previous?: ToolActivityStep;
   additionalRunning: number;
 }
 
@@ -58,18 +64,13 @@ function latestOutput(run: ToolRun): string {
   return line.length > 512 ? `${line.slice(0, 512)}…` : line;
 }
 
-export function currentToolActivity(rows: TranscriptRow[]): ToolActivity | undefined {
-  const runs = rows.filter(
-    (row): row is ToolRun => row.kind === "tool_run" && !isPlanTool(row.tool),
-  );
-  // Runs are anchored to their first event. Later output never selects an older call.
-  const run = runs.at(-1);
-  if (!run) return undefined;
+function activityStep(run: ToolRun): ToolActivityStep {
+  const result = resultEvent(run);
   const request = run.events.find((event) => toolPhase(event) === "call");
   const args = asRecord(request?.args ?? run.events.at(-1)?.args);
   const detail =
     run.tool === "spawn_agent"
-      ? spawnedAgentId(resultEvent(run)?.result)
+      ? spawnedAgentId(result?.result)
       : toolSummary(args) ||
         (typeof args.agent_id === "string" ? args.agent_id : "") ||
         (typeof args.question === "string" ? args.question : "") ||
@@ -81,7 +82,23 @@ export function currentToolActivity(rows: TranscriptRow[]): ToolActivity | undef
     name: toolDisplayName(run.tool, args),
     detail: detail.replace(/\s+/g, " ").trim(),
     output: latestOutput(run),
-    status: (resultEvent(run) ?? run.events.at(-1))?.status ?? "running",
+    status: (result ?? run.events.at(-1))?.status ?? "running",
+    startedAt: request?.startedAt,
+    endedAt: result?.endedAt,
+  };
+}
+
+export function currentToolActivity(rows: TranscriptRow[]): ToolActivity | undefined {
+  const runs = rows.filter(
+    (row): row is ToolRun => row.kind === "tool_run" && !isPlanTool(row.tool),
+  );
+  // Runs are anchored to their first event. Later output never selects an older call.
+  const run = runs.at(-1);
+  if (!run) return undefined;
+  const previous = runs.at(-2);
+  return {
+    ...activityStep(run),
+    previous: previous && activityStep(previous),
     additionalRunning: runs.filter((other) => other.id !== run.id && running(other)).length,
   };
 }

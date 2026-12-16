@@ -955,22 +955,17 @@ it. One active Working disclosure remains from turn start until the turn ends,
 including before the first execution record, while only Plan calls are present,
 and while awaiting feedback. Plan creation/updates never hide or restart it.
 The same presentation applies to child-agent feeds.
-While active and collapsed, a compact preview shows the latest tool invocation,
-its primary operation such as a command, path or search query, and its latest
-received output line.
-The preview is a compact neutral status strip. A state icon and label identify
-Running, Done, Failed or Stopped beside the tool name, independently of the
-overall Working turn. The operation and output are secondary text; full output
-remains available on hover and in expanded details. Failed calls retain their
-failure state even if late stream output arrives. The chevron opens details.
-Only a new tool invocation rolls the entire old block upward and the new block
-in from below. Output and results from the same call update in place, including
-new output lines. Older parallel calls never replace the latest invocation.
-Without a new invocation the block stays still; there is no repeating ticker or
-horizontal animation. Long text is truncated with its full text on hover.
-Reduced motion replaces blocks immediately. Expanding removes the preview;
-collapsing shows the current block without replaying transitions. It disappears
-when the turn ends. No output is simulated.
+While active and collapsed, the preview shows the two most recent tool
+invocations in start order, excluding Plan tools. The quieter upper row shows
+the preceding call and its latest output or operation. The lower row shows the
+latest call, its operation and its latest output. Icons indicate running,
+completed, failed and stopped calls. Times use recorded call timestamps.
+A count shows other running calls outside the preview. Later output updates
+its own row in place and cannot override a terminal result or reorder calls.
+Only a new invocation fades in with a slight upward motion. Reduced motion
+disables this transition. Hover for truncated text. Click either row to open
+details. Collapsing restores both rows without replaying the transition.
+The preview disappears at turn end.
 The duration is elapsed wall time, not the sum of parallel tool durations.
 History restores recorded timestamps; when timing is unavailable, the label is
 Process instead of a fabricated duration. Expand the process to see one row per

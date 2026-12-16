@@ -79,8 +79,30 @@ describe("collapsed tool activity", () => {
     expect(currentToolActivity(toolRows([first, second, searchResult, output]))).toMatchObject({
       detail: "2026 colors",
       output: "Search complete",
+      previous: { name: "Run command", output: "Compiling files", status: "running" },
       additionalRunning: 1,
     });
+  });
+
+  it("uses the last two invocations even when previous results arrive late or plans intervene", () => {
+    const first = event("a", 0);
+    const second = event("b", 1000, { toolCallId: "b" });
+    const third = event("c", 2000, { toolCallId: "c" });
+    const done = event("done", 4000, {
+      toolCallId: "b",
+      phase: "result",
+      status: "error",
+      result: "Build failed",
+    });
+    const plan = event("plan", 5000, { toolCallId: "p", tool: "plan" });
+    const activity = currentToolActivity(toolRows([first, second, third, done, plan]));
+    expect(activity).toMatchObject({
+      startedAt: 2000,
+      status: "running",
+      additionalRunning: 1,
+      previous: { startedAt: 1000, endedAt: 4000, status: "error", output: "Build failed" },
+    });
+    expect(activity?.previous?.id).not.toBe(activity?.id);
   });
 
   it("keeps the latest finished result between calls and excludes plan state tools", () => {

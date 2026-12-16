@@ -1848,19 +1848,17 @@ feeds do not repeat a separate Working row beneath the disclosure.
 One active Working disclosure stays visible from turn start through turn end,
 including before execution records arrive, during Plan-only work and while
 awaiting feedback. Plan creation/updates do not hide it or reset its timer.
-While active and collapsed, a preview shows the latest tool invocation, its
-primary command, path or query and the latest real output line in a compact
-neutral status strip. A state icon and Running/Done/Failed/Stopped label show the
-latest call's actual state beside its name, independently of the overall Working
-turn. Operation and output are secondary text; the chevron opens full details.
-Terminal results remain authoritative if late stream output arrives.
-Only a new invocation rolls the whole old block upward and the new
-block in from below. Output and results, including new lines, update the same
-call in place. Older parallel calls do not take over the preview. Waiting is
-static, with no looping or horizontal motion. Long text truncates with its full
-text on hover. Reduced motion replaces blocks immediately. Expanding removes
-the preview; collapsing shows the current block without replaying transitions.
-The preview disappears at turn end and never simulates output.
+While active and collapsed, the preview shows the two most recent tool
+invocations in start order, excluding Plan tools. The quieter upper row shows
+the preceding call and its latest output or operation. The lower row shows the
+latest call, its operation and its latest output. Icons indicate running,
+completed, failed and stopped calls. Times use recorded call timestamps.
+A count shows other running calls outside the preview. Later output updates
+its own row in place and cannot override a terminal result or reorder calls.
+Only a new invocation fades in with a slight upward motion. Reduced motion
+disables this transition. Hover for truncated text. Click either row to open
+details. Collapsing restores both rows without replaying the transition.
+The preview disappears at turn end.
 Expand it to see one row per tool invocation, then expand a row to see its
 output/result and generated-file links. A tiny braces icon beside the disclosure
 arrow reveals original call parameters as formatted JSON on hover. Missing request

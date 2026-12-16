@@ -96,7 +96,10 @@ export function processRows(items: StreamItem[], activeTurnId?: string | null): 
   return rows;
 }
 
-export function processDuration(group: ProcessGroup, now?: number): number | undefined {
+export function processDuration(
+  group: Pick<ProcessGroup, "startedAt" | "endedAt">,
+  now?: number,
+): number | undefined {
   const end = now ?? group.endedAt;
   return group.startedAt === undefined || end === undefined
     ? undefined

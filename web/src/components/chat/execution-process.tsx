@@ -78,6 +78,7 @@ export function ExecutionProcess({
       {activity && (
         <ToolActivityPreview
           activity={activity}
+          now={now}
           onExpand={() => {
             onInspect();
             setOpen(true);
