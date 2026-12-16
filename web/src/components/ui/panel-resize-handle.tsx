@@ -10,6 +10,7 @@ export function PanelResizeHandle({
   width,
   min,
   max,
+  collapseAt,
   onChange,
   onCommit,
   onCancel,
@@ -22,6 +23,8 @@ export function PanelResizeHandle({
   width: number;
   min: number;
   max: number;
+  /** Dragging this far in reports a collapsed width of zero. */
+  collapseAt?: number;
   onChange: (width: number) => void;
   onCommit: (width: number) => void;
   onCancel: () => void;
@@ -35,8 +38,10 @@ export function PanelResizeHandle({
   const [dragging, setDragging] = useState(false);
   const direction = edge === "right" ? 1 : -1;
   const clamp = (value: number) => Math.round(Math.max(min, Math.min(max, value)));
-  const widthAt = (start: number, origin: number, x: number) =>
-    clamp(start + (x - origin) * direction);
+  const widthAt = (start: number, origin: number, x: number) => {
+    const value = start + (x - origin) * direction;
+    return collapseAt !== undefined && value <= collapseAt ? 0 : clamp(value);
+  };
   const finish = (releaseX?: number) => {
     const current = drag.current;
     if (!current) return;

@@ -1,8 +1,9 @@
-import { PanelsTopLeft } from "lucide-react";
+import { MessageSquareText, PanelsTopLeft } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -10,11 +11,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { FileManagerProvider } from "@/components/files/file-manager-provider";
+import { Button } from "@/components/ui/button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { PanelToggle } from "@/components/ui/panel-toggle";
 import { usePanelPreference } from "@/hooks/use-panel-preference";
-import { usePanelWidth } from "@/hooks/use-panel-width";
+import { ChatToggleTargetContext, usePanelWidth } from "@/hooks/use-panel-width";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
@@ -33,6 +36,8 @@ import { canvasInputResources, canvasReference } from "@/lib/input-resources";
 import { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { cn } from "@/lib/utils";
 import { CanvasPanel } from "./canvas-panel";
+
+const collapseDistance = 24;
 
 export function CanvasWorkspace({
   sessionId,
@@ -73,7 +78,17 @@ export function CanvasWorkspace({
   const container = useRef<HTMLDivElement>(null);
   const panel = usePanelWidth("chat", container);
   const chatId = useId();
-  const chat = useRef<HTMLDivElement>(null);
+  const chatTarget = useContext(ChatToggleTargetContext);
+  const [chatCollapsed, setChatCollapsed] = usePanelPreference(
+    shared ? null : `morph.chat-collapsed.${sessionId}`,
+  );
+  const split = visible && !shared && panel.fits;
+  const chatHidden = shared || (visible && (!split || chatCollapsed || panel.collapsing));
+  const chatLabel = chatCollapsed ? t("common.showChat") : t("common.hideChat");
+  const showChat = () => {
+    panel.commit(panel.min);
+    setChatCollapsed(false);
+  };
   const open = useCallback(() => {
     setVisited(true);
     setVisible(true);
@@ -284,6 +299,23 @@ export function CanvasWorkspace({
   );
   return (
     <CanvasContext value={context}>
+      {split &&
+        chatTarget &&
+        createPortal(
+          <Button
+            aria-controls={chatId}
+            aria-expanded={!chatCollapsed}
+            aria-label={chatLabel}
+            title={chatLabel}
+            size="icon-sm"
+            variant="ghost"
+            className={cn(!chatCollapsed && "bg-sidebar-accent text-sidebar-accent-foreground")}
+            onClick={() => (chatCollapsed ? showChat() : setChatCollapsed(true))}
+          >
+            <MessageSquareText />
+          </Button>,
+          chatTarget,
+        )}
       <FileManagerProvider
         sessionId={sessionId}
         shared={shared}
@@ -298,18 +330,15 @@ export function CanvasWorkspace({
           style={{ "--chat-panel-width": `${panel.width}px` } as CSSProperties}
         >
           <div
-            ref={chat}
             id={chatId}
+            hidden={chatHidden}
             className={cn(
               "relative h-full min-h-0 min-w-0 flex-1",
-              shared && "hidden",
-              visible &&
-                !shared &&
-                "hidden @min-[760px]/canvas:block @min-[760px]/canvas:w-[var(--chat-panel-width)] @min-[760px]/canvas:flex-none",
+              split && "w-[var(--chat-panel-width)] flex-none",
             )}
           >
             {children}
-            {visible && !shared && (
+            {visible && !shared && !chatCollapsed && (
               <PanelResizeHandle
                 label={t("canvas.resizeConversationAndCanvas")}
                 controls={chatId}
@@ -317,11 +346,14 @@ export function CanvasWorkspace({
                 width={panel.width}
                 min={panel.min}
                 max={panel.max}
+                collapseAt={panel.min - collapseDistance}
                 onChange={panel.change}
-                onCommit={panel.commit}
+                onCommit={(width) => {
+                  panel.commit(width);
+                  if (width === 0) setChatCollapsed(true);
+                }}
                 onCancel={panel.cancel}
                 onReset={panel.reset}
-                className="hidden @min-[760px]/canvas:flex"
               />
             )}
           </div>
@@ -367,11 +399,8 @@ export function CanvasWorkspace({
                     return;
                   }
                   setError("");
-                  if (
-                    (chat.current && getComputedStyle(chat.current).display === "none") ||
-                    !window.matchMedia("(min-width: 1024px)").matches
-                  )
-                    close();
+                  if (!split || !window.matchMedia("(min-width: 1024px)").matches) close();
+                  else if (chatCollapsed) showChat();
                 }}
               />
             </div>

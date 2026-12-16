@@ -165,7 +165,13 @@ Desktop dividers use the release position even during a quick drag. Minimum
 widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
 for Canvas and 330 px for Files. Each can use the remaining space without a
 fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
-Canvas takes that area while open. Widen it to show Chat alongside it again.
+Canvas takes that area while open. Widen it to restore the previous layout.
+When Chat and Canvas fit side by side, drag the divider 24 px past Chat's
+340 px minimum and release to hide Chat. Drag back or press Escape before
+releasing to cancel the collapse. The Chat button below the conversation
+list toggle also hides or shows Chat. Show chat opens it at 340 px. The
+browser remembers this choice per conversation. Closing Canvas always
+reveals Chat with its draft intact.
 Drag the conversation list's right edge, the divider between chat and Canvas,
 or the file manager's left edge to resize it. Widths are remembered independently
 in this browser. The chat/Canvas divider appears when both panes fit beside each
@@ -416,7 +422,7 @@ silent history loss. Current clients use an explicit empty array for a deliberat
 history reset (including undo); deleting a step remains an explicit board edit.
 
 Open Canvas in a conversation's header to collect notes and file references.
-Chat stays beside it when at least 760 pixels are available; narrower layouts
+Chat appears beside it by default when at least 760 pixels are available. Narrower layouts
 show the board with a Back to conversation action. Closing Canvas keeps the
 conversation and draft mounted. Each conversation has its own saved board.
 The Create menu includes blank generation cards and Workflow templates.

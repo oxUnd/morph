@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -123,9 +123,11 @@ function SessionRow({
 export function SessionSidebar({
   onNavigate,
   onCollapse,
+  chatToggle,
 }: {
   onNavigate?: () => void;
   onCollapse?: () => void;
+  chatToggle?: ReactNode;
 }) {
   const t = useMessages();
 
@@ -196,16 +198,17 @@ export function SessionSidebar({
         )}
       </div>
 
-      <div className="px-3 pb-1 pt-2">
+      <div className="flex items-center gap-1 px-3 pb-1 pt-2">
         <Button
-          className="w-full justify-start border-input bg-input-background shadow-none hover:bg-accent"
+          className="min-w-0 flex-1 justify-start border-input bg-input-background shadow-none hover:bg-accent"
           disabled={create.isPending}
           variant="outline"
           onClick={() => create.mutate()}
         >
           <Plus />
-          {t("common.newConversation")}
+          <span className="truncate">{t("common.newConversation")}</span>
         </Button>
+        {chatToggle}
       </div>
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">

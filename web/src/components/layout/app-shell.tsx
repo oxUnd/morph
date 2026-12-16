@@ -7,7 +7,12 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { usePanelPreference } from "@/hooks/use-panel-preference";
-import { usePanelWidth, type WorkspacePanes, WorkspacePanesContext } from "@/hooks/use-panel-width";
+import {
+  ChatToggleTargetContext,
+  usePanelWidth,
+  type WorkspacePanes,
+  WorkspacePanesContext,
+} from "@/hooks/use-panel-width";
 import { useMessages } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { SessionSidebar } from "../sessions/session-sidebar";
@@ -20,6 +25,17 @@ export function AppShell() {
   const container = useRef<HTMLDivElement>(null);
   const [panes, setPanes] = useState<WorkspacePanes | null>(null);
   const panel = usePanelWidth("sessions", container, panes);
+  const [chatTarget, setChatTarget] = useState<HTMLDivElement | null>(null);
+  const chatToggle = (
+    <div
+      ref={setChatTarget}
+      className={cn(
+        "hidden empty:hidden",
+        panes?.files ? "lg:flex" : "md:flex",
+        !collapsed && "mr-1",
+      )}
+    />
+  );
 
   return (
     <SessionStreamsProvider>
@@ -38,6 +54,7 @@ export function AppShell() {
             <SessionSidebar
               onNavigate={() => setOpen(false)}
               onCollapse={() => setSidebarCollapsed(true)}
+              chatToggle={!collapsed && chatToggle}
             />
             <PanelResizeHandle
               label={t("common.resizeConversations")}
@@ -54,7 +71,7 @@ export function AppShell() {
             />
           </div>
           {collapsed && (
-            <div className="hidden h-full flex-col items-center border-r border-sidebar-border bg-sidebar pt-2.5 md:flex">
+            <div className="hidden h-full flex-col items-center gap-1 border-r border-sidebar-border bg-sidebar pt-2.5 md:flex">
               <Button
                 aria-label={t("common.showConversations")}
                 aria-controls="session-sidebar"
@@ -66,6 +83,7 @@ export function AppShell() {
               >
                 <PanelLeftOpen />
               </Button>
+              {chatToggle}
             </div>
           )}
         </div>
@@ -99,7 +117,9 @@ export function AppShell() {
           </header>
           <main className="min-h-0 flex-1">
             <WorkspacePanesContext value={setPanes}>
-              <Outlet />
+              <ChatToggleTargetContext value={chatTarget}>
+                <Outlet />
+              </ChatToggleTargetContext>
             </WorkspacePanesContext>
           </main>
         </div>

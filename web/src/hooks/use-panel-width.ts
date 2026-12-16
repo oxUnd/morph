@@ -16,6 +16,7 @@ export interface WorkspacePanes {
 export const WorkspacePanesContext = createContext<((panes: WorkspacePanes | null) => void) | null>(
   null,
 );
+export const ChatToggleTargetContext = createContext<HTMLDivElement | null>(null);
 
 export function usePanelWidth(
   name: PanelName,
@@ -39,14 +40,15 @@ export function usePanelWidth(
   });
   const [defaultWidth, setDefaultWidth] = useState<number>(config.defaultWidth);
   const [draft, setDraft] = useState<number | null>(null);
-  const [maximum, setMaximum] = useState<number>(config.min);
+  const [room, setRoom] = useState(0);
+  const maximum = Math.max(config.min, room);
   useLayoutEffect(() => {
     const measure = () => {
       const available = container.current?.getBoundingClientRect().width || window.innerWidth;
       const reserve =
         adjacent +
         (filesOpen && window.matchMedia("(min-width: 64rem)").matches ? sizes.files.min : 0);
-      setMaximum(Math.max(config.min, Math.floor(available - reserve)));
+      setRoom(Math.floor(available - reserve));
       setDefaultWidth(name === "chat" ? Math.round(available * 0.4) : config.defaultWidth);
     };
     measure();
@@ -63,7 +65,6 @@ export function usePanelWidth(
     (value: number) => Math.round(Math.max(config.min, Math.min(maximum, value))),
     [config.min, maximum],
   );
-  const change = useCallback((value: number) => setDraft(clamp(value)), [clamp]);
   const cancel = useCallback(() => setDraft(null), []);
   const commit = useCallback(
     (value: number) => {
@@ -90,9 +91,11 @@ export function usePanelWidth(
 
   return {
     width: clamp(draft ?? preferred ?? defaultWidth),
+    collapsing: draft === 0,
+    fits: room >= config.min,
     min: config.min,
     max: maximum,
-    change,
+    change: setDraft,
     commit,
     cancel,
     reset,

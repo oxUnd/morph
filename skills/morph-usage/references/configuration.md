@@ -2024,7 +2024,13 @@ Desktop dividers use the release position even during a quick drag. Minimum
 widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
 for Canvas and 330 px for Files. Each can use the remaining space without a
 fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
-Canvas takes that area while open. Widen it to show Chat alongside it again.
+Canvas takes that area while open. Widen it to restore the previous layout.
+When Chat and Canvas fit side by side, drag the divider 24 px past the 340 px
+Chat minimum and release to collapse Chat. Drag back or press Escape before
+releasing to cancel the collapse. The button below the conversation list
+toggle switches between **Hide chat** and **Show chat**. Showing Chat restores
+it at 340 px. The browser remembers the collapsed state for each conversation.
+Closing Canvas always reveals Chat and preserves its draft.
 Desktop panel widths are adjustable: drag the conversation list's right edge,
 the divider between chat and Canvas, or the Files panel's left edge. The chat/Canvas
 divider is available when both panes fit side by side; its default gives chat 40%
