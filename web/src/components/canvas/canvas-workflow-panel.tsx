@@ -315,6 +315,7 @@ export function CanvasWorkflowPanel({
     follow?.pending ||
     follow?.error ||
     config?.invalidDuration ||
+    config?.invalidRatio ||
     config?.invalidSize ||
     (creative && (generation?.settings?.model !== undefined || (catalog && !model?.configured))) ||
     (task && !availableTasks(taskInputs(document, node.id)).includes(task)) ||

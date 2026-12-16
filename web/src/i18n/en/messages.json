@@ -701,6 +701,8 @@
   "canvas.useFinalInMessage": "Use final in message",
   "canvas.useImagesUpTo32Megapixels": "Use images up to 32 megapixels.",
   "canvas.useInMessage": "Use in message",
+  "canvas.imageRatioConflict": "The image format sets the aspect ratio. Remove the old {{0}} ratio.",
+  "canvas.removeImageRatio": "Remove old ratio",
   "canvas.useRecommendedSettings": "Use recommended settings",
   "canvas.useReferencesAndResultsFromThisChat": "Use references and results from this chat",
   "canvas.useSavedBoard": "Use saved board",

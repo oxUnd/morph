@@ -608,6 +608,10 @@ effects.
 Selecting existing empty steps keeps keyboard
 focus on the canvas. On an expanded generation card, enter the prompt and
 choose Generate below it. See |morph-web-canvas|.
+In Canvas properties, choosing an image format clears any old separate
+ratio. On older cards, choose Remove old ratio to keep the current format
+and reference settings. Video quality and aspect ratio remain independent.
+
 Use canvas_inspect with view=models for current generation options. Omit
 unrequested settings. canvas_apply checks new or reconfigured cards before
 saving the batch. Correct invalid settings on older cards before running.

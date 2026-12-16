@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { quantity, useMessages } from "@/i18n";
 import { api } from "@/lib/api";
 import type { CanvasGeneration } from "@/lib/canvas-creative";
+import { withoutImageRatio } from "@/lib/canvas-follow";
 import { CanvasSummary } from "./canvas-fields";
 import type { Follow } from "./canvas-follow";
 import type { ModelCatalog } from "./canvas-reference-limits";
@@ -54,10 +55,12 @@ export function CanvasCreativeSettings({
     durations,
     defaultFormat,
     defaultSizeAlias,
+    invalidRatio,
     invalidSize,
     invalidDuration,
     estimated,
   } = resultSettings(model, modality, settings, follow);
+  const formatSettings = modality === "image" ? withoutImageRatio(settings) : settings;
   const count = settings?.count ?? 1;
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3 text-caption">
@@ -76,7 +79,7 @@ export function CanvasCreativeSettings({
               size: _size,
               duration: _duration,
               ...rest
-            } = settings ?? {};
+            } = formatSettings ?? {};
             onChange({
               ...(modality === "video" ? { ...rest, size: _size, duration: _duration } : rest),
               model_key: value || undefined,
@@ -117,6 +120,20 @@ export function CanvasCreativeSettings({
           {t("canvas.theSavedModelIsNoLongerAConfigured")}
         </p>
       )}
+      {invalidRatio && !invalidSize && !invalidDuration && (
+        <p role="status" className="text-destructive">
+          {t("canvas.imageRatioConflict", { 0: settings?.ratio ?? "" })}{" "}
+          <Button
+            size="inline"
+            variant="link"
+            type="button"
+            className="underline"
+            onClick={() => onChange(withoutImageRatio(settings))}
+          >
+            {t("canvas.removeImageRatio")}
+          </Button>
+        </p>
+      )}
       {(invalidSize || invalidDuration) && (
         <p role="status" className="text-destructive">
           {t("canvas.savedSettingsAreNotSupportedByThisModel")}{" "}
@@ -125,7 +142,7 @@ export function CanvasCreativeSettings({
             variant="link"
             type="button"
             className="underline"
-            onClick={() => onChange({ ...settings, size: undefined, duration: undefined })}
+            onClick={() => onChange({ ...formatSettings, size: undefined, duration: undefined })}
           >
             {t("canvas.useRecommendedSettings")}
           </Button>
@@ -174,7 +191,7 @@ export function CanvasCreativeSettings({
                 invalidSize ? "__unavailable__" : defaultSizeAlias ? "" : (settings?.size ?? "")
               }
               disabled={disabled}
-              onValueChange={(value) => onChange({ ...settings, size: value || undefined })}
+              onValueChange={(value) => onChange({ ...formatSettings, size: value || undefined })}
               className="mt-1"
               options={[
                 {
@@ -409,6 +426,7 @@ export function resultSettings(
   const durations = controls?.durations ?? [];
   const defaultFormat = sizes.find((item) => item.value === controls?.default_size);
   const defaultSizeAlias = settings?.size === "2k" && controls?.default_size === "2048x2048";
+  const invalidRatio = modality === "image" && !!settings?.ratio;
   const invalidSize =
     !!controls &&
     !!settings?.size &&
@@ -436,6 +454,7 @@ export function resultSettings(
     model.estimated_cost !== null &&
     units &&
     model.configured &&
+    !invalidRatio &&
     !invalidSize &&
     !follow?.pending &&
     !follow?.error &&
@@ -449,6 +468,7 @@ export function resultSettings(
     durations,
     defaultFormat,
     defaultSizeAlias,
+    invalidRatio,
     invalidSize,
     invalidDuration,
     estimated,

@@ -156,6 +156,27 @@ describe("configured canvas model choices", () => {
     expect(change).toHaveBeenCalledWith({ count: 4 });
   });
 
+  it("removes a hidden image ratio while preserving the selected format and other settings", async () => {
+    catalog();
+    const settings = { size: "2048x2048", model_key: "pro", count: 2, seed: 42 };
+    const change = setup({ ...settings, ratio: "16:9" });
+    await screen.findByText(/Remove the old 16:9 ratio/);
+    expect(change).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Remove old ratio" }));
+    expect(change).toHaveBeenCalledWith(settings);
+    await choose("Generation size", "Mobile portrait (9:16) - 1584 x 2816");
+    expect(change).toHaveBeenLastCalledWith({ ...settings, size: "1584x2816" });
+    await choose("Generation size", "Model default · 2048 × 2048");
+    expect(change.mock.lastCall?.[0]).not.toHaveProperty("ratio");
+  });
+
+  it("keeps the video ratio when changing quality", async () => {
+    catalog();
+    const change = setup({ ratio: "16:9" }, "video");
+    await choose("Generation size", "720p - recommended");
+    expect(change).toHaveBeenCalledWith({ ratio: "16:9", size: "720p" });
+  });
+
   it("restricts video quality and duration to the selected model with an explicit recommendation", async () => {
     catalog();
     const change = setup({}, "video");
@@ -183,7 +204,7 @@ describe("configured canvas model choices", () => {
 
   it("clears obsolete parameters when changing models and offers recovery for saved unsupported settings", async () => {
     catalog();
-    const change = setup({ size: "4k", duration: 120, count: 2 });
+    const change = setup({ size: "4k", duration: 120, count: 2, ratio: "16:9" });
     await screen.findByText(/Saved settings are not supported/);
     fireEvent.click(screen.getByRole("button", { name: "Use recommended settings" }));
     expect(change).toHaveBeenCalledWith({ size: undefined, duration: undefined, count: 2 });

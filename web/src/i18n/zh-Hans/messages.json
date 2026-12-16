@@ -701,6 +701,8 @@
   "canvas.useFinalInMessage": "在消息中使用定稿",
   "canvas.useImagesUpTo32Megapixels": "请使用不超过 3200 万像素的图片。",
   "canvas.useInMessage": "在消息中使用",
+  "canvas.imageRatioConflict": "图片格式已决定宽高比，请清除旧的比例设置 {{0}}。",
+  "canvas.removeImageRatio": "清除旧比例",
   "canvas.useRecommendedSettings": "使用推荐设置",
   "canvas.useReferencesAndResultsFromThisChat": "使用此对话中的参考素材和结果",
   "canvas.useSavedBoard": "使用已保存的画布",

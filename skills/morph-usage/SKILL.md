@@ -191,7 +191,7 @@ Do not assume an older installed binary supports unreleased source changes.
   atomic revisions, sharing/comments,
   invalid_arguments, tool parameter validation and Canvas pagination,
   canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
-  view=models, model_options, unsupported card settings and retry limits,
+  view=models, model_options, unsupported card settings, Remove old ratio and retry limits,
   uniform card titles, diagonal resize handles, automatic panning when a pane
   opens, shared panel headers, per-conversation Files and Canvas visibility,
   responsive toolbar controls, right-side file-manager previews, compact Add menu,

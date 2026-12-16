@@ -44,6 +44,13 @@ describe("linked Canvas generation settings", () => {
     expect(followSettings({ ...catalog, ratios: [] }, true, {}, [cover]).error).toBeFalsy();
   });
 
+  it("drops legacy image ratios on format and reference changes", () => {
+    const image = { ...controls, sizes: [{ value: "2496x1664", label: "Landscape" }] };
+    const field = followSettings(image, false, { ratio: "16:9", count: 2 }, [photo]).fields[0];
+    expect(field.change("set:2496x1664")).toEqual({ size: "2496x1664", count: 2 });
+    expect(field.change("node:photo")).toEqual({ ratio_source: "node:photo", count: 2 });
+  });
+
   it("tracks the selected video, independent of reference order and resolution", () => {
     const result = followSettings(controls, true, {}, [photo, video(11.96)]);
     expect(result.error).toBeUndefined();

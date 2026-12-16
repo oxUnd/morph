@@ -6,6 +6,11 @@ import { mediaAspectRatio } from "./media-info";
 
 type ModelCatalog = Awaited<ReturnType<typeof api.canvasModels>>["model_catalog"];
 export type Settings = NonNullable<CanvasGeneration["settings"]>;
+
+export function withoutImageRatio({ ratio: _ratio, ...settings }: Settings = {}): Settings {
+  return settings;
+}
+
 type Controls = NonNullable<ModelCatalog["video"][number]["controls"]>;
 export type Source = {
   id: string;
@@ -230,7 +235,7 @@ export function followSettings(
       value,
       options,
       change: (next) => ({
-        ...settings,
+        ...(video ? settings : withoutImageRatio(settings)),
         [key]: next.startsWith("set:")
           ? duration
             ? Number(next.slice(4))

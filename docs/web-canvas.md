@@ -578,6 +578,10 @@ Until a successful apply, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
+In Canvas properties, choosing an image format clears any old separate
+ratio. On older cards, choose Remove old ratio to keep the current format
+and reference settings. Video quality and aspect ratio remain independent.
+
 For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
 next_offset as offset to continue. A rejected page does not require a write.
 In canvas_apply, declare ref as "poster" and use "@poster" in later operations.
