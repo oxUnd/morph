@@ -1,6 +1,6 @@
 # Morph media mock server
 
-Run Morph’s image and video tools locally with Python 3.9+ and FFmpeg with
+Run Morph’s image, vision and video tools locally with Python 3.9+ and FFmpeg with
 the gradients filter and libx264. No pip packages or provider keys are needed.
 Run the commands below from the repository root.
 
@@ -16,8 +16,9 @@ path as an optional argument if it differs from `build/bin/morph-fastcgi`.
 The test starts a disposable FastCGI instance, a scripted text model and a
 media server on private local endpoints. It uses a fresh home, config,
 database and output directory. It sends one chat turn through the real
-runtime, takes the image path from the `img_gen` result and supplies it to
-`vid_gen`. A second video request uses both the poster and the first clip.
+runtime, sends the `img_gen` poster to `img_qa` once and checks that the
+scripted planner receives a simulated pass before calling `vid_gen`.
+A second video request uses both the poster and the first clip.
 It checks submission order and count, matching SHA-256 hashes, upload cleanup,
 task IDs, polling, download and video format. The script supplies the tool
 decisions. Use a real text model to evaluate autonomous planning.
@@ -37,22 +38,28 @@ export MORPH_MOCK_KEY=mock-only
 ```
 
 Create a **separate** test configuration. Keep the desired text model and
-replace all image and video sections, including named options, with
+replace the complete vision, image and video sections, including named options, with
 [media.toml](media.toml). Start a fresh session with
 `build/bin/morph -c /path/to/test.toml` or set `MORPH_FCGI_CONFIG` for a
 separate development FastCGI instance. Use a disposable database and output
 directory for development. Morph can still log estimated usage for mock calls.
 
 **Cost boundary** — only requests routed to the local server are simulated.
-Real text, vision, audio, other model aliases and external tools can incur
+Real text, audio, other model aliases and external tools can incur
 charges. The mock rejects unknown routes, external image URLs and keys other
 than `mock-only`. It has no upstream. Keep it on loopback and use trusted
 fixtures only. The offline regression is the simplest fully local option.
 
-For example, ask the agent to create a poster and then animate that poster.
+For example, ask the agent to create a poster, check it with `img_qa` and
+then animate it. The mock returns a fixed **Mock vision QA: PASS** for valid
+image questions so the planner can accept the test card without regenerating
+it. It performs no visual inspection or OCR. Pointing `[model.vision]` at a
+real provider can send the test image to that provider, incur charges and
+lead to retries when the provider describes the test pattern.
+
 The server prints JSON lines with submission IDs, models, prompt hashes,
 reference hashes, generated image hashes and video status. Compare the
-`image.sha256` value with the next video's `references` list. A locally
+`image.sha256` value with the vision and video submissions' `references` lists. A locally
 generated test card gives a reproducible visual input for the zoom clip.
 
 ## Fault injection
@@ -63,9 +70,9 @@ python3 scripts/mock-server/server.py --scenario failed --queue-delay 1 --video-
 
 | Scenario | Behavior |
 | --- | --- |
-| `success` | PNG and silent H.264 MP4, the default |
-| `busy-once` | First valid submission to each generation route returns 503 |
-| `rate-limit` | Every generation request returns 429 |
+| `success` | PNG, simulated vision pass and silent H.264 MP4, the default |
+| `busy-once` | First valid submission to each generation or vision route returns 503 |
+| `rate-limit` | Every generation or vision request returns 429 |
 | `blocked` | Simulated provider policy rejection, HTTP 400 |
 | `failed` | Image succeeds, video task ends in failure |
 | `stuck` | Video remains running until the client cancels or times out |
@@ -73,14 +80,17 @@ python3 scripts/mock-server/server.py --scenario failed --queue-delay 1 --video-
 
 Defaults are `--image-delay 1 --queue-delay 2 --video-delay 6` in seconds.
 A video can take longer if local encoding takes more time. Set `--port` to
-change the listener and update both API bases accordingly. Ctrl+C stops the
+change the listener and update all three API bases accordingly. Ctrl+C stops the
 server and removes its temporary files. Task IDs last for this process only.
 
 ## API coverage
 
-The mock accepts paths under `/api/v3`, `/v1` or the root. Generation and
+The mock accepts paths under `/api/v3`, `/v1` or the root. Generation, vision and
 polling requests use `Authorization: Bearer mock-only`.
 
+- `POST /chat/completions` accepts a user question with text and inline PNG,
+  JPEG or WebP `image_url` parts. It returns JSON or, with `stream: true`,
+  Chat Completions SSE ending in `[DONE]`. Text-only chat and tools are rejected.
 - `POST /images/generations` returns one PNG by URL or `b64_json`.
 - `POST /images/edits` accepts multipart `image` or `image[]` files.
 - `POST /files` accepts a multipart MP4 or MOV reference with purpose `agent`.

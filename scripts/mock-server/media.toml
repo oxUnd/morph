@@ -1,4 +1,12 @@
-# Test profile fragment. Replace complete media sections, including all named aliases.
+# Test profile fragment. Replace vision, image and video sections, including named aliases.
+[model.vision]
+provider = "openai"
+adapter = "openai-chat-compatible"
+model = "mock-vision"
+api_base = "http://127.0.0.1:9900/api/v3"
+api_key_env = "MORPH_MOCK_KEY"
+retry_count = 0
+
 [model.image]
 provider = "volcengine"
 adapter = "volcengine-images"

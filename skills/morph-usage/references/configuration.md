@@ -274,16 +274,19 @@ calls such as session titles, recaps and reviewers do not reconnect indefinitely
 
 From a source checkout with FastCGI, FFmpeg and ffprobe available, run
 `python3 scripts/mock-server/test_agent.py` for a fully local scripted turn.
-It creates a poster, animates it, then uses both files in a second video
-request. The mock accepts local MP4 and MOV reference uploads. It tracks
+It creates a poster, checks it once with `img_qa`, animates it, then uses both
+files in a second video request. The mock accepts local MP4 and MOV reference uploads. It tracks
 their hashes through submission and cleanup. The first image supplies the
 visual content. Each request, including upload headers in the body, must fit
 within 32 MiB. External video URLs are rejected.
 To test real planner decisions, start `python3 scripts/mock-server/server.py`,
 export `MORPH_MOCK_KEY=mock-only` in the client environment and replace the
-complete image and video sections, including aliases, in a separate test
+complete vision, image and video sections, including aliases, in a separate test
 configuration with `scripts/mock-server/media.toml`. The default endpoint is
-`http://127.0.0.1:9900/api/v3`. Other configured providers can still bill.
+`http://127.0.0.1:9900/api/v3`. The mock vision model returns a fixed simulated
+pass for image questions so the planner can accept the test pattern without
+regenerating it. It performs no visual inspection or OCR. Other configured
+providers, including a real text model, can still bill.
 See `scripts/mock-server/README.md` for scenarios, timing and coverage.
 
 ## Seed Audio Generation

@@ -23,6 +23,9 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 TASKS = '/contents/generations/tasks'
+VISION = '/chat/completions'
+VISION_ANSWER = ('Mock vision QA: PASS. The image satisfies the requested visual criteria '
+                 'for this test. No regeneration is needed.')
 MAX_BODY = 32 * 1024 * 1024
 SCENARIOS = ('success', 'blocked', 'rate-limit', 'busy-once', 'failed', 'stuck', 'download-error')
 
@@ -67,16 +70,49 @@ def reference(value):
     return base64.b64decode(value.split(',', 1)[1], validate=True)
 
 
+def image_codec(source):
+    if source.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'png'
+    if source.startswith(b'\xff\xd8\xff'):
+        return 'mjpeg'
+    if source.startswith(b'RIFF') and source[8:12] == b'WEBP':
+        return 'webp'
+    raise ValueError('Malformed image')
+
+
+def vision_input(body):
+    """Accept Morph's img_qa request without acting as a text model."""
+    messages = body.get('messages')
+    if (not isinstance(messages, list) or not messages or messages[-1].get('role') != 'user'
+            or any(msg.get('role') != 'system' for msg in messages[:-1])):
+        raise ValueError('Expected an image question in a user message')
+    parts = messages[-1].get('content')
+    if not isinstance(parts, list) or body.get('tools'):
+        raise ValueError('Only vision requests with text and inline images are supported')
+    if (not isinstance(body.get('stream', False), bool)
+            or not isinstance(body.get('stream_options', {}), dict)):
+        raise TypeError('Expected a boolean stream and a stream_options object')
+    text, images = [], []
+    for part in parts:
+        if part.get('type') == 'text':
+            text.append(part['text'])
+        elif part.get('type') == 'image_url':
+            image = reference(part['image_url']['url'])
+            image_codec(image)
+            images.append(image)
+        else:
+            raise ValueError('Unsupported vision content part')
+    if not images:
+        raise ValueError('Missing inline image')
+    return ' '.join(text), images
+
+
 def render(path, size, seed, source=None, duration=None):
     """Render a deterministic test card or animate an inline reference."""
     w, h = size
     cmd = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-filter_threads', '1', '-threads', '1']
     if source is not None:
-        codec = next((name for magic, name in [(b'\x89PNG\r\n\x1a\n', 'png'),
-                                               (b'\xff\xd8\xff', 'mjpeg'), (b'RIFF', 'webp')]
-                      if source.startswith(magic)), None)
-        if not codec:
-            raise ValueError('Malformed image')
+        codec = image_codec(source)
         cmd += ['-protocol_whitelist', 'pipe', '-f', 'image2pipe', '-c:v', codec, '-i', 'pipe:0']
     else:
         cmd += ['-f', 'lavfi', '-i', f'gradients=s={w}x{h}:n=3:c0=0x{seed[:6]}:c1=0x{seed[6:12]}'
@@ -235,10 +271,28 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError('Unknown or deleted video reference')
         return sha
 
+    def vision_reply(self, body, token):
+        meta = {'id': 'chatcmpl-' + token, 'created': int(time.time()), 'model': body['model']}
+        message = {'role': 'assistant', 'content': VISION_ANSWER}
+        usage = {'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}
+        if not body.get('stream'):
+            choice = {'index': 0, 'message': message, 'finish_reason': 'stop'}
+            return self.reply({**meta, 'object': 'chat.completion', 'choices': [choice], 'usage': usage})
+
+        meta['object'] = 'chat.completion.chunk'
+        chunks = [
+            {**meta, 'choices': [{'index': 0, 'delta': message, 'finish_reason': None}]},
+            {**meta, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'stop'}]},
+        ]
+        if body.get('stream_options', {}).get('include_usage'):
+            chunks.append({**meta, 'choices': [], 'usage': usage})
+        events = ''.join('data: ' + json.dumps(chunk) + '\n\n' for chunk in chunks)
+        self.reply((events + 'data: [DONE]\n\n').encode(), mime='text/event-stream')
+
     def generate(self):
         server = self.server
         route = self.route()
-        if route not in ('/images/generations', '/images/edits', TASKS, '/files'):
+        if route not in ('/images/generations', '/images/edits', TASKS, '/files', VISION):
             return self.error(404, 'UnknownEndpoint', 'No upstream configured')
         if not self.authorized():
             return
@@ -248,7 +302,9 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body.get('model'), str) or not 0 < len(body['model']) <= 200:
             raise ValueError('Missing model')
         videos = []
-        if route == TASKS:
+        if route == VISION:
+            prompt, refs = vision_input(body)
+        elif route == TASKS:
             parts = body['content']
             prompt = ' '.join(x['text'] for x in parts if x['type'] == 'text')
             refs = [reference(x['image_url']['url']) for x in parts if x['type'] == 'image_url']
@@ -281,6 +337,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(429, 'RateLimitExceeded', 'Mock rate limit')
         if server.scenario == 'busy-once' and first:
             return self.error(503, 'ServiceUnavailable', 'Retry the mock request')
+        if route == VISION:
+            return self.vision_reply(body, token)
         source = refs[0] if refs else None
         if route == TASKS:
             duration = body.get('duration', 5)

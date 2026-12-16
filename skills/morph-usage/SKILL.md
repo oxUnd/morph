@@ -38,7 +38,7 @@ Do not assume an older installed binary supports unreleased source changes.
 - First run, onboarding, and the macOS Finder/Dock launcher (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
-- Testing local image and video tools, including mixed references, uses
+- Testing local image generation, mock vision checks with `img_qa` and video tools with mixed references uses
   `*morph-models*` and
   [local media testing](references/configuration.md#local-media-testing).
 - Named text/image/video/audio options (`models` keys, per-key tables,

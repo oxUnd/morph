@@ -428,9 +428,12 @@ Morph uses separate configuration roles for each model workload:
 
 In a source checkout with FastCGI built, run the local media regression:
 	python3 scripts/mock-server/test_agent.py
-It uses a scripted text model, creates an image, animates it and submits
-both outputs as references for a second video. The mock checks video uploads
-by hash. To test with a real text model, see scripts/mock-server/README.md.
+It uses a scripted text model, creates an image, checks it with img_qa,
+animates it and submits both outputs as references for a second video.
+The mock checks uploads by hash. Its [model.vision] returns a simulated
+pass so the planner can accept the generated test pattern. It performs no
+visual inspection or OCR. To test with a real text model, see
+scripts/mock-server/README.md.
 Only calls routed to the mock are free of provider charges. Use a separate
 test configuration.
 

@@ -1,4 +1,4 @@
-"""Run Morph's real image and video tools with local text and media providers."""
+"""Run Morph's real image, vision and video tools with local providers."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -16,10 +16,10 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from loopback_http import LoopbackHTTPServer
 from test_fastcgi_ask_user import EventStream, Model, request
 from test_fastcgi_api import wait_for_install
-from server import MockServer
+from server import MockServer, VISION_ANSWER
 
 
-def respond(release, name, call_id=None, **args):
+def call_tool(release, name, call_id=None, **args):
     call_id = call_id or name + '-fixture'
     release.delta = {'tool_calls': [{'index': 0, 'id': call_id, 'type': 'function',
                                       'function': {'name': name, 'arguments': json.dumps(args)}}]}
@@ -29,6 +29,11 @@ def respond(release, name, call_id=None, **args):
                   if item.get('role') == 'tool' and item.get('tool_call_id') == call_id)
     outcome = json.loads(result)
     assert outcome.get('ok'), result[:500]
+    return next_reply, outcome
+
+
+def generate(release, name, **args):
+    next_reply, outcome = call_tool(release, name, **args)
     artifact, = outcome['artifacts']
     assert artifact['kind'] == {'img_gen': 'image', 'vid_gen': 'video'}[name]
     return next_reply, Path(artifact['path'])
@@ -40,15 +45,18 @@ def exercise(root, user, endpoint):
     try:
         stream.wait('snapshot')
         request(endpoint, f'/api/sessions/{session}/turns',
-                {'prompt': 'Create a poster, animate it, then use both files for a second clip.'}, user)
+                {'prompt': 'Create and check a poster, animate it, then use both files for a second clip.'}, user)
         _, release = Model.requests.get(timeout=10)
-        release, poster = respond(release, 'img_gen', prompt='Night tram', size='2048x2048')
-        release, clip = respond(release, 'vid_gen', prompt='Move closer',
-                                reference_images=[str(poster)], duration=4, ratio='16:9',
-                                resolution='480p')
-        release, mixed = respond(release, 'vid_gen', call_id='vid-mixed', prompt='Pull back',
-                                 reference_images=[str(poster)], reference_videos=[str(clip)],
-                                 duration=4, ratio='16:9', resolution='480p')
+        release, poster = generate(release, 'img_gen', prompt='Night tram', size='2048x2048')
+        release, review = call_tool(release, 'img_qa', file_path=str(poster),
+                                    prompt='Does this poster meet the brief?')
+        assert review['data']['text'] == VISION_ANSWER, review
+        release, clip = generate(release, 'vid_gen', prompt='Move closer',
+                                 reference_images=[str(poster)], duration=4, ratio='16:9',
+                                 resolution='480p')
+        release, mixed = generate(release, 'vid_gen', call_id='vid-mixed', prompt='Pull back',
+                                  reference_images=[str(poster)], reference_videos=[str(clip)],
+                                  duration=4, ratio='16:9', resolution='480p')
         release.delta = {'content': 'Local media complete.'}
         release.set()
         stream.wait('turn_end')
@@ -56,23 +64,26 @@ def exercise(root, user, endpoint):
         history = [json.loads(line) for line in (root / 'trace.jsonl').read_text().splitlines()]
         submits = [item for item in history if item['event'] == 'submit']
         assert [item['route'] for item in submits] == ['/images/generations',
+                                                       '/chat/completions',
                                                        '/contents/generations/tasks',
                                                        '/contents/generations/tasks'], history
+        _, vision, first, second = submits
         sha = hashlib.sha256(poster.read_bytes()).hexdigest()
-        assert history[1]['sha256'] == sha and submits[1]['references'] == [sha], history
+        assert history[1]['sha256'] == sha and vision['model'] == 'mock-vision', history
+        assert vision['references'] == first['references'] == second['references'] == [sha]
         video_sha = hashlib.sha256(clip.read_bytes()).hexdigest()
-        assert submits[2]['references'] == [sha] and submits[2]['video_references'] == [video_sha]
+        assert second['video_references'] == [video_sha]
         upload, = [x for x in history if x['event'] == 'upload']
         assert upload['sha256'] == video_sha
         assert [x['id'] for x in history if x['event'] == 'delete'] == [upload['id']]
         polls = [x for x in history if x['event'] == 'poll']
         assert [x['id'] for x in polls if x['status'] == 'succeeded'] == [
-            submits[1]['id'], submits[2]['id']]
+            first['id'], second['id']]
         meta = json.loads(subprocess.check_output([
             'ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name,width,height,duration',
             '-of', 'json', str(clip)]))['streams'][0]
         assert meta['codec_name'] == 'h264' and float(meta['duration']) == 4, meta
-        print('PASS: img_gen -> vid_gen -> mixed image and video references -> cleanup', meta)
+        print('PASS: img_gen -> img_qa -> vid_gen -> mixed image and video references -> cleanup', meta)
     finally:
         stream.close()
 
