@@ -30,6 +30,7 @@ export function useCanvasWires(
   focus: () => void,
   catalog?: ModelCatalog,
   onDepthCreated?: (id: string) => void,
+  onGenerationCreated?: (id: string) => void,
 ) {
   const drag = useRef<Drag | null>(null);
   const [line, setLine] = useState<Drag | null>(null);
@@ -236,7 +237,8 @@ export function useCanvasWires(
                         return;
                       }
                       store.change(next.document);
-                      select([next.id]);
+                      if (onGenerationCreated) onGenerationCreated(next.id);
+                      else select([next.id]);
                     },
                   })),
                 ...(canOpenDepth

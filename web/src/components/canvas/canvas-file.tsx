@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { File } from "lucide-react";
+import { File, Maximize2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { VideoBadge } from "@/components/files/video-badge";
@@ -17,10 +17,12 @@ export function CanvasFile({
   sessionId,
   item,
   fitContent = false,
+  onEditGeneration,
 }: {
   sessionId: string;
   item: Extract<CanvasItem, { kind: "file" }>;
   fitContent?: boolean;
+  onEditGeneration?: () => void;
 }) {
   const t = useMessages();
 
@@ -74,6 +76,8 @@ export function CanvasFile({
     setUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [query.data]);
+  const preview = () =>
+    manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file);
   return (
     <div
       ref={container}
@@ -85,11 +89,11 @@ export function CanvasFile({
     >
       <button
         type="button"
-        aria-label={t("common.preview", { 0: file.name })}
-        className="group/poster relative flex size-full items-center justify-center bg-muted"
-        onClick={() =>
-          manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file)
+        aria-label={
+          onEditGeneration ? t("canvas.generationSettings") : t("common.preview", { 0: file.name })
         }
+        className="group/poster relative flex size-full items-center justify-center bg-muted"
+        onClick={onEditGeneration ?? preview}
       >
         {!shared ? (
           <FileThumbnail
@@ -116,13 +120,28 @@ export function CanvasFile({
         )}
         {video && (
           <>
-            <VideoBadge large />
+            {!onEditGeneration && <VideoBadge large />}
             <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 py-0.5 text-caption font-medium tabular-nums text-white">
               {duration && duration > 0 ? mediaClock(duration) : t("common.video")}
             </span>
           </>
         )}
       </button>
+      {onEditGeneration && (
+        <button
+          type="button"
+          className={
+            video
+              ? "group/poster absolute top-1/2 left-1/2 size-11 -translate-x-1/2 -translate-y-1/2 rounded-full"
+              : "absolute right-2 top-2 grid size-8 place-items-center rounded-lg bg-black/55 text-white hover:bg-black/75"
+          }
+          onClick={preview}
+          title={t("common.preview", { 0: file.name })}
+          aria-label={t("common.preview", { 0: file.name })}
+        >
+          {video ? <VideoBadge large /> : <Maximize2 className="size-4" />}
+        </button>
+      )}
       {!image && !video && (
         <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-card/90 px-1.5 py-0.5 text-caption uppercase text-muted-foreground">
           {file.mime.split("/")[0] || "file"}

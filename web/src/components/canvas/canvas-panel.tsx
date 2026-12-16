@@ -64,6 +64,7 @@ import { cn } from "@/lib/utils";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasDepth } from "./canvas-depth";
+import { hasGenerationSheet } from "./canvas-generation-sheet";
 import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
@@ -315,9 +316,38 @@ export function CanvasPanel({
         .map((step) => step.node_id)
     : [];
   const selection = items.filter((item) => selected.includes(item.id));
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [panel, setPanel] = useState<{ id: string; mode: "properties" | "editor" | "closed" }>();
+  const dismiss = (id: string) => setPanel({ id, mode: "closed" });
   const inspected = selection.length === 1 && selection[0].kind !== "note" ? selection[0] : null;
-  const properties = !creating && !!inspected && dismissed !== inspected.id;
+  const sheetEnabled = !readonly && !shared;
+  const sheet = sheetEnabled && inspected && hasGenerationSheet(inspected);
+  const mode =
+    inspected && panel?.id === inspected.id ? panel.mode : sheet ? "closed" : "properties";
+  const properties = !creating && !!inspected && mode === "properties";
+  const editorId = !creating && sheet && mode === "editor" ? inspected.id : undefined;
+  useEffect(() => {
+    if (panel && (inspected?.id !== panel.id || !visible || creating)) setPanel(undefined);
+  }, [panel, inspected?.id, visible, creating]);
+  function editGeneration(id?: string) {
+    if (!id) {
+      if (inspected) dismiss(inspected.id);
+      return;
+    }
+    onSelect([id]);
+    if (!creating) setPanel({ id, mode: "editor" });
+  }
+  function openProperties() {
+    if (inspected) setPanel({ id: inspected.id, mode: "properties" });
+  }
+  function revealCreated(id: string) {
+    if (creating) closeCreation();
+    setBranchSeeds(null);
+    onSelect([id]);
+    const item = store.getSnapshot().document.items.find((item) => item.id === id);
+    setPanel(sheetEnabled && item && hasGenerationSheet(item) ? { id, mode: "editor" } : undefined);
+    setFocusId(id);
+    setFocusRequest((n) => n + 1);
+  }
   const editSource =
     inspected?.kind === "file"
       ? inspected
@@ -326,7 +356,7 @@ export function CanvasPanel({
         : undefined;
   const select = (ids: string[]) => {
     onSelect(ids);
-    setDismissed(null);
+    setPanel(undefined);
   };
 
   function duplicate() {
@@ -437,7 +467,7 @@ export function CanvasPanel({
 
   const depthCreated = (id: string) => {
     select([id]);
-    setDismissed(id);
+    dismiss(id);
     void runner.run([id]);
   };
   const selectionToolbar = selection.length > 0 && !creating && (
@@ -476,7 +506,7 @@ export function CanvasPanel({
           aria-label={t("canvas.openItemProperties")}
           title={t("common.properties")}
           aria-pressed={properties}
-          onClick={() => setDismissed(properties ? inspected.id : null)}
+          onClick={() => (properties ? dismiss(inspected.id) : openProperties())}
         >
           <SlidersHorizontal />
           <span className="hidden @min-[760px]/canvas:inline">{t("common.properties")}</span>
@@ -535,12 +565,7 @@ export function CanvasPanel({
           media={!shared && state.role === "owner"}
           blocked={blockedIds}
           report={onError}
-          select={(id) => {
-            setBranchSeeds(null);
-            select([id]);
-            setFocusId(id);
-            setFocusRequest((n) => n + 1);
-          }}
+          select={revealCreated}
         />
       )}
       <CanvasSelectionMenu store={store} selected={selected} onSelect={select} onError={onError} />
@@ -596,6 +621,7 @@ export function CanvasPanel({
           {t("common.canvas")}
         </PanelTitle>
         <CanvasStudio
+          onGenerationCreated={revealCreated}
           onCreate={!shared && state.role === "owner" ? () => openCreation() : undefined}
           store={store}
           selected={selected}
@@ -613,7 +639,7 @@ export function CanvasPanel({
           onReveal={(id) => {
             setBranchSeeds(null);
             onSelect([id]);
-            setDismissed(id);
+            dismiss(id);
             setFocusId(id);
             setFocusRequest((value) => value + 1);
           }}
@@ -871,7 +897,9 @@ export function CanvasPanel({
                 }}
                 visible={visible}
                 minimap={minimap}
-                onProperties={() => setDismissed(null)}
+                onProperties={openProperties}
+                editorId={editorId}
+                onEditGeneration={sheetEnabled ? editGeneration : undefined}
                 onUse={!shared && state.role === "owner" ? onUse : undefined}
                 onUpload={
                   !shared && state.role === "owner" ? () => input.current?.click() : undefined
@@ -912,7 +940,7 @@ export function CanvasPanel({
                   onCreated={(id) => {
                     closeCreation();
                     onSelect([id]);
-                    setDismissed(id);
+                    dismiss(id);
                     void runner.run([id]);
                   }}
                 />
@@ -930,7 +958,7 @@ export function CanvasPanel({
               }
               onCreated={(id) => {
                 select([id]);
-                setDismissed(id);
+                dismiss(id);
               }}
             />
           )}
@@ -947,7 +975,7 @@ export function CanvasPanel({
             store={store}
             selected={selected}
             onSelect={select}
-            onClose={() => setDismissed(inspected?.id ?? null)}
+            onClose={() => dismiss(inspected.id)}
           />
         )}
       </div>

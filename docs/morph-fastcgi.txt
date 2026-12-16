@@ -200,8 +200,21 @@ It can handle a single output directly or assign ready tasks to workers.
 Each task waits for its required inputs. Independent tasks can run in
 parallel. Cards show the same progress as Generate and keep their results.
 Open the arrow beside Create for AI creation, a blank image, video, audio
-or text card, or Workflow templates. Choosing a card focuses its prompt
-without starting a run. Add offers uploads, Session files, notes and frames.
+or text card, or Workflow templates. Choosing a blank card brings it into
+view and focuses its floating editor without starting a run. Add offers
+uploads, Session files, notes and frames.
+
+Click an editable generation card or press Enter on its header to reopen
+the editor. It stays at screen size as you zoom. Use + to connect existing
+cards. Click a thumbnail to locate its source or use its X to disconnect it.
+Choose Generation settings beside the model for output options. Enter adds
+a line. Click the up arrow or press Control/Command-Enter to generate through
+Chat. Revise uses the selected version. To preview media, use the corner
+preview button or the play button on a video.
+Expand opens a larger writing area. Escape first returns an expanded editor
+to its usual size. Close it with Escape, the close button or a click on empty
+canvas. The prompt and settings stay on the card.
+
 For an output-specific form, choose Generation settings in the floating
 creation bar and select Generate image, video, audio or text.
 Use Add references to pick cards, upload files or open Session files. Look for
@@ -289,7 +302,8 @@ Click the cover to open the preview. In Chat, click the video thumbnail or Previ
 expand the player without autoplay. If no cover is available, the play symbol
 still identifies the video.
 
-Select a step to edit its prompt and settings in Properties. When a pane
+Choose Properties on the selection toolbar to edit a step or manage inputs,
+versions and other settings in the inspector. When a pane
 narrows the canvas, the view pans just enough to keep a single visible card
 and its resize handle in view if they fit. This preserves zoom and card
 coordinates and waits for any active drag to finish. Click an input
@@ -326,20 +340,15 @@ still. During generation a scan line crosses the icon and a soft light moves
 across the card. When you regenerate, the previous result stays available
 with just the light effect. Reduced motion and forced colors disable these
 effects.
-Each creation step keeps its result and a compact status/action row on the
-board. Click that row's chevron to expand
-or collapse the prompt, references, Revise and final-choice controls. Steps with
-results start collapsed; new steps start expanded. Each card retains an explicit
-choice while mounted. Folding keeps results and prompts, does not cancel work,
-and never hides errors or the active Stop control. Image and video card heights follow the
-media aspect ratio and visible controls, removing unused space. Expanding,
-folding and switching media versions update the displayed bounds and connections.
+Each generation card keeps its result, status, errors and active Stop
+control on the board. Its chevron opens or closes the editor. Closing it
+leaves running work intact. Image and video card heights follow the media
+aspect ratio. Switching versions updates card bounds and connections.
 Connections use facing left/right or top/bottom card edges and update during
 moving/resizing without changing dependency direction; exports use the same curves.
-Reference summaries prefer card titles and truncate within the card width.
-Expand the summary for the complete name list; long names wrap inside the card.
-Click a reference name to select its card and pan if needed; hidden results lead to their
-owning generation card. Keyboard users and shared viewers can navigate too.
+Locked cards and shared views keep inline controls. Expand a reference
+summary for full names and click one to locate its card. Hidden results lead
+to their owning generation card.
 Tidy layout arranges the whole board or selection in dependency layers, reduces
 crossings and preserves groups. Locked/running groups stay fixed. It uses measured
 media heights and one undo step. Shared endpoints are spread along card edges;
@@ -410,11 +419,8 @@ board to add references. Selection actions appear only after selection; More
 selection actions provides grouping, locking and alignment. Generation/reference/
 frame properties open at the side on wide canvases, or in a dismissible bottom
 sheet on narrow ones. Output-specific forms and generation cards show prompt hints
-for the chosen output type. On a card, use Generate below the prompt or the
-status control to collapse and reopen the editor. New generation nodes focus
-their prompt. Selecting existing steps keeps keyboard shortcuts active on the
-canvas. Add references in Inputs or drag the right + port of a note,
-file or generation card onto a generation step. The left port on a step works
+for the chosen output type. Add references in Inputs or drag the right + port
+of a note, file or generation card onto a generation step. The left port works
 in reverse. Select several sources before dragging to connect them together.
 Release an output on empty space to create a linked text, image, video or
 audio step. The selection toolbar's Tools menu offers the same four actions.

@@ -51,6 +51,19 @@ const mime = { text: "text/markdown", image: "image/png", video: "video/mp4", au
 const extension = { text: "md", image: "png", video: "mp4", audio: "wav" };
 const sessions: SessionStreams[] = [];
 
+function configured(model: string) {
+  return {
+    key: "",
+    model,
+    provider: "test",
+    adapter: "test",
+    seed: false,
+    configured: true,
+    estimated_cost: null,
+    estimated_credits: null,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
@@ -69,7 +82,12 @@ beforeEach(() => {
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:server-result");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   vi.mocked(api.canvasModels).mockResolvedValue({
-    model_catalog: { text: [], image: [], video: [], audio: [] },
+    model_catalog: {
+      text: [configured("text")],
+      image: [configured("image")],
+      video: [configured("video")],
+      audio: [configured("audio")],
+    },
     media: [],
   });
   vi.mocked(api.fileContent).mockResolvedValue(new Blob(["result"]));

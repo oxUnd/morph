@@ -207,7 +207,8 @@ Do not assume an older installed binary supports unreleased source changes.
   uniform card titles, diagonal resize handles, automatic panning when a pane
   opens, shared panel headers, per-conversation Files and Canvas visibility,
   responsive toolbar controls, right-side file-manager previews, Create and Add menus,
-  blank generation cards, workflow templates and floating Generation settings,
+  blank generation cards, floating card editor, zoom-independent prompt and
+  controls, workflow templates and floating Generation settings,
   contextual selection/properties, right-click actions, draft context, autosave, retry
   editable zoom percentages, fixed magnification steps,
   and undo/redo; `*morph-web-canvas*` in `morph-fastcgi.txt`),

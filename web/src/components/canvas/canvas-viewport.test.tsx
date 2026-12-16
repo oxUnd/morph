@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { canvasFragment, clipboardFormats } from "@/lib/canvas-clipboard";
 import { CanvasStore } from "@/lib/canvas-store";
+import { generationSheetPosition } from "./canvas-generation-sheet";
 import { selectionToolbarPosition } from "./canvas-selection-toolbar";
 import { CanvasViewport } from "./canvas-viewport";
 
@@ -81,6 +82,28 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("generation sheet positioning", () => {
+  const card = { x: 200, y: 200, width: 360, height: 440 };
+  it("tracks the card in screen space without scaling the editor", () => {
+    const pane = { width: 1700, height: 1300 };
+    const position = (zoom: number) =>
+      generationSheetPosition(card, { x: 480, y: 80, zoom }, pane, false, true);
+    expect(position(0.25)).toEqual({ width: 960, height: 250, left: 95, top: 254 });
+    expect(position(1)).toEqual({ width: 960, height: 250, left: 380, top: 734 });
+    expect(position(3)).toEqual({ width: 960, height: 250, left: 724, top: 374 });
+  });
+  it("keeps both sizes reachable on narrow canvases", () => {
+    for (const large of [false, true]) {
+      const pane = { width: 315, height: 344 };
+      const pos = generationSheetPosition(card, { x: -800, y: 440, zoom: 2 }, pane, large, true);
+      expect(pos.left).toBe(8);
+      expect(pos.width).toBe(299);
+      expect(pos.top).toBeGreaterThanOrEqual(8);
+      expect(pos.top + pos.height).toBeLessThanOrEqual(pane.height - 56);
+    }
+  });
 });
 
 describe("floating selection toolbar", () => {

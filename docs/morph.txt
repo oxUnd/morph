@@ -850,6 +850,10 @@ Empty conversations show a Start a new task card with common commands. Clicking
 a command fills the composer; Enter runs it. The card disappears after the first
 message and returns for a new empty session.
 
+In Web Canvas, click an editable generation card to open a floating editor.
+Its text and controls stay at screen size as the board zooms. See
+|morph-web-canvas| in morph-fastcgi.txt for inputs, settings and shortcuts.
+
 In Web Chat, a Canvas generation message shows the submitted prompt and
 settings. Expand long prompts or additional steps and use Locate on Canvas
 to find the source card. A Web agent feed shows its assigned Canvas prompt

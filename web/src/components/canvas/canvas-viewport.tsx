@@ -69,6 +69,7 @@ import { cn } from "@/lib/utils";
 import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-frame";
+import { CanvasGenerationSheet, hasGenerationSheet } from "./canvas-generation-sheet";
 import { CanvasItemView } from "./canvas-item";
 import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
@@ -130,6 +131,8 @@ export function CanvasViewport({
   minimap = false,
   onUse,
   onProperties,
+  editorId,
+  onEditGeneration,
   onUpload,
   onError,
   peers = [],
@@ -155,6 +158,8 @@ export function CanvasViewport({
   minimap?: boolean;
   onUse?: (items: CanvasItem[]) => void;
   onProperties?: () => void;
+  editorId?: string;
+  onEditGeneration?: (id?: string) => void;
   onUpload?: () => void;
   onError?: (message: string) => void;
   peers?: CanvasResource<CanvasPresence>[];
@@ -277,6 +282,7 @@ export function CanvasViewport({
     () => root.current?.focus({ preventScroll: true }),
     catalog,
     onDepthCreated,
+    onEditGeneration,
   );
   const shots = new Map<string, number>();
   for (const frame of allDisplayed)
@@ -480,6 +486,7 @@ export function CanvasViewport({
         return;
       }
       const zoom = event.ctrlKey || event.metaKey;
+      if (!zoom && (event.target as Element).closest("[data-generation-sheet]")) return;
       const now = performance.now();
       if (!zoom && now - lastPan > PAN_IDLE_MS && scrollableTarget(surface, event)) return;
       lastPan = zoom ? -Infinity : now;
@@ -520,11 +527,21 @@ export function CanvasViewport({
     const item = layout(items).find((item) => item.id === focusId);
     const size = root.current?.getBoundingClientRect();
     if (!item || !size?.width || !size.height) return;
-    setView((current) => revealCanvasRect(current, item, size));
-    root.current?.focus({ preventScroll: true });
+    if (editorId === focusId) {
+      const available = { width: size.width, height: Math.max(size.height / 2, size.height - 290) };
+      setView((current) => containCanvas(current, [item], available));
+    } else {
+      setView((current) => revealCanvasRect(current, item, size));
+      root.current?.focus({ preventScroll: true });
+    }
     focused.current = request;
-  }, [focusId, focusVersion, items, visible, layout, setView]);
+  }, [focusId, focusVersion, items, visible, layout, setView, editorId]);
 
+  function activate(id: string) {
+    const item = store.getSnapshot().document.items.find((item) => item.id === id);
+    if (onEditGeneration && item && hasGenerationSheet(item)) onEditGeneration(id);
+    else onSelect([id]);
+  }
   function point(event: PointerEvent): Point {
     const rect = root.current?.getBoundingClientRect();
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
@@ -752,7 +769,7 @@ export function CanvasViewport({
       } catch (error) {
         (onError ?? setContextError)(errorMessage(error));
       }
-    } else if (event.key === "Enter" && id) onSelect([id]);
+    } else if (event.key === "Enter" && id) activate(id);
     else if (event.key === "Escape") {
       finish(true);
       onSelect([]);
@@ -969,7 +986,7 @@ export function CanvasViewport({
           action: () => {
             const item = createCanvasItem(kind, context.world);
             store.edit([...items, item]);
-            onSelect([item.id]);
+            activate(item.id);
             if (kind === "note") setEditing(item.id);
           },
         })),
@@ -1053,6 +1070,7 @@ export function CanvasViewport({
           onSelect([]);
           setSelectedEdge(null);
         }
+        if (editorId) onEditGeneration?.();
         start(event, "select", []);
       }}
       onDoubleClick={(event) => {
@@ -1100,7 +1118,19 @@ export function CanvasViewport({
           (current.lastClient.x !== event.clientX || current.lastClient.y !== event.clientY)
         )
           move(event);
+        const tap =
+          current.ids.length === 1 &&
+          !current.copy &&
+          event.button === 0 &&
+          !space &&
+          ((current.kind === "move" && !previewRef.current) ||
+            (current.kind === "pan" &&
+              Math.hypot(point(event).x - current.start.x, point(event).y - current.start.y) < 3));
         finish();
+        if (tap && onEditGeneration) {
+          const item = items.find((item) => item.id === current.ids[0]);
+          if (item && hasGenerationSheet(item)) onEditGeneration(item.id);
+        }
       }}
       onPointerCancel={() => finish(true)}
       onLostPointerCapture={() => finish(true)}
@@ -1175,6 +1205,11 @@ export function CanvasViewport({
         {rendered.map((item) => (
           <CanvasItemView
             key={item.id}
+            editor={
+              onEditGeneration && hasGenerationSheet(item)
+                ? { open: editorId === item.id, change: onEditGeneration }
+                : undefined
+            }
             sessionId={sessionId}
             store={store}
             item={item}
@@ -1609,12 +1644,28 @@ export function CanvasViewport({
       </p>
     </div>
   );
+  const editor = editorId ? displayed.find((item) => item.id === editorId) : undefined;
   const box = selectionToolbar
     ? bounds(displayed.filter((item) => selected.includes(item.id)))
     : null;
   return (
     <div ref={wheelSurface} className="relative flex min-h-0 min-w-0 flex-1" data-canvas-viewport>
       {surface}
+      {editor && hasGenerationSheet(editor) && (
+        <CanvasGenerationSheet
+          key={editor.id}
+          store={store}
+          node={editor}
+          view={view}
+          pane={viewportSize}
+          catalog={catalog}
+          onReference={revealReference}
+          onClose={() => {
+            onEditGeneration?.();
+            root.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {box && (
         <CanvasSelectionToolbar
           box={box}

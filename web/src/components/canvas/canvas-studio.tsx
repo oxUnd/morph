@@ -96,12 +96,14 @@ export function CanvasStudio({
   onSelect,
   onError,
   onCreate,
+  onGenerationCreated,
   onUpload,
   onFiles,
   filesDisabled,
   uploading,
 }: StudioProps & {
   onCreate?: () => void;
+  onGenerationCreated: (id: string) => void;
   onUpload: () => void;
   onFiles: () => void;
   filesDisabled: boolean;
@@ -133,8 +135,12 @@ export function CanvasStudio({
   const readonly = !state.ready || state.role === "viewer";
   function add(kind: InsertKind) {
     try {
-      onSelect([addItem(store, kind)]);
-      keepPromptFocus.current = kind !== "note" && kind !== "frame";
+      const id = addItem(store, kind);
+      if (kind === "note" || kind === "frame") onSelect([id]);
+      else {
+        keepPromptFocus.current = true;
+        onGenerationCreated(id);
+      }
     } catch (error) {
       onError(errorMessage(error));
     }

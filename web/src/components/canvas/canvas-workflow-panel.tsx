@@ -1,16 +1,4 @@
-import {
-  ArrowUpRight,
-  ChevronDown,
-  FileText,
-  Image as ImageIcon,
-  Layers,
-  Music2,
-  Play,
-  Plus,
-  Square,
-  Type,
-  Video,
-} from "lucide-react";
+import { ArrowUpRight, ChevronDown, Layers, Play, Square } from "lucide-react";
 import { useRef, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
@@ -19,12 +7,7 @@ import { useSessionStreams } from "@/hooks/use-session-stream";
 import { displayName, useMessages, valueLabel } from "@/i18n";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
-import {
-  canvasInputLabel,
-  canvasReferenceLabel,
-  currentVersion,
-  versionFile,
-} from "@/lib/canvas-creative";
+import { canvasReferenceLabel, currentVersion, versionFile } from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, taskInputs, taskOf, tasks } from "@/lib/canvas-tasks";
@@ -32,6 +15,7 @@ import { DepthSettings } from "./canvas-depth";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
 import { FollowFields, useCanvasFollow } from "./canvas-follow";
+import { CanvasInputMenu, itemIcon } from "./canvas-input-menu";
 import { InspectorInputs, InspectorResults, MediaDetails } from "./canvas-inspector";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { GenerationElapsed, promptHints } from "./canvas-prompt";
@@ -188,19 +172,6 @@ export function CanvasRunControls({ store, selected }: { store: CanvasStore; sel
   );
 }
 
-function itemIcon(item: CanvasItem) {
-  const type = canvasOutputType(item);
-  return type === "image"
-    ? ImageIcon
-    : type === "video"
-      ? Video
-      : type === "audio"
-        ? Music2
-        : type === "text"
-          ? Type
-          : FileText;
-}
-
 export function CanvasWorkflowPanel({
   catalog,
   store,
@@ -323,19 +294,6 @@ export function CanvasWorkflowPanel({
       (inputs.length !== 1 ||
         !items.some((item) => item.id === inputs[0].source && canvasOutputType(item) === "video")))
   );
-  const downstream = new Set([node.id]);
-  for (let pass = 0; pass < items.length; pass++) {
-    const count = downstream.size;
-    for (const edge of document.edges ?? [])
-      if (downstream.has(edge.source)) downstream.add(edge.target);
-    if (downstream.size === count) break;
-  }
-  const candidates = items.filter(
-    (item) =>
-      item.kind !== "frame" &&
-      !downstream.has(item.id) &&
-      !inputs.some((edge) => edge.source === item.id),
-  );
   return (
     <aside
       aria-label={t("canvas.canvasProperties")}
@@ -389,50 +347,7 @@ export function CanvasWorkflowPanel({
                     {t("common.inputs")}{" "}
                     <span className="ml-1 text-muted-foreground">{inputs.length}</span>
                   </h4>
-                  <CanvasMenu
-                    label={t("canvas.chooseWorkflowInput")}
-                    align="end"
-                    trigger={
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        disabled={readonly || !candidates.length}
-                        aria-label={t("canvas.addWorkflowInput")}
-                      >
-                        <Plus />
-                        {t("common.add")}
-                      </Button>
-                    }
-                  >
-                    {candidates.map((item) => (
-                      <CanvasMenuAction
-                        key={item.id}
-                        disabled={
-                          readonly ||
-                          usage?.blocked(item) ||
-                          (depth && (inputs.length > 0 || canvasOutputType(item) !== "video"))
-                        }
-                        icon={itemIcon(item)}
-                        onClick={() =>
-                          store.change({
-                            ...document,
-                            edges: [
-                              ...(document.edges ?? []),
-                              {
-                                id: crypto.randomUUID(),
-                                source: item.id,
-                                target: node.id,
-                                type: canvasOutputType(item),
-                              },
-                            ],
-                          })
-                        }
-                        description={canvasOutputType(item)}
-                      >
-                        {canvasInputLabel(item)}
-                      </CanvasMenuAction>
-                    ))}
-                  </CanvasMenu>
+                  <CanvasInputMenu store={store} node={node} disabled={!!readonly} usage={usage} />
                 </div>
 
                 {!inputs.length && (

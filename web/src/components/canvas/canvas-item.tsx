@@ -28,6 +28,7 @@ export function CanvasItemView({
   readonly = false,
   autoHeight = false,
   minimumHeight,
+  editor,
   onMeasure,
 }: {
   sessionId: string;
@@ -45,6 +46,7 @@ export function CanvasItemView({
   readonly?: boolean;
   autoHeight?: boolean;
   minimumHeight?: number;
+  editor?: { open: boolean; change: (id?: string) => void };
   onMeasure?: (size: { width: number; height: number }) => void;
 }) {
   const t = useMessages();
@@ -152,6 +154,7 @@ export function CanvasItemView({
         <CanvasFile sessionId={sessionId} item={item} fitContent={autoHeight} />
       ) : item.kind === "generation" ? (
         <CanvasGeneration
+          editor={editor}
           store={store}
           node={item}
           selected={selected}

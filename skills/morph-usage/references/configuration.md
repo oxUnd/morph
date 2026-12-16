@@ -1090,8 +1090,21 @@ It can handle a single output directly or assign ready tasks to workers.
 Each task waits for its required inputs. Independent tasks can run in
 parallel. Cards show the same progress as Generate and keep their results.
 Open the arrow beside Create for AI creation, a blank image, video, audio
-or text card, or Workflow templates. Choosing a card focuses its prompt
-without starting a run. Add offers uploads, Session files, notes and frames.
+or text card, or Workflow templates. Choosing a blank card brings it into
+view and focuses its floating editor without starting a run. Add offers
+uploads, Session files, notes and frames.
+
+Click an editable generation card or press Enter on its header to reopen
+the editor. It stays at screen size as you zoom. Use + to connect existing
+cards. Click a thumbnail to locate its source or use its X to disconnect it.
+Choose Generation settings beside the model for output options. Enter adds
+a line. Click the up arrow or press Control/Command-Enter to generate through
+Chat. Revise uses the selected version. To preview media, use the corner
+preview button or the play button on a video.
+Expand opens a larger writing area. Escape first returns an expanded editor
+to its usual size. Close it with Escape, the close button or a click on empty
+canvas. The prompt and settings stay on the card.
+
 For an output-specific form, choose Generation settings in the floating
 creation bar and select Generate image, video, audio or text.
 This uses existing Chat permissions and agent limits. Use **Add references** for uploads, session files or existing cards. Dropping files
@@ -1169,7 +1182,8 @@ Click the cover to open the preview. In Chat, click the video thumbnail or Previ
 expand the player without autoplay. If no cover is available, the play symbol
 still identifies the video.
 
-Select a step to edit its prompt and settings in Properties. When a pane
+Choose Properties on the selection toolbar to edit a step or manage inputs,
+versions and other settings in the inspector. When a pane
 narrows the canvas, the view pans just enough to keep a single visible card
 and its resize handle in view if they fit. This preserves zoom and card
 coordinates and waits for any active drag to finish. Click an input
@@ -1206,20 +1220,17 @@ still. During generation a scan line crosses the icon and a soft light moves
 across the card. When you regenerate, the previous result stays available
 with just the light effect. Reduced motion and forced colors disable these
 effects.
-Each step shows its result and a compact status/action row. Use the
-row's chevron to expand/collapse its prompt, references, **Revise** and final
-choice. Existing results start collapsed; new steps start expanded, and explicit
-choices remain while the card is mounted. Folding preserves prompts, results and
-running work. Image and video cards fit the media aspect ratio and visible controls;
-expansion, folding and version changes update their height and connection bounds.
+Each generation card keeps its result, status, errors and active **Stop**
+control on the board. Its chevron opens or closes the editor. Closing it
+leaves running work intact. Image and video card heights follow the media
+aspect ratio. Switching versions updates card bounds and connections.
 Connections select facing left/right or top/bottom edges from displayed positions,
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
 exports share this geometry. Arrows point straight into the target edge and
 shrink in narrow gaps. Below 8 canvas units of clearance, the line remains
-without an arrowhead. Reference summaries prefer card titles and truncate
-within the card; expand them for the full name list with long names wrapped.
-Click a reference name to select its card and pan if needed; hidden version files lead to their
-owning generation card. Navigation also works for shared viewers and locked cards.
+without an arrowhead. Locked cards and shared views keep inline controls.
+Expand a reference summary for full names and click one to locate its card.
+Hidden results lead to their owning generation card.
 Tidy layout uses Dagre dependency layers and crossing reduction for the whole
 board or selection. It preserves groups, skips locked/running groups, respects
 measured image heights and forms one undo step. Browser computation uses a worker;
@@ -1319,10 +1330,9 @@ under each card center highlights. Release to join that frame or transfer from
 another frame. Drop outside all frames to ungroup. Undo restores position and
 membership together. Moving a frame preserves existing groups. **Group in frame**
 creates a new frame around the selection. Properties open beside the board or as a dismissible bottom
-sheet on narrow layouts. New nodes focus their prompt. Selecting existing
-steps keeps keyboard focus on the canvas. Prompt hints follow the output type.
-Generate appears below the prompt on expanded cards. Choose inputs within the
-selected node to connect them. Drag an output (+) onto a step, or release it
+sheet on narrow layouts. Prompt hints follow the output type. Use the editor's
+**+** or the **Inputs** section of **Properties** to connect references.
+Drag an output (+) onto a step, or release it
 on empty space to create a linked step. Multi-selection connects multiple inputs.
 Select a line to reconnect an endpoint or insert a step. Linking never runs a
 model. Double-click empty space for creation. Control/Command-G groups, adding
