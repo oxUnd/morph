@@ -44,6 +44,7 @@ export function StreamItemView({
           content={item.text}
           author="user"
           questions={item.questions}
+          assignmentDetails={item.assignmentDetails}
           sessionId={sessionId}
           label={inputLabel}
           delivery={item.delivery}

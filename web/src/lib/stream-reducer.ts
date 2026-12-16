@@ -42,6 +42,7 @@ export type StreamItem = (
   | {
       kind: "user";
       questions?: CanvasQuestion[];
+      assignmentDetails?: string;
       id: string;
       text: string;
       turnId: string | null;

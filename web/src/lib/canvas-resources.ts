@@ -32,6 +32,9 @@ export interface CanvasRunState {
   request: CanvasRunRequest;
   steps: {
     node_id: string;
+    prompt?: string;
+    contract?: { modality?: CanvasQuestion["modality"] };
+    settings?: CanvasQuestion["settings"];
     status: string;
     turn_id?: string;
     agent_id?: string;

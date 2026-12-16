@@ -2043,7 +2043,12 @@ includes queued/running agents. The list refreshes every two seconds while open
 or work is active, and immediately on agent lifecycle events. Select an agent
 to read its independent feed using the same reasoning and tool lifecycle
 components as the main conversation. Delegated input is labeled **Assignment**;
-child answers retain the agent's identity. **Back to main conversation** restores
+child answers retain the agent's identity. Linked Canvas assignments show
+the assigned node's prompt and **Locate on Canvas**. Expand **Original
+instructions** to inspect the dispatch text. A worker handling one variant
+shows its own task even when the parent requested a batch. Without a matching
+prompt, the recorded assignment remains visible. For older runs with retries,
+Chat uses the successful call for that turn and ignores failed attempts. **Back to main conversation** restores
 the main feed, draft, expanded details and scroll position. Visited child feeds
 retain their own scroll and details while switching. **Refresh agent feed**
 retries failures while retaining existing output. This view is read-only; it

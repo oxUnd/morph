@@ -756,6 +756,7 @@
   "canvas.zoomImageOut": "Zoom image out",
   "canvas.zoomInComparison": "Zoom in comparison",
   "canvas.zoomOutComparison": "Zoom out comparison",
+  "chat.originalAssignment": "Original instructions",
   "chat.canvasOrigin": "From Canvas",
   "chat.canvasLocate": "Locate on Canvas",
   "chat.canvasUpstream": "Upstream steps ({{0}})",

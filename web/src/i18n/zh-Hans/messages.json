@@ -756,6 +756,7 @@
   "canvas.zoomImageOut": "缩小图片",
   "canvas.zoomInComparison": "放大对比视图",
   "canvas.zoomOutComparison": "缩小对比视图",
+  "chat.originalAssignment": "原始指令",
   "chat.canvasOrigin": "来自画布",
   "chat.canvasLocate": "定位到画布",
   "chat.canvasUpstream": "上游步骤（{{0}}）",

@@ -147,3 +147,19 @@ it("expands long canvas prompts and preserves numbered edits", () => {
   fireEvent.click(screen.getByRole("button", { name: "Show full prompt" }));
   expect(screen.getByText(prompt)).toBeTruthy();
 });
+
+it("keeps the original agent instructions collapsed within the assignment", () => {
+  render(
+    <ChatMessage
+      author="user"
+      label="Assignment"
+      content="Write one slogan"
+      assignmentDetails="Claim the step"
+    />,
+  );
+  expect(screen.getAllByText("Assignment")).toHaveLength(1);
+  const details = screen.getByText("Claim the step").closest("details");
+  expect(details?.open).toBe(false);
+  fireEvent.click(screen.getByText("Original instructions"));
+  expect(details?.open).toBe(true);
+});

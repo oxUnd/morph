@@ -35,6 +35,7 @@ function UserMessageText({ text }: { text: string }) {
 
 export function ChatMessage({
   author,
+  assignmentDetails,
   questions,
   label,
   content,
@@ -47,6 +48,7 @@ export function ChatMessage({
   onQuote,
 }: {
   author: string;
+  assignmentDetails?: string;
   questions?: CanvasQuestion[];
   label?: string;
   content: string;
@@ -106,6 +108,16 @@ export function ChatMessage({
             />
           )}
         </>
+      )}
+      {user && assignmentDetails && (
+        <details className="mt-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer hover:text-foreground">
+            {t("chat.originalAssignment")}
+          </summary>
+          <p className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]">
+            {assignmentDetails}
+          </p>
+        </details>
       )}
     </article>
   );
