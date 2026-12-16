@@ -42,9 +42,27 @@ function legacyBinding(items: StreamItem[], turnId: string | null) {
   return pending;
 }
 
-export function agentAssignment(parent: StreamItem[], items: StreamItem[], agentId: string) {
-  const first = items.find((item): item is Assignment => item.kind === "user" && !item.feedback);
-  if (!first) return;
+function creativeLine(value: unknown) {
+  if (typeof value !== "string") return;
+  const line = value.trim().split(/\r?\n/)[0]?.trim();
+  if (
+    !line ||
+    /(?:canvas_run|canvas_result|canvas_[a-f0-9]{16,}|node_id|run_id|tool_parameters|Chat already bound this Canvas step)/i.test(
+      line,
+    )
+  )
+    return;
+  return line;
+}
+
+export function agentAssignment(
+  parent: StreamItem[],
+  items: StreamItem[],
+  agentId: string,
+  description = "",
+  name = "",
+) {
+  const recorded = items.find((item): item is Assignment => item.kind === "user" && !item.feedback);
   const spawn = toolRows(
     parent.filter((item) => item.kind === "tool" && item.tool === "spawn_agent"),
   ).find(
@@ -57,8 +75,30 @@ export function agentAssignment(parent: StreamItem[], items: StreamItem[], agent
       ? spawn.events.find((e) => toolPhase(e) === "call")?.args
       : undefined,
   );
-  const binding =
-    canvasBinding(args.canvas_run_id, args.canvas_node_id) ?? legacyBinding(items, first.turnId);
+  const dispatched = canvasBinding(args.canvas_run_id, args.canvas_node_id);
+  const message = typeof args.message === "string" ? args.message : "";
+  const initial = recorded?.text || message || description;
+  const automatic = initial.startsWith("Chat already bound this Canvas step.");
+  const legacy = /\brun_id\s*:/.test(initial) && /\bnode_id\s*:/.test(initial);
+  const canvas =
+    !!dispatched ||
+    automatic ||
+    legacy ||
+    items.some(
+      (item) =>
+        item.kind === "tool" &&
+        (!recorded || item.turnId === recorded.turnId) &&
+        (item.tool === "canvas_run" || item.tool === "canvas_result"),
+    );
+  if (!recorded && !canvas && !initial) return;
+  const first: Assignment = recorded ?? {
+    kind: "user",
+    id: `${agentId}:assignment:dispatch`,
+    turnId: null,
+    text: initial,
+    delivery: "delivered",
+  };
+  const binding = dispatched ?? legacyBinding(items, first.turnId);
   const original =
     typeof args.message === "string" && args.message.startsWith(first.text)
       ? args.message
@@ -70,7 +110,17 @@ export function agentAssignment(parent: StreamItem[], items: StreamItem[], agent
     owner?.kind === "user"
       ? owner.questions?.find((q) => q.node_id === binding?.nodeId)
       : undefined;
-  return { first, original, question, binding };
+  const scope = asRecord(args.assignment).scope;
+  const label =
+    creativeLine(scope) ||
+    creativeLine(message) ||
+    creativeLine(description) ||
+    creativeLine(original) ||
+    creativeLine(args.task_name) ||
+    name.trim() ||
+    agentId.split("/").at(-1) ||
+    agentId;
+  return { first, original, question, binding, dispatched, recorded, canvas, label };
 }
 
 type AssignmentInfo = NonNullable<ReturnType<typeof agentAssignment>>;
@@ -81,6 +131,10 @@ function boundQuestion(
 ): CanvasQuestion | undefined {
   if (info.question) return info.question;
   if (!run || !info.binding) return;
+  if (info.dispatched) {
+    const saved = run.questions?.find((q) => q.node_id === info.dispatched?.nodeId);
+    if (saved) return saved;
+  }
   const step = run.steps.find(
     (step) =>
       step.node_id === info.binding?.nodeId &&
@@ -91,7 +145,7 @@ function boundQuestion(
   const saved = run.questions?.find((q) => q.node_id === step.node_id);
   if (saved) return saved;
   const modality = step.contract?.modality;
-  if (!step.prompt || !modality) return;
+  if (!step.prompt) return;
   return {
     node_id: step.node_id,
     prompt: step.prompt,
@@ -117,18 +171,31 @@ export function assignmentItems(
   const direction = original.startsWith("Chat already bound this Canvas step.")
     ? original.match(/\nDirection:\n([\s\S]+?)\n\nCreative parameters:\n/)?.[1]
     : undefined;
-  const prompt = question?.prompt || direction || original;
-  if (!question && prompt === first.text) return items;
-  return items.map((item) =>
+  const prompt = question?.prompt?.trim()
+    ? question.prompt
+    : direction?.trim() || (info.canvas ? info.label : original);
+  const display: CanvasQuestion | undefined = question
+    ? { ...question, prompt, settings: { ...question.settings, count: 1 } }
+    : info.canvas
+      ? {
+          node_id: info.binding?.nodeId ?? "",
+          prompt,
+          target: true,
+          again: false,
+          settings: {},
+          references: [],
+        }
+      : undefined;
+  if (info.recorded && !display && prompt === first.text) return items;
+  const rows = info.recorded ? items : [first, ...items];
+  return rows.map((item) =>
     item !== first
       ? item
       : {
           ...first,
           text: prompt,
           assignmentDetails: original !== prompt ? original : undefined,
-          questions: question
-            ? [{ ...question, settings: { ...question.settings, count: 1 } }]
-            : undefined,
+          questions: display ? [display] : undefined,
         },
   );
 }

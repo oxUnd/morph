@@ -2046,9 +2046,12 @@ components as the main conversation. Delegated input is labeled **Assignment**;
 child answers retain the agent's identity. Linked Canvas assignments show
 the assigned node's prompt and **Locate on Canvas**. Expand **Original
 instructions** to inspect the dispatch text. A worker handling one variant
-shows its own task even when the parent requested a batch. Without a matching
-prompt, the recorded assignment remains visible. For older runs with retries,
-Chat uses the successful call for that turn and ignores failed attempts. **Back to main conversation** restores
+shows its own task even when the parent requested a batch. Before execution, the
+assignment can already show the submitted prompt from the parent dispatch.
+When the prompt is unavailable, the same message shows the assigned task
+description or name. Status stays in the header. For older runs with retries,
+Chat uses the successful call for that turn and ignores failed attempts.
+**Back to main conversation** restores
 the main feed, draft, expanded details and scroll position. Visited child feeds
 retain their own scroll and details while switching. **Refresh agent feed**
 retries failures while retaining existing output. This view is read-only; it

@@ -22,7 +22,9 @@ function Prompt({ question: q, sessionId }: { question: CanvasQuestion; sessionI
           ? t("chat.canvasCutout")
           : operation === "depth"
             ? t("canvas.extractVideoDepth")
-            : t("canvas.generation", { 0: valueLabel(q.modality) });
+            : q.modality
+              ? t("canvas.generation", { 0: valueLabel(q.modality) })
+              : undefined;
   const metadata = [
     kind,
     q.again && t("canvas.generateAgain"),
@@ -35,6 +37,7 @@ function Prompt({ question: q, sessionId }: { question: CanvasQuestion; sessionI
       settings.count > 1 &&
       t(q.modality === "image" ? "chat.canvasImages" : "chat.canvasOutputs", { 0: settings.count }),
   ].filter(Boolean);
+  const locate = session && q.node_id && canvas?.reveal;
   const long = q.prompt.length > 240 || q.prompt.split("\n").length > 5;
   return (
     <div className="min-w-0">
@@ -67,19 +70,21 @@ function Prompt({ question: q, sessionId }: { question: CanvasQuestion; sessionI
           {edit.label}
         </p>
       ))}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span>{metadata.join(" · ")}</span>
-        {session && canvas?.reveal && (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 py-1 hover:text-primary"
-            onClick={() => canvas.reveal?.(canvasUri({ session, item: q.node_id }))}
-          >
-            <LocateFixed size={13} />
-            {t("chat.canvasLocate")}
-          </button>
-        )}
-      </div>
+      {(metadata.length > 0 || locate) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {metadata.length > 0 && <span>{metadata.join(" · ")}</span>}
+          {session && locate && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 py-1 hover:text-primary"
+              onClick={() => locate(canvasUri({ session, item: q.node_id }))}
+            >
+              <LocateFixed size={13} />
+              {t("chat.canvasLocate")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

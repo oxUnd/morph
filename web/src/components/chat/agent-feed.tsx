@@ -54,8 +54,8 @@ export function AgentFeed({
     [view.state, running],
   );
   const assignment = useMemo(
-    () => agentAssignment(parentItems, state.items, agent.agent_id),
-    [parentItems, state.items, agent.agent_id],
+    () => agentAssignment(parentItems, state.items, agent.agent_id, agent.description, agent.name),
+    [parentItems, state.items, agent.agent_id, agent.description, agent.name],
   );
   const runId = assignment?.binding?.runId;
   const { data: run } = useQuery({
@@ -119,12 +119,6 @@ export function AgentFeed({
             ref={scroll.contentRef}
             className="mx-auto flex w-full min-w-0 max-w-[1040px] flex-col gap-4 px-5 py-6 @min-[640px]/chat:px-10"
           >
-            {!assignment && !view.loading && agent.description && (
-              <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer">{t("common.assignment")}</summary>
-                <p className="mt-2 whitespace-pre-wrap break-words">{agent.description}</p>
-              </details>
-            )}
             {view.loading && (
               <p role="status" className="text-xs text-muted-foreground">
                 {t("chat.loadingAgentExecution")}
@@ -153,7 +147,7 @@ export function AgentFeed({
                 <Markdown content={agent.result} />
               </section>
             )}
-            {!view.loading && !view.error && !state.items.length && !agent.result && (
+            {!view.loading && !view.error && !items.length && !agent.result && (
               <p className="text-xs text-muted-foreground">
                 {t("chat.noExecutionEventsRecordedYet")}
               </p>

@@ -3,7 +3,7 @@ import type { ManagedFile } from "./files";
 
 export interface CanvasQuestion {
   node_id: string;
-  modality: "image" | "video" | "audio" | "text";
+  modality?: "image" | "video" | "audio" | "text";
   target: boolean;
   again: boolean;
   prompt: string;
