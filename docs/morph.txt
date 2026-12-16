@@ -1,12 +1,12 @@
-*morph.txt*	Morph user manual
+*morph.txt*	Morph core and CLI manual
 
-Morph Manual						*morph*
+Morph Core and CLI Manual				*morph*
 
 Morph is a terminal-native multimodal AI agent.  It can chat, read files,
 generate or inspect images, generate video, call local tools, load skills, and
 connect to MCP servers.
 
-Use this manual when answering questions about how to use or configure Morph.
+Use this manual for the Morph core, shared configuration and CLI.
 Read the relevant tag section first, then answer with concrete commands or
 config snippets.
 
@@ -28,9 +28,6 @@ CONTENTS						*morph-contents*
 	|morph-concurrency|	Tool concurrency and queues
 	|morph-vid-depth|	Local depth videos
 	*morph-dynamic*		Dynamic JavaScript tools
-	|morph-fastcgi|		FastCGI Web adapter (morph-fastcgi.txt)
-				Web feedback queue, tool parameters and wrapped Chat code
-	|morph-web-canvas|	Web canvas, contextual tools and sharing (morph-fastcgi.txt)
 	*morph-memory*		Memory, context, and credits
 	*morph-config-validate*	Validating Morph configuration
 	*morph-troubleshooting*	Common problems
@@ -280,12 +277,6 @@ connection for this runtime only; it does not change provider credentials.
 
 Inside Morph, type /help to list commands and /quit to exit.
 
-Automatically named Web conversations reuse the runtime background model-title
-job, with the configured text model and shared 36-character summary limit.
-Canvas provides task intent without execution/reference metadata. Naming does
-not replace stored messages or delay the foreground task. Manual names win;
-failed naming keeps the current display and may retry on a later task.
-
 ==============================================================================
 CONFIGURATION						*morph-config*
 
@@ -307,448 +298,6 @@ Important sections:
 	[model.image]	Image generation/editing model.
 	[model.video]	Video generation model.
 	[model.audio]	Optional audio generation model.
-
-Named text/image/video/audio options are described in |morph-model-options|.
-Media tools accept model_key for a configured option. Video and audio also
-accept a raw model on the same provider, exclusive with model_key. An explicit
-model_key="" selects the original configured default; omitting model_key keeps
-the current session binding. Canvas passes the empty key explicitly for Default.
-Request views do not change saved defaults, endpoints or credentials. For img_gen,
-describe style in prompt. Optional seed (0..2147483647) requires Volcengine.
-Supported GPT image adapters accept background (auto/opaque/transparent).
-For transparent output without a mask, Morph requests PNG and checks that the
-result contains at least one non-opaque pixel. The provider extracts the subject.
-Morph does not assess edge quality or remove a solid background locally.
-img_gen accepts a PNG
-alpha mask with one reference image: transparent pixels are edited and opaque
-pixels retained. Masks must match the source dimensions. Masked edits and
-rectangle edits normalize the generated candidate to the source dimensions and
-composite only the selected pixels into a lossless PNG; decoded source RGBA
-outside the selected rectangle union or under an opaque mask stays exact.
-Partial mask alpha blends the boundary. The image editor displays one frozen source download and
-binds its bytes with a SHA-256 digest; a changed source fails before a provider
-request. Provider work and compositing then use private copies of the same bytes.
-Rectangle and brush-mask edits reject rotated/mirrored or malformed EXIF
-orientation before provider calls: export a normalized PNG copy first. Browser
-crop and expansion already render a normalized PNG; background removal has no
-region-coordinate restriction. Unsupported masks, seeds and transparency fail
-explicitly.
-This browser remembers whether Files and Canvas are open independently for
-each conversation. Refreshing or returning restores both choices. New
-conversations start with both panels closed. Shared canvas links open the
-board without changing the conversation layout.
-On narrow screens, Tab skips the navigation drawer while it is closed.
-Desktop dividers use the release position even during a quick drag. Minimum
-widths are 200 px for the expanded conversation list, 340 px for Chat, 420 px
-for Canvas and 330 px for Files. Each can use the remaining space without a
-fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
-Canvas takes that area while open. Widen it to show Chat alongside it again.
-While a turn runs, Send feedback adds a right-aligned bubble above the composer.
-Select the shared status row to hide or show pending feedback. When the agent
-receives a message, it moves into the transcript. The last confirmation clears
-the group. If the turn ends first, messages without confirmation remain marked
-as unconfirmed.
-
-Inside the expanded process, model-provided reasoning, tool prefaces and
-reflections appear in order alongside tool calls. A leading icon identifies
-the type, followed directly by the text.
-Each entry shows one line. Click a truncated or multiline entry to expand it
-in place. Use the arrow to collapse it. History restores available saved text,
-including reasoning attached to the final response.
-Click your username at the bottom of the sidebar to open Settings (/settings).
-Language follows the browser by default. Choose English, Simplified Chinese or
-Traditional Chinese to override it in this browser (localStorage morph_locale).
-Follow browser clears the override. The interface and known tool labels switch
-immediately. Messages, model replies and technical identifiers keep their
-original text. This preference does not change the model or server configuration.
-Web conversation, agent, Canvas and Files panels share title and action styles.
-Compact toolbars adapt to panel width. Keyboard focus and disabled states use
-the same theme across forms and menus. See |morph-web-canvas| for Canvas controls.
-In Web replies, managed image, video and audio links
-use compact media cards outside Markdown tables. Table headers and cells keep
-managed media references as named links that open the file viewer, without
-inline cards, players or preview downloads. Markdown source remains unchanged.
-Cards show actual pixel dimensions and
-display aspect ratio. Video cards also show available duration, average frame
-rate, codec and audio presence. Preview expands the media without autoplay.
-Files starts in thumbnail view and remembers the view you choose. Directories
-come first, then files, newest modification first within each group. Compact
-list hides the dates. Hover over a tag dot beside the size for File actions.
-Use the footer to select all, tag the selection or review shortcuts.
-Source previews highlight large files in sections near the viewport. The
-complete text stays available for search and copy. In Markdown preview, long
-lines inside code and text blocks wrap to the panel width. Copy preserves the
-original line breaks and indentation.
-
-In Files, click to select and double-click or press Enter to open. Space opens
-the preview. On touch screens, tap to open or long-press to start selection.
-Adjacent selected rows share one highlight in both list views. Grid tiles
-remain individually highlighted. A thin outline shows keyboard focus.
-Use Shift for ranges, Command/Control-click to toggle and drag empty space or
-a timestamp to select a rectangle. Escape cancels a drag. Command/Control+A
-loads remaining pages for selection. Check the count before acting. Right-click
-or use File actions to add named color tags, copy or cut. T opens the actions
-menu. Control+1 through 7 toggles tags and Control+0 clears them. All tags
-filters the list. Use the header tag button to manage tags.
-
-Use Command/Control+C, X and V within Files. Navigate to Workspace or Outputs
-to paste. Current session aggregates references and has no destination directory.
-With Files and your conversation's Canvas open side by side, drag a filename,
-thumbnail or selection onto the board. The first new file card is centered at
-the drop point. Additional cards appear in rows. Existing cards are selected
-in place and folders are skipped. This references the original files without
-moving or uploading them. Escape cancels the drag. Canvas Undo reverses a
-batch in one step.
-
-Drag names, thumbnails or a selection onto a folder, parent arrow or mount
-to move. Hold Option/Alt to copy. Backspace goes up. If a name is taken, Files keeps
-both entries (report.pdf, report_1.pdf, report_2.pdf). Copies consume storage
-quota. Moves preserve tags. When an old path is missing, conversation and
-Canvas readers can follow moves made in Files using the recorded identity.
-An existing path takes precedence. Shell moves do not update this history.
-
-The context menu shows keyboard shortcuts beside the actions. Use Up and
-Down to navigate it, Enter to choose an action and Escape to dismiss it.
-Right-click an item to open, rename (F2), tag, copy, cut or move it to Trash
-(Delete or Command+Backspace). Right-click empty space in a directory to
-upload, paste or create a folder (Command/Control+Shift+N). Trash lets you
-restore items to their original parent. Trashed files still occupy storage.
-Enter a folder name or rename a file at the top of the list. Press Enter to
-save or Escape to cancel. Rename selects the stem and keeps the extension.
-Confirm trash and tag deletion in the panel. Right-click empty space to refresh.
-Command/Control+Z and Shift+Command/Control+Z undo and redo tag edits and
-file commands, including copies, while the panel stays open. Clipboard and
-undo stacks are temporary. A changed source can prevent undo. Check individual
-results after partial failures. Cancelling a background copy stops remaining
-work and keeps published files. Open panels periodically refresh server state.
-
-Drop external files on a folder, mount or directory, or use Upload files.
-Dropping on Current session targets the workspace root. Pause and resume in
-the panel. After a reload choose the original file again to resume. The
-browser verifies its saved prefix before sending the rest. Cancel a paused
-upload to release reserved storage. Uploads do not enter the undo stack.
-
-The Web Agent tool file_tags lists the account's named tags and counts with
-{"operation":"list"}. To tag existing files or folders, use for example
-{"operation":"add","name":"Review","color":"#458bd8",
- "files":[{"root":"output","path":"report.pdf"}]}.
-Add creates missing tags. Remove detaches the named tag from the listed
-items. Use mount-relative paths and up to 256 items in workspace or output.
-Read Only permits listing and blocks edits. Use the shell for ordinary file
-operations.
-
-The file manager groups aspect ratio, dimensions and file size in a compact
-toolbar; videos also show duration and average FPS. Media information opens the
-codec/audio details and can retry failed header reads. Narrow viewers use named
-icon actions consistently, including Download. Image viewers support fit, 100%
-actual preview pixels, zoom, bounded drag/arrow-key pan and a focused modal view.
-Use +/minus to zoom, 0 to fit and 1 for 100%; pinch or Control-scroll also zooms.
-Escape closes focused view and restores focus. Converted HEIC 100% refers to the
-compatible preview, not the original file. Preview failures offer Retry preview
-and retain Download. Missing header details can fall back to native preview
-dimensions and duration; frame rate and codecs are never guessed.
-Audio links (including ordinary Markdown and morph-file:// links) use an audio
-compact player with a circular play/pause button, a seekable timeline, elapsed/total
-time, speed and mute controls. Its title/format/size stay visible; Audio actions
-contains file details, Open file, Add to canvas and Use in message. Streaming Chat players do not autoplay or preload the
-audio; known header duration is shown before playback. Open file opens the file manager. Files without a native stream use Preview
-to load bounded content. The file manager uses the same audio player in a centered
-preview and shows duration/sample rate/channels in its toolbar, with codec,
-bitrate and bit depth in Media information. Native metadata can supply duration
-when probing is unavailable. Unknown audio properties are never inferred. Retry
-audio recovers failed playback while retaining file actions and original downloads.
-Nearby cards request authenticated, version-bound file headers; two detail
-requests run at once. The server requires ffprobe and bounds each probe to five
-seconds. Unavailable details do not block opening or downloading the file.
-Canvas card titles share the same size and zoom together. Drag an unlocked
-card by its title bar and release at the destination. No prior selection or
-pause is needed. Drag the diagonal
-double arrow at the bottom right of a selected, unlocked card to resize it.
-Moving a Canvas frame carries its unlocked members and fully enclosed ungrouped
-cards. Resize a selected frame from any edge or corner. Drag a card's center
-into a highlighted frame to join it or outside all frames to leave the group.
-Drag an output port to a step or empty space to connect or create. Use Tools
-or Layout for automatic frame layouts, numbered storyboards and PNG grid
-splitting or merging. Control/Command-G groups cards, adding Shift ungroups
-them and F fits the selection. The toolbar follows the selected cards or frame,
-hides during a drag and moves below the selection near the top edge. Tall
-selections can use space at the side. Choose
-More selection actions to remove cards without deleting their source files.
-The teal dot beside Saved indicates live collaboration. Other users' cursors,
-selections and drag previews appear on the board. Independent edits merge,
-including concurrent text edits in notes and prompts. The last accepted move
-sets the position. Deleted cards stay deleted. Undo targets your own changes.
-An amber dot indicates HTTP fallback. Keep the page open during an outage.
-Drafts reconcile on reconnect. Review unresolved conflicts before running.
-Viewers see the saved board. Reopen with edit access to recover a local draft.
-Choose Create and type in the floating bar. Use + to add references.
-Create from selection includes the selected cards. Click the up arrow or
-press Enter to send to this Chat. Shift-Enter adds a line.
-A rejected submission keeps the draft. Chat is instructed to
-infer output types, add one card per task or alternative in a batch and
-immediately run those cards together. Chat can handle one output directly or
-assign ready branches to workers. Cards show the same queue and progress as Generate once the run
-starts. Results fill the original cards.
-For a key visual and a video of the same concept, Create asks Chat to
-connect the image to the video by default. Both cards can appear together.
-The video waits for the image and uses it as a reference. Independent work
-can run in parallel. Specify independent versions or a different order if
-needed. Check the connecting arrow to confirm the planned dependency.
-Open the arrow beside Create for AI creation, a blank image, video, audio
-or text card, or Workflow templates. Choosing a card focuses its prompt
-without starting a run. Add offers uploads, Session files, notes and frames.
-For an output-specific form, choose Generation settings in the floating
-creation bar and select Generate image, video, audio or text.
-Add references lets you upload files, browse Session files or select cards.
-You can also drop files or paste them into the prompt. The open form keeps
-the direction, settings and earlier references as you add files. Removing a
-reference leaves its card on the board. Check Creative settings for output
-options and Media limits for input limits. Model default follows the selected
-model's recommended size or video length. Generate or Control/Command-Enter
-in the prompt starts the request once uploads finish and counts are valid.
-
-Linked length and aspect ratio
-
-When creating video, length follows the primary video or, without video,
-the primary audio. Aspect ratio follows video first, then image. For image
-creation a reference image selects a matching supported format. Within each
-type a Subject wins, then the first connected card. The link icon marks a
-live choice. Use the length or aspect menu to follow another input, set a
-fixed value or use Model default. Follow reference restores automatic selection.
-Video resolution stays independent. Replacing a linked input or selecting
-another result updates the next run. Video model changes keep manual choices.
-Output type changes reset them.
-
-Canvas reads local media with ffprobe. It rounds output length to the nearest
-whole second (11.96s becomes 12s). Image output sizes must match within
-3 percent. Video follows the nearest supported ratio or the model default
-when no ratios are listed. A 2:3 cover maps to 3:4 when available. Choose
-9:16 explicitly for a vertical short. The source stays unchanged. Input clips use their actual
-lengths. Each clip and each type's total must fit even with a shorter output.
-For an oversized video, open Trim a copy, set start and length in seconds,
-then choose Use trimmed copy. Local FFmpeg replaces only this reference.
-The original stays on the board. Recheck the result before Generate.
-Canvas checks saved inputs before starting Chat and checks again when a step
-uses newly generated inputs. It never shortens an input automatically.
-
-The first view fits the board up to 100%. The browser remembers zoom and
-pan separately for each conversation. These preferences stay local and do
-not change the shared board. Adding, duplicating and editing cards preserve
-the view. Locating a card pans only as needed, keeping the current zoom.
-Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
-to deliberately refit the view, including zooming in on small boards.
-
-A two-finger pan continues across cards, controls and connections. Start a
-fresh scroll inside overflowing content to scroll that area. Pinch over the
-canvas or use Control/Command-scroll to zoom at the pointer. With canvas focus,
-Control/Command plus + or - steps through zoom levels and Control/Command-0
-resets to 100%. Plain 0 fits the board. Focus outside the canvas to use browser
-zoom shortcuts. Canvas contains horizontal overscroll to
-reduce accidental browser history navigation.
-
-During preview and submission the server checks dependencies in order. It marks
-a completed input as reused when its fingerprint still matches, its result is
-available and its own dependencies are reusable. Explicit targets always run.
-Chat skips reused steps and rechecks them at dispatch. The runtime binds each
-worker to its step, supplies its references and saves the verified media or
-complete final text. This internal handoff requires no separate approval.
-Generation tools still follow normal permissions. Before the first variant
-starts, pending media steps can pick up validated format and duration edits.
-A change to the prompt, model or connections requires a new run. Wait for
-the named dependency on canvas_dependency_pending. A revision conflict requires a fresh
-inspection of the board.
-
-The floating workflow bar shows the current activity and elapsed time in
-this view, including queue time. Multi-step progress counts completed steps.
-On wide canvases the bar sits at the top right when shown alone. Expand it
-and click a step name or its explanation to locate the card. Open Chat to
-answer questions or review approvals. Success clears after three seconds.
-Failed runs keep their details and offer a retry for eligible unfinished steps.
-
-Video inputs and results fit the source aspect ratio once known. Resize the
-card to scale the preview proportionally without cropping. Connections follow
-the displayed card bounds. Videos show a play symbol and, when known, duration.
-Click the cover to open the preview. In Chat, click the video thumbnail or Preview to
-expand the player without autoplay. If no cover is available, the play symbol
-still identifies the video.
-
-Select a step to edit its prompt and settings in Properties. When a pane
-narrows the canvas, the view pans just enough to keep a single visible card
-and its resize handle in view if they fit. This preserves zoom and card
-coordinates and waits for any active drag to finish. Click an input
-preview to locate its source. Drag a generation input by its handle or focus
-the handle and use the arrow keys to reorder it. Expand the role and strength
-summary for creative guidance, or Media limits for model constraints.
-Check the linked duration and aspect ratio before generating. The footer
-uses the same Chat workflow and permissions as the card. Use the result
-strip to switch versions and open Review to compare or mark a final result.
-
-Select existing cards and right-click, or drag a connection to empty space.
-For dubbing, drag the sound source onto the video and choose Replace audio.
-Check Picture and Audio, use Swap for two videos, then click Process. Local
-FFmpeg tasks can also mix sound, add a separate track, extract audio or a
-frame, trim, convert or join two videos. They use no model. Originals stay
-intact. Run tasks individually, using the selected results of upstream cards.
-Missing results must be produced separately. Repeating a task keeps versions.
-Stopping a local request stops waiting. A file may still appear in Files.
-
-Choose Ask Agent for a free-form instruction and click Run task. The owning
-Chat handles the text model, tools and approvals. The task keeps the reply.
-Turn artifacts can appear as file cards. For other files use the links in
-Chat. Batch generation skips task execution.
-On Agent task cards, activity and results share one scrolling output area.
-The instructions and actions stay in place. The card grows only as needed
-to fit controls and returns to the requested height when they collapse.
-Open About agent tasks beside the input count to review how Chat handles
-permissions. Collapsing the controls keeps the final flag, version history
-and run action available in the footer.
-
-Text, image, video and audio cards show elapsed time in the current view,
-including queue time. Reopening the view resets the clock. Queued cards stay
-still. During generation a scan line crosses the icon and a soft light moves
-across the card. When you regenerate, the previous result stays available
-with just the light effect. Reduced motion and forced colors disable these
-effects.
-Selecting existing empty steps keeps keyboard
-focus on the canvas. On an expanded generation card, enter the prompt and
-choose Generate below it. See |morph-web-canvas|.
-
-Chat, CLI and Canvas share tool recovery checks. A tool can explicitly mark
-a request safe to replay, for example after a rate limit refusal. Morph waits
-250 ms and then 500 ms for at most two retries, subject to cancellation and
-the deadline. A rejected generation parameter allows one corrected attempt.
-An unchanged invalid request cannot run again. Access, credential or quota
-failures require user action. Fatal errors stop automatic retries.
-
-For uncertain delivery, check the original job before doing anything else.
-Use vid_gen with action=list and the original model, then action=resume with
-the saved task_id to collect it. A missing task ID does not establish that
-submission failed. Check the provider. An existing job may still finish.
-
-A content review refusal stops the affected generation. Do not reword it,
-switch models or delegate it again in the same turn. To start a new attempt,
-replace a rejected real-person reference, or change the creative content
-after a copyright refusal. Other review refusals require an explicit
-Submit once response when prompted. Cancel or an unavailable prompt keeps
-the submission blocked. The conversation retains fingerprints across restarts.
-Renaming a rejected local file does not change its fingerprint. Remote
-references are matched by their supplied identifiers.
-
-An empty generation preview shows an alert for a review refusal and a
-pause icon for a step blocked by that refusal. The reason stays visible
-when you collapse the controls. If the card has a saved result, the reason
-appears below it. Retry skips blocked steps and their dependents. Independent
-branches may continue. Resolve the issue and start a new generation from
-the edited card when appropriate.
-
-In Canvas properties, choosing an image format clears any old separate
-ratio. On older cards, choose Remove old ratio to keep the current format
-and reference settings. Video quality and aspect ratio remain independent.
-
-Use canvas_inspect with view=models for current generation options. Omit
-unrequested settings. canvas_apply checks new or reconfigured cards before
-saving the batch. Correct invalid settings on older cards before running.
-Repeated invalid calls or memory searches can end the turn. See
-|morph-web-canvas| in morph-fastcgi.txt for recovery.
-
-Chat is the only entry point for generation execution. Canvas submits creative
-intent to its owning conversation. One ready output can run directly in Chat
-with direct=true. For branches, pass canvas_run_id and canvas_node_id to
-spawn_agent. Use a fresh worker for each variant. Media steps bind their required tool, model and hard
-parameters to the ordinary tool permission path and verify output provenance.
-Duplicate/mixed-case hard arguments are rejected.
-Each media variant accepts one authorized submission per run. Repeated calls
-are rejected even with a new call ID. Chat verifies delayed media for up to
-60 more seconds. Check existing assets and provider status before starting
-another run. Expand progress to retry one eligible branch or all eligible
-steps. Unchanged successful inputs are reused. Approval cards show the agent
-and matching Canvas node when available. Text assignments also verify the
-actual complete configured connection, including Default. Result publication
-and run progress commit atomically; a cancelled claim cannot publish a late result.
-New runs freeze generation dependencies at acceptance for readiness and branch
-Stop scope; later board-edge edits cannot broaden or narrow that cancellation.
-Older runs without this metadata need global Stop and a new run for remaining steps.
-The image editor keeps Chat interactive and offers direct region handles, image
-zoom/pan, Add/Subtract brushes with undo, crop ratios/output sizes, asymmetric
-expansion and original/result review. Generation remains Chat-owned; closing
-the editor does not cancel its turn.
-The independent Annotations tool adds 1-8 numbered rectangles on one image, each
-with its own required direction. Draw a box, click to place a 10% x 10% adjustable
-box, or use Add annotation. Region-list titles select and center their boxes;
-editing a direction selects its region without moving the view. Move, resize,
-delete and per-region instruction edits enter local undo/redo. Deletion renumbers the regions.
-Optional common direction applies to all regions. One submission creates one
-Chat-owned edit step and one provider request for a shared result. Overlapping
-or nested regions are allowed; conflicting directions have no implicit priority.
-Only pixels inside their rectangle union are used from the generated candidate.
-img_gen requires prompt. Its optional fields are reference_images, regions,
-size, seed, model_key, background and mask. Pass even one file as an array.
-For example, to edit the first image using a second as a guide:
-  {"reference_images":["source.png","vase.png"],"prompt":"Match the light",
-   "regions":[{"bbox":[20,40,100,80],"prompt":"Add the vase from image#2"}]}
-Each bbox is [left,top,width,height] in image#1 pixels. Use 1-8 regions without
-a mask or background override. In the Web editor, open Reference images for a
-rectangle or numbered edit. Select guides in order within the model limit.
-The source stays image#1. Deselecting a guide renumbers later references.
-Canvas verifies the first image's digest and dimensions internally before
-generation. For whole-image composition, omit regions.
-Canvas exposes these options, separate variants and direct image editing; see
-|morph-web-canvas| for durable workflows, recovery and media-package export.
-Canvas text results render Markdown in cards and version previews while retaining
-their original source for copying, storage and downstream inputs.
-Versions opens one preview for a single result. With multiple results, use the
-two selectors or Swap versions to compare distinct results. Choosing the other
-side's version swaps the pair. Details reveals the turn and available settings
-and tool parameters. Escape closes the open list first, then the review.
-Note cards render Markdown in view mode and edit the original source.
-Select cards and use Cmd/Ctrl+C, then Cmd/Ctrl+V in the same or another session's
-canvas, including another browser tab on the same Morph service. Right-click
-offers Copy, Copy with upstream workflow and Paste. Text fields and selected text
-keep normal browser copying/pasting. Copies retain Markdown, groups, relative
-positions, internal connections, settings and retained versions, with new IDs.
-Unselected upstream inputs become frozen result references; use the upstream
-option to retain their workflow instead. Unfinished inputs require that option.
-Media bytes are copied into the destination owner's workspace, independently of
-the source. Missing/changed files fail the paste without adding partial cards.
-Limits are 8 MiB of clipboard metadata, 64 MiB per file and 128 MiB per transfer.
-Shared viewers may copy; editors may paste text-only fragments,
-but only conversation owners may paste new media. Revoked source access prevents
-media transfer. Paste places cards at the pointer or viewport center, offsets
-repeated pastes and selects the copies; one Undo removes the pasted layout.
-Undo does not delete uploaded bytes. Copied generation cards never inherit running
-turn ownership or start models; later execution goes through the destination Chat.
-Canvas references show clickable card names in a width-limited, expandable list;
-clicking selects the referenced card and pans if needed. Tidy layout arranges by dependencies,
-reduces crossings and supports one-step undo. Chat can apply the same layout in
-one canvas_apply layout operation, with optional node_ids and right/down direction.
-Equivalent pages retain their reading order; node_ids can set an explicit order.
-Groups stay together and locked/running groups stay fixed. Connections
-adapt to facing card edges during movement/resizing and use the same geometry in
-exports, preserving dependency direction. Find card searches names, note text,
-generation directions/results and IDs. Focus selected branch shows its ancestors
-and descendants without adding siblings; it changes the view only. Connections
-use the same arrows on screen and in exports. When facing edges are less than
-8 canvas units apart, the arrowhead is hidden until the cards move apart.
-Select a connection to inspect its role and strength or confirm a disconnect.
-Use in message adds named resource attachments without inserting JSON or replacing
-the draft. Cards show their name/preview; frames remain one attachment with a
-card count and expand only when Chat accepts the input. Selected generation
-results retain their exact version. Type @ to choose files, canvas cards, frames,
-the entire canvas or synced templates. File-manager references use
-morph-file://workspace/path or morph-file://output/path. Canvas references use morph-canvas://session-id/card-id (also for
-frames), morph-canvas://session-id for a complete canvas, and
-morph-canvas://card-id as a current-conversation shorthand. A selected result adds
-?version=version-id. Synced templates use
-morph-canvas://session-id/templates/template-id with an optional /card-id.
-Attachment names, types and links survive history reload; model-only resource
-JSON is hidden in presentation. Server resolution checks current access, copies
-shared media into the consumer's workspace when needed, and preserves Markdown.
-Limits are 64 references, 16 distinct media files and 2 MiB resolved context.
-Selection and mention insertion never send a message. Run selected
-uses generation steps inside selected frames and never promotes a selected note
-or file to a full-board run. Branch Stop interrupts its Chat worker and dependent
-steps; Stop entire workflow interrupts the owning turn. See |morph-web-canvas|.
-
 	[credits]	Credit tracking and per-model prices.
 	[exec]		Shell, timeouts and output limits for exec.
 	[permissions]	Access boundary, approval policy and reviewer.
@@ -768,6 +317,8 @@ steps; Stop entire workflow interrupts the owning turn. See |morph-web-canvas|.
 	[prompt]	Extra system prompt file or prompt directory.
 	[skill]		Custom skill directory.
 	[[mcp.servers]]	MCP server definitions.
+
+For named text, image, video and audio options, see |morph-model-options|.
 
 Custom instructions use [prompt] mode = "append" or "replace", with
 system_prompt_file and/or system_prompt_dir. Replace substitutes the default
@@ -865,23 +416,7 @@ img_gen, vid_gen and audio_gen accept model_key for one
 call. These calls own independent clients under normal permissions and quotas,
 without changing session selections. model_key="" selects the original configured
 default; omitting it retains the session's current model binding. Raw video and audio model
-overrides retain their current-provider semantics. The Web Canvas selector retains
-only configured choices, read from model.get's credential-free model_catalog.
-Canvas selectors open a list matching the field width, normally below the
-field or above it near the bottom edge. Long lists scroll within available space.
-Arrow keys, Home/End, typeahead and Escape support keyboard selection.
-Choices show configured aliases or Default model; the exact model ID and provider
-appear beneath the field. The creation panel scrolls as one bounded surface.
-Each step saves model_key and switches its complete type-specific connection.
-Old raw model values and removed keys require an explicit new choice before a
-workflow can run. A missing catalog disables selection and offers Retry.
-The catalog also supplies model-specific generation controls. Canvas presents
-recognizable image formats, supported video quality and length choices, and a
-1-8 result-count select with a recommended single result. Audio has no picture
-size control; its target length is approximate and follows the spoken script.
-Unknown models use defaults rather than invented presets. Changing output type
-resets size and length. Unsupported saved settings
-offer Use recommended settings and are rejected before starting a workflow.
+overrides retain their current-provider semantics.
 
 Morph uses separate configuration roles for each model workload:
 
@@ -1025,6 +560,33 @@ and Volcengine adapters support ordered reference_images. Pass every reference
 in one img_gen call; the adapter validates editing and multi-reference support
 for the configured model.
 
+img_gen requires prompt. Its optional fields are reference_images, regions,
+size, seed, model_key, background and mask. Pass even one file as an array.
+This example edits the first image using the second as a guide.
+
+  {"reference_images":["source.png","vase.png"],"prompt":"Match the light",
+   "regions":[{"bbox":[20,40,100,80],"prompt":"Add the vase from image#2"}]}
+
+Each bbox is [left,top,width,height] in image#1 pixels. Use 1-8 regions without
+a mask or background override. For whole-image composition, omit regions.
+
+Describe the image style in prompt. The optional seed (0..2147483647)
+requires Volcengine.
+Supported GPT image adapters accept background (auto/opaque/transparent).
+For transparent output without a mask, Morph requests PNG and checks that the
+result contains at least one non-opaque pixel. The provider extracts the subject.
+Morph does not assess edge quality or remove a solid background locally.
+
+img_gen accepts a PNG alpha mask matching the dimensions of a single source
+image. Transparent pixels mark the area to edit. Partial alpha blends the
+boundary. Masked and rectangle edits normalize the generated candidate to the
+source dimensions and composite the selected pixels into a lossless PNG.
+Decoded source RGBA stays exact outside the selected rectangles and under
+opaque mask pixels.
+Rectangle and brush-mask edits reject rotated, mirrored or malformed EXIF
+orientation before provider calls. Export a normalized PNG copy first.
+Unsupported masks, seeds and transparency fail explicitly.
+
 The Volcengine image adapter sends local PNG/JPEG reference images as Base64 of
 their original file bytes, retaining dimensions and embedded metadata. It does
 not resize references to 2048 pixels. The requested output size controls the
@@ -1036,10 +598,8 @@ Reference limits                                              *morph-reference-l
 
 Morph counts images, videos and audio clips separately and checks the combined
 count before uploading or generating. The first image consumes one slot during
-region editing. A mask consumes no reference slot. On Canvas, expand Media
-limits for the count by type and the model's clip length guidance. Video and
-audio totals apply separately. Changing models keeps existing references.
-Remove excess inputs or select another model.
+region editing. A mask consumes no reference slot. Video and audio duration
+limits apply separately.
 
 Model                         Images   Videos   Audios   Combined
 GPT Image                        16        0        0        16
@@ -1065,10 +625,11 @@ and 30 images, 10 videos and 10 audio clips for vid_gen. The provider can impose
 stricter limits. Image options accept image and combined counts plus instructions.
 Video options also accept reference_video_min_seconds, reference_video_max_seconds,
 reference_video_total_seconds and equivalent reference_audio_* fields.
-Canvas checks input lengths. For direct tool use inspect clips before generation. Seedance 2.5 allows 2-30 seconds per clip, 30 seconds per media
-kind in total and requires at least 4 seconds for video editing.
+Inspect clip lengths before generation. Seedance 2.5 allows 2-30 seconds
+per clip and 30 seconds per media type in total. Video editing requires
+at least 4 seconds.
 Instructions are sent to the chat model with the corresponding model key.
-Keep secrets out of instructions. They are not exposed in the Web catalog.
+Keep secrets out of instructions.
 
 Volcengine Seedance 2.0 Mini video example (setup default):
 
@@ -1094,9 +655,8 @@ After acceptance, Morph saves the remote ID in the conversation database.
 Use vid_gen with {"action":"list"} in the same conversation and select the
 original model. Use {"action":"resume","task_id":"TASK_ID"} to poll and
 download without another submission. Include the original model_key if needed.
-Resume explicitly in Chat after interruption or restart. Canvas generation
-steps require their original inputs. A failed task or successful download
-clears its pending record. Jobs accepted before this feature or without a
+After interruption or restart, resume explicitly. A failed task or successful
+download clears its pending record. Jobs accepted before this feature or without a
 returned ID cannot be recovered this way.
 
 Mini supports 480p/720p output and durations from 4 to 15 seconds.
@@ -1139,8 +699,7 @@ For long local references, the agent is instructed to honor requested ranges
 or select relevant motion, check duration with ffprobe and use FFmpeg via
 exec to write a new clip. It should verify the result, preserve originals
 and reference order, and retry once after correcting an input format error.
-Do not resubmit an accepted or uncertain task. A claimed Canvas step requires
-the exact reference paths. Connect a replacement before starting a new run.
+Do not resubmit an accepted or uncertain task.
 Reference audio supports local MP3/WAV files or
 HTTP(S) URLs, requires at least one image or video reference, and enables
 generate_audio. Models that support audio generation default to
@@ -1187,8 +746,6 @@ Export VOLCENGINE_API_KEY before starting Morph. Audio is optional in setup;
 no model is configured by default, and audio_gen is registered only when
 model.audio.model is nonempty. It never falls back to text, image or video.
 Custom gateways can use provider = "custom" with adapter = "volcengine-audio".
-CLI and FastCGI use the same audio model and tool configuration. FastCGI serves
-generated audio through each user's authenticated output-file endpoints.
 
 The adapter uses the synchronous Ark POST /contents/generations endpoint.
 It targets Seed Audio 1.5, not the legacy Seed Audio 1.0 OpenSpeech protocol.
@@ -1483,8 +1040,6 @@ Workspace, task, and configuration tools include:
 	tasks		Create and manage scheduled tasks and the inbox.
 	tool_create	Create or update a dynamic JavaScript tool.
 	ask_user		Ask the user a question and wait for an answer.
-			Web questions and choice labels display Markdown; stored
-			questions and submitted choices keep the original source.
 
 Collaboration tools include:
 
@@ -1666,6 +1221,29 @@ precedence. In its absence, the runtime maps the legacy settings to Ask.
 Use /permissions to select another preset and /permissions list to inspect
 saved grants.
 
+Tool recovery						*morph-tool-recovery*
+
+A tool can mark a request safe to replay after a rate limit refusal or
+other transient failure. Morph waits 250 ms before the first retry and
+500 ms before the second, subject to cancellation and the deadline.
+A rejected generation parameter allows one corrected attempt.
+An unchanged invalid request cannot run again. Access, credential or quota
+failures require user action. Fatal errors stop automatic retries.
+
+For uncertain delivery, check the original job before doing anything else.
+Use vid_gen with action=list and the original model, then action=resume with
+the saved task_id to collect it. A missing task ID does not establish that
+submission failed. Check the provider. An existing job may still finish.
+
+A content review refusal stops the affected generation. Do not reword it,
+switch models or delegate it again in the same turn. To start a new attempt,
+replace a rejected real-person reference, or change the creative content
+after a copyright refusal. Other review refusals require an explicit
+Submit once response when prompted. Cancel or an unavailable prompt keeps
+the submission blocked. The conversation retains fingerprints across restarts.
+Renaming a rejected local file does not change its fingerprint. Remote
+references are matched by their supplied identifiers.
+
 ==============================================================================
 CHECKPOINTS AND REWIND				*morph-checkpoints*
 
@@ -1777,8 +1355,8 @@ blocked even when the tool call is approved. Source validation evaluates top-lev
 JavaScript inside the same sandbox used for execution.
 
 There is no separate dynamic-tool capability list or command/network allowlist.
-Image, Canvas and WebAssembly APIs are available; their system effects remain
-subject to the process sandbox. morph.tool.call is not implemented yet.
+The image, morph.canvas and WebAssembly APIs remain subject to the process
+sandbox. morph.tool.call is not implemented yet.
 [dynamic_tools] retains enablement, storage, lifetime, approval-routing and
 execution-limit settings. create_requires_approval and promote_requires_approval
 route their management actions through the shared permission policy, including
@@ -1787,7 +1365,7 @@ Full's existing authority.
 Migration: remove dynamic_tools.mode and the [dynamic_tools.local] /
 [dynamic_tools.server] tables from old configurations. They are rejected with a
 migration error. Configure access and review under [permissions], and directory
-roots under [[react.permission_profiles]]. CLI and FastCGI share these rules.
+roots under [[react.permission_profiles]].
 
 See docs/quickjs-tools.md for the full API surface and sandbox details.
 
@@ -1811,8 +1389,7 @@ Bundled resources are resolved from the executable's directory, independently
 of the working directory: build/bin/morph uses build/share/morph, and an
 installed <prefix>/bin/morph uses <prefix>/share/morph. The bundled morph-usage
 skill reads ../../morph.txt relative to its activated skill directory. A source
-checkout's skills/morph-usage reads ../../docs/morph.txt instead. The FastCGI
-and Web manual, morph-fastcgi.txt, lives beside morph.txt in both layouts.
+checkout's skills/morph-usage reads ../../docs/morph.txt instead.
 Resolve these paths against the skill directory, not the current working
 directory.
 
@@ -2000,8 +1577,9 @@ deadlines, model usage/budgets and explicit hook denials still apply.
 TOOL CONCURRENCY					*morph-concurrency*
 
 Use a group to limit simultaneous tool calls from conversations and subagents.
-For example, share a GPU across CLI and FastCGI and limit video API calls
-within each process. The optional vid_depth extension already declares gpu.
+For example, share a GPU across processes on the same host and limit video
+API calls within each process. The optional vid_depth extension already
+declares gpu.
 
 	[concurrency.groups.gpu]
 	max_concurrency = 1
@@ -2061,7 +1639,7 @@ Video Depth Anything Small to estimate relative scene depth. It writes a
 silent grayscale MP4. Nearby objects, occlusion and camera motion remain
 visible while colors and surface detail are reduced.
 
-In Chat, ask for a depth video from a local file. Example tool arguments:
+Ask Morph for a depth video from a local file. Example tool arguments:
 
 	{"video":"shot.mp4","resolution":"720p","start_time":1,"duration":5}
 
@@ -2069,12 +1647,7 @@ Choose 480p or 720p (default). start_time and duration are optional seconds.
 Set device under [ext.plugins.vid_depth.config] to "auto" (default), "cuda",
 "mps" or "cpu". Auto selects CUDA, then MPS, then CPU by availability.
 The host checks read and write access. Processing uses the shared gpu group
-with a one-call tool ceiling. On your editable Canvas select an unlocked
-video and open Depth, or drag its output port to empty space and choose
-Extract video depth. Choose settings and click Extract depth. This creates
-a separate step and runs it through the owning Chat. Connect the resulting
-video as a reference to a video generation step, optionally
-adding a character image. The original stays available.
+with a one-call tool ceiling.
 
 Extraction runs locally. A later vid_gen call using reference_videos uploads
 the depth video when required by the provider. Check the selected model's

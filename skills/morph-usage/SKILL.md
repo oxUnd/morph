@@ -82,6 +82,9 @@ Do not assume an older installed binary supports unreleased source changes.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
   Footer permission refreshes must allow a new message to start; policy changes
   retain their active-work restrictions.
+- Retry limits, uncertain submissions and content review use
+  `*morph-tool-recovery*` in `morph.txt`. For Canvas status and recovery
+  controls, see `*morph-web-canvas*` in `morph-fastcgi.txt`.
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).
   Asynchronous notifications do not suspend process output/exit collection.

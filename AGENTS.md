@@ -33,17 +33,23 @@
 
 ## Documentation Sync
 
-- Every change to user-visible behavior must check the corresponding sections
-  of [the manual](docs/morph.txt) and the bundled
+- Keep [morph.txt](docs/morph.txt) specific to the core and CLI. It owns
+  shared configuration, models, tools, permissions and runtime behavior.
+- Keep FastCGI and Web behavior in [morph-fastcgi.txt](docs/morph-fastcgi.txt),
+  including browser UI, Canvas workflows, Web-only tools, HTTP APIs and
+  deployment. A Web-only change must leave `docs/morph.txt` untouched.
+- For changes spanning both, document each behavior once in its owning manual.
+  Link from the Web manual to the relevant core tag for shared behavior.
+  Do not copy sections between manuals.
+- For every user-visible change, check the applicable manual and the bundled
   [morph-usage skill](skills/morph-usage/SKILL.md), including its
   [configuration reference](skills/morph-usage/references/configuration.md).
-  Update all affected content in the same change; documentation synchronization
-  is part of completion, not a follow-up task.
+  Update affected sections and routing links in the same change.
 - This includes added, renamed or removed tools, commands, configuration keys,
   defaults, permissions, workflows and troubleshooting behavior. Describe the
   implemented behavior and remove obsolete instructions and examples.
 - Keep manual tags and skill routing links consistent. When renaming or removing
-  a feature, search the manual and the entire morph-usage directory for stale
+  a feature, search both manuals and the entire morph-usage directory for stale
   names, anchors and examples. Verify commands, settings and examples against
   the current implementation and schema before claiming the docs are current.
 

@@ -538,8 +538,8 @@ type. It has no free-text model input. Steps save settings.model_key; execution
 validates every selected option before admitting a run, then selects its complete
 connection through Chat tools and child agents. Unknown/removed keys and old raw-model
 settings require a new configured choice. Canvas never starts a separate LLM loop
-or hidden conversation. Model metadata excludes credentials
-and endpoints. Catalog failures disable the select and offer Retry.
+or hidden conversation. Model metadata excludes credentials, endpoints and
+model instructions. Catalog failures disable the select and offer Retry.
 
 Creation/settings selectors open a page-owned list directly below the field,
 with matching width and left alignment; long lists scroll in the available
@@ -812,26 +812,10 @@ Until a successful apply, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
-Chat, CLI and Canvas share tool recovery checks. A tool can explicitly mark
-a request safe to replay, for example after a rate limit refusal. Morph waits
-250 ms and then 500 ms for at most two retries, subject to cancellation and
-the deadline. A rejected generation parameter allows one corrected attempt.
-An unchanged invalid request cannot run again. Access, credential or quota
-failures require user action. Fatal errors stop automatic retries.
-
-For uncertain delivery, check the original job before doing anything else.
-Use vid_gen with action=list and the original model, then action=resume with
-the saved task_id to collect it. A missing task ID does not establish that
-submission failed. Check the provider. An existing job may still finish.
-
-A content review refusal stops the affected generation. Do not reword it,
-switch models or delegate it again in the same turn. To start a new attempt,
-replace a rejected real-person reference, or change the creative content
-after a copyright refusal. Other review refusals require an explicit
-Submit once response when prompted. Cancel or an unavailable prompt keeps
-the submission blocked. The conversation retains fingerprints across restarts.
-Renaming a rejected local file does not change its fingerprint. Remote
-references are matched by their supplied identifiers.
+For retry limits, uncertain submissions and content review, see
+|morph-tool-recovery| in morph.txt. A claimed Canvas step requires the
+original reference paths. To replace a rejected input, connect the new
+reference before starting another run.
 
 An empty generation preview shows an alert for a review refusal and a
 pause icon for a step blocked by that refusal. The reason stays visible
@@ -1221,7 +1205,19 @@ with each in-memory draft across navigation; failed sends preserve them.
 Successful sends clear only submitted attachments, preserving concurrent edits.
 The same workflow supports queued feedback during execution.
 
-Type @ in the composer to find files by name or path. Attached files appear
+Type @ in the composer to find files, cards, frames, entire canvases and
+synced templates. Inserting a reference leaves the draft unsent. File links
+use morph-file://workspace/path or morph-file://output/path.
+Use morph-canvas://session-id/card-id for a card or frame. Omit the card ID
+for the entire canvas, or use morph-canvas://card-id in the current
+conversation. Append ?version=version-id to pin a specific generation result.
+Synced templates use morph-canvas://session-id/templates/template-id with
+an optional /card-id. At submission FastCGI checks access, resolves frames
+and copies shared media into the receiving user's workspace when needed.
+Limits are 64 references, 16 distinct files and 2 MiB of resolved context.
+History shows names and links and hides model-only resource data.
+
+Search for files by name or path. Attached files appear
 first, followed by current-session uploads and outputs. Load earlier files
 pages through older conversation files; only loaded files are filtered.
 The list shows at most 20 matches; type more to narrow it. Arrow keys select,
@@ -1231,7 +1227,7 @@ do not trigger suggestions, and composing text with an IME never submits it.
 File tags retain their exact root/path across draft navigation and sent history.
 In the feed, tags open the existing file preview. Files attached to this message
 also appear below it; earlier files mentioned inline are not repeated there.
-Attachments and mentions share the 16 distinct-file limit and normal permissions.
+Attachments and mentions share the same file limit and permissions.
 Model-only file context maps each root/relative_path to its resolved native path.
 
 Paste a copied image or screenshot into the input with Cmd+V (macOS) or Ctrl+V.
