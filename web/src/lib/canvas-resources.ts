@@ -1,3 +1,4 @@
+import type { CanvasQuestion } from "@/lib/canvas-question";
 import type { CanvasDocument } from "./canvas";
 
 export interface CanvasResource<
@@ -22,6 +23,7 @@ export interface CanvasRunRequest {
 }
 
 export interface CanvasRunState {
+  questions?: CanvasQuestion[];
   turn_id?: string;
   status: "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
   completed: number;

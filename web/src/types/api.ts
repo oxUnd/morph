@@ -1,3 +1,4 @@
+import type { CanvasQuestion } from "@/lib/canvas-question";
 export interface HealthResponse {
   status: string;
   setup_required: boolean;
@@ -41,6 +42,7 @@ export interface SessionListResponse {
 export type ResponseRating = "up" | "down" | null;
 
 export interface SessionMessage {
+  canvas_questions?: CanvasQuestion[];
   feedback_id?: string;
   feedback_rating?: ResponseRating;
   id: string | number;

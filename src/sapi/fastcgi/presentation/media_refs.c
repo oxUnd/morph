@@ -1,4 +1,7 @@
 #include "sapi/fastcgi/presentation/media_refs.h"
+#include "persistence/orm/fcgi_canvas_resources.h"
+#include "persistence/orm/fcgi_canvas_board.h"
+#include "sapi/fastcgi/services/canvas_run_document.h"
 #include <nb/cleanup.h>
 #include <nb/file.h>
 #include "sapi/fastcgi/services/turn_job_internal.h"
@@ -361,6 +364,85 @@ static int history_generation_bind(struct session_store *store, const char *user
 	return json ? store_artifact_generation_set(store, user, artifact_id, json) : NB_ERR_NOMEM;
 }
 
+static int history_questions(struct session_store *store, const char *user, const char *session,
+			     cJSON *history)
+{
+	cJSON *runs NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	cJSON *message;
+	cJSON_ArrayForEach (message, cJSON_GetObjectItemCaseSensitive(history, "items")) {
+		const char *content = media_string(message, "content");
+		const char *turn = media_string(message, "turn_id");
+		if (!*turn || strcmp(media_string(message, "role"), "user") ||
+		    (strncmp(content, "Canvas request:", strlen("Canvas request:")) &&
+		     strncmp(content, "Generate the selected Canvas workflow (",
+			     strlen("Generate the selected Canvas workflow ("))))
+			continue;
+
+		if (!runs) {
+			char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
+			if (canvas_resource_list(store, session, user, "run", &json))
+				return NB_OK;
+
+			runs = cJSON_Parse(json);
+			if (!runs)
+				return NB_ERR_NOMEM;
+		}
+
+		const cJSON *record;
+		cJSON_ArrayForEach (record, cJSON_GetObjectItemCaseSensitive(runs, "items")) {
+			cJSON *plan = cJSON_GetObjectItemCaseSensitive(record, "value");
+			if (strcmp(media_string(plan, "turn_id"), turn))
+				continue;
+
+			if (!cJSON_GetObjectItemCaseSensitive(plan, "questions")) {
+				if (!document) {
+					struct fcgi_canvas_board board
+						NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
+					if (canvas_board_get(store, session, user, &board))
+						return NB_OK;
+
+					document = cJSON_Parse(board.document);
+				}
+
+				if (!document || canvas_run_questions(document, plan, true))
+					return NB_ERR_NOMEM;
+			}
+
+			cJSON *questions NB_CLEANUP(cJSON_DeleteOwner) =
+				cJSON_DetachItemFromObjectCaseSensitive(plan, "questions");
+			if (cJSON_GetArraySize(questions)) {
+				nb_buf display NB_CLEANUP(nb_buf_cleanup) = {0};
+				const cJSON *entry;
+				cJSON_ArrayForEach (entry, questions) {
+					if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(
+						    entry, "target")))
+						continue;
+
+					const char *prompt = media_string(entry, "prompt");
+					if (*prompt && !nb_buf_printf(&display, "%s%s",
+								     display.len ? "\n\n" : "", prompt))
+						return NB_ERR_NOMEM;
+				}
+
+				if (display.len && !cJSON_SetValuestring(
+					    cJSON_GetObjectItemCaseSensitive(message, "content"),
+					    nb_buf_cstr(&display)))
+					return NB_ERR_NOMEM;
+
+				if (!cJSON_AddItemToObject(message, "canvas_questions", questions))
+					return NB_ERR_NOMEM;
+
+				questions = NULL;
+			}
+
+			break;
+		}
+	}
+
+	return NB_OK;
+}
+
 static int history_canvas_inputs(cJSON *history)
 {
 	cJSON *message;
@@ -395,13 +477,8 @@ static int history_canvas_inputs(cJSON *history)
 		if (!cJSON_IsNumber(total) || strcmp(media_string(plan, "execution"), "chat"))
 			continue;
 
-		nb_buf display NB_CLEANUP(nb_buf_cleanup) = {0};
-		if (!nb_buf_printf(&display, "Generate the selected Canvas workflow (%d steps).",
-				   total->valueint))
-			return NB_ERR_NOMEM;
-
 		cJSON_DeleteItemFromObjectCaseSensitive(message, "content");
-		if (!cJSON_AddStringToObject(message, "content", nb_buf_cstr(&display)))
+		if (!cJSON_AddStringToObject(message, "content", "Canvas request:"))
 			return NB_ERR_NOMEM;
 	}
 
@@ -413,6 +490,9 @@ int fcgi_media_history_enrich(struct fcgi_bridge *bridge, struct session_store *
 {
 	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
 	int rc = history_canvas_inputs(history);
+	if (!rc)
+		rc = history_questions(store, user, session, history);
+
 	if (!rc)
 		rc = store_artifact_list_json(store, user, session, &json);
 	if (rc)

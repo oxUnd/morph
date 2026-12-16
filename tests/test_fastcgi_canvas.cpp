@@ -1851,3 +1851,50 @@ TEST_F(FastcgiCanvasToolTest, RejectsInvalidArgumentsWithCorrectableDiagnostics)
 		{"op":"rename","node_id":"@poster","name":"Title"}])"), NB_OK);
 	EXPECT_NE(Document(), before);
 }
+
+TEST(FastcgiCanvasQuestions, RestoresOriginalBatchWithoutReadingEditedPrompt)
+{
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+		"items":[{"id":"cover","modality":"image","prompt":"Changed later",
+			"versions":[{"turn_id":"worker","prompt":"Original cover",
+				     "settings":{"count":1}}]}]})");
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+		"request":{"node_ids":["cover"]},
+		"steps":[{"node_id":"cover","turn_id":"worker","variant_total":3}]})");
+	ASSERT_NE(document, nullptr);
+	ASSERT_NE(plan, nullptr);
+	ASSERT_EQ(canvas_run_questions(document, plan, true), NB_OK);
+	const cJSON *questions = cJSON_GetObjectItemCaseSensitive(plan, "questions");
+	ASSERT_EQ(cJSON_GetArraySize(questions), 1);
+	const cJSON *entry = questions->child;
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "prompt")),
+		     "Original cover");
+	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(entry, "settings");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(settings, "count")), 3);
+}
+
+TEST(FastcgiCanvasQuestions, SnapshotsFixedReferencesAndSkipsStaleInputs)
+{
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+		"items":[{"id":"cover","kind":"generation","modality":"image",
+			  "prompt":"Cover","settings":{"count":3}},
+			 {"id":"ref","kind":"file","file":{"name":"ref.png"}},
+			 {"id":"source","kind":"generation","output_ids":["old"]},
+			 {"id":"old","kind":"file","file":{"name":"old.png"}}],
+		"edges":[{"source":"ref","target":"cover"},{"source":"source","target":"cover"}]
+	})");
+	cJSON *plan NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({
+		"request":{"node_ids":["cover"]},
+		"steps":[{"node_id":"source","status":"pending"},{"node_id":"cover"}]})");
+	ASSERT_NE(document, nullptr);
+	ASSERT_NE(plan, nullptr);
+	ASSERT_EQ(canvas_run_questions(document, plan, false), NB_OK);
+	const cJSON *questions = cJSON_GetObjectItemCaseSensitive(plan, "questions");
+	ASSERT_EQ(cJSON_GetArraySize(questions), 2);
+	const cJSON *entry = cJSON_GetArrayItem(questions, 1);
+	EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "target")));
+	const cJSON *refs = cJSON_GetObjectItemCaseSensitive(entry, "references");
+	ASSERT_EQ(cJSON_GetArraySize(refs), 1);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(refs->child, "name")),
+		     "ref.png");
+}

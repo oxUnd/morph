@@ -1,6 +1,7 @@
 import { msg } from "@/i18n";
 import type { SessionMessage } from "@/types/api";
 import { agentMailItems } from "./agent-mail";
+import { questionText } from "./canvas-question";
 import { fileMessageDisplay } from "./message-files";
 import { completedPlanItems, type PlanState, planStateAfterResult } from "./plan-state";
 import type { StreamItem } from "./stream-reducer";
@@ -42,7 +43,8 @@ export function historyItems(messages: SessionMessage[]): StreamItem[] {
         kind: "user",
         id,
         turnId,
-        text: fileMessageDisplay(message.content),
+        text: questionText(message.canvas_questions, fileMessageDisplay(message.content)),
+        questions: message.canvas_questions,
         delivery: "delivered",
         feedback: payload.source === "user",
       });
@@ -214,7 +216,12 @@ function overlayItem(stored: StreamItem, live: StreamItem): StreamItem {
       feedbackRating: stored.feedbackId ? stored.feedbackRating : live.feedbackRating,
     };
   if (stored.kind === "user" && live.kind === "user")
-    return { ...live, delivery: "delivered", feedback: stored.feedback };
+    return {
+      ...live,
+      questions: stored.questions ?? live.questions,
+      delivery: "delivered",
+      feedback: stored.feedback,
+    };
   return live;
 }
 

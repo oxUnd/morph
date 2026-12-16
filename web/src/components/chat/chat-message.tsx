@@ -2,12 +2,14 @@ import { FileLink } from "@/components/files/file-link";
 import { Markdown } from "@/components/markdown";
 import { useMessages, valueLabel } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
+import type { CanvasQuestion } from "@/lib/canvas-question";
 import { messageResources, resourceMentions } from "@/lib/input-resources";
 import { fileMessageDisplay, messageFiles } from "@/lib/message-files";
 import { type QuotedReply, quotedMessage } from "@/lib/quoted-reply";
 import type { StreamItem } from "@/lib/stream-reducer";
 import { cn } from "@/lib/utils";
 import type { ResponseRating } from "@/types/api";
+import { CanvasQuestionBody } from "./canvas-question";
 import { ResourceIcon, ResourceLink } from "./resource-link";
 import { ResponseActions } from "./response-actions";
 
@@ -33,6 +35,7 @@ function UserMessageText({ text }: { text: string }) {
 
 export function ChatMessage({
   author,
+  questions,
   label,
   content,
   delivery,
@@ -44,6 +47,7 @@ export function ChatMessage({
   onQuote,
 }: {
   author: string;
+  questions?: CanvasQuestion[];
   label?: string;
   content: string;
   feedback?: boolean;
@@ -67,6 +71,9 @@ export function ChatMessage({
     >
       <div className="mb-1.5 flex h-6 items-center gap-2 text-xs">
         <span className="font-medium">{label || (user ? t("common.you") : "Morph")}</span>
+        {user && !!questions?.length && (
+          <span className="text-caption text-muted-foreground">· {t("chat.canvasOrigin")}</span>
+        )}
         {user && delivery && (delivery !== "delivered" || feedback) && (
           <span className="text-caption text-muted-foreground">
             {delivery === "delivered"
@@ -80,7 +87,11 @@ export function ChatMessage({
         )}
       </div>
       {user ? (
-        <UserMessageBody content={content} sessionId={sessionId} />
+        questions?.length ? (
+          <CanvasQuestionBody questions={questions} sessionId={sessionId} />
+        ) : (
+          <UserMessageBody content={content} sessionId={sessionId} />
+        )
       ) : (
         <>
           <Markdown content={content} />

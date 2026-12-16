@@ -172,6 +172,136 @@ static const cJSON *run_file(const cJSON *document, const cJSON *item)
 	return id ? cJSON_GetObjectItemCaseSensitive(run_item(document, id), "file") : NULL;
 }
 
+static const cJSON *question_version(const cJSON *node, const char *key, const char *id)
+{
+	const cJSON *version;
+	cJSON_ArrayForEach (version, cJSON_GetObjectItemCaseSensitive(node, "versions")) {
+		if (*id && !strcmp(run_text(version, key), id))
+			return version;
+	}
+
+	return NULL;
+}
+
+static bool question_reference(cJSON *refs, const cJSON *file)
+{
+	if (!file)
+		return true;
+
+	cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(file, true);
+	if (!copy)
+		return false;
+
+	cJSON_DeleteItemFromObjectCaseSensitive(copy, "generation");
+	if (!cJSON_AddItemToArray(refs, copy))
+		return false;
+
+	copy = NULL;
+	return true;
+}
+
+static bool question_inputs(const cJSON *document, const cJSON *plan, const char *id,
+			    const cJSON *node, cJSON *refs)
+{
+	const cJSON *request = cJSON_GetObjectItemCaseSensitive(plan, "request");
+	if (!strcmp(id, run_text(request, "revision_node"))) {
+		const cJSON *version = question_version(node, "id",
+						       run_text(request, "revision_version"));
+		const cJSON *item = run_item(document, run_text(version, "file_id"));
+		if (!question_reference(refs, run_file(document, item)))
+			return false;
+	}
+
+	const cJSON *edge;
+	cJSON_ArrayForEach (edge, cJSON_GetObjectItemCaseSensitive(document, "edges")) {
+		if (strcmp(run_text(edge, "target"), id))
+			continue;
+
+		const char *source = run_text(edge, "source");
+		const cJSON *input = run_item(document, source);
+		if (!strcmp(run_text(input, "kind"), "generation")) {
+			const cJSON *step;
+			cJSON_ArrayForEach (step, cJSON_GetObjectItemCaseSensitive(plan, "steps")) {
+				if (!strcmp(run_text(step, "node_id"), source))
+					break;
+			}
+
+			if (step && strcmp(run_text(step, "status"), "reused"))
+				continue;
+		}
+
+		if (!question_reference(refs, run_file(document, input)))
+			return false;
+	}
+
+	return true;
+}
+
+int canvas_run_questions(const cJSON *document, cJSON *plan, bool historical)
+{
+	const cJSON *request = cJSON_GetObjectItemCaseSensitive(plan, "request");
+	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
+	cJSON *questions = cJSON_AddArrayToObject(plan, "questions");
+	if (!questions)
+		return NB_ERR_NOMEM;
+
+	const cJSON *step;
+	cJSON_ArrayForEach (step, cJSON_GetObjectItemCaseSensitive(plan, "steps")) {
+		const char *id = run_text(step, "node_id");
+		const cJSON *node = run_item(document, id);
+		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(node, "versions");
+		const cJSON *input = node;
+		if (historical) {
+			input = question_version(node, "turn_id", run_text(step, "turn_id"));
+			if (!input)
+				input = question_version(node, "turn_id", run_text(plan, "turn_id"));
+
+			if (!input && node &&
+			    cJSON_IsString(cJSON_GetObjectItemCaseSensitive(step, "prompt")))
+				input = step;
+		}
+
+		if (!input || !strcmp(run_text(step, "status"), "reused"))
+			continue;
+
+		cJSON *entry NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		cJSON *refs = entry ? cJSON_AddArrayToObject(entry, "references") : NULL;
+		const cJSON *settings = cJSON_GetObjectItemCaseSensitive(input, "settings");
+		cJSON *options NB_CLEANUP(cJSON_DeleteOwner) =
+			settings ? cJSON_Duplicate(settings, true) : cJSON_CreateObject();
+		if (!options)
+			return NB_ERR_NOMEM;
+
+		/* Each worker retains count=1. The run owns the original batch size. */
+		const cJSON *total = cJSON_GetObjectItemCaseSensitive(step, "variant_total");
+		if (historical && cJSON_IsNumber(total) && total->valueint > 1) {
+			cJSON_DeleteItemFromObjectCaseSensitive(options, "count");
+			if (!cJSON_AddNumberToObject(options, "count", total->valueint))
+				return NB_ERR_NOMEM;
+		}
+
+		bool again = !historical && (cJSON_GetArraySize(versions) ||
+					     *run_text(request, "retry_of"));
+		if (!refs ||
+		    !cJSON_AddStringToObject(entry, "node_id", id) ||
+		    !cJSON_AddStringToObject(entry, "modality", run_text(node, "modality")) ||
+		    !cJSON_AddStringToObject(entry, "prompt", run_text(input, "prompt")) ||
+		    !cJSON_AddBoolToObject(entry, "target", run_contains(targets, id)) ||
+		    !cJSON_AddBoolToObject(entry, "again", again) ||
+		    (!historical && !question_inputs(document, plan, id, node, refs)) ||
+		    !cJSON_AddItemToObject(entry, "settings", options))
+			return NB_ERR_NOMEM;
+
+		options = NULL;
+		if (!cJSON_AddItemToArray(questions, entry))
+			return NB_ERR_NOMEM;
+
+		entry = NULL;
+	}
+
+	return NB_OK;
+}
+
 static int run_fingerprint(const cJSON *document, const char *node_id, bool outputs,
 			   bool fixed, char out[65])
 {

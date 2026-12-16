@@ -77,3 +77,73 @@ it("restores inline file tags with exact preview targets and lists only this mes
   expect(screen.queryByRole("list", { name: "Message attachments" })).toBeNull();
   expect(screen.getByRole("button", { name: "@report.pdf" })).toBeTruthy();
 });
+
+it("shows the requested output before upstream prompts and locates its card", () => {
+  const reveal = vi.fn();
+  const base = {
+    node_id: "cover",
+    modality: "image" as const,
+    target: false,
+    again: false,
+    prompt: "Make the cover",
+    references: [],
+    settings: { ratio: "1:1", count: 3 },
+  };
+  const video = {
+    ...base,
+    node_id: "motion",
+    modality: "video" as const,
+    target: true,
+    again: true,
+    prompt: "Animate the cover",
+    settings: { duration: 5 },
+  };
+  render(
+    <CanvasContext
+      value={{
+        sessionId: "ses_owner",
+        visible: false,
+        open: vi.fn(),
+        close: vi.fn(),
+        addFile: vi.fn(),
+        reveal,
+      }}
+    >
+      <ChatMessage author="user" content="internal text" questions={[base, video]} />
+    </CanvasContext>,
+  );
+  expect(screen.queryByText("internal text")).toBeNull();
+  expect(screen.getByText("Animate the cover").closest("details")).toBeNull();
+  expect(screen.getByText(/Generate again.*5 s/)).toBeTruthy();
+  const links = screen.getAllByRole("button", { name: "Locate on Canvas" });
+  expect(links[0]?.closest("details")).toBeNull();
+  fireEvent.click(links[0]);
+  expect(reveal).toHaveBeenCalledWith("morph-canvas://ses_owner/motion");
+  fireEvent.click(screen.getByText("Upstream steps (1)"));
+  expect(screen.getByText(/1:1.*Images × 3/).closest("details")?.open).toBe(true);
+});
+
+it("expands long canvas prompts and preserves numbered edits", () => {
+  const prompt = `${"Surface texture. ".repeat(22)}Finish in silver.`;
+  render(
+    <ChatMessage
+      author="user"
+      content={prompt}
+      questions={[
+        {
+          node_id: "edit",
+          modality: "image",
+          target: true,
+          again: false,
+          prompt,
+          references: [],
+          settings: { operation: "inpaint", edits: [{ id: "1", label: "Keep the logo" }] },
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText("Keep the logo")).toBeTruthy();
+  expect(screen.queryByText(prompt)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show full prompt" }));
+  expect(screen.getByText(prompt)).toBeTruthy();
+});

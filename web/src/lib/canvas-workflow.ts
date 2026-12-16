@@ -658,7 +658,7 @@ export class CanvasWorkflow {
         });
       const record = await canvasRequest(request, deadline.signal);
       if (record.value.turn_id)
-        this.stream.observeCanvasTurn(record.value.turn_id, record.value.total);
+        this.stream.observeCanvasTurn(record.value.turn_id, record.value.questions);
       this.acceptRemote(record);
     } catch (error) {
       this.update({

@@ -1,4 +1,5 @@
 import { msg } from "@/i18n";
+import type { CanvasQuestion } from "@/lib/canvas-question";
 import type {
   ArtifactData,
   AskUserData,
@@ -40,6 +41,7 @@ export type StreamItem = (
   | CompletedPlanItem
   | {
       kind: "user";
+      questions?: CanvasQuestion[];
       id: string;
       text: string;
       turnId: string | null;
@@ -136,7 +138,13 @@ export type StreamAction =
   | { type: "reset" }
   | { type: "connection"; connection: ConnectionState }
   | { type: "event"; eventId: number; event: SessionEvent; receivedAt?: number | null }
-  | { type: "user"; text: string; id?: string; turnId?: string | null }
+  | {
+      type: "user";
+      questions?: CanvasQuestion[];
+      text: string;
+      id?: string;
+      turnId?: string | null;
+    }
   | { type: "accepted"; id: string; turnId: string; feedback: boolean; finished?: boolean }
   | { type: "remove_user"; id: string }
   | { type: "send_error"; message: string }
@@ -807,6 +815,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
           {
             kind: "user",
             id: action.id ?? nextId("user"),
+            questions: action.questions,
             text: action.text,
             turnId: action.turnId ?? null,
             delivery: "sending",

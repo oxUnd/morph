@@ -617,6 +617,9 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 		snprintf(error->message, sizeof(error->message),
 			 "A saved dependency or variant changed. Inspect the board and start a new run.");
 
+	if (!rc && !preview)
+		rc = canvas_run_questions(document, plan, false);
+
 	if (rc == NB_OK)
 		rc = execution_models_validate(bridge, session, actor, document, plan, request,
 					       preview, error);
@@ -738,23 +741,16 @@ int canvas_execution_bind(struct session_store *store, const char *session, cons
 	return NB_ERR_AGAIN;
 }
 
-static int execution_title_input(struct session_store *store, const char *session,
-				 const char *actor, const cJSON *value, nb_buf *intent)
+static int execution_title_input(const cJSON *value, nb_buf *intent)
 {
-	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
-	int rc = canvas_board_get(store, session, actor, &board);
-	if (rc)
-		return rc;
+	const cJSON *node;
+	cJSON_ArrayForEach (node, cJSON_GetObjectItemCaseSensitive(value, "questions")) {
+		if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "target")))
+			continue;
 
-	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
-	const cJSON *request = cJSON_GetObjectItemCaseSensitive(value, "request");
-	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
-	for (const cJSON *target = targets ? targets->child : NULL; target; target = target->next) {
-		const char *id = cJSON_GetStringValue(target);
-		const cJSON *node = id ? execution_node(document, id) : NULL;
-		if (!node || !nb_buf_printf(intent, "%s: %s\n", execution_text(node, "modality"),
-					  execution_text(node, "prompt")))
-			return node ? NB_ERR_NOMEM : NB_ERR_NOT_FOUND;
+		if (!nb_buf_printf(intent, "%s: %s\n", execution_text(node, "modality"),
+				   execution_text(node, "prompt")))
+			return NB_ERR_NOMEM;
 
 		const cJSON *edits = cJSON_GetObjectItemCaseSensitive(
 			cJSON_GetObjectItemCaseSensitive(node, "settings"), "edits");
@@ -787,7 +783,7 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 	nb_buf display NB_CLEANUP(nb_buf_destroy) = {0};
 	nb_buf key NB_CLEANUP(nb_buf_destroy) = {0};
 	nb_buf title_input NB_CLEANUP(nb_buf_destroy) = {0};
-	rc = execution_title_input(store, session, actor, value, &title_input);
+	rc = execution_title_input(value, &title_input);
 	if (rc)
 		return rc;
 
@@ -795,14 +791,14 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 	if (!summary)
 		return NB_ERR_NOMEM;
 
+	cJSON_DeleteItemFromObjectCaseSensitive(summary, "questions");
 	cJSON *steps = cJSON_GetObjectItemCaseSensitive(summary, "steps");
 	for (cJSON *step = steps ? steps->child : NULL; step; step = step->next)
 		cJSON_DeleteItemFromObjectCaseSensitive(step, "follow_controls");
 
 	char *plan NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(summary);
 	if (!plan || !nb_buf_printf(&key, "canvas:%s", id) ||
-	    !nb_buf_printf(&display, "Generate the selected Canvas workflow (%d steps).",
-			   execution_integer(value, "total")) ||
+	    !nb_buf_printf(&display, "Canvas request:\n%s", nb_buf_cstr(&title_input)) ||
 	    !nb_buf_printf(
 		    &prompt,
 		    "Execute this Canvas request in this conversation. Chat is the only generation "

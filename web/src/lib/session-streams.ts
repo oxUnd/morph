@@ -1,4 +1,5 @@
 import { msg } from "@/i18n";
+import { type CanvasQuestion, questionText } from "@/lib/canvas-question";
 import { AgentStream, readAgentEvent } from "./agent-stream";
 import { api, errorMessage } from "./api";
 import { authHeaders, clearAuth } from "./auth";
@@ -394,12 +395,12 @@ export class SessionStream {
   };
   turnEnded = (id: string) => this.ended.has(id);
   turnOutcome = (id: string) => this.turnOutcomes.get(id);
-  observeCanvasTurn = (turnId: string, steps: number) => {
+  observeCanvasTurn = (turnId: string, questions?: CanvasQuestion[]) => {
     if (this.ended.has(turnId)) return;
-    const text = `Generate the selected Canvas workflow (${steps} steps).`;
+    const text = questionText(questions, msg("chat.canvasOrigin"));
     if (!this.view.state.items.some((item) => item.kind === "user" && item.turnId === turnId)) {
       const id = `canvas-${turnId}`;
-      this.dispatch({ type: "user", id, text });
+      this.dispatch({ type: "user", id, text, questions });
       this.dispatch({ type: "accepted", id, turnId, feedback: false });
     }
     if (!this.view.state.turnId)

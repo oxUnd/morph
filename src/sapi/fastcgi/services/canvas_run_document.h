@@ -15,6 +15,7 @@ int canvas_run_follow(struct fcgi_bridge *bridge, const char *actor, const cJSON
 int canvas_run_check_inputs(struct fcgi_bridge *bridge, const char *actor,
 			    const cJSON *document, const cJSON *steps, const cJSON *step);
 
+int canvas_run_questions(const cJSON *document, cJSON *plan, bool historical);
 int canvas_run_plan(struct fcgi_bridge *bridge, const char *actor, const cJSON *document,
 		    const cJSON *request, cJSON **out);
 int canvas_run_fixed_inputs(const cJSON *document, const char *node_id, char out[65]);

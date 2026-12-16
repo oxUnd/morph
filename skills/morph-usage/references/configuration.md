@@ -1602,6 +1602,14 @@ opposite side’s version to exchange the two. Narrow screens stack result detai
 **Details** shows the turn and available settings and parameters. Escape closes
 an open selector before closing the review.
 
+In Web Chat, **From Canvas** shows the requested prompt, numbered edits,
+available reference previews and generation settings saved at submission.
+Expand the full prompt or other steps to inspect a batch or its dependencies.
+**Locate on Canvas** opens the corresponding card if it still exists. Later
+card edits leave the saved request unchanged. Older runs can recover prompts
+and settings from retained versions matching the original turn. They may
+lack references or show only the source label when no version remains.
+
 Chat is the only generation execution entry point. Canvas starts a normal turn
 in its owning conversation, including an empty one; process/tool events and
 approvals remain in Chat. One ready output can run in the owning turn with a matching

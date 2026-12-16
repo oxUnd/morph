@@ -160,6 +160,7 @@ Do not assume an older installed binary supports unreleased source changes.
   linked video duration and image/video aspect ratio with manual overrides,
   per-clip and combined input duration checks, **Trim a copy** for long videos,
   queue and generation indicators with elapsed time in the current view,
+  Canvas prompt history, reference previews and **Locate on Canvas** in Chat,
   automatic dependency reuse, canvas_dependency_pending, floating workflow progress,
   review refusals and blocked dependencies on cards, Chat prompts and step navigation,
   collapsible generation controls, proportional image and video card heights and compact controls,

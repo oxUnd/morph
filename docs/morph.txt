@@ -842,6 +842,10 @@ Empty conversations show a Start a new task card with common commands. Clicking
 a command fills the composer; Enter runs it. The card disappears after the first
 message and returns for a new empty session.
 
+In Web Chat, a Canvas generation message shows the submitted prompt and
+settings. Expand long prompts or additional steps and use Locate on Canvas
+to find the source card. Older runs use retained matching versions when available.
+
 Turn messages, history and token totals commit atomically. History repair also
 commits atomically and rejects a stale proposal if history changes concurrently.
 Cancelling history preparation leaves stored history unchanged.

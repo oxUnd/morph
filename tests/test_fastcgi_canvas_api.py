@@ -791,7 +791,12 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         assert all(event[1] != 'canvas.turn.event' for event in stream.events), stream.events
         assert any(event[1] == 'tool_call' and event[2].get('tool') == 'spawn_agent' for event in stream.events), stream.events
         status, _, raw = call(endpoint, 'GET', f'/api/sessions/{session}/messages', extra=auth)
-        assert status == 200 and 'spawn_agent' in raw and 'Generate the selected Canvas workflow' in raw, (status, raw)
+        assert status == 200 and 'spawn_agent' in raw and 'Generate the selected Canvas workflow' not in raw, (status, raw)
+        question = next(item for item in json.loads(raw)['items']
+                        if item.get('turn_id') == turn and item.get('canvas_questions'))
+        assert question['content'] == 'Workflow combined', question
+        assert question['canvas_questions'] == run['value']['questions'], question
+        assert [q['prompt'] for q in question['canvas_questions'] if q['target']] == ['Workflow combined']
         status, _, raw = call(endpoint, 'GET', route + '/models', extra=auth)
         assert status == 200 and json.loads(raw)['model'] == 'api-test', (status, raw)
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
