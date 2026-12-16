@@ -264,7 +264,7 @@ uses newly generated inputs. It never shortens an input automatically.
 The first view fits the board up to 100%. The browser remembers zoom and
 pan separately for each conversation. These preferences stay local and do
 not change the shared board. Adding, duplicating and editing cards preserve
-the view. Locating a card pans only as needed, keeping the current zoom.
+the view. Search and reference links pan only as needed, keeping the current zoom.
 Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
 to deliberately refit the view, including zooming in on small boards.
 
@@ -290,9 +290,15 @@ inspection of the board.
 
 The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
-On wide canvases the bar sits at the top right when shown alone. Expand it
-and click a step name or its explanation to locate the card. Open Chat to
-answer questions or review approvals. Success clears after three seconds.
+On wide canvases the bar stays at the top right even when other alerts appear.
+On narrow canvases alerts stack below it. Expand the bar to see each step's
+status and any explanation indented below its name. When only
+one step fails without its own reason, its row shows the run error. Shared
+errors appear once above the steps. Click a step name or its explanation to
+close the details, leave branch focus and select the card. The view centers
+the card at the current zoom, keeping the title visible on oversized cards.
+Answer questions and review approvals in Chat. On narrow screens, use Close
+canvas to return to Chat. Success clears after three seconds.
 Failed runs keep their details and offer a retry for eligible unfinished steps.
 
 Video inputs and results fit the source aspect ratio once known. Resize the
@@ -745,9 +751,9 @@ before saving or running. Keep my conflicting changes favors local fields.
 Use saved board discards the local draft. Undo/redo rebases up to 50 tab-local
 entries and skips overwritten effects. Selection and viewport stay local.
 
-Save errors, workflow progress, recovery messages and collaboration notices
-float below the toolbar without moving or resizing the canvas. Scroll within
-the notifications to reach actions when several messages are visible.
+Save errors, recovery messages and collaboration notices float below the
+toolbar in a separate panel from workflow progress. Scroll within either
+panel to reach additional messages and actions. The canvas stays in place.
 
 IndexedDB keeps up to ten drafts per account and board for up to 30 days.
 Unsent edits coalesce into one retryable change set. Supported browsers gzip

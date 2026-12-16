@@ -940,8 +940,10 @@ describe("creative workspace integration", () => {
     expect(bar.queryByRole("progressbar")).toBeNull();
     send("mine");
     expect(await bar.findByText(label)).toBeTruthy();
-    fireEvent.click(bar.getByRole("button", { name: "View chat" }));
-    expect(screen.queryByRole("region", { name: "Canvas notifications" })).toBeNull();
+    expect(bar.queryByRole("button", { name: "View chat" })).toBeNull();
+    fireEvent.click(bar.getByText(label));
+    expect(bar.getByRole("button", { name: "Locate Brief" })).toBeTruthy();
+    expect(bar.queryByRole("button", { name: "View chat" })).toBeNull();
     unmount();
   });
   it("shows completed steps, locates the selected step and stops the workflow", async () => {
@@ -963,14 +965,128 @@ describe("creative workspace integration", () => {
       ],
     });
     const stop = vi.spyOn(runner, "cancel").mockResolvedValue(undefined);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Select Second" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select First" }), { key: "Enter" });
     const bar = within(await screen.findByRole("region", { name: "Canvas notifications" }));
     expect(bar.getByRole("progressbar").getAttribute("value")).toBe("1");
     fireEvent.click(bar.getByText("Running workflow"));
     fireEvent.click(bar.getByRole("button", { name: "Locate Second" }));
     expect(bar.queryByText("Second")).toBeNull();
+    expect(screen.getByRole("button", { name: "Select Second", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Select First", pressed: false })).toBeTruthy();
     fireEvent.click(bar.getByRole("button", { name: "Stop workflow" }));
     expect(stop).toHaveBeenCalledOnce();
+    unmount();
+  });
+  it("puts the sole failure under its card and locates it again after panning", async () => {
+    localStorage.setItem("morph.canvas.view.session", JSON.stringify({ x: 0, y: 0, zoom: 0.5 }));
+    const target = { ...completedText("a19", "group"), title: "Newsstand", x: 4000, y: 2000 };
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("other"), title: "Other" },
+      {
+        kind: "frame",
+        id: "group",
+        title: "Street",
+        collapsed: true,
+        x: 3900,
+        y: 1900,
+        width: 600,
+        height: 700,
+      },
+      target,
+    ]);
+    const error =
+      "Chat ended before all Canvas results were recorded. Check the conversation before retrying.";
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      remoteStatus: "failed",
+      error,
+      total: 1,
+      steps: [{ node_id: target.id, status: "failed" }],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Other" }), { key: "Enter" });
+    const area = screen.getByRole("application", { name: "Creative canvas" });
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const bar = within(screen.getByRole("region", { name: "Canvas notifications" }));
+    const toggle = bar.getByRole("button", { name: "Workflow failed" });
+    expect(screen.queryByRole("button", { name: "Select Newsstand" })).toBeNull();
+    fireEvent.click(toggle);
+    const row = bar.getByRole("button", { name: "Locate Newsstand" });
+    expect(bar.queryByRole("button", { name: "View chat" })).toBeNull();
+    expect(bar.getByText(error).closest("button")).toBe(row);
+    expect(bar.getByRole("button", { name: "Locate Newsstand", description: /Chat ended/ })).toBe(
+      row,
+    );
+    fireEvent.click(bar.getByText(error));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Select Newsstand", pressed: true })).toBeTruthy();
+    expect(document.activeElement).toBe(area);
+    const centered = world?.style.transform;
+    expect(centered).toBe("translate(-1640px, -760px) scale(0.5)");
+    fireEvent.wheel(area, { deltaX: 1000, deltaY: 900 });
+    expect(world?.style.transform).not.toBe(centered);
+    fireEvent.click(toggle);
+    fireEvent.click(bar.getByText("Newsstand"));
+    expect(world?.style.transform).toBe(centered);
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    unmount();
+  });
+  it("keeps the expanded workflow in its own panel when a canvas alert appears", async () => {
+    const { stream, unmount } = await serverBoard([{ ...completedText("step"), title: "Cover" }]);
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      remoteStatus: "failed",
+      total: 1,
+      steps: [{ node_id: "step", status: "failed", error: "Missing output" }],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Cover" }), { key: "Enter" });
+    const region = screen.getByRole("region", { name: "Canvas notifications" });
+    const bar = within(region);
+    const toggle = bar.getByRole("button", { name: "Workflow failed" });
+    fireEvent.click(toggle);
+    const panel = region.firstElementChild;
+    expect(panel?.contains(toggle)).toBe(true);
+    vi.mocked(api.uploadFile).mockRejectedValueOnce(new Error("Offline"));
+    fireEvent.drop(screen.getByRole("application"), {
+      dataTransfer: { types: ["Files"], files: [new File(["x"], "cover.png")] },
+    });
+    const alert = await bar.findByText("cover.png: Offline");
+    expect(panel?.contains(alert)).toBe(false);
+    expect(panel?.contains(bar.getByText("Missing output"))).toBe(true);
+    fireEvent.click(bar.getByRole("button", { name: "Dismiss canvas error" }));
+    expect(bar.queryByText("cover.png: Offline")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    unmount();
+  });
+  it("keeps a common failure separate and uncoded step errors on their own rows", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("a"), title: "First" },
+      { ...completedText("b"), title: "Second" },
+    ]);
+    const runner = stream.canvasWorkflow;
+    const error = "The run ended early.";
+    const snapshot = {
+      ...runner.getSnapshot(),
+      error,
+      total: 2,
+      steps: [
+        { node_id: "a", status: "failed", error: "Missing asset" },
+        { node_id: "b", status: "failed" },
+      ],
+    };
+    const progress = vi.spyOn(runner, "getSnapshot").mockReturnValue(snapshot);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select First" }), { key: "Enter" });
+    const bar = within(screen.getByRole("region", { name: "Canvas notifications" }));
+    fireEvent.click(bar.getByText("Workflow failed"));
+    expect(bar.getByText(error).closest("button")).toBeNull();
+    progress.mockReturnValue({ ...snapshot, error: "Missing asset" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Second" }), { key: "Enter" });
+    expect(bar.getByText("Missing asset").closest("button")).toBe(
+      bar.getByRole("button", { name: "Locate First" }),
+    );
     unmount();
   });
   it("offers retrying incomplete steps through the existing Chat workflow runner", async () => {

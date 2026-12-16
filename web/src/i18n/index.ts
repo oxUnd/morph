@@ -102,8 +102,7 @@ export function apiMessage(value: string) {
   return Object.hasOwn(en, key) ? msg(key as keyof typeof en) : value;
 }
 
-// The Node relay shares validation with the browser. Localize its diagnostics
-// at the presentation boundary and keep protocol messages language-independent.
+// Localize relay and FastCGI diagnostics at the presentation boundary.
 const diagnostics = new Map<string, keyof typeof en>(
   (
     [
@@ -119,6 +118,7 @@ const diagnostics = new Map<string, keyof typeof en>(
       "canvas.connectDistinctExistingInputsToAGenerationNode",
       "canvas.duplicateOrInvalidCanvasOperationTarget",
       "canvas.expectedPlainCanvasText",
+      "canvas.failureIncompleteResults",
       "canvas.groupsMustReferToFramesWithoutCircularNesting",
       "canvas.incompleteOrOversizedCanvasTextUpdate",
       "canvas.invalidCanvasFieldRemoval",

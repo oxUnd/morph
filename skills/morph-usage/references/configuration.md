@@ -1144,7 +1144,7 @@ uses newly generated inputs. It never shortens an input automatically.
 The first view fits the board up to 100%. The browser remembers zoom and
 pan separately for each conversation. These preferences stay local and do
 not change the shared board. Adding, duplicating and editing cards preserve
-the view. Locating a card pans only as needed, keeping the current zoom.
+the view. Search and reference links pan only as needed, keeping the current zoom.
 Tidy layout can zoom out to contain the board. Use Fit all or Fit selection
 to deliberately refit the view, including zooming in on small boards.
 
@@ -1170,9 +1170,15 @@ inspection of the board.
 
 The floating workflow bar shows the current activity and elapsed time in
 this view, including queue time. Multi-step progress counts completed steps.
-On wide canvases the bar sits at the top right when shown alone. Expand it
-and click a step name or its explanation to locate the card. Open Chat to
-answer questions or review approvals. Success clears after three seconds.
+On wide canvases the bar stays at the top right even when other alerts appear.
+On narrow canvases alerts stack below it. Expand the bar to see each step's
+status and any explanation indented below its name. When only
+one step fails without its own reason, its row shows the run error. Shared
+errors appear once above the steps. Click a step name or its explanation to
+close the details, leave branch focus and select the card. The view centers
+the card at the current zoom, keeping the title visible on oversized cards.
+Answer questions and review approvals in Chat. On narrow screens, use Close
+canvas to return to Chat. Success clears after three seconds.
 Failed runs keep their details and offer a retry for eligible unfinished steps.
 
 Video inputs and results fit the source aspect ratio once known. Resize the
@@ -1680,9 +1686,9 @@ Build the SPA and relay with `npm ci` and `npm run build` in web (Node 22+).
 Deploy `dist/`, `relay-dist/morph-canvas.cjs` and FastCGI together and restart
 the relay. Verify a WebSocket edit receives a commit. If a new operation is
 rejected before a PUT reaches FastCGI, check for an older relay schema.
-Preserve the open draft and use **Retry save** after reconnection. Save and
-workflow notices float below the toolbar. Scroll inside the notification
-panel to find actions when several messages are visible.
+Preserve the open draft and use **Retry save** after reconnection. Canvas
+alerts and workflow progress float in separate panels below the toolbar.
+Scroll within either panel to reach additional messages and actions.
 Start `npm run relay` with `MORPH_CANVAS_ORIGIN` pointing to the trusted FastCGI
 HTTP origin (default `http://127.0.0.1:5173`). The single relay listens on
 loopback on `MORPH_CANVAS_PORT` (5184). Proxy `/api/canvas/live` with Upgrade and

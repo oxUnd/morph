@@ -115,6 +115,11 @@ function scrollableTarget(root: HTMLElement, event: WheelEvent) {
   return false;
 }
 
+export interface CanvasFocusRequest {
+  id: string;
+  center?: boolean;
+}
+
 export function CanvasViewport({
   sessionId,
   store,
@@ -122,8 +127,7 @@ export function CanvasViewport({
   selected,
   onSelect,
   fitVersion,
-  focusId,
-  focusVersion = 0,
+  focusRequest,
   focusedIds,
   blockedIds = [],
   onReveal,
@@ -149,8 +153,7 @@ export function CanvasViewport({
   selected: string[];
   onSelect: (ids: string[]) => void;
   fitVersion: number;
-  focusId?: string;
-  focusVersion?: number;
+  focusRequest?: CanvasFocusRequest;
   focusedIds?: string[];
   blockedIds?: string[];
   onReveal?: (id: string) => void;
@@ -197,7 +200,7 @@ export function CanvasViewport({
   const gesture = useRef<Gesture | null>(null);
   const previewRef = useRef<CanvasItem[] | null>(null);
   const fitRequest = useRef(restored ? fitVersion : -1);
-  const focused = useRef<string | undefined>(undefined);
+  const focused = useRef<CanvasFocusRequest>(undefined);
   const measurements = useRef(new Map<string, { width: number; height: number }>());
   const [, updateLayout] = useState(0);
   const document = store.getSnapshot().document;
@@ -522,20 +525,28 @@ export function CanvasViewport({
   }, [visible, setView]);
 
   useLayoutEffect(() => {
-    const request = `${focusId}:${focusVersion}`;
-    if (!visible || !focusId || focused.current === request) return;
-    const item = layout(items).find((item) => item.id === focusId);
+    if (!visible || !focusRequest || focused.current === focusRequest) return;
+    const item = allDisplayed.find((item) => item.id === focusRequest.id);
     const size = root.current?.getBoundingClientRect();
     if (!item || !size?.width || !size.height) return;
-    if (editorId === focusId) {
+    if (editorId === focusRequest.id) {
       const available = { width: size.width, height: Math.max(size.height / 2, size.height - 290) };
       setView((current) => containCanvas(current, [item], available));
     } else {
-      setView((current) => revealCanvasRect(current, item, size));
+      setView((current) => {
+        if (!focusRequest.center) return revealCanvasRect(current, item, size);
+        // Keep the title below the collapsed workflow bar on oversized cards.
+        const { zoom } = current;
+        return {
+          zoom,
+          x: Math.max(0, (size.width - item.width * zoom) / 2) - item.x * zoom,
+          y: Math.max(48, (size.height - item.height * zoom) / 2) - item.y * zoom,
+        };
+      });
       root.current?.focus({ preventScroll: true });
     }
-    focused.current = request;
-  }, [focusId, focusVersion, items, visible, layout, setView, editorId]);
+    focused.current = focusRequest;
+  }, [focusRequest, allDisplayed, visible, setView, editorId]);
 
   function activate(id: string) {
     const item = store.getSnapshot().document.items.find((item) => item.id === id);

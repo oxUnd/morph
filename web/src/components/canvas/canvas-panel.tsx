@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   type ChangeEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useRef,
@@ -71,9 +72,48 @@ import { CanvasMenu } from "./canvas-menu";
 import { CanvasNavigator } from "./canvas-navigator";
 import { CanvasQuickTools } from "./canvas-quick-tools";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
-import { CanvasViewport } from "./canvas-viewport";
+import { type CanvasFocusRequest, CanvasViewport } from "./canvas-viewport";
 import { CanvasWorkflowNotice } from "./canvas-workflow-notice";
 import { CanvasRunControls, CanvasWorkflowPanel } from "./canvas-workflow-panel";
+
+function CanvasNotifications({
+  store,
+  onLocate,
+  children,
+}: {
+  store: CanvasStore;
+  onLocate: (id: string) => void;
+  children: ReactNode;
+}) {
+  const t = useMessages();
+  // Reserve the workflow column first. Equal side columns center other notices
+  // while there is room, then the left column gives way to the workflow.
+  const surface =
+    "pointer-events-auto max-h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card/95 text-card-foreground shadow-md backdrop-blur-md empty:hidden";
+  return (
+    <section
+      aria-label={t("canvas.canvasNotifications")}
+      className="pointer-events-none absolute inset-x-3 top-2 z-40 grid h-[40%] grid-cols-1 content-start items-start justify-items-center gap-2 [overflow-wrap:anywhere] @min-[760px]/board:grid-cols-[minmax(0,1fr)_fit-content(36rem)_minmax(max-content,1fr)]"
+    >
+      <div
+        className={cn(
+          surface,
+          "w-fit max-w-[min(100%,20rem)] @min-[760px]/board:col-start-3 @min-[760px]/board:row-start-1 @min-[760px]/board:justify-self-end",
+        )}
+      >
+        <CanvasWorkflowNotice store={store} onLocate={onLocate} />
+      </div>
+      <div
+        className={cn(
+          surface,
+          "w-fit max-w-[min(100%,36rem)] divide-y divide-border @min-[760px]/board:col-start-2 @min-[760px]/board:row-start-1 @min-[760px]/board:w-auto @min-[760px]/board:max-w-xl @min-[760px]/board:justify-self-stretch",
+        )}
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
 
 function CanvasFiles({
   sessionId,
@@ -235,8 +275,7 @@ export function CanvasPanel({
     onCreatingChange(false);
     setStarterDismissed(true);
   }
-  const [focusId, setFocusId] = useState<string>();
-  const [focusRequest, setFocusRequest] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<CanvasFocusRequest>();
   const [branchSeeds, setBranchSeeds] = useState<string[] | null>(null);
   const revealedReference = useRef(0);
   useEffect(() => {
@@ -258,8 +297,7 @@ export function CanvasPanel({
       );
       const id = owner?.id ?? referenceFocus.id;
       onSelect([id]);
-      setFocusId(id);
-      setFocusRequest((value) => value + 1);
+      setFocusRequest({ id });
     } else {
       onSelect([]);
       setFit((value) => value + 1);
@@ -339,14 +377,19 @@ export function CanvasPanel({
   function openProperties() {
     if (inspected) setPanel({ id: inspected.id, mode: "properties" });
   }
+  function locateCard(id: string, center = false) {
+    setBranchSeeds(null);
+    onSelect([id]);
+    dismiss(id);
+    setFocusRequest({ id, center });
+  }
   function revealCreated(id: string) {
     if (creating) closeCreation();
     setBranchSeeds(null);
     onSelect([id]);
     const item = store.getSnapshot().document.items.find((item) => item.id === id);
     setPanel(sheetEnabled && item && hasGenerationSheet(item) ? { id, mode: "editor" } : undefined);
-    setFocusId(id);
-    setFocusRequest((n) => n + 1);
+    setFocusRequest({ id });
   }
   const editSource =
     inspected?.kind === "file"
@@ -636,13 +679,7 @@ export function CanvasPanel({
           document={state.document}
           selected={selected}
           focused={!!branchSeeds}
-          onReveal={(id) => {
-            setBranchSeeds(null);
-            onSelect([id]);
-            dismiss(id);
-            setFocusId(id);
-            setFocusRequest((value) => value + 1);
-          }}
+          onReveal={locateCard}
           onFocus={() => {
             setBranchSeeds(branchSeeds ? null : [...selected]);
             setFit((value) => value + 1);
@@ -764,11 +801,8 @@ export function CanvasPanel({
         onChange={pick}
       />
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative flex min-h-0 min-w-0 flex-1" ref={bindFileDrop}>
-          <section
-            aria-label={t("canvas.canvasNotifications")}
-            className="absolute inset-x-3 top-2 z-40 mx-auto max-h-[40%] w-fit max-w-[min(36rem,calc(100%-1.5rem))] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-card/95 text-card-foreground shadow-md backdrop-blur-md [overflow-wrap:anywhere] empty:hidden @min-[760px]/canvas:has-[[data-workflow-notice]:only-child]:mr-0"
-          >
+        <div className="@container/board relative flex min-h-0 min-w-0 flex-1" ref={bindFileDrop}>
+          <CanvasNotifications store={store} onLocate={(id) => locateCard(id, true)}>
             {state.conflicts.length > 0 && (
               <div className="flex flex-wrap gap-2 bg-warning/10 p-3 text-xs">
                 <span className="w-full">
@@ -818,15 +852,6 @@ export function CanvasPanel({
                 )}
               </Notice>
             )}
-            <CanvasWorkflowNotice
-              store={store}
-              onChat={onClose}
-              onLocate={(id) => {
-                setBranchSeeds(null);
-                setFocusId(id);
-                setFocusRequest((n) => n + 1);
-              }}
-            />
             {branchSeeds && (
               <div
                 role="status"
@@ -867,7 +892,7 @@ export function CanvasPanel({
                 {state.recoveryError}
               </p>
             )}
-          </section>
+          </CanvasNotifications>
           <div className="contents" inert={editingImage ? true : undefined}>
             {state.ready ? (
               <CanvasViewport
@@ -888,8 +913,7 @@ export function CanvasPanel({
                 selected={selected}
                 onSelect={onSelect}
                 fitVersion={fit}
-                focusId={focusId}
-                focusVersion={focusRequest}
+                focusRequest={focusRequest}
                 focusedIds={branchIds}
                 blockedIds={blockedIds}
                 onReveal={(id) => {
@@ -968,8 +992,7 @@ export function CanvasPanel({
             key={inspected.id}
             onLocate={(id) => {
               setBranchSeeds(null);
-              setFocusId(id);
-              setFocusRequest((n) => n + 1);
+              setFocusRequest({ id });
             }}
             catalog={catalog}
             store={store}

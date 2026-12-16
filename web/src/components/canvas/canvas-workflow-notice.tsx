@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   ChevronDown,
   CircleAlert,
   CircleCheck,
@@ -13,7 +12,7 @@ import {
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { useSessionStreams } from "@/hooks/use-session-stream";
-import { useMessages } from "@/i18n";
+import { diagnostic, useMessages } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import { canvasInputLabel } from "@/lib/canvas-creative";
 import { canRetryCanvasStep, canvasRecoveryMessages } from "@/lib/canvas-resources";
@@ -44,11 +43,9 @@ function Elapsed({ start, end }: { start: number; end?: number }) {
 export function CanvasWorkflowNotice({
   store,
   onLocate,
-  onChat,
 }: {
   store: CanvasStore;
   onLocate: (id: string) => void;
-  onChat: () => void;
 }) {
   const t = useMessages();
   const stream = useSessionStreams().get(store.sessionId);
@@ -61,7 +58,6 @@ export function CanvasWorkflowNotice({
   const owner = state.role === "owner" && !shared;
   const detailsId = useId();
   const [expandedRun, setExpandedRun] = useState<number | null>(null);
-  const expanded = expandedRun === (startedAt ?? -1);
   const [expired, setExpired] = useState<number>();
   const pending = useSyncExternalStore(stream.subscribe, () => stream.getSnapshot().state.pending);
   useEffect(() => {
@@ -149,6 +145,15 @@ export function CanvasWorkflowNotice({
     : node
       ? [{ node_id: node.id, status: queued ? "queued" : "running" }]
       : [];
+  const hasDetails = !!error || rows.length > 0;
+  const expanded = hasDetails && expandedRun === (startedAt ?? -1);
+  // Chat can finish with a run diagnostic and only a status on unfinished steps.
+  const runError = error && !rows.some((row) => row.error === error) ? error : null;
+  const failures = runError && !running ? rows.filter((row) => row.status === "failed") : [];
+  const errorOwner =
+    failures.length === 1 && !failures[0].error && !failures[0].error_code
+      ? failures[0]
+      : undefined;
   const failureMessages = {
     ...canvasRecoveryMessages,
     permission_denied: "canvas.failurePermission",
@@ -175,11 +180,12 @@ export function CanvasWorkflowNotice({
       <div className="flex min-h-9 items-center gap-2 px-2.5">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left font-medium hover:text-primary"
-          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 text-left font-medium enabled:hover:text-primary"
+          disabled={!hasDetails}
+          aria-expanded={hasDetails ? expanded : undefined}
           aria-controls={expanded ? detailsId : undefined}
           aria-label={label}
-          title={t("canvas.activityDetails")}
+          title={hasDetails ? t("canvas.activityDetails") : undefined}
           onClick={() => setExpandedRun(expanded ? null : (startedAt ?? -1))}
         >
           <Icon
@@ -206,12 +212,14 @@ export function CanvasWorkflowNotice({
           >
             {label}
           </span>
-          <ChevronDown
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground transition-transform",
-              expanded && "rotate-180",
-            )}
-          />
+          {hasDetails && (
+            <ChevronDown
+              className={cn(
+                "size-3 shrink-0 text-muted-foreground transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
+          )}
         </button>
         {multi && (
           <div className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
@@ -228,12 +236,6 @@ export function CanvasWorkflowNotice({
         )}
         {startedAt !== undefined && !interaction && !failed && (
           <Elapsed key={startedAt} start={startedAt} end={finishedAt} />
-        )}
-        {interaction && (
-          <Button variant="ghost" size="compact" className="text-warning" onClick={onChat}>
-            {t("canvas.activityChat")}
-            <ArrowUpRight />
-          </Button>
         )}
         {canRetry && (
           <Button
@@ -263,10 +265,11 @@ export function CanvasWorkflowNotice({
       </div>
       {expanded && (
         <div id={detailsId} className="w-80 max-w-full border-t border-border p-1.5">
-          {error && !rows.some((row) => row.error_code && row.error === error) && (
-            <p className="px-2 py-1 text-destructive">{error}</p>
+          {runError && !errorOwner && (
+            <p className="mb-1 border-b border-border px-2 pb-2 pt-1 leading-relaxed text-destructive">
+              {diagnostic(runError)}
+            </p>
           )}
-          {queue && <p className="px-2 py-1 text-muted-foreground">{queue}</p>}
           {rows.map((row, index) => {
             const item = items.find((i) => i.id === row.node_id);
             const name = item ? canvasInputLabel(item) : row.node_id;
@@ -274,12 +277,13 @@ export function CanvasWorkflowNotice({
             const review = row.error_code?.startsWith("media_");
             const statusId = `${detailsId}-status-${index}`;
             const reasonId = `${detailsId}-reason-${index}`;
+            const detail = row.error || (row === errorOwner ? runError : null);
             const reason =
               row.error_code && Object.hasOwn(failureMessages, row.error_code)
                 ? t(failureMessages[row.error_code as keyof typeof failureMessages])
-                : row.error_code || row.error !== error
-                  ? row.error
-                  : undefined;
+                : detail
+                  ? diagnostic(detail)
+                  : row === step && queue;
             return (
               <div key={row.node_id}>
                 <button
@@ -288,7 +292,7 @@ export function CanvasWorkflowNotice({
                   aria-describedby={reason ? `${statusId} ${reasonId}` : statusId}
                   title={name}
                   disabled={!item}
-                  className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 text-left enabled:hover:bg-muted"
+                  className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 text-left enabled:cursor-pointer enabled:hover:bg-muted"
                   onClick={() => {
                     onLocate(row.node_id);
                     setExpandedRun(null);
@@ -318,7 +322,12 @@ export function CanvasWorkflowNotice({
                   {reason && (
                     <span
                       id={reasonId}
-                      className="col-start-2 col-end-4 text-balance leading-[1.5] text-muted-foreground"
+                      className={cn(
+                        "col-start-2 col-end-4 border-l-2 pl-2 leading-relaxed text-muted-foreground",
+                        !upstream && row.status === "failed"
+                          ? "border-destructive/30"
+                          : "border-border",
+                      )}
                     >
                       {reason}
                     </span>
@@ -332,7 +341,7 @@ export function CanvasWorkflowNotice({
                     <Button
                       variant="ghost"
                       size="compact"
-                      className="text-primary"
+                      className="ml-5 text-primary"
                       aria-label={t("canvas.retryBranch", { 0: name })}
                       onClick={() => void runner.retryIncomplete(row.node_id)}
                     >
@@ -342,12 +351,6 @@ export function CanvasWorkflowNotice({
               </div>
             );
           })}
-          {!local && !interaction && (
-            <Button variant="ghost" size="compact" className="text-primary" onClick={onChat}>
-              {t("canvas.activityChat")}
-              <ArrowUpRight />
-            </Button>
-          )}
         </div>
       )}
     </div>
