@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { ArrowDownUp, Check, Info, Loader2, TriangleAlert } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
 import { Input } from "@/components/ui/input";
 import { PopoverContent } from "@/components/ui/popover";
 import { useSessionStreams } from "@/hooks/use-session-stream";
@@ -75,6 +76,7 @@ export function TaskControls({
   hideInputs = false,
   compactHint = false,
   onReference,
+  onRemove,
 }: {
   task: Task;
   node: CanvasGeneration;
@@ -83,6 +85,7 @@ export function TaskControls({
   hideInputs?: boolean;
   compactHint?: boolean;
   onReference: (id: string) => void;
+  onRemove?: (id: string) => void;
 }) {
   const t = useMessages();
 
@@ -173,17 +176,25 @@ export function TaskControls({
                   : t("common.picture")
               : t("common.inputWithValue", { 0: index + 1 });
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onReference(item.id)}
-                className="flex w-full items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
-                aria-label={`${role} ${label}`}
-                title={label}
-              >
-                <span className="w-12 shrink-0 text-muted-foreground">{role}</span>
-                <span className="truncate">{label}</span>
-              </button>
+              <div key={item.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onReference(item.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
+                  aria-label={`${role} ${label}`}
+                  title={label}
+                >
+                  <span className="w-12 shrink-0 text-muted-foreground">{role}</span>
+                  <span className="truncate">{label}</span>
+                </button>
+                {onRemove && (
+                  <CloseButton
+                    size="icon-xs"
+                    aria-label={t("canvas.removeReference", { 0: label })}
+                    onClick={() => onRemove(item.id)}
+                  />
+                )}
+              </div>
             );
           })}
         </div>

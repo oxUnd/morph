@@ -60,6 +60,7 @@ import { useCanvas } from "@/lib/canvas-context";
 import {
   canvasBoardItems,
   canvasLayoutConnections,
+  canvasReferenceCard,
   canvasReferenceLabel,
   currentVersion,
   generationVersions,
@@ -69,7 +70,6 @@ import { frameMembers, guideMove, reflowDrop, visibleLayout } from "@/lib/canvas
 import { tidyCanvas } from "@/lib/canvas-layout";
 import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
 import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
@@ -275,7 +275,7 @@ export function CanvasViewport({
         !size ||
         Math.abs(size.width - item.width) >= 1 ||
         size.height === item.height ||
-        (!autoHeight(item) && taskOf(item) !== "agent")
+        !autoHeight(item)
       )
         return item;
       const cached = measured.get(item);
@@ -297,12 +297,6 @@ export function CanvasViewport({
       return new Map(current).set(id, size);
     });
   }, []);
-  // Keep the requested height separate from measured geometry so collapsing
-  // controls can shrink a task back to its user-defined size.
-  const taskHeights = new Map<string, number>();
-  for (const item of preview ?? items) {
-    if (taskOf(item) === "agent" && !autoHeight(item)) taskHeights.set(item.id, item.height);
-  }
   const allDisplayed = useMemo(() => layout(preview ?? items), [layout, preview, items]);
   const readonly = store.getSnapshot().role === "viewer";
   useEffect(() => {
@@ -343,11 +337,11 @@ export function CanvasViewport({
     selected,
     blockedIds,
     onSelect,
+    activate,
     onError ?? setWiringError,
     () => root.current?.focus({ preventScroll: true }),
     catalog,
     onDepthCreated,
-    onEditGeneration,
   );
   const shots = new Map<string, number>();
   for (const frame of allDisplayed)
@@ -416,13 +410,7 @@ export function CanvasViewport({
     if (size?.width && size.height) setView(fitCanvas(layout.map(measuredItem), size));
   }
   function revealReference(id: string) {
-    const target =
-      allDisplayed.find((item) => item.id === id) ??
-      allDisplayed.find(
-        (item) =>
-          item.kind === "generation" &&
-          generationVersions(document, item).some((version) => version.file_id === id),
-      );
+    const target = canvasReferenceCard(document, id, allDisplayed);
     if (!target) return;
     onReveal?.(target.id);
     onSelect([target.id]);
@@ -987,9 +975,7 @@ export function CanvasViewport({
       },
     ]);
     if (selection.length) {
-      const tasks = readonly
-        ? []
-        : taskActions(store, selection, blockedIds, (id) => onSelect([id]));
+      const tasks = readonly ? [] : taskActions(store, selection, blockedIds, activate);
       if (tasks.length) commands.push(tasks);
       commands.push([
         ...(onUse
@@ -1119,7 +1105,7 @@ export function CanvasViewport({
       );
       if (!readonly)
         commands[commands.length - 1].push(
-          ...taskActions(store, [], blockedIds, (id) => onSelect([id]), context.world),
+          ...taskActions(store, [], blockedIds, activate, context.world),
         );
       if (onUpload)
         commands[commands.length - 1].push({
@@ -1176,7 +1162,6 @@ export function CanvasViewport({
   const actions: CardActions = {
     begin: wires.begin,
     measure: measureCard,
-    reference: revealReference,
     editGeneration: onEditGeneration,
     edit: (id, editing) => {
       onSelect([id]);
@@ -1386,7 +1371,6 @@ export function CanvasViewport({
               blocked={blockedIds.includes(item.id)}
               wiring={!!wires.line}
               autoHeight={autoHeight(item)}
-              minimumHeight={taskHeights.get(item.id)}
               selected={selected.includes(item.id)}
               editing={editing === item.id}
               actions={cardActions}
@@ -1793,7 +1777,6 @@ export function CanvasViewport({
 interface CardActions {
   begin: ReturnType<typeof useCanvasWires>["begin"];
   measure: (id: string, size: { width: number; height: number }) => void;
-  reference: (id: string) => void;
   editGeneration?: (id?: string) => void;
   edit: (id: string, editing: boolean) => void;
   pointer: (event: PointerEvent, id: string) => void;
@@ -1814,7 +1797,6 @@ const ViewportCard = memo(function ViewportCard({
   blocked,
   wiring,
   autoHeight,
-  minimumHeight,
   actions,
 }: {
   sessionId: string;
@@ -1829,7 +1811,6 @@ const ViewportCard = memo(function ViewportCard({
   blocked: boolean;
   wiring: boolean;
   autoHeight: boolean;
-  minimumHeight?: number;
   actions: RefObject<CardActions>;
 }) {
   const t = useMessages();
@@ -1877,12 +1858,10 @@ const ViewportCard = memo(function ViewportCard({
         </>
       }
       autoHeight={autoHeight}
-      minimumHeight={minimumHeight}
       onMeasure={(size) => actions.current.measure(item.id, size)}
       selected={selected}
       editing={editing}
       readonly={readonly}
-      onReference={(id) => actions.current.reference(id)}
       onEdit={(value) => actions.current.edit(item.id, value)}
       onText={(text) =>
         store.edit(

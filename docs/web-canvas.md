@@ -65,11 +65,11 @@ claim of feature parity.
 | P0 | Navigate and compare alternatives | Select/hand tools, scroll to pan, Control/Command-scroll to zoom around the cursor, fixed zoom levels (15%, 25%, 50%, 100%, 200%, 300%), an editable percentage and Fit all. |
 | P0 | Manipulate the board | Notes and file cards; Shift-click and marquee selection; drag headers to move; a resize handle; arrow-key movement/sizing; duplicate, arrange and remove. |
 | P0 | Gather existing and new material | A paginated session-file tray, **Add to canvas** in file actions, upload picker, file drop and clipboard files. Existing references are selected instead of added again. |
-| P0 | Continue creative work with the agent | **Create** / **Create from selection**, inline direction editing, Generate/Revise and version review implement C1–C6. **Use in message** remains a secondary bridge to the conversation; selection alone never starts a turn. |
+| P0 | Continue creative work with the agent | **Create** / **Create from selection**, floating direction editor, Generate/Revise and version review implement C1–C6. **Use in message** remains a secondary bridge to the conversation; selection alone never starts a turn. |
 | P0 | Preserve work | Debounced serialized saves, retry with local edits retained, reload restoration, account/session isolation and up to 50 undo steps in the current tab. |
 | P0 | Keep original assets safe | Removing a card changes the board only. Media opens in the existing file preview and retains file access checks. |
 | P0 | Recover layout data | Export a JSON layout containing notes, positions and file references. It contains no media bytes and does not grant another user access. |
-| P1 | Optional result placement and provenance | **Follow results** is off by default and adds ordinary chat artifacts only when explicitly enabled. Workflow outputs become versions inside their step, without moving the camera. File cards retain available prompts, parent node and turn IDs. **Create variant step** connects a result to a new generation node; reruns retain earlier files. |
+| P1 | Optional result placement and provenance | **Follow results** is off by default and adds ordinary chat artifacts only when explicitly enabled. Workflow outputs become versions inside their step, without moving the camera. File cards retain available prompts, parent node and turn IDs. **Create variant step** connects a result to a new generation node and opens its editor. Reruns retain earlier files. |
 | P1 | Richer organization and export | Named/nested frames, group movement/duplication/removal, locks, 16 px snapping, six alignment actions, clickable minimap, measured PNG/SVG export, multipage/frame PDF and media ZIP import/export. |
 | P0 | Executable node workflows | Typed text/image/video/audio connections, model/style/seed/variant settings, reference intent, Chat-owned multi-agent execution, dependency reuse/invalidation, cancellation/recovery and local/synced templates. |
 | P2 | Agent operations and collaboration | Typed inspect/apply/plan/run/result tools, revision-checked resources, independent-edit merging with rebased undo, offline drafts/project history, cursor/selection presence and authenticated sharing/comments/revocation. |
@@ -176,11 +176,11 @@ Failed runs keep their details and offer a retry for eligible unfinished steps.
 Video inputs and results fit the source aspect ratio once known. Resize the
 card to scale the preview proportionally without cropping. Connections follow
 the displayed card bounds. Videos show a play symbol and, when known, duration.
-Click the cover to open the preview. In Chat, click the video thumbnail or Preview to
+Use the play button to open the preview. In Chat, click the video thumbnail or Preview to
 expand the player without autoplay. If no cover is available, the play symbol
 still identifies the video.
 
-Select a step to edit its prompt and settings in Properties. Click an input
+Select a step and open Properties to edit its prompt and settings. Click an input
 preview to locate its source. Drag a generation input by its handle or focus
 the handle and use the arrow keys to reorder it. Expand the role and strength
 summary for creative guidance, or Media limits for model constraints.
@@ -190,17 +190,25 @@ strip to switch versions and open Review to compare or mark a final result.
 
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
-Check Picture and Audio, use Swap for two videos, then click Process. Local
-FFmpeg tasks can also mix sound, add a separate track, extract audio or a
+In the floating editor, check Picture and Audio, use Swap for two videos,
+then click Process. Click the card to reopen its inputs and timing controls.
+Local FFmpeg tasks can also mix sound, add a separate track, extract audio or a
 frame, trim, convert or join two videos. They use no model. Originals stay
 intact. Run tasks individually, using the selected results of upstream cards.
 Missing results must be produced separately. Repeating a task keeps versions.
 Stopping a local request stops waiting. A file may still appear in Files.
 
-Choose Ask Agent for a free-form instruction and click Run task. The owning
-Chat handles the text model, tools and approvals. The task keeps the reply.
+Choose Ask Agent to open the floating editor with the selected inputs.
+Type instructions, then click the up arrow or press Control/Command-Enter
+to run the task. Open About agent tasks beside the input count to review
+how the owning Chat handles tools and approvals. Batch generation skips
+task execution.
+
+The Agent task card shows activity and then the reply in one scrolling
+area. Stop, version history and the final flag stay on the card. Click the
+card or press Enter on its header to edit the instructions or run again.
 Turn artifacts can appear as file cards. For other files use the links in
-Chat. Batch generation skips task execution.
+Chat.
 
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
@@ -208,17 +216,16 @@ still. During generation a scan line crosses the icon and a soft light moves
 across the card. When you regenerate, the previous result stays available
 with just the light effect. Reduced motion and forced colors disable these
 effects.
-Each step keeps its result and a compact status/action row. A chevron expands
-or collapses its direction, references, revision and final-choice controls.
+Each generation or task card keeps its result, status, stop button and version
+controls. Click the card, press Enter on its header or use the chevron to
+open the floating editor. The editor stays at screen size as the canvas zooms.
+For Video depth, use it to change the input, resolution and time range.
 Open workflow details for generation errors. Each reason appears under
 the affected step. Click that row to locate the card. A failed attempt
 leaves the preview and version controls clear.
-The reference summary stays within the card width and prefers card titles over
-note text. Expand it to read the full name list; long names wrap inside the card.
-Each name is a keyboard-accessible navigation button: it centers/fits and selects
-the referenced card, including offscreen or locked cards, without editing it.
-Hidden version-file references navigate to the owning generation card. Shared
-viewers can use the same navigation.
+Use the floating editor or Properties to locate an input. Locked cards and
+shared views show settings in Properties, subject to edit permissions.
+Hidden version-file references navigate to the owning generation card.
 
 **Tidy layout** arranges the whole board; **Tidy selection** limits it to selected
 groups. Both arrange by dependency

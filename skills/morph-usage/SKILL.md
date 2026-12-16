@@ -150,13 +150,13 @@ Do not assume an older installed binary supports unreleased source changes.
   required inputs and can run independent work in parallel. Check the
   connecting arrows for actual dependencies,
   the **Create** menu opens image, video, audio or text settings,
-  output-specific prompt hints and inline generation, **Add references** from
+  output-specific prompt hints and a floating editor, **Add references** from
   uploads, session files or board cards, draft retention while adding files,
   expandable **Media limits** and output summaries in **Creative settings**,
-  right-click **Ask Agent** tasks via Chat and local FFmpeg processing of
-  selected versions (drag sound onto video, check Picture/Audio, then
-  **Replace audio** and **Process** without regenerating sources),
-  Properties prompt editing, input ordering, linked settings and version review,
+  floating editors for **Ask Agent** instructions, video depth settings
+  and local FFmpeg processing of selected versions (drag sound onto video,
+  choose **Replace audio**, check Picture/Audio and click **Process**),
+  Properties for locked and shared cards, input ordering, linked settings and version review,
   per-conversation canvas zoom and pan, card dragging and location, Fit all, pinch zoom
   and focused Control/Command zoom shortcuts,
   right-button drag to pan, right-click menus and continuous trackpad

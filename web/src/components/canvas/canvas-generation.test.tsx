@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { emptyCanvas } from "@/lib/canvas";
 import type { CanvasGeneration as Generation } from "@/lib/canvas-creative";
+import type { CanvasStore } from "@/lib/canvas-store";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 import { SessionStreams } from "@/lib/session-streams";
 import { CanvasGeneration } from "./canvas-generation";
+import { CanvasGenerationSheet } from "./canvas-generation-sheet";
 
 vi.mock("@/lib/api", () => ({
   api: { listCanvas: vi.fn() },
@@ -25,6 +28,25 @@ const node: Generation = {
   versions: [{ id: "old", text: "Retained result", prompt: "Original", created_at: 1 }],
   active_version: "old",
 };
+
+function Card({ store, item }: { store: CanvasStore; item: Generation }) {
+  const [id, change] = useState<string>();
+  return (
+    <>
+      <CanvasGeneration store={store} node={item} editor={{ open: id === item.id, change }} />
+      {id && (
+        <CanvasGenerationSheet
+          store={store}
+          node={item}
+          pane={{ width: 800, height: 600 }}
+          view={{ x: 0, y: 0, zoom: 1 }}
+          onReference={vi.fn()}
+          onClose={() => change(undefined)}
+        />
+      )}
+    </>
+  );
+}
 
 async function setup(agent = "/root/first", item: Generation = node) {
   vi.mocked(api.listCanvas).mockResolvedValue({
@@ -55,7 +77,7 @@ async function setup(agent = "/root/first", item: Generation = node) {
   const tree = () => (
     <QueryClientProvider client={client}>
       <SessionStreamContext value={streams}>
-        <CanvasGeneration store={stream.canvas} node={item} selected onReference={vi.fn()} />
+        <Card store={stream.canvas} item={item} />
       </SessionStreamContext>
     </QueryClientProvider>
   );
@@ -63,7 +85,7 @@ async function setup(agent = "/root/first", item: Generation = node) {
 }
 
 describe("generation branch controls", () => {
-  it("keeps failure details out of the result, footer and inline controls", async () => {
+  it("keeps failure details out of the result, footer and floating controls", async () => {
     const view = await setup("/root", { ...node, status: "stale" });
     view.snapshot.mockReturnValue({
       ...view.progress,
@@ -99,9 +121,11 @@ describe("generation branch controls", () => {
     expect(screen.getByRole("dialog", { name: "About agent tasks" })).toBeTruthy();
     fireEvent.click(info);
     const instructions = screen.getByRole("textbox", { name: "Agent task instructions" });
-    const body = instructions.closest("[data-canvas-control]");
+    expect(instructions.closest("[data-generation-sheet]")).toBeTruthy();
+    const body = screen.getByText("Retained result").closest("[data-canvas-control]");
     if (!body) throw new Error("Missing task card");
     expect(body.classList.contains("overflow-y-auto")).toBe(false);
+    expect(body.contains(instructions)).toBe(false);
     for (const taskTurn of ["running-turn", undefined]) {
       view.snapshot.mockReturnValue({ ...view.progress, taskTurn, running: !!taskTurn });
       view.rerender(view.tree());

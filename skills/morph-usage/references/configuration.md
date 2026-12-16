@@ -1205,23 +1205,25 @@ strip to switch versions and open Review to compare or mark a final result.
 
 Select existing cards and right-click, or drag a connection to empty space.
 For dubbing, drag the sound source onto the video and choose Replace audio.
-Check Picture and Audio, use Swap for two videos, then click Process. Local
-FFmpeg tasks can also mix sound, add a separate track, extract audio or a
+In the floating editor, check Picture and Audio, use Swap for two videos,
+then click Process. Click the card to reopen its inputs and timing controls.
+Local FFmpeg tasks can also mix sound, add a separate track, extract audio or a
 frame, trim, convert or join two videos. They use no model. Originals stay
 intact. Run tasks individually, using the selected results of upstream cards.
 Missing results must be produced separately. Repeating a task keeps versions.
 Stopping a local request stops waiting. A file may still appear in Files.
 
-Choose Ask Agent for a free-form instruction and click Run task. The owning
-Chat handles the text model, tools and approvals. The task keeps the reply.
+Choose Ask Agent to open the floating editor with the selected inputs.
+Type instructions, then click the up arrow or press Control/Command-Enter
+to run the task. Open About agent tasks beside the input count to review
+how the owning Chat handles tools and approvals. Batch generation skips
+task execution.
+
+The Agent task card shows activity and then the reply in one scrolling
+area. Stop, version history and the final flag stay on the card. Click the
+card or press Enter on its header to edit the instructions or run again.
 Turn artifacts can appear as file cards. For other files use the links in
-Chat. Batch generation skips task execution.
-On Agent task cards, activity and results share one scrolling output area.
-The instructions and actions stay in place. The card grows only as needed
-to fit controls and returns to the requested height when they collapse.
-Open About agent tasks beside the input count to review how Chat handles
-permissions. Collapsing the controls keeps the final flag, version history
-and run action available in the footer.
+Chat.
 
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
@@ -1233,16 +1235,19 @@ Each generation card keeps its result, status and active **Stop** control on
 the board. Generation errors appear only in workflow details. Expand the
 workflow bar and click the affected step to locate its card. If a result
 cannot be verified, check existing assets before trying again.
-The chevron opens or closes the editor without stopping work. Image and
-video card heights follow the media aspect ratio. Switching versions
+The chevron opens or closes the floating editor without stopping work.
+On a Video depth card, use it to change the video, resolution or time range.
+Image and video card heights follow the media aspect ratio. Switching versions
 updates card bounds and connections.
 Connections select facing left/right or top/bottom edges from displayed positions,
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
 exports share this geometry. Arrows point straight into the target edge and
 shrink in narrow gaps. Below 8 canvas units of clearance, the line remains
-without an arrowhead. Locked cards and shared views keep inline controls.
-Expand a reference summary for full names and click one to locate its card.
-Hidden results lead to their owning generation card.
+without an arrowhead.
+For locked cards and shared views, select the card and use Properties
+to inspect its inputs and settings. Editing follows board permissions and
+card locks. Click an input to locate its source. Hidden results lead to
+their owning generation card.
 Tidy layout uses Dagre dependency layers and crossing reduction for the whole
 board or selection. It preserves groups, skips locked/running groups, respects
 measured image heights and forms one undo step. Browser computation uses a worker;

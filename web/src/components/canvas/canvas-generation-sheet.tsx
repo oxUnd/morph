@@ -4,7 +4,7 @@ import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { useMessages, valueLabel } from "@/i18n";
-import type { CanvasItem, Rect, Viewport } from "@/lib/canvas";
+import { type CanvasItem, canvasOutputType, type Rect, type Viewport } from "@/lib/canvas";
 import {
   type CanvasGeneration,
   canvasReferenceLabel,
@@ -12,8 +12,9 @@ import {
   versionFile,
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { taskOf } from "@/lib/canvas-tasks";
+import { availableTasks, tasks } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
+import { DepthSettings } from "./canvas-depth";
 import { FollowFields } from "./canvas-follow";
 import { useGeneration } from "./canvas-generation";
 import { CanvasInputMenu, itemIcon } from "./canvas-input-menu";
@@ -21,15 +22,12 @@ import { CanvasMenu } from "./canvas-menu";
 import { outputIcons, promptHints } from "./canvas-prompt";
 import { type ModelCatalog, selectedModel, stepUsage } from "./canvas-reference-limits";
 import { CanvasCreativeSettings, outputSizeLabel, resultSettings } from "./canvas-settings";
+import { taskIcons } from "./canvas-task-actions";
+import { TaskControls } from "./canvas-task-controls";
 import { CanvasTextarea } from "./canvas-textarea";
 
 export function hasGenerationSheet(item: CanvasItem): item is CanvasGeneration {
-  return (
-    item.kind === "generation" &&
-    !taskOf(item) &&
-    item.settings?.operation !== "depth" &&
-    !item.locked
-  );
+  return item.kind === "generation" && !item.locked;
 }
 
 // Only the anchor is in world coordinates. The editor always uses screen pixels.
@@ -39,14 +37,18 @@ export function generationSheetPosition(
   pane: Pick<Rect, "width" | "height">,
   large: boolean,
   references: boolean,
+  processing = false,
 ) {
   const inset = pane.width < 480 ? 8 : 16;
-  const width = Math.min(large ? 1120 : 960, Math.max(0, pane.width - 2 * inset));
+  const width = Math.min(
+    large ? 1120 : processing ? 540 : 960,
+    Math.max(0, pane.width - 2 * inset),
+  );
   const center = view.x + (card.x + card.width / 2) * view.zoom;
   const left = Math.max(inset, Math.min(center - width / 2, pane.width - width - inset));
   const footer = pane.height < 320 ? inset : 56;
   const available = Math.max(0, pane.height - footer - inset);
-  const height = Math.min(large ? 540 : references ? 250 : 212, available);
+  const height = Math.min(large ? 540 : processing ? 316 : references ? 250 : 212, available);
   // When the selection toolbar flips below the card, leave room for it.
   const below =
     view.y + (card.y + card.height) * view.zoom + (view.y + card.y * view.zoom < 56 ? 58 : 14);
@@ -89,6 +91,8 @@ export function CanvasGenerationSheet({
     document,
     readonly,
     canRun,
+    task,
+    local,
     inputs,
     follow,
     current,
@@ -97,23 +101,46 @@ export function CanvasGenerationSheet({
     branchStop,
     stopLabel,
   } = useGeneration(store, node);
-  const model = selectedModel(catalog, node.modality, node.settings);
-  const config = resultSettings(model, node.modality, node.settings, follow);
+  const agent = task === "agent";
+  const depth = node.settings?.operation === "depth";
+  const creative = !task && !depth;
+  const processing = local || depth;
+  const model = creative ? selectedModel(catalog, node.modality, node.settings) : undefined;
+  const config = creative ? resultSettings(model, node.modality, node.settings, follow) : undefined;
   const usage = stepUsage(catalog, document, node);
-  const invalid = !!(
+  const unavailable =
+    creative && (node.settings?.model !== undefined || (catalog && !model?.configured));
+  const warning =
     usage?.error ||
     follow?.error ||
+    (unavailable && t("canvas.theSavedModelIsNoLongerAConfigured"));
+  const invalid = !!(
+    warning ||
     follow?.pending ||
-    config.invalidSize ||
-    config.invalidRatio ||
-    config.invalidDuration ||
-    node.settings?.model !== undefined ||
-    (catalog && !model?.configured)
+    config?.invalidSize ||
+    config?.invalidRatio ||
+    config?.invalidDuration ||
+    (task && !availableTasks(inputs).includes(task)) ||
+    (depth && (inputs.length !== 1 || canvasOutputType(inputs[0]) !== "video"))
   );
   const disabled = !canRun || readonly || progress.running || !node.prompt.trim() || invalid;
-  const label = t("canvas.generate", { 0: valueLabel(node.modality) });
-  const Icon = outputIcons[node.modality];
-  const name = node.title || t("canvas.generation", { 0: valueLabel(node.modality) });
+  const label = depth
+    ? t("common.extractDepth")
+    : task
+      ? current
+        ? t("common.runAgain")
+        : local
+          ? t("common.process")
+          : t("common.runTask")
+      : t("canvas.generate", { 0: valueLabel(node.modality) });
+  const Icon = task ? taskIcons[task] : outputIcons[node.modality];
+  const name =
+    node.title ||
+    (task
+      ? tasks[task].title
+      : depth
+        ? t("common.videoDepth")
+        : t("canvas.generation", { 0: valueLabel(node.modality) }));
   const format = outputSizeLabel(
     follow?.resolved.size || node.settings?.size || model?.controls?.default_size || "",
   );
@@ -124,12 +151,7 @@ export function CanvasGenerationSheet({
     .filter(Boolean)
     .join(" ");
   const modelLabel = model?.key || model?.model || t("canvas.configuredDefault");
-  const unavailable = node.settings?.model !== undefined || (catalog && !model?.configured);
-  const warning =
-    usage?.error ||
-    follow?.error ||
-    (unavailable && t("canvas.theSavedModelIsNoLongerAConfigured"));
-  const position = generationSheetPosition(node, view, pane, large, !!inputs.length);
+  const position = generationSheetPosition(node, view, pane, large, !!inputs.length, processing);
   const beforeResize = useRef<typeof position | null>(null);
   function resize(expand: boolean) {
     beforeResize.current = position;
@@ -151,7 +173,7 @@ export function CanvasGenerationSheet({
     );
   });
   useEffect(() => {
-    prompt.current?.focus({ preventScroll: true });
+    (prompt.current ?? sheet.current)?.focus({ preventScroll: true });
   }, []);
   function change(settings: NonNullable<CanvasGeneration["settings"]>) {
     store.edit(
@@ -159,6 +181,12 @@ export function CanvasGenerationSheet({
         item.id === node.id && item.kind === "generation" ? { ...item, settings } : item,
       ),
     );
+  }
+  function removeInput(id: string) {
+    store.change({
+      ...document,
+      edges: document.edges?.filter((edge) => edge.target !== node.id || edge.source !== id),
+    });
   }
   function generate(revise = false) {
     if (disabled) return;
@@ -172,6 +200,7 @@ export function CanvasGenerationSheet({
     <section
       ref={sheet}
       role="dialog"
+      tabIndex={-1}
       aria-label={name}
       data-canvas-control
       data-generation-sheet
@@ -201,7 +230,7 @@ export function CanvasGenerationSheet({
       }}
     >
       <header className="flex min-h-0 shrink-0 items-start justify-between gap-2">
-        {inputs.length ? (
+        {!local && inputs.length ? (
           <fieldset
             aria-label={t("canvas.creationReferences")}
             className="flex min-w-0 items-center gap-2 overflow-x-auto overscroll-contain p-1"
@@ -239,14 +268,7 @@ export function CanvasGenerationSheet({
                       size="icon-xs"
                       aria-label={t("canvas.removeReference", { 0: label })}
                       className="absolute -right-1 -top-1 size-5 rounded-full border bg-card shadow-sm [@media(hover:hover)]:opacity-0 group-hover/ref:opacity-100 group-focus-within/ref:opacity-100"
-                      onClick={() =>
-                        store.change({
-                          ...document,
-                          edges: document.edges?.filter(
-                            (e) => e.target !== node.id || e.source !== source.id,
-                          ),
-                        })
-                      }
+                      onClick={() => removeInput(source.id)}
                     />
                   )}
                 </div>
@@ -279,24 +301,52 @@ export function CanvasGenerationSheet({
           />
         </div>
       </header>
-      <CanvasTextarea
-        inputRef={prompt}
-        aria-label={t("canvas.generationNodePrompt")}
-        value={node.prompt}
-        disabled={readonly}
-        maxLength={20000}
-        variant="embedded"
-        placeholder={current ? t("canvas.describeTheNextChange") : promptHints[node.modality]}
-        className="my-2 min-h-6 flex-1 overflow-y-auto overscroll-contain px-1 py-1 text-[15px] leading-7 focus-visible:outline-none"
-        onText={(text) =>
-          store.edit(
-            document.items.map((item) =>
-              item.id === node.id && item.kind === "generation" ? { ...item, prompt: text } : item,
-            ),
-            `direction:${node.id}`,
-          )
-        }
-      />
+      {task && local ? (
+        <div className="my-3 flex-1">
+          <TaskControls
+            task={task}
+            node={node}
+            store={store}
+            disabled={!!readonly}
+            onReference={onReference}
+            onRemove={readonly ? undefined : removeInput}
+          />
+        </div>
+      ) : depth ? (
+        <fieldset className="my-3 flex-1 space-y-2" disabled={readonly}>
+          <legend className="text-xs text-muted-foreground">
+            {t("canvas.localVidDepthRequiresOneVideo")}
+          </legend>
+          <DepthSettings settings={node.settings ?? {}} change={change} />
+        </fieldset>
+      ) : (
+        <CanvasTextarea
+          inputRef={prompt}
+          aria-label={agent ? t("canvas.agentTaskInstructions") : t("canvas.generationNodePrompt")}
+          value={node.prompt}
+          disabled={readonly}
+          maxLength={20000}
+          variant="embedded"
+          placeholder={
+            agent
+              ? t("canvas.whatShouldTheAgentDoWithTheseInputs")
+              : current
+                ? t("canvas.describeTheNextChange")
+                : promptHints[node.modality]
+          }
+          className="my-2 min-h-6 flex-1 overflow-y-auto overscroll-contain px-1 py-1 text-[15px] leading-7 focus-visible:outline-none"
+          onText={(text) =>
+            store.edit(
+              document.items.map((item) =>
+                item.id === node.id && item.kind === "generation"
+                  ? { ...item, prompt: text }
+                  : item,
+              ),
+              `direction:${node.id}`,
+            )
+          }
+        />
+      )}
       {warning && (
         <p role="alert" className="max-h-10 shrink-0 overflow-y-auto text-xs text-destructive">
           {warning}
@@ -305,7 +355,7 @@ export function CanvasGenerationSheet({
       <div className="flex shrink-0 items-center gap-1">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-contain">
           <CanvasInputMenu compact store={store} node={node} disabled={!!readonly} usage={usage} />
-          {follow?.fields.length && !follow.error ? (
+          {creative && follow?.fields.length && !follow.error ? (
             <div className="hidden @min-[400px]/sheet:block shrink-0 [&_button]:border-transparent [&_button]:bg-transparent [&_button]:shadow-none [&_button:hover]:bg-accent">
               <FollowFields
                 store={store}
@@ -316,52 +366,66 @@ export function CanvasGenerationSheet({
               />
             </div>
           ) : null}
-          <CanvasMenu
-            label={t("canvas.generationSettings")}
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={t("canvas.generationSettings")}
-                title={t("canvas.generationSettings")}
-                className={cn(
-                  "min-w-8 max-w-full rounded-full px-2",
-                  invalid && "text-destructive",
-                )}
-              >
-                <SlidersHorizontal />
-                {sizeLabel && <span className="hidden @min-[520px]/sheet:inline">{sizeLabel}</span>}
-                <span className="hidden max-w-60 truncate @min-[320px]/sheet:block">
-                  {modelLabel}
-                </span>
-              </Button>
-            }
-          >
-            <div className="p-3">
-              <CanvasCreativeSettings
-                sessionId={store.sessionId}
-                modality={node.modality}
-                settings={node.settings}
-                disabled={readonly}
-                server={store.getSnapshot().serverRuns && canRun}
-                follow={follow}
-                onChange={change}
-                inspectorFields={
-                  <FollowFields
-                    labeled
-                    store={store}
-                    nodeId={node.id}
-                    follow={follow}
-                    disabled={readonly}
-                    change={change}
-                  />
-                }
-              />
-            </div>
-          </CanvasMenu>
+          {agent ? (
+            <TaskControls
+              task={task}
+              node={node}
+              store={store}
+              disabled={!!readonly}
+              hideInputs
+              compactHint
+              onReference={onReference}
+            />
+          ) : creative ? (
+            <CanvasMenu
+              label={t("canvas.generationSettings")}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t("canvas.generationSettings")}
+                  title={t("canvas.generationSettings")}
+                  className={cn(
+                    "min-w-8 max-w-full rounded-full px-2",
+                    invalid && "text-destructive",
+                  )}
+                >
+                  <SlidersHorizontal />
+                  {sizeLabel && (
+                    <span className="hidden @min-[520px]/sheet:inline">{sizeLabel}</span>
+                  )}
+                  <span className="hidden max-w-60 truncate @min-[320px]/sheet:block">
+                    {modelLabel}
+                  </span>
+                </Button>
+              }
+            >
+              <div className="p-3">
+                <CanvasCreativeSettings
+                  sessionId={store.sessionId}
+                  modality={node.modality}
+                  settings={node.settings}
+                  disabled={readonly}
+                  server={store.getSnapshot().serverRuns && canRun}
+                  follow={follow}
+                  onChange={change}
+                  inspectorFields={
+                    <FollowFields
+                      labeled
+                      store={store}
+                      nodeId={node.id}
+                      follow={follow}
+                      disabled={readonly}
+                      change={change}
+                    />
+                  }
+                />
+              </div>
+            </CanvasMenu>
+          ) : null}
         </div>
-        {current && !running && (
+        {creative && current && !running && (
           <Button
             type="button"
             size="sm"
@@ -390,13 +454,14 @@ export function CanvasGenerationSheet({
         ) : (
           <Button
             type="button"
-            size="icon"
+            size={processing ? "sm" : "icon"}
             className="rounded-full [&_svg]:size-5 disabled:bg-muted disabled:text-muted-foreground"
             aria-label={label}
-            title={current ? t("canvas.generateAgain") : label}
+            title={current && creative ? t("canvas.generateAgain") : label}
             disabled={disabled}
             onClick={() => generate()}
           >
+            {processing && label}
             <ArrowUp />
           </Button>
         )}

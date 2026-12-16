@@ -46,8 +46,8 @@ import {
   type CanvasFileItem,
   type CanvasGeneration,
   canvasBoardItems,
+  canvasReferenceCard,
   currentVersion,
-  generationVersions,
   versionFile,
 } from "@/lib/canvas-creative";
 import {
@@ -288,14 +288,7 @@ export function CanvasPanel({
         onError(t("canvas.thisReferencedCardIsNoLongerAvailable"));
         return;
       }
-      const owner = state.document.items.find(
-        (item) =>
-          item.kind === "generation" &&
-          generationVersions(state.document, item).some(
-            (version) => version.file_id === referenceFocus.id,
-          ),
-      );
-      const id = owner?.id ?? referenceFocus.id;
+      const id = canvasReferenceCard(state.document, referenceFocus.id)?.id ?? referenceFocus.id;
       onSelect([id]);
       setFocusRequest({ id });
     } else {
@@ -990,14 +983,11 @@ export function CanvasPanel({
         {state.ready && properties && !editingImage && (
           <CanvasWorkflowPanel
             key={inspected.id}
-            onLocate={(id) => {
-              setBranchSeeds(null);
-              setFocusRequest({ id });
-            }}
+            onLocate={(id) => locateCard(canvasReferenceCard(state.document, id)?.id ?? id)}
             catalog={catalog}
             store={store}
             selected={selected}
-            onSelect={select}
+            onGenerationCreated={revealCreated}
             onClose={() => dismiss(inspected.id)}
           />
         )}

@@ -178,13 +178,13 @@ export function CanvasWorkflowPanel({
   selected,
   onClose,
   onLocate,
-  onSelect,
+  onGenerationCreated,
 }: {
   store: CanvasStore;
   selected: string[];
   onClose: () => void;
   onLocate: (id: string) => void;
-  onSelect: (ids: string[]) => void;
+  onGenerationCreated: (id: string) => void;
   catalog?: ModelCatalog;
 }) {
   const t = useMessages();
@@ -510,7 +510,7 @@ export function CanvasWorkflowPanel({
                     { id: crypto.randomUUID(), source: node.id, target: id, type },
                   ],
                 });
-                onSelect([id]);
+                onGenerationCreated(id);
               }}
             >
               {t("canvas.createVariantStep")}

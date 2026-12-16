@@ -178,6 +178,21 @@ export function canvasBoardItems(document: CanvasDocument): CanvasItem[] {
   });
 }
 
+export function canvasReferenceCard(
+  document: CanvasDocument,
+  id: string,
+  displayed = canvasBoardItems(document),
+) {
+  const direct = displayed.find((item) => item.id === id);
+  if (direct) return direct;
+  const index = indexCanvasOutputs(document);
+  return displayed.find(
+    (item) =>
+      item.kind === "generation" &&
+      generationVersions(document, item, index).some((version) => version.file_id === id),
+  );
+}
+
 export function canvasLayoutConnections(
   document: CanvasDocument,
   displayed: (CanvasItem & Rect)[],

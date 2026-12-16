@@ -26,11 +26,11 @@ export function useCanvasWires(
   selected: string[],
   blocked: string[],
   select: (ids: string[]) => void,
+  activate: (id: string) => void,
   report: (error: string) => void,
   focus: () => void,
   catalog?: ModelCatalog,
   onDepthCreated?: (id: string) => void,
-  onGenerationCreated?: (id: string) => void,
 ) {
   const drag = useRef<Drag | null>(null);
   const [line, setLine] = useState<Drag | null>(null);
@@ -152,13 +152,7 @@ export function useCanvasWires(
   const picked = menu?.ids.flatMap((id) => displayed.find((item) => item.id === id) ?? []) ?? [];
   const actions =
     menu && !menu.insert
-      ? taskActions(
-          store,
-          picked,
-          blocked,
-          (id) => select([id]),
-          menu.pair ? undefined : menu.world,
-        )
+      ? taskActions(store, picked, blocked, activate, menu.pair ? undefined : menu.world)
       : [];
   if (menu?.pair && picked[0]?.kind === "generation") {
     actions.push({
@@ -237,8 +231,7 @@ export function useCanvasWires(
                         return;
                       }
                       store.change(next.document);
-                      if (onGenerationCreated) onGenerationCreated(next.id);
-                      else select([next.id]);
+                      activate(next.id);
                     },
                   })),
                 ...(canOpenDepth

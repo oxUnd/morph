@@ -28,7 +28,6 @@ export function CanvasCard({
   onResize,
   children,
   autoHeight = false,
-  minimumHeight,
   onMeasure,
 }: {
   id: string;
@@ -48,7 +47,6 @@ export function CanvasCard({
   onResize: (event: PointerEvent) => void;
   children: ReactNode;
   autoHeight?: boolean;
-  minimumHeight?: number;
   onMeasure?: (size: { width: number; height: number }) => void;
 }) {
   const t = useMessages();
@@ -83,7 +81,6 @@ export function CanvasCard({
         top: rect.y,
         width: rect.width,
         height: autoHeight ? "auto" : rect.height,
-        minHeight: minimumHeight,
       }}
     >
       <button

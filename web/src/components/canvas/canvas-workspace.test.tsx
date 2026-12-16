@@ -7,6 +7,7 @@ import { FileActions } from "@/components/files/file-actions";
 import { FilesButton } from "@/components/files/file-manager-provider";
 import { api } from "@/lib/api";
 import { type CanvasDocument, type CanvasItem, emptyCanvas } from "@/lib/canvas";
+import type { CanvasGeneration } from "@/lib/canvas-creative";
 import type { ManagedFile } from "@/lib/files";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 import { SessionStreams } from "@/lib/session-streams";
@@ -478,6 +479,146 @@ describe("creative workspace integration", () => {
       },
     ],
   });
+  type Operation = NonNullable<NonNullable<CanvasGeneration["settings"]>["operation"]>;
+  const operations = {
+    generate: "text",
+    inpaint: "image",
+    expand: "image",
+    remove_background: "image",
+    crop: "image",
+    depth: "video",
+    agent: "text",
+    extract_audio: "audio",
+    replace_audio: "video",
+    mix_audio: "video",
+    add_audio: "video",
+    trim_video: "video",
+    convert_video: "video",
+    merge_video: "video",
+    extract_frame: "image",
+  } satisfies Record<Operation, CanvasGeneration["modality"]>;
+
+  it.each(Object.keys(operations) as Operation[])(
+    "edits %s outside the card and keeps its controls out of the result area",
+    async (operation) => {
+      const source: CanvasGeneration = {
+        ...completedText("source"),
+        title: "Footage",
+        modality: "video",
+        status: "idle",
+        versions: [],
+        active_version: undefined,
+      };
+      const pair = ["replace_audio", "mix_audio", "add_audio", "merge_video"].includes(operation);
+      const inputs = pair ? [source, { ...source, id: "second", title: "Second clip" }] : [source];
+      const { stream, unmount } = await serverBoard(
+        [
+          ...inputs,
+          {
+            ...source,
+            id: "step",
+            x: 400,
+            title: "My step",
+            modality: operations[operation],
+            settings: { operation },
+          },
+        ],
+        inputs.map((input) => ({ id: `${input.id}-step`, source: input.id, target: "step" })),
+      );
+      const header = screen.getByRole("button", { name: "Select My step" });
+      const card = header.closest("[data-canvas-item]");
+      if (!card) throw new Error("Missing step");
+      const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+      fireEvent.keyDown(header, { key: "Enter" });
+      const dialog = screen.getByRole("dialog", { name: "My step" });
+      expect(dialog.closest("[data-canvas-world]")).toBeNull();
+      expect(card.querySelector("textarea, input, [data-generation-sheet]")).toBeNull();
+      const controls = within(dialog);
+      if (operation === "depth") {
+        expect(controls.queryByRole("textbox")).toBeNull();
+        expect(controls.getByRole("group", { name: "Depth resolution" })).toBeTruthy();
+        expect(controls.getByRole("button", { name: "Extract depth" })).toHaveProperty(
+          "disabled",
+          false,
+        );
+      } else if (operation === "agent") {
+        expect(controls.getByRole("textbox", { name: "Agent task instructions" })).toBeTruthy();
+      } else if (
+        ["generate", "inpaint", "expand", "remove_background", "crop"].includes(operation)
+      ) {
+        expect(controls.getByRole("textbox", { name: "Generation node prompt" })).toBeTruthy();
+        expect(controls.getByRole("button", { name: "Generation settings" })).toBeTruthy();
+      } else {
+        expect(controls.queryByRole("textbox")).toBeNull();
+        expect(controls.getByRole("button", { name: "Process" })).toHaveProperty("disabled", false);
+        if (pair) expect(controls.getByRole("button", { name: "Swap" })).toBeTruthy();
+        if (operation === "trim_video" || operation === "extract_frame")
+          expect(controls.getByLabelText("Start (s)")).toBeTruthy();
+        if (operation === "trim_video") expect(controls.getByLabelText("Length (s)")).toBeTruthy();
+      }
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.queryByRole("dialog", { name: "My step" })).toBeNull();
+      expect(card.querySelector("textarea, input")).toBeNull();
+      expect(run).not.toHaveBeenCalled();
+      expect(stream.canvas.getSnapshot().dirty).toBe(false);
+      unmount();
+    },
+  );
+
+  it("shows locked Agent instructions through read-only properties", async () => {
+    const { stream, unmount } = await serverBoard([
+      completedText("source"),
+      {
+        ...completedText("step"),
+        title: "Locked agent",
+        settings: { operation: "agent" },
+        locked: true,
+      },
+    ]);
+    const card = screen.getByRole("region", { name: "Canvas task: Locked agent" });
+    fireEvent.keyDown(within(card).getByRole("button", { name: "Select Locked agent" }), {
+      key: "Enter",
+    });
+    expect(screen.getByLabelText("Properties prompt")).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("dialog", { name: "Locked agent" })).toBeNull();
+    expect(within(card).queryByRole("textbox")).toBeNull();
+    expect(stream.canvas.getSnapshot().dirty).toBe(false);
+    unmount();
+  });
+
+  it("edits depth settings, requires one video and runs just the configured card", async () => {
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "updated" });
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("source"), title: "Footage", modality: "video" },
+      {
+        ...completedText("step"),
+        title: "Depth map",
+        modality: "video",
+        settings: { operation: "depth" },
+        x: 400,
+      },
+    ]);
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Depth map" }), { key: "Enter" });
+    const editor = within(screen.getByRole("dialog", { name: "Depth map" }));
+    const extract = editor.getByRole("button", { name: "Extract depth" });
+    expect(extract).toHaveProperty("disabled", true);
+    fireEvent.click(editor.getByRole("button", { name: "Add workflow input" }));
+    const menu = await screen.findByRole("dialog", { name: "Choose workflow input" });
+    fireEvent.click(within(menu).getByText("Footage"));
+    fireEvent.click(editor.getByRole("button", { name: "480p" }));
+    fireEvent.change(editor.getByLabelText("Start (s)"), { target: { value: "2" } });
+    fireEvent.change(editor.getByLabelText("Duration (s)"), { target: { value: "3" } });
+    expect(stream.canvas.getSnapshot().document.items[1]).toMatchObject({
+      settings: { operation: "depth", size: "480p", start_time: 2, duration: 3 },
+    });
+    fireEvent.click(extract);
+    expect(run).toHaveBeenCalledExactlyOnceWith(["step"], undefined);
+    expect(screen.queryByRole("dialog", { name: "Depth map" })).toBeNull();
+    await act(() => stream.canvas.flush());
+    unmount();
+  });
+
   it("swaps picture and sound sources without submitting either video", async () => {
     const video = (id: string) => ({
       ...completedText(id),
@@ -504,6 +645,10 @@ describe("creative workspace integration", () => {
         { id: "sound", source: "B", target: "replace", role: "reference" },
       ],
     );
+    expect(screen.queryByRole("button", { name: "Picture A" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Replace audio" }), {
+      key: "Enter",
+    });
     expect(screen.getByRole("button", { name: "Picture A" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Swap" }));
     expect(screen.getByRole("button", { name: "Picture B" })).toBeTruthy();
@@ -1450,12 +1595,15 @@ describe("creative workspace integration", () => {
     });
     const { stream, unmount } = setup(false, true);
     const card = await screen.findByRole("region", { name: "Canvas generation: Next step" });
-    const details = within(card).getByLabelText("Creation references");
+    expect(within(card).queryByRole("textbox")).toBeNull();
+    fireEvent.keyDown(within(card).getByRole("button", { name: "Select Next step" }), {
+      key: "Enter",
+    });
+    expect(screen.getByLabelText("Properties prompt")).toHaveProperty("disabled", true);
     const world = screen.getByRole("application").querySelector<HTMLElement>("[data-canvas-world]");
     const originalView = world?.style.transform;
     const before = JSON.stringify(stream.canvas.getSnapshot().document);
-    fireEvent.click(details.querySelector("summary") as HTMLElement);
-    const button = within(details).getByRole("button", { name: "Go to card: Reference.pdf" });
+    const button = screen.getByRole("button", { name: "Locate Reference.pdf" });
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
     expect(
@@ -2051,12 +2199,16 @@ describe("creative workspace integration", () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared-comparison");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const { stream, unmount } = setup(false, true);
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Select image generation" }), {
+      key: "Enter",
+    });
+    expect(screen.getByLabelText("Properties prompt")).toHaveProperty("disabled", true);
     fireEvent.click(await screen.findByRole("button", { name: "Review image versions" }));
     const review = await screen.findByRole("dialog", { name: "Compare versions" });
     expect(await within(review).findAllByRole("img", { name: /comparison:/ })).toHaveLength(2);
     for (const button of within(review).getAllByRole("button", { name: "Mark final" }))
       expect(button).toHaveProperty("disabled", true);
-    expect(screen.getByLabelText("Generation node prompt")).toHaveProperty("disabled", true);
+    expect(screen.queryByLabelText("Generation node prompt")).toBeNull();
     expect(api.fileMeta).not.toHaveBeenCalled();
     expect(api.fileContent).not.toHaveBeenCalled();
     expect(stream.canvas.getSnapshot().dirty).toBe(false);
@@ -2235,6 +2387,119 @@ describe("creative workspace integration", () => {
       expect(document.activeElement).toBe(screen.getByLabelText("Creative direction")),
     );
     expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
+  });
+
+  it.each(["context menu", "wire", "quick actions"])(
+    "opens Ask Agent from %s in the floating editor",
+    async (entry) => {
+      vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "updated" });
+      const { stream, unmount } = await serverBoard([
+        { ...completedText("source"), title: "Brief" },
+      ]);
+      const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+      const header = screen.getByRole("button", { name: "Select Brief" });
+      if (entry === "context menu") {
+        fireEvent.contextMenu(header, { clientX: 200, clientY: 120 });
+      } else {
+        fireEvent.keyDown(header, { key: "Enter" });
+        fireEvent.keyDown(screen.getByLabelText("Generation node prompt"), { key: "Escape" });
+        if (entry === "wire") {
+          const area = screen.getByRole("application", { name: "Creative canvas" });
+          area.setPointerCapture = vi.fn();
+          area.hasPointerCapture = vi.fn(() => false);
+          const port = screen.getByRole("button", { name: /Connect from Brief/ });
+          fireEvent.pointerDown(port, { button: 0, pointerId: 1 });
+          const end = { clientX: 900, clientY: 160, pointerId: 1 };
+          fireEvent.pointerMove(area, end);
+          fireEvent.pointerUp(area, end);
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
+        }
+      }
+      fireEvent.click(
+        screen.getByRole(entry === "quick actions" ? "button" : "menuitem", { name: "Ask Agent" }),
+      );
+      const editor = within(await screen.findByRole("dialog", { name: "Agent task" }));
+      const prompt = editor.getByRole("textbox", { name: "Agent task instructions" });
+      expect(document.activeElement).toBe(prompt);
+      expect(editor.getByRole("button", { name: "Go to card: Brief" })).toBeTruthy();
+      expect(editor.getByRole("button", { name: "Run task" })).toHaveProperty("disabled", true);
+      fireEvent.change(prompt, { target: { value: "Split the script" } });
+      fireEvent.keyDown(prompt, { key: "Escape" });
+      expect(screen.queryByRole("dialog", { name: "Agent task" })).toBeNull();
+      expect(screen.queryByRole("textbox", { name: "Agent task instructions" })).toBeNull();
+      fireEvent.keyDown(screen.getByRole("button", { name: "Select Agent task" }), {
+        key: "Enter",
+      });
+      expect(screen.getByRole("textbox", { name: "Agent task instructions" })).toHaveProperty(
+        "value",
+        "Split the script",
+      );
+      expect(run).not.toHaveBeenCalled();
+      await act(() => stream.canvas.flush());
+      unmount();
+    },
+  );
+
+  it("opens the editor on the new variant and keeps the source file connected", async () => {
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "updated" });
+    const { stream, unmount } = await serverBoard([
+      completedText("first"),
+      {
+        kind: "file",
+        file: { ...file, type: "file" },
+        id: "asset",
+        x: 400,
+        y: 0,
+        width: 280,
+        height: 240,
+      },
+    ]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select reference.png" }), {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create variant step" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "image generation" }));
+    expect(sheet.getByRole("button", { name: "Go to card: reference.png" })).toBeTruthy();
+    expect(document.activeElement).toBe(sheet.getByLabelText("Generation node prompt"));
+    expect(api.runCanvas).not.toHaveBeenCalled();
+    await act(() => stream.canvas.flush());
+    unmount();
+  });
+
+  it("keeps the Agent reply on the card and reruns from its floating editor", async () => {
+    const { stream, unmount } = await serverBoard(
+      [
+        { ...completedText("source"), title: "Brief" },
+        {
+          ...completedText("agent"),
+          title: "Story agent",
+          prompt: "Split the script",
+          settings: { operation: "agent" },
+          x: 400,
+        },
+      ],
+      [{ id: "brief-agent", source: "source", target: "agent", type: "text" }],
+    );
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    const card = within(screen.getByRole("region", { name: "Canvas task: Story agent" }));
+    const result = card.getByText("Exact selected result");
+    fireEvent.pointerUp(result, { button: 0 });
+    const editor = within(screen.getByRole("dialog", { name: "Story agent" }));
+    const prompt = editor.getByRole("textbox", { name: "Agent task instructions" });
+    expect(prompt).toHaveProperty("value", "Split the script");
+    expect(card.queryByRole("textbox")).toBeNull();
+    expect(card.queryByRole("button", { name: "Run again" })).toBeNull();
+    expect(card.getByRole("button", { name: "Mark current version final" })).toBeTruthy();
+    expect(editor.getByRole("button", { name: "About agent tasks" })).toBeTruthy();
+    expect(editor.queryByRole("button", { name: "Generation settings" })).toBeNull();
+    expect(editor.queryByRole("button", { name: "Revise" })).toBeNull();
+    expect(editor.getByRole("button", { name: "Run again" })).toHaveProperty("disabled", false);
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(run).toHaveBeenCalledExactlyOnceWith(["agent"], undefined);
+    expect(screen.queryByRole("dialog", { name: "Story agent" })).toBeNull();
+    expect(card.getByText("Exact selected result")).toBe(result);
+    unmount();
   });
 
   it("keeps drafts and inputs on the right card and sends only the active step to Chat", async () => {

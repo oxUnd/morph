@@ -1,13 +1,11 @@
-import { ArrowUpRight, ChevronDown, ChevronRight, Flag, RotateCcw, Square } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, ChevronRight, Flag, Square } from "lucide-react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
-import { fieldVariants } from "@/components/ui/field";
 import { useSessionStreams } from "@/hooks/use-session-stream";
-import { quantity, useMessages, valueLabel } from "@/i18n";
+import { useMessages } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import {
-  canvasReferenceLabel,
   chooseVersion,
   currentVersion,
   type CanvasGeneration as Generation,
@@ -15,15 +13,13 @@ import {
   versionFile,
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
+import { taskInputs, taskOf } from "@/lib/canvas-tasks";
 import { cn } from "@/lib/utils";
-import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
-import { FollowFields, useCanvasFollow } from "./canvas-follow";
-import { GenerationElapsed, GenerationGlow, OutputPreview, promptHints } from "./canvas-prompt";
+import { useCanvasFollow } from "./canvas-follow";
+import { GenerationElapsed, GenerationGlow, OutputPreview } from "./canvas-prompt";
 import { taskIcons } from "./canvas-task-actions";
-import { TaskActivity, TaskControls } from "./canvas-task-controls";
-import { CanvasTextarea } from "./canvas-textarea";
+import { TaskActivity } from "./canvas-task-controls";
 import { CanvasVersionReview } from "./canvas-versions";
 
 export function useGeneration(store: CanvasStore, node: Generation) {
@@ -65,7 +61,6 @@ export function useGeneration(store: CanvasStore, node: Generation) {
   return {
     runner,
     progress,
-    shared,
     document,
     step,
     participating,
@@ -87,15 +82,11 @@ export function useGeneration(store: CanvasStore, node: Generation) {
 export function CanvasGeneration({
   store,
   node,
-  selected,
-  onReference,
   fitContent = false,
   editor,
 }: {
   store: CanvasStore;
   node: Generation;
-  selected: boolean;
-  onReference: (id: string) => void;
   fitContent?: boolean;
   editor?: { open: boolean; change: (id?: string) => void };
 }) {
@@ -104,29 +95,22 @@ export function CanvasGeneration({
   const {
     runner,
     progress,
-    shared,
     document,
     step,
     participating,
     readonly,
-    canRun,
     versions,
     current,
     file,
     task,
     local,
-    inputs,
     follow,
     running,
     branchStop,
     stopLabel,
   } = useGeneration(store, node);
   const TaskIcon = task ? taskIcons[task] : undefined;
-  const referenceLabels = inputs.map(canvasReferenceLabel);
-  const prompt = useRef<HTMLTextAreaElement>(null);
-  const controlsId = useId();
-  const [detailsOpen, setDetailsOpen] = useState<boolean | null>(null);
-  const expanded = editor ? editor.open : (detailsOpen ?? !current);
+  const expanded = !!editor?.open;
   const openEditor = editor ? () => editor.change(node.id) : undefined;
   const depth = node.settings?.operation === "depth";
   const queue = step?.agent_id ? progress.queues?.[step.agent_id]?.text : undefined;
@@ -148,17 +132,6 @@ export function CanvasGeneration({
     }
     lastVersion.current = current?.id;
   }, [busy, current?.id]);
-  const action = task
-    ? current
-      ? t("common.runAgain")
-      : local
-        ? t("common.process")
-        : t("common.runTask")
-    : depth
-      ? t("common.extractDepth")
-      : current
-        ? t("canvas.generateAgain")
-        : t("common.generate");
   // A failed branch can leave its previous result marked stale by an upstream change.
   const failed = step?.status === "failed" || step?.status === "blocked";
   const status = stopping
@@ -185,21 +158,20 @@ export function CanvasGeneration({
               : task
                 ? t("common.readyToRun")
                 : t("canvas.readyToCreate");
-  useEffect(() => {
-    if (selected && !node.prompt) {
-      setDetailsOpen(true);
-    }
-  }, [selected, node.prompt]);
-  // Only a newly mounted, selected step should take keyboard focus.
-  const focusOnMount = useRef(!editor && selected && !node.prompt);
-  useEffect(() => {
-    if (focusOnMount.current && expanded) {
-      focusOnMount.current = false;
-      prompt.current?.focus({ preventScroll: true });
-    }
-  }, [expanded]);
   const agent = task === "agent";
   const activity = agent && running ? progress.taskTurn : undefined;
+  const summary = (
+    <>
+      <span role="status" className="truncate" title={status}>
+        {status}
+        {!busy &&
+          follow &&
+          !follow.error &&
+          (follow.pending ? " · Reading…" : follow.fields.map((f) => ` · ${f.display}`).join(""))}
+      </span>
+      {busy && <GenerationElapsed />}
+    </>
+  );
   const markFinal = current && (
     <Button
       size="icon-xs"
@@ -283,21 +255,17 @@ export function CanvasGeneration({
       data-canvas-control
       className={cn(
         "flex min-h-0 min-w-0 max-w-full flex-col rounded-b",
-        fitContent
-          ? "shrink-0"
-          : agent
-            ? "flex-auto min-h-auto"
-            : "flex-1 overflow-y-auto overscroll-contain",
+        fitContent ? "shrink-0" : agent ? "flex-1" : "flex-1 overflow-y-auto overscroll-contain",
       )}
     >
-      {openEditor && !file && !current ? (
+      {openEditor && !file && !current && !activity ? (
         <div className="relative flex min-h-0 flex-1 flex-col">
           {output}
           <button
             type="button"
             data-canvas-pan
             className="absolute inset-0 rounded-lg hover:bg-primary/5"
-            aria-label={t("canvas.generationSettings")}
+            aria-label={agent ? t("canvas.agentTaskInstructions") : t("canvas.generationSettings")}
             onClick={openEditor}
           />
         </div>
@@ -306,7 +274,7 @@ export function CanvasGeneration({
           key={activity ?? current?.id}
           className={cn(
             "flex flex-col overflow-auto overscroll-contain",
-            !fitContent && "min-h-20 flex-1 [contain:size]",
+            !fitContent && "min-h-0 flex-1",
           )}
         >
           {output}
@@ -314,184 +282,43 @@ export function CanvasGeneration({
       ) : (
         output
       )}
-      {!editor && (
-        <div
-          id={controlsId}
-          hidden={!expanded}
-          className={cn(
-            "min-w-0 max-w-full shrink-0 space-y-2 border-t bg-muted px-3 pt-2",
-            !expanded && "hidden",
-          )}
-        >
-          {task && (
-            <TaskControls
-              compactHint={agent}
-              task={task}
-              node={node}
-              store={store}
-              disabled={!!readonly}
-              onReference={onReference}
-            />
-          )}
-          {!task && inputs.length > 0 && (
-            <details
-              aria-label={t("canvas.creationReferences")}
-              className="min-w-0 max-w-full text-caption text-muted-foreground"
-            >
-              <CanvasSummary
-                className="min-w-0 gap-1 py-0 text-caption font-normal"
-                title={referenceLabels.join("\n")}
-              >
-                <span className="min-w-0 truncate">
-                  {quantity("canvas.referenceCount", inputs.length)} · {referenceLabels.join(", ")}
-                </span>
-              </CanvasSummary>
-              <ol className="max-h-32 list-decimal space-y-0.5 overflow-y-auto overscroll-contain py-1 pl-5 [overflow-wrap:anywhere]">
-                {inputs.map((item, index) => (
-                  <li key={item.id}>
-                    <Button
-                      size="inline"
-                      variant="link"
-                      type="button"
-                      aria-label={t("canvas.goToCard", { 0: referenceLabels[index] })}
-                      title={t("common.goToCard")}
-                      className="focus-visible:underline"
-                      onClick={() => onReference(item.id)}
-                    >
-                      {referenceLabels[index]}
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-            </details>
-          )}
-          <FollowFields
-            showError={false}
-            store={store}
-            nodeId={node.id}
-            follow={follow}
-            disabled={readonly}
-            change={(settings) =>
-              store.edit(
-                document.items.map((item) => (item.id === node.id ? { ...node, settings } : item)),
-              )
+      <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-b border-t bg-muted px-3 py-2">
+        {editor ? (
+          <Button
+            size="compact"
+            variant="ghost"
+            type="button"
+            aria-label={
+              expanded
+                ? t("canvas.collapseGenerationControls")
+                : t("canvas.expandGenerationControls")
             }
-          />
-          {!local && (
-            <label
-              htmlFor={`${controlsId}-prompt`}
-              className={cn(
-                fieldVariants({ density: "multiline" }),
-                "block focus-within:outline-1 focus-within:-outline-offset-1 focus-within:outline-ring has-disabled:bg-muted has-disabled:text-muted-foreground",
-              )}
-            >
-              <CanvasTextarea
-                id={`${controlsId}-prompt`}
-                variant="embedded"
-                rows={3}
-                inputRef={prompt}
-                aria-label={
-                  task ? t("canvas.agentTaskInstructions") : t("canvas.generationNodePrompt")
-                }
-                disabled={readonly}
-                maxLength={20_000}
-                value={node.prompt}
-                placeholder={
-                  task
-                    ? t("canvas.whatShouldTheAgentDoWithTheseInputs")
-                    : current
-                      ? t("canvas.describeTheNextChange")
-                      : promptHints[node.modality]
-                }
-                className="text-detail leading-5 focus-visible:outline-none"
-                onText={(text) =>
-                  store.edit(
-                    document.items.map((item) =>
-                      item.id === node.id && item.kind === "generation"
-                        ? { ...item, prompt: text }
-                        : item,
-                    ),
-                    `direction:${node.id}`,
-                  )
-                }
-              />
-            </label>
-          )}
-          {current && !depth && !task && (
-            <div className="flex flex-wrap items-center gap-1">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={
-                  !canRun ||
-                  readonly ||
-                  progress.running ||
-                  !node.prompt.trim() ||
-                  !!follow?.pending ||
-                  !!follow?.error ||
-                  (!!current.file_id && !file)
-                }
-                onClick={() =>
-                  void runner.run([node.id], { nodeId: node.id, versionId: current.id })
-                }
-              >
-                <RotateCcw />
-                {t("common.revise")}
-              </Button>
-            </div>
-          )}
-          {shared && canRun === false && store.getSnapshot().role === "owner" && (
-            <p className="text-caption text-muted-foreground">
-              {t("canvas.openTheConversationToGenerateAndHandleApprovals")}
-            </p>
-          )}
-        </div>
-      )}
-      <div
-        className={cn(
-          "flex shrink-0 flex-wrap items-center gap-1 rounded-b bg-muted px-3 py-2",
-          (!expanded || editor) && "border-t",
+            aria-expanded={expanded}
+            title={
+              expanded
+                ? t("canvas.collapseGenerationControls")
+                : t("canvas.expandGenerationControls")
+            }
+            className="flex min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-9"
+            onClick={() => editor.change(expanded ? undefined : node.id)}
+          >
+            {expanded ? (
+              <ChevronDown className="size-3 shrink-0" />
+            ) : (
+              <ChevronRight className="size-3 shrink-0" />
+            )}
+            {summary}
+          </Button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1 text-caption text-muted-foreground">
+            {summary}
+          </div>
         )}
-      >
-        <Button
-          size="compact"
-          variant="ghost"
-          type="button"
-          aria-label={
-            expanded ? t("canvas.collapseGenerationControls") : t("canvas.expandGenerationControls")
-          }
-          aria-expanded={expanded}
-          aria-controls={editor ? undefined : controlsId}
-          title={
-            expanded ? t("canvas.collapseGenerationControls") : t("canvas.expandGenerationControls")
-          }
-          className="flex min-w-8 flex-1 justify-start items-center gap-1 rounded px-0 text-left text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-9"
-          onClick={() =>
-            editor ? editor.change(expanded ? undefined : node.id) : setDetailsOpen(!expanded)
-          }
-        >
-          {expanded ? (
-            <ChevronDown className="size-3 shrink-0" />
-          ) : (
-            <ChevronRight className="size-3 shrink-0" />
-          )}
-          <span role="status" className="truncate" title={status}>
-            {status}
-            {(!expanded || editor) &&
-              !busy &&
-              follow &&
-              !follow.error &&
-              (follow.pending
-                ? " · Reading…"
-                : follow.fields.map((f) => ` · ${f.display}`).join(""))}
-          </span>
-          {busy && <GenerationElapsed />}
-        </Button>
         {markFinal}
         {versions.length > 0 && (
           <CanvasVersionReview store={store} node={node} compact busy={participating} />
         )}
-        {running ? (
+        {running && (
           <Button
             size={expanded ? "compact" : "icon-compact"}
             variant="outline"
@@ -502,39 +329,6 @@ export function CanvasGeneration({
             <Square />
             {expanded &&
               (task ? stopLabel : branchStop ? t("common.stopBranch") : t("common.stopWorkflow"))}
-          </Button>
-        ) : editor ? null : (
-          <Button
-            size={expanded ? "compact" : "icon-compact"}
-            disabled={
-              !canRun ||
-              readonly ||
-              progress.running ||
-              !node.prompt.trim() ||
-              !!follow?.pending ||
-              !!follow?.error ||
-              (!!task && !availableTasks(inputs).includes(task))
-            }
-            aria-label={
-              task
-                ? action
-                : depth
-                  ? t("canvas.runDepthExtraction")
-                  : t("canvas.generate", { 0: valueLabel(node.modality) })
-            }
-            title={
-              task
-                ? action
-                : depth
-                  ? t("canvas.runDepthExtraction")
-                  : current
-                    ? t("canvas.generateAgain")
-                    : t("common.generate")
-            }
-            onClick={() => void runner.run([node.id])}
-          >
-            {expanded && action}
-            <ArrowUpRight />
           </Button>
         )}
       </div>
