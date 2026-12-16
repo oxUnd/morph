@@ -1,6 +1,6 @@
 import { fileMentions } from "./file-mentions";
 import { type FileReference, fileKey, fileReference, fileUri, type ManagedFile } from "./files";
-import { resourceMessageDisplay } from "./input-resources";
+import { FILE_MODEL_CONTEXT, modelFileCount, resourceMessageDisplay } from "./input-resources";
 import { quotedMessage } from "./quoted-reply";
 
 export interface DraftFile {
@@ -19,33 +19,20 @@ export class AttachmentUploadError extends Error {
 }
 
 const separator = "\n\nAttached files:\n";
-const modelContext = "\n\nAttached local files for file and media tools:\n";
 
 export function fileMessageDisplay(text: string): string {
   text = resourceMessageDisplay(text);
-  const offset = text.lastIndexOf(modelContext);
+  const offset = text.lastIndexOf(FILE_MODEL_CONTEXT);
   if (offset < 0) return text;
+  const count = modelFileCount(text.slice(offset));
+  if (!count) return text;
   const display = text.slice(0, offset);
-  try {
-    const files: unknown = JSON.parse(text.slice(offset + modelContext.length));
-    if (
-      Array.isArray(files) &&
-      files.length > 0 &&
-      files.every(
-        (file) => file && typeof file.path === "string" && typeof file.mime === "string",
-      ) &&
-      new Set([
-        ...messageFiles(display).files.map(({ reference }) => fileKey(reference)),
-        ...fileMentions(quotedMessage(messageFiles(display).text).text).map(({ reference }) =>
-          fileKey(reference),
-        ),
-      ]).size === files.length
-    )
-      return display;
-  } catch {
-    /* Ordinary user text remains unchanged. */
-  }
-  return text;
+  const message = messageFiles(display);
+  const references = new Set([
+    ...message.files.map(({ reference }) => fileKey(reference)),
+    ...fileMentions(quotedMessage(message.text).text).map(({ reference }) => fileKey(reference)),
+  ]);
+  return references.size === count ? display : text;
 }
 
 export function messageWithFiles(text: string, files: DraftFile[]): string {

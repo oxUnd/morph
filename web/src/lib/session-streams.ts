@@ -17,7 +17,12 @@ import {
 } from "./input-resources";
 import type { ActionRequest } from "./interactions";
 import type { VideoClip } from "./media-selection";
-import { AttachmentUploadError, type DraftFile, messageWithFiles } from "./message-files";
+import {
+  AttachmentUploadError,
+  type DraftFile,
+  fileMessageDisplay,
+  messageWithFiles,
+} from "./message-files";
 import { messageWithQuote, type QuotedReply } from "./quoted-reply";
 import { parseSSEData, type SSEFrame, SSEParser } from "./sse";
 import {
@@ -524,7 +529,12 @@ export class SessionStream {
     const id = crypto.randomUUID();
     this.update({ sending: true, error: null });
     let acceptedTurnId: string | undefined;
-    this.dispatch({ type: "user", text: prompt, id, turnId });
+    this.dispatch({
+      type: "user",
+      text: canvasFiles ? fileMessageDisplay(prompt) : prompt,
+      id,
+      turnId,
+    });
     try {
       if (turnId) {
         await api.postAction(this.id, "prompt", {

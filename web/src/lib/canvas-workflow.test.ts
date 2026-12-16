@@ -6,6 +6,8 @@ import { type CanvasGeneration, chooseVersion, recordVersions } from "./canvas-c
 import { createTask, taskInputs } from "./canvas-tasks";
 import { workflowFingerprint } from "./canvas-workflow";
 import type { ManagedFile } from "./files";
+import { messageResources } from "./input-resources";
+import { fileMessageDisplay } from "./message-files";
 import { SessionStream } from "./session-streams";
 
 vi.mock("./api", () => ({
@@ -150,11 +152,12 @@ async function setup(hold = false) {
 describe("executable canvas workflows", () => {
   it("submits an Agent task to the owning Chat with the retained version, without generating dependencies", async () => {
     remote = recordVersions(remote, image.id, [file], "", "original", image.prompt);
-    const task = createTask(remote, [image.id], "agent", []);
+    remote = recordVersions(remote, text.id, [], "# Original script", "script", text.prompt);
+    const task = createTask(remote, [image.id, text.id], "agent", []);
     remote = task.document;
     const node = remote.items.find((item) => item.id === task.id);
     if (node?.kind !== "generation") throw new Error("Task missing");
-    node.prompt = "Inspect the existing image";
+    node.prompt = "Compare the image with the script";
     vi.mocked(api.listCanvas).mockResolvedValueOnce({
       workflow_api: true,
       role: "owner",
@@ -167,7 +170,18 @@ describe("executable canvas workflows", () => {
     expect(runner.getSnapshot().error).toBeNull();
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit.mock.calls[0][0]).toContain(node.prompt);
+    expect(submit.mock.calls[0][0]).toContain("# Original script");
     expect(submit.mock.calls[0][1]).toEqual([file]);
+    const display = fileMessageDisplay(submit.mock.calls[0][0]);
+    expect(messageResources(display, "ses_owner")).toEqual({
+      text: node.prompt,
+      resources: taskInputs(remote, task.id).map((item) => {
+        if (item.kind !== "generation") throw new Error("Expected a generated input");
+        return expect.objectContaining({
+          uri: `morph-canvas://ses_owner/${item.id}?version=${item.active_version}`,
+        });
+      }),
+    });
     expect(api.runCanvas).not.toHaveBeenCalled();
     expect(remote.items.find((item) => item.id === task.id)).toMatchObject({
       status: "completed",
@@ -267,6 +281,8 @@ describe("executable canvas workflows", () => {
     await running;
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit.mock.calls[1][0]).toContain("Generated creative brief");
+    expect(fileMessageDisplay(submit.mock.calls[0][0])).toBe(text.prompt);
+    expect(fileMessageDisplay(submit.mock.calls[1][0])).toBe(image.prompt);
     const items = stream.canvas.getSnapshot().document.items;
     expect(items.filter((item) => item.kind === "generation").map((item) => item.status)).toEqual([
       "completed",

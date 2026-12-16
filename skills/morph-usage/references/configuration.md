@@ -1219,6 +1219,11 @@ to run the task. Open About agent tasks beside the input count to review
 how the owning Chat handles tools and approvals. Batch generation skips
 task execution.
 
+Chat shows your instructions once and links to each input card, including
+when you reopen the conversation. Links to generated results preserve the
+version used for the task. The model also receives the source text and
+execution guidance. Chat omits both from the message bubble.
+
 The Agent task card shows activity and then the reply in one scrolling
 area. Stop, version history and the final flag stay on the card. Click the
 card or press Enter on its header to edit the instructions or run again.

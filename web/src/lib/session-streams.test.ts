@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
+import { canvasFile, emptyCanvas } from "./canvas";
+import { canvasAgentPrompt, canvasSelectionContext } from "./canvas-selection";
 import { fileMention } from "./file-mentions";
 import type { ManagedFile } from "./files";
 import { fileResource, messageWithResources } from "./input-resources";
 import { SessionStreams } from "./session-streams";
+import { mergeTranscript } from "./transcript";
 
 vi.mock("./auth", () => ({ authHeaders: () => ({}), clearAuth: vi.fn() }));
 vi.mock("./api", () => ({
@@ -131,6 +134,58 @@ describe("canvas selection context", () => {
     expect(stream.getSnapshot().draft).toBe("Keep my unsent message");
     expect(stream.getSnapshot().quote?.id).toBe("quoted");
     expect(stream.getSnapshot().files[0].file.path).toBe("draft.png");
+    registry.dispose();
+  });
+
+  it("merges live and saved Agent tasks even when the server appends local file metadata", async () => {
+    const { registry } = fixture();
+    const stream = registry.get("ses_owner");
+    const geometry = { x: 0, y: 0, width: 200, height: 200 };
+    const document = {
+      ...emptyCanvas(),
+      items: [
+        { ...geometry, kind: "file" as const, id: "art", file: canvasFile(file) },
+        {
+          ...geometry,
+          kind: "note" as const,
+          id: "script",
+          title: "Script",
+          text: "# Original source",
+        },
+      ],
+    };
+    const selected = canvasSelectionContext(document, document.items);
+    const prompt = canvasAgentPrompt("Check the script", selected);
+    vi.mocked(api.sendTurn).mockResolvedValue({ turn_id: "agent", status: "running" });
+    await stream.submitCanvasPrompt(prompt, selected.files);
+    expect(api.sendTurn).toHaveBeenCalledWith(
+      "ses_owner",
+      expect.stringContaining("# Original source"),
+      [{ root: file.root, path: file.path }],
+    );
+    const live = stream.getSnapshot().state.items;
+    const merged = mergeTranscript(
+      [
+        {
+          id: 1,
+          role: "user",
+          turn_id: "agent",
+          token_count: 0,
+          compressed: 0,
+          created_at: 0,
+          content: `${prompt}\n\nAttached local files for file and media tools:\n[{"path":"/private/reference.png","mime":"image/png"}]`,
+        },
+      ],
+      live,
+    );
+    for (const items of [live, merged]) {
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        kind: "user",
+        text: expect.stringContaining("Check the script"),
+      });
+      expect(JSON.stringify(items)).not.toMatch(/Work on these|Original source|private/);
+    }
     registry.dispose();
   });
 

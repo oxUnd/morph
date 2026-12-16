@@ -8,6 +8,11 @@ import {
   sameCanvasFile,
   versionFile,
 } from "./canvas-creative";
+import {
+  CANVAS_AGENT_INSTRUCTIONS,
+  CANVAS_GENERATION_END,
+  CANVAS_REFERENCE_PREFIX,
+} from "./canvas-selection";
 import { fileMentions } from "./file-mentions";
 import {
   type FileReference,
@@ -244,14 +249,61 @@ export function messageWithResources(text: string, resources: DraftResource[]) {
       .join("\n")
   );
 }
+
+export const FILE_MODEL_CONTEXT = "\n\nAttached local files for file and media tools:\n";
+
+export function modelFileCount(tail: string) {
+  if (!tail.startsWith(FILE_MODEL_CONTEXT)) return 0;
+  try {
+    const files: unknown = JSON.parse(tail.slice(FILE_MODEL_CONTEXT.length));
+    return Array.isArray(files) &&
+      files.every((file) => file && typeof file.path === "string" && typeof file.mime === "string")
+      ? files.length
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function legacyGenerationDisplay(text: string) {
+  const header =
+    /^Run this (text|image|audio|video) generation step using the configured \1 model and normal tool permissions\.\n\nRequested result:\n/.exec(
+      text,
+    );
+  if (!header) return text;
+  const end = text.lastIndexOf(`\n\n${CANVAS_GENERATION_END}`);
+  if (end <= header[0].length) return text;
+  const tail = text.slice(end + 2 + CANVAS_GENERATION_END.length);
+  if (tail && !modelFileCount(tail)) return text;
+  const body = text.slice(header[0].length, end);
+  const context = body.search(
+    /\n\n(?:Revise the selected previous result according to the requested direction\.|Requested size: |Requested duration: |Connected input text:\n)/,
+  );
+  return context < 0 ? body : body.slice(0, context);
+}
+
+const agentInstructions = `\n\n${CANVAS_AGENT_INSTRUCTIONS}`;
+const agentReferences = `${agentInstructions}\n\n${CANVAS_REFERENCE_PREFIX}`;
+
+function agentTaskResources(text: string, session: string) {
+  // The input Markdown can itself contain attachment delimiters. Identify the
+  // task envelope before looking for ordinary Chat attachments in its body.
+  const taskStart = text.indexOf(agentReferences);
+  if (taskStart > 0) return legacyCanvasResources(text, session, taskStart);
+  if (text.endsWith(agentInstructions))
+    return { text: text.slice(0, -agentInstructions.length).trimEnd(), resources: [] };
+}
+
 export function messageResources(text: string, session = "") {
+  const task = agentTaskResources(text, session || "current");
+  if (task) return task;
   const start = text.lastIndexOf(separator);
   if (start < 0) return legacyCanvasResources(text, session);
   const block = text.slice(start + separator.length);
   const lines = block.split("\n");
   const resources: InputResource[] = [];
   for (const line of lines) {
-    const mention = resourceMentions(line.slice(2))[0];
+    const mention = resourceMentions(line.slice(2), session)[0];
     const suffix = mention ? line.slice(2 + mention.end) : "";
     const metadata = /^ · (file|note|generation|frame|canvas|template)(?: · (\d+) cards)?$/.exec(
       suffix,
@@ -267,13 +319,11 @@ export function messageResources(text: string, session = "") {
   return { text: text.slice(0, start), resources };
 }
 
-function legacyCanvasResources(text: string, session: string) {
+function legacyCanvasResources(text: string, session: string, taskStart = -1) {
   const unchanged = { text, resources: [] as InputResource[] };
-  const prefix =
-    "Canvas references (reference inputs only; change these cards only when explicitly requested):\n";
-  const start = text.indexOf(prefix);
+  const start = taskStart >= 0 ? taskStart : text.indexOf(CANVAS_REFERENCE_PREFIX);
   if (!session || start < 0) return unchanged;
-  const begin = start + prefix.length;
+  const begin = start + (taskStart >= 0 ? agentReferences.length : CANVAS_REFERENCE_PREFIX.length);
   if (text[begin] !== "[") return unchanged;
   let depth = 0,
     quoted = false,
@@ -316,9 +366,25 @@ function legacyCanvasResources(text: string, session: string) {
               ? entry.version_id
               : undefined,
         }),
-        name: entry.name,
+        name: entry.name.slice(0, 200),
         kind: entry.kind,
       }));
+      // Ask Agent appends only model context after the instruction. Older
+      // manual selections can instead have user-authored text after the list.
+      if (taskStart >= 0) {
+        const tail = text.slice(end + 1);
+        if (
+          tail &&
+          !modelFileCount(tail) &&
+          !value.some((entry) =>
+            tail.startsWith(
+              `\n\nCanvas text ${JSON.stringify({ node_id: entry.node_id, version_id: entry.version_id })}:\n`,
+            ),
+          )
+        )
+          return unchanged;
+        return { text: text.slice(0, taskStart).trimEnd(), resources };
+      }
       const labels = new Map(value.map((entry) => [entry.node_id, entry.name]));
       const tail = text
         .slice(end + 1)
@@ -348,10 +414,20 @@ export function resourceFile(uri: string) {
 export const RESOURCE_MODEL_CONTEXT =
   "\n\nAttached resource references (reference inputs only; edit originals only when explicitly requested; generation runs only through Chat):\n";
 export function resourceMessageDisplay(text: string) {
+  const generation = legacyGenerationDisplay(text);
+  if (generation !== text) return generation;
+  // Normalize before merging live and saved turns. Only the latter may have
+  // server-resolved file paths. Bind "current" when rendering in the owner.
+  const task = agentTaskResources(text, "current");
+  if (task)
+    return messageWithResources(
+      task.text,
+      task.resources.map((resource) => ({ id: resource.uri, resource })),
+    );
   const start = text.lastIndexOf(RESOURCE_MODEL_CONTEXT);
   if (start < 0) return text;
   const payload = text.slice(start + RESOURCE_MODEL_CONTEXT.length);
-  const files = payload.indexOf("\n\nAttached local files for file and media tools:\n");
+  const files = payload.indexOf(FILE_MODEL_CONTEXT);
   try {
     const value: unknown = JSON.parse(files < 0 ? payload : payload.slice(0, files));
     if (!Array.isArray(value) || value.length > 64 || !value.length) return text;
@@ -373,18 +449,7 @@ export function resourceMessageDisplay(text: string) {
         count: typeof entry.count === "number" ? entry.count : undefined,
       });
     }
-    if (files >= 0) {
-      const local: unknown = JSON.parse(
-        payload.slice(files + "\n\nAttached local files for file and media tools:\n".length),
-      );
-      if (
-        !Array.isArray(local) ||
-        local.some(
-          (file) => !file || typeof file.path !== "string" || typeof file.mime !== "string",
-        )
-      )
-        return text;
-    }
+    if (files >= 0 && !modelFileCount(payload.slice(files))) return text;
     const display = messageResources(text.slice(0, start));
     const merged = new Map(display.resources.map((resource) => [resource.uri, resource]));
     const inline = resourceMentions(display.text);

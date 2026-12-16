@@ -27,6 +27,25 @@ export function canvasRunScope(document: CanvasDocument, targets: string[]) {
   };
 }
 
+// These delimiters are also part of saved Chat turns. Keep old turns readable.
+export const CANVAS_AGENT_INSTRUCTIONS =
+  "Work on these existing Canvas inputs in this Chat. Preserve the originals and do not run upstream steps. Use local tools such as FFmpeg for media editing. Do not call generation models unless explicitly requested. Return Markdown links to each new file using morph-file://workspace/ or morph-file://output/ with a relative path.";
+export const CANVAS_REFERENCE_PREFIX =
+  "Canvas references (reference inputs only; change these cards only when explicitly requested):\n";
+
+export function canvasAgentPrompt(
+  prompt: string,
+  selected: ReturnType<typeof canvasSelectionContext>,
+) {
+  return [prompt, CANVAS_AGENT_INSTRUCTIONS, selected.context, selected.notes]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// Servers without workflow_api receive a plain Chat turn without node IDs.
+export const CANVAS_GENERATION_END =
+  "Return the generated content or files. Keep original reference files unchanged.";
+
 export function canvasSelectionContext(document: CanvasDocument, selected: CanvasItem[]) {
   const included = canvasSelection(
     document.items,
@@ -113,7 +132,7 @@ export function canvasSelectionContext(document: CanvasDocument, selected: Canva
     notes: text.join("\n\n"),
     taskContext: taskContext.join("\n\n"),
     context: references.length
-      ? `Canvas references (reference inputs only; change these cards only when explicitly requested):\n${JSON.stringify(references, null, 2)}`
+      ? `${CANVAS_REFERENCE_PREFIX}${JSON.stringify(references, null, 2)}`
       : "",
   };
 }

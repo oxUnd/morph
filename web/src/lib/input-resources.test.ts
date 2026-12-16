@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { type CanvasItem, emptyCanvas } from "./canvas";
+import {
+  CANVAS_AGENT_INSTRUCTIONS,
+  canvasAgentPrompt,
+  canvasSelectionContext,
+} from "./canvas-selection";
 import { fileReference, fileUri } from "./files";
 import {
   canvasInputResources,
@@ -148,6 +153,77 @@ describe("typed input resources", () => {
     const ordinary = "User text" + RESOURCE_MODEL_CONTEXT + "not valid metadata";
     expect(resourceMessageDisplay(ordinary)).toBe(ordinary);
   });
+  it("keeps selected text and notes in the Agent input but only their links in Chat", () => {
+    const source = { ...note, text: `${note.text}\n\nAttached resources:\nexample` };
+    const document = { ...emptyCanvas(), items: [generation, source] };
+    const direction = "Compare these.\n\n# Keep my own Markdown";
+    const prompt = canvasAgentPrompt(direction, canvasSelectionContext(document, document.items));
+    expect(prompt).toContain(CANVAS_AGENT_INSTRUCTIONS);
+    expect(prompt).toContain(source.text);
+    expect(prompt).toContain("Exact older result");
+    expect(prompt).not.toContain("Newer result");
+    const display = resourceMessageDisplay(prompt);
+    expect(display).not.toMatch(/Work on these|Exact older result|Canvas text|\*\*Markdown\*\*/);
+    expect(resourceMessageDisplay(display)).toBe(display);
+    for (const text of [prompt, display])
+      expect(messageResources(text, "ses_owner")).toEqual({
+        text: direction,
+        resources: [
+          {
+            uri: "morph-canvas://ses_owner/script?version=old",
+            name: "Same name",
+            kind: "generation",
+          },
+          { uri: "morph-canvas://ses_owner/brief", name: "Original", kind: "note" },
+        ],
+      });
+  });
+
+  it("keeps a media-only task identical after the server resolves its file", () => {
+    const media = {
+      ...geometry,
+      id: "clip",
+      kind: "file" as const,
+      file: {
+        root: "output" as const,
+        path: "clip.mp4",
+        name: "clip.mp4",
+        type: "file" as const,
+        mime: "video/mp4",
+        size_bytes: 15,
+        modified_at: 1,
+      },
+    };
+    const prompt = canvasAgentPrompt(
+      "Trim it",
+      canvasSelectionContext({ ...emptyCanvas(), items: [media] }, [media]),
+    );
+    const files = "\n\nAttached local files for file and media tools:\n";
+    const saved = resourceMessageDisplay(
+      `${prompt}${files}[{"path":"/private/clip.mp4","mime":"video/mp4"}]`,
+    );
+    expect(saved).toBe(resourceMessageDisplay(prompt));
+    expect(messageResources(saved, "ses_owner")).toEqual({
+      text: "Trim it",
+      resources: [{ uri: "morph-canvas://ses_owner/clip", name: "clip.mp4", kind: "file" }],
+    });
+    const malformed = `${prompt}${files}not file metadata`;
+    expect(resourceMessageDisplay(malformed)).toBe(malformed);
+  });
+
+  it("recognizes the no-input Agent task and preserves malformed or user-written examples", () => {
+    const prompt = canvasAgentPrompt("Write a draft", canvasSelectionContext(emptyCanvas(), []));
+    expect(resourceMessageDisplay(prompt)).toBe("Write a draft");
+    const context = canvasSelectionContext({ ...emptyCanvas(), items: [note] }, [note]);
+    for (const text of [
+      `Explain this:\n\n${CANVAS_AGENT_INSTRUCTIONS}\n\nIn detail.`,
+      `${prompt}\n\n${context.context}\n\nKeep my text.`,
+      `${prompt}\n\n${context.context.replace("[", "[invalid")}\n\n${context.notes}`,
+      "Run this image generation step using the configured image model and normal tool permissions.\n\nRequested result:\nPreserve this incomplete example.",
+    ])
+      expect(resourceMessageDisplay(text)).toBe(text);
+  });
+
   it("shows legacy canvas JSON as named attachments without changing ordinary JSON", () => {
     const prefix =
       "Canvas references (reference inputs only; change these cards only when explicitly requested):\n";

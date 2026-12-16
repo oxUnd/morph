@@ -5,7 +5,49 @@ import { FileContext } from "@/lib/file-context";
 import { fileMention } from "@/lib/file-mentions";
 import { messageWithResources, RESOURCE_MODEL_CONTEXT } from "@/lib/input-resources";
 import { messageWithFiles } from "@/lib/message-files";
-import { ChatMessage } from "./chat-message";
+import { historyItems } from "@/lib/transcript";
+import { ChatMessage, UserMessageBody } from "./chat-message";
+
+it("shows only the instruction and pinned link for saved Agent turns and compact messages", () => {
+  const reveal = vi.fn();
+  const direction = "拆分成多个脚本，放到画布；";
+  const name = "小蝌蚪找妈妈·少儿科普动画脚本";
+  // A saved turn from before the display change, independent of the current writer.
+  const content = [
+    direction,
+    "Work on these existing Canvas inputs in this Chat. Preserve the originals and do not run upstream steps. Use local tools such as FFmpeg for media editing. Do not call generation models unless explicitly requested. Return Markdown links to each new file using morph-file://workspace/ or morph-file://output/ with a relative path.",
+    `Canvas references (reference inputs only; change these cards only when explicitly requested):\n${JSON.stringify([{ node_id: "script", kind: "generation", name, version_id: "version:old" }])}`,
+    'Canvas text {"node_id":"script","version_id":"version:old"}:\n# 《小蝌蚪找妈妈》\n\n## 教育目标',
+  ].join("\n\n");
+  const [item] = historyItems([
+    { id: 1, role: "user", turn_id: "turn", content, token_count: 0, compressed: 0, created_at: 0 },
+  ]);
+  if (item?.kind !== "user") throw new Error("Missing user message");
+  const canvas = {
+    sessionId: "ses_owner",
+    visible: false,
+    open: vi.fn(),
+    close: vi.fn(),
+    addFile: vi.fn(),
+    reveal,
+  };
+  for (const body of [
+    <ChatMessage key="live" author="user" content={content} />,
+    <ChatMessage key="saved" author="user" content={item.text} sessionId="ses_owner" />,
+    <UserMessageBody key="compact" compact content={content} sessionId="ses_owner" />,
+  ]) {
+    const view = render(<CanvasContext value={canvas}>{body}</CanvasContext>);
+    expect(screen.getByText(direction)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(
+      /Work on these|Canvas text|node_id|教育目标|《小蝌蚪找妈妈》/,
+    );
+    expect(screen.getByRole("list").children).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
+    expect(reveal).toHaveBeenCalledWith("morph-canvas://ses_owner/script?version=version%3Aold");
+    reveal.mockClear();
+    view.unmount();
+  }
+});
 
 it("restores named Frame attachments and navigates to their source without showing JSON", () => {
   const reveal = vi.fn();

@@ -10,7 +10,11 @@ import {
 } from "./canvas-creative";
 import { canvasDeadline, canvasRequest } from "./canvas-request";
 import { type CanvasResource, type CanvasRunState, canRetryCanvasStep } from "./canvas-resources";
-import { canvasSelectionContext } from "./canvas-selection";
+import {
+  CANVAS_GENERATION_END,
+  canvasAgentPrompt,
+  canvasSelectionContext,
+} from "./canvas-selection";
 import { editFiles, taskInputs, taskOf, workflowOrder } from "./canvas-tasks";
 import type { ManagedFile } from "./files";
 import type { SessionStream } from "./session-streams";
@@ -304,14 +308,7 @@ export class CanvasWorkflow {
             ? canvasSelectionContext(current, taskInputs(current, id))
             : undefined;
         const prompt = selected
-          ? [
-              node.prompt,
-              "Work on these existing Canvas inputs in this Chat. Preserve the originals and do not run upstream steps. Use local tools such as FFmpeg for media editing. Do not call generation models unless explicitly requested. Return Markdown links to each new file using morph-file://workspace/ or morph-file://output/ with a relative path.",
-              selected.context,
-              selected.notes,
-            ]
-              .filter(Boolean)
-              .join("\n\n")
+          ? canvasAgentPrompt(node.prompt, selected)
           : [
               `Run this ${node.modality} generation step using the configured ${node.modality} model and normal tool permissions.`,
               `Requested result:\n${node.prompt}`,
@@ -324,7 +321,7 @@ export class CanvasWorkflow {
                 ? `Requested duration: ${node.settings.duration} seconds.`
                 : "",
               text.length ? `Connected input text:\n${text.join("\n\n")}` : "",
-              "Return the generated content or files. Keep original reference files unchanged.",
+              CANVAS_GENERATION_END,
             ]
               .filter(Boolean)
               .join("\n\n");
