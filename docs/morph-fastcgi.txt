@@ -495,9 +495,10 @@ Right-click a card for duplicate, lock, remove and relevant properties/grouping;
 right-click empty space for new content at that position, uploads, undo/redo,
 arrangement and view commands. Arrows/Home/End navigate; Enter activates and
 Escape dismisses. Shift-F10 or the Menu key opens it from a focused card/canvas.
-Shift-right-click and text editing retain the browser menu. Control/Command-D
-duplicates selected items. Duplicate keeps
-connected inputs and places copies nearby; Read Only disables mutation commands.
+Shift-right-click and text editing retain the browser menu. Choose Duplicate
+on the selection toolbar or press Control/Command-D to create copies nearby
+with the same connected inputs. Below 760 pixels of canvas width, the button
+shows only the overlapping squares icon. Read Only disables mutation commands.
 Drag an unlocked card by its header without selecting it first. Release at the
 destination without pausing. Shift-click or drag empty space to select multiple
 cards. Double-click empty space for the creation menu. Control/Command-G

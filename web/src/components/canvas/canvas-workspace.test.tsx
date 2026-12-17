@@ -2465,7 +2465,9 @@ describe("creative workspace integration", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "More selection actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Group canvas selection" }));
-    fireEvent.click(screen.getByRole("button", { name: "Duplicate selected canvas items" }));
+    const duplicate = screen.getByRole("button", { name: "Duplicate selected canvas items" });
+    expect(duplicate.textContent).toBe("Duplicate");
+    fireEvent.click(duplicate);
     const duplicated = stream.canvas.getSnapshot().document.items;
     expect(duplicated).toHaveLength(4);
     expect(duplicated[2].group).toBe(duplicated[3].id);

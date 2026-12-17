@@ -140,7 +140,7 @@ Do not assume an older installed binary supports unreleased source changes.
   desktop divider dragging and minimum widths for conversations, Chat, Canvas
   and Files, compact controls for narrow chat/file panes,
   session creative canvases (frame resizing, movement and drag-to-group,
-  floating selection toolbar, **Rename** and editable card names in **Properties**,
+  floating selection toolbar, **Duplicate**, **Rename** and editable card names in **Properties**,
   **@** card search and input connections in Create, the floating editor and
   Properties, selection shortcuts and prompt focus, port connections,
   automatic layout, folding, storyboard grids, PNG splitting

@@ -589,7 +589,7 @@ export function CanvasPanel({
           </Button>
         )}
       <Button
-        size="icon-xs"
+        size="xs"
         variant="ghost"
         aria-label={t("canvas.duplicateSelectedCanvasItems")}
         title={t("common.duplicate")}
@@ -597,6 +597,7 @@ export function CanvasPanel({
         onClick={duplicate}
       >
         <Copy />
+        <span className="hidden @min-[760px]/canvas:inline">{t("common.duplicate")}</span>
       </Button>
       {!readonly && (
         <CanvasQuickTools

@@ -1355,8 +1355,10 @@ changing the selection or moving cards. Moving at least four screen pixels
 starts a pan, even if you return to the starting point. Release without
 dragging to open the menu at the original position.
 Right-click cards for selection commands or empty space to create at that world
-position, undo/redo, arrange or fit. Duplicates stay nearby and retain inputs.
-Control/Command-D duplicates the canvas selection. Arrow/Home/End/Enter/Escape
+position, undo/redo, arrange or fit. Choose **Duplicate** on the selection
+toolbar or press Control/Command-D. Copies stay nearby and retain inputs.
+Below 760 pixels of canvas width, look for the overlapping squares icon.
+Arrow/Home/End/Enter/Escape
 navigation and Shift-F10/Menu-key opening are supported.
 Shift-right-click and text editors keep the browser menu. Viewer mutations stay
 disabled. In the compact header, **Create** offers blank generation cards and
