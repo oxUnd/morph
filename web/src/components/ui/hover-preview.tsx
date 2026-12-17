@@ -100,6 +100,7 @@ export function HoverPreview({
           if (!touch.current) timer.current = setTimeout(show, 160);
         }}
         onPointerLeave={leave}
+        onDragStartCapture={close}
         onPointerDown={(event) => {
           touch.current = event.pointerType === "touch";
         }}

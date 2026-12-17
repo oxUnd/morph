@@ -22,7 +22,9 @@ export function ExecutionProcess({
 }) {
   const t = useMessages();
 
-  const [open, setOpen] = useState(false);
+  // Keep inspected tools mounted across toggles, but avoid building every
+  // tool card in the history before the user first opens its process.
+  const [open, setOpen] = useState<boolean>();
   const [now, setNow] = useState(Date.now);
   const records = group.rows.filter(
     (row) =>
@@ -57,7 +59,7 @@ export function ExecutionProcess({
   if (planOnly && !active) return null;
   return (
     <Collapsible.Root
-      open={open}
+      open={open ?? false}
       onOpenChange={(value) => {
         if (value) onInspect();
         setOpen(value);
@@ -85,20 +87,22 @@ export function ExecutionProcess({
           }}
         />
       )}
-      <Collapsible.Content forceMount hidden={!open} className="min-w-0 pt-1">
-        {records.map((row) =>
-          row.kind === "tool_run" ? (
-            <ToolCallCard key={row.id} run={row} onInspect={onInspect} />
-          ) : (
-            renderRecord(row)
-          ),
-        )}
-        {!records.length && (
-          <p className="py-2 text-xs text-muted-foreground">
-            {active ? t("chat.waitingForToolOutput") : t("chat.noToolCalls")}
-          </p>
-        )}
-      </Collapsible.Content>
+      {open !== undefined && (
+        <Collapsible.Content forceMount hidden={!open} className="min-w-0 pt-1">
+          {records.map((row) =>
+            row.kind === "tool_run" ? (
+              <ToolCallCard key={row.id} run={row} onInspect={onInspect} />
+            ) : (
+              renderRecord(row)
+            ),
+          )}
+          {!records.length && (
+            <p className="py-2 text-xs text-muted-foreground">
+              {active ? t("chat.waitingForToolOutput") : t("chat.noToolCalls")}
+            </p>
+          )}
+        </Collapsible.Content>
+      )}
     </Collapsible.Root>
   );
 }

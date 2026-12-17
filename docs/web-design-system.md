@@ -28,6 +28,7 @@ focus shadows on top of the outline. Selection and drop cues are separate.
 | File actions | files/FileAction | Icon, label, menu or viewer context and callback |
 | Approval or question | chat/InteractionCard | Prompt, badges, controls, status and decisions |
 | Spatial card | canvas/CanvasCard | Title, type icon, world coordinates and interactions |
+| Floating Canvas editor or note viewer | canvas/CanvasSheet, CanvasSheetActions and useCanvasSheet | Position, dimensions, title, feature actions and dismissal |
 
 Wrap a trigger in Radix's asChild controls when composing interactive elements.
 CloseButton uses a button of type button and requires an accessible name. Keep
@@ -70,6 +71,13 @@ coordinates. Native buttons remain appropriate for these specialized surfaces,
 interactive rows, disclosure controls and custom selection targets.
 
 ## Motion studies
+
+The generation editor and note viewer share a 22 px corner radius, border,
+shadow, theme colors and round action buttons. CanvasSheet owns the 360 ms
+opening animation. useCanvasSheet animates an explicit expand or collapse
+over 280 ms. Closing is immediate. Reduced motion skips both animations.
+The note viewer uses Radix Dialog with CanvasSheet as its content for modal
+focus management. The generation editor stays anchored to its card.
 
 The Web build keeps both standalone experiments under `/labs/`. Open
 [the original three variants](../web/public/labs/activity.html) or

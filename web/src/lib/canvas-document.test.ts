@@ -75,6 +75,38 @@ describe("canvas workflows and collaboration", () => {
     expect(changed.items[1]).toEqual(expect.objectContaining({ status: "stale" }));
   });
 
+  it("invalidates reordered inputs and descendants without affecting unrelated branches", () => {
+    const first = { id: "first", source: "brief", target: "image" };
+    const second = { id: "second", source: "style", target: "image" };
+    const separate = { id: "unrelated", source: "style", target: "other" };
+    const downstream = { id: "next", source: "image", target: "video" };
+    const document = {
+      ...board,
+      items: [
+        note,
+        { ...note, id: "style" },
+        node,
+        { ...node, id: "video" },
+        { ...node, id: "other" },
+      ],
+      edges: [first, separate, second, downstream],
+    };
+    const interleaved = invalidateCanvas(document, {
+      ...document,
+      edges: [separate, first, second, downstream],
+    });
+    expect(interleaved.items).toEqual(document.items);
+    const reordered = invalidateCanvas(document, {
+      ...document,
+      edges: [second, separate, first, downstream],
+    });
+    expect(reordered.items.slice(2)).toMatchObject([
+      { status: "stale" },
+      { status: "stale" },
+      { status: "completed" },
+    ]);
+  });
+
   it("merges concurrent independent edits, including different properties of one item", () => {
     const local = { ...board, items: [{ ...note, x: 50 }, node] };
     const remote = {

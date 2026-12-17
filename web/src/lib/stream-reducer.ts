@@ -531,10 +531,13 @@ function applyEvent(
     };
   }
   if (!eventKey || event.type === "snapshot") return next;
+  const seenEvents = [...next.seenEvents, eventKey].slice(-4096);
+  // Keep replay bookkeeping without invalidating the transcript for status-only events.
+  if (next.items === state.items) return { ...next, seenEvents };
   const existing = new Map(state.items.map((item) => [item.id, item.kind]));
   return {
     ...next,
-    seenEvents: [...next.seenEvents, eventKey].slice(-4096),
+    seenEvents,
     items: next.items.map((item) =>
       existing.get(item.id) === item.kind ? item : { ...item, eventKey },
     ),

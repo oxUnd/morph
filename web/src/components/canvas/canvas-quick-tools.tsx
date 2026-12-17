@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   Columns3,
   Film,
   GalleryHorizontal,
@@ -8,24 +9,60 @@ import {
   Maximize,
   Minimize2,
   Scan,
+  Sparkles,
   UnfoldVertical,
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { displayName, useMessages } from "@/i18n";
+import { displayName, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { bounds, CANVAS_LIMIT, type CanvasItem, canvasObjectCount } from "@/lib/canvas";
 import { canvasBoardItems } from "@/lib/canvas-creative";
 import { type Arrangement, arrangeFrame, type Frame } from "@/lib/canvas-frames";
 import { createSheet, sheetSources } from "@/lib/canvas-sheets";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { createLinked } from "@/lib/canvas-wiring";
 
 import { CanvasMenu, CanvasMenuAction, CanvasMenuHeading } from "./canvas-menu";
 import { CanvasSelect } from "./canvas-select";
 import { taskActions } from "./canvas-task-actions";
 import { stepTypes } from "./canvas-wires";
+
+type CreateLinked = (type: (typeof stepTypes)[number][0]) => void;
+
+export function CanvasReferenceMenu({
+  create,
+  onIntent,
+}: {
+  create: CreateLinked;
+  onIntent: () => void;
+}) {
+  const t = useMessages();
+  const label = t("canvas.generateFromSelection");
+  return (
+    <CanvasMenu
+      label={label}
+      trigger={
+        <Button size="xs">
+          <Sparkles />
+          {label}
+          <ChevronDown />
+        </Button>
+      }
+    >
+      {stepTypes.map(([type, icon]) => (
+        <CanvasMenuAction key={type} icon={icon} onClick={() => create(type)}>
+          {t("canvas.generate", { 0: valueLabel(type) })}
+        </CanvasMenuAction>
+      ))}
+      <div className="mt-1 border-t border-border pt-1">
+        <CanvasMenuAction icon={Sparkles} onClick={onIntent}>
+          {t("canvas.createWithMorph")}
+        </CanvasMenuAction>
+      </div>
+    </CanvasMenu>
+  );
+}
 
 function Count({ title, value, set }: { title: string; value: number; set: (v: number) => void }) {
   return (
@@ -43,6 +80,7 @@ function Count({ title, value, set }: { title: string; value: number; set: (v: n
 }
 export function CanvasQuickTools({
   store,
+  create,
   selection,
   layout,
   media,
@@ -51,6 +89,7 @@ export function CanvasQuickTools({
   blocked,
 }: {
   store: CanvasStore;
+  create: CreateLinked;
   selection: CanvasItem[];
   layout: () => CanvasItem[];
   media: boolean;
@@ -174,18 +213,7 @@ export function CanvasQuickTools({
             <CanvasMenuHeading>{t("canvas.createConnectedStep")}</CanvasMenuHeading>
             <div className="grid grid-cols-2">
               {stepTypes.map(([kind, icon]) => (
-                <CanvasMenuAction
-                  key={kind}
-                  icon={icon}
-                  onClick={() =>
-                    perform(() => {
-                      const x = Math.max(...selection.map((i) => i.x + i.width)) + 64;
-                      const next = createLinked(doc, ids, kind, { x, y: selection[0].y }, blocked);
-                      store.change(next.document);
-                      select(next.id);
-                    })
-                  }
-                >
+                <CanvasMenuAction key={kind} icon={icon} onClick={() => create(kind)}>
                   {displayName(kind)}
                 </CanvasMenuAction>
               ))}

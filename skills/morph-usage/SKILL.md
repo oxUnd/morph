@@ -137,7 +137,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Lifecycle hook configuration and trust: `*morph-hooks*`.
 - FastCGI deployment, public/workspace home and brand navigation, Web sign-in and account setup,
   Web Settings and interface language, light/dark themes, storage boundaries, SSE concurrency, hidden-tab recovery, Canvas image reuse during navigation and submission checks, Web Working indicators, collapsed execution process, elapsed time
-  and scroll following, animated elapsed-time summaries without duplicate Working rows,
+  and scroll following, grouped display of rapid Chat updates, process details on first expansion,
+  a single shimmer when work starts and a live Working timer,
   inline reasoning, tool prefaces and reflections with icons and expandable text,
   a persistent Working summary through Plan creation/updates until turn end,
   a two-step preview with a muted previous call and a gently fading new call,
@@ -155,7 +156,9 @@ Do not assume an older installed binary supports unreleased source changes.
   **@** card search and input connections in Create, the floating editor and
   Properties, selection shortcuts and prompt focus, port connections,
   automatic layout, folding, storyboard grids, PNG splitting
-  and merging, reference-to-generation flow,
+  and merging, **Generate with references** for a single connected draft
+  from multiple cards, the selection's shared **+** port, numbered reference
+  ordering by drag, arrow keys or menu, and model reference limits,
   **Create** opens a floating bar (+ for references, up arrow or Enter to send),
   sends the brief and references to the owning Chat. Chat uses the brief,
   conversation and canvas to infer unspecified output types and quantities.
@@ -179,7 +182,7 @@ Do not assume an older installed binary supports unreleased source changes.
   panning across cards and connections,
   linked video duration and image/video aspect ratio with manual overrides,
   per-clip and combined input duration checks, **Trim a copy** for long videos,
-  queue and generation indicators with elapsed time in the current view,
+  queue and generation indicators, one-time generation effects and elapsed time in the current view,
   Web agent assignments before execution and expandable **Original instructions**,
   Canvas prompt history, reference previews and **Locate on Canvas** in Chat,
   automatic dependency reuse, canvas_dependency_pending, floating workflow progress and alerts,
@@ -193,7 +196,8 @@ Do not assume an older installed binary supports unreleased source changes.
   shared input and output ports per card edge, matching export arrows, guarded inspect/disconnect,
   card search by name/content/ID, view-only branch focus and matching exports,
   revision from chosen results, single-result preview or two-version comparison with Swap versions, Details and X/Escape close,
-  rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,
+  rendered Markdown text results/reviews and original-source inputs,
+  an expandable note viewer independent of canvas zoom with Markdown source editing and copying,
   explicit finals/deliverables,
   paged canvas inspection and typed atomic operations with retry/undo records,
   frames/groups, Chat-owned workflows and existing multi-agent parallel generation,

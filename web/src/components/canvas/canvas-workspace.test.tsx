@@ -1858,10 +1858,17 @@ describe("creative workspace integration", () => {
     const saved = stream.canvas.getSnapshot().document.items.find((item) => item.id === "story");
     expect(saved?.kind === "generation" && saved.versions?.[1].text).toBe(source);
     await user.click(within(review).getByRole("button", { name: "Close version review" }));
-    const note = screen.getByRole("button", { name: "Edit note" });
+    const note = screen.getByRole("button", { name: "Preview Note" });
     expect(note.querySelector("strong")?.textContent).toBe("Panel:");
     expect(within(note).queryByRole("button")).toBeNull();
     await user.click(note);
+    const viewer = screen.getByRole("dialog", { name: "Note" });
+    expect(within(viewer).getByRole("heading", { name: "Chapter" })).toBeTruthy();
+    expect(within(viewer).getByRole("table")).toBeTruthy();
+    expect(viewer.querySelector("script, a, img, textarea")).toBeNull();
+    await user.click(within(viewer).getByRole("button", { name: "Copy text" }));
+    expect(await navigator.clipboard.readText()).toBe(source);
+    await user.click(within(viewer).getByRole("button", { name: "Edit note" }));
     expect(
       (screen.getByRole("textbox", { name: "Edit canvas note" }) as HTMLTextAreaElement).value,
     ).toBe(source);
@@ -2285,6 +2292,42 @@ describe("creative workspace integration", () => {
     unmount();
   });
 
+  it("collects each new artifact once across chat deltas when auto-collection is enabled", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      nodes: [
+        { id: "board", updated_at: 1, meta: { ...emptyCanvas(), settings: { autoCollect: true } } },
+      ],
+    });
+    vi.mocked(api.fileMeta).mockResolvedValue({ ...file, artifact: "new-output" });
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await waitFor(() => expect(stream.canvas.getSnapshot().ready).toBe(true));
+    vi.mocked(api.fileMeta).mockClear();
+    const output = {
+      id: "new-output",
+      turn_id: "turn",
+      kind: "image",
+      filename: file.name,
+      mime: "image/png",
+      size_bytes: 10,
+      url: "",
+    };
+    await act(async () => {
+      stream.receive({ id: 1, event: "artifact_ready", data: JSON.stringify(output) });
+      stream.receive({
+        id: 2,
+        event: "thought",
+        data: JSON.stringify({ turn_id: "turn", text: "More" }),
+      });
+      stream.receive({ id: 3, event: "artifact_ready", data: JSON.stringify(output) });
+    });
+    expect(api.fileMeta).toHaveBeenCalledTimes(1);
+    expect(stream.canvas.getSnapshot().document.items).toMatchObject([
+      { kind: "file", file: { artifact: "new-output" } },
+    ]);
+    unmount();
+  });
+
   it("keeps ordinary chat artifacts off the board unless result collection is explicitly enabled", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     const { stream, unmount } = setup();
@@ -2293,8 +2336,9 @@ describe("creative workspace integration", () => {
     await act(async () =>
       stream.receive({
         id: 0,
-        event: "artifact",
+        event: "artifact_ready",
         data: JSON.stringify({
+          turn_id: "turn",
           id: "ordinary-result",
           kind: "image",
           filename: "ordinary.png",
@@ -2711,6 +2755,66 @@ describe("creative workspace integration", () => {
     unmount();
   });
 
+  it("creates one editable draft for mixed references and waits for explicit generation", async () => {
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "updated" });
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("scene"), title: "Scene" },
+      {
+        kind: "note",
+        id: "brief",
+        title: "Brief",
+        text: "Style",
+        x: 420,
+        y: 0,
+        width: 280,
+        height: 160,
+      },
+      {
+        kind: "file",
+        id: "photo",
+        file: { ...file, type: "file" },
+        x: 420,
+        y: 220,
+        width: 280,
+        height: 180,
+      },
+    ]);
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    const area = screen.getByRole("application", { name: "Creative canvas" });
+    fireEvent.keyDown(area, { key: "a", metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Generate with references" }));
+    const menu = within(await screen.findByRole("dialog", { name: "Generate with references" }));
+    for (const name of ["Generate image", "Generate video", "Generate audio", "Create with Morph"])
+      expect(menu.getByRole("button", { name })).toBeTruthy();
+    fireEvent.click(menu.getByRole("button", { name: "Generate text" }));
+    const prompt = await screen.findByLabelText("Generation node prompt");
+    expect(document.activeElement).toBe(prompt);
+    const doc = () => stream.canvas.getSnapshot().document;
+    const sources = () => doc().edges?.map((edge) => edge.source);
+    const draft = doc().items[3];
+    expect(doc().items).toHaveLength(4);
+    expect(draft).toMatchObject({ modality: "text", prompt: "", status: "idle", x: 764 });
+    expect(sources()).toEqual(["scene", "brief", "photo"]);
+    expect(doc().edges?.every((edge) => edge.target === draft.id)).toBe(true);
+    const refs = within(screen.getByRole("group", { name: "Creation references" }));
+    fireEvent.keyDown(refs.getByLabelText("Go to card: Brief"), { key: "ArrowLeft" });
+    expect(sources()).toEqual(["brief", "scene", "photo"]);
+    fireEvent.click(refs.getByLabelText("Reorder reference.png"));
+    fireEvent.click(await screen.findByRole("button", { name: "Move earlier" }));
+    expect(sources()).toEqual(["brief", "photo", "scene"]);
+    fireEvent.click(refs.getByLabelText("Remove reference Scene"));
+    expect(sources()).toEqual(["brief", "photo"]);
+    expect(doc().items).toHaveLength(4);
+    fireEvent.change(prompt, { target: { value: "Describe the scene" } });
+    expect(run).not.toHaveBeenCalled();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
+    expect(run).toHaveBeenCalledExactlyOnceWith([draft.id], undefined);
+    await act(() => stream.canvas.flush());
+    expect(vi.mocked(api.saveCanvas).mock.calls.at(-1)?.[2].edges).toEqual(doc().edges);
+    unmount();
+  });
+
   it("keeps canvas shortcuts active when selecting empty generation steps together", async () => {
     const { stream, unmount } = await serverBoard(
       ["first", "second"].map((id, index) => ({
@@ -2782,6 +2886,8 @@ describe("creative workspace integration", () => {
       expect(prompt.closest("[data-canvas-world]")).toBeNull();
       const sheet = prompt.closest<HTMLElement>("[data-generation-sheet]");
       if (!sheet) throw new Error("Missing sheet");
+      expect(sheet.classList.contains("canvas-sheet")).toBe(true);
+      expect(sheet.classList.contains("rounded-[22px]")).toBe(true);
       const { width, height } = sheet.style;
       expect(width).toBe("868px");
       expect(fireEvent.wheel(prompt, { deltaY: 20, cancelable: true })).toBe(true);

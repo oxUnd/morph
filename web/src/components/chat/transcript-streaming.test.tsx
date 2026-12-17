@@ -71,7 +71,7 @@ it.each(["main", "child"] as const)(
       reply = current;
       expect(screen.getByRole("button", { name: /^Execution process: Working/ })).toBe(process);
       expect(process.getAttribute("aria-expanded")).toBe("false");
-      expect(screen.getByText("Model reasoning").closest("[hidden]")).not.toBeNull();
+      expect(screen.queryByText("Model reasoning")).toBeNull();
     }
     push("react.final", text);
     view.rerender(feed());

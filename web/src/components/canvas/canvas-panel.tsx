@@ -60,6 +60,7 @@ import { canvasBranchIds } from "@/lib/canvas-graph";
 import { tidyCanvas } from "@/lib/canvas-layout";
 import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { canLinkSelection, createBesideSelection } from "@/lib/canvas-wiring";
 import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { fileKey, type ManagedFile } from "@/lib/files";
 import { assetLimit, UploadCancelled, videoLimit } from "@/lib/upload-queue";
@@ -72,7 +73,7 @@ import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
 import { CanvasNavigator } from "./canvas-navigator";
-import { CanvasQuickTools } from "./canvas-quick-tools";
+import { CanvasQuickTools, CanvasReferenceMenu } from "./canvas-quick-tools";
 import { CanvasRename } from "./canvas-rename";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { type CanvasFocusRequest, CanvasViewport } from "./canvas-viewport";
@@ -509,23 +510,39 @@ export function CanvasPanel({
     dismiss(id);
     void runner.run([id]);
   };
+  function createFromReferences(type: CanvasGeneration["modality"]) {
+    try {
+      const doc = store.getSnapshot().document;
+      const layout = exportLayout.current.length ? exportLayout.current : canvasBoardItems(doc);
+      const next = createBesideSelection(doc, selection, layout, type, blockedIds);
+      store.change(next.document);
+      if (!store.getSnapshot().error) revealCreated(next.id);
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  }
   const selectionToolbar = selection.length > 0 && !creating && (
     <>
       {selection.length > 1 && (
         <span className="shrink-0 whitespace-nowrap px-1 text-caption text-muted-foreground">
-          {selection.length} {t("common.selected")}
+          {t("canvas.selectionCount", { count: selection.length })}
         </span>
       )}
-      {!shared && state.role === "owner" && selection.some((item) => item.kind !== "frame") && (
-        <Button
-          size="xs"
-          onClick={() => openCreation()}
-          aria-label={t("canvas.createFromSelection")}
-        >
-          <Sparkles />
-          {t("canvas.createLabel")}
-        </Button>
-      )}
+      {!shared &&
+        state.role === "owner" &&
+        selection.some((item) => item.kind !== "frame") &&
+        (canLinkSelection(selection, blockedIds) ? (
+          <CanvasReferenceMenu create={createFromReferences} onIntent={() => openCreation()} />
+        ) : (
+          <Button
+            size="xs"
+            onClick={() => openCreation()}
+            aria-label={t("canvas.createFromSelection")}
+          >
+            <Sparkles />
+            {t("canvas.createLabel")}
+          </Button>
+        ))}
       {!shared && state.role === "owner" && (
         <Button
           size="xs"
@@ -611,6 +628,7 @@ export function CanvasPanel({
         <CanvasQuickTools
           key={selection.map((i) => i.id).join(":")}
           store={store}
+          create={createFromReferences}
           selection={selection}
           layout={() => exportLayout.current}
           media={!shared && state.role === "owner"}

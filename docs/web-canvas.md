@@ -24,7 +24,7 @@ checks. Existing documents and original media must remain recoverable.
 
 | ID | Requirement | Acceptance scenario |
 | --- | --- | --- |
-| C1 | Start with an intention | The empty board and **Create** share a form for choosing the output type, writing a direction, adding optional references and generating. **Create from selection** includes the selected cards. |
+| C1 | Start with an intention | The empty board and **Create** share a form for choosing the output type, writing a direction, adding optional references and generating. Use **Generate with references** for a multi-card draft, or **Create with Morph** in that menu for a brief. |
 | C2 | Create in place | A creation step shows its editable direction, connected references, Generate/Stop and current result on the board. Workflow details show step errors. Advanced graph/settings controls remain secondary. Normal model permissions, quotas and approvals still apply. |
 | C3 | Keep results with their step | A run producing several artifacts adds versions to its owning step. It does not add one visible standalone card per artifact. Re-running preserves previous versions and original files. |
 | C4 | Revise a selected result | Select a version, enter a new direction and choose Revise. The selected file/text is explicitly included as input; the previous result and its prompt remain available. Ordinary regeneration reuses the step's original references. |
@@ -65,7 +65,7 @@ claim of feature parity.
 | P0 | Navigate and compare alternatives | Select/hand tools, scroll to pan, Control/Command-scroll to zoom around the cursor, fixed zoom levels (15%, 25%, 50%, 100%, 200%, 300%), an editable percentage and Fit all. |
 | P0 | Manipulate the board | Notes and file cards; Shift-click and marquee selection; drag headers to move; a resize handle; arrow-key movement/sizing; duplicate, arrange and remove. |
 | P0 | Gather existing and new material | A paginated session-file tray, **Add to canvas** in file actions, upload picker, file drop and clipboard files. Existing references are selected instead of added again. |
-| P0 | Continue creative work with the agent | **Create** / **Create from selection**, floating direction editor, Generate/Revise and version review implement C1–C6. **Use in message** remains a secondary bridge to the conversation; selection alone never starts a turn. |
+| P0 | Continue creative work with the agent | **Create**, **Generate with references**, floating direction editor, Generate/Revise and version review implement C1–C6. **Use in message** remains a secondary bridge to the conversation; selection alone never starts a turn. |
 | P0 | Preserve work | Debounced serialized saves, retry with local edits retained, reload restoration, account/session isolation and up to 50 undo steps in the current tab. |
 | P0 | Keep original assets safe | Removing a card changes the board only. Media opens in the existing file preview and retains file access checks. |
 | P0 | Recover layout data | Export a JSON layout containing notes, positions and file references. It contains no media bytes and does not grant another user access. |
@@ -110,6 +110,24 @@ Control/Command-D duplicates the focused canvas selection. Menus support
 arrows, Home/End, Enter, Escape and owning-canvas focus restoration. Shift-F10 or the
 Menu key opens them from the keyboard; Shift-right-click and text editors keep the
 browser menu. Shared viewers can navigate but mutation commands remain disabled.
+
+Shift-click the headers of two or more unlocked notes, files or generation
+cards outside an active workflow, or marquee-select them. On your own canvas,
+**Generate with references** creates one connected image, video, text or audio
+draft and focuses the usual floating editor. **Create with Morph** in that
+menu keeps the selection for a free-form brief. The dashed selection outline
+has a shared **+** at screen scale. Drag it to an existing step to link all
+sources in one edit, or to empty space to choose a new step. The toolbar
+places new drafts beside the selection and clears occupied rows.
+
+In an editable generation step, drag a thumbnail onto another, use the arrow
+keys on a focused thumbnail or choose **Move earlier** or **Move later** from
+its number. Positions count all input types together. The floating editor and
+**Properties** share the same per-step connection order. Reordering keeps
+roles and strengths, and invalidates the affected completed step and its
+descendants. Use **X** to remove a reference. Model limits can block Generate
+until you adjust the references or model. Creating the draft, linking and
+reordering leave execution to an explicit Generate action.
 
 The persistent chrome is one compact header. **Create** opens the direction form.
 Submitting a brief asks Chat to honor requested output types and quantities
@@ -221,10 +239,11 @@ Chat.
 
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
-still. During generation a scan line crosses the icon and a soft light moves
-across the card. When you regenerate, the previous result stays available
-with just the light effect. Reduced motion and forced colors disable these
-effects.
+still. When generation starts, a scan line crosses the icon once and a soft
+light sweeps across the card once. Regeneration keeps the previous result
+visible and shows only the light sweep. Reduced motion and forced colors
+disable these effects. The timer and workflow progress keep updating after
+the effects end.
 Each generation or task card keeps its result, status, stop button and version
 controls. Click the card, press Enter on its header or use the chevron to
 open the floating editor. The editor stays at screen size as the canvas zooms.
@@ -369,9 +388,17 @@ Create, Finals and Close stay on the single-row top bar.
   field to apply; Escape cancels. Values outside the range use its nearest limit,
   while invalid/empty text restores the current value. Numeric/button zoom keeps
   the viewport center fixed.
-- Click a note body to edit. Escape or Command/Control-Enter leaves the editor;
-  text is already in the local document and autosaves while editing. Typing
-  within a one-second interval is grouped into one undo step.
+- Click a note body to read Markdown at normal size in a window with its own
+  scroll area. The board keeps its zoom and position. **Copy text** copies the
+  original source. Locked notes and shared viewers support reading and copying.
+  **Edit note** opens the source in the window and **Done** returns to reading.
+  **Expand** and **Collapse** use the same controls and motion as the creation
+  editor. Reduced motion skips opening and resizing animations. While reading,
+  Escape collapses an expanded window or closes it at normal size. Clicking
+  outside closes either size.
+- Click an empty note or double-click a note header to edit in place. Escape
+  or Command/Control-Enter leaves either editor. Edits autosave while typing.
+  Typing within a one-second interval is grouped into one undo step.
 - V selects; H or holding Space pans. Shift-click toggles selection. Dragging
   empty space selects a rectangle. Arrow keys move selected cards by one world
   pixel, or ten with Shift; a focused resize handle changes dimensions instead.

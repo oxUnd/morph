@@ -1,9 +1,11 @@
 import { msg } from "@/i18n";
 import {
+  bounds,
   type CanvasDocument,
   type CanvasItem,
   canvasOutputType,
   canvasSchema,
+  intersects,
   type Point,
 } from "./canvas";
 import { type CanvasGeneration, creativeStep } from "./canvas-creative";
@@ -12,6 +14,34 @@ export interface Wire {
   ids: string[];
   reverse: boolean;
   replace?: string;
+}
+
+export function canLinkSelection(items: CanvasItem[], blocked: string[]) {
+  return (
+    items.length > 1 &&
+    items.every((item) => item.kind !== "frame" && !item.locked && !blocked.includes(item.id))
+  );
+}
+
+export function createBesideSelection(
+  doc: CanvasDocument,
+  selection: CanvasItem[],
+  layout: CanvasItem[],
+  modality: CanvasGeneration["modality"],
+  blocked: string[],
+) {
+  const ids = selection.map((item) => item.id);
+  const box = bounds(layout.filter((item) => ids.includes(item.id))) ?? bounds(selection);
+  if (!box) throw new Error(msg("canvas.cannotAddStep"));
+  const next = createLinked(doc, ids, modality, { x: box.x + box.width + 64, y: box.y }, blocked);
+  const card = next.document.items.at(-1);
+  if (!card) throw new Error(msg("canvas.cannotAddStep"));
+  // Leave the existing board in place when several drafts share the same sources.
+  for (const item of [...layout].sort((a, b) => a.y - b.y)) {
+    if (item.kind !== "frame" && intersects(card, item))
+      card.y = Math.min(99_600, item.y + item.height + 48);
+  }
+  return next;
 }
 
 export function wireDocument(doc: CanvasDocument, wire: Wire, id: string, blocked: string[]) {

@@ -238,7 +238,12 @@ function overlay(stored: StreamItem, live: StreamItem): StreamItem {
 // Live rows retain server delivery order. History only fills missing rows at
 // shared record boundaries; turn IDs never form groups or sorting keys.
 export function mergeTranscript(messages: SessionMessage[], live: StreamItem[]): StreamItem[] {
-  const stored = historyItems(messages);
+  return mergeTranscriptItems(historyItems(messages), live);
+}
+
+export function mergeTranscriptItems(stored: StreamItem[], live: StreamItem[]): StreamItem[] {
+  if (!stored.length) return live;
+  if (!live.length) return stored;
   const matched = new Map<number, number>();
   const used = new Set<number>();
   const byIdentity = new Map<string, number[]>();

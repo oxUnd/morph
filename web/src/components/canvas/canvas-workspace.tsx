@@ -55,7 +55,6 @@ export function CanvasWorkspace({
   const stream = useSessionStreams().get(sessionId);
   const store = stream.canvas;
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const session = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
   const seenArtifacts = useRef(new Set<string>());
   const [visible, setVisible] = usePanelPreference(
     shared ? null : `morph.panel-open.canvas.${sessionId}`,
@@ -245,28 +244,36 @@ export function CanvasWorkspace({
   );
   useEffect(() => {
     if (visible && !state.ready) return;
-    const artifacts = session.state.items.filter((item) => item.kind === "artifact");
-    for (const item of artifacts) {
-      if (seenArtifacts.current.has(item.artifact.id)) continue;
-      seenArtifacts.current.add(item.artifact.id);
-      if (
-        !visible ||
-        !state.ready ||
-        shared ||
-        state.role !== "owner" ||
-        state.document.settings?.autoCollect !== true ||
-        stream.canvasWorkflow.getSnapshot().running
-      )
-        continue;
-      void api
-        .fileMeta(sessionId, { path: "", artifact: item.artifact.id })
-        .then((file) => addFiles([file], false))
-        .catch((error: unknown) =>
-          setError(t("canvas.couldNotAddGeneratedResult", { 0: errorMessage(error) })),
-        );
-    }
+    // Only new artifacts can change the board. Subscribing the entire workspace
+    // to every Chat delta also invalidates file previews and historical Markdown.
+    const collect = () => {
+      for (const item of stream.getSnapshot().state.items) {
+        if (item.kind !== "artifact") continue;
+        if (seenArtifacts.current.has(item.artifact.id)) continue;
+        seenArtifacts.current.add(item.artifact.id);
+        if (
+          !visible ||
+          !state.ready ||
+          shared ||
+          state.role !== "owner" ||
+          state.document.settings?.autoCollect !== true ||
+          stream.canvasWorkflow.getSnapshot().running
+        )
+          continue;
+        void api
+          .fileMeta(sessionId, { path: "", artifact: item.artifact.id })
+          .then((file) => addFiles([file], false))
+          .catch((error: unknown) =>
+            setError(t("canvas.couldNotAddGeneratedResult", { 0: errorMessage(error) })),
+          );
+      }
+    };
+    collect();
+    const unsubscribe = stream.subscribe(collect);
+    return () => {
+      unsubscribe();
+    };
   }, [
-    session.state.items,
     visible,
     state.ready,
     state.role,
@@ -277,6 +284,16 @@ export function CanvasWorkspace({
     addFiles,
     t,
   ]);
+  const canvasOnly = shared && state.role !== "owner";
+  const canvasFiles = useMemo(
+    () =>
+      canvasOnly
+        ? state.document.items.flatMap((item) =>
+            item.kind === "file" ? [{ itemId: item.id, file: item.file }] : [],
+          )
+        : undefined,
+    [canvasOnly, state.document.items],
+  );
   const imageCache = useMemo(
     () => (shared || !sessionId || state.role !== "owner" ? undefined : new ThumbnailCache()),
     [shared, sessionId, state.role],
@@ -319,10 +336,8 @@ export function CanvasWorkspace({
       <FileManagerProvider
         sessionId={sessionId}
         shared={shared}
-        canvasOnly={shared && state.role !== "owner"}
-        canvasFiles={state.document.items.flatMap((item) =>
-          item.kind === "file" ? [{ itemId: item.id, file: item.file }] : [],
-        )}
+        canvasOnly={canvasOnly}
+        canvasFiles={canvasFiles}
       >
         <div
           ref={container}

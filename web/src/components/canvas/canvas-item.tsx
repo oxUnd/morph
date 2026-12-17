@@ -22,6 +22,7 @@ export function CanvasItemView({
   onPointerDown,
   onResize,
   onKeyDown,
+  onViewNote,
   onEdit,
   onText,
   readonly = false,
@@ -38,6 +39,7 @@ export function CanvasItemView({
   onPointerDown: (event: PointerEvent) => void;
   onResize: (event: PointerEvent) => void;
   onKeyDown: (event: KeyboardEvent) => void;
+  onViewNote: (trigger: HTMLButtonElement) => void;
   onEdit: (editing: boolean) => void;
   onText: (text: string) => void;
   readonly?: boolean;
@@ -57,6 +59,7 @@ export function CanvasItemView({
           ? item.title
           : t("canvas.generation", { 0: valueLabel(item.modality) }));
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const writeEmptyNote = item.kind === "note" && !item.text && !readonly && !item.locked;
   useEffect(() => {
     if (editing) textarea.current?.focus();
   }, [editing]);
@@ -129,11 +132,13 @@ export function CanvasItemView({
           <button
             type="button"
             data-canvas-pan
-            aria-label={readonly || item.locked ? t("canvas.readOnlyNote") : t("common.editNote")}
-            aria-disabled={readonly || item.locked}
+            aria-label={writeEmptyNote ? t("common.editNote") : t("common.preview", { 0: name })}
+            aria-haspopup={writeEmptyNote ? undefined : "dialog"}
             className="min-h-0 flex-1 overflow-y-auto break-words rounded-b-lg bg-primary/5 p-3 text-left text-caption leading-4"
-            onDoubleClick={() => !readonly && !item.locked && onEdit(true)}
-            onClick={() => !readonly && !item.locked && onEdit(true)}
+            onClick={(event) => (writeEmptyNote ? onEdit(true) : onViewNote(event.currentTarget))}
+            onKeyDown={(event) => {
+              if (event.key === " ") event.stopPropagation();
+            }}
           >
             {item.text ? (
               <Markdown className="canvas-markdown" content={item.text} interactive={false} />

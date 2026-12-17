@@ -15,7 +15,7 @@ export function useSessionActivity() {
 export function useSessionStream(sessionId: string) {
   const streams = useSessionStreams();
   const stream = streams.get(sessionId);
-  const view = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
+  const view = useSyncExternalStore(stream.subscribeChat, stream.getSnapshot);
   useEffect(() => stream.retain(), [stream]);
   return {
     ...view,

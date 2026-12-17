@@ -1,5 +1,5 @@
-import { ArrowUp, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, Square } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, ArrowUp, RotateCcw, SlidersHorizontal, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { useMessages, valueLabel } from "@/i18n";
@@ -13,14 +13,16 @@ import { DepthSettings } from "./canvas-depth";
 import { FollowFields } from "./canvas-follow";
 import { useGeneration } from "./canvas-generation";
 import { CanvasInputMenu } from "./canvas-input-menu";
-import { CanvasMenu } from "./canvas-menu";
+import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { outputIcons, promptHints } from "./canvas-prompt";
 import { CanvasPromptInput } from "./canvas-prompt-input";
 import { type ModelCatalog, selectedModel, stepUsage } from "./canvas-reference-limits";
 import { CanvasReferencePreview } from "./canvas-reference-preview";
 import { CanvasCreativeSettings, outputSizeLabel, resultSettings } from "./canvas-settings";
+import { CanvasSheet, CanvasSheetActions, useCanvasSheet } from "./canvas-sheet";
 import { taskIcons } from "./canvas-task-actions";
 import { TaskControls } from "./canvas-task-controls";
+import { useCanvasInputOrder } from "./use-canvas-input-order";
 
 export function hasGenerationSheet(item: CanvasItem): item is CanvasGeneration {
   return item.kind === "generation" && !item.locked;
@@ -93,8 +95,7 @@ export function CanvasGenerationSheet({
   onClose: () => void;
 }) {
   const t = useMessages();
-  const [large, setLarge] = useState(false);
-  const sheet = useRef<HTMLElement>(null);
+  const { sheet, large, resize } = useCanvasSheet();
   const prompt = useRef<HTMLTextAreaElement>(null);
   const {
     runner,
@@ -115,6 +116,7 @@ export function CanvasGenerationSheet({
   const agent = task === "agent";
   const depth = node.settings?.operation === "depth";
   const creative = !task && !depth;
+  const order = useCanvasInputOrder(store, node, !!readonly);
   const processing = local || depth;
   const videoTiming = canRun && !!videoTaskSource(document, task, inputs);
   const [timingBlocked, setTimingBlocked] = useState(false);
@@ -170,29 +172,9 @@ export function CanvasGenerationSheet({
     processing,
     videoTiming,
   );
-  const beforeResize = useRef<typeof position | null>(null);
-  function resize(expand: boolean) {
-    beforeResize.current = position;
-    setLarge(expand);
-  }
-  useLayoutEffect(() => {
-    const from = beforeResize.current;
-    beforeResize.current = null;
-    if (!from || !sheet.current?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches)
-      return;
-    sheet.current.animate(
-      [from, position].map(({ left, top, width, height }) => ({
-        left: `${left}px`,
-        top: `${top}px`,
-        width: `${width}px`,
-        height: `${height}px`,
-      })),
-      { duration: 280, easing: "cubic-bezier(0.2, 0.85, 0.25, 1)" },
-    );
-  });
   useEffect(() => {
     (prompt.current ?? sheet.current)?.focus({ preventScroll: true });
-  }, []);
+  }, [sheet]);
   function change(settings: NonNullable<CanvasGeneration["settings"]>) {
     store.edit(
       document.items.map((item) =>
@@ -215,16 +197,13 @@ export function CanvasGenerationSheet({
     onClose();
   }
   return (
-    <section
+    <CanvasSheet
       ref={sheet}
-      role="dialog"
-      tabIndex={-1}
       aria-label={name}
-      data-canvas-control
       data-generation-sheet
       data-expanded={large}
       style={pane.width && pane.height ? position : undefined}
-      className="canvas-generation-sheet @container/sheet absolute z-30 flex min-w-0 flex-col overflow-y-auto overscroll-contain rounded-[22px] border border-border/80 bg-card p-3 text-card-foreground shadow-[0_5px_12px_rgb(0_0_0/0.05),0_18px_52px_rgb(0_0_0/0.14)] dark:bg-[#292929] dark:border-white/10 dark:shadow-[0_14px_48px_rgb(0_0_0/0.32)] @min-[600px]/canvas:p-4"
+      className="absolute z-30 overflow-y-auto p-3 @min-[600px]/canvas:p-4"
       onKeyDown={(event) => {
         if (
           event.nativeEvent.isComposing ||
@@ -253,21 +232,58 @@ export function CanvasGenerationSheet({
             aria-label={t("canvas.creationReferences")}
             className="flex min-w-0 items-center gap-2 overflow-x-auto overscroll-contain p-1"
           >
-            {inputs.map((source) => {
+            {inputs.map((source, index) => {
               const label = canvasReferenceLabel(source);
               return (
-                <div key={source.id} className="group/ref relative flex shrink-0">
+                <div
+                  key={source.id}
+                  {...order.target(index)}
+                  className="group/ref relative flex shrink-0 rounded-xl data-[drop-target]:ring-2 data-[drop-target]:ring-primary"
+                >
                   <CanvasReferencePreview
                     source={source}
+                    reorder={order.handle(index)}
                     document={document}
                     sessionId={canRun ? store.sessionId : undefined}
                     onReference={onReference}
                   />
+                  {order.enabled && (
+                    <CanvasMenu
+                      label={t("common.reorder", { 0: label })}
+                      trigger={
+                        <Button
+                          size="icon-xs"
+                          variant="secondary"
+                          {...order.handle(index)}
+                          aria-label={t("common.reorder", { 0: label })}
+                          title={t("canvas.dragOrUseArrowKeysToReorder")}
+                          className="absolute -bottom-1 -left-1 cursor-grab rounded-full border border-border bg-card text-caption tabular-nums shadow-sm active:cursor-grabbing"
+                        >
+                          {index + 1}
+                        </Button>
+                      }
+                    >
+                      <CanvasMenuAction
+                        icon={ArrowLeft}
+                        disabled={index === 0}
+                        onClick={() => order.move(order.inputs[index].id, index - 1)}
+                      >
+                        {t("canvas.moveReferenceEarlier")}
+                      </CanvasMenuAction>
+                      <CanvasMenuAction
+                        icon={ArrowRight}
+                        disabled={index === inputs.length - 1}
+                        onClick={() => order.move(order.inputs[index].id, index + 1)}
+                      >
+                        {t("canvas.moveReferenceLater")}
+                      </CanvasMenuAction>
+                    </CanvasMenu>
+                  )}
                   {!readonly && (
                     <CloseButton
                       size="icon-xs"
                       aria-label={t("canvas.removeReference", { 0: label })}
-                      className="absolute -right-1 -top-1 size-5 rounded-full border bg-card shadow-sm [@media(hover:hover)]:opacity-0 group-hover/ref:opacity-100 group-focus-within/ref:opacity-100"
+                      className="absolute -right-1 -top-1 rounded-full border bg-card shadow-sm [@media(hover:hover)]:opacity-0 group-hover/ref:opacity-100 group-focus-within/ref:opacity-100"
                       onClick={() => removeInput(source.id)}
                     />
                   )}
@@ -281,25 +297,12 @@ export function CanvasGenerationSheet({
             <span className="truncate">{name}</span>
           </span>
         )}
-        <div className="flex shrink-0 gap-0.5 text-muted-foreground">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-full"
-            aria-label={large ? t("common.collapse") : t("common.expand")}
-            title={large ? t("common.collapse") : t("common.expand")}
-            aria-expanded={large}
-            onClick={() => resize(!large)}
-          >
-            {large ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-          <CloseButton
-            aria-label={t("canvas.closeCreationForm")}
-            className="rounded-full"
-            onClick={onClose}
-          />
-        </div>
+        <CanvasSheetActions
+          large={large}
+          resize={resize}
+          closeLabel={t("canvas.closeCreationForm")}
+          onClose={onClose}
+        />
       </header>
       {task && local ? (
         <div className="my-3 flex flex-1 flex-col">
@@ -459,6 +462,6 @@ export function CanvasGenerationSheet({
           </Button>
         )}
       </div>
-    </section>
+    </CanvasSheet>
   );
 }

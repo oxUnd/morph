@@ -1,8 +1,9 @@
-import { CirclePlus, Image as ImageIcon, Layers, Music, Type, Video } from "lucide-react";
+import { CirclePlus, Image as ImageIcon, Layers, Music, Plus, Type, Video } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { msg, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
-import { type CanvasItem, type Point, toCanvas, type Viewport } from "@/lib/canvas";
+import { type CanvasItem, type Point, type Rect, toCanvas, type Viewport } from "@/lib/canvas";
 import { canvasReferenceLabel, currentVersion } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks } from "@/lib/canvas-tasks";
@@ -226,7 +227,9 @@ export function useCanvasWires(
                         next.document,
                         next.document.items.find((node) => node.id === next.id),
                       );
-                      if (usage?.error) {
+                      // A multi-input draft opens the model picker with the full
+                      // selection. Its editor blocks running until it fits.
+                      if (usage?.error && menu.ids.length === 1) {
                         report(usage.error);
                         return;
                       }
@@ -254,6 +257,55 @@ export function useCanvasWires(
       />
     ));
   return { begin, cancel, update, line, menuView, setMenu, active: () => !!drag.current };
+}
+
+export function SelectionWirePort({
+  selection,
+  box,
+  view,
+  wires,
+}: {
+  selection: CanvasItem[];
+  box: Rect;
+  view: Viewport;
+  wires: ReturnType<typeof useCanvasWires>;
+}) {
+  const t = useMessages();
+  const gap = 14;
+  const verticalGap = 8;
+  const from = { x: box.x + box.width + gap / view.zoom, y: box.y + box.height / 2 };
+  return (
+    <div
+      className="pointer-events-none absolute rounded-xl border border-dashed border-primary/60"
+      style={{
+        left: view.x + box.x * view.zoom - gap,
+        top: view.y + box.y * view.zoom - verticalGap,
+        width: box.width * view.zoom + gap * 2,
+        height: box.height * view.zoom + verticalGap * 2,
+      }}
+    >
+      <Button
+        type="button"
+        data-canvas-control
+        size="icon-compact"
+        className="pointer-events-auto absolute left-full top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full ring-2 ring-card shadow-md"
+        aria-label={t("canvas.connectSelection", { count: selection.length })}
+        title={t("canvas.dragToAStepOrEmptySpace")}
+        onPointerDown={(event) => wires.begin(event, selection[0], false, undefined, from)}
+        onClick={(event) => {
+          if (event.detail !== 0) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          wires.setMenu({
+            ids: selection.map((item) => item.id),
+            world: from,
+            point: { x: rect.right, y: rect.top + rect.height / 2 },
+          });
+        }}
+      >
+        <Plus />
+      </Button>
+    </div>
+  );
 }
 
 export function WirePorts({

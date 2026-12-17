@@ -41,6 +41,18 @@ export function invalidateCanvas(before: CanvasDocument, after: CanvasDocument):
   const targets = new Map<string, string[]>();
   const old = rowsById(before.edges ?? []);
   const next = rowsById(after.edges ?? []);
+  // Reference positions are part of a generation's input. Only a change
+  // in relative order for the same target invalidates a retained result.
+  if (after.edges?.some((edge, index) => edge.id !== before.edges?.[index]?.id)) {
+    const positions = new Map(before.edges?.map((edge, index) => [edge.id, index]));
+    const last = new Map<string, number>();
+    for (const edge of after.edges) {
+      const index = positions.get(edge.id);
+      if (index === undefined) continue;
+      if (index < (last.get(edge.target) ?? -1)) changed.add(edge.target);
+      last.set(edge.target, index);
+    }
+  }
   for (const edge of [...old.values(), ...next.values()]) {
     const list = targets.get(edge.source);
     if (list) list.push(edge.target);

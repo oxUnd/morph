@@ -59,6 +59,10 @@ export interface SessionActivity {
   unread: boolean;
 }
 
+// Only Chat painting is paced. The store and workflow observers receive every
+// event immediately, including while the browser throttles background timers.
+const chatDeltaInterval = 60;
+
 export class SessionStream {
   readonly canvas: CanvasStore;
   readonly canvasWorkflow: CanvasWorkflow;
@@ -86,6 +90,9 @@ export class SessionStream {
     error: null,
   };
   private listeners = new Set<() => void>();
+  private chatListeners = new Set<() => void>();
+  private chatTimer?: ReturnType<typeof setTimeout>;
+  private nextDelta = 0;
   private viewers = 0;
   private controller: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -115,20 +122,59 @@ export class SessionStream {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+  subscribeChat = (listener: () => void) => {
+    this.chatListeners.add(listener);
+    return () => {
+      this.chatListeners.delete(listener);
+      if (!this.chatListeners.size) this.cancelChatTimer();
+    };
+  };
+  private cancelChatTimer() {
+    clearTimeout(this.chatTimer);
+    this.chatTimer = undefined;
+    this.nextDelta = 0;
+  }
+  private notifyChat(delta: boolean) {
+    if (!this.chatListeners.size) return;
+    const remaining = this.nextDelta - performance.now();
+    if (delta && remaining > 0) {
+      this.chatTimer ??= setTimeout(() => this.flushChat(true), Math.ceil(remaining));
+      return;
+    }
+    this.flushChat(delta);
+  }
+  private flushChat(delta: boolean) {
+    this.cancelChatTimer();
+    if (delta) this.nextDelta = performance.now() + chatDeltaInterval;
+    for (const listener of this.chatListeners) listener();
+  }
   activity = (): SessionActivity => ({
     running: !!this.view.state.turnId || this.view.sending,
     waiting: this.view.state.pending.length > 0,
     unread: this.unread,
   });
 
-  private update(patch: Partial<SessionView>) {
+  private update(
+    patch: Partial<SessionView>,
+    change: "immediate" | "delta" | "cursor" = "immediate",
+  ) {
     if (this.disposed) return;
     this.view = { ...this.view, ...patch };
     for (const listener of this.listeners) listener();
+    if (change !== "cursor") this.notifyChat(change === "delta");
     this.changed(this);
   }
   private dispatch(action: StreamAction) {
-    this.update({ state: streamReducer(this.view.state, action) });
+    const previous = this.view.state;
+    const state = streamReducer(previous, action);
+    const cursorOnly = (Object.keys(state) as (keyof StreamState)[]).every(
+      (key) => key === "lastEventId" || key === "seenEvents" || state[key] === previous[key],
+    );
+    const delta =
+      action.type === "event" &&
+      ["thought", "reasoning", "tool_stream"].includes(action.event.type);
+    if (delta && state.items.length !== previous.items.length) this.nextDelta = 0;
+    this.update({ state }, cursorOnly ? "cursor" : delta ? "delta" : "immediate");
   }
   setDraft = (draft: string) => this.update({ draft });
   quoteReply = (quote: QuotedReply) =>
@@ -258,6 +304,8 @@ export class SessionStream {
     this.disposed = true;
     this.disconnect();
     this.listeners.clear();
+    this.cancelChatTimer();
+    this.chatListeners.clear();
     for (const stream of this.agents.values()) stream.destroy();
     this.agents.clear();
   };

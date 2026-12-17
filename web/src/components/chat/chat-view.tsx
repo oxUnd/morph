@@ -17,7 +17,7 @@ import { api, errorMessage } from "@/lib/api";
 import { plansFromTranscript } from "@/lib/plan-state";
 import { queryKeys } from "@/lib/query-keys";
 import type { StreamItem } from "@/lib/stream-reducer";
-import { mergeTranscript } from "@/lib/transcript";
+import { historyItems, mergeTranscriptItems } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
 import { AgentFeed } from "./agent-feed";
 import { AgentsButton, AgentsPanel } from "./agents-panel";
@@ -66,16 +66,21 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
     refetchOnMount: "always",
     staleTime: 2000,
   });
-  const items = useMemo(
-    () =>
-      mergeTranscript(messagesQuery.data?.pages.flatMap((page) => page.items) ?? [], state.items),
-    [messagesQuery.data?.pages, state.items],
+  const history = useMemo(
+    () => historyItems(messagesQuery.data?.pages.flatMap((page) => page.items) ?? []),
+    [messagesQuery.data?.pages],
   );
-  const pendingFeedback = items.filter(
-    (item): item is Extract<StreamItem, { kind: "user" }> =>
-      item.kind === "user" && !!item.feedback && !!item.delivery && item.delivery !== "delivered",
-  );
-  const transcript = items.filter((item) => !pendingFeedback.some((feedback) => feedback === item));
+  const items = useMemo(() => mergeTranscriptItems(history, state.items), [history, state.items]);
+  const { pendingFeedback, transcript } = useMemo(() => {
+    const pendingFeedback: Extract<StreamItem, { kind: "user" }>[] = [];
+    const transcript: StreamItem[] = [];
+    for (const item of items) {
+      if (item.kind === "user" && item.feedback && item.delivery && item.delivery !== "delivered")
+        pendingFeedback.push(item);
+      else transcript.push(item);
+    }
+    return { pendingFeedback, transcript };
+  }, [items]);
   const plan = useMemo(() => state.plan ?? plansFromTranscript(items), [state.plan, items]);
   const { viewportRef, contentRef, showLatest, onScroll, pause, jumpToLatest } =
     useTranscriptScroll();

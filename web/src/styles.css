@@ -525,8 +525,12 @@
   color: var(--muted-foreground);
 }
 
-.working-dot {
-  animation: working-pulse 1.8s ease-in-out infinite;
+/* Keep a small activity cue without compositing the board at display refresh
+   rate throughout long tool calls and generation runs. */
+[data-execution-process],
+[data-workflow-notice],
+[data-canvas-item] {
+  --animate-spin: spin 1s steps(8) infinite;
 }
 
 .working-label {
@@ -534,8 +538,29 @@
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .working-dot {
+    animation: working-pulse 1.8s ease-in-out;
+  }
+
   .tool-activity-enter {
     animation: tool-activity-enter 240ms ease-out both;
+  }
+
+  /* Moving the clipped background repaints the transcript. Sweep once on
+     entry and let the elapsed time communicate ongoing progress. */
+  @supports (background-clip: text) {
+    .working-label {
+      background-image: linear-gradient(
+        110deg,
+        var(--muted-foreground) 35%,
+        var(--foreground) 50%,
+        var(--muted-foreground) 65%
+      );
+      background-size: 300% 100%;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: working-sweep 1.2s steps(16);
+    }
   }
 }
 
@@ -544,45 +569,16 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-@supports (background-clip: text) {
-  .working-label {
-    background-image: linear-gradient(
-      110deg,
-      var(--muted-foreground) 35%,
-      var(--foreground) 50%,
-      var(--muted-foreground) 65%
-    );
-    background-size: 250% 100%;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: working-sweep 2.4s ease-in-out infinite;
-  }
-}
-
 @keyframes working-pulse {
-  0%, 100% {
+  50% {
     opacity: 0.35;
     transform: scale(0.85);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
   }
 }
 
 @keyframes working-sweep {
-  0%, 10% { background-position: 180% 0; }
-  90%, 100% { background-position: -180% 0; }
-}
-
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .working-dot, .working-label {
-    animation: none;
-  }
-  .working-label {
-    background: none;
-    -webkit-text-fill-color: currentColor;
-  }
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
 }
 
 @keyframes fade-in {
@@ -654,7 +650,8 @@ a, summary { text-underline-offset: 3px; }
     inset: 0;
     background: linear-gradient(110deg, transparent 24%, var(--primary) 50%, transparent 76%);
     opacity: .11;
-    animation: canvas-generation-sweep 3.4s ease-in-out infinite;
+    transform: translateX(110%);
+    animation: canvas-generation-sweep 3.4s ease-in-out;
   }
 
   .canvas-generation-scan {
@@ -663,7 +660,8 @@ a, summary { text-underline-offset: 3px; }
     height: 2px;
     background: linear-gradient(90deg, transparent, currentColor 25% 75%, transparent);
     box-shadow: 0 0 8px color-mix(in srgb, currentColor 30%, transparent);
-    animation: canvas-generation-scan 2.6s ease-in-out infinite;
+    opacity: 0;
+    animation: canvas-generation-scan 2.6s ease-in-out;
   }
 
   .canvas-result-ready {
@@ -697,7 +695,7 @@ html:has([data-canvas-viewport] > :hover) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .canvas-generation-sheet {
+  .canvas-sheet {
     transform-origin: 50% 0;
     animation: canvas-sheet-open 360ms cubic-bezier(0.22, 1, 0.36, 1);
   }

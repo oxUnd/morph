@@ -588,6 +588,56 @@ describe("canvas interaction", () => {
     ]);
   });
 
+  it("connects the entire editable selection to one existing target or new draft in one undo", async () => {
+    const { area, store } = await setup();
+    const other = { ...note, id: "style", y: 300, title: "Style" };
+    const target: CanvasItem = {
+      kind: "generation",
+      id: "target",
+      title: "Target",
+      modality: "image",
+      prompt: "",
+      x: 480,
+      y: 0,
+      width: 220,
+      height: 200,
+    };
+    act(() => store.edit([note, other]));
+    fireEvent.keyDown(area, { key: "a", ctrlKey: true });
+    const port = () => screen.getByRole("button", { name: "Connect 2 selected cards" });
+    expect(port()).toBeTruthy();
+    act(() => store.edit([note, { ...other, locked: true }]));
+    expect(screen.queryByRole("button", { name: "Connect 2 selected cards" })).toBeNull();
+    act(() => store.edit([note, other, target]));
+    function draw(x: number) {
+      const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+      const [left, top, zoom] = world?.style.transform.match(/-?[\d.]+/g)?.map(Number) ?? [];
+      fireEvent.pointerDown(port(), { button: 0, pointerId: 1 });
+      const end = { clientX: left + x * zoom, clientY: top + 55 * zoom, pointerId: 1 };
+      fireEvent.pointerMove(area, end);
+      fireEvent.pointerUp(area, end);
+    }
+    draw(500);
+    const edges = (id: string) => [note, other].map(({ id: source }) => ({ source, target: id }));
+    expect(store.getSnapshot().document.edges).toMatchObject(edges("target"));
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.edges ?? []).toHaveLength(0);
+    fireEvent.keyDown(area, { key: "a", ctrlKey: true });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Select Target" }), {
+      button: 0,
+      shiftKey: true,
+    });
+    draw(750);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New video step" }));
+    const doc = store.getSnapshot().document;
+    expect(doc.items).toHaveLength(4);
+    expect(doc.items[3]).toMatchObject({ modality: "video", status: "idle" });
+    expect(doc.edges).toMatchObject(edges(doc.items[3].id));
+    fireEvent.keyDown(area, { key: "z", ctrlKey: true });
+    expect(store.getSnapshot().document.items).toHaveLength(3);
+    expect(store.getSnapshot().document.edges ?? []).toHaveLength(0);
+  });
+
   it("draws a connection to a step, then creates one on empty space without running it", async () => {
     const { area, store } = await setup();
     const target: CanvasItem = {
@@ -863,6 +913,101 @@ describe("canvas interaction", () => {
     expect(store.getSnapshot().dirty).toBe(false);
   });
 
+  it("reads a note outside the zoomed world without changing the view or the board", async () => {
+    localStorage.setItem("morph.canvas.view.session", '{"x":50,"y":20,"zoom":0.25}');
+    const { area, store } = await setup();
+    const world = area.querySelector<HTMLElement>("[data-canvas-world]");
+    const before = world?.style.transform;
+    expect(world?.dataset.zoom).toBe("0.25");
+    const trigger = screen.getByRole("button", { name: "Preview Note" });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Note" });
+    expect(area.contains(dialog)).toBe(false);
+    expect(dialog.textContent).toContain("Creative direction");
+    expect(dialog.querySelector("textarea")).toBeNull();
+    const reader = dialog.querySelector("section") as HTMLElement;
+    expect(document.activeElement).toBe(reader);
+    fireEvent.wheel(reader, { deltaY: 100 });
+    fireEvent.keyDown(reader, { key: "0" });
+    fireEvent.keyDown(reader, { key: "Delete" });
+    fireEvent.keyDown(reader, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(10));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(world?.style.transform).toBe(before);
+    expect(store.getSnapshot().document.items).toEqual([note]);
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
+  it.each([false, true])(
+    "uses the canvas sheet controls for notes (reduced motion: %s)",
+    async (reduced) => {
+      const { store } = await setup();
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: reduced && query === "(prefers-reduced-motion: reduce)",
+      }));
+      fireEvent.click(screen.getByRole("button", { name: "Preview Note" }));
+      const dialog = screen.getByRole("dialog", { name: "Note" });
+      expect(dialog.classList.contains("canvas-sheet")).toBe(true);
+      expect(dialog.classList.contains("rounded-[22px]")).toBe(true);
+      const animate = vi.fn(() => ({ cancel: vi.fn() }));
+      Object.defineProperty(dialog, "animate", { value: animate });
+      fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+      expect(dialog.dataset.expanded).toBe("true");
+      expect(screen.getByRole("button", { name: "Collapse" }).getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(dialog.dataset.expanded).toBe("false");
+      expect(animate).toHaveBeenCalledTimes(reduced ? 0 : 2);
+      if (!reduced)
+        expect(animate).toHaveBeenCalledWith(
+          expect.any(Array),
+          expect.objectContaining({ duration: 280 }),
+        );
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(store.getSnapshot().dirty).toBe(false);
+    },
+  );
+
+  it("edits the source in the viewer and keeps the preview in sync", async () => {
+    const { store } = await setup();
+    fireEvent.click(screen.getByRole("button", { name: "Preview Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    const editor = screen.getByRole("textbox", { name: "Edit canvas note" });
+    expect(editor).toBe(document.activeElement);
+    fireEvent.change(editor, { target: { value: "" } });
+    expect(editor.isConnected).toBe(true);
+    fireEvent.change(editor, { target: { value: "# Revised" } });
+    expect(store.getSnapshot().document.items[0]).toEqual({ ...note, text: "# Revised" });
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
+    expect(screen.getByRole("heading", { name: "Revised" })).toBeTruthy();
+    act(() => store.edit([{ ...note, text: "# Updated", locked: true }]));
+    expect(screen.getByRole("heading", { name: "Updated" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit note" })).toBeNull();
+    act(() => store.edit([]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each(["locked", "shared"])("opens a %s note for reading only", async (mode) => {
+    const item = { ...note, locked: mode === "locked" };
+    vi.mocked(api.listCanvas).mockResolvedValueOnce({
+      role: mode === "shared" ? "viewer" : "owner",
+      nodes: [
+        { id: "board", meta: { format: "morph.canvas", version: 1, items: [item] }, updated_at: 1 },
+      ],
+    });
+    const { store } = await setup();
+    fireEvent.click(screen.getByRole("button", { name: "Preview Note" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Creative direction");
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit note" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close note viewer" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(store.getSnapshot().dirty).toBe(false);
+  });
+
   it("resizes with pointer and keyboard while keeping note typing local to the note", async () => {
     const { area, header, store } = await setup();
     fireEvent.keyDown(header, { key: "Enter" });
@@ -870,7 +1015,7 @@ describe("canvas interaction", () => {
     expect(resize.classList.contains("cursor-nwse-resize")).toBe(true);
     fireEvent.keyDown(resize, { key: "ArrowRight", shiftKey: true });
     expect(store.getSnapshot().document.items[0].width).toBe(290);
-    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    fireEvent.doubleClick(header);
     const editor = screen.getByRole("textbox", { name: "Edit canvas note" });
     fireEvent.change(editor, { target: { value: "Keep this before navigating" } });
     fireEvent.keyDown(editor, { key: "Backspace" });
@@ -965,7 +1110,7 @@ describe("canvas interaction", () => {
       const down = { button: 2, clientX: 300, clientY: 250 };
       const up = { button: 2, clientX: 360, clientY: 220 };
       fireEvent.pointerDown(
-        when === "press" ? header : screen.getByRole("button", { name: "Edit note" }),
+        when === "press" ? header : screen.getByRole("button", { name: "Preview Note" }),
         down,
       );
       if (when === "press") fireEvent.contextMenu(header, down);
@@ -1089,7 +1234,7 @@ describe("canvas interaction", () => {
     header.dispatchEvent(shifted);
     expect(shifted.defaultPrevented).toBe(false);
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    fireEvent.doubleClick(header);
     const editing = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     const editor = screen.getByRole("textbox", { name: "Edit canvas note" });
     fireEvent.pointerDown(editor, { button: 2 });

@@ -1139,9 +1139,19 @@ bar without changing its height. This uses no configuration key.
 On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 
+To use several references for one output, Shift-click card headers or drag
+a selection from empty canvas. Select two or more unlocked notes, files or
+generation cards outside the active workflow. In your own canvas, choose
+Generate with references and pick image, video, text or audio. This opens
+one new draft with every selected card connected. You can also drag the +
+on the right of the selection onto an existing step or to empty canvas.
+Review the inputs, prompt and model limits before choosing Generate.
+If the model accepts fewer references, remove some or change the model.
+
 Choose Create and type in the floating bar. Use + to add references.
-Create from selection includes the selected cards. Click the up arrow or
-press Enter to send to this Chat. Shift-Enter adds a line.
+For a multi-card brief, choose Generate with references, then Create with
+Morph. Click the up arrow or press Enter to send to this Chat. Shift-Enter
+adds a line.
 A rejected submission keeps the draft. Specify the outputs and quantities
 you want. Create asks Chat to infer missing details from your brief, the
 conversation and the canvas while keeping the work within your goal.
@@ -1184,6 +1194,12 @@ a prompt.
 Escape closes the enlarged view first, then the preview. On a touch screen,
 tap to preview and tap the same reference again to locate its source.
 Click a thumbnail to locate its source or use its X to disconnect it.
+To reorder inputs in an editable generation draft, drag a thumbnail onto
+another, focus it and use the arrow keys, or click its number and choose
+Move earlier or Move later. The numbers show positions across all inputs.
+Properties uses the same order. Reordering keeps the original cards and
+prior versions. It marks affected completed results and their dependents
+as stale without starting a new run.
 Choose Generation settings beside the model for output options. Enter adds
 a line. Click the up arrow or press Control/Command-Enter to generate through
 Chat. Revise uses the selected version. To preview media, use the corner
@@ -1328,10 +1344,11 @@ Chat.
 
 Text, image, video and audio cards show elapsed time in the current view,
 including queue time. Reopening the view resets the clock. Queued cards stay
-still. During generation a scan line crosses the icon and a soft light moves
-across the card. When you regenerate, the previous result stays available
-with just the light effect. Reduced motion and forced colors disable these
-effects.
+still. When generation starts, a scan line crosses the icon once and a soft
+light sweeps across the card once. Regeneration keeps the previous result
+visible and shows only the light sweep. Reduced motion and forced colors
+disable these effects. The timer and workflow progress keep updating after
+the effects end.
 Each generation card keeps its result, status and active **Stop** control on
 the board. Generation errors appear only in workflow details. Expand the
 workflow bar and click the affected step to locate its card. If a result
@@ -1389,7 +1406,13 @@ Text results render Markdown in creation cards, version comparisons and Finals,
 using the shared sanitized Web renderer for headings, emphasis, lists, tables and
 fenced code. Long content scrolls within previews. Copying, saved version text,
 JSON and downstream model inputs retain the original Markdown source.
-Note cards render Markdown in view mode; editing shows their original source.
+Click a note body to read Markdown at normal size regardless of canvas zoom.
+Scroll inside the viewer. **Copy text** copies the source, including on locked
+notes or shared read-only canvases. **Edit note** opens the source in the viewer.
+Click an empty note or double-click its header to edit in place. Changes autosave.
+Escape or Cmd/Ctrl+Enter ends editing. **Expand** and **Collapse** resize the
+viewer. Reduced motion skips opening and resizing animations. While reading,
+Escape collapses an expanded viewer or closes it at normal size.
 Select cards and press **Cmd/Ctrl+C**, then **Cmd/Ctrl+V** in the same canvas or
 another session/tab on this Morph service. Right-click offers **Copy**, **Copy
 with upstream workflow** and **Paste**. Native text selection and input editing
@@ -2029,7 +2052,7 @@ Active turns keep streaming. When a tab becomes visible, the viewed session
 resumes from its last event ID when available. This state is in memory;
 reload clears drafts and activity indicators, and opening a session restores its
 runtime snapshot. Execution process defaults to a compact **Took Ns** disclosure
-(**Working Ns** with a moving text shimmer while active). Main and child-agent
+(**Working Ns** with a single shimmer when work starts). Main and child-agent
 feeds do not repeat a separate Working row beneath the disclosure.
 One active Working disclosure stays visible from turn start through turn end,
 including before execution records arrive, during Plan-only work and while
@@ -2045,6 +2068,11 @@ Only a new invocation fades in with a slight upward motion. Reduced motion
 disables this transition. Hover for truncated text. Click either row to open
 details. Collapsing restores both rows without replaying the transition.
 The preview disappears at turn end.
+The main conversation displays the first text or tool output fragment
+immediately and groups rapid follow-up fragments for display about every
+60 ms. The stream processes every event in order. Final replies, approvals,
+questions and stop events update the display immediately. Process details
+render on first expansion and keep tool rows open across a collapse.
 Expand it to see one row per tool invocation, then expand a row to see its
 output/result and generated-file links. A tiny braces icon beside the disclosure
 arrow reveals original call parameters as formatted JSON on hover. Missing request
@@ -2093,10 +2121,11 @@ Opening the process or a call, or scrolling up, pauses conversation following;
 **Latest messages** resumes it. This overlay hides at the bottom or when content
 fits, including after resizing or collapsing details, and adds no scrollable
 space. Reaching the bottom hides the button without undoing an explicit reading
-pause. Active work combines **Working**, its text shimmer and elapsed time in
-the execution disclosure. The global header keeps its compact activity indicator;
-waiting, starting and stopping messages remain visible. Reduced-motion and
-forced-color settings disable these animations. Completed turns stay still.
+pause. The **Working** timer keeps counting after the shimmer ends. The header
+dot pulses once and stays visible while work continues. Reduced motion and
+forced colors disable the shimmer and pulse. Tool and workflow spinners
+turn in eight steps per second. Waiting, starting and stopping messages
+remain visible.
 Conversation following responds to visible layout changes rather than hidden
 token deltas. Tool stdout/stderr use wrapped, bounded output; text results render
 Markdown and other structured results appear as JSON.

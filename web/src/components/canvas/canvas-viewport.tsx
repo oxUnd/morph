@@ -70,16 +70,18 @@ import { frameMembers, guideMove, reflowDrop, visibleLayout } from "@/lib/canvas
 import { tidyCanvas } from "@/lib/canvas-layout";
 import type { CanvasPresence, CanvasResource } from "@/lib/canvas-resources";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { canLinkSelection } from "@/lib/canvas-wiring";
 import { cn } from "@/lib/utils";
 import { CanvasConnections } from "./canvas-connections";
 import { type CanvasContextCommand, CanvasContextMenu } from "./canvas-context-menu";
 import { dropFrame, type FrameEdge, FrameHandles, resizeFrame } from "./canvas-frame";
 import { CanvasGenerationSheet, hasGenerationSheet } from "./canvas-generation-sheet";
 import { CanvasItemView } from "./canvas-item";
+import { CanvasNoteViewer } from "./canvas-note-viewer";
 import type { ModelCatalog } from "./canvas-reference-limits";
 import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
 import { taskActions } from "./canvas-task-actions";
-import { useCanvasWires, WirePorts } from "./canvas-wires";
+import { SelectionWirePort, useCanvasWires, WirePorts } from "./canvas-wires";
 import { adjacentZoom, CanvasZoom } from "./canvas-zoom";
 import { useCanvasClipboard } from "./use-canvas-clipboard";
 import { useCanvasView } from "./use-canvas-view";
@@ -234,6 +236,13 @@ export function CanvasViewport({
   const [space, setSpace] = useState(false);
   const [panning, setPanning] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [noteViewer, setNoteViewer] = useState<{ id: string; trigger: HTMLButtonElement } | null>(
+    null,
+  );
+  const viewedNote = noteViewer && items.find((item) => item.id === noteViewer.id);
+  useEffect(() => {
+    if (!visible || viewedNote?.kind !== "note") setNoteViewer(null);
+  }, [visible, viewedNote?.kind]);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [preview, setPreview] = useState<CanvasItem[] | null>(null);
   const [dropTargets, setDropTargets] = useState<CanvasItem[]>([]);
@@ -1163,6 +1172,10 @@ export function CanvasViewport({
     begin: wires.begin,
     measure: measureCard,
     editGeneration: onEditGeneration,
+    viewNote: (id, trigger) => {
+      onSelect([id]);
+      setNoteViewer({ id, trigger });
+    },
     edit: (id, editing) => {
       onSelect([id]);
       setEditing(editing ? id : null);
@@ -1184,6 +1197,13 @@ export function CanvasViewport({
   useLayoutEffect(() => {
     cardActions.current = actions;
   });
+  const picked = selected.length ? displayed.filter((item) => selected.includes(item.id)) : [];
+  const box = bounds(picked);
+  const groupPort =
+    !readonly &&
+    selectionToolbar !== false &&
+    picked.length === selected.length &&
+    canLinkSelection(picked, blockedIds);
   const surface = (
     <div
       ref={root}
@@ -1370,6 +1390,7 @@ export function CanvasViewport({
               shot={shots.get(item.id)}
               blocked={blockedIds.includes(item.id)}
               wiring={!!wires.line}
+              groupPort={groupPort && selected.includes(item.id)}
               autoHeight={autoHeight(item)}
               selected={selected.includes(item.id)}
               editing={editing === item.id}
@@ -1535,6 +1556,9 @@ export function CanvasViewport({
           />
         )}
       </div>
+      {groupPort && box && !preview && !marquee && (
+        <SelectionWirePort selection={picked} box={box} view={view} wires={wires} />
+      )}
       {(() => {
         const edge = document.edges?.find((edge) => edge.id === selectedEdge);
         if (!edge) return null;
@@ -1739,12 +1763,22 @@ export function CanvasViewport({
     </div>
   );
   const editor = editorId ? displayed.find((item) => item.id === editorId) : undefined;
-  const box = selectionToolbar
-    ? bounds(displayed.filter((item) => selected.includes(item.id)))
-    : null;
   return (
     <div ref={wheelSurface} className="relative flex min-h-0 min-w-0 flex-1" data-canvas-viewport>
       {surface}
+      {visible && noteViewer && viewedNote?.kind === "note" && (
+        <CanvasNoteViewer
+          title={viewedNote.title || t("common.note")}
+          text={viewedNote.text}
+          trigger={noteViewer.trigger}
+          onText={
+            readonly || viewedNote.locked
+              ? undefined
+              : (text) => editNote(store, viewedNote.id, text)
+          }
+          onClose={() => setNoteViewer(null)}
+        />
+      )}
       {editor && hasGenerationSheet(editor) && (
         <CanvasGenerationSheet
           key={editor.id}
@@ -1760,7 +1794,7 @@ export function CanvasViewport({
           }}
         />
       )}
-      {box && (
+      {box && selectionToolbar && (
         <CanvasSelectionToolbar
           box={box}
           view={view}
@@ -1778,13 +1812,26 @@ interface CardActions {
   begin: ReturnType<typeof useCanvasWires>["begin"];
   measure: (id: string, size: { width: number; height: number }) => void;
   editGeneration?: (id?: string) => void;
+  viewNote: (id: string, trigger: HTMLButtonElement) => void;
   edit: (id: string, editing: boolean) => void;
   pointer: (event: PointerEvent, id: string) => void;
   resize: (event: PointerEvent, id: string) => void;
   keyboard: (event: KeyboardEvent, id: string) => void;
 }
 
+function editNote(store: CanvasStore, id: string, text: string) {
+  store.edit(
+    store
+      .getSnapshot()
+      .document.items.map((current) =>
+        current.id === id && current.kind === "note" ? { ...current, text } : current,
+      ),
+    `note:${id}`,
+  );
+}
+
 const ViewportCard = memo(function ViewportCard({
+  groupPort,
   sessionId,
   store,
   document,
@@ -1807,6 +1854,7 @@ const ViewportCard = memo(function ViewportCard({
   shot?: number;
   readonly: boolean;
   selected: boolean;
+  groupPort: boolean;
   editing: boolean;
   blocked: boolean;
   wiring: boolean;
@@ -1852,7 +1900,7 @@ const ViewportCard = memo(function ViewportCard({
             <WirePorts
               item={item}
               begin={(...args) => actions.current.begin(...args)}
-              active={selected || wiring}
+              active={!groupPort && (selected || wiring)}
             />
           )}
         </>
@@ -1862,15 +1910,9 @@ const ViewportCard = memo(function ViewportCard({
       selected={selected}
       editing={editing}
       readonly={readonly}
+      onViewNote={(trigger) => actions.current.viewNote(item.id, trigger)}
       onEdit={(value) => actions.current.edit(item.id, value)}
-      onText={(text) =>
-        store.edit(
-          document.items.map((current) =>
-            current.id === item.id && current.kind === "note" ? { ...current, text } : current,
-          ),
-          `note:${item.id}`,
-        )
-      }
+      onText={(text) => editNote(store, item.id, text)}
       onPointerDown={(event) => actions.current.pointer(event, item.id)}
       onResize={(event) => actions.current.resize(event, item.id)}
       onKeyDown={(event) => actions.current.keyboard(event, item.id)}

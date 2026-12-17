@@ -9,17 +9,20 @@ import type { CanvasDocument, CanvasItem } from "@/lib/canvas";
 import { canvasReferenceLabel, currentVersion, versionFile } from "@/lib/canvas-creative";
 import { cn } from "@/lib/utils";
 import { itemIcon } from "./canvas-input-menu";
+import type { CanvasInputHandle } from "./use-canvas-input-order";
 
 export function CanvasReferencePreview({
   source,
   document,
   sessionId,
   onReference,
+  reorder,
 }: {
   source: CanvasItem;
   document: CanvasDocument;
   sessionId?: string;
   onReference: (id: string) => void;
+  reorder?: CanvasInputHandle;
 }) {
   const t = useMessages();
   const label = canvasReferenceLabel(source);
@@ -34,9 +37,15 @@ export function CanvasReferencePreview({
   const link = (
     <button
       type="button"
+      {...reorder}
+      aria-description={reorder && t("canvas.dragOrUseArrowKeysToReorder")}
       aria-label={t("canvas.goToCard", { 0: label })}
       title={visual || text?.trim() ? undefined : label}
-      className="grid size-12 place-items-center overflow-hidden rounded-xl bg-muted text-muted-foreground hover:ring-2 hover:ring-ring"
+      className={cn(
+        "grid size-12 place-items-center overflow-hidden rounded-xl bg-muted text-muted-foreground hover:ring-2 hover:ring-ring",
+        reorder &&
+          "cursor-grab active:cursor-grabbing [@media(pointer:coarse)]:size-18 [&>*]:pointer-events-none",
+      )}
       onClick={() => onReference(source.id)}
     >
       {sessionId && file ? (

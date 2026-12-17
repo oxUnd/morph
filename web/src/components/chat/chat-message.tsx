@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { FileHoverPreview, InlineFile, isVisualFile } from "@/components/files/file-hover-preview";
 import { FileLink } from "@/components/files/file-link";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
@@ -38,7 +39,7 @@ function UserMessageText({ text, sessionId }: { text: string; sessionId?: string
   return <>{parts}</>;
 }
 
-export function ChatMessage({
+export const ChatMessage = memo(function ChatMessage({
   author,
   assignmentDetails,
   questions,
@@ -126,7 +127,7 @@ export function ChatMessage({
       )}
     </article>
   );
-}
+});
 
 function QuestionAttachment({
   name,

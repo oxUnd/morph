@@ -21,6 +21,7 @@ import { cn, formatBytes } from "@/lib/utils";
 
 import { CanvasSelect } from "./canvas-select";
 import { CanvasVersionReview } from "./canvas-versions";
+import { useCanvasInputOrder } from "./use-canvas-input-order";
 
 export function MediaDetails({ sessionId, file }: { sessionId: string; file: ManagedFile }) {
   const { data } = useFileMediaInfo(sessionId, file, /^(video|audio|image)\//.test(file.mime));
@@ -39,7 +40,6 @@ export function MediaDetails({ sessionId, file }: { sessionId: string; file: Man
 }
 
 type Props = { store: CanvasStore; node: CanvasGeneration; readonly: boolean; media: boolean };
-const inputType = "application/x-morph-canvas-input";
 export function InspectorInputs({
   store,
   node,
@@ -50,25 +50,13 @@ export function InspectorInputs({
   const t = useMessages();
 
   const document = store.getSnapshot().document;
-  const inputs = (document.edges ?? []).filter((e) => e.target === node.id);
+  const order = useCanvasInputOrder(store, node, readonly);
   const task = taskOf(node);
-  const sources = task ? taskInputs(document, node.id) : [];
   const creative = !task && node.settings?.operation !== "depth";
-  const reorder = creative && !readonly && inputs.length > 1;
-  function move(id: string, to: number) {
-    const from = inputs.findIndex((e) => e.id === id);
-    if (!reorder || from < 0 || to === from || to < 0 || to >= inputs.length) return;
-    const sorted = inputs.slice();
-    sorted.splice(to, 0, ...sorted.splice(from, 1));
-    let index = 0;
-    store.change({
-      ...document,
-      edges: document.edges?.map((e) => (e.target === node.id ? sorted[index++] : e)),
-    });
-  }
+  const sources = task ? taskInputs(document, node.id) : [];
   return (
     <ul className="space-y-1.5">
-      {inputs.map((edge, index) => {
+      {order.inputs.map((edge, index) => {
         const input = document.items.find((i) => i.id === edge.source);
         if (!input) return null;
         const name = canvasInputLabel(input);
@@ -92,41 +80,17 @@ export function InspectorInputs({
         return (
           <li
             key={edge.id}
-            className="rounded-lg border border-border bg-muted/30 p-1.5"
-            onDragOver={(event) => {
-              if (reorder && event.dataTransfer.types.includes(inputType)) {
-                event.preventDefault();
-                event.stopPropagation();
-                event.dataTransfer.dropEffect = "move";
-              }
-            }}
-            onDrop={(event) => {
-              if (!event.dataTransfer.types.includes(inputType)) return;
-              event.stopPropagation();
-              event.preventDefault();
-              move(event.dataTransfer.getData(inputType), index);
-            }}
+            className="rounded-lg border border-border bg-muted/30 p-1.5 data-[drop-target]:border-primary"
+            {...order.target(index)}
           >
             <div className="flex items-center gap-1">
-              {reorder && (
+              {order.enabled && (
                 <button
                   type="button"
-                  draggable
+                  {...order.handle(index)}
                   aria-label={t("common.reorder", { 0: name })}
                   title={t("canvas.dragOrUseArrowKeysToReorder")}
                   className="cursor-grab rounded py-2 text-muted-foreground hover:bg-accent active:cursor-grabbing"
-                  onDragStart={(e) => {
-                    e.stopPropagation();
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData(inputType, edge.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      move(edge.id, index + (e.key === "ArrowUp" ? -1 : 1));
-                    }
-                  }}
                 >
                   <GripVertical className="size-3.5" />
                 </button>

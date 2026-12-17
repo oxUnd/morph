@@ -71,6 +71,76 @@ function fixture() {
   return { registry, signals, refresh };
 }
 
+it("paces only Chat renders, keeping all deltas and flushing the latest text at boundaries", () => {
+  vi.useFakeTimers();
+  const { registry } = fixture();
+  const stream = registry.get("streaming");
+  const immediate = vi.fn();
+  const chat = vi.fn();
+  stream.subscribe(immediate);
+  const unsubscribe = stream.subscribeChat(chat);
+  const send = (text: string) => stream.receive(event("thought", { turn_id: "turn", text }));
+  send("A");
+  expect(chat).toHaveBeenCalledTimes(1);
+  send("B");
+  send("C");
+  expect(immediate).toHaveBeenCalledTimes(3);
+  expect(stream.getSnapshot().state.items.at(-1)).toMatchObject({ text: "ABC" });
+  expect(chat).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(60);
+  expect(chat).toHaveBeenCalledTimes(2);
+  send("D");
+  stream.receive(event("final", { turn_id: "turn", text: "ABCD" }));
+  expect(stream.getSnapshot().state.items.at(-1)).toMatchObject({ kind: "final", text: "ABCD" });
+  expect(chat).toHaveBeenCalledTimes(3);
+  vi.advanceTimersByTime(200);
+  expect(chat).toHaveBeenCalledTimes(3);
+  send("More");
+  send(" text");
+  stream.setDraft("Draft");
+  expect(chat).toHaveBeenCalledTimes(5);
+  send(".");
+  send("!");
+  unsubscribe();
+  vi.advanceTimersByTime(200);
+  expect(chat).toHaveBeenCalledTimes(6);
+  registry.dispose();
+});
+
+it("keeps replay cursors current without repainting Chat for unrelated events", () => {
+  const { registry } = fixture();
+  const stream = registry.get("status");
+  const chat = vi.fn();
+  stream.subscribeChat(chat);
+  const items = stream.getSnapshot().state.items;
+  stream.receive(event("runtime_event", { event: { name: "child.progress" } }, 7));
+  expect(stream.getSnapshot().state.lastEventId).toBe(7);
+  expect(stream.getSnapshot().state.items).toBe(items);
+  expect(chat).not.toHaveBeenCalled();
+  stream.receive(event("runtime_event", { event: { name: "process.started" } }, 8));
+  expect(chat).toHaveBeenCalledTimes(1);
+  stream.receive(event("reasoning", { turn_id: "turn", text: "First" }, 9));
+  stream.receive(event("reasoning", { turn_id: "turn", text: " next" }, 10));
+  expect(chat).toHaveBeenCalledTimes(2);
+  stream.receive(event("thought", { turn_id: "turn", text: "Answer" }, 11));
+  expect(chat).toHaveBeenCalledTimes(3);
+  stream.receive(event("thought", { turn_id: "turn", text: " text" }, 12));
+  stream.receive(
+    event(
+      "approval_required",
+      {
+        turn_id: "turn",
+        message: "Confirm",
+        data: { request_id: "request", tool: "exec" },
+      },
+      13,
+    ),
+  );
+  expect(chat).toHaveBeenCalledTimes(4);
+  expect(stream.getSnapshot().state.pending[0]?.id).toBe("request");
+  registry.dispose();
+});
+
 it("refreshes the owning session when background naming finishes after its turn", () => {
   const { registry, refresh } = fixture();
   const stream = registry.get("named");

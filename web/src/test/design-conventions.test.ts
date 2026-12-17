@@ -7,6 +7,30 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx", "!
   import: "default",
 });
 
+it("keeps long-running Chat and Canvas tasks from continuously repainting decorations", () => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  const effects = new Map<string, CSSStyleDeclaration>();
+  function collect(rules: CSSRuleList) {
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule) effects.set(rule.selectorText, rule.style);
+      else if (rule instanceof CSSGroupingRule) collect(rule.cssRules);
+    }
+  }
+  collect(sheet.cssRules);
+  for (const selector of [
+    ".working-label",
+    ".working-dot",
+    ".canvas-generation-glow::after",
+    ".canvas-generation-scan",
+  ]) {
+    const style = effects.get(selector);
+    expect(style?.animation, selector).toBeTruthy();
+    expect(style?.animation, selector).not.toContain("infinite");
+    expect(style?.animationIterationCount, selector).not.toBe("infinite");
+  }
+});
+
 it("routes shared UI through the design system", () => {
   expect(Object.keys(sources)).toContain("../components/canvas/canvas-card.tsx");
   expect(Object.keys(sources)).toContain("../pages/admin-page.tsx");
