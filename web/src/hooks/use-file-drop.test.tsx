@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Composer } from "@/components/chat/composer";
 import { api } from "@/lib/api";
 import { type SessionStream, SessionStreams } from "@/lib/session-streams";
-import { useFileDrop } from "./use-file-drop";
+import { useChatAttachments } from "./use-chat-attachments";
 
 function transfer(files: File[] = []) {
   return {
@@ -26,10 +26,15 @@ function Area({
   onUpload: (files: File[]) => Promise<void>;
   children?: React.ReactNode;
 }) {
-  const drop = useFileDrop({ sessionId, disabled, onUpload });
+  const drop = useChatAttachments({ sessionId, disabled, onUpload });
   return (
     <section aria-label="Drop area" {...drop.handlers}>
       <p>Transcript</p>
+      {drop.picker.editor && (
+        <button type="button" onClick={drop.picker.editor.onClose}>
+          Editing {drop.picker.editor.file.name}
+        </button>
+      )}
       {drop.dragging && <div role="status">Drop files</div>}
       {drop.failure && (
         <div role="alert">
@@ -97,7 +102,7 @@ describe("conversation file drops", () => {
     }
   });
 
-  it("uploads original image and document files once and reads fallback file items", () => {
+  it("reads fallback file items and splits media previews from direct uploads", () => {
     const onUpload = vi.fn().mockResolvedValue(undefined);
     render(<Area onUpload={onUpload} />);
     const files = [
@@ -108,8 +113,22 @@ describe("conversation file drops", () => {
     dataTransfer.files = [];
     fireEvent.dragEnter(screen.getByText("Transcript"), { dataTransfer });
     expect(fireEvent.drop(screen.getByText("Transcript"), { dataTransfer })).toBe(false);
-    expect(onUpload).toHaveBeenCalledExactlyOnceWith(files);
+    expect(onUpload).toHaveBeenCalledExactlyOnceWith([files[1]]);
+    expect(screen.getByText("Editing photo.png")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("keeps the current preview when another drop appends media", () => {
+    const onUpload = vi.fn();
+    render(<Area onUpload={onUpload} />);
+    const target = screen.getByText("Transcript");
+    fireEvent.drop(target, { dataTransfer: transfer([new File(["one"], "first.mov")]) });
+    const current = screen.getByRole("button", { name: "Editing first.mov" });
+    fireEvent.drop(target, { dataTransfer: transfer([new File(["two"], "next.webp")]) });
+    expect(screen.getByRole("button", { name: "Editing first.mov" })).toBe(current);
+    fireEvent.click(current);
+    expect(screen.getByRole("button", { name: "Editing next.webp" })).toBeTruthy();
+    expect(onUpload).not.toHaveBeenCalled();
   });
 
   it("leaves text and URL drags alone and prevents file navigation outside the conversation", () => {
@@ -198,8 +217,11 @@ describe("conversation file drops", () => {
     const nextUpload = vi.fn().mockRejectedValue(new Error("Next session failed"));
     const view = render(<Area sessionId="old" onUpload={oldUpload} />);
     const file = new File(["x"], "a.txt");
-    fireEvent.drop(screen.getByRole("region"), { dataTransfer: transfer([file]) });
+    const video = new File(["video"], "clip.mp4");
+    fireEvent.drop(screen.getByRole("region"), { dataTransfer: transfer([file, video]) });
+    expect(screen.getByText("Editing clip.mp4")).toBeTruthy();
     view.rerender(<Area sessionId="next" onUpload={nextUpload} />);
+    expect(screen.queryByText("Editing clip.mp4")).toBeNull();
     await act(async () => reject(new Error("Old session failed")));
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.drop(screen.getByRole("region"), { dataTransfer: transfer([file]) });

@@ -93,17 +93,21 @@ function CropField({
   );
 }
 
+interface AttachmentEditorProps {
+  file: File;
+  remaining: number;
+  onUpload: (files: File[], clip?: VideoClip) => Promise<void>;
+  onAttachAll: () => void;
+  onClose: () => void;
+}
+
 function AttachmentEditor({
   file,
   remaining,
   onUpload,
+  onAttachAll,
   onClose,
-}: {
-  file: File;
-  remaining: number;
-  onUpload: (files: File[], clip?: VideoClip) => Promise<void>;
-  onClose: () => void;
-}) {
+}: AttachmentEditorProps) {
   const t = useMessages();
 
   const dialog = useRef<HTMLDialogElement>(null);
@@ -183,7 +187,7 @@ function AttachmentEditor({
     <Dialog
       ref={dialog}
       aria-labelledby="attachment-title"
-      className="w-[min(94vw,680px)]"
+      className="w-[min(94vw,680px)] max-sm:p-3"
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
@@ -271,7 +275,7 @@ function AttachmentEditor({
           />
         </Suspense>
       )}
-      {kind !== "file" && ready && (
+      {ready && (
         <div className="mt-3 flex items-start gap-2">
           <details className="min-w-0 flex-1">
             <summary className="w-fit cursor-pointer py-1 text-xs text-muted-foreground hover:text-foreground">
@@ -337,7 +341,7 @@ function AttachmentEditor({
           {error}
         </p>
       )}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         {busy ? (
           <span role="status" className="flex items-center gap-2 text-xs">
             <Loader2 className="size-4 animate-spin" />
@@ -349,6 +353,11 @@ function AttachmentEditor({
           </Button>
         ) : (
           <>
+            {remaining > 1 && (
+              <Button variant="ghost" size="compact" className="mr-auto" onClick={onAttachAll}>
+                {t("chat.attachAllOriginals")}
+              </Button>
+            )}
             <Button
               variant={
                 (kind === "image" && hasCrop) || (kind === "video" && ready) ? "outline" : "default"
@@ -404,25 +413,26 @@ function AttachmentEditor({
 
 export function AttachmentPicker({
   disabled,
-  onUpload,
+  onSelect,
+  editor,
 }: {
   disabled: boolean;
-  onUpload: (files: File[], clip?: VideoClip) => Promise<void>;
+  onSelect: (files: File[]) => void;
+  editor?: AttachmentEditorProps & { id: string };
 }) {
   const t = useMessages();
-
   const input = useRef<HTMLInputElement>(null);
-  const [queue, setQueue] = useState<File[]>([]);
   return (
     <>
       <Input
         ref={input}
         type="file"
+        disabled={disabled || !!editor}
         multiple
         className="hidden"
         aria-label={t("chat.chooseFilesImagesOrVideos")}
         onChange={(event) => {
-          setQueue(Array.from(event.target.files ?? []));
+          onSelect(Array.from(event.target.files ?? []));
           event.target.value = "";
         }}
       />
@@ -433,21 +443,13 @@ export function AttachmentPicker({
         className="gap-1.5 rounded-lg px-2 text-muted-foreground"
         title={t("chat.uploadFilesImagesOrVideos")}
         aria-label={t("chat.uploadFilesImagesOrVideos")}
-        disabled={disabled || queue.length > 0}
+        disabled={disabled || !!editor}
         onClick={() => input.current?.click()}
       >
         <Paperclip />
         <span className="hidden @min-[420px]/composer:inline">{t("chat.attachFiles")}</span>
       </Button>
-      {queue[0] && (
-        <AttachmentEditor
-          key={`${queue[0].name}:${queue.length}`}
-          file={queue[0]}
-          remaining={queue.length}
-          onUpload={onUpload}
-          onClose={() => setQueue((current) => current.slice(1))}
-        />
-      )}
+      {editor && <AttachmentEditor key={editor.id} {...editor} />}
     </>
   );
 }

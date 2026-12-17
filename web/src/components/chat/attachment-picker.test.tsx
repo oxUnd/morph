@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useChatAttachments } from "@/hooks/use-chat-attachments";
 import { captureImage } from "@/lib/media-selection";
 import { AttachmentUploadError } from "@/lib/message-files";
 import { AttachmentPicker } from "./attachment-picker";
@@ -49,16 +50,48 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
 });
 
+function Picker({ upload }: { upload: (files: File[]) => Promise<void> }) {
+  const { picker } = useChatAttachments({
+    sessionId: "session",
+    disabled: false,
+    onUpload: upload,
+  });
+  return <AttachmentPicker disabled={false} {...picker} />;
+}
+
 function choose(files: File[], upload = vi.fn().mockResolvedValue(undefined)) {
-  render(<AttachmentPicker disabled={false} onUpload={upload} />);
+  render(<Picker upload={upload} />);
   fireEvent.change(screen.getByLabelText("Choose files, images or videos"), { target: { files } });
   return upload;
 }
 
 describe("upload selection", () => {
-  it("uploads ordinary files, preserves failed selections and advances the batch on success", async () => {
-    const file = new File(["document"], "report.pdf", { type: "application/pdf" });
-    const next = new File(["text"], "notes.txt");
+  it("uploads ordinary files directly in one batch without opening the editor", () => {
+    const files = [new File(["document"], "report.pdf"), new File(["text"], "notes.txt")];
+    const upload = choose(files);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(files);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("edits only media in order and attaches all originals left after skipping", async () => {
+    const first = new File(["image"], "photo.png");
+    const document = new File(["document"], "report.pdf");
+    const video = new File(["video"], "clip.mp4", { type: "video/mp4" });
+    const last = new File(["other image"], "photo.png");
+    const upload = choose([first, document, video, last]);
+    expect(upload).toHaveBeenCalledExactlyOnceWith([document]);
+    expect(await screen.findByRole("img", { name: "Preview of photo.png" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Skip attachment" }));
+    expect(screen.getByRole("dialog", { name: "clip.mp4" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Attach all originals" }));
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenLastCalledWith([video, last]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a failed media selection until it uploads, then advances to the next file", async () => {
+    const file = new File(["image"], "first.png");
+    const next = new File(["image"], "next.png");
     const upload = vi
       .fn()
       .mockRejectedValueOnce(new Error("Try again"))
@@ -67,8 +100,9 @@ describe("upload selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attach original" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Try again");
     fireEvent.click(screen.getByRole("button", { name: "Attach original" }));
-    await screen.findByRole("heading", { name: "notes.txt" });
+    await screen.findByRole("heading", { name: "next.png" });
     expect(upload).toHaveBeenLastCalledWith([file]);
+    expect(screen.queryByRole("button", { name: "Attach all originals" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Skip attachment" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

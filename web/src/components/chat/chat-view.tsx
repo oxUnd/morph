@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { PanelHeader } from "@/components/ui/panel-header";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useFileDrop } from "@/hooks/use-file-drop";
+import { useChatAttachments } from "@/hooks/use-chat-attachments";
 import { useSessionAgents } from "@/hooks/use-session-agents";
 import { useSessionJobs } from "@/hooks/use-session-jobs";
 import { useSessionStream } from "@/hooks/use-session-stream";
@@ -21,6 +21,7 @@ import { historyItems, mergeTranscriptItems } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
 import { AgentFeed } from "./agent-feed";
 import { AgentsButton, AgentsPanel } from "./agents-panel";
+import { AttachmentPicker } from "./attachment-picker";
 import { Composer } from "./composer";
 import { ConversationTitle } from "./conversation-title";
 import { EmptyState } from "./empty-state";
@@ -128,14 +129,18 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
       : state.connection === "reconnecting"
         ? t("common.reconnecting")
         : t("common.offline");
-  const dropDisabled = !!selectedAgentId || (state.connection !== "live" && !running);
-  const fileDrop = useFileDrop({ sessionId, disabled: dropDisabled, onUpload: uploadFiles });
+  const attachmentsDisabled = !!selectedAgentId || (state.connection !== "live" && !running);
+  const attachments = useChatAttachments({
+    sessionId,
+    disabled: attachmentsDisabled,
+    onUpload: uploadFiles,
+  });
   return (
     <section
       ref={agentNavigation}
       aria-label={t("common.conversation")}
       className="@container/chat relative h-full min-h-0"
-      {...fileDrop.handlers}
+      {...attachments.handlers}
     >
       <div
         aria-hidden={!!agents.selected}
@@ -289,21 +294,21 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               sessionId={sessionId}
             />
           )}
-          {fileDrop.failure && (
+          {attachments.failure && (
             <Notice className="mb-3 flex flex-wrap items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 break-words">
-                {t("chat.droppedFilesCouldNotBeAttached")} {fileDrop.failure.message}
+                {t("chat.filesCouldNotBeAttached")} {attachments.failure.message}
               </span>
-              {fileDrop.failure.files.length > 0 && (
+              {attachments.failure.files.length > 0 && (
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={t("chat.retryDroppedUploads")}
-                  disabled={dropDisabled || uploading > 0}
+                  aria-label={t("chat.retryFailedAttachments")}
+                  disabled={attachmentsDisabled || uploading > 0}
                   onClick={() => {
-                    if (actionError === fileDrop.failure?.message) clearActionError();
-                    fileDrop.retry();
+                    if (actionError === attachments.failure?.message) clearActionError();
+                    attachments.retry();
                   }}
                 >
                   {t("common.retryUpload")}
@@ -312,17 +317,17 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={t("chat.discardFailedDroppedFiles")}
+                aria-label={t("chat.discardFailedAttachments")}
                 onClick={() => {
-                  if (actionError === fileDrop.failure?.message) clearActionError();
-                  fileDrop.discard();
+                  if (actionError === attachments.failure?.message) clearActionError();
+                  attachments.discard();
                 }}
               >
                 <X />
               </Button>
             </Notice>
           )}
-          {actionError && actionError !== fileDrop.failure?.message && (
+          {actionError && actionError !== attachments.failure?.message && (
             <Notice className="mb-3 flex items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">{actionError}</span>
@@ -343,6 +348,12 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
             focusVersion={focusVersion}
             onRemoveFile={removeFile}
             uploading={uploading > 0}
+            attachmentPicker={
+              <AttachmentPicker
+                disabled={attachmentsDisabled || uploading > 0}
+                {...attachments.picker}
+              />
+            }
             onUpload={uploadFiles}
             onChange={setDraft}
             running={running}
@@ -367,7 +378,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         />
       ))}
       {agents.open && <AgentsPanel agents={agents} />}
-      {fileDrop.dragging && (
+      {attachments.dragging && (
         <div
           role="status"
           aria-live="polite"
@@ -375,7 +386,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
         >
           <Upload className="size-7 text-primary" aria-hidden="true" />
           <p className="text-lg font-medium">{t("chat.dropFilesToAttach")}</p>
-          <p className="text-sm text-muted-foreground">{t("chat.filesWillBeAddedToYourMessage")}</p>
+          <p className="text-sm text-muted-foreground">{t("chat.dropFilesHint")}</p>
         </div>
       )}
     </section>

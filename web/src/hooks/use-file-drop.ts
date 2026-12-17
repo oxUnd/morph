@@ -1,7 +1,6 @@
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { msg } from "@/i18n";
 import { errorMessage } from "@/lib/api";
-import { AttachmentUploadError } from "@/lib/message-files";
 
 function hasFiles(transfer: DataTransfer | null) {
   return (
@@ -22,27 +21,22 @@ function directoryItem(item: DataTransferItem) {
 }
 
 export function useFileDrop({
-  sessionId,
   disabled,
-  onUpload,
+  onFiles,
+  onError,
 }: {
-  sessionId: string;
   disabled: boolean;
-  onUpload: (files: File[]) => Promise<void>;
+  onFiles: (files: File[]) => void;
+  onError: (message: string) => void;
 }) {
   const [dragging, setDragging] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; files: File[] } | null>(null);
   const depth = useRef(0);
-  const mounted = useRef(true);
-  const identity = useRef({ sessionId, onUpload });
-  identity.current = { sessionId, onUpload };
   const reset = useCallback(() => {
     depth.current = 0;
     setDragging(false);
   }, []);
 
   useEffect(() => {
-    mounted.current = true;
     const outsideOver = (event: globalThis.DragEvent) => {
       if (hasFiles(event.dataTransfer) && !event.defaultPrevented) {
         event.preventDefault();
@@ -62,7 +56,6 @@ export function useFileDrop({
     window.addEventListener("blur", reset);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      mounted.current = false;
       window.removeEventListener("dragover", outsideOver);
       window.removeEventListener("drop", outsideDrop);
       window.removeEventListener("dragend", reset);
@@ -71,43 +64,12 @@ export function useFileDrop({
     };
   }, [reset]);
   useEffect(() => {
-    if (identity.current.sessionId !== sessionId || identity.current.onUpload !== onUpload) return;
-    reset();
-    setFailure(null);
-  }, [sessionId, onUpload, reset]);
-  useEffect(() => {
     if (disabled) reset();
   }, [disabled, reset]);
 
-  function failed(message: string, files: File[]) {
-    setFailure((previous) => ({ message, files: [...(previous?.files ?? []), ...files] }));
-  }
-
-  async function upload(files: File[]) {
-    const target = identity.current;
-    try {
-      await onUpload(files);
-    } catch (error) {
-      if (
-        !mounted.current ||
-        identity.current.sessionId !== target.sessionId ||
-        identity.current.onUpload !== target.onUpload
-      )
-        return;
-      failed(errorMessage(error), error instanceof AttachmentUploadError ? error.remaining : files);
-    }
-  }
-
   return {
     dragging,
-    failure,
-    discard: () => setFailure(null),
-    retry: () => {
-      if (disabled || !failure?.files.length) return;
-      const remaining = failure.files;
-      setFailure(null);
-      void upload(remaining);
-    },
+    reset,
     handlers: {
       onDragEnter(event: DragEvent<HTMLElement>) {
         if (!depth.current && !hasFiles(event.dataTransfer)) return;
@@ -136,7 +98,7 @@ export function useFileDrop({
             (item) => item.kind === "file",
           );
           if (items.some(directoryItem)) {
-            failed(msg("common.foldersCannotBeAttachedDropIndividualFilesInstead"), []);
+            onError(msg("common.foldersCannotBeAttachedDropIndividualFilesInstead"));
             return;
           }
           const files = Array.from(event.dataTransfer.files ?? []);
@@ -144,12 +106,12 @@ export function useFileDrop({
             ? files
             : items.map((item) => item.getAsFile()).filter((file): file is File => file !== null);
           if (!selected.length) {
-            failed(msg("common.noReadableFilesWereFoundTryChoosingThem"), []);
+            onError(msg("common.noReadableFilesWereFoundTryChoosingThem"));
             return;
           }
-          void upload(selected);
+          onFiles(selected);
         } catch (error) {
-          failed(errorMessage(error), []);
+          onError(errorMessage(error));
         }
       },
     },

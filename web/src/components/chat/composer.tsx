@@ -1,13 +1,11 @@
 import { ArrowUp, AtSign, Loader2, Square, X } from "lucide-react";
-import { type ClipboardEvent, useId, useRef, useState } from "react";
+import { type ClipboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import type { DraftResource } from "@/lib/input-resources";
-import type { VideoClip } from "@/lib/media-selection";
 import { AttachmentUploadError, type DraftFile } from "@/lib/message-files";
 import type { QuotedReply } from "@/lib/quoted-reply";
-import { AttachmentPicker } from "./attachment-picker";
 import { ComposerAttachments } from "./composer-attachments";
 import { type FileMentionHandle, FileMentionInput } from "./file-mention-input";
 
@@ -26,6 +24,7 @@ export function Composer({
   onRemoveFile,
   focusVersion = 0,
   uploading = false,
+  attachmentPicker,
   onUpload,
   quote,
   onRemoveQuote,
@@ -45,7 +44,8 @@ export function Composer({
   onRemoveFile?: (id: string) => void;
   focusVersion?: number;
   uploading?: boolean;
-  onUpload?: (files: File[], clip?: VideoClip) => Promise<void>;
+  attachmentPicker?: ReactNode;
+  onUpload?: (files: File[]) => Promise<void>;
   quote?: QuotedReply | null;
   onRemoveQuote?: () => void;
   sessionId?: string;
@@ -149,7 +149,7 @@ export function Composer({
           onSubmit={() => void submit()}
         />
         <div className="mt-1 flex flex-wrap items-center gap-1">
-          {onUpload && <AttachmentPicker disabled={disabled || uploading} onUpload={onUpload} />}
+          {attachmentPicker}
           <Button
             type="button"
             variant="ghost"

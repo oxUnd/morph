@@ -105,6 +105,7 @@ describe("execution detail reading", () => {
       "ResizeObserver",
       class {
         observe() {}
+        unobserve() {}
         disconnect() {}
       },
     );
@@ -116,12 +117,12 @@ describe("execution detail reading", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("accepts original files dropped on the conversation without changing or sending the draft", () => {
+  it("accepts documents dropped on the conversation without changing or sending the draft", () => {
     const stream = setStream(thinking());
     stream.draft = "Keep this draft";
     render(<ChatView sessionId="session" title="Conversation" />);
     const area = screen.getByRole("region", { name: "Conversation" });
-    const file = new File(["pixels"], "photo.png", { type: "image/png" });
+    const file = new File(["document"], "report.pdf", { type: "application/pdf" });
     const dataTransfer = { types: ["Files"], files: [file], items: [] };
     fireEvent.dragEnter(area, { dataTransfer });
     expect(screen.getByText("Drop files to attach")).toBeTruthy();
@@ -131,6 +132,51 @@ describe("execution detail reading", () => {
     expect(stream.setDraft).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox").textContent).toBe("Keep this draft");
     expect(screen.queryByText("Drop files to attach")).toBeNull();
+  });
+
+  it("opens the editor for dropped video and retries only unfinished originals", async () => {
+    const stream = setStream(thinking());
+    stream.draft = "Keep this draft";
+    const video = new File(["video"], "movie.MOV");
+    const image = new File(["image"], "photo.png", { type: "image/png" });
+    const upload = vi
+      .fn()
+      .mockRejectedValueOnce(new AttachmentUploadError("Connection lost", [image]))
+      .mockResolvedValueOnce(undefined);
+    stream.uploadFiles = upload;
+    const dialog = HTMLDialogElement.prototype;
+    Object.defineProperty(dialog, "showModal", {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    });
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = () => "blob:preview";
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    try {
+      render(<ChatView sessionId="session" title="Conversation" />);
+      fireEvent.drop(screen.getByRole("textbox"), {
+        dataTransfer: { types: ["Files"], files: [video, image] },
+      });
+      expect(screen.getByRole("dialog", { name: video.name })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Trim video" })).toBeTruthy();
+      expect(upload).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Attach all originals" }));
+      expect(upload).toHaveBeenCalledExactlyOnceWith([video, image]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: "Retry failed attachments" }));
+      expect(upload).toHaveBeenLastCalledWith([image]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(stream.sendPrompt).not.toHaveBeenCalled();
+      expect(stream.setDraft).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(dialog, "showModal");
+    }
   });
 
   it("does not upload dropped files in an offline idle conversation", () => {
@@ -157,17 +203,17 @@ describe("execution detail reading", () => {
     render(<ChatView sessionId="session" title="Conversation" />);
     const area = screen.getByRole("region", { name: "Conversation" });
     fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [first, second] } });
-    await screen.findByRole("button", { name: "Retry dropped uploads" });
+    await screen.findByRole("button", { name: "Retry failed attachments" });
     stream.actionError = "Network interrupted";
     fireEvent.dragEnter(area, { dataTransfer: { types: ["Files"] } });
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Retry dropped uploads" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry failed attachments" }));
     expect(upload).toHaveBeenLastCalledWith([second]);
     expect(stream.clearActionError).toHaveBeenCalledOnce();
     stream.actionError = null;
     fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [second] } });
-    await screen.findByRole("button", { name: "Discard failed dropped files" });
-    fireEvent.click(screen.getByRole("button", { name: "Discard failed dropped files" }));
+    await screen.findByRole("button", { name: "Discard failed attachments" });
+    fireEvent.click(screen.getByRole("button", { name: "Discard failed attachments" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

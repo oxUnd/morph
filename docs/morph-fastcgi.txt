@@ -1441,19 +1441,25 @@ pasted images clears that retry. The same attachment limits and running-turn
 feedback behavior apply. Unuploaded clipboard selections clear on navigation or
 reload; completed uploads remain with the draft and in Files.
 
-Drop one or more local files onto the main conversation to upload their original
-bytes directly as pending input attachments. A highlighted drop area appears
-while hovering; dropping preserves the text draft and does not open the crop
-picker or send a message. The 16-attachment limit, file size limits,
-storage quotas and running-turn feedback behavior match other attachments.
-Retry upload retries only unfinished dropped files; the discard control clears
-their retry. Folders are unsupported; text and URL drags retain normal behavior.
-Uploads are unavailable in read-only agent feeds or offline idle conversations.
-Switching sessions keeps completed/in-flight uploads with the original session;
-unuploaded retry selections clear on navigation or reload.
+Use the paperclip or drop local files anywhere in the main conversation,
+including the input. Chat highlights the drop area and preserves your draft.
+Images and videos open in the editor one at a time in selection order. Other
+files upload directly, even in a mixed selection. Canvas and Files keep their
+own upload behavior.
 
-The paperclip accepts multiple files. Attach original preserves the source
-bytes. For images, drag to draw a crop, then move or resize it with the mouse,
+Attach original keeps the current file unchanged. With multiple media files
+left, Attach all originals uploads the current and remaining files unchanged.
+Skip attachment or Escape skips just the current file. The 16-attachment
+limit, file size limits, storage quotas and running-turn feedback behavior
+apply. Retry upload retries only unfinished uploads. Discard failed
+attachments clears the retry.
+
+Folders are unsupported. Text and URL drags retain normal behavior.
+Uploads are unavailable in read-only agent feeds or offline idle conversations.
+Completed and in-flight uploads stay with their original session. Navigation
+or reload clears pending previews and unuploaded retry selections.
+
+For images, drag to draw a crop, then move or resize it with the mouse,
 touch or arrow keys. Expand Capture region (%) for numeric bounds. Reset crop
 restores the full image. Attach selected region uploads just the cropped PNG.
 

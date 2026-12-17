@@ -1017,19 +1017,23 @@ files. Attachment/storage limits, upload progress and send blocking are shared
 with other uploads. Unuploaded clipboard selections clear on navigation/reload;
 completed uploads retain the existing session draft and Files behavior.
 
-Dropping one or more local files onto the main conversation uploads their original
-bytes directly into the draft. A drop highlight covers the conversation while
-hovering; dropping preserves text and does not open an editor or submit a turn.
-This reuses attachment progress, the 16-file/64 MiB-per-file limits, storage quotas
-and queued feedback. Failed drops retain only unfinished files for **Retry upload**
-or discard. Folders are unsupported; text and URL drags retain normal behavior.
-Read-only agent feeds and offline idle conversations do not accept dropped files.
-Completed/in-flight uploads remain with the original session after navigation;
-unuploaded retry selections clear on navigation/reload.
+The paperclip and drops anywhere in the main conversation share one attachment
+queue. Chat preserves the draft and opens images and videos in selection order.
+Other files upload directly, including those in mixed selections. Canvas, Files
+and pasted images keep their own upload paths. **Attach original** uploads the
+current file unchanged. With multiple media files left, **Attach all originals**
+uploads the current and remaining files unchanged. **Skip attachment** or Escape
+advances past one file. Uploading never submits a turn.
 
-The composer's paperclip accepts multiple local files, images and videos. Each
-selection opens a preview: **Attach original** keeps its bytes; images also offer
-drag selection or numeric percentage bounds and **Attach selected region**.
+Attachment limits, storage quotas and queued feedback apply. **Retry upload**
+retries only unfinished uploads. **Discard failed attachments** clears the retry.
+Folders are unsupported. Text and URL drags retain normal behavior. Read-only
+agent feeds and offline idle conversations do not accept uploads. Completed
+and in-flight uploads stay with their original session. Navigation or reload
+clears pending previews and unuploaded retry selections.
+
+For images, drag a selection or enter numeric percentage bounds, then choose
+**Attach selected region**.
 For videos, use playback/seek controls and the frame-position slider, then
 **Add current frame** at each desired moment. Optional percentage bounds crop
 each frame. Remove unwanted thumbnails and attach the selected frames in capture
@@ -1039,7 +1043,7 @@ uploaded only when explicitly selected. Captures retain native pixels up to a
 original. No document parser runs in the browser or upload handler: the model
 uses the existing file/media tools to read or extract the needed text/content.
 
-Videos also offer a **Video clip** timeline. Drag either boundary to choose an
+Videos also offer a **Trim video** timeline. Drag either boundary to choose an
 arbitrary start/end, or drag the highlighted range to move the selection while
 keeping its length. Arrow keys move a focused boundary/range by 0.05 seconds;
 Shift uses one second, Home/End move to the available limits. **Preview selected
