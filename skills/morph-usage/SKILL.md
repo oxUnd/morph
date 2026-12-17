@@ -254,7 +254,7 @@ Do not assume an older installed binary supports unreleased source changes.
   in-panel Trash and tag confirmations, restore and undo,
   full-height source readers, viewport-based Sugar High highlighting, creation/modification timestamps,
   media previews that fit the panel while preserving aspect ratio,
-  native image/audio/video streaming, seeking and browser codec limitations,
+  native image/audio/video streaming, seeking, playback stalls and browser codec limitations,
   aligned prompt/reply text and borderless user-message backgrounds,
   server-ordered messages, elapsed-time process disclosures,
   localized tool names and type icons, functional Exa/DeepSeek labels,

@@ -1803,18 +1803,22 @@ static void file_stream(request_t *request, struct managed_file *file)
 		return;
 	}
 
+	/* Native players stop reading while their playback buffer is full.
+	 * Let nginx drain media responses before the FastCGI write timeout. */
+	const char *mime = file_mime(file->path);
+	int media = !strncmp(mime, "video/", 6) || !strncmp(mime, "audio/", 6);
 	fcgi_record_status(request, range.partial ? 206 : 200);
 	FCGX_FPrintF(request->fcgx->out,
 		     "Status: %s\r\nContent-Type: %s\r\nContent-Length: %lld\r\n"
 		     "Accept-Ranges: bytes\r\n%s"
-		     "X-Accel-Buffering: no\r\n"
+		     "X-Accel-Buffering: %s\r\n"
 		     "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
 		     "Content-Security-Policy: sandbox\r\n"
 		     "X-Request-Id: %s\r\n"
 		     "Content-Disposition: attachment; filename=\"file\"; filename*=UTF-8''%s\r\n\r\n",
-		     range.partial ? "206 Partial Content" : "200 OK", file_mime(file->path),
-		     (long long)range.length, nb_buf_cstr(&content_range), request->request_id,
-		     nb_buf_cstr(&encoded));
+		     range.partial ? "206 Partial Content" : "200 OK", mime,
+		     (long long)range.length, nb_buf_cstr(&content_range), media ? "yes" : "no",
+		     request->request_id, nb_buf_cstr(&encoded));
 	if (!strcmp(request->method, "HEAD"))
 		return;
 

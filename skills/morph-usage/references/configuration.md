@@ -2768,5 +2768,10 @@ HttpOnly, SameSite=Strict cookie restricted to that session's content endpoint
 (Secure over HTTPS). Each read validates login and session ownership; other APIs
 do not accept the cookie. Login tokens never enter file URLs. Web and API should
 share an origin; custom FastCGI gateways must forward Cookie, Range, If-Range and
-HTTPS. Directory pages default to 200 (maximum 500), with a 10000-entry
+HTTPS. If audio or video stalls after playing for a while, check that nginx
+honors `X-Accel-Buffering: yes` for media and has writable FastCGI temporary
+storage. This lets the gateway keep reading while the player has enough data.
+Keep session events unbuffered.
+
+Directory pages default to 200 (maximum 500), with a 10000-entry
 scan cap. Symlink traversal and special files are refused. Core is unchanged.

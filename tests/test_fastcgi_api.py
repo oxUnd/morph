@@ -1,5 +1,6 @@
 """Verify session pagination/history, JSON escaping, request ids, and limits."""
 import base64
+import http.client
 import http.server
 from concurrent.futures import ThreadPoolExecutor
 from loopback_http import LoopbackHTTPServer
@@ -99,6 +100,69 @@ def wait_for_install(endpoint, process, stderr):
     raise AssertionError('FastCGI server did not start')
 
 
+def verify_paused_video(endpoint, files, video, cookie):
+    """Hold a real gateway reader past the FastCGI socket write timeout."""
+    nginx = shutil.which('nginx')
+    if not nginx:
+        print('nginx unavailable, paused video gateway check omitted')
+        return
+
+    root = endpoint.parent
+    listener = root / 'video.sock'
+    config = root / 'nginx.conf'
+    config.write_text(f'''daemon off;
+master_process off;
+pid nginx.pid;
+error_log stderr;
+events {{}}
+http {{
+    access_log off;
+    client_body_temp_path client_temp;
+    proxy_temp_path proxy_temp;
+    fastcgi_temp_path fastcgi_temp;
+    scgi_temp_path scgi_temp;
+    uwsgi_temp_path uwsgi_temp;
+    server {{
+        listen "unix:{listener}";
+        location / {{
+            fastcgi_pass "unix:{endpoint}";
+            fastcgi_param REQUEST_METHOD $request_method;
+            fastcgi_param DOCUMENT_URI $uri;
+            fastcgi_param QUERY_STRING $query_string;
+        }}
+    }}
+}}
+''')
+    with subprocess.Popen([nginx, '-p', str(root), '-c', str(config), '-e', 'stderr']) as proxy:
+        try:
+            deadline = time.monotonic() + 5
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(10)
+                while True:
+                    try:
+                        client.connect(str(listener))
+                        break
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        assert proxy.poll() is None and time.monotonic() < deadline
+                        time.sleep(.02)
+                client.sendall((
+                    f'GET {files}/content?root=workspace&path={video.name} HTTP/1.1\r\n'
+                    f'Host: localhost\r\nCookie: {cookie}\r\n'
+                    'Range: bytes=1024-\r\nConnection: close\r\n\r\n').encode())
+                with http.client.HTTPResponse(client) as response:
+                    response.begin()
+                    size = video.stat().st_size
+                    assert response.status == 206, response.status
+                    assert response.getheader('Content-Range') == f'bytes 1024-{size - 1}/{size}'
+                    assert response.length == size - 1024
+                    first = response.read(4096)
+                    time.sleep(6)
+                    assert first + response.read() == video.read_bytes()[1024:]
+        finally:
+            proxy.terminate()
+    print('PASS: paused video range resumes through nginx with every byte intact')
+
+
 def verify_file_streaming(endpoint, files, workspace, login, other_auth):
     auth = login('apitest', 'test-password-123')
     token = auth['HTTP_AUTHORIZATION'][7:]
@@ -127,6 +191,7 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
             query=audio_query, extra={**auth, 'HTTP_RANGE': 'bytes=2-6'}, binary=True)
         assert status == 206 and audio_bytes == data[2:7], (status, audio_bytes)
         assert audio_headers['content-type'] == mime, audio_headers
+        assert audio_headers['x-accel-buffering'] == ('yes' if mime.startswith('audio/') else 'no')
     assert urllib.parse.parse_qs(urllib.parse.urlsplit(metadata['stream_url']).query) == \
         urllib.parse.parse_qs(query), metadata
     for header, expected, content_range in [
@@ -139,7 +204,7 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
             extra={**cookie_auth, 'HTTP_RANGE': header, 'HTTP_IF_RANGE': ''}, binary=True)
         assert status == 206 and raw == expected, (header, status, raw)
         assert headers['accept-ranges'] == 'bytes', headers
-        assert headers['x-accel-buffering'] == 'no', headers
+        assert headers['x-accel-buffering'] == 'yes', headers
         assert headers['content-range'] == content_range, headers
         assert int(headers['content-length']) == len(expected), headers
     for header in ['bytes=36-', 'bytes=4-2', 'bytes=-0', 'bytes=oops',
@@ -171,8 +236,11 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
         query='root=output&path=result.txt',
         extra={**cookie_auth, 'HTTP_RANGE': 'bytes=0-2'}, binary=True)
     assert status == 206 and raw == b'gen', (status, raw)
-    with (workspace / 'range-large.mp4').open('wb') as large:
-        large.truncate(9 * 1024 * 1024)
+    video = workspace / 'range-large.mp4'
+    with video.open('wb') as large:
+        large.seek(9 * 1024 * 1024 - len(data))
+        large.write(data)
+    verify_paused_video(endpoint, files, video, cookie_auth['HTTP_COOKIE'])
     status, headers, raw = call(endpoint, 'GET', files + '/content',
         query='root=workspace&path=range-large.mp4',
         extra={**cookie_auth, 'HTTP_RANGE': 'bytes=9000000-9000031'}, binary=True)

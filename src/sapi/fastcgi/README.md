@@ -37,6 +37,10 @@ broadcasts a turn and exercises recovery and slow readers. It overrides
 capacity only for its disposable server. Measure API throughput and reverse
 proxy capacity separately.
 
+With nginx on `PATH`, `fastcgi_api_integration` also exercises a paused video
+reader through a temporary Unix-socket gateway. It checks the entire range
+after a six-second pause, beyond the FastCGI socket write timeout.
+
 On macOS, the system libcurl 8.7.1 can fail in `curl_multi_poll` with high
 descriptor numbers. Symptoms include a received `turn_start` followed by an
 OS error before the model receives a request. Use a poll-capable build such
@@ -1242,6 +1246,13 @@ ranges are ignored. Without a matching validator, If-Range requests receive the
 complete file. HEAD returns full-file headers without a body. Responses retain
 private/no-store, nosniff, attachment disposition with UTF-8 filenames and a
 sandbox CSP.
+
+Audio and video responses set `X-Accel-Buffering: yes`. A native player can
+stop reading for longer than the five-second FastCGI write timeout when its
+buffer fills. Let nginx drain the response into its buffers and temporary
+files during these pauses. Keep the FastCGI temporary directory writable and
+allow enough space for concurrent media requests. Other file responses and
+session events keep `X-Accel-Buffering: no`.
 
 HEIC/HEIF decoding and audio/video cover parsing run in browser workers. File
 access never invokes FFmpeg/ffprobe; the content endpoint serves original bytes
