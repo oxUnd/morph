@@ -393,7 +393,8 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 		"this revision and explicit operations. Asset IDs come from view=assets; "
 		"version IDs come from view=versions with node_id. Page using next_offset. "
 		"Use view=models for all configured options. Omit unspecified settings. "
-		"Image size encodes ratio. Video size is a preset. Never guess settings."))
+		"Image size encodes ratio. Video size is a preset. Never guess settings. "
+		CANVAS_BATCH_GUIDANCE))
 		return NB_ERR_NOMEM;
 
 	if (options && !models) {

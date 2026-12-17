@@ -652,7 +652,11 @@ Chat dispatches ready steps through `spawn_agent` with `canvas_run_id` and
 model. Chat records final text or verified assets automatically. For explicit
 selection `canvas_result` records the executing turn's text or exact ready
 artifact from an approved call with matching hard parameters. Chat's existing
-agents provide parallelism and cancellation.
+agents provide parallelism and cancellation. Submit all requested targets
+together. The last verified result and run completion commit atomically.
+If another target is needed before the turn ends, record the direct result
+with `canvas_result` and refresh the revision first. A `canvas_run_busy`
+response gives the active run and the next action without starting new work.
 
 FastCGI registers the Canvas fields and lifecycle callbacks with the built-in
 `canvas_run` tool before Chat registers `spawn_agent`. The worker owns the

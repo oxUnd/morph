@@ -77,7 +77,10 @@ comes from the active model reading summaries and choosing its queries. No
 embedding provider, vector service or SQLite extension is required.
 
 Project reads require the same owner and a matching nonempty project binding.
-A session already bound to an owner and nonempty project cannot be reassigned.
+An ordinary turn cannot change an established owner or nonempty project.
+An explicit runtime `session.update` with `workdir` updates the existing project
+binding and working directory together while preserving the owner.
+For a Web deployment move, see the [maintenance guide](web-maintenance.md).
 Frontend visibility checks run before deduplication, revision selection and
 limits. Session-only notes, and summaries that could include them, are not
 inherited by other sessions. Explicit `scope=all` reads retain owner and frontend

@@ -268,7 +268,31 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 
 	const permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
 	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	cJSON *multiple NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(request, true);
+	cJSON_AddTrueToObject(multiple, "direct");
+	cJSON_AddItemToArray(cJSON_GetObjectItem(multiple, "node_ids"), cJSON_CreateString("other"));
+	char *invalid NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(multiple);
+	ASSERT_NE(invalid, nullptr);
+	ASSERT_EQ(tool_exec(&registry, "canvas_run", invalid, &result), NB_ERR_INVAL);
+	const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")), "invalid_arguments");
+	EXPECT_NE(strstr(cJSON_GetStringValue(cJSON_GetObjectItem(error, "message")),
+			 "omit direct"), nullptr);
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", R"({"view":"runs"})", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 0);
+
 	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
+	cJSON_SetValuestring(cJSON_GetObjectItem(request, "request_id"), "another");
+	char *next NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(request);
+	ASSERT_NE(next, nullptr);
+	ASSERT_EQ(tool_exec(&registry, "canvas_run", next, &result), NB_ERR_BUSY);
+	error = cJSON_GetObjectItem(result.envelope, "error");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")), "canvas_run_busy");
+	const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+	ASSERT_NE(message, nullptr);
+	for (const auto *part : {"canvas_run", "run_id=durable", "0/1", "wait_agent"})
+		EXPECT_NE(strstr(message, part), nullptr);
+
 	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"runs\"}", &result), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 1);
 	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",

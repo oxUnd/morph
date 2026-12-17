@@ -973,6 +973,13 @@ never the CLI/core database. `[database]` PostgreSQL settings apply to this Web
 store. Runtime owns isolated per-user SQLite stores and workspaces under
 `MORPH_FCGI_RUNTIME_DIR` (default `<MORPH_FCGI_DB>.runtime`). The adapter creates a
 private config snapshot selecting SQLite; it does not edit the original config.
+Keep the Web runtime outside a source checkout (for example in
+`~/.morph/web/runtime`) to avoid inheriting its Git context and project guidance.
+For an existing installation, follow `*morph-web-maintenance*` in
+`morph-fastcgi.txt` and the accompanying `web-maintenance.md`. Verify that
+the session workdir and its existing `memory_scopes.project` binding move
+together and that a previously bound session can complete a new turn.
+
 For Web account setup, usernames contain 3–63 ASCII letters, digits, `_`, `-`
 or `.`; passwords need 8–255 UTF-8 bytes. The form checks the rules and
 shows server explanations instead of only generic error codes.
@@ -1884,13 +1891,21 @@ in the desired reading sequence; it controls order within each dependency layer.
 or null, and `set_reference` sets connection role/strength. `canvas_plan` previews
 node_ids at the inspected revision with request_id. `canvas_run` prepares that
 request within the current Chat turn (identical ID retries replay), or cancels via
-cancel_run. For one ready output, include direct=true at submission or use
+cancel_run. Submit multiple target IDs together in a single run.
+For one ready output, include direct=true at submission or use
 canvas_run({run_id,node_id,direct:true}) in the owning turn. Otherwise pass
 canvas_run_id and canvas_node_id to spawn_agent. Workers receive the exact
 inputs automatically. Return complete text or generate the requested media
 once. A step marked dispatch=direct runs in the owning turn. Each media
 variant admits one submission per run, including calls with different IDs.
-Chat records verified outputs. The run observer checks delayed media for up
+Chat records verified outputs. The last verified result completes the run
+within the owning turn. For `canvas_run_busy`, check the reported run and
+progress. Continue its ready steps or collect workers with `wait_agent`.
+Direct results normally save at turn end. To continue sooner, inspect
+`view=assets`, record the matching ready asset with `canvas_result`, and
+inspect the new revision before submitting only the remaining targets.
+Do not repeat the media call or search the source tree for recovery steps.
+The run observer checks delayed media for up
 to 60 additional seconds without calling a provider. Check assets and remote
 job status before a new submission. Expand workflow progress to retry one
 eligible branch or all eligible steps. Approval cards show the requesting

@@ -16,9 +16,10 @@ to the activated skill `dir`:
 | --- | --- | --- |
 | `morph.txt` | `../../morph.txt` | `../../docs/morph.txt` |
 | `morph-fastcgi.txt` | `../../morph-fastcgi.txt` | `../../docs/morph-fastcgi.txt` |
+| `web-maintenance.md` | `../../web-maintenance.md` | `../../docs/web-maintenance.md` |
 
 These paths are relative to the skill directory, not the process working
-directory. For example, `<prefix>/share/morph/skills/morph-usage` reads both
+directory. For example, `<prefix>/share/morph/skills/morph-usage` reads the
 manuals from `<prefix>/share/morph/`, while `<checkout>/skills/morph-usage` reads
 them from `<checkout>/docs/`. Fall back to the matching file under `docs/` in
 the working directory only when the skill-relative manual is unavailable.
@@ -35,6 +36,9 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
+- Read `*morph-web-maintenance*` in `morph-fastcgi.txt` and `web-maintenance.md`
+  when moving a Web workspace, repairing memory bindings, or diagnosing an old
+  session that opens but fails with `operation not permitted` after relocation.
 - First run, onboarding, and the macOS Finder/Dock launcher (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
@@ -209,6 +213,7 @@ Do not assume an older installed binary supports unreleased source changes.
   atomic revisions, sharing/comments,
   invalid_arguments, tool parameter validation and Canvas pagination,
   canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
+  batch generation, canvas_run_busy and continuing after a direct result in the same turn,
   view=models, model_options, unsupported card settings, Remove old ratio and retry limits,
   blocked retries after copyright, real-person or other policy review,
   one-time confirmation, pending video jobs, vid_gen list and resume,

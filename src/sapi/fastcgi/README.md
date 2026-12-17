@@ -115,6 +115,11 @@ session controller clients; saturation returns 503. Deleting a session retires
 its controller. Deploy one process per Web/runtime state tree; replay and live
 controllers are process-local.
 
+Before moving an existing deployment, follow the
+[Web maintenance guide](../../../docs/web-maintenance.md). Move each session's
+working directory and its existing memory project binding together. Verify a
+new turn in a previously bound session before accepting the migration.
+
 ## Run
 
 ```sh

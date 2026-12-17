@@ -15,11 +15,11 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 from loopback_http import LoopbackHTTPServer
 from test_fastcgi_ask_user import EventStream, Model, request
-from test_fastcgi_api import wait_for_install
+from test_fastcgi_api import call, wait_for_install
 from server import MockServer, VISION_ANSWER
 
 
-def call_tool(release, name, call_id=None, **args):
+def call_tool(release, name, call_id=None, *, expect_error=None, **args):
     call_id = call_id or name + '-fixture'
     release.delta = {'tool_calls': [{'index': 0, 'id': call_id, 'type': 'function',
                                       'function': {'name': name, 'arguments': json.dumps(args)}}]}
@@ -27,6 +27,9 @@ def call_tool(release, name, call_id=None, **args):
     body, next_reply = Model.requests.get(timeout=15)
     result = next(item['content'] for item in body['messages']
                   if item.get('role') == 'tool' and item.get('tool_call_id') == call_id)
+    if expect_error:
+        assert result.startswith('tool error:') and expect_error in result, result[:500]
+        return next_reply, result
     outcome = json.loads(result)
     assert outcome.get('ok'), result[:500]
     return next_reply, outcome
@@ -88,6 +91,76 @@ def exercise(root, user, endpoint):
         stream.close()
 
 
+def exercise_canvas_recovery(root, user, endpoint):
+    session = request(endpoint, '/api/sessions', {'name': 'Canvas recovery'}, user)['id']
+    stream = EventStream(endpoint, session, user)
+    route = f'/api/canvas/{session}'
+
+    def read(path):
+        status, _, raw = call(endpoint, 'GET', route + path, user=user)
+        assert status == 200, raw
+        return json.loads(raw)
+
+    def image_calls():
+        return sum(json.loads(line).get('route') == '/images/generations'
+                   for line in (root / 'trace.jsonl').read_text().splitlines())
+
+    try:
+        before = image_calls()
+        stream.wait('snapshot')
+        turn = request(endpoint, f'/api/sessions/{session}/turns',
+                       {'prompt': 'Generate two storyboard frames on this canvas.'}, user)['turn_id']
+        body, reply = Model.requests.get(timeout=10)
+        tools = {entry['function']['name']: entry['function'] for entry in body['tools']}
+        assert 'all target node_ids together' in tools['canvas_run']['description']
+        reply, saved = call_tool(reply, 'canvas_apply', revision='0', request_id='cards',
+                                operations=[dict(op='add_generation', modality='image',
+                                                 prompt=prompt) for prompt in ('Dawn', 'Dusk')])
+        revision = saved['data']['revision']
+        nodes = [change['node_id'] for change in saved['data']['changes']]
+        reply, plan = call_tool(reply, 'canvas_plan', revision=revision,
+                               request_id='preview', node_ids=nodes)
+        assert plan['data']['total'] == 2
+        first = dict(request_id='first', revision=revision, node_ids=nodes[:1], direct=True)
+        second = dict(request_id='second', revision=revision, node_ids=nodes[1:], direct=True)
+        reply, _ = call_tool(reply, 'canvas_run', 'claim-first', **first)
+        reply, _ = generate(reply, 'img_gen', call_id='draw-first', prompt='Dawn', model_key='')
+        reply, busy = call_tool(reply, 'canvas_run', 'premature', expect_error='run_id=first',
+                                **second)
+        assert '0/1' in busy and 'canvas_result' in busy and 'view=assets' in busy, busy
+        assert len(read('/runs')['items']) == 1 and image_calls() == before + 1
+        reply, assets = call_tool(reply, 'canvas_inspect', 'assets', view='assets')
+        asset, = assets['data']['items']
+        choice = dict(run_id='first', node_id=nodes[0], asset_id=asset['id'])
+        reply, done = call_tool(reply, 'canvas_result', 'retain', **choice)
+        assert done['data']['value']['status'] == 'completed'
+        reply, replay = call_tool(reply, 'canvas_result', 'retain-again', **choice)
+        assert replay['data'] == done['data']
+        reply, replay = call_tool(reply, 'canvas_run', 'same-request', **first)
+        assert replay['data']['value']['status'] == 'completed'
+        reply, _ = call_tool(reply, 'canvas_run', 'stale', expect_error='revision', **second)
+        reply, board = call_tool(reply, 'canvas_inspect', 'refresh')
+        second['revision'] = board['data']['revision']
+        reply, _ = call_tool(reply, 'canvas_run', 'duplicate', expect_error='already recorded',
+                            **dict(second, request_id='duplicate', node_ids=nodes, direct=False))
+        assert len(read('/runs')['items']) == 1 and image_calls() == before + 1
+        reply, _ = call_tool(reply, 'canvas_run', 'claim-second', **second)
+        reply, _ = generate(reply, 'img_gen', call_id='draw-second', prompt='Dusk', model_key='')
+        reply.delta = {'content': 'Both frames are ready.'}
+        reply.set()
+        stream.wait('turn_end', turn=turn)
+        runs = read('/runs')['items']
+        assert len(runs) == 2 and image_calls() == before + 2, runs
+        assert all(r['value']['turn_id'] == turn and r['value']['status'] == 'completed'
+                   for r in runs), runs
+        items = {i['id']: i for i in read('')['nodes'][0]['meta']['items']}
+        assert all(len(items[n]['versions']) == 1 for n in nodes)
+        assert len({items[n]['versions'][0]['file_id'] for n in nodes}) == 2
+        print('PASS: busy recovery, replay and two verified Canvas results in one Chat turn')
+    finally:
+        stream.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path, nargs='?', default=ROOT / 'build/bin/morph-fastcgi')
@@ -131,6 +204,7 @@ retry_count = 0
         try:
             user = wait_for_install(endpoint, process, stderr)['user_id']
             exercise(root, user, endpoint)
+            exercise_canvas_recovery(root, user, endpoint)
         finally:
             process.terminate()
             try:

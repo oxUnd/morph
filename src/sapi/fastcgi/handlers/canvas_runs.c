@@ -48,9 +48,8 @@ void handle_canvas_runs(request_t *request)
 		rc = fcgi_request_object(request, &value);
 		if (!rc)
 			rc = canvas_execution_submit(request->bridge, request->store,
-				session, request->user_id,
-						     value, strstr(request->path, "/plan") != NULL,
-						     &result, &diagnostic);
+				session, request->user_id, value, NULL,
+				strstr(request->path, "/plan") != NULL, &result, &diagnostic);
 
 		if (!rc && !strstr(request->path, "/plan")) {
 			const char *run_id = cJSON_GetStringValue(

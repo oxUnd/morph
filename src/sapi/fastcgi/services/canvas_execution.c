@@ -564,9 +564,93 @@ static int execution_retry_plan(struct session_store *store, const char *session
 	return NB_OK;
 }
 
+static int execution_busy(const cJSON *record, const char *turn,
+			  struct canvas_reference_error *error)
+{
+	if (!error || !turn)
+		return NB_ERR_BUSY;
+
+	const cJSON *value = cJSON_GetObjectItemCaseSensitive(record, "value");
+	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(value, "steps");
+	const char *node = "";
+	const char *action = "Wait for the owning Chat turn. Check canvas_inspect view=runs.";
+	if (!strcmp(execution_text(value, "turn_id"), turn) &&
+	    !strcmp(execution_text(value, "status"), "running")) {
+		action = "Continue ready steps in this run or collect workers with wait_agent.";
+		for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
+			if (strcmp(execution_text(step, "status"), "running") ||
+			    strcmp(execution_text(step, "turn_id"), turn))
+				continue;
+
+			node = execution_text(step, "node_id");
+			const cJSON *calls = cJSON_GetObjectItemCaseSensitive(step, "tool_call_ids");
+			action = cJSON_GetArraySize(calls) ?
+				"Check canvas_inspect view=assets. Record the matching ready asset "
+				"with canvas_result(run_id, node_id, asset_id), then inspect the "
+				"new revision and submit only remaining targets together." :
+				"Finish the bound step using its assigned input first.";
+			break;
+		}
+	}
+
+	snprintf(error->message, sizeof(error->message),
+		 "canvas_run: run_id=%s is %s (%d/%d completed). %s%s%s%s "
+		 "No new run started. Do not resubmit media or search source or memory.",
+		 execution_text(record, "id"), execution_text(value, "status"),
+		 execution_integer(value, "completed"), execution_integer(value, "total"),
+		 *node ? "Bound node_id=" : "", node, *node ? ". " : "", action);
+	return NB_ERR_BUSY;
+}
+
+/* A card stores one result per producing turn. Never dispatch a second direct
+ * generation that would be discarded as a replay by run_record_document. */
+static int execution_check_targets(cJSON *document, const cJSON *plan, const char *turn,
+				   struct canvas_reference_error *error)
+{
+	const cJSON *request = cJSON_GetObjectItemCaseSensitive(plan, "request");
+	bool direct = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "direct"));
+	int remaining = execution_integer(plan, "total") - execution_integer(plan, "completed");
+	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(plan, "steps");
+	for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
+		if (execution_done(step))
+			continue;
+
+		const char *id = execution_text(step, "node_id");
+		const cJSON *node = execution_node(document, id);
+		const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
+		if (direct && (remaining != 1 || execution_integer(settings, "count") > 1)) {
+			if (error) {
+				error->invalid_dispatch = true;
+				snprintf(error->message, sizeof(error->message),
+					 "direct requires one ready output. Omit direct and use "
+					 "spawn_agent for each ready step or variant.");
+			}
+
+			return NB_ERR_INVAL;
+		}
+
+		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(node, "versions");
+		for (const cJSON *version = versions ? versions->child : NULL; version;
+		     version = version->next) {
+			if (strcmp(execution_text(version, "turn_id"), turn))
+				continue;
+
+			if (error)
+				snprintf(error->message, sizeof(error->message),
+					 "canvas_run: node_ids includes %s already recorded in "
+					 "this turn. Submit only remaining targets together.", id);
+
+			return NB_ERR_EXISTS;
+		}
+	}
+
+	return NB_OK;
+}
+
 int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const cJSON *request,
-			    bool preview, char **out, struct canvas_reference_error *error)
+			    const char *turn, bool preview, char **out,
+			    struct canvas_reference_error *error)
 {
 	const char *id = execution_text(request, "request_id");
 	const char *revision = execution_text(request, "revision");
@@ -617,6 +701,9 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 		snprintf(error->message, sizeof(error->message),
 			 "A saved dependency or variant changed. Inspect the board and start a new run.");
 
+	if (!rc && !preview && turn)
+		rc = execution_check_targets(document, plan, turn, error);
+
 	if (!rc && !preview)
 		rc = canvas_run_questions(document, plan, false);
 
@@ -641,7 +728,7 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(list, "items");
 	for (const cJSON *item = items ? items->child : NULL; item; item = item->next) {
 		if (execution_active(cJSON_GetObjectItemCaseSensitive(item, "value")))
-			return NB_ERR_BUSY;
+			return execution_busy(item, turn, error);
 	}
 
 	if (!cJSON_AddStringToObject(plan, "execution", "chat") ||
@@ -853,6 +940,13 @@ static int execution_progress_value(cJSON *record)
 	if (terminal && failed && !execution_set(value, "status", "failed"))
 		return NB_ERR_NOMEM;
 
+	/* The verified last result and release of run.active share one commit.
+	 * Waiting for the owner to finish would block its next Canvas request. */
+	if (terminal && completed > 0 && completed == execution_integer(value, "total") &&
+	    completed == cJSON_GetArraySize(steps) &&
+	    !strcmp(execution_text(value, "status"), "running") &&
+	    (!execution_set(value, "status", "completed") || !execution_set(value, "error", "")))
+		return NB_ERR_NOMEM;
 
 	cJSON_DeleteItemFromObjectCaseSensitive(value, "completed");
 	if (!cJSON_AddNumberToObject(value, "completed", completed))
@@ -889,9 +983,6 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	if (rc || !step)
 		return rc ? rc : NB_ERR_NOT_FOUND;
 
-	if (strcmp(execution_text(value, "status"), "running"))
-		return NB_ERR_STALE;
-
 	const cJSON *task = runtime->task;
 	bool automatic = task != NULL;
 	if (automatic &&
@@ -899,6 +990,16 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	     strcmp(id, execution_text(task, "run_id")) ||
 	     strcmp(node_id, execution_text(task, "node_id"))))
 		return NB_ERR_NOT_PERMITTED;
+
+	const char *agent = runtime->agent_id ? runtime->agent_id : "/root";
+	bool owned = !strcmp(execution_text(step, "turn_id"), runtime->turn_id) &&
+		     !strcmp(execution_text(step, "agent_id"), agent);
+	if (complete && owned && execution_done(step) &&
+	    !strcmp(execution_text(value, "status"), "completed"))
+		return execution_return(record, out);
+
+	if (strcmp(execution_text(value, "status"), "running"))
+		return NB_ERR_STALE;
 
 	if (!strcmp(execution_text(step, "status"), "failed"))
 		return NB_ERR_STALE;
@@ -934,9 +1035,6 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	    !complete)
 		return NB_ERR_RANGE;
 
-	const char *agent = runtime->agent_id ? runtime->agent_id : "/root";
-	bool owned = !strcmp(execution_text(step, "turn_id"), runtime->turn_id) &&
-		     !strcmp(execution_text(step, "agent_id"), agent);
 	if (complete) {
 		if (!owned)
 			return NB_ERR_NOT_PERMITTED;
@@ -1277,6 +1375,17 @@ int canvas_execution_dispatch(struct fcgi_bridge *bridge, struct session_store *
 	if (!step || strcmp(execution_text(step, "turn_id"), runtime->turn_id))
 		return NB_ERR_STATE;
 
+	const cJSON *contract = cJSON_GetObjectItemCaseSensitive(step, "contract");
+	if (runtime->agent_depth == 0 && *execution_text(contract, "tool"))
+		return nb_buf_printf(input,
+			"Chat already bound this Canvas step. Use the exact parameters below "
+			"once. Chat saves the result "
+			"when this turn ends. To continue with other targets in this turn, "
+			"first inspect view=assets and record this ready asset with canvas_result "
+			"using run_id, node_id and asset_id. Inspect the new revision and submit "
+			"only remaining targets together. Do not search files or resubmit media.\n%s",
+			execution_text(step, "input")) ? NB_OK : NB_ERR_NOMEM;
+
 	return nb_buf_printf(input,
 		"Chat already bound this Canvas step. Do not call canvas_run or edit the "
 		"board. For text return the complete work as your final answer. For media "
@@ -1506,6 +1615,7 @@ static int execution_validate_once(struct session_store *store,
 		return rc;
 
 	const char *agent = runtime->agent_id ? runtime->agent_id : "/root";
+	bool closed = false;
 	for (cJSON *record = items ? items->child : NULL; record; record = record->next) {
 		cJSON *value = cJSON_GetObjectItemCaseSensitive(record, "value");
 		cJSON *steps = cJSON_GetObjectItemCaseSensitive(value, "steps");
@@ -1513,6 +1623,13 @@ static int execution_validate_once(struct session_store *store,
 			if (strcmp(execution_text(step, "turn_id"), runtime->turn_id) ||
 			    strcmp(execution_text(step, "agent_id"), agent))
 				continue;
+
+			/* A prior direct run may share the owner and even the timestamp
+			 * of the active one. Its contract cannot authorize another call. */
+			if (!runtime->task && !execution_active(value)) {
+				closed = true;
+				continue;
+			}
 
 			if (strcmp(execution_text(step, "status"), "running") ||
 			    strcmp(execution_text(value, "status"), "running"))
@@ -1578,7 +1695,7 @@ static int execution_validate_once(struct session_store *store,
 			return NB_ERR_NOT_PERMITTED;
 	}
 
-	return NB_OK;
+	return closed ? NB_ERR_CANCELLED : NB_OK;
 }
 
 int canvas_execution_validate_call(struct session_store *store,

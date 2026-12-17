@@ -13,6 +13,11 @@ struct react_step;
 struct tool_registry;
 struct tool_runtime_context;
 
+#define CANVAS_BATCH_GUIDANCE \
+	"For multiple outputs, submit all target node_ids together in one canvas_run. " \
+	"Use spawn_agent for ready steps within capacity, then wait_agent. " \
+	"Use Canvas tools to resolve workflow errors. Do not search source or memory."
+
 int canvas_execution_open(struct fcgi_bridge *bridge, struct session_store *store,
 			  struct canvas_execution **out);
 void canvas_execution_stop(struct canvas_execution *service);
@@ -20,6 +25,7 @@ void canvas_execution_close(struct canvas_execution *service);
 struct canvas_reference_error {
 	char message[1024];
 	bool invalid_settings;
+	bool invalid_dispatch;
 	int operation_index;
 };
 
@@ -27,7 +33,8 @@ int canvas_validate_changes(const struct tool_runtime_context *runtime, const ch
 			    const cJSON *changes, struct canvas_reference_error *error);
 int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const cJSON *request,
-			    bool preview, char **out, struct canvas_reference_error *error);
+			    const char *turn, bool preview, char **out,
+			    struct canvas_reference_error *error);
 int canvas_execution_cancel(struct fcgi_bridge *bridge, struct session_store *store,
 			    const char *session, const char *actor, const char *id, char **out);
 int canvas_execution_cancel_step(struct fcgi_bridge *bridge, struct session_store *store,

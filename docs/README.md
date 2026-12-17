@@ -20,6 +20,7 @@ Morph 在终端中运行多模态 Agent。交互式 CLI、单次命令和可选�
 
 | 主题 | 文档 |
 | --- | --- |
+| 迁移 Web 工作区、同步会话与记忆绑定、排查旧会话无法发消息 | [Morph Web 维护手册](web-maintenance.md) |
 | 执行边界和恢复 | [Runtime 架构](runtime-architecture.md)、[ReAct 实现](../src/agent/README.md)、[统一事件](event-system.md)、[上下文与进程恢复](context-and-process-recovery.md) |
 | 模型输入和预算 | [Prompt 组装](prompt-architecture.md)、[模板语法](prompt-templates.md)、[角色提示词](role-prompts.md)、[模型能力与资源限制](model-capability-limits.md) |
 | CLI 和底层类型 | [应用布局](tui-application-layout.md)、[CLI 模块地图](../src/sapi/cli/README.md)、[状态所有权](state-ownership.md)、[Unicode](unicode.md) |
