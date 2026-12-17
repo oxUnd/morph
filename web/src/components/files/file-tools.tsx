@@ -25,7 +25,9 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { MenuAction } from "@/components/ui/menu-action";
+import { NativeSelect } from "@/components/ui/native-select";
 import { quantity, useMessages } from "@/i18n";
 import type { FileTag } from "@/lib/files";
 import { formatBytes } from "@/lib/utils";
@@ -89,7 +91,7 @@ function Transfers({ op }: { op: FileOperations }) {
   const current = upload.current;
   return (
     <>
-      <input
+      <Input
         hidden
         type="file"
         multiple
@@ -181,9 +183,9 @@ export function FileTools({ op }: { op: FileOperations }) {
             </>
           )}
         </Button>
-        <select
+        <NativeSelect
           aria-label={t("manager.sort")}
-          className="ml-auto min-w-0 bg-card p-1"
+          className="ml-auto h-auto min-w-0 border-0 bg-card p-1 text-inherit shadow-none"
           value={op.sort}
           onChange={(e) => op.setSort(e.target.value as typeof op.sort)}
         >
@@ -192,7 +194,7 @@ export function FileTools({ op }: { op: FileOperations }) {
               {t(`manager.${key}`)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <Button
           variant="ghost"
           size="icon-compact"
@@ -381,7 +383,7 @@ function FileMenu({ op }: { op: FileOperations }) {
       }}
       role="dialog"
       aria-label={t("manager.menu")}
-      className="fm-popup fixed z-50 max-h-[85dvh] w-[245px] max-w-[95vw] overflow-auto rounded-xl border bg-card p-[7px] text-[13px] outline-none"
+      className="fm-popup fixed z-50 max-h-[85dvh] w-[245px] max-w-[95vw] overflow-auto rounded-xl border bg-card p-[7px] text-detail outline-none"
     >
       {editing === undefined && (actions || menu.kind === "tags") && (
         <div className="truncate px-2 py-[5px] text-xs text-muted-foreground">
@@ -452,7 +454,8 @@ function FileMenu({ op }: { op: FileOperations }) {
             );
           }}
         >
-          <input
+          <Input
+            density="inline"
             className="w-full rounded border bg-background p-2"
             maxLength={24}
             required
@@ -777,7 +780,7 @@ export function FileEditRow({
   }
   return (
     <form
-      className="mx-2 mb-1 flex min-h-11 items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[13px]"
+      className="mx-2 mb-1 flex min-h-11 items-center gap-1 rounded-lg bg-muted px-2 py-1 text-detail"
       ref={form}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -796,7 +799,8 @@ export function FileEditRow({
       {trash ? (
         <span className="min-w-0 flex-1">{quantity("manager.trashConfirm", files.length)}</span>
       ) : (
-        <input
+        <Input
+          density="inline"
           ref={input}
           aria-label={t(`manager.${operation}`)}
           className="h-8 min-w-0 flex-1 rounded border border-primary bg-card px-2 focus:outline-none"
