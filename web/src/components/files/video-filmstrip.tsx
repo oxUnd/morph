@@ -72,7 +72,8 @@ export function VideoFilmstrip({
       };
       sampler.playbackRate = 0.5;
       callback = sampler.requestVideoFrameCallback(measure);
-      probeTimeout = window.setTimeout(finish, 650);
+      // Four half-speed frames can take over a second on low-rate clips.
+      probeTimeout = window.setTimeout(finish, 2000);
       void sampler.play().catch(finish);
     };
     sampler.onerror = dispose;
