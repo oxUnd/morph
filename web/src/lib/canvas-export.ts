@@ -169,10 +169,12 @@ async function svgPage(
     }
   };
   for (const frame of items.filter((item) => item.kind === "frame")) await card(frame);
+  const arrows = new Set<string>();
   for (const edge of canvasLayoutConnections(document, items)) {
     fragments.push(`<path d="${edge.path}" fill="none" stroke="#24736a" stroke-width="2"/>`);
-    if (edge.arrow) fragments.push(`<polygon points="${edge.arrow}" fill="#24736a"/>`);
+    if (edge.arrow) arrows.add(edge.arrow);
   }
+  for (const arrow of arrows) fragments.push(`<polygon points="${arrow}" fill="#24736a"/>`);
   for (const item of items.filter((item) => item.kind !== "frame")) await card(item);
   return {
     blob: new Blob(

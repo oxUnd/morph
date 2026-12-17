@@ -10,7 +10,7 @@ import {
   canvasOutputType,
   type Rect,
 } from "./canvas";
-import { canvasConnectionGeometry } from "./canvas-connections";
+import { canvasConnectionGeometry, canvasConnectionSides } from "./canvas-connections";
 import type { ManagedFile } from "./files";
 
 export type CanvasGeneration = Extract<CanvasItem, { kind: "generation" }>;
@@ -208,61 +208,29 @@ export function canvasLayoutConnections(
       }
     }
   }
+  const outputs = new Set<string>();
+  const inputGaps = new Map<string, number>();
   const connections = (document.edges ?? []).flatMap((edge) => {
     const source = visible.get(edge.source) ?? visible.get(owners.get(edge.source) ?? "");
     const target = visible.get(edge.target);
-    return source && target
-      ? [
-          {
-            id: edge.id,
-            source,
-            target,
-            ...canvasConnectionGeometry(source, target),
-          },
-        ]
-      : [];
+    if (!source || !target) return [];
+    const sides = canvasConnectionSides(source, target);
+    const output = `${source.id}:${sides.sourceSide}`;
+    const input = `${target.id}:${sides.targetSide}`;
+    outputs.add(output);
+    // All curves entering this port must end at the same arrow base, even in a narrow gap.
+    inputGaps.set(input, Math.min(inputGaps.get(input) ?? Infinity, sides.gap));
+    return [{ id: edge.id, source, target, sides, output, input }];
   });
-  const ports = new Map<
-    string,
-    { index: number; endpoint: "source" | "target"; order: number }[]
-  >();
-  connections.forEach((edge, index) => {
-    for (const endpoint of ["source", "target"] as const) {
-      const side = endpoint === "source" ? edge.sourceSide : edge.targetSide;
-      const node = edge[endpoint];
-      const opposite = edge[endpoint === "source" ? "target" : "source"];
-      const key = `${node.id}:${side}`;
-      const group = ports.get(key) ?? [];
-      group.push({
-        index,
-        endpoint,
-        order:
-          side === "left" || side === "right"
-            ? opposite.y + opposite.height / 2
-            : opposite.x + opposite.width / 2,
-      });
-      ports.set(key, group);
-    }
-  });
-  const offsets = connections.map(() => ({ source: 0.5, target: 0.5 }));
-  for (const group of ports.values()) {
-    group.sort(
-      (left, right) =>
-        left.order - right.order ||
-        connections[left.index].id.localeCompare(connections[right.index].id),
-    );
-    group.forEach((port, index) => {
-      offsets[port.index][port.endpoint] = (index + 1) / (group.length + 1);
-    });
-  }
-  return connections.map((edge, index) => ({
-    ...edge,
-    ...canvasConnectionGeometry(
-      edge.source,
-      edge.target,
-      offsets[index].source,
-      offsets[index].target,
-    ),
+  return connections.map(({ id, source, target, sides, output, input }) => ({
+    id,
+    source,
+    target,
+    ...canvasConnectionGeometry(source, target, sides, {
+      mixedSource: inputGaps.has(output),
+      mixedTarget: outputs.has(input),
+      arrowGap: inputGaps.get(input),
+    }),
   }));
 }
 

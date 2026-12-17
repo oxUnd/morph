@@ -1279,9 +1279,11 @@ Image and video card heights follow the media aspect ratio. Switching versions
 updates card bounds and connections.
 Connections select facing left/right or top/bottom edges from displayed positions,
 updating during moving/resizing while preserving dependency direction. PNG/SVG/PDF
-exports share this geometry. Arrows point straight into the target edge and
-shrink in narrow gaps. Below 8 canvas units of clearance, the line remains
-without an arrowhead.
+exports share this geometry. On each edge, incoming lines share one input
+and outgoing lines share one output. A lone port is centered. If both are
+present, the input sits above or to the left of the output. The input arrow
+shrinks to fit the smallest gap. Below 8 canvas units the lines remain visible
+without an arrowhead. Each connection can still be selected separately.
 For locked cards and shared views, select the card and use Properties
 to inspect its inputs and settings. Editing follows board permissions and
 card locks. Click an input to locate its source. Hidden results lead to
@@ -1289,8 +1291,8 @@ their owning generation card.
 Tidy layout uses Dagre dependency layers and crossing reduction for the whole
 board or selection. It preserves groups, skips locked/running groups, respects
 measured image heights and forms one undo step. Browser computation uses a worker;
-edits made during calculation reject stale layout results. Shared connection
-ports spread in neighbor order, and selection dims unrelated connections.
+edits made during calculation reject stale layout results. Selecting a card
+dims unrelated connections.
 **Find card** searches names, IDs, note text and generation directions/results;
 choosing a result selects its card and pans if needed. **Focus selected branch** shows upstream
 inputs and downstream results plus containing frames, excluding sibling branches

@@ -438,7 +438,7 @@ describe("canvas interaction", () => {
     }
   });
 
-  it("selects a directional connection, explains its role and disconnects it in one undo step", async () => {
+  it("selects and disconnects one of two connections sharing an arrow in one undo step", async () => {
     const target: CanvasItem = {
       id: "target",
       kind: "generation",
@@ -451,16 +451,30 @@ describe("canvas interaction", () => {
       height: 220,
     };
     const edge = { id: "edge", source: note.id, target: target.id, role: "style", strength: 0.5 };
+    const other = { ...target, id: "other", title: "Other", x: 0, y: 300 };
+    const sibling = { id: "sibling", source: other.id, target: target.id };
     vi.mocked(api.listCanvas).mockResolvedValue({
       nodes: [
         {
           id: "board",
           updated_at: 1,
-          meta: { format: "morph.canvas", version: 1, items: [note, target], edges: [edge] },
+          meta: {
+            format: "morph.canvas",
+            version: 1,
+            items: [note, other, target],
+            edges: [edge, sibling],
+          },
         },
       ],
     });
-    const { store } = await setup();
+    const { store, area, header } = await setup();
+    const wires = area.querySelector('svg[aria-label="Workflow connections"]');
+    expect(wires?.querySelectorAll("polygon")).toHaveLength(1);
+    expect(wires?.querySelectorAll('path[role="button"]')).toHaveLength(2);
+    fireEvent.pointerDown(header, { button: 0 });
+    fireEvent.pointerUp(area);
+    expect(wires?.querySelector('g[opacity="0.12"]')).toBeTruthy();
+    expect(wires?.querySelector("polygon")?.getAttribute("opacity")).toBe("1");
     const before = structuredClone(store.getSnapshot().document.items);
     fireEvent.click(
       screen.getByRole("button", { name: "Connection: Creative direction → Target · style · 50%" }),
@@ -468,9 +482,9 @@ describe("canvas interaction", () => {
     expect(screen.getByRole("region", { name: "Selected connection" })).toBeTruthy();
     expect(screen.getByText("style · 50% intent strength")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Disconnect selected connection" }));
-    expect(store.getSnapshot().document.edges).toEqual([]);
+    expect(store.getSnapshot().document.edges).toEqual([sibling]);
     act(() => store.undo());
-    expect(store.getSnapshot().document.edges).toEqual([edge]);
+    expect(store.getSnapshot().document.edges).toEqual([edge, sibling]);
     expect(store.getSnapshot().document.items).toEqual(before);
   });
 

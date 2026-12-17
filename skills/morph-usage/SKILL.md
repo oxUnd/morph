@@ -183,7 +183,7 @@ Do not assume an older installed binary supports unreleased source changes.
   clickable reference-name navigation, bounded expandable lists,
   Dagre dependency layout through Tidy layout or one canvas_apply layout operation,
   stable sibling/page order and optional explicit reading order through node_ids,
-  distributed connections with matching on-screen and exported arrows, guarded inspect/disconnect,
+  shared input and output ports per card edge, matching export arrows, guarded inspect/disconnect,
   card search by name/content/ID, view-only branch focus and matching exports,
   revision from chosen results, single-result preview or two-version comparison with Swap versions, Details and X/Escape close,
   rendered Markdown text results/reviews and notes with original-source editing/copying and inputs,

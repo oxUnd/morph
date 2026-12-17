@@ -88,7 +88,11 @@ grips appear on hover, keyboard focus or selection. Images omit the redundant
 IMAGE badge. PNG/SVG/PDF exports use measured card bounds and the same title dimensions and Bézier connections.
 Connections choose facing left/right or top/bottom edges from the displayed card
 positions and update during moving/resizing, without changing dependency direction.
-Exports use the same endpoint and curve calculation.
+Each side has at most one input and one output. A lone port is centered. When
+both are present, the input sits above the output on vertical edges and to its
+left on horizontal edges. Incoming lines meet at one arrow sized to fit the
+smallest gap. Below 8 canvas units the lines reach the input without an arrow.
+Exports use the same endpoints and curves.
 Clicking a file opens the existing file manager to the right of the canvas, both
 in conversation and full-canvas views. Owners retain file browsing and file
 actions; shared viewers/editors see only files referenced by that board, using
@@ -239,9 +243,9 @@ displayed image heights and leaves locked/running groups fixed. Fixed or
 unselected groups are obstacles. Layout changes form one undo step; content,
 versions and dependency directions are preserved. The browser computes on a
 worker and rejects stale results if the board changes while computing. Independent
-unconnected cards use a compact grid. Multiple connections spread along each
-card edge in neighbor order; selecting a card emphasizes its incident connections
-and dims unrelated ones. Exports include all connections with the same ports.
+unconnected cards use a compact grid. Selecting a card emphasizes its connections
+and dims unrelated ones. Each line remains independently selectable, even when
+it shares a port. Exports include all connections.
 **Find card** searches names/IDs, note text and generation directions/results;
 choosing a match selects and fits its card. **Focus selected branch** shows selected
 cards with their upstream inputs, downstream results and containing frames. It

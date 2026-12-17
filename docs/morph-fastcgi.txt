@@ -397,16 +397,19 @@ The chevron opens or closes the floating editor without stopping work.
 On a Video depth card, use it to change the video, resolution or time range.
 Image and video card heights follow the media aspect ratio. Switching versions
 updates card bounds and connections.
-Connections use facing left/right or top/bottom card edges and update during
-moving/resizing without changing dependency direction; exports use the same curves.
+Connections follow the facing edges as you move or resize cards. On each edge,
+incoming lines share one input and outgoing lines share one output. A single
+port sits at the midpoint. When both are present, the input sits above or to
+the left of the output. Each input shows one arrow when space permits. You can
+still select individual lines. PNG, SVG and PDF exports use the same curves.
 For locked cards and shared views, select the card and use Properties
 to inspect its inputs and settings. Editing follows board permissions and
 card locks. Click an input to locate its source. Hidden results lead to
 their owning generation card.
 Tidy layout arranges the whole board or selection in dependency layers, reduces
 crossings and preserves groups. Locked/running groups stay fixed. It uses measured
-media heights and one undo step. Shared endpoints are spread along card edges;
-selection emphasizes related connections and dims the others. Exports retain all
+media heights and one undo step. Selection emphasizes related connections
+and dims the others. Exports retain all
 connections. Model and Web layouts share Dagre 3.1.5 and the same layout policy.
 Find card searches card names/IDs, note text and generation directions/results;
 choosing a match selects the card and pans if needed. Focus selected branch shows selected

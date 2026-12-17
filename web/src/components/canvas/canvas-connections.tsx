@@ -24,6 +24,7 @@ export function CanvasConnections({
     [document, displayed],
   );
 
+  const arrows = new Map<string, number>();
   return (
     <svg
       className="pointer-events-none absolute left-0 top-0 z-[5] overflow-visible"
@@ -36,20 +37,14 @@ export function CanvasConnections({
         const edge = document.edges?.find((edge) => edge.id === id);
         const label = `${canvasReferenceLabel(source)} → ${canvasReferenceLabel(target)} · ${valueLabel(edge?.role ?? "reference")}${edge?.strength !== undefined ? ` · ${Math.round(edge.strength * 100)}%` : ""}`;
         const active = selectedEdge === id;
+        const opacity =
+          active || !selected.length || selected.includes(source.id) || selected.includes(target.id)
+            ? 1
+            : 0.12;
+        if (arrow) arrows.set(arrow, Math.max(opacity, arrows.get(arrow) ?? 0));
         return (
-          <g
-            key={id}
-            opacity={
-              active ||
-              !selected.length ||
-              selected.includes(source.id) ||
-              selected.includes(target.id)
-                ? 1
-                : 0.12
-            }
-          >
+          <g key={id} opacity={opacity}>
             <path d={path} fill="none" stroke="var(--primary)" strokeWidth={active ? 3 : 2} />
-            {arrow && <polygon points={arrow} fill="var(--primary)" />}
             {/* biome-ignore lint/a11y/useSemanticElements: SVG hit paths cannot be HTML buttons and implement keyboard activation. */}
             <path
               d={hitPath}
@@ -81,6 +76,9 @@ export function CanvasConnections({
           </g>
         );
       })}
+      {Array.from(arrows, ([points, opacity]) => (
+        <polygon key={points} points={points} opacity={opacity} fill="var(--primary)" />
+      ))}
     </svg>
   );
 }

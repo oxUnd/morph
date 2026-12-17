@@ -32,13 +32,14 @@ const file: Extract<CanvasItem, { kind: "file" }> = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("canvas portable delivery", () => {
-  it("exports the same facing-edge geometry for leftward dependencies as the board", async () => {
+  it("exports the two leftward dependencies with one shared input arrow", async () => {
     vi.stubGlobal("Blob", NodeBlob);
     const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const board: CanvasDocument = {
       ...emptyCanvas(),
       items: [
         { id: "source", kind: "note", text: "Reference", x: 600, y: 0, width: 280, height: 180 },
+        { id: "extra", kind: "note", text: "Style", x: 600, y: 260, width: 280, height: 180 },
         {
           id: "target",
           kind: "generation",
@@ -50,12 +51,18 @@ describe("canvas portable delivery", () => {
           height: 440,
         },
       ],
-      edges: [{ id: "edge", source: "source", target: "target" }],
+      edges: [
+        { id: "edge", source: "source", target: "target" },
+        { id: "style", source: "extra", target: "target" },
+      ],
     };
     try {
       const svg = await exportCanvas(board, "svg", vi.fn());
-      expect(await svg.text()).toContain('<path d="M600 90 C486 90,486 220,372 220 L368 220"');
-      expect(await svg.text()).toContain('<polygon points="360,220 368,216 368,224"');
+      const markup = await svg.text();
+      expect(markup).toContain('<path d="M600 90 C486 90,486 220,372 220 L368 220"');
+      expect(markup).toContain('<path d="M600 350 C486 350,486 220,372 220 L368 220"');
+      expect(markup.match(/<polygon /g)).toHaveLength(1);
+      expect(markup).toContain('<polygon points="360,220 368,216 368,224"');
     } finally {
       context.mockRestore();
     }

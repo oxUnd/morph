@@ -1,11 +1,6 @@
 import type { Rect } from "./canvas";
 
-export function canvasConnectionGeometry(
-  source: Rect,
-  target: Rect,
-  sourceOffset = 0.5,
-  targetOffset = 0.5,
-) {
+export function canvasConnectionSides(source: Rect, target: Rect) {
   const sourceX = source.x + source.width / 2;
   const sourceY = source.y + source.height / 2;
   const targetX = target.x + target.width / 2;
@@ -25,23 +20,34 @@ export function canvasConnectionGeometry(
     horizontal = Math.abs(dx) / Math.max(1, halfWidths) >= Math.abs(dy) / Math.max(1, halfHeights);
 
   const direction = (horizontal ? dx : dy) >= 0 ? 1 : -1;
-  const x = horizontal
-    ? sourceX + (direction * source.width) / 2
-    : source.x + 24 + (source.width - 48) * sourceOffset;
-  const y = horizontal
-    ? source.y + 24 + (source.height - 48) * sourceOffset
-    : sourceY + (direction * source.height) / 2;
-  const endX = horizontal
-    ? targetX - (direction * target.width) / 2
-    : target.x + 24 + (target.width - 48) * targetOffset;
-  const endY = horizontal
-    ? target.y + 24 + (target.height - 48) * targetOffset
-    : targetY - (direction * target.height) / 2;
-  const gap = Math.max(0, horizontal ? direction * (endX - x) : direction * (endY - y));
+  return {
+    horizontal,
+    direction,
+    gap: Math.max(0, horizontal ? horizontalGap : verticalGap),
+    sourceSide: horizontal ? (direction > 0 ? "right" : "left") : direction > 0 ? "bottom" : "top",
+    targetSide: horizontal ? (direction > 0 ? "left" : "right") : direction > 0 ? "top" : "bottom",
+  } as const;
+}
+
+export function canvasConnectionGeometry(
+  source: Rect,
+  target: Rect,
+  sides = canvasConnectionSides(source, target),
+  { mixedSource = false, mixedTarget = false, arrowGap = sides.gap } = {},
+) {
+  const { horizontal, direction, gap, sourceSide, targetSide } = sides;
+  // Center a single port. On a two-way side keep the input above or left of the output.
+  const offset = (rect: Rect) => Math.min(24, (horizontal ? rect.height : rect.width) / 6);
+  const start = mixedSource ? offset(source) : 0;
+  const end = mixedTarget ? -offset(target) : 0;
+  const x = source.x + source.width / 2 + (horizontal ? (direction * source.width) / 2 : start);
+  const y = source.y + source.height / 2 + (horizontal ? start : (direction * source.height) / 2);
+  const endX = target.x + target.width / 2 + (horizontal ? (-direction * target.width) / 2 : end);
+  const endY = target.y + target.height / 2 + (horizontal ? end : (-direction * target.height) / 2);
   // Finish the curve before the arrow so even steep bends enter its base centrally.
   const ux = horizontal ? direction : 0;
   const uy = horizontal ? 0 : direction;
-  const length = gap >= 8 ? Math.min(8, gap / 2) : 0;
+  const length = arrowGap >= 8 ? Math.min(8, arrowGap / 2) : 0;
   const baseX = endX - ux * length;
   const baseY = endY - uy * length;
   const half = length / 2;
@@ -62,8 +68,8 @@ export function canvasConnectionGeometry(
     y,
     endX,
     endY,
-    sourceSide: horizontal ? (direction > 0 ? "right" : "left") : direction > 0 ? "bottom" : "top",
-    targetSide: horizontal ? (direction > 0 ? "left" : "right") : direction > 0 ? "top" : "bottom",
+    sourceSide,
+    targetSide,
     arrow,
     path: lead ? `${curve} L${baseX} ${baseY}` : curve,
     hitPath: lead ? `${curve} L${endX} ${endY}` : curve,

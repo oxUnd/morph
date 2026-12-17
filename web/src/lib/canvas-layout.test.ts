@@ -170,18 +170,54 @@ describe("dependency layout", () => {
     );
   });
 
-  it("spreads shared endpoints in neighbor order for the board and export geometry", () => {
-    const target = node("target", 600, 0);
-    const sources = [node("lower", 0, 400), node("upper", 0, -400), node("middle", 0, 0)];
+  it.each([
+    ["left", -1000, 0, 0, 110],
+    ["right", 1000, 0, 280, 110],
+    ["top", 0, -1000, 140, 0],
+    ["bottom", 0, 1000, 140, 220],
+  ] as const)("shares one input and one output on the %s side", (side, dx, dy, midX, midY) => {
+    const hub = node("hub", 0, 0);
+    const neighbors = [-450, -150, 150, 450].map((cross, index) =>
+      node(`card-${index}`, dx || cross, dy || cross),
+    );
+    const items = [hub, ...neighbors];
+    const incoming = neighbors.map(({ id }) => ({ id, source: id, target: hub.id }));
+    const outgoing = neighbors.map(({ id }) => ({ id, source: hub.id, target: id }));
+    const layout = (edges: typeof incoming) =>
+      canvasLayoutConnections({ ...emptyCanvas(), items, edges }, items);
+    for (const edge of layout(incoming)) {
+      expect(edge).toMatchObject({ targetSide: side, endX: midX, endY: midY });
+    }
+    for (const edge of layout(outgoing)) {
+      expect(edge).toMatchObject({ sourceSide: side, x: midX, y: midY });
+    }
+    const both = [incoming[0], outgoing[1], incoming[2], outgoing[3]];
+    const mixed = layout(both);
+    expect(mixed).toHaveLength(4);
+    expect(layout([...both].reverse())).toEqual([...mixed].reverse());
+    expect(mixed[0].arrow).toBeTruthy();
+    expect(mixed[2].arrow).toBe(mixed[0].arrow);
+    expect(mixed[3]).toMatchObject({ x: mixed[1].x, y: mixed[1].y });
+    expect(dx ? mixed[0].endY : mixed[0].endX).toBeLessThan(dx ? mixed[1].y : mixed[1].x);
+  });
+
+  it("joins storyboard paths at one arrow sized for the tightest input gap", () => {
+    const target = node("video", 0, 0);
+    const sources = Array.from({ length: 19 }, (_, index) =>
+      node(`shot-${index}`, (index - 9) * 320, index === 9 ? -230 : -5000),
+    );
     const board = {
       ...emptyCanvas(),
       items: [...sources, target],
-      edges: sources.map((item) => ({ id: item.id, source: item.id, target: target.id })),
+      edges: sources.map(({ id }) => ({ id, source: id, target: target.id })),
     };
     const edges = canvasLayoutConnections(board, board.items);
-    expect(new Set(edges.map((edge) => `${edge.endX}:${edge.endY}`)).size).toBe(3);
-    expect(edges[1].endY).toBeLessThan(edges[2].endY);
-    expect(edges[2].endY).toBeLessThan(edges[0].endY);
+    expect(new Set(edges.map((edge) => edge.path)).size).toBe(sources.length);
+    for (const edge of edges) {
+      expect(edge.arrow).toBe("140,0 137.5,-5 142.5,-5");
+      expect(edge.path.endsWith("L140 -5")).toBe(true);
+      expect(edge.hitPath.endsWith("L140 0")).toBe(true);
+    }
   });
 
   it("reserves image aspect ratios and controls without changing stored sizes", () => {
