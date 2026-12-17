@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include "sapi/cli/models/jobs.h"
 #include "sapi/cli/services/processes.h"
+#include "sapi/cli/services/sessions.h"
+#include "sapi/cli/services/event_queue.h"
 #include <nothing/tui/controls/list_view.h>
 #include <nothing/tui/views/text_view.h>
 #include <nothing/tui/view_controller.h>
@@ -79,6 +81,18 @@ static int cli_jobs_document(struct cli_jobs_page *page, nb_buf *text)
 			    cli_jobs_job_string(page->details, "command"),
 			    cli_jobs_job_string(page->details, "workdir"),
 			    cli_jobs_job_string(page->details, "status"));
+	const cJSON *loss = cJSON_GetObjectItemCaseSensitive(page->details, "monitor_loss");
+	if (loss)
+		nb_buf_printf(
+			text,
+			"\nMonitor: %.0f omitted events, %.0f output gaps, "
+			"%.0f truncated lines",
+			cJSON_GetNumberValue(
+				cJSON_GetObjectItemCaseSensitive(loss, "omitted_events")),
+			cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(loss, "output_gaps")),
+			cJSON_GetNumberValue(
+				cJSON_GetObjectItemCaseSensitive(loss, "truncated_lines")));
+
 	const cJSON *exit_code = cJSON_GetObjectItemCaseSensitive(page->details, "exit_code");
 	if (cJSON_IsNumber(exit_code))
 		(void)nb_buf_printf(text, " · exit %d", exit_code->valueint);
@@ -97,8 +111,10 @@ static const char *cli_jobs_row(void *data, size_t index)
 	struct cli_jobs_page *page = data;
 	cJSON *job = cJSON_GetArrayItem(page->jobs, (int)index);
 
-	snprintf(page->row, sizeof(page->row), "%.8s  %-11s  %s", cli_jobs_job_short_id(job),
-		 cli_jobs_job_string(job, "status"), cli_jobs_job_string(job, "command"));
+	snprintf(page->row, sizeof(page->row), "%.8s  %-11s  %s%s", cli_jobs_job_short_id(job),
+		 cli_jobs_job_string(job, "status"),
+		 cJSON_HasObjectItem(job, "monitor_loss") ? "[partial output] " : "",
+		 cli_jobs_job_string(job, "command"));
 	return page->row;
 }
 
@@ -270,8 +286,23 @@ static void cli_jobs_controller_destroy(struct nt_view_controller *controller)
 	cJSON_Delete(page->details);
 }
 
-int cli_jobs_view(struct cli_application *ctx, const char *id)
+struct cli_jobs_report {
+	cJSON *jobs, *details;
+	int64_t session;
+};
+
+static void cli_jobs_report_cleanup(struct cli_jobs_report *report)
 {
+	cJSON_Delete(report->jobs);
+	cJSON_Delete(report->details);
+}
+
+static int cli_jobs_report_present(struct cli_application *ctx, void *opaque)
+{
+	struct cli_jobs_report *report = opaque;
+	if (cli_sessions_current_id(ctx) != report->session)
+		return NB_ERR_STALE;
+
 	static const struct nt_view_controller_class type = {
 		.superclass = &cli_application_panel_class,
 		.instance_size = sizeof(struct cli_jobs_page),
@@ -284,30 +315,39 @@ int cli_jobs_view(struct cli_application *ctx, const char *id)
 		return rc;
 
 	struct cli_jobs_page *page = (struct cli_jobs_page *)owner;
-	rc = cli_jobs_refresh(page, ctx, false);
-	if (!rc && id) {
-		cJSON *details = NULL;
-		rc = cli_process_read(ctx, id, &details);
-		if (!rc) {
-			cJSON *job;
-			size_t index = 0;
-			cJSON_ArrayForEach (job, page->jobs) {
-				if (!strcmp(cli_jobs_job_string(job, "session_id"),
-					    cli_jobs_job_string(details, "session_id"))) {
-					page->selected = index;
-					page->details = cJSON_StealOwner(&details);
-					break;
-				}
-
-				index++;
+	page->jobs = cJSON_StealOwner(&report->jobs);
+	page->refreshed = cli_jobs_now();
+	if (report->details) {
+		const char *id = cli_jobs_job_string(report->details, "session_id");
+		cJSON *job;
+		cJSON_ArrayForEach (job, page->jobs) {
+			if (!strcmp(cli_jobs_job_string(job, "session_id"), id)) {
+				page->details = cJSON_StealOwner(&report->details);
+				break;
 			}
 
-			if (!page->details)
-				rc = NB_ERR_NOT_FOUND;
+			page->selected++;
 		}
 
-		cJSON_Delete(details);
+		if (!page->details)
+			return NB_ERR_NOT_FOUND;
 	}
 
-	return rc ? rc : cli_application_show_page(ctx, &owner, 1000);
+	return cli_application_show_page(ctx, &owner, 1000);
+}
+
+int cli_jobs_view(struct cli_application *ctx, const char *id)
+{
+	struct cli_jobs_report report NB_CLEANUP(cli_jobs_report_cleanup) = {0};
+	int rc = cli_process_session(ctx, &report.session);
+	if (!rc)
+		rc = cli_process_list(ctx, &report.jobs);
+
+	if (!rc && id)
+		rc = cli_process_read(ctx, id, &report.details);
+
+	if (rc)
+		return rc;
+
+	return cli_event_queue_call_owner(ctx, cli_jobs_report_present, &report);
 }

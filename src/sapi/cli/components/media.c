@@ -89,15 +89,17 @@ struct nt_view *cli_media_add(struct nt_builder *builder, struct nt_view *parent
 			      const char *type, const char *path,
 			      const struct nt_view_options *options)
 {
-	if (!type || !path || !*path || (strcmp(type, "image") && strcmp(type, "video"))) {
+	if (!type || !path || !*path ||
+	    (strcmp(type, "image") && strcmp(type, "video") && strcmp(type, "audio"))) {
 		nt_builder_fail(builder, NB_ERR_INVAL);
 		return NULL;
 	}
 
 	int video = !strcmp(type, "video");
+	int audio = !strcmp(type, "audio");
 	struct nt_media_asset *asset NB_CLEANUP(cli_media_asset_cleanup) = NULL;
 	/* ImageView also renders colored half blocks without a native protocol. */
-	if (styled && (!video || cli_media_native_available()))
+	if (styled && !audio && (!video || cli_media_native_available()))
 		(void)cli_renderer_media_asset_create_copy(type, path, &asset);
 
 	static const struct nt_view_class ops = {.superclass = &nt_view_base_class,
@@ -120,13 +122,13 @@ struct nt_view *cli_media_add(struct nt_builder *builder, struct nt_view *parent
 	if (video || !asset) {
 		nb_buf caption NB_CLEANUP(nb_buf_cleanup) = {0};
 		int rc;
-		if (video) {
+		if (video || audio) {
 			nb_buf url NB_CLEANUP(nb_buf_cleanup) = {0};
 			rc = video_file_url_append(path, &url);
 			if (!rc)
 				rc = (nb_buf_printf(&caption,
-						    "\033]8;;%s\033\\▶ Open video\033]8;;\033\\",
-						    nb_buf_cstr(&url))
+						    "\033]8;;%s\033\\▶ Open %s\033]8;;\033\\",
+						    nb_buf_cstr(&url), type)
 					      ? 0
 					      : NB_ERR_NOMEM);
 		} else {

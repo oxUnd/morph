@@ -74,8 +74,7 @@ static int cli_model_command_status(struct cli_application *ctx, const cJSON *sn
 		const char *state = !entry ? "unavailable - choose another key or --default"
 			: cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "configured"))
 				? "selected" : "not configured";
-		int raw = !index && !key[0] && entry &&
-			strcmp(model, cli_model_command_text(entry, "model"));
+		int raw = !index && cJSON_HasObjectItem(snapshot, "raw_connection");
 		nb_buf value NB_CLEANUP(nb_buf_destroy) = {0};
 		if (!nb_buf_printf(&value, "%s | %s | %s | %s", key[0] ? key
 			: raw ? "Raw model override" : "Configured default",

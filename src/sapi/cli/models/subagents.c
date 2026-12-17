@@ -1,4 +1,5 @@
 #include "sapi/cli/models/subagents.h"
+#include <nb/str.h>
 #include <nb/err.h>
 
 #include "sapi/cli/models/transcript.h"
@@ -94,6 +95,25 @@ int cli_subagents_thread_event(struct cli_subagents_thread *thread, const struct
 
 	const char *text = cli_subagents_string(event->data, "text");
 	const char *name = event->name;
+	/* A clipped replay can start after turn.begin. Never use a parent or
+	 * previous turn as a fallback for a missing child turn ID. */
+	if (!strcmp(name, "react.turn.begin"))
+		thread->turn_id[0] = '\0';
+
+	if (!strncmp(name, "react.", 6) && event->turn_id && *event->turn_id &&
+	    (!thread->turn_id[0] || !strcmp(name, "react.turn.begin"))) {
+		int copy_rc = nb_str_copy_to(nb_str_from_cstr(event->turn_id), thread->turn_id,
+					     sizeof(thread->turn_id));
+		if (copy_rc) {
+			thread->turn_id[0] = '\0';
+			return copy_rc;
+		}
+	}
+
+	if (!strcmp(name, "react.turn.end") && event->turn_id &&
+	    !strcmp(thread->turn_id, event->turn_id))
+		thread->turn_id[0] = '\0';
+
 	int rc = 0;
 	if (!strcmp(name, "react.turn.begin")) {
 		thread->reasoning_open = 0;

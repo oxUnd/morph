@@ -186,7 +186,7 @@ int main(int argc, char *argv[])
 	}
 
 	if (options.one_shot_prompt) {
-		cli_application_run_once(&ctx, options.one_shot_prompt);
+		rc = cli_application_run_once(&ctx, options.one_shot_prompt);
 	} else {
 		for (;;) {
 			struct morph_sync_restore_plan plan;
@@ -241,5 +241,5 @@ int main(int argc, char *argv[])
 	cli_application_shutdown(&ctx);
 	nb_log_free(logger);
 	logger = NULL;
-	return 0;
+	return options.one_shot_prompt && rc ? 1 : 0;
 }

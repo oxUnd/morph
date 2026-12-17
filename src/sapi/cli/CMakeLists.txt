@@ -131,6 +131,7 @@ add_library(morph-cli STATIC
 	adapters/runtime/events.c
 	adapters/runtime/dispatch.c
 	adapters/runtime/observer.c
+	adapters/runtime/video_tasks.c
 	adapters/system/open.c
 
 	# Application presentation

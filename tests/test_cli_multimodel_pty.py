@@ -89,6 +89,7 @@ model='audio-selected'
             terminal.send('/model image\r')
             frame = wait(terminal, 'Select Image Model')
             assert 'image-selected' in frame, frame
+            assert 'Reference limits' in frame and 'mask: ' in frame, frame
             if reports:
                 (reports / f'image-picker-{width}.txt').write_text(frame)
             terminal.send('\x1b[B\r')
@@ -101,9 +102,20 @@ model='audio-selected'
             wait(terminal, 'audio-selected')
             terminal.send('/model text missing-key\r')
             wait(terminal, 'model change failed:')
+            # The CLI is launched outside its workspace. Both paths must
+            # resolve against -w and travel with the next Chat request.
+            (root / 'voice.wav').write_bytes(b'RIFF' + bytes(80))
+            (root / 'motion.mp4').write_bytes(b'clip')
+            terminal.send('/attach voice.wav\r')
+            wait(terminal, '[AUDIO#1]')
+            terminal.send('/attach motion.mp4\r')
+            wait(terminal, '[VIDEO#1]')
             terminal.send('ALIAS_REQUEST_PROOF\r')
             body, held = terminal.request()
             assert body['model'] == 'org/chat.v2:preview', body
+            prompt = next(m['content'] for m in reversed(body['messages']) if m['role'] == 'user')
+            assert f'[Audio: {root.resolve()}/voice.wav]' in prompt, prompt
+            assert f'[Video: {root.resolve()}/motion.mp4]' in prompt, prompt
             assert alternate.seen.get(timeout=1) == 'Bearer alternate-local-test'
             assert base.seen.empty(), 'Alias request used the default connection'
             terminal.send('/model status\r')

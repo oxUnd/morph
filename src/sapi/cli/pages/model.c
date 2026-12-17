@@ -315,8 +315,8 @@ static int cli_model_picker_present(struct cli_application *ctx,
 				descriptions.ptr + description_offsets[index]};
 
 		const cJSON *selected = cli_model_selection_entry(snapshot->data, type, selected_key);
-		if (!strcmp(type, "text") && !selected_key[0] && selected &&
-		    strcmp(cli_model_text(selected, "model"), cli_model_text(snapshot->data, "model")))
+		if (!strcmp(type, "text") && selected &&
+		    cJSON_HasObjectItem(snapshot->data, "raw_connection"))
 			current = -1;
 	}
 

@@ -764,6 +764,8 @@ TEST_F(CliUiTest, StructuredOperationApprovalMapsSessionDecision)
 		programs,
 		2,
 	};
+	operation.agent_id = "/root/worker";
+	operation.source_turn_id = "worker_turn";
 	enum tool_operation_verdict verdict = TOOL_OP_DENY;
 	std::string input = "{\"type\":\"interaction.response\",\"request_id\":"
 			    "\"interaction-1\",\"data\":{\"decision\":\"session\"}}\n";
@@ -777,6 +779,10 @@ TEST_F(CliUiTest, StructuredOperationApprovalMapsSessionDecision)
 	EXPECT_STREQ(cJSON_GetObjectItem(data, "kind")->valuestring, "operation_approval");
 	cJSON *payload = cJSON_GetObjectItem(data, "request");
 	EXPECT_STREQ(cJSON_GetObjectItem(payload, "operation")->valuestring, "command");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(payload, "agent_id")),
+		     "/root/worker");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(payload, "source_turn_id")),
+		     "worker_turn");
 	EXPECT_STREQ(cJSON_GetObjectItem(payload, "reason")->valuestring,
 		     "Programs are not trusted yet.");
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(payload, "programs")), 2);
@@ -793,7 +799,13 @@ TEST_F(CliUiTest, StructuredToolApprovalMapsPersistentDecision)
 			    "\"interaction-1\",\"data\":{\"decision\":\"always\"}}\n";
 
 	std::string output = run_structured_interaction(&ctx, input, [&] {
-		verdict = cli_approval_tool_callback("remote_tool", "{\"query\":\"status\"}", &ctx);
+		tool_operation source{};
+		source.tool_name = "remote_tool";
+		source.details_json = "{\"query\":\"status\"}";
+		source.agent_id = "/root/reader";
+		source.source_turn_id = "reader_turn";
+		source.reason = "Review the external query";
+		verdict = cli_approval_tool_review(&ctx, &source);
 	});
 	EXPECT_EQ(verdict, HITL_ALWAYS);
 	cJSON *event = find_json_event(output, "interaction.request");
@@ -802,6 +814,12 @@ TEST_F(CliUiTest, StructuredToolApprovalMapsPersistentDecision)
 	EXPECT_STREQ(cJSON_GetObjectItem(data, "kind")->valuestring, "tool_approval");
 	cJSON *payload = cJSON_GetObjectItem(data, "request");
 	EXPECT_STREQ(cJSON_GetObjectItem(payload, "tool_name")->valuestring, "remote_tool");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(payload, "agent_id")),
+		     "/root/reader");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(payload, "source_turn_id")),
+		     "reader_turn");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(payload, "reason")),
+		     "Review the external query");
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(payload, "allowed_decisions")), 3);
 	cJSON_Delete(event);
 }

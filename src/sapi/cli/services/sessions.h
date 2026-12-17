@@ -38,6 +38,8 @@ int cli_sessions_request_current(struct cli_application *ctx, const char *method
 int cli_sessions_request(struct cli_application *ctx, const char *method,
 	const struct cJSON *params, struct cJSON **out);
 /* Owner-only presentation snapshots; no request is made by the borrowed read. */
+int cli_sessions_model_update(struct cli_application *ctx, int64_t id, struct cJSON *snapshot,
+			      const char *raw, int reset_text);
 int cli_sessions_model_refresh(struct cli_application *ctx);
 int cli_sessions_model_publish(struct cli_application *ctx, int64_t id,
 	const struct cJSON *snapshot);

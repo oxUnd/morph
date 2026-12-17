@@ -228,7 +228,7 @@ static int cli_agents_protocol_snapshot(struct cli_application *ctx, const char 
 }
 
 static int cli_agents_protocol_action(struct cli_application *ctx, const char *method,
-	const char *id, const char *message)
+				      const char *id, const char *message, const char *turn_id)
 {
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -237,6 +237,7 @@ static int cli_agents_protocol_action(struct cli_application *ctx, const char *m
 		return NB_ERR_INVAL;
 
 	if (!params || !cJSON_AddStringToObject(params, "agent_id", id) ||
+	    (turn_id && !cJSON_AddStringToObject(params, "turn_id", turn_id)) ||
 	    (message && !cJSON_AddStringToObject(params, "message", message)))
 		return NB_ERR_NOMEM;
 
@@ -405,20 +406,25 @@ int cli_agents_select(struct cli_application *ctx, const char *id)
 
 	if (ctx->sessions)
 		return cli_sessions_current_id(ctx) > 0
-			? cli_agents_protocol_action(ctx, "agent.select", id ? id : "", NULL) : 0;
+			       ? cli_agents_protocol_action(ctx, "agent.select", id ? id : "", NULL,
+							    NULL)
+			       : 0;
 
 	return runtime_agent_select(ctx->runtime, id);
 }
 
-int cli_agents_interrupt(struct cli_application *ctx, const char *id)
+int cli_agents_interrupt(struct cli_application *ctx, const char *id, const char *turn_id)
 {
 	if (!ctx || !ctx->runtime)
 		return NB_ERR_INVAL;
 
-	if (ctx->sessions)
-		return cli_agents_protocol_action(ctx, "agent.interrupt", id, NULL);
+	if (!turn_id || !turn_id[0])
+		return NB_ERR_STALE;
 
-	return runtime_agent_interrupt(ctx->runtime, id);
+	if (ctx->sessions)
+		return cli_agents_protocol_action(ctx, "agent.interrupt", id, NULL, turn_id);
+
+	return runtime_agent_interrupt_turn(ctx->runtime, id, turn_id);
 }
 
 int cli_agents_followup(struct cli_application *ctx, const char *id, const char *message)
@@ -427,7 +433,7 @@ int cli_agents_followup(struct cli_application *ctx, const char *id, const char 
 		return NB_ERR_INVAL;
 
 	if (ctx->sessions)
-		return cli_agents_protocol_action(ctx, "agent.followup", id, message);
+		return cli_agents_protocol_action(ctx, "agent.followup", id, message, NULL);
 
 	return runtime_agent_followup(ctx->runtime, id, message);
 }

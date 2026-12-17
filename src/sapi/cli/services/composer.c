@@ -10,6 +10,65 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int cli_composer_media_path(nb_buf *out, const char *workdir, const char *path)
+{
+	nb_buf expanded NB_CLEANUP(nb_buf_destroy) = {0};
+	int rc = nb_path_expand(&expanded, path, NULL);
+	if (rc)
+		return rc;
+
+	nb_buf_clear(out);
+	if (workdir && *workdir && !nb_path_is_absolute(nb_buf_cstr(&expanded)))
+		return nb_path_join(out, workdir, nb_buf_cstr(&expanded));
+
+	nb_buf_move(out, &expanded);
+	return NB_OK;
+}
+
+const char *cli_composer_clip_type(const char *path)
+{
+	const char *extension = path ? strrchr(path, '.') : NULL;
+	if (!extension)
+		return NULL;
+
+	static const char *const audio[] = {
+		"mp3", "wav", "pcm", "flac", "aac", "m4a", "ogg", "opus", "aiff", "aif", "weba",
+	};
+	static const char *const video[] = {
+		"mp4", "mov", "avi", "mkv", "webm", "flv", "m4v", "mpeg", "mpg",
+	};
+	for (size_t i = 0; i < sizeof(audio) / sizeof(audio[0]); i++)
+		if (!strcasecmp(extension + 1, audio[i]))
+			return "Audio";
+
+	for (size_t i = 0; i < sizeof(video) / sizeof(video[0]); i++)
+		if (!strcasecmp(extension + 1, video[i]))
+			return "Video";
+
+	return NULL;
+}
+
+static int cli_composer_add_path(struct cli_composer_model *composer, const char *path,
+				 const char **label)
+{
+	struct stat st;
+	if (stat(path, &st) || !S_ISREG(st.st_mode) || access(path, R_OK))
+		return NB_ERR_INVAL;
+
+	const char *type = cli_composer_clip_type(path);
+	if (!type)
+		return cli_composer_service_add_image(composer, path, label);
+
+	nb_buf canonical NB_CLEANUP(nb_buf_destroy) = {0};
+	int rc = nb_path_canonical(&canonical, path, NULL);
+	return rc ? rc
+		  : cli_composer_model_add_media(composer, type, nb_buf_cstr(&canonical), 0, 0,
+						 label);
+}
 
 int cli_composer_service_add_image(struct cli_composer_model *composer, const char *path,
 				   const char **label)
@@ -52,7 +111,7 @@ int cli_composer_service_add_image(struct cli_composer_model *composer, const ch
 }
 
 int cli_composer_service_convert_paths_copy(struct cli_composer_model *composer,
-					    const char *input, char **output)
+					    const char *workdir, const char *input, char **output)
 {
 	nb_buf expanded_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
 
@@ -110,7 +169,8 @@ int cli_composer_service_convert_paths_copy(struct cli_composer_model *composer,
 		if (quote || nb_buf_status(&path))
 			break;
 
-		expanded = (nb_path_expand(&expanded_path_buffer, nb_buf_cstr(&path), NULL) == NB_OK
+		expanded = (cli_composer_media_path(&expanded_path_buffer, workdir,
+						    nb_buf_cstr(&path)) == NB_OK
 				    ? strdup(nb_buf_cstr(&expanded_path_buffer))
 				    : NULL);
 		if (!expanded)
@@ -121,7 +181,7 @@ int cli_composer_service_convert_paths_copy(struct cli_composer_model *composer,
 			continue;
 		}
 
-		rc = cli_composer_service_add_image(composer, expanded, &label);
+		rc = cli_composer_add_path(composer, expanded, &label);
 		free(expanded);
 		if (rc != 0)
 			continue;

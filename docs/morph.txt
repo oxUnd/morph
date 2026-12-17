@@ -236,6 +236,25 @@ replacing the configuration. Unchanged settings are retained, including model
 options, MCP servers, hooks, permissions, and memory settings. Only changed
 values are replaced; unrelated text, comments and table layouts stay unchanged.
 The backup preserves the complete original configuration.
+
+To update model settings in an existing configuration without the wizard, run
+
+	morph setup -c /path/to/config.toml --model-patch models.toml
+
+Use only [model.*] tables in models.toml. For example, to change the image
+connection timeout and set a total video polling deadline, use
+
+	[model.image]
+	connect_timeout_seconds = 30
+
+	[model.video]
+	poll_timeout_seconds = 600
+
+Named options and capability tables use the same syntax as |morph-model-options|.
+A supplied models array replaces the whole list. Include every alias to keep.
+Morph validates the merged configuration before saving and backs up a changed
+file. Restart Morph with the same config path to load the changes.
+
 Existing custom prompt sources can be kept, or replaced with role instructions
 in a private Markdown snapshot such as config.toml.prompts/developer.md.
 Unchanged snapshots are reused; customized prompt files are never overwritten.
@@ -260,8 +279,8 @@ Useful flags:
 	-c <path>	Use another config file.
 	-w <path>	Use another working directory.
 	-s <name>	Select or create a named session.
-	-p <text>	Run once with plain-text progress.
-	--events json	Emit raw events as NDJSON.
+	-p <text>	Run once. A failed command or turn exits with status 1.
+	--events json	Emit events as NDJSON. The same -p exit status applies.
 	--no-color	Disable ANSI color output.
 
 Use "morph resume [name|id]" to resume from the shell; without an argument,
@@ -273,7 +292,10 @@ configured model_key selects its complete type-specific configuration on resume;
 see |morph-model-options|. An explicit
 /model text <key> selects a configured option and its complete connection.
 /model raw <name> (or legacy /model <name>) selects a model ID on the current
-connection for this runtime only; it does not change provider credentials.
+connection for this runtime only. The CLI retains the selected connection
+across renaming and switching conversations. If it cannot restore that
+connection, the prompt is withheld. Select a valid /model text <key> or
+/model text --default before trying again.
 
 Inside Morph, type /help to list commands and /quit to exit.
 
@@ -310,7 +332,7 @@ Important sections:
 	[context]	Context compression and per-tool-result token budgets.
 	[memory]	Persistent memory settings.
 	[sync]		Optional backup of the ~/.morph directory.
-	[render]	Terminal image protocol and video player arguments.
+	[render]	Terminal image protocol and audio/video player arguments.
 	[ext]		Extension directory, resource defaults and per-plugin settings.
 	[concurrency]	Shared limits and tool overrides. See |morph-concurrency|.
 	[dynamic_tools]	JavaScript tool execution settings.
@@ -399,7 +421,10 @@ selection also updates tokenizer/context limits and compression budgets.
 
 In the CLI, /model (alias /m) opens the text-model picker; /model image, video or
 audio opens that type. The picker can change type or open collaboration mode.
-It shows aliases, exact model IDs, providers and available generation presets.
+The picker and /model list show aliases, model IDs, providers and presets.
+Depending on the model, details include reference counts, clip durations,
+editing, mask and background support, output sizes, ratios, seed support and
+estimated costs. Use /model list <type> for the full text on short screens.
 Arrow keys and Enter select; Esc/Ctrl+C cancel and restore the draft. Opening or
 cancelling a picker creates no conversation. Confirming the first selection
 creates a normal conversation if needed. /model <type> <key> selects an exact
@@ -812,6 +837,8 @@ Shell entry points:
 	morph resume [name|id]	Resume a session or open the session list.
 	morph mcp <add|list|get|remove|test> ...
 	morph setup [-c PATH]	Configure a new or existing installation and exit.
+	morph setup [-c PATH] --model-patch FILE
+				Merge model settings into an existing config.
 	morph skills <add|list|remove|update> ...
 	morph skill ...	Alias for morph skills.
 
@@ -888,6 +915,9 @@ Common interactive commands:
 	/history --diagnose|--repair|--export path
 	/copy		Copy the last assistant answer as Markdown.
 	/jobs [id|stop id]	Inspect or stop a background process.
+	/video-jobs list [key]	Ask Chat to list saved video tasks.
+	/video-jobs resume <task_id> [key]
+				Ask Chat to collect a saved video task.
 	/rewind [list|preview <id>|code <id>|conversation <id>|both <id>]
 	/share			Save the latest answered turn as offline HTML in ~/Downloads.
 				Only human input appears as YOU; received sub-agent
@@ -906,7 +936,8 @@ Common interactive commands:
 	/agents [/root/name]	Open the full-screen agent browser.
 	/subagents [/root/name]	Switch transcripts, follow up or interrupt.
 	/side [path]	Open conversation files in the sidebar.
-	/config		Print loaded configuration.
+	/config		Show loaded settings, including image timeouts, video
+			polling, concurrency groups and per-tool limits.
 	/trace [--from-db]	Show the latest ReAct trace.
 	/context	Show token context usage.
 	/compress	Compress old conversation context.
@@ -933,8 +964,38 @@ Common interactive commands:
 	/mcp connect <name>
 	/mcp tools <name>
 	/ext list	List registered tools by source.
-	/image <path>	Inject an image into context.
-	/render <path>	Render an image, video, or markdown file.
+	/attach <path>	Add an image, video or audio file to the next message.
+	/attach --clear	Discard pending command attachments.
+	/image <path>	Attach an image.
+	/render <path>	Display images or Markdown, or play video/audio with mpv.
+
+CLI media and video tasks				*morph-cli-media*
+
+Repeat /attach to add ordered local paths. Quote paths containing spaces.
+Relative paths use the current conversation workspace, including with -w.
+Pasting or dropping supported media paths into the composer inserts numbered
+labels such as [IMAGE#1], [VIDEO#1] and [AUDIO#1]. Submitting a prompt sends
+the local paths to Chat. Tool permissions and model-specific file limits still
+apply. Check /model list video before combining references. For example
+
+	/attach "portrait still.png"
+	/attach motion.mp4
+	/attach music.wav
+	Use image#1 as the subject, video#1 for motion and audio#1 for timing.
+
+Generated audio appears as an Open audio link in interactive chat. Playback
+is explicit. /render uses [render].mpv_args for mpv. Raw PCM needs matching
+player settings for its sample format, channels and rate. With --events json,
+/render reports the audio/video path without launching a player.
+
+For a previously accepted video, switch to the original conversation and use
+/video-jobs list, then /video-jobs resume TASK_ID. Supply the same video alias
+as the last argument if needed. Omission uses the current video choice and
+--default uses the configured default. Send or clear attachments first.
+Both commands start a normal Chat turn and use text model tokens. Check the
+tool result. The CLI asks the primary agent to call list_video_tasks for the
+list and vid_gen with action=resume for collection. An interrupted wait can
+leave the remote task running. See |morph-tool-recovery|.
 
 In interactive chat, clicking a local Markdown link opens the file sidebar.
 Relative paths in replies resolve against the current session workspace; links
@@ -1054,7 +1115,9 @@ Creative and processing tools include:
 	img_gen		Create, combine or edit images, including 1-8 regions.
 	img_resize	Resize images.
 	img_convert	Convert image formats.
-	vid_gen		Generate video.
+	vid_gen		Generate video, list saved tasks or resume a task.
+	list_video_tasks	CLI primary agent only. Query vid_gen with action=list
+			and an optional model_key under the same permissions.
 	vid_depth	Extract a local depth video (optional Ext). See |morph-vid-depth|.
 	audio_gen	Generate speech with music/effects using model.audio.
 
@@ -1086,7 +1149,9 @@ Normal uses explicit delegation. Set multi_agent_mode = "explicit" or
 max_threads and max_depth default to 6 and 2. The model decides which tasks
 can usefully run in parallel when proactive delegation is enabled.
 /subagents opens the thread overview: Enter views an agent,
-Tab or Left/Right switches, f sends a follow-up, k interrupts, and Esc returns.
+Tab or Left/Right switches, F sends a follow-up, K interrupts the selected
+agent's current turn, and Esc returns. If that turn changed or its ID is
+unavailable, refresh the agent before retrying the interrupt.
 The Working label uses a repeating gray-to-white sweep driven by TUI animation;
 no-color output remains steady.
 Live agent activity and waiting status appear in the activity region above the
@@ -1178,7 +1243,12 @@ records, preserving the latest observations and the final ended record.
 omitted_events on the first delivered record counts that watcher's evictions
 since its previous collection. output_gap reports omitted process output.
 Inspect retained stdout/stderr when either reports missing evidence.
+The CLI marks affected jobs with [partial output]. Details show omitted
+events, gaps and truncated lines observed by this CLI. The noninteractive
+/jobs report includes these counts under monitor_loss when present.
 
+Approval requests include the requesting agent, source turn and reason when
+supplied. JSON requests use agent_id, source_turn_id and reason.
 The active policy is visible in /permissions status. To select the default
 Ask policy explicitly, use:
 
@@ -1250,6 +1320,12 @@ Use /permissions to select another preset and /permissions list to inspect
 saved grants.
 
 Tool recovery						*morph-tool-recovery*
+
+The CLI displays the retry policy, reason, failure stage, reference index and
+provider code when available in the tool result. With --events json, a
+tool.recovery event associates this guidance with a turn and tool call.
+The live lookup has a two-second total deadline. If it is incomplete, check
+the saved tool result in conversation history.
 
 A tool can mark a request safe to replay after a rate limit refusal or
 other transient failure. Morph waits 250 ms before the first retry and

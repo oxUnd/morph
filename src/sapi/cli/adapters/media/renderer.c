@@ -5,6 +5,10 @@
 #include "sapi/cli/presentation/presenter_state.h"
 #include "render/image.h"
 #include "render/video.h"
+#include "runtime/runtime.h"
+#include "sapi/cli/services/command_job.h"
+#include <nb/file.h>
+#include <nb/process.h>
 #include "sapi/cli/application_internal.h"
 #include "media/image.h"
 #include "errors.h"
@@ -77,4 +81,65 @@ void cli_renderer_media(const char *type, const char *path, void *user)
 	} else if (strcmp(type, "video") == 0) {
 		(void)video_render_terminal_preview(ctx ? ctx->logger : NULL, path);
 	}
+}
+
+static int cli_renderer_cancelled(void *opaque)
+{
+	struct cli_application *ctx = opaque;
+	return nb_atomic_int_load(&ctx->interrupted) ||
+	       (ctx->input_job && nb_cancel_requested(&ctx->input_job->cancel));
+}
+
+int cli_renderer_play(struct cli_application *ctx, const char *path)
+{
+	nb_buf absolute NB_CLEANUP(nb_buf_destroy) = {0};
+	int rc = nb_path_canonical(&absolute, path, NULL);
+	if (rc)
+		return rc;
+
+	const struct config *config = runtime_config_borrow(ctx->runtime);
+	char *args NB_CLEANUP(nb_charp_cleanup) = strdup(config->render.mpv_args);
+	if (!args)
+		return NB_ERR_NOMEM;
+
+	const char *argv[64] = {"mpv"};
+	size_t count = 1;
+	char *save = NULL;
+	for (char *arg = strtok_r(args, " ", &save); arg; arg = strtok_r(NULL, " ", &save)) {
+		if (count + 3 >= sizeof(argv) / sizeof(argv[0]))
+			return NB_ERR_TOO_BIG;
+
+		argv[count++] = arg;
+	}
+
+	argv[count++] = "--";
+	argv[count] = nb_buf_cstr(&absolute);
+	nb_process_options options = {
+		.argv = argv,
+		.search_path = true,
+		.close_fds = true,
+		.new_group = true,
+		.stdin_mode = NB_PROCESS_NULL,
+		.stdout_mode = NB_PROCESS_NULL,
+		.stderr_mode = NB_PROCESS_PIPE,
+	};
+	nb_process *child NB_CLEANUP(nb_process_cleanup) = NULL;
+	rc = nb_process_spawn(&options, &child, NULL);
+	if (rc)
+		return rc;
+
+	nb_process_exchange_options exchange = {
+		.timeout_ms = 24 * 60 * 60 * 1000,
+		.max_output = BUFSIZ,
+		.cancelled = cli_renderer_cancelled,
+		.cancel_ctx = ctx,
+	};
+	nb_buf output NB_CLEANUP(nb_buf_destroy) = {0};
+	nb_buf errors NB_CLEANUP(nb_buf_destroy) = {0};
+	int status = 0;
+	rc = nb_process_exchange(child, "", 0, &exchange, &output, &errors, &status, NULL);
+	if (rc)
+		return rc;
+
+	return status == 0 ? NB_OK : status == 127 ? NB_ERR_NOT_FOUND : NB_ERR_IO;
 }

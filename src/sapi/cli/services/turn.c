@@ -2,6 +2,7 @@
 #include <nb/err.h>
 #include "sapi/cli/application.h"
 #include "sapi/cli/services/agents.h"
+#include "sapi/cli/models/agents.h"
 #include "sapi/cli/application_internal.h"
 #include "sapi/cli/presentation/output.h"
 #include "sapi/cli/services/command_job.h"
@@ -157,7 +158,11 @@ void cli_turn_finish(struct cli_application *ctx, int turn_rc)
 	if (!ctx)
 		return;
 
-	(void)cli_agents_refresh(ctx);
+	/* Agent events already refresh the projection. An idle slash command
+	 * must not reopen a discarded actor on the UI thread. */
+	if (!ctx->sessions || cli_agents_model_active(&ctx->agents))
+		cli_agents_refresh(ctx);
+
 	cli_cancel_state_reset(ctx);
 	cli_presentation_finish(ctx);
 	ctx->turn_active = 0;

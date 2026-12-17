@@ -9,8 +9,9 @@ struct nb_cancel;
 
 /* Worker-side native request. Returns the existing once/session/always decision;
  * zero denies. The operation and cancellation token remain borrowed while waiting. */
-int cli_approval_request(struct cli_application *, const struct tool_operation *,
-			 const char *tool_name, const char *tool_args, const struct nb_cancel *);
+int cli_approval_request(struct cli_application *, const struct tool_operation *, int scoped,
+			 const struct nb_cancel *);
+enum hitl_verdict cli_approval_tool_review(struct cli_application *, const struct tool_operation *);
 
 void cli_approval_render_tool(struct cli_application *ctx, const char *tool_name,
 			      const char *tool_args);

@@ -10,6 +10,7 @@ extern "C" {
 #include "sapi/cli/services/event_queue.h"
 #include "sapi/cli/services/command_job.h"
 #include "sapi/cli/adapters/runtime/dispatch.h"
+#include "sapi/cli/adapters/runtime/video_tasks.h"
 #include "sapi/cli/services/model_selection.h"
 #include "cJSON.h"
 #include "sapi/cli/models/composer.h"
@@ -243,7 +244,8 @@ TEST_F(CliModelSelectionTest, RawCompatibilityAndStatusUseTheActualBinding)
 	ASSERT_EQ(Command("/model raw legacy-upstream"), NB_OK);
 	std::string output;
 	ASSERT_EQ(Command("/model status", &output), NB_OK);
-	EXPECT_NE(output.find("legacy-upstream"), std::string::npos);
+	EXPECT_NE(output.find("Raw model override | legacy-upstream | deepseek"),
+		  std::string::npos);
 	EXPECT_EQ(output.find("private-alternate-key"), std::string::npos);
 	ASSERT_EQ(Command("/model older-upstream"), NB_OK);
 	struct cli_model_snapshot snapshot NB_CLEANUP(cli_model_snapshot_cleanup) = {};
@@ -294,4 +296,77 @@ TEST(CliModelPolicyTest, ReadOnlyQueriesAreAvailableDuringTurnsWithoutMovingWork
 		EXPECT_EQ(cli_command_allows_during_turn(command, input), 0);
 		EXPECT_EQ(cli_command_runs_on_owner(command, input), 0);
 	}
+}
+
+TEST_F(CliModelSelectionTest, ReturningToDefaultAfterNavigationDoesNotLeakAliasIntoStatus)
+{
+	ASSERT_EQ(Command("/model text fast"), NB_OK);
+	const int64_t first = cli_sessions_current_id(&app);
+	ASSERT_EQ(cli_sessions_create(&app, "second", 0, nullptr), NB_OK);
+	ASSERT_EQ(cli_sessions_select(&app, first), NB_OK);
+	ASSERT_EQ(Command("/model text --default"), NB_OK);
+	ASSERT_EQ(Command("/model status"), NB_OK);
+	EXPECT_NE(last_output.find("Configured default | base-text"), std::string::npos);
+	EXPECT_EQ(last_output.find("Raw model override"), std::string::npos);
+}
+
+TEST_F(CliModelSelectionTest, CatalogIncludesReferenceBudgetsAndEditControls)
+{
+	ASSERT_EQ(Command("/model list video"), NB_OK);
+	EXPECT_NE(last_output.find("Reference limits"), std::string::npos);
+	EXPECT_NE(last_output.find("Video references"), std::string::npos);
+	EXPECT_NE(last_output.find("Ratios"), std::string::npos);
+	ASSERT_EQ(Command("/model list image"), NB_OK);
+	for (const char *field : {"edit: ", "mask: ", "background: "})
+		EXPECT_NE(last_output.find(field), std::string::npos);
+}
+
+TEST(CliVideoTasksTest, ListEnforcesScopeAndCannotSubmitOrResume)
+{
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	std::string forwarded;
+	struct tool_spec video{};
+	video.name = "vid_gen";
+	video.description = "Record video task queries";
+	video.input_schema = R"({"type":"object"})";
+	video.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	video.user_data = &forwarded;
+	video.exec = [](const char *args, struct tool_result *out, void *data) {
+		*static_cast<std::string *>(data) = args;
+		return tool_result_success_text_copy(out, "No pending video tasks");
+	};
+	ASSERT_EQ(tool_register_borrow(&registry, &video), NB_OK);
+	ASSERT_EQ(cli_video_tasks_register(&registry, nullptr, nullptr), NB_OK);
+
+	struct tool_runtime_context runtime{};
+	runtime.agent_id = "/root";
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	auto query = [&](const char *args) {
+		result.runtime = &runtime;
+		return tool_exec(&registry, "list_video_tasks", args, &result);
+	};
+	for (const char *invalid :
+	     {R"({"action":"generate"})", R"({"action":"resume"})", R"({"task_id":"unknown"})",
+	      R"({"model_key":"bad key"})", R"({"model_key":1})"}) {
+		ASSERT_EQ(query(invalid), NB_ERR_INVAL);
+		ASSERT_NE(result.text.ptr, nullptr);
+		EXPECT_NE(strstr(result.text.ptr, "invalid_arguments"), nullptr);
+		EXPECT_NE(strstr(result.text.ptr, "list_video_tasks"), nullptr);
+		EXPECT_TRUE(forwarded.empty());
+	}
+
+	runtime.agent_id = "/root/child";
+	EXPECT_EQ(query("{}"), NB_ERR_NOT_PERMITTED);
+	EXPECT_TRUE(forwarded.empty());
+	runtime.agent_id = "/root";
+	ASSERT_EQ(query(R"({"model_key":"fast"})"), NB_OK);
+	EXPECT_EQ(forwarded, R"({"model_key":"fast","action":"list"})");
+	ASSERT_EQ(query("{}"), NB_OK);
+	EXPECT_EQ(forwarded, R"({"action":"list"})");
+	forwarded.clear();
+	ASSERT_EQ(tool_disable(&registry, "vid_gen"), NB_OK);
+	EXPECT_EQ(query("{}"), NB_ERR_NOT_PERMITTED);
+	EXPECT_TRUE(forwarded.empty());
 }

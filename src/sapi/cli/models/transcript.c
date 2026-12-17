@@ -387,6 +387,68 @@ static void cli_transcript_summarize_result(struct cli_transcript_model *tr,
 		cli_transcript_set_text(tr, &tool->summary, nb_buf_cstr(&summary));
 }
 
+int cli_transcript_recovery(const cJSON *info, nb_buf *out)
+{
+	const char *policy = cli_transcript_json_string(info, "retry");
+	if (!*policy || !strcmp(policy, "completed"))
+		return NB_OK;
+
+	const char *advice =
+		!strcmp(policy, "query_only")	      ? "Check the saved task. Do not resubmit."
+		: !strcmp(policy, "after_correction") ? "Correct the input before retrying."
+		: !strcmp(policy, "needs_user")	      ? "User input required."
+						      : "Do not retry.";
+	nb_buf_printf(out, "%s Retry policy: %s", advice, policy);
+	const cJSON *retries = cJSON_GetObjectItemCaseSensitive(info, "retries");
+	if (cJSON_IsNumber(retries))
+		nb_buf_printf(out, " | Retries: %d", retries->valueint);
+
+	if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(info, "blocked")))
+		nb_buf_append_cstr(out, " | Blocked");
+
+	const char *stage = cli_transcript_json_string(info, "stage");
+	if (*stage)
+		nb_buf_printf(out, " | Stage: %s", stage);
+
+	const cJSON *index = cJSON_GetObjectItemCaseSensitive(info, "input_index");
+	if (cJSON_IsNumber(index))
+		nb_buf_printf(out, " | Input #%d", index->valueint);
+
+	const char *reason = cli_transcript_json_string(info, "reason");
+	if (*reason)
+		nb_buf_printf(out, " | Reason: %s", reason);
+
+	const char *code = cli_transcript_json_string(info, "provider_code");
+	if (*code)
+		nb_buf_printf(out, " | Provider code: %s", code);
+
+	return nb_buf_status(out);
+}
+
+static void cli_transcript_tool_recovery(struct cli_transcript_model *tr,
+					 struct cli_transcript_tool *tool, const cJSON *meta)
+{
+	nb_buf summary NB_CLEANUP(nb_buf_destroy) = {0};
+	const cJSON *info = cJSON_GetObjectItemCaseSensitive(meta, "recovery");
+	if (!info || tool->state >= 0)
+		return;
+
+	if (cli_transcript_recovery(info, &summary)) {
+		tr->allocation_failed = 1;
+		return;
+	}
+
+	if (summary.len) {
+		if (tool->error[0])
+			nb_buf_printf(&summary, "\n%s", tool->error);
+
+		if (nb_buf_ok(&summary))
+			cli_transcript_set_text(tr, &tool->error, nb_buf_cstr(&summary));
+		else
+			tr->allocation_failed = 1;
+	}
+}
+
 int cli_transcript_model_restore(struct cli_transcript_model *tr, const cJSON *call,
 				 const struct model_history_item *result, size_t *tool_index)
 {
@@ -458,6 +520,8 @@ int cli_transcript_model_restore(struct cli_transcript_model *tr, const cJSON *c
 								   MORPH_ERROR_COUNT,
 								   code->valueint));
 		}
+		cli_transcript_tool_recovery(
+			tr, tool, cJSON_GetObjectItemCaseSensitive(metadata, "tool_meta"));
 	}
 
 	*tool_index = tr->tools.len - 1;
@@ -561,6 +625,8 @@ int cli_transcript_model_reduce(struct cli_transcript_model *tr, const struct mo
 		return rc;
 
 	cli_transcript_summarize_result(tr, tool);
+	cli_transcript_tool_recovery(tr, tool,
+				     cJSON_GetObjectItemCaseSensitive(event->data, "meta"));
 	const cJSON *code = cJSON_GetObjectItemCaseSensitive(event->data, "error_code");
 	if (tool->state < 0 && cJSON_IsNumber(code) && code->valueint == NB_ERR_TIMEOUT)
 		tool->timed_out = 1;

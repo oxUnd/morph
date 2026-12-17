@@ -470,3 +470,22 @@ TEST_F(CliTranscriptModelTest, QueueMessagesAreSanitizedClippedAndClearedOnFailu
 	ASSERT_EQ(cli_transcript_tool_header_append(&row, Tool(0), 60, 0), NB_OK);
 	EXPECT_NE(strstr(nb_buf_cstr(&row), "TIMEOUT"), nullptr);
 }
+
+TEST_F(CliTranscriptModelTest, HistoricalToolFailureRetainsRecoveryGuidance)
+{
+	cJSON *call NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"name":"vid_gen","tool_call_id":"video","arguments":"{}"})");
+	ASSERT_NE(call, nullptr);
+	model_history_item result{};
+	std::string metadata = R"({"error_code":-1,"tool_meta":{"recovery":{
+		"retry":"query_only","retries":2,"stage":"poll","input_index":3,
+		"blocked":true,"provider_code":"pending_task"}}})";
+	result.payload_json = metadata.data();
+	result.content = const_cast<char *>("Remote task pending");
+	size_t index;
+	ASSERT_EQ(cli_transcript_model_restore(model, call, &result, &index), NB_OK);
+	const std::string error = Tool(index)->error;
+	for (const char *field : {"query_only", "Do not resubmit", "Retries: 2", "poll", "Input #3",
+				  "Blocked", "pending_task"})
+		EXPECT_NE(error.find(field), std::string::npos) << error;
+}

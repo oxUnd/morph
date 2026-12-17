@@ -11,11 +11,16 @@
 #include "sapi/cli/presentation/presenter.h"
 #include "sapi/cli/presentation/messages.h"
 #include "sapi/cli/models/composer.h"
+#include "sapi/cli/models/jobs.h"
+#include "sapi/cli/models/transcript.h"
 #include "sapi/cli/services/event_queue.h"
 #include "sapi/cli/services/session_restore.h"
 #include "sapi/cli/services/turn.h"
 #include "sapi/cli/services/command_job.h"
 #include "runtime/client.h"
+#include "config/models.h"
+#include "sapi/cli/services/model_selection.h"
+#include <nb/str.h>
 #include "runtime/runtime.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
@@ -43,6 +48,18 @@ struct cli_sessions_state {
 	char request_id[64];
 	char model_request_id[64];
 	cJSON *model_snapshot;
+	/* Raw IDs are temporary. Retain the connection separately because the
+	 * runtime clears model_keys.text when setting a raw model. */
+	char raw_key[CONFIG_MODEL_KEY_MAX];
+	char raw_id[sizeof(((struct config_model_entry *)0)->model)];
+	int restore_connection;
+	cJSON *pending_start;
+	int restoring_raw;
+	int cancel_start;
+	char recovery_request_id[64];
+	char failed_turn[128];
+	int64_t recovery_deadline;
+	cJSON *guidance;
 	int active;
 	int presentation_active;
 	int visited;
@@ -143,6 +160,15 @@ static const char *cli_sessions_text(const cJSON *object, const char *name)
 	return text ? text : "";
 }
 
+static uint64_t cli_sessions_sequence(const cJSON *object, const char *key)
+{
+	const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, key);
+	return cJSON_IsNumber(value) && value->valuedouble > 0 &&
+			       value->valuedouble < (double)INT64_MAX
+		       ? (uint64_t)value->valuedouble
+		       : 0;
+}
+
 static int cli_sessions_number(const cJSON *object, const char *name, int fallback)
 {
 	const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, name);
@@ -236,6 +262,63 @@ int cli_sessions_model_publish(struct cli_application *ctx, int64_t id, const cJ
 	return NB_OK;
 }
 
+int cli_sessions_model_update(struct cli_application *ctx, int64_t id, cJSON *snapshot,
+			      const char *raw, int reset_text)
+{
+	struct cli_sessions_state *state = cli_sessions_find(ctx->sessions, id);
+	if (!state)
+		return NB_OK;
+
+	if (reset_text) {
+		state->raw_key[0] = '\0';
+		state->raw_id[0] = '\0';
+		state->restore_connection = 0;
+	} else if (raw) {
+		const cJSON *previous =
+			cJSON_GetObjectItemCaseSensitive(state->model_snapshot, "model_keys");
+		const char *key = cli_sessions_text(previous, "text");
+		if (!state->raw_id[0] &&
+		    nb_str_copy_to(nb_str_from_cstr(key), state->raw_key, sizeof(state->raw_key)))
+			return NB_ERR_TOO_BIG;
+
+		if (nb_str_copy_to(nb_str_from_cstr(raw), state->raw_id, sizeof(state->raw_id)))
+			return NB_ERR_TOO_BIG;
+	}
+
+	/* model.get starts from the owner's current session. Always resolve
+	 * unselected defaults from the catalog, including after /switch. */
+	const cJSON *keys = cJSON_GetObjectItemCaseSensitive(snapshot, "model_keys");
+	cJSON *media = cJSON_GetObjectItemCaseSensitive(snapshot, "media");
+	for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+		const char *type = config_model_type_name(i);
+		int override = i == CONFIG_MODEL_TEXT && state->raw_id[0];
+		const char *key = override ? state->raw_key : cli_sessions_text(keys, type);
+		const cJSON *entry = cli_model_selection_entry(snapshot, type, key);
+		if (!entry)
+			continue;
+
+		const char *model = override ? state->raw_id : cli_sessions_text(entry, "model");
+		cJSON *item = cJSON_GetArrayItem(media, (int)i);
+		if (!cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(item, "model"), model) ||
+		    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(item, "provider"),
+					  cli_sessions_text(entry, "provider")) ||
+		    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(item, "adapter"),
+					  cli_sessions_text(entry, "adapter")))
+			return NB_ERR_NOMEM;
+
+		if (i == CONFIG_MODEL_TEXT &&
+		    !cJSON_SetValuestring(cJSON_GetObjectItemCaseSensitive(snapshot, "model"),
+					  model))
+			return NB_ERR_NOMEM;
+	}
+
+	if (state->raw_id[0] &&
+	    !cJSON_AddStringToObject(snapshot, "raw_connection", state->raw_key))
+		return NB_ERR_NOMEM;
+
+	return cli_sessions_model_publish(ctx, id, snapshot);
+}
+
 int cli_sessions_model_refresh(struct cli_application *ctx)
 {
 	struct cli_sessions *sessions = ctx ? ctx->sessions : NULL;
@@ -277,6 +360,91 @@ static void cli_sessions_prompts_clear(struct cli_sessions_state *state)
 	state->prompts_revision++;
 }
 
+/* Tool events can contain only a flattened error. Fetch the persisted
+ * metadata after the turn, without blocking the event owner or retrying. */
+static void cli_sessions_recovery_request(struct cli_application *ctx,
+					  struct cli_sessions_state *state, uint64_t before)
+{
+	if (!before)
+		state->recovery_deadline = nb_time_monotonic_ms() + 2000;
+	else if (nb_time_monotonic_ms() >= state->recovery_deadline)
+		return;
+
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!params || !cJSON_AddNumberToObject(params, "session_id", (double)state->id) ||
+	    !cJSON_AddNumberToObject(params, "limit", 64) ||
+	    (before && !cJSON_AddNumberToObject(params, "before_sequence", (double)before)))
+		return;
+
+	cli_sessions_next_id(ctx->sessions, state->recovery_request_id);
+	struct runtime_command command = {
+		.id = state->recovery_request_id,
+		.method = "history.list",
+		.params = params,
+	};
+	if (runtime_client_request_copy(ctx->sessions->client, &command))
+		state->recovery_request_id[0] = '\0';
+}
+
+/* history.list is newest first. Keep only the recovery metadata for this
+ * turn and share one deadline across all pages of a long turn. */
+static void cli_sessions_recovery_collect(struct cli_application *ctx,
+					  struct cli_sessions_state *state, const cJSON *page)
+{
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(page, "items");
+	int same_turn = 0;
+	const cJSON *row;
+	cJSON_ArrayForEach (row, items) {
+		same_turn = !strcmp(cli_sessions_text(row, "turn_id"), state->failed_turn);
+		if (!same_turn || strcmp(cli_sessions_text(row, "kind"), "tool_result"))
+			continue;
+
+		cJSON *payload NB_CLEANUP(cJSON_DeleteOwner) =
+			cJSON_Parse(cli_sessions_text(row, "payload_json"));
+		const cJSON *meta = cJSON_GetObjectItemCaseSensitive(payload, "tool_meta");
+		cJSON *info = cJSON_GetObjectItemCaseSensitive(meta, "recovery");
+		if (!cJSON_IsObject(info) || !strcmp(cli_sessions_text(info, "retry"), "completed"))
+			continue;
+
+		if (!cJSON_AddStringToObject(info, "tool", cli_sessions_text(row, "tool_name")) ||
+		    !cJSON_AddStringToObject(info, "tool_call_id",
+					     cli_sessions_text(row, "tool_call_id")))
+			continue;
+
+		if (!state->guidance)
+			state->guidance = cJSON_CreateArray();
+
+		cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(info, 1);
+		if (copy && state->guidance && cJSON_AddItemToArray(state->guidance, copy))
+			copy = NULL;
+	}
+
+	uint64_t next = cli_sessions_sequence(page, "next_before_sequence");
+	if (same_turn && next && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(page, "has_more")))
+		cli_sessions_recovery_request(ctx, state, next);
+}
+
+static void cli_sessions_recovery_deliver(struct cli_application *ctx,
+					  struct cli_sessions_state *state)
+{
+	cJSON *info;
+	cJSON_ArrayForEach (info, state->guidance) {
+		struct morph_event recovery = {
+			.type = MORPH_EVENT_TOOL,
+			.name = "tool.recovery",
+			.phase = "end",
+			.turn_id = state->failed_turn,
+			.data = info,
+			.message = "Tool recovery guidance",
+		};
+		cli_runtime_events_deliver(ctx, &recovery);
+	}
+
+	cJSON_DeleteOwner(&state->guidance);
+	state->failed_turn[0] = '\0';
+	state->recovery_request_id[0] = '\0';
+}
+
 static int cli_sessions_event(struct cli_application *ctx, const struct runtime_message *message)
 {
 	const cJSON *root = message->data;
@@ -300,6 +468,19 @@ static int cli_sessions_event(struct cli_application *ctx, const struct runtime_
 		return 0;
 
 	struct cli_sessions_state *state = cli_sessions_find(ctx->sessions, message->session_id);
+	const char *agent = cli_sessions_text(event.data, "agent_id");
+	if (state && (!*agent || !strcmp(agent, "/root")) && event.turn_id &&
+	    !strcmp(message->method, "tool.failed")) {
+		if (nb_str_copy_to(nb_str_from_cstr(event.turn_id), state->failed_turn,
+				   sizeof(state->failed_turn)))
+			state->failed_turn[0] = '\0';
+	}
+
+	if (state && state->failed_turn[0] && !strcmp(message->method, "react.turn.end") &&
+	    event.turn_id && !strcmp(event.turn_id, state->failed_turn) &&
+	    !state->recovery_request_id[0])
+		cli_sessions_recovery_request(ctx, state, 0);
+
 	if (state && !strcmp(message->method, "react.user.steer") && state->prompts.len) {
 		free(((struct cli_sessions_prompt *)nb_vec_at(&state->prompts, 0))->display);
 		nb_vec_remove(&state->prompts, 0);
@@ -329,6 +510,7 @@ static int cli_sessions_event(struct cli_application *ctx, const struct runtime_
 		if (state->done && message->turn_id && !strcmp(state->turn_id, message->turn_id))
 			return 0;
 
+		cli_sessions_recovery_deliver(ctx, state);
 		state->active = 0;
 		cli_sessions_prompts_clear(state);
 		const cJSON *result = event.data ? event.data : root;
@@ -351,6 +533,26 @@ static int cli_sessions_event(struct cli_application *ctx, const struct runtime_
 	}
 
 	return cli_runtime_events_deliver(ctx, &event);
+}
+
+static struct tool_operation cli_sessions_approval(const cJSON *request, int scoped)
+{
+	return (struct tool_operation){
+		.kind = (enum tool_operation_kind)cli_sessions_number(request, "kind", 0),
+		.tool_name = cli_sessions_text(request, "tool_name"),
+		.principal = cli_sessions_text(request, "principal"),
+		.action = cli_sessions_text(request, "action"),
+		.target = cli_sessions_text(request, "target"),
+		.scope = cli_sessions_text(request, "scope"),
+		.details_json =
+			cli_sessions_text(request, scoped ? "details_json" : "arguments_json"),
+		.agent_id = cli_sessions_text(request, "agent_id"),
+		.source_turn_id = cli_sessions_text(request, "source_turn_id"),
+		.reason = cli_sessions_text(request, "reason"),
+		.path_access = (unsigned)cli_sessions_number(request, "path_access", 0),
+		.host = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "host")),
+		.network = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "network")),
+	};
 }
 
 static const char *cli_sessions_decision(enum tool_operation_verdict verdict)
@@ -455,28 +657,14 @@ static int cli_sessions_interaction(struct cli_application *ctx,
 			rc = cli_sessions_question(ctx, request, result,
 				&ctx->sessions->interaction_job->cancel);
 	} else if (!strcmp(kind, "tool_approval")) {
-		enum hitl_verdict verdict = cli_approval_tool_callback(
-			cli_sessions_text(request, "tool_name"),
-			cli_sessions_text(request, "arguments_json"), ctx);
+		struct tool_operation source = cli_sessions_approval(request, 0);
+		enum hitl_verdict verdict = cli_approval_tool_review(ctx, &source);
 		const char *decision = verdict == HITL_APPROVE ? "allow"
 			: verdict == HITL_ALWAYS ? "always" : "deny";
 		if (!cJSON_AddStringToObject(result, "decision", decision))
 			rc = NB_ERR_NOMEM;
 	} else if (!strcmp(kind, "operation_approval")) {
-		struct tool_operation operation = {
-			.kind = (enum tool_operation_kind)cli_sessions_number(request, "kind", 0),
-			.tool_name = cli_sessions_text(request, "tool_name"),
-			.principal = cli_sessions_text(request, "principal"),
-			.action = cli_sessions_text(request, "action"),
-			.target = cli_sessions_text(request, "target"),
-			.scope = cli_sessions_text(request, "scope"),
-			.details_json = cli_sessions_text(request, "details_json"),
-			.reason = cli_sessions_text(request, "reason"),
-			.path_access = (unsigned)cli_sessions_number(request, "path_access", 0),
-			.host = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "host")),
-			.network = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(
-				request, "network")),
-		};
+		struct tool_operation operation = cli_sessions_approval(request, 1);
 		const char *decision = cli_sessions_decision(
 			cli_approval_operation_callback(&operation, ctx));
 		if (!cJSON_AddStringToObject(result, "decision", decision))
@@ -547,24 +735,9 @@ static int cli_sessions_native_run(struct cli_sessions_interaction_job *job)
 	if (!rc && !strcmp(kind, "ask_user"))
 		rc = cli_sessions_question(ctx, request, result, &job->cancel);
 	else if (!rc) {
-		struct tool_operation operation = {
-			.kind = (enum tool_operation_kind)cli_sessions_number(request, "kind", 0),
-			.tool_name = cli_sessions_text(request, "tool_name"),
-			.principal = cli_sessions_text(request, "principal"),
-			.action = cli_sessions_text(request, "action"),
-			.target = cli_sessions_text(request, "target"),
-			.scope = cli_sessions_text(request, "scope"),
-			.details_json = cli_sessions_text(request, "details_json"),
-			.reason = cli_sessions_text(request, "reason"),
-			.path_access = (unsigned)cli_sessions_number(request, "path_access", 0),
-			.host = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "host")),
-			.network =
-				cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "network")),
-		};
 		int scoped = !strcmp(kind, "operation_approval");
-		int decision = cli_approval_request(
-			ctx, scoped ? &operation : NULL, cli_sessions_text(request, "tool_name"),
-			cli_sessions_text(request, "arguments_json"), &job->cancel);
+		struct tool_operation source = cli_sessions_approval(request, scoped);
+		int decision = cli_approval_request(ctx, &source, scoped, &job->cancel);
 		const char *name = decision == (scoped ? 3 : 2) ? "always"
 				   : scoped && decision == 2	? "session"
 				   : decision == 1		? "allow"
@@ -625,6 +798,55 @@ static void cli_sessions_interaction_join(struct cli_sessions *sessions)
 	sessions->interaction_active = 0;
 }
 
+/* Sequence both model updates before submitting any user data. Every
+ * response belongs to this session's request ID, even across navigation. */
+static int cli_sessions_bind_raw(struct cli_sessions *sessions, struct cli_sessions_state *state,
+				 int raw)
+{
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!params || !cJSON_AddNumberToObject(params, "session_id", (double)state->id) ||
+	    !cJSON_AddStringToObject(params, raw ? "model" : "model_key",
+				     raw ? state->raw_id : state->raw_key))
+		return NB_ERR_NOMEM;
+
+	state->restoring_raw = raw;
+	cli_sessions_next_id(sessions, state->request_id);
+	struct runtime_command command = {
+		.id = state->request_id,
+		.method = "model.update",
+		.params = params,
+	};
+	return runtime_client_request_copy(sessions->client, &command);
+}
+
+static int cli_sessions_resume_start(struct cli_sessions *sessions,
+				     struct cli_sessions_state *state, int result)
+{
+	if (state->cancel_start || sessions->stopping)
+		result = NB_ERR_CANCELLED;
+
+	if (!result && !state->restoring_raw) {
+		result = cli_sessions_bind_raw(sessions, state, 1);
+		if (!result)
+			return NB_OK;
+	} else if (!result) {
+		cli_sessions_next_id(sessions, state->request_id);
+		struct runtime_command start = {
+			.id = state->request_id,
+			.method = "turn.start",
+			.params = state->pending_start,
+		};
+		result = runtime_client_request_copy(sessions->client, &start);
+		if (!result)
+			state->restore_connection = sessions->selected != state->id;
+	}
+
+	cJSON_Delete(state->pending_start);
+	state->pending_start = NULL;
+	state->cancel_start = 0;
+	return result;
+}
+
 static int cli_sessions_message(struct cli_application *ctx, struct runtime_message **owner)
 {
 	struct runtime_message *message = *owner;
@@ -640,13 +862,25 @@ static int cli_sessions_message(struct cli_application *ctx, struct runtime_mess
 		for (size_t index = 0; index < sessions->states.len; index++) {
 			struct cli_sessions_state *candidate =
 				*(struct cli_sessions_state **)nb_vec_at(&sessions->states, index);
+			if (candidate->recovery_request_id[0] &&
+			    !strcmp(candidate->recovery_request_id, message->id)) {
+				candidate->recovery_request_id[0] = '\0';
+				if (!message->error_code)
+					cli_sessions_recovery_collect(ctx, candidate,
+								      message->data);
+
+				return NB_OK;
+			}
+
 			if (!candidate->model_request_id[0] ||
 			    strcmp(candidate->model_request_id, message->id))
 				continue;
 
 			candidate->model_request_id[0] = '\0';
-			return message->error_code ? NB_OK
-				: cli_sessions_model_publish(ctx, candidate->id, message->data);
+			return message->error_code
+				       ? NB_OK
+				       : cli_sessions_model_update(ctx, candidate->id,
+								   message->data, NULL, 0);
 		}
 
 		int matched = 0;
@@ -704,6 +938,18 @@ static int cli_sessions_message(struct cli_application *ctx, struct runtime_mess
 		}
 
 		if (state && !strcmp(message->id, state->request_id)) {
+			if (state->pending_start) {
+				int rc = cli_sessions_resume_start(sessions, state,
+								   message->error_code);
+				if (!rc)
+					return NB_OK;
+
+				message->error_code = rc;
+				if (state->id == sessions->selected && rc != NB_ERR_CANCELLED)
+					CMD_ERROR(ctx, "Could not restore model connection. "
+						       "Select /model text <key> or --default.");
+			}
+
 			state->request_id[0] = '\0';
 			if (message->error_code) {
 				state->active = 0;
@@ -782,6 +1028,20 @@ static int cli_sessions_message(struct cli_application *ctx, struct runtime_mess
 	return cli_sessions_event(ctx, message);
 }
 
+/* These management operations can discard the actor even when the UI
+ * stays in the same conversation. Mark before sending to cover late replies. */
+static void cli_sessions_note_management(struct cli_sessions *sessions,
+					 const struct runtime_command *command)
+{
+	if (strcmp(command->method, "session.update") && strcmp(command->method, "session.unload"))
+		return;
+
+	int64_t id = (int64_t)cli_sessions_sequence(command->params, "session_id");
+	struct cli_sessions_state *state = cli_sessions_find(sessions, id);
+	if (state && state->raw_key[0])
+		state->restore_connection = 1;
+}
+
 static int cli_sessions_request_send_on_owner(struct cli_application *ctx, void *opaque)
 {
 	const struct cli_sessions_command_call *call = opaque;
@@ -813,6 +1073,7 @@ static int cli_sessions_request_send_on_owner(struct cli_application *ctx, void 
 	struct runtime_command command = {
 		.id = call->waiter->id, .method = call->method, .params = params,
 	};
+	cli_sessions_note_management(sessions, &command);
 	int rc = runtime_client_request_copy(sessions->client, &command);
 	if (rc) {
 		nb_mutex_lock(sessions->completion_lock);
@@ -902,6 +1163,7 @@ int cli_sessions_request(struct cli_application *ctx, const char *method,
 	char id[64];
 	cli_sessions_next_id(sessions, id);
 	struct runtime_command command = {.id = id, .method = method, .params = params};
+	cli_sessions_note_management(sessions, &command);
 	int rc = runtime_client_request_copy(sessions->client, &command);
 	if (rc)
 		return rc;
@@ -966,13 +1228,6 @@ static int cli_sessions_subscribe(struct cli_application *ctx,
 	return 0;
 }
 
-static uint64_t cli_sessions_sequence(const cJSON *object, const char *key)
-{
-	const cJSON *value = cJSON_GetObjectItemCaseSensitive(object, key);
-	return cJSON_IsNumber(value) && value->valuedouble > 0 &&
-		value->valuedouble < (double)INT64_MAX ? (uint64_t)value->valuedouble : 0;
-}
-
 static int cli_sessions_event_copy(struct cli_application *ctx,
 	struct cli_sessions_state *state, const cJSON *event)
 {
@@ -1000,7 +1255,8 @@ static int cli_sessions_snapshot_event(struct cli_application *ctx,
 	cJSON *copy NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Duplicate(data, 1);
 	if (!event || !copy || !cJSON_AddStringToObject(event, "type", "react") ||
 	    !cJSON_AddStringToObject(event, "name", name) ||
-	    !cJSON_AddStringToObject(event, "phase", "end") ||
+	    !cJSON_AddStringToObject(event, "phase",
+				     !strcmp(name, "react.turn.end") ? "failed" : "end") ||
 	    !cJSON_AddStringToObject(event, "turn_id", state->turn_id) ||
 	    !cJSON_AddItemToObject(event, "data", copy))
 		return NB_ERR_NOMEM;
@@ -1096,9 +1352,15 @@ static int cli_sessions_resync(struct cli_application *ctx)
 		int recover_completion = terminal && gap && !state->done &&
 			!cli_sessions_completion_pending(state);
 		int recover_preview = !terminal && gap && state->active && cli_chat_active(ctx);
+		int has_end = 0;
 		const cJSON *event;
 		cJSON_ArrayForEach(event, events) {
 			const char *name = cli_sessions_text(event, "name");
+			if (!strcmp(name, "react.turn.end") &&
+			    !strcmp(cli_sessions_text(event, "turn_id"),
+				    cli_sessions_text(snapshot, "turn_id")))
+				has_end = 1;
+
 			if ((recover_preview && (!strcmp(name, "react.content.delta") ||
 			    !strcmp(name, "react.final.delta"))) || (recover_completion &&
 			    (!strncmp(name, "react.content.", 14) || !strcmp(name, "react.final") ||
@@ -1133,6 +1395,24 @@ static int cli_sessions_resync(struct cli_application *ctx)
 					return NB_ERR_NOMEM;
 
 				rc = cli_sessions_snapshot_event(ctx, state, "react.final", answer);
+				if (rc)
+					return rc;
+			} else if (!has_end && !strcmp(status, "failed") &&
+				   cli_sessions_text(snapshot, "error_detail")[0]) {
+				cJSON *failure NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+				int code = cli_sessions_number(snapshot, "execution_rc", NB_ERR_IO);
+				if (!failure ||
+				    !cJSON_AddNumberToObject(failure, "error_code", code) ||
+				    !cJSON_AddStringToObject(failure, "error",
+							     nb_err_str(morph_error_descriptions(),
+									MORPH_ERROR_COUNT, code)) ||
+				    !cJSON_AddStringToObject(
+					    failure, "detail",
+					    cli_sessions_text(snapshot, "error_detail")))
+					return NB_ERR_NOMEM;
+
+				rc = cli_sessions_snapshot_event(ctx, state, "react.turn.end",
+								 failure);
 				if (rc)
 					return rc;
 			}
@@ -1307,6 +1587,9 @@ int cli_sessions_select(struct cli_application *ctx, int64_t id)
 			return rc;
 
 		cli_sessions_projection_save(ctx, previous);
+		/* An idle actor may be evicted while another session runs. */
+		if (previous->raw_key[0])
+			previous->restore_connection = 1;
 	}
 
 	rc = runtime_session_select_existing(ctx->runtime, id, &selected);
@@ -1323,6 +1606,7 @@ int cli_sessions_select(struct cli_application *ctx, int64_t id)
 		snprintf(ctx->workdir, sizeof(ctx->workdir), "%s", selected.workdir);
 
 	sessions->selected = id;
+	cli_jobs_model_set_session(ctx->jobs, id);
 	if (next->visited) {
 		cli_sessions_projection_restore(ctx, next);
 		rc = cli_chat_session_restore(ctx, &next->view);
@@ -1473,7 +1757,13 @@ int cli_sessions_submit(struct cli_application *ctx, const char *input,
 
 	nb_buf model_input NB_CLEANUP(nb_buf_cleanup) = {0};
 	const char *effective_input = input;
-	if (ctx->image_path[0]) {
+	if (ctx->composer.attachments.len) {
+		if (!nb_buf_printf(&model_input, "%s%s", nb_buf_cstr(&ctx->composer.attachments),
+				   input))
+			return nb_buf_status(&model_input);
+
+		effective_input = nb_buf_cstr(&model_input);
+	} else if (ctx->image_path[0]) {
 		if (!nb_buf_printf(&model_input, "[Image: %s]\n"
 		    "(The user attached the image above; if the task involves "
 		    "understanding or reading the image, use img_qa to view it.)\n%s",
@@ -1520,9 +1810,20 @@ int cli_sessions_submit(struct cli_application *ctx, const char *input,
 		return NB_ERR_NOMEM;
 
 	struct runtime_command command = {.id = id, .method = method, .params = params};
-	int rc = runtime_client_request_copy(sessions->client, &command);
-	if (!rc)
+	int rc;
+	if (!state->active && state->restore_connection && state->raw_key[0]) {
+		rc = cli_sessions_bind_raw(sessions, state, 0);
+		if (!rc) {
+			state->pending_start = cJSON_StealOwner(&params);
+			state->turn_id[0] = '\0';
+		}
+	} else
+		rc = runtime_client_request_copy(sessions->client, &command);
+
+	if (!rc) {
 		ctx->image_path[0] = '\0';
+		nb_buf_clear(&ctx->composer.attachments);
+	}
 
 	if (!rc && queued) {
 		queued->display = nb_charp_steal(&display);
@@ -1532,7 +1833,9 @@ int cli_sessions_submit(struct cli_application *ctx, const char *input,
 		nb_vec_pop(&state->prompts);
 
 	if (!rc && !state->active) {
-		snprintf(state->request_id, sizeof(state->request_id), "%s", id);
+		if (!state->pending_start)
+			snprintf(state->request_id, sizeof(state->request_id), "%s", id);
+
 		state->active = 1;
 		state->finish_owned = !ctx->turn_active;
 		nb_mutex_lock(sessions->completion_lock);
@@ -1599,6 +1902,7 @@ int cli_sessions_drain(struct cli_application *ctx)
 
 	sessions->draining = 1;
 	int rc = 0;
+	int waiting = 0;
 	struct cli_sessions_state *selected = cli_sessions_find(sessions, sessions->selected);
 	if (selected && !sessions->interaction_active && !sessions->interaction_job &&
 	    !sessions->request_depth) {
@@ -1606,6 +1910,14 @@ int cli_sessions_drain(struct cli_application *ctx)
 		     !sessions->interaction_job; i++) {
 			struct runtime_message *message NB_CLEANUP(runtime_message_cleanup) =
 				*(struct runtime_message **)nb_vec_at(&selected->pending, 0);
+			if (selected->recovery_request_id[0] && message->method &&
+			    !strcmp(message->method, "turn.completed") &&
+			    nb_time_monotonic_ms() < selected->recovery_deadline) {
+				message = NULL;
+				waiting = 1;
+				break;
+			}
+
 			nb_vec_remove(&selected->pending, 0);
 			if (message->kind == RUNTIME_MESSAGE_SERVER_REQUEST)
 				rc = cli_sessions_interaction_start_take(ctx, &message);
@@ -1630,8 +1942,9 @@ int cli_sessions_drain(struct cli_application *ctx)
 		rc = cli_sessions_resync(ctx);
 
 	sessions->draining = 0;
-	if (!rc && selected && selected->pending.len && !sessions->interaction_active &&
-	    !sessions->interaction_job && !sessions->request_depth)
+	if (!rc && selected && (!waiting || !selected->recovery_request_id[0]) &&
+	    selected->pending.len && !sessions->interaction_active && !sessions->interaction_job &&
+	    !sessions->request_depth)
 		cli_event_queue_notify(ctx);
 
 	return rc;
@@ -1644,6 +1957,11 @@ int cli_sessions_interrupt(struct cli_application *ctx, int preserve_processes)
 		sessions ? sessions->selected : 0);
 	if (!state || !state->active)
 		return 0;
+
+	if (state->pending_start) {
+		state->cancel_start = 1;
+		return NB_OK;
+	}
 
 	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	if (!params || !cJSON_AddNumberToObject(params, "session_id", (double)state->id) ||
@@ -1850,6 +2168,8 @@ void cli_sessions_cleanup(struct cli_application *ctx)
 		nb_vec_cleanup(&state->prompts);
 		cli_chat_session_state_destroy(state->view);
 		cJSON_Delete(state->model_snapshot);
+		cJSON_Delete(state->pending_start);
+		cJSON_Delete(state->guidance);
 		if (state->presenter) {
 			cli_sessions_projection_restore(ctx, state);
 			cli_subagents_cleanup(ctx);

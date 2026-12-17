@@ -39,7 +39,7 @@ struct cli_selector_rows {
 	int subtitle, detail, options, description, footer;
 };
 
-static struct cli_selector_rows cli_selector_rows(const struct cli_selector_view *view)
+static struct cli_selector_rows cli_selector_rows(const struct cli_selector_view *view, int width)
 {
 	struct nt_terminal_environment env = {0};
 	struct cli_selector *selector = view->selector;
@@ -52,8 +52,19 @@ static struct cli_selector_rows cli_selector_rows(const struct cli_selector_view
 		.description = budget >= 10,
 		.footer = budget >= 4,
 	};
-	rows.options =
-		budget - 1 - rows.subtitle - rows.detail - rows.description * 2 - rows.footer;
+	int available = budget - 1 - rows.subtitle - rows.detail - rows.footer;
+	if (rows.description) {
+		struct nt_view_size size = {0};
+		if (!nt_view_measure(view->description, width, &size) && size.height > 1) {
+			/* Leave space for the list and one row of separation. */
+			rows.description =
+				size.height < available - 4 ? size.height : available - 4;
+		}
+
+		available--;
+	}
+
+	rows.options = available - rows.description;
 	if (rows.options < 0)
 		rows.options = 0;
 
@@ -65,9 +76,10 @@ static struct cli_selector_rows cli_selector_rows(const struct cli_selector_view
 
 static int cli_selector_measure(struct nt_view *view, int width, struct nt_view_size *size)
 {
-	struct cli_selector_rows rows = cli_selector_rows((struct cli_selector_view *)view);
+	struct cli_selector_rows rows = cli_selector_rows((struct cli_selector_view *)view, width);
 	*size = (struct nt_view_size){width, 1 + rows.subtitle + rows.detail + rows.options +
-						     rows.description * 2 + rows.footer};
+						     rows.description + (rows.description > 0) +
+						     rows.footer};
 	return 0;
 }
 
@@ -82,8 +94,8 @@ static int cli_selector_place(struct nt_view *view, struct nt_view_rect *slot, i
 static int cli_selector_layout(struct nt_view *view)
 {
 	struct cli_selector_view *s = (struct cli_selector_view *)view;
-	struct cli_selector_rows rows = cli_selector_rows(s);
 	struct nt_view_rect slot = nt_view_content_rect(view);
+	struct cli_selector_rows rows = cli_selector_rows(s, slot.width);
 	int rc = cli_selector_place(s->heading, &slot, 1);
 	if (!rc)
 		rc = cli_selector_place(s->subtitle_view, &slot, rows.subtitle);
@@ -94,7 +106,7 @@ static int cli_selector_layout(struct nt_view *view)
 	if (!rc)
 		rc = cli_selector_place(s->list, &slot, rows.options);
 
-	slot.y += rows.description;
+	slot.y += rows.description > 0;
 	if (!rc)
 		rc = cli_selector_place(s->description, &slot, rows.description);
 

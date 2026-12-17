@@ -22,6 +22,7 @@ struct cli_subagents_segment {
 };
 struct cli_subagents_thread {
 	char id[256];
+	char turn_id[128];
 	struct cli_transcript_model *transcript;
 	nb_vec segments;
 	int has_content;

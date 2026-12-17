@@ -32,6 +32,12 @@ int cli_jobs_event(struct cli_application *ctx, const struct morph_event *event)
 	if (!ctx || !event)
 		return NB_ERR_INVAL;
 
+	if (event->name &&
+	    (!strcmp(event->name, "monitor.output") || !strcmp(event->name, "monitor.completed"))) {
+		cli_jobs_model_note_monitor(ctx->jobs, event->data);
+		return 1;
+	}
+
 	if (event->name && (!strcmp(event->name, "background.wait.begin") ||
 			    !strcmp(event->name, "background.wait.end"))) {
 		cli_jobs_model_note_wait(ctx->jobs, cli_jobs_job_string(event->data, "session_id"),
@@ -49,7 +55,7 @@ int cli_jobs_event(struct cli_application *ctx, const struct morph_event *event)
 		return rc;
 
 	rc = cli_jobs_model_remember(ctx->jobs, event->data);
-	if (rc)
+	if (rc || ctx->presentation_mode == CLI_PRESENT_EVENTS_JSON)
 		return rc;
 
 	if (!strcmp(event->name, "process.completed")) {

@@ -156,6 +156,24 @@ existing installation. There is no separate `--setup` flag. Setup follows Role â
 Overview â†’ Save, using inline, append-mode choices instead of a full-screen UI.
 Completed answers remain in scrollback. Small terminals use compact choices.
 
+For an existing configuration, `morph setup -c PATH --model-patch models.toml`
+merges a file containing only model settings. It accepts named model options,
+capability tables and timeouts. Include every desired alias when supplying a
+`models` array. Morph validates the merged configuration and backs up the
+original before publishing changes. Restart with the same path. Check `/config`
+for image and video timeouts, polling intervals and concurrency limits.
+
+```toml
+[model.image]
+connect_timeout_seconds = 30
+idle_timeout_seconds = 300
+
+[model.video]
+poll_interval_seconds = 5
+poll_idle_timeout_seconds = 180
+poll_timeout_seconds = 600
+```
+
 - Choose a role first. Video creator requires four model sections: text,
   vision, image, and video. Photographer requires text and vision; Photo editor
   and Designer require text, vision, and image. Other roles require text.
@@ -477,7 +495,39 @@ Vision remains configured separately and has no alias selection command.
 
 An explicit `/model raw <name>` (legacy `/model <name>`, or protocol `model`) chooses a model on the
 current connection for this running runtime; it survives unloading the session
-engine, but is not restored as a model binding after restarting Morph.
+engine. CLI renames and session switches keep the connection for this run.
+If restoring the connection fails, select `/model text <key>` or
+`/model text --default` before resending. Restarting Morph drops the raw ID.
+
+## CLI Media and Recovery
+
+Check `/model list image` or `/model list video` for the complete capability
+list, including per-type and total reference counts, clip durations, edit
+support, sizes, ratios and any configured unit cost. Repeat `/attach <path>`
+for ordered files before sending a prompt. Relative paths use the current
+conversation workspace. Quote paths with spaces. `/image`
+accepts images only. `/attach --clear` clears pending command attachments.
+Pasting local paths inserts numbered labels. Tool permissions, allowed formats
+and [reference limits](#reference-limits) still apply. `/render <path>` plays
+audio or video with mpv and `render.mpv_args`. Use matching format, channel
+and sample rate options for raw PCM. JSON mode reports the path. Generated
+audio has an Open audio link in interactive chat.
+
+In the original conversation, use `/video-jobs list [key]` and
+`/video-jobs resume TASK_ID [key]` with the original video binding. Omit the
+key for the current choice, or use `--default` for the configured default.
+Send or clear pending attachments first. Both commands use normal Chat turns
+and text model tokens. The CLI primary agent can query `list_video_tasks`,
+which dispatches only `vid_gen` action `list` with an optional `model_key`.
+Check for the saved ID before requesting `vid_gen` action `resume`. Avoid a
+new submission when a provider may have accepted the job.
+
+A failed `morph -p` exits with status 1 even with `--events json`.
+A `tool.recovery` event can carry retry policy, reason, failure stage, input
+index and provider code. Check the stored tool result if the live lookup
+times out. Approval requests can include `agent_id`, `source_turn_id` and
+`reason`. In `/subagents`, refresh a stale child turn before interrupting it
+with K.
 
 ## Usage Accounting and Cancellation
 
@@ -810,7 +860,10 @@ and confirm its exit before starting a replacement. Verify the downloaded artifa
 or installed version before reporting success.
 
 The returned `session_id` identifies the watcher for `background` and `/jobs`;
-metadata includes `monitor: true`. Watchers do not hold the final answer, and
+metadata includes `monitor: true`. The CLI marks incomplete monitor output
+with `[partial output]`. Check `/jobs <id>` for observed omitted events, gaps
+and line truncations (`monitor_loss` in the noninteractive report).
+Watchers do not hold the final answer, and
 other jobs ending does not stop them. Stop explicitly, let the deadline expire,
 or close the session/runtime. Cancelling the creating turn also stops its watch.
 Watcher exit/failure/timeout produces an `ended` observation. Inspect status/stderr

@@ -10,6 +10,7 @@ struct cli_jobs_job {
 	cJSON *data;
 	int64_t updated;
 	int waiting;
+	uint64_t omitted, gaps, truncated_lines;
 };
 
 struct cli_jobs {
@@ -22,6 +23,8 @@ struct cli_jobs {
 
 int cli_jobs_model_create(struct cli_jobs **jobs);
 void cli_jobs_model_cleanup(struct cli_jobs *jobs);
+void cli_jobs_model_note_monitor(struct cli_jobs *jobs, const cJSON *record);
+int cli_jobs_model_annotate(const struct cli_jobs *jobs, cJSON *process);
 int cli_jobs_model_remember(struct cli_jobs *jobs, const cJSON *data);
 void cli_jobs_model_set_session(struct cli_jobs *jobs, int64_t session_id);
 void cli_jobs_model_note_wait(struct cli_jobs *jobs, const char *id, int begin);

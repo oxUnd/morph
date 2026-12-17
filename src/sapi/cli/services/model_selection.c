@@ -36,9 +36,10 @@ static int cli_model_selection_request(struct cli_application *ctx, const char *
 
 static int cli_model_selection_publish(struct cli_application *ctx, void *data)
 {
-	const struct cli_model_snapshot *snapshot = data;
-	return ctx->sessions
-		? cli_sessions_model_publish(ctx, snapshot->session_id, snapshot->data) : NB_OK;
+	struct cli_model_snapshot *snapshot = data;
+	return ctx->sessions ? cli_sessions_model_update(ctx, snapshot->session_id, snapshot->data,
+							 snapshot->raw, snapshot->reset_text)
+			     : NB_OK;
 }
 
 static int cli_model_selection_notify(struct cli_application *ctx, struct cli_model_snapshot *out)
@@ -151,7 +152,12 @@ int cli_model_selection_apply(struct cli_application *ctx, int64_t session_id,
 			return NB_ERR_NOMEM;
 	}
 
-	return cli_model_selection_notify(ctx, out);
+	out->raw = raw;
+	out->reset_text = !raw && !strcmp(type, "text");
+	rc = cli_model_selection_notify(ctx, out);
+	out->raw = NULL;
+	out->reset_text = 0;
+	return rc;
 }
 
 const cJSON *cli_model_selection_entry(const cJSON *snapshot, const char *type, const char *key)

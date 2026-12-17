@@ -53,8 +53,9 @@ Do not assume an older installed binary supports unreleased source changes.
   binding; `--default` resets it. `/model status` and `/model list [type]` remain
   available during a turn. `/model mode` retains Normal/Ultra collaboration.
   `/model raw <id>` and legacy `/model <id>` keep current-connection semantics.
-  Vision has no alias picker. The CLI displays capabilities already in the
-  catalog; it does not add generation parameter overrides to the core.
+  The CLI preserves the connection across renames and session switches for
+  this run. Vision has no alias picker. Use the full list for reference limits,
+  editing controls, output presets and available unit cost estimates.
   Canvas model choices come from these configured options; no raw model entry.
   Media calls with `model_key=""` choose the original configured default;
   omission outside Canvas retains the session binding.
@@ -66,6 +67,12 @@ Do not assume an older installed binary supports unreleased source changes.
 - Audio generation with `audio_gen` and `[model.audio]`: `*morph-model-audio*`.
   Use the Ark Seed Audio 1.5 adapter; see the configuration reference for supported
   inputs and the separate legacy OpenSpeech protocol.
+- CLI media, playback, video recovery and scripting use `*morph-cli-media*`,
+  `*morph-tool-recovery*` and [CLI media and recovery](references/configuration.md#cli-media-and-recovery).
+  Repeat `/attach <path>` before a message. Use `/attach --clear` to discard
+  pending files and `/render <path>` to play local audio or video with mpv.
+  A failed `-p` exits nonzero, including with `--events json`. Check
+  `tool.recovery` before deciding whether to retry.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
   Turn messages, history and token totals commit atomically. History repair
   rejects stale proposals if history changes concurrently.
@@ -310,7 +317,10 @@ Do not assume an older installed binary supports unreleased source changes.
   overrides it. Do not edit the default when a different active path is known.
 - Prefer the first-run wizard for a missing config. It uses append mode, keeps
   completed answers in scrollback, and puts technical fields in Advanced settings.
-  Use `morph setup` to reconfigure an existing file. The final save backs it up and merges the changes.
+  Use `morph setup` to reconfigure an existing file. For model settings only,
+  `morph setup -c PATH --model-patch FILE` validates and merges TOML with a
+  backup. See [First Run](references/configuration.md#first-run). Restart to
+  load the change. Use `/config` for timeouts, polling and concurrency limits.
 - Distinguish text, vision understanding, image generation, video generation,
   and optional audio generation.
   Configuring one does not automatically configure the others.
@@ -336,6 +346,9 @@ Do not assume an older installed binary supports unreleased source changes.
   and then `{"action":"resume","task_id":"TASK_ID"}` in the original chat
   with the same video model. Do not submit the prompt again. Local cancellation
   may leave a remote job running. Only queued/running renew the idle window.
+  In the CLI, `/video-jobs list [key]` asks Chat to call `list_video_tasks`.
+  `/video-jobs resume TASK_ID [key]` asks for collection through `vid_gen`.
+  Both use text model tokens. Verify the returned task ID and tool result.
 - For Seedance reference videos, `vid_gen.reference_videos` accepts local MP4/MOV
   paths (up to 64 MiB) or HTTP(S) URLs. Local paths use workspace read permissions,
   then upload original bytes through Ark Files with the selected video connection.
@@ -431,13 +444,16 @@ status circles or connected spines are added.
 Queue previews are single-line and bounded, with overflow counts. Background job
 counts follow the label (Background · N running · /jobs), as queued message
 counts do. Waiting command
-previews use at most 80 columns; open /jobs for job details. Short terminals
+previews use at most 80 columns. Inspect /jobs for omitted monitor events,
+output gaps or truncated lines when [partial output] appears. Short terminals
 retain summaries before details and compact summaries when needed; input padding
 shrinks before editable rows. Scheduled-task counts appear in activity and refresh
 while idle. The status bar stays one line. At extremely narrow widths, keep the
 permission preset visible before reserving space for the session hash.
 Click a live agent path to open its feed;
-`/subagents /root/name` opens the same feed by command.
+`/subagents /root/name` opens the same feed by command. K targets the current
+child turn. Refresh after a stale or missing turn warning. Check the requesting
+agent, source turn and reason on approvals when supplied.
 
 Esc returns to bottom first when that button is visible, then applies queued input,
 then interrupts current work/background waiting. Hints reflect this priority.

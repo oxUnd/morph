@@ -8,6 +8,7 @@
 #include "sapi/cli/pages/chat.h"
 #include "sapi/cli/application.h"
 #include "sapi/cli/models/agents.h"
+#include "sapi/cli/models/transcript.h"
 #include "sapi/cli/presentation/recap.h"
 #include "sapi/cli/presentation/style.h"
 #include "sapi/cli/presentation/agents.h"
@@ -17,6 +18,8 @@
 #include "sapi/cli/presentation/output.h"
 #include "agent/plan.h"
 #include "config/config.h"
+#include "config/models.h"
+#include "sapi/cli/services/sessions.h"
 #include "cJSON.h"
 #include "sapi/cli/presentation/markdown.h"
 #include "sapi/cli/presentation/messages.h"
@@ -1369,16 +1372,21 @@ static void cli_presenter_auth(struct cli_application *ctx, const struct morph_e
 	if (!backend)
 		backend = "configured";
 
+	struct config_model_entry selected = {0};
 	config = ctx->runtime ? runtime_config_borrow(ctx->runtime) : NULL;
 	if ((!env_name || !env_name[0]) && config) {
-		if (strcmp(backend, "image") == 0)
-			env_name = config->models.image.api_key_env;
-		else if (strcmp(backend, "video") == 0)
-			env_name = config->models.video.api_key_env;
-		else if (strcmp(backend, "audio") == 0)
-			env_name = config->models.audio.api_key_env;
-		else
-			env_name = config->models.text.api_key_env;
+		const char *type = config_model_type_supported(backend) ? backend : "text";
+		const cJSON *snapshot = cli_sessions_model_snapshot_borrow(ctx);
+		const cJSON *keys = cJSON_GetObjectItemCaseSensitive(snapshot, "model_keys");
+		const char *key =
+			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(keys, type));
+		const char *raw = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(snapshot, "raw_connection"));
+		if (!strcmp(backend, "vision"))
+			env_name = config->models.vision.api_key_env;
+		else if (!config_model_resolve(config, type,
+					       raw && !strcmp(type, "text") ? raw : key, &selected))
+			env_name = selected.api_key_env;
 	}
 
 	if (ctx->presentation_mode == CLI_PRESENT_ONCE_PLAIN) {
@@ -1432,6 +1440,12 @@ static void cli_presenter_artifact(struct cli_application *ctx, const struct mor
 		cli_output_printf(ctx, " ");
 		cli_presenter_print_safe_inline(ctx, path, CLI_PRESENTER_EVENT_TEXT_MAX);
 		cli_output_printf(ctx, "\n");
+		cli_presenter_resume_status(ctx, status_paused);
+		return;
+	}
+
+	if (kind && !strcmp(kind, "audio") && cli_chat_active(ctx) &&
+	    cli_chat_media(ctx, kind, path) == NB_OK) {
 		cli_presenter_resume_status(ctx, status_paused);
 		return;
 	}
@@ -1641,6 +1655,10 @@ int cli_presentation_event(struct cli_application *ctx, const struct morph_event
 		    strcmp(ev->name, "session.recap") == 0)
 			cli_recap_event(ctx, ev);
 
+		if (ev->name &&
+		    (!strncmp(ev->name, "process.", 8) || !strncmp(ev->name, "monitor.", 8)))
+			cli_jobs_event(ctx, ev);
+
 		char *json = morph_event_json_text_copy(ev);
 
 		if (!json)
@@ -1650,6 +1668,23 @@ int cli_presentation_event(struct cli_application *ctx, const struct morph_event
 
 		free(json);
 		return rc;
+	}
+
+	if (ev->name && !strcmp(ev->name, "tool.recovery")) {
+		nb_buf advice NB_CLEANUP(nb_buf_destroy) = {0};
+		int rc = cli_transcript_recovery(ev->data, &advice);
+		if (rc || !advice.len)
+			return rc;
+
+		if (ctx->presentation_mode == CLI_PRESENT_INTERACTIVE)
+			return cli_feed_notice_write(ctx, CLI_NOTICE_WARNING, "Tool recovery",
+						     nb_buf_cstr(&advice), NULL);
+
+		cli_output_printf(ctx, "recovery: ");
+		cli_presenter_print_safe_inline(ctx, nb_buf_cstr(&advice),
+						CLI_PRESENTER_EVENT_TEXT_MAX);
+		cli_output_printf(ctx, "\n");
+		return NB_OK;
 	}
 
 	/* Connection lifecycle belongs to the footer and its status panel. */

@@ -20,6 +20,7 @@
 #define CLI_ABOUT_ICON_LLM "\uf0e7"
 #define CLI_ABOUT_ICON_IMAGE "\ueada"
 #define CLI_ABOUT_ICON_VIDEO "\uead9"
+#define CLI_ABOUT_ICON_AUDIO "\uf001"
 #define CLI_ABOUT_ICON_REACT "\ueb37"
 #define CLI_ABOUT_ICON_MEMORY "\uf5dc"
 #define CLI_ABOUT_ICON_CONTEXT "\ueaba"
@@ -153,6 +154,11 @@ int cli_about_print(struct cli_application *ctx, const char *config_path)
 			  "      " ANSI_YELLOW "%s" ANSI_RESET " / %s\n",
 			  cfg.models.video.provider,
 			  cfg.models.video.model[0] ? cfg.models.video.model : "-");
+	cli_output_printf(ctx,
+			  "  " CLI_ABOUT_ICON_AUDIO " " ANSI_BOLD ANSI_GREEN "Audio" ANSI_RESET
+			  "      " ANSI_YELLOW "%s" ANSI_RESET " / %s\n",
+			  cfg.models.audio.provider[0] ? cfg.models.audio.provider : "-",
+			  cfg.models.audio.model[0] ? cfg.models.audio.model : "-");
 	cli_output_printf(ctx,
 			  "  " CLI_ABOUT_ICON_REACT " " ANSI_BOLD ANSI_GREEN "React" ANSI_RESET
 			  "      %d iters, %ds tool timeout\n",

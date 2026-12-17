@@ -8,6 +8,9 @@ struct cJSON;
 struct cli_model_snapshot {
 	int64_t session_id;
 	struct cJSON *data;
+	/* Set only on an explicit text selection. */
+	const char *raw;
+	int reset_text;
 };
 
 void cli_model_snapshot_cleanup(struct cli_model_snapshot *snapshot);

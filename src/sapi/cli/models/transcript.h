@@ -50,6 +50,7 @@ struct cli_transcript_model {
 };
 
 /* out must be NULL; destroy releases the model and its owned contents. */
+int cli_transcript_recovery(const struct cJSON *info, nb_buf *out);
 int cli_transcript_model_create(struct cli_transcript_model **out);
 void cli_transcript_model_destroy(struct cli_transcript_model *model);
 

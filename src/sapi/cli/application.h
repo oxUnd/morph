@@ -88,7 +88,7 @@ int cli_application_init(struct cli_application *ctx, struct nb_log *logger,
 			 const char *session_name, const char *resume_ref,
 			 enum cli_presentation_mode mode);
 void cli_application_run(struct cli_application *ctx);
-void cli_application_run_once(struct cli_application *ctx, const char *prompt);
+int cli_application_run_once(struct cli_application *ctx, const char *prompt);
 void cli_application_shutdown(struct cli_application *ctx);
 struct nt_application *cli_application_tui_borrow(struct cli_application *);
 /* Owner-thread publication after a synchronous command updates output. */

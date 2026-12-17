@@ -13,6 +13,7 @@
 #include "sapi/cli/services/session_restore.h"
 #include "sapi/cli/services/sessions.h"
 #include "sapi/cli/adapters/runtime/observer.h"
+#include "sapi/cli/adapters/runtime/video_tasks.h"
 #include <stdio.h>
 #include "sapi/cli/services/command_job.h"
 #include "sapi/cli/adapters/input/callbacks.h"
@@ -403,6 +404,7 @@ static int cli_application_initialize(struct cli_application *ctx, const char *c
 	options.ask_user_user_data = ctx;
 	options.operation_approval_cb = cli_approval_operation_callback;
 	options.operation_approval_user_data = ctx;
+	options.platform_tools_cb = cli_video_tasks_register;
 	options.enable_exec = 1;
 	options.enable_apply_patch = 1;
 	options.enable_config_validate = 1;
@@ -879,7 +881,7 @@ static void cli_application_emit_trace_json(struct cli_application *ctx, double 
 	cJSON_Delete(root);
 }
 
-void cli_application_run_once(struct cli_application *ctx, const char *prompt)
+int cli_application_run_once(struct cli_application *ctx, const char *prompt)
 {
 	struct cli_command_job job;
 	int64_t started;
@@ -890,7 +892,7 @@ void cli_application_run_once(struct cli_application *ctx, const char *prompt)
 	double elapsed;
 
 	if (!ctx || !prompt)
-		return;
+		return NB_ERR_INVAL;
 
 	started = nb_time_monotonic_ns();
 	cli_cancel_state_reset(ctx);
@@ -930,6 +932,8 @@ void cli_application_run_once(struct cli_application *ctx, const char *prompt)
 	elapsed = started > 0 && finished >= started ? (double)(finished - started) / 1e9 : 0.0;
 	if (ctx->trace_json)
 		cli_application_emit_trace_json(ctx, elapsed);
+
+	return job_rc;
 }
 
 /* Application resources outlive pages and terminal teardown. */

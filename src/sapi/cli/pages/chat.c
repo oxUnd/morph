@@ -1638,8 +1638,8 @@ static int cli_chat_page_submit(struct cli_chat_page *page, const char *text)
 			cli_presentation_command_end(ctx);
 	} else {
 		char *converted NB_CLEANUP(nb_charp_cleanup) = NULL;
-		int converted_count =
-			cli_composer_service_convert_paths_copy(&ctx->composer, input, &converted);
+		int converted_count = cli_composer_service_convert_paths_copy(
+			&ctx->composer, ctx->workdir, input, &converted);
 		if (converted_count < 0)
 			return converted_count;
 
@@ -1762,8 +1762,8 @@ static int cli_chat_page_action(void *data,
 
 		struct cli_application *ctx = cli_application_from_controller(&page->base);
 		char *converted NB_CLEANUP(nb_charp_cleanup) = NULL;
-		int rc = cli_composer_service_convert_paths_copy(&ctx->composer, action->text,
-								 &converted);
+		int rc = cli_composer_service_convert_paths_copy(&ctx->composer, ctx->workdir,
+								 action->text, &converted);
 		if (rc < 0)
 			return rc;
 

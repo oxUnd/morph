@@ -13,6 +13,7 @@ extern "C" {
 #include "sapi/cli/presentation/tree.h"
 #include "sapi/cli/presentation/style.h"
 #include "sapi/cli/models/composer.h"
+#include "sapi/cli/models/jobs.h"
 #include "sapi/cli/services/composer.h"
 #include <nb/file.h>
 #include "event/event.h"
@@ -93,9 +94,11 @@ TEST(CliCommandRegistryTest, DefaultsToWorkerAndRoutesMixedCommandsByArguments)
 {
 	const struct cli_command unclassified = {};
 	EXPECT_EQ(cli_command_runs_on_owner(&unclassified, "/future-command"), 0);
-	for (const char *input : {"/mcp connect slow", "/mcp resources slow", "/compress",
-	     "/cp", "/ext install github:owner/repo", "/history --diagnose",
-	     "/permissions status", "/model status", "/model", "/m", "/model image", "/model mode", "/memory show", "/sync now", "/recap"}) {
+	for (const char *input :
+	     {"/jobs", "/attach clip.mp4", "/video-jobs list", "/mcp connect slow",
+	      "/mcp resources slow", "/compress", "/cp", "/ext install github:owner/repo",
+	      "/history --diagnose", "/permissions status", "/model status", "/model", "/m",
+	      "/model image", "/model mode", "/memory show", "/sync now", "/recap"}) {
 		const struct cli_command *command = cli_command_find_input_borrow(input);
 		ASSERT_NE(command, nullptr) << input;
 		EXPECT_EQ(cli_command_runs_on_owner(command, input), 0) << input;
@@ -929,14 +932,58 @@ TEST(CliMediaInputTest, ComposerKeepsImageReferencesAndAtomicBoundaries)
 	escaped.replace(escaped.find(' '), 1, "\\ ");
 	std::string input = "before\n\t\"" + path + "\"  " + escaped + "\nafter";
 	char *converted = nullptr;
-	ASSERT_EQ(cli_composer_service_convert_paths_copy(&composer, input.c_str(), &converted), 2);
+	ASSERT_EQ(cli_composer_service_convert_paths_copy(&composer, nullptr, input.c_str(),
+							  &converted),
+		  2);
 	ASSERT_NE(converted, nullptr);
 	char *saved = converted;
-	EXPECT_EQ(cli_composer_service_convert_paths_copy(&composer, "", &converted),
+	EXPECT_EQ(cli_composer_service_convert_paths_copy(&composer, nullptr, "", &converted),
 		  NB_ERR_EXISTS);
 	EXPECT_EQ(converted, saved);
 	EXPECT_STREQ(converted, "before\n\t[IMAGE#3]  [IMAGE#4]\nafter");
 	free(converted);
 	cli_composer_model_cleanup(&composer);
 	std::filesystem::remove_all(directory);
+}
+
+TEST(CliMediaInputTest, ClipsExpandInOrderWithIndependentCountersAndAtomicDeletion)
+{
+	cli_composer_model composer NB_CLEANUP(cli_composer_model_cleanup) = {};
+	ASSERT_EQ(cli_composer_model_init(&composer), NB_OK);
+	const char *label = nullptr;
+	ASSERT_EQ(cli_composer_model_add_media(&composer, "Audio", "/a b.wav", 0, 0, &label),
+		  NB_OK);
+	EXPECT_STREQ(label, "[AUDIO#1]");
+	ASSERT_EQ(cli_composer_model_add_media(&composer, "Video", "/c.mov", 0, 0, &label), NB_OK);
+	EXPECT_STREQ(label, "[VIDEO#1]");
+	char *expanded NB_CLEANUP(nb_charp_cleanup) =
+		cli_composer_model_expand_copy(&composer, "[VIDEO#1] with [AUDIO#1]");
+	EXPECT_STREQ(expanded, "[VIDEO#1] [Video: /c.mov] with [AUDIO#1] [Audio: /a b.wav]");
+	int start = -1, end = -1;
+	EXPECT_EQ(cli_composer_model_image_span(&composer, "A[AUDIO#1]", 10, 1, &start, &end), 1);
+	EXPECT_EQ(start, 1);
+	EXPECT_EQ(end, 10);
+}
+
+TEST(CliJobsTest, MonitorLossSurvivesProcessCompletionAndIsScopedToOneJob)
+{
+	struct cli_jobs *jobs = nullptr;
+	ASSERT_EQ(cli_jobs_model_create(&jobs), NB_OK);
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(
+		R"({"session_id":"proc_one","status":"running","kind":"output_gap",
+		    "omitted_events":7,"line_truncated":true})");
+	cJSON *finished NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"session_id":"proc_one","status":"exited"})");
+	cJSON *other NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(R"({"session_id":"proc_two"})");
+	EXPECT_EQ(cli_jobs_model_remember(jobs, record), NB_OK);
+	cli_jobs_model_note_monitor(jobs, record);
+	EXPECT_EQ(cli_jobs_model_remember(jobs, finished), NB_OK);
+	EXPECT_EQ(cli_jobs_model_annotate(jobs, finished), NB_OK);
+	EXPECT_EQ(cli_jobs_model_annotate(jobs, other), NB_OK);
+	cli_jobs_model_cleanup(jobs);
+	const cJSON *loss = cJSON_GetObjectItem(finished, "monitor_loss");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(loss, "omitted_events")), 7);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(loss, "output_gaps")), 1);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(loss, "truncated_lines")), 1);
+	EXPECT_FALSE(cJSON_HasObjectItem(other, "monitor_loss"));
 }

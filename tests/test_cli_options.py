@@ -7,6 +7,8 @@ import tempfile
 import subprocess
 import sys
 
+from test_cli_runtime_options import check_runtime_options
+
 
 def run(binary, *args):
     return subprocess.run(
@@ -96,6 +98,7 @@ def main():
         require("memory.enabled" in result.stderr, result.stderr)
         require(str(hooks) not in result.stderr, result.stderr)
 
+    check_runtime_options(binary)
     return 0
 
 

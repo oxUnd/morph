@@ -124,6 +124,59 @@ void cli_jobs_model_set_session(struct cli_jobs *jobs, int64_t session_id)
 	}
 }
 
+void cli_jobs_model_note_monitor(struct cli_jobs *jobs, const cJSON *record)
+{
+	const char *id = cli_jobs_job_string(record, "session_id");
+	if (!jobs || !*id)
+		return;
+
+	for (size_t i = 0; i < jobs->entries.len; i++) {
+		struct cli_jobs_job *job = nb_vec_at(&jobs->entries, i);
+		if (strcmp(cli_jobs_job_string(job->data, "session_id"), id))
+			continue;
+
+		const cJSON *omitted = cJSON_GetObjectItemCaseSensitive(record, "omitted_events");
+		if (cJSON_IsNumber(omitted) && omitted->valueint > 0)
+			job->omitted += (uint64_t)omitted->valueint;
+
+		if (!strcmp(cli_jobs_job_string(record, "kind"), "output_gap"))
+			job->gaps++;
+
+		if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(record, "line_truncated")))
+			job->truncated_lines++;
+
+		jobs->revision++;
+		return;
+	}
+}
+
+int cli_jobs_model_annotate(const struct cli_jobs *jobs, cJSON *process)
+{
+	const char *id = cli_jobs_job_string(process, "session_id");
+	if (!jobs || !*id)
+		return NB_OK;
+
+	for (size_t i = 0; i < jobs->entries.len; i++) {
+		const struct cli_jobs_job *job = nb_vec_at(&jobs->entries, i);
+		if (strcmp(cli_jobs_job_string(job->data, "session_id"), id))
+			continue;
+
+		if (!job->omitted && !job->gaps && !job->truncated_lines)
+			return NB_OK;
+
+		cJSON *loss = cJSON_AddObjectToObject(process, "monitor_loss");
+		if (!loss ||
+		    !cJSON_AddNumberToObject(loss, "omitted_events", (double)job->omitted) ||
+		    !cJSON_AddNumberToObject(loss, "output_gaps", (double)job->gaps) ||
+		    !cJSON_AddNumberToObject(loss, "truncated_lines", (double)job->truncated_lines))
+			return NB_ERR_NOMEM;
+
+		break;
+	}
+
+	return NB_OK;
+}
+
 int cli_jobs_model_remember(struct cli_jobs *jobs, const cJSON *data)
 {
 	struct cli_jobs_job *job;

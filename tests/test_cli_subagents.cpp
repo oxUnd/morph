@@ -734,3 +734,25 @@ TEST(CliSubagentsTest, ReasoningIsQuietByDefaultAndFullyScrollableInDetailsWitho
 		EXPECT_EQ(emoji_count, 4000u);
 	}
 }
+
+TEST(CliSubagentsTest, InterruptionTargetsOnlyTheDisplayedChildTurn)
+{
+	auto thread = make_thread("/root/worker");
+	ASSERT_NE(thread, nullptr);
+	const auto replay = [&](const char *name, const char *turn, int sequence) {
+		const std::string json =
+			std::string("{\"name\":\"") + name + "\",\"turn_id\":\"" + turn +
+			"\",\"data\":{\"agent_id\":\"/root/worker\",\"agent_event_sequence\":" +
+			std::to_string(sequence) + "}}";
+		return cli_subagents_thread_replay(thread.get(), json.c_str());
+	};
+	ASSERT_EQ(replay("react.turn.begin", "first", 1), NB_OK);
+	EXPECT_STREQ(thread->turn_id, "first");
+	ASSERT_EQ(replay("react.turn.begin", "followup", 3), NB_OK);
+	ASSERT_EQ(replay("react.turn.end", "first", 2), NB_OK);
+	EXPECT_STREQ(thread->turn_id, "followup");
+	ASSERT_EQ(replay("react.turn.end", "followup", 4), NB_OK);
+	EXPECT_STREQ(thread->turn_id, "");
+	ASSERT_EQ(replay("react.turn.begin", "", 5), NB_OK);
+	EXPECT_STREQ(thread->turn_id, "");
+}

@@ -687,7 +687,14 @@ static int cli_wizard_save_setup(struct cli_setup_state *state, const char *path
 		if (i == CLI_SETUP_TEXT || i == CLI_SETUP_VISION)
 			nb_buf_printf(&patch, "retry_count = %d\n", entry->retry_count);
 
+		if (i == CLI_SETUP_IMAGE)
+			nb_buf_printf(&patch,
+				      "connect_timeout_seconds = %d\nidle_timeout_seconds = %d\n",
+				      entry->connect_timeout_seconds, entry->idle_timeout_seconds);
+
 		if (i == CLI_SETUP_VIDEO) {
+			nb_buf_printf(&patch, "poll_idle_timeout_seconds = %d\n",
+				      entry->poll_idle_timeout_seconds);
 			if (entry->poll_interval_seconds > 0)
 				nb_buf_printf(&patch, "poll_interval_seconds = %d\n",
 					      entry->poll_interval_seconds);
@@ -849,11 +856,61 @@ int cli_setup_reconfigure(struct cli_application *ctx, const char *path, FILE *i
 	return cli_wizard_setup_run(ctx, path, input, output, 1);
 }
 
+static int cli_wizard_model_patch(const char *path, const char *file)
+{
+	nb_buf target NB_CLEANUP(nb_buf_destroy) = {0};
+	nb_buf patch NB_CLEANUP(nb_buf_destroy) = {0};
+	nb_buf original NB_CLEANUP(nb_buf_destroy) = {0};
+	char *merged NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc = nb_path_expand(&target, path, NULL);
+	if (!rc)
+		rc = nb_file_read_all(nb_buf_cstr(&target), &original, 0, NULL);
+
+	if (!rc)
+		rc = nb_file_read_all(file, &patch, CONFIG_MODEL_OPTIONS_TOML_MAX, NULL);
+
+	if (rc)
+		return rc;
+
+	if (strlen(nb_buf_cstr(&patch)) != patch.len ||
+	    strlen(nb_buf_cstr(&original)) != original.len)
+		return NB_ERR_FORMAT;
+
+	nb_toml *doc NB_CLEANUP(nb_toml_cleanup) =
+		nb_toml_parse(nb_str_from_cstr(nb_buf_cstr(&patch)), NULL);
+	const nb_toml_value *root = doc ? nb_toml_root(doc) : NULL;
+	if (!root || nb_toml_table_size(root) != 1 ||
+	    nb_toml_type_of(nb_toml_table_get_cstr(root, "model")) != NB_TOML_TABLE) {
+		fputs("Supply a TOML file containing only model settings.\n", stderr);
+		return NB_ERR_INVAL;
+	}
+
+	rc = cli_setup_config_merge_copy(nb_buf_cstr(&original), nb_buf_cstr(&patch), &merged);
+	struct config_validation_error error = {0};
+	if (!rc) {
+		rc = config_validate_text(merged, &error);
+		if (rc && error.message[0])
+			fprintf(stderr, "Invalid merged configuration at %s: %s\n",
+				error.path[0] ? error.path : "model", error.message);
+	}
+
+	if (!rc && strcmp(nb_buf_cstr(&original), merged))
+		rc = cli_wizard_publish_setup(nb_buf_cstr(&target), nb_buf_cstr(&original), merged,
+					      stderr);
+
+	if (!rc)
+		fputs("Model settings validated and saved.\n", stderr);
+
+	return rc;
+}
+
 int cli_setup_command(struct cli_application *ctx, int argc, char **argv, const char *path)
 {
+	const char *patch = NULL;
 	for (int i = 0; i < argc; i++) {
 		if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-			fputs("Usage: morph setup [-c PATH]\n"
+			fputs("Usage: morph setup [-c PATH] [--model-patch FILE]\n"
+			      "Merge model aliases, capabilities and settings from TOML, or\n"
 			      "Choose a role, configure its models, save and exit.\n",
 			      stdout);
 			return 0;
@@ -862,6 +919,8 @@ int cli_setup_command(struct cli_application *ctx, int argc, char **argv, const 
 		if ((strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--config") == 0) &&
 		    i + 1 < argc)
 			path = argv[++i];
+		else if (!strcmp(argv[i], "--model-patch") && !patch && i + 1 < argc)
+			patch = argv[++i];
 		else if (strncmp(argv[i], "--config=", 9) == 0 && argv[i][9])
 			path = argv[i] + 9;
 		else {
@@ -870,7 +929,9 @@ int cli_setup_command(struct cli_application *ctx, int argc, char **argv, const 
 		}
 	}
 
-	int rc = cli_setup_reconfigure(ctx, path ? path : "~/.morph/config.toml", stdin, stderr);
+	const char *target = path ? path : "~/.morph/config.toml";
+	int rc = patch ? cli_wizard_model_patch(target, patch)
+		       : cli_setup_reconfigure(ctx, target, stdin, stderr);
 	if (rc == NB_ERR_CANCELLED) {
 		fputs("Setup canceled. No configuration was saved.\n", stderr);
 		return 1;

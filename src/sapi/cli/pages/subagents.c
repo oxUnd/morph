@@ -679,12 +679,14 @@ static int cli_subagents_update(void *data, const struct nt_event *event)
 			rc = nt_component_state_set_bool(page->ui.editing, true);
 			return rc ? rc : NT_NAVIGATION_CHANGED;
 		} else {
-			int rc = cli_agents_interrupt(ctx, feed->thread->id);
+			int rc = cli_agents_interrupt(ctx, feed->thread->id, feed->thread->turn_id);
 			nb_buf_clear(&feed->message);
 			(void)nb_buf_append_cstr(
 				&feed->message,
-				rc ? nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc)
-				   : "Interrupt requested");
+				rc == NB_ERR_STALE
+					? "Turn changed or unavailable. Refresh the agent."
+				: rc ? nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc)
+				     : "Interrupt requested");
 		}
 	}
 

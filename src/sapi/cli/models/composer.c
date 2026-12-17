@@ -14,6 +14,7 @@ struct cli_composer_model_input_image {
 	char *path;
 	int width;
 	int height;
+	const char *type;
 	char label[CLI_COMPOSER_MODEL_IMAGE_LABEL_MAX];
 };
 
@@ -42,42 +43,57 @@ void cli_composer_model_cleanup(struct cli_composer_model *composer)
 		free(image->path);
 
 	nb_vec_cleanup(&composer->images);
+	nb_buf_destroy(&composer->attachments);
 }
 
 int cli_composer_model_add_image_resolved(struct cli_composer_model *composer,
 					  const char *absolute_path, int width, int height,
 					  const char **label)
 {
-	struct cli_composer_model_input_image *image;
-	char *path;
+	return cli_composer_model_add_media(composer, "Image", absolute_path, width, height, label);
+}
 
-	if (!composer || !absolute_path || !absolute_path[0] || !label)
+int cli_composer_model_add_media(struct cli_composer_model *composer, const char *type,
+				 const char *absolute_path, int width, int height,
+				 const char **label)
+{
+	if (!composer || !type || !absolute_path || !absolute_path[0] || !label ||
+	    strpbrk(absolute_path, "\r\n"))
 		return NB_ERR_INVAL;
 
-	if (width <= 0 || height <= 0)
+	int video = !strcmp(type, "Video");
+	int audio = !strcmp(type, "Audio");
+	if (!video && !audio && (strcmp(type, "Image") || width <= 0 || height <= 0))
 		return NB_ERR_INVAL;
 
-	if (composer->next_image == SIZE_MAX) {
+	size_t *counter = video	  ? &composer->next_video
+			  : audio ? &composer->next_audio
+				  : &composer->next_image;
+	if (*counter == SIZE_MAX)
 		return NB_ERR_RANGE;
-	}
 
-	path = strdup(absolute_path);
+	char *path NB_CLEANUP(nb_charp_cleanup) = strdup(absolute_path);
 	if (!path)
 		return NB_ERR_NOMEM;
 
-	image = nb_vec_push(&composer->images);
-	if (!image) {
-		free(path);
-		return NB_ERR_NOMEM;
-	}
+	if (!composer->images.elem_size)
+		nb_vec_init(&composer->images, sizeof(struct cli_composer_model_input_image));
 
-	image->path = path;
+	struct cli_composer_model_input_image *image = nb_vec_push(&composer->images);
+	if (!image)
+		return NB_ERR_NOMEM;
+
+	image->path = nb_charp_steal(&path);
 	image->width = width;
 	image->height = height;
-	composer->next_image++;
-	snprintf(image->label, sizeof(image->label), "[IMAGE#%zu]", composer->next_image);
+	image->type = video ? "Video" : audio ? "Audio" : "Image";
+	snprintf(image->label, sizeof(image->label), "[%s#%zu]",
+		 video	 ? "VIDEO"
+		 : audio ? "AUDIO"
+			 : "IMAGE",
+		 ++*counter);
 	*label = image->label;
-	return 0;
+	return NB_OK;
 }
 
 void cli_composer_model_visit_images(struct cli_composer_model *composer, const char *input,
@@ -89,7 +105,7 @@ void cli_composer_model_visit_images(struct cli_composer_model *composer, const 
 	     _i_ < nb_vec_len(&composer->images) &&
 	     (image = (struct cli_composer_model_input_image *)nb_vec_at(&composer->images, _i_));
 	     _i_++) {
-		if (strstr(input, image->label))
+		if (!strcmp(image->type, "Image") && strstr(input, image->label))
 			visit(data, image->width, image->height);
 	}
 }
@@ -126,7 +142,7 @@ char *cli_composer_model_expand_copy(struct cli_composer_model *composer, const 
 		}
 
 		(void)nb_buf_append(&result, cursor, (size_t)(next - cursor));
-		(void)nb_buf_printf(&result, "%s [Image: %s]", matched->label, matched->path);
+		nb_buf_printf(&result, "%s [%s: %s]", matched->label, matched->type, matched->path);
 		cursor = next + strlen(matched->label);
 	}
 

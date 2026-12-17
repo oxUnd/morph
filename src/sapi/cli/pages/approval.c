@@ -86,10 +86,22 @@ static int cli_approval_prompt_approval(struct cli_application *ctx, const char 
 	return v;
 }
 
-static enum hitl_verdict cli_approval_json_hitl_approval(struct cli_application *ctx,
-							 const char *tool_name,
-							 const char *tool_args)
+static int cli_approval_json_add_optional_string(cJSON *object, const char *name, const char *value)
 {
+	if (!value || !value[0])
+		return 0;
+
+	if (!cJSON_AddStringToObject(object, name, value))
+		return NB_ERR_NOMEM;
+
+	return 0;
+}
+
+static enum hitl_verdict cli_approval_json_hitl_approval(struct cli_application *ctx,
+							 const struct tool_operation *source)
+{
+	const char *tool_name = source->tool_name;
+	const char *tool_args = source->details_json;
 	static const char *const allowed[] = {"allow", "always", "deny"};
 	cJSON *request = cJSON_CreateObject();
 	char decision[16];
@@ -99,7 +111,11 @@ static enum hitl_verdict cli_approval_json_hitl_approval(struct cli_application 
 		return HITL_DENY;
 
 	if (!cJSON_AddStringToObject(request, "tool_name", tool_name ? tool_name : "") ||
-	    !cJSON_AddStringToObject(request, "arguments_json", tool_args ? tool_args : "{}")) {
+	    !cJSON_AddStringToObject(request, "arguments_json", tool_args ? tool_args : "{}") ||
+	    cli_approval_json_add_optional_string(request, "agent_id", source->agent_id) ||
+	    cli_approval_json_add_optional_string(request, "source_turn_id",
+						  source->source_turn_id) ||
+	    cli_approval_json_add_optional_string(request, "reason", source->reason)) {
 		cJSON_Delete(request);
 		return HITL_DENY;
 	}
@@ -117,16 +133,9 @@ static enum hitl_verdict cli_approval_json_hitl_approval(struct cli_application 
 	return HITL_APPROVE;
 }
 
-struct cli_approval_hitl_call {
-	const char *tool_name;
-	const char *tool_args;
-};
-
 static int cli_approval_hitl_on_owner(struct cli_application *ctx, void *opaque)
 {
-	const struct cli_approval_hitl_call *call = opaque;
-
-	return (int)cli_approval_tool_callback(call->tool_name, call->tool_args, ctx);
+	return (int)cli_approval_tool_review(ctx, opaque);
 }
 
 struct cli_approval_operation_call {
@@ -234,9 +243,24 @@ static void cli_approval_card_field(struct cli_application *ctx, size_t width, c
 	free(safe);
 }
 
-void cli_approval_render_tool(struct cli_application *ctx, const char *tool_name,
-			      const char *tool_args)
+static void cli_approval_source(struct cli_application *ctx, size_t width,
+				const struct tool_operation *source)
 {
+	if (source->agent_id && *source->agent_id)
+		cli_approval_card_field(ctx, width, "Agent", source->agent_id, ANSI_BOLD);
+
+	if (source->source_turn_id && *source->source_turn_id)
+		cli_approval_card_field(ctx, width, "Turn", source->source_turn_id, ANSI_DIM);
+
+	if (source->reason && *source->reason)
+		cli_approval_card_field(ctx, width, "Reason", source->reason, ANSI_BOLD);
+}
+
+static void cli_approval_render_review(struct cli_application *ctx,
+				       const struct tool_operation *source)
+{
+	const char *tool_name = source->tool_name;
+	const char *tool_args = source->details_json;
 	size_t width =
 		ctx->presentation_mode == CLI_PRESENT_INTERACTIVE ? cli_approval_card_width() : 0u;
 
@@ -249,6 +273,7 @@ void cli_approval_render_tool(struct cli_application *ctx, const char *tool_name
 		cli_output_printf(ctx, "approval: ");
 
 	cli_approval_card_field(ctx, width, width ? "Tool" : NULL, tool_name, ANSI_BOLD);
+	cli_approval_source(ctx, width, source);
 	if (tool_args && *tool_args && strcmp(tool_args, "{}") != 0) {
 		if (!width)
 			cli_output_printf(ctx, "args: ");
@@ -260,18 +285,29 @@ void cli_approval_render_tool(struct cli_application *ctx, const char *tool_name
 		cli_approval_card_rule(ctx, width, NULL);
 }
 
-enum hitl_verdict cli_approval_tool_callback(const char *tool_name, const char *tool_args,
-					     void *user_data)
+void cli_approval_render_tool(struct cli_application *ctx, const char *name, const char *args)
 {
-	struct cli_application *ctx = user_data;
-	if (!ctx)
+	const struct tool_operation source = {.tool_name = name, .details_json = args};
+	cli_approval_render_review(ctx, &source);
+}
+
+enum hitl_verdict cli_approval_tool_callback(const char *name, const char *args, void *data)
+{
+	const struct tool_operation source = {.tool_name = name, .details_json = args};
+	return cli_approval_tool_review(data, &source);
+}
+
+enum hitl_verdict cli_approval_tool_review(struct cli_application *ctx,
+					   const struct tool_operation *source)
+{
+	if (!ctx || !source)
 		return HITL_DENY;
 
 	if (ctx->presentation_mode == CLI_PRESENT_EVENTS_JSON)
-		return cli_approval_json_hitl_approval(ctx, tool_name, tool_args);
+		return cli_approval_json_hitl_approval(ctx, source);
 
 	if (ctx->presentation_mode == CLI_PRESENT_INTERACTIVE && !cli_event_queue_is_owner(ctx)) {
-		int decision = cli_approval_request(ctx, NULL, tool_name, tool_args, NULL);
+		int decision = cli_approval_request(ctx, source, 0, NULL);
 		return decision == 2 ? HITL_ALWAYS : decision == 1 ? HITL_APPROVE : HITL_DENY;
 	}
 
@@ -279,7 +315,7 @@ enum hitl_verdict cli_approval_tool_callback(const char *tool_name, const char *
 		return HITL_DENY;
 
 	if (ctx->events && !cli_event_queue_is_owner(ctx)) {
-		struct cli_approval_hitl_call call = {tool_name, tool_args};
+		struct tool_operation call = *source;
 
 		return (enum hitl_verdict)cli_event_queue_call_owner(
 			ctx, cli_approval_hitl_on_owner, &call);
@@ -287,9 +323,9 @@ enum hitl_verdict cli_approval_tool_callback(const char *tool_name, const char *
 
 	cli_cancel_monitor_clear(ctx);
 	cli_presentation_prepare_prompt(ctx);
-	cli_approval_render_tool(ctx, tool_name, tool_args);
+	cli_approval_render_review(ctx, source);
 
-	int v = cli_approval_prompt_approval(ctx, tool_name, 0, 0);
+	int v = cli_approval_prompt_approval(ctx, source->tool_name, 0, 0);
 	if (v == 2)
 		return HITL_ALWAYS;
 
@@ -390,17 +426,6 @@ static const char *cli_approval_operation_scope_label(enum tool_operation_kind k
 	return "Scope";
 }
 
-static int cli_approval_json_add_optional_string(cJSON *object, const char *name, const char *value)
-{
-	if (!value || !value[0])
-		return 0;
-
-	if (!cJSON_AddStringToObject(object, name, value))
-		return NB_ERR_NOMEM;
-
-	return 0;
-}
-
 static enum tool_operation_verdict
 cli_approval_json_operation_approval(struct cli_application *ctx, const struct tool_operation *op)
 {
@@ -430,6 +455,8 @@ cli_approval_json_operation_approval(struct cli_application *ctx, const struct t
 	    cli_approval_json_add_optional_string(request, "access",
 						  tool_path_access_name(op->path_access)) != 0 ||
 	    cli_approval_json_add_optional_string(request, "tool_name", op->tool_name) != 0 ||
+	    cli_approval_json_add_optional_string(request, "agent_id", op->agent_id) ||
+	    cli_approval_json_add_optional_string(request, "source_turn_id", op->source_turn_id) ||
 	    cli_approval_json_add_optional_string(request, "principal", op->principal) != 0 ||
 	    cli_approval_json_add_optional_string(request, "action", op->action) != 0 ||
 	    cli_approval_json_add_optional_string(request, "target", op->target) != 0 ||
@@ -499,8 +526,7 @@ void cli_approval_render_operation(struct cli_application *ctx, const struct too
 		cli_approval_card_field(ctx, width, "Applies to", "All tools and commands",
 					ANSI_BOLD);
 
-	if (op->reason && *op->reason)
-		cli_approval_card_field(ctx, width, "Reason", op->reason, ANSI_BOLD);
+	cli_approval_source(ctx, width, op);
 
 	if (op->kind == TOOL_OP_COMMAND) {
 		if (op->action)
@@ -577,7 +603,7 @@ enum tool_operation_verdict cli_approval_operation_callback(const struct tool_op
 		return cli_approval_json_operation_approval(ctx, op);
 
 	if (ctx->presentation_mode == CLI_PRESENT_INTERACTIVE && !cli_event_queue_is_owner(ctx)) {
-		int decision = cli_approval_request(ctx, op, NULL, NULL, NULL);
+		int decision = cli_approval_request(ctx, op, 1, NULL);
 		return decision == 3   ? TOOL_OP_ALWAYS
 		       : decision == 2 ? TOOL_OP_SESSION
 		       : decision == 1 ? TOOL_OP_ALLOW
@@ -616,7 +642,7 @@ enum tool_operation_verdict cli_approval_operation_callback(const struct tool_op
 
 struct cli_approval_request {
 	const struct tool_operation *operation;
-	const char *tool_name, *tool_args;
+	const struct tool_operation *source;
 	const struct nb_cancel *cancel;
 };
 
@@ -645,8 +671,8 @@ static void cli_approval_native_complete(struct cli_application *ctx, int result
 	struct cli_approval_pending *pending = data;
 	const struct tool_operation *op = pending->request->operation;
 	int scoped = op != NULL;
-	const char *subject =
-		op ? cli_approval_operation_approval_subject(op) : pending->request->tool_name;
+	const char *subject = op ? cli_approval_operation_approval_subject(op)
+				 : pending->request->source->tool_name;
 	int decision = !result && index < (size_t)pending->count ? pending->verdicts[index] : 0;
 	if (decision) {
 		cli_output_printf(ctx, ANSI_GREEN CLI_FEED_DONE " Approved" ANSI_RESET " (");
@@ -687,7 +713,7 @@ static int cli_approval_native_start(struct cli_application *ctx, void *data,
 	if (op)
 		cli_approval_render_operation(ctx, op);
 	else
-		cli_approval_render_tool(ctx, request->tool_name, request->tool_args);
+		cli_approval_render_review(ctx, request->source);
 
 	const char *items[4] = {"Yes once"};
 	pending->verdicts[pending->count++] = 1;
@@ -720,14 +746,14 @@ static int cli_approval_native_start(struct cli_application *ctx, void *data,
 	return rc;
 }
 
-int cli_approval_request(struct cli_application *ctx, const struct tool_operation *operation,
-			 const char *tool_name, const char *tool_args,
-			 const struct nb_cancel *cancel)
+int cli_approval_request(struct cli_application *ctx, const struct tool_operation *source,
+			 int scoped, const struct nb_cancel *cancel)
 {
-	struct cli_approval_request request = {.operation = operation,
-					       .tool_name = tool_name,
-					       .tool_args = tool_args,
-					       .cancel = cancel};
+	struct cli_approval_request request = {
+		.operation = scoped ? source : NULL,
+		.source = source,
+		.cancel = cancel,
+	};
 	int decision =
 		cli_event_queue_call_owner_deferred(ctx, cli_approval_native_start, &request);
 	return decision < 0 ? 0 : decision;

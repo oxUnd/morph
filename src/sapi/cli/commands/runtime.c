@@ -662,6 +662,54 @@ static int cli_runtime_command_save(struct cli_application *ctx, int argc, char 
 	return 0;
 }
 
+static int cli_runtime_concurrency(struct cli_application *ctx,
+				   const struct config_concurrency *limits)
+{
+	for (int i = 0; i < limits->group_count; i++) {
+		const struct config_concurrency_group *group = &limits->groups[i];
+		struct cli_output_field fields[] = {
+			{.label = "name", .text = group->name},
+			{.label = "max_concurrency",
+			 .kind = CLI_OUTPUT_FIELD_INT,
+			 .integer = group->max_concurrency},
+			{.label = "max_queue_size",
+			 .kind = CLI_OUTPUT_FIELD_INT,
+			 .integer = group->max_queue_size},
+			{.label = "queue_timeout_seconds",
+			 .kind = CLI_OUTPUT_FIELD_INT,
+			 .integer = group->queue_timeout_seconds},
+			{.label = "scope", .text = group->host ? "host" : "process"},
+		};
+		struct cli_output_section section = {.title = "concurrency.groups",
+						     .fields = fields,
+						     .field_count =
+							     sizeof(fields) / sizeof(fields[0])};
+		int rc = cli_command_output_sections(ctx, &section, 1);
+		if (rc)
+			return rc;
+	}
+
+	for (int i = 0; i < limits->tool_count; i++) {
+		const struct config_concurrency_tool *tool = &limits->tools[i];
+		struct cli_output_field fields[] = {
+			{.label = "name", .text = tool->name},
+			{.label = "group", .text = tool->group},
+			{.label = "max_concurrency",
+			 .kind = CLI_OUTPUT_FIELD_INT,
+			 .integer = tool->max_concurrency},
+		};
+		struct cli_output_section section = {.title = "concurrency.tools",
+						     .fields = fields,
+						     .field_count =
+							     sizeof(fields) / sizeof(fields[0])};
+		int rc = cli_command_output_sections(ctx, &section, 1);
+		if (rc)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
 static int cli_runtime_command_config(struct cli_application *ctx, int argc, char **argv)
 {
 	const struct config *config = runtime_config_borrow(ctx->runtime);
@@ -686,28 +734,43 @@ static int cli_runtime_command_config(struct cli_application *ctx, int argc, cha
 		{.label = "provider", .text = config->models.vision.provider},
 		{.label = "model", .text = config->models.vision.model},
 		{.label = "api_base", .text = config->models.vision.api_base},
+		{.label = "timeout_seconds", .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.vision.timeout_seconds},
 		{.label = "context_limit", .kind = CLI_OUTPUT_FIELD_INT,
 		 .integer = config->models.vision.context_limit},
 	};
 	struct cli_output_field image[] = {
 		{.label = "provider", .text = config->models.image.provider},
 		{.label = "adapter",
-		 .text = config->models.image.adapter[0] ? config->models.image.adapter
-							 : "(auto)"},
+		 .text = config->models.image.adapter[0] ? config->models.image.adapter : "(auto)"},
 		{.label = "model", .text = config->models.image.model},
 		{.label = "api_base", .text = config->models.image.api_base},
-		{.label = "context_limit", .kind = CLI_OUTPUT_FIELD_INT,
-		 .integer = config->models.image.context_limit},
+		{.label = "timeout_seconds", .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.image.timeout_seconds},
+		{.label = "connect_timeout_seconds",
+		 .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.image.connect_timeout_seconds},
+		{.label = "idle_timeout_seconds",
+		 .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.image.idle_timeout_seconds},
 	};
 	struct cli_output_field video[] = {
 		{.label = "provider", .text = config->models.video.provider},
 		{.label = "adapter",
-		 .text = config->models.video.adapter[0] ? config->models.video.adapter
-							 : "(auto)"},
+		 .text = config->models.video.adapter[0] ? config->models.video.adapter : "(auto)"},
 		{.label = "model", .text = config->models.video.model},
 		{.label = "api_base", .text = config->models.video.api_base},
-		{.label = "context_limit", .kind = CLI_OUTPUT_FIELD_INT,
-		 .integer = config->models.video.context_limit},
+		{.label = "timeout_seconds", .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.video.timeout_seconds},
+		{.label = "poll_interval_seconds",
+		 .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.video.poll_interval_seconds},
+		{.label = "poll_idle_timeout_seconds",
+		 .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.video.poll_idle_timeout_seconds},
+		{.label = "poll_timeout_seconds",
+		 .kind = CLI_OUTPUT_FIELD_INT,
+		 .integer = config->models.video.poll_timeout_seconds},
 	};
 	struct cli_output_field audio[] = {
 		{.label = "provider", .text = config->models.audio.provider},
@@ -943,6 +1006,10 @@ static int cli_runtime_command_config(struct cli_application *ctx, int argc, cha
 		}
 		free(readonly_items);
 	}
+	int limits_rc = cli_runtime_concurrency(ctx, &config->concurrency);
+	if (limits_rc)
+		return limits_rc;
+
 	(void)cli_command_output_sections(ctx, after_tools,
 					  sizeof(after_tools) / sizeof(after_tools[0]));
 	for (int i = 0; i < config->mcp.server_count; i++) {
