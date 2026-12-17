@@ -1,7 +1,7 @@
 import { FileText, Image as ImageIcon, Music2, Plus, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMessages, valueLabel } from "@/i18n";
-import { type CanvasItem, canvasOutputType } from "@/lib/canvas";
+import { type CanvasDocument, type CanvasItem, canvasOutputType } from "@/lib/canvas";
 import { type CanvasGeneration, canvasInputLabel } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
@@ -20,6 +20,30 @@ export function itemIcon(item: CanvasItem) {
           : FileText;
 }
 
+export function workflowInputs(document: CanvasDocument, target: string) {
+  const connected = new Set<string>();
+  const successors = new Map<string, string[]>();
+  for (const edge of document.edges ?? []) {
+    if (edge.target === target) connected.add(edge.source);
+    const targets = successors.get(edge.source) ?? [];
+    targets.push(edge.target);
+    successors.set(edge.source, targets);
+  }
+  const downstream = new Set([target]);
+  for (const id of downstream) for (const child of successors.get(id) ?? []) downstream.add(child);
+  return { connected, downstream };
+}
+
+export function addWorkflowInput(document: CanvasDocument, target: string, item: CanvasItem) {
+  return {
+    ...document,
+    edges: [
+      ...(document.edges ?? []),
+      { id: crypto.randomUUID(), source: item.id, target, type: canvasOutputType(item) },
+    ],
+  };
+}
+
 export function CanvasInputMenu({
   store,
   node,
@@ -35,21 +59,10 @@ export function CanvasInputMenu({
 }) {
   const t = useMessages();
   const { document } = store.getSnapshot();
-  const items = document.items;
   const depth = node.settings?.operation === "depth";
-  const inputs = (document.edges ?? []).filter((edge) => edge.target === node.id);
-  const downstream = new Set([node.id]);
-  for (let pass = 0; pass < items.length; pass++) {
-    const count = downstream.size;
-    for (const edge of document.edges ?? [])
-      if (downstream.has(edge.source)) downstream.add(edge.target);
-    if (downstream.size === count) break;
-  }
-  const candidates = items.filter(
-    (item) =>
-      item.kind !== "frame" &&
-      !downstream.has(item.id) &&
-      !inputs.some((edge) => edge.source === item.id),
+  const { connected, downstream } = workflowInputs(document, node.id);
+  const candidates = document.items.filter(
+    (item) => item.kind !== "frame" && !downstream.has(item.id) && !connected.has(item.id),
   );
   return (
     <CanvasMenu
@@ -75,23 +88,10 @@ export function CanvasInputMenu({
           disabled={
             disabled ||
             usage?.blocked(item) ||
-            (depth && (inputs.length > 0 || canvasOutputType(item) !== "video"))
+            (depth && (connected.size > 0 || canvasOutputType(item) !== "video"))
           }
           icon={itemIcon(item)}
-          onClick={() =>
-            store.change({
-              ...document,
-              edges: [
-                ...(document.edges ?? []),
-                {
-                  id: crypto.randomUUID(),
-                  source: item.id,
-                  target: node.id,
-                  type: canvasOutputType(item),
-                },
-              ],
-            })
-          }
+          onClick={() => store.change(addWorkflowInput(document, node.id, item))}
           description={valueLabel(canvasOutputType(item))}
         >
           {canvasInputLabel(item)}

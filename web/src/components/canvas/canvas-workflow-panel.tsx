@@ -4,13 +4,14 @@ import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { Input } from "@/components/ui/input";
 import { useSessionStreams } from "@/hooks/use-session-stream";
-import { displayName, useMessages, valueLabel } from "@/i18n";
+import { useMessages, valueLabel } from "@/i18n";
 import { CANVAS_LIMIT, type CanvasItem, canvasObjectCount, canvasOutputType } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import { canvasReferenceLabel, currentVersion, versionFile } from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { availableTasks, taskInputs, taskOf, tasks } from "@/lib/canvas-tasks";
+import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
+import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { DepthSettings } from "./canvas-depth";
 import { CanvasSummary } from "./canvas-fields";
 import { CanvasFile } from "./canvas-file";
@@ -19,16 +20,17 @@ import { CanvasInputMenu, itemIcon } from "./canvas-input-menu";
 import { InspectorInputs, InspectorResults, MediaDetails } from "./canvas-inspector";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { GenerationElapsed, promptHints } from "./canvas-prompt";
+import { CanvasPromptInput } from "./canvas-prompt-input";
 import {
   type ModelCatalog,
   ReferenceMeter,
   selectedModel,
   stepUsage,
 } from "./canvas-reference-limits";
+import { CanvasNameField } from "./canvas-rename";
 import { CanvasSelect } from "./canvas-select";
 import { CanvasCreativeSettings, resultSettings } from "./canvas-settings";
 import { TaskActivity, TaskControls } from "./canvas-task-controls";
-import { CanvasTextarea } from "./canvas-textarea";
 
 function useWorkflow(store: CanvasStore) {
   const runner = useSessionStreams().get(store.sessionId).canvasWorkflow;
@@ -302,17 +304,11 @@ export function CanvasWorkflowPanel({
     >
       <header className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-3">
         <Icon className="size-4 text-primary" />
-        <h3 className="min-w-0 flex-1 truncate text-xs font-medium">
-          {node.kind === "generation"
-            ? task
-              ? tasks[task].title
-              : depth
-                ? t("common.videoDepth")
-                : t("canvas.generation", { 0: displayName(node.modality) })
-            : node.kind === "frame"
-              ? t("common.frame")
-              : t("common.referenceLabel")}
-        </h3>
+        {node.kind === "frame" ? (
+          <h3 className="min-w-0 flex-1 truncate text-xs font-medium">{t("common.frame")}</h3>
+        ) : (
+          <CanvasNameField store={store} item={node} disabled={!!readonly} />
+        )}
         <CloseButton size="icon-xs" aria-label={t("canvas.closeProperties")} onClick={onClose} />
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain p-3 text-xs">
@@ -327,13 +323,14 @@ export function CanvasWorkflowPanel({
               {!local && !depth && (
                 <div className="block font-medium">
                   {task ? t("common.instructions") : t("common.prompt")}
-                  <CanvasTextarea
+                  <CanvasPromptInput
                     inputRef={prompt}
                     aria-label={t("canvas.propertiesPrompt")}
                     className="mt-1.5 min-h-20 resize-y text-xs font-normal leading-5"
                     disabled={readonly}
-                    value={node.prompt}
-                    onText={(prompt) => patch({ prompt })}
+                    store={store}
+                    source={{ node, blocked: blockedCanvasSteps(progress) }}
+                    usage={usage}
                     maxLength={20000}
                     placeholder={
                       task ? t("canvas.whatShouldTheAgentDo") : promptHints[node.modality]

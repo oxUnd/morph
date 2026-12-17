@@ -85,6 +85,7 @@ export function CanvasTextarea({ inputRef, value, onText, ...props }: Props) {
       defaultValue={initial.current}
       onChange={(event) => commit(event.currentTarget)}
       onCompositionStart={(event) => {
+        props.onCompositionStart?.(event);
         composing.current = true;
         pending.current ??= event.currentTarget.value;
       }}

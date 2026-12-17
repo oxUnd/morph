@@ -144,6 +144,7 @@
   "canvas.canvasUnavailable": "Canvas unavailable",
   "canvas.canvasWorkspace": "Canvas workspace",
   "canvas.canvasZoomPercentage": "Canvas zoom percentage",
+  "canvas.cardName": "Card name",
   "canvas.card_one": "{{count}} card",
   "canvas.card_other": "{{count}} cards",
   "canvas.cards": " · {{count}} cards",

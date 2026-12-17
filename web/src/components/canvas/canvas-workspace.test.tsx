@@ -565,6 +565,161 @@ describe("creative workspace integration", () => {
     },
   );
 
+  it("renames a card in Properties and the selection toolbar without invalidating its results", async () => {
+    const source = {
+      ...completedText("source"),
+      modality: "video" as const,
+      versions: [],
+      active_version: undefined,
+    };
+    const { stream, unmount } = await serverBoard(
+      [source, { ...completedText("target"), title: "Story" }],
+      [{ id: "wire", source: "source", target: "target", type: "video" }],
+    );
+    const board = () => stream.canvas.getSnapshot().document;
+    fireEvent.keyDown(screen.getByRole("button", { name: /Select video generation/i }), {
+      key: "Enter",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open item properties" }));
+    const name = screen.getByLabelText<HTMLInputElement>("Card name");
+    name.focus();
+    fireEvent.change(name, { target: { value: "  雨夜站台  " } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Select 雨夜站台" })).toBeTruthy();
+    expect(board().items[0]).toMatchObject({ ...source, title: "雨夜站台" });
+    expect(board().items[1]).toMatchObject({ status: "completed" });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const popover = within(await screen.findByRole("dialog", { name: "Rename" }));
+    const field = popover.getByLabelText("Card name");
+    fireEvent.change(field, { target: { value: "Station" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Select Station" })).toBeTruthy();
+    expect(screen.getByLabelText("Card name")).toHaveProperty("value", "Station");
+    expect(board().edges).toEqual([
+      { id: "wire", source: "source", target: "target", type: "video" },
+    ]);
+    const updated = screen.getByLabelText<HTMLInputElement>("Card name");
+    updated.focus();
+    fireEvent.change(updated, { target: { value: "Cancel" } });
+    fireEvent.keyDown(updated, { key: "Escape" });
+    expect(updated.value).toBe("Station");
+    fireEvent.change(updated, { target: { value: "   " } });
+    fireEvent.blur(updated);
+    expect(board().items[0].title).toBe("Station");
+    act(() => stream.canvas.undo());
+    expect(board().items[0].title).toBe("雨夜站台");
+    unmount();
+  });
+
+  it("picks a named input at the caret, excludes cycles and reuses the edge in Properties", async () => {
+    const { stream, unmount } = await serverBoard(
+      [
+        { ...completedText("night"), title: "站台", prompt: "Night" },
+        { ...completedText("dawn"), title: "站台", prompt: "Sunrise" },
+        { ...completedText("target"), title: "Shot" },
+        { ...completedText("child"), title: "Next shot" },
+      ],
+      [{ id: "later", source: "target", target: "child", type: "text" }],
+    );
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select Shot" }), { key: "Enter" });
+    const input = screen.getByLabelText<HTMLTextAreaElement>("Generation node prompt");
+    fireEvent.change(input, {
+      target: { value: "参考@，平移", selectionStart: 3, selectionEnd: 3 },
+    });
+    const list = await screen.findByRole("listbox", { name: "Matching canvas cards" });
+    expect(within(list).getAllByRole("option")).toHaveLength(2);
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "参考@zhan" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(input, {
+      target: { value: "参考@站，平移", selectionStart: 4, selectionEnd: 4 },
+    });
+    fireEvent.compositionEnd(input);
+    expect(await screen.findAllByRole("option")).toHaveLength(2);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("参考@站台，平移");
+    expect(input.selectionStart).toBe(5);
+    const board = () => stream.canvas.getSnapshot().document;
+    expect(board().edges?.[1]).toMatchObject({ source: "dawn", target: "target", type: "text" });
+    act(() => stream.canvas.undo());
+    expect(board().edges).toHaveLength(1);
+    expect(input.value).toBe("参考@站，平移");
+    act(() => stream.canvas.redo());
+    fireEvent.change(input, { target: { value: "@" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Shot" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open item properties" }));
+    const prompt = screen.getByLabelText<HTMLTextAreaElement>("Properties prompt");
+    fireEvent.change(prompt, { target: { value: "Use @dawn" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Sunrise/ }));
+    expect(prompt.value).toBe("Use @站台 ");
+    expect(board().edges).toHaveLength(2);
+    expect(run).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it("only mentions eligible sources and keeps email addresses and mentions in other prompts out of the results", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("source"), title: "Station" },
+      { ...completedText("other"), title: "Outro", prompt: "Continue @Station" },
+      { ...completedText("locked"), title: "Station copy", locked: true },
+      { ...completedText("busy"), title: "Station preview" },
+      { ...completedText("target"), title: "New shot" },
+    ]);
+    const runner = stream.canvasWorkflow;
+    vi.spyOn(runner, "getSnapshot").mockReturnValue({
+      ...runner.getSnapshot(),
+      running: true,
+      current: "busy",
+      active: ["busy"],
+      steps: [{ node_id: "busy", status: "running" }],
+    });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Select New shot" }), { key: "Enter" });
+    const input = screen.getByLabelText("Generation node prompt");
+    fireEvent.change(input, { target: { value: "address@example.org" } });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(input, { target: { value: "Use @station" } });
+    expect(await screen.findAllByRole("option")).toHaveLength(1);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(stream.canvas.getSnapshot().document.edges).toMatchObject([
+      { source: "source", target: "target" },
+    ]);
+    unmount();
+  });
+
+  it("adds @ cards to both creation forms without submitting on picker confirmation", async () => {
+    const { stream, unmount } = await serverBoard([
+      { ...completedText("a"), title: "Garden view" },
+      { ...completedText("b"), title: "Sky" },
+    ]);
+    const run = vi.spyOn(stream.canvasWorkflow, "run").mockResolvedValue();
+    fireEvent.click(screen.getByRole("button", { name: "Start a creation" }));
+    const input = screen.getByLabelText<HTMLTextAreaElement>("Creative direction");
+    fireEvent.change(input, { target: { value: "Use @garden vi" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("Use @Garden view ");
+    expect(screen.getByRole("button", { name: "Remove reference Garden view" })).toBeTruthy();
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    await chooseCreationTool("Generate text");
+    const typed = screen.getByLabelText<HTMLTextAreaElement>("Creative direction");
+    fireEvent.change(typed, { target: { value: "Use @Garden view and @sky" } });
+    fireEvent.keyDown(typed, { key: "Tab" });
+    expect(typed.value).toBe("Use @Garden view and @Sky ");
+    expect(screen.getByRole("button", { name: "Remove reference Sky" })).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.keyDown(typed, { key: "Enter", metaKey: true });
+    expect(stream.canvas.getSnapshot().document.edges?.map((edge) => edge.source)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(run).toHaveBeenCalledOnce();
+    unmount();
+  });
+
   it("shows locked Agent instructions through read-only properties", async () => {
     const { stream, unmount } = await serverBoard([
       completedText("source"),
@@ -580,6 +735,8 @@ describe("creative workspace integration", () => {
       key: "Enter",
     });
     expect(screen.getByLabelText("Properties prompt")).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("Card name")).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveProperty("disabled", true);
     expect(screen.queryByRole("dialog", { name: "Locked agent" })).toBeNull();
     expect(within(card).queryByRole("textbox")).toBeNull();
     expect(stream.canvas.getSnapshot().dirty).toBe(false);

@@ -144,6 +144,7 @@
   "canvas.canvasUnavailable": "畫布不可用",
   "canvas.canvasWorkspace": "畫布工作區",
   "canvas.canvasZoomPercentage": "畫布縮放百分比",
+  "canvas.cardName": "卡片名稱",
   "canvas.card_one": "{{count}} 張卡片",
   "canvas.card_other": "{{count}} 張卡片",
   "canvas.cards": " · {{count}} 張卡片",

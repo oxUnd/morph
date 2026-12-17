@@ -210,6 +210,20 @@ or text card, or Workflow templates. Choosing a blank card brings it into
 view and focuses its floating editor without starting a run. Add offers
 uploads, Session files, notes and frames.
 
+Select one editable card and choose Rename on its floating toolbar. For a
+generation or file card, you can also edit the name at the top of Properties.
+Press Enter to save or Escape to cancel. Renaming a card keeps its connections,
+results and original files. The new name appears in both Canvas and Chat
+reference searches.
+
+In Create, the floating generation editor or the Properties prompt, type @
+and part of a card name or ID. Click a match or use Up/Down and Enter or Tab.
+Escape dismisses the list. Picking a card inserts @name and adds it to the
+references or connects it as an input. Picking it again reuses that input.
+Only eligible notes, files and generation cards on this canvas appear.
+The inserted name is prompt text. Use the reference's X or disconnect the
+input to remove the connection. Renaming the source keeps earlier wording.
+
 Click an editable generation card or press Enter on its header to reopen
 the editor. It stays at screen size as you zoom. Use + to connect existing
 cards. Click a thumbnail to locate its source or use its X to disconnect it.

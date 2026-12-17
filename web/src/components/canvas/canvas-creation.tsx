@@ -8,12 +8,11 @@ import {
   Loader2,
   SlidersHorizontal,
 } from "lucide-react";
-import { type Ref, useId, useState } from "react";
+import { type RefObject, useId, useState } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
-import { Textarea } from "@/components/ui/textarea";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { displayName, msg, useMessages, valueLabel } from "@/i18n";
 import { errorMessage } from "@/lib/api";
@@ -31,6 +30,7 @@ import { CanvasCreationReferences } from "./canvas-creation-references";
 import { FollowFields, remapFollow, useCanvasFollow } from "./canvas-follow";
 import { CanvasMenu, CanvasMenuAction } from "./canvas-menu";
 import { outputIcons, promptHints } from "./canvas-prompt";
+import { type CanvasPromptDraft, CanvasPromptInput } from "./canvas-prompt-input";
 import { type ModelCatalog, referenceUsage, selectedModel } from "./canvas-reference-limits";
 import { CanvasSelect } from "./canvas-select";
 import { CanvasCreativeSettings, outputSizeLabel } from "./canvas-settings";
@@ -53,7 +53,7 @@ function settingsSummary(
 }
 
 interface CreationProps {
-  inputRef: Ref<HTMLTextAreaElement>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   type?: CanvasGeneration["modality"];
   onConfigure: (type: CanvasGeneration["modality"]) => void;
   store: CanvasStore;
@@ -71,23 +71,30 @@ interface CreationProps {
 
 export function CanvasCreation(props: CreationProps) {
   const [direction, setDirection] = useState("");
-  const draft = { direction, setDirection };
+  const draft: CanvasPromptDraft = {
+    value: direction,
+    references: props.references,
+    onReferencesChange: props.onReferencesChange,
+    onText(value) {
+      props.onStart();
+      setDirection(value);
+    },
+  };
   return props.type ? (
-    <TypedCreation key={props.type} {...props} {...draft} type={props.type} />
+    <TypedCreation key={props.type} {...props} draft={draft} type={props.type} />
   ) : (
-    <IntentCreation {...props} {...draft} />
+    <IntentCreation {...props} draft={draft} />
   );
 }
 
-type DraftProps = CreationProps & { direction: string; setDirection: (value: string) => void };
+type DraftProps = CreationProps & { draft: CanvasPromptDraft };
 
 function IntentCreation({
   onConfigure,
   store,
   references,
   inputRef,
-  direction,
-  setDirection,
+  draft,
   onSubmitted,
   onClose,
   onReferencesChange,
@@ -102,7 +109,7 @@ function IntentCreation({
   const [error, setError] = useState("");
   const { document } = store.getSnapshot();
   const inputs = document.items.filter((item) => references.includes(item.id));
-  const disabled = pending || uploading || !direction.trim();
+  const disabled = pending || uploading || !draft.value.trim();
   async function submit() {
     if (disabled) return;
     setPending(true);
@@ -111,7 +118,7 @@ function IntentCreation({
       if (inputs.length !== new Set(references).size)
         throw new Error(t("canvas.thisReferencedCardIsNoLongerAvailable"));
       const turnId = await stream.submitCanvasIntent(
-        direction.trim(),
+        draft.value.trim(),
         canvasInputResources(document, store.sessionId, inputs),
       );
       onSubmitted(turnId);
@@ -151,21 +158,18 @@ function IntentCreation({
           onFiles();
         }}
       />
-      <Textarea
+      <CanvasPromptInput
         variant="embedded"
         rows={1}
-        ref={inputRef}
+        inputRef={inputRef}
         data-creation-prompt
         aria-label={t("canvas.creativeDirection")}
-        value={direction}
+        store={store}
+        source={draft}
         maxLength={20000}
         disabled={pending}
         placeholder={t("canvas.intentPlaceholder")}
         className="field-sizing-content max-h-44 min-h-9 flex-1 overflow-y-auto px-1 py-1.5 text-reading leading-6 focus-visible:outline-none"
-        onChange={(e) => {
-          onStart();
-          setDirection(e.target.value);
-        }}
         onKeyDown={(e) => {
           if (!e.nativeEvent.isComposing && e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
@@ -229,8 +233,7 @@ function IntentCreation({
 function TypedCreation({
   inputRef,
   type,
-  direction,
-  setDirection,
+  draft,
   catalog,
   store,
   references,
@@ -258,7 +261,7 @@ function TypedCreation({
   const follow = useCanvasFollow(store, modality, settings, inputs, undefined, catalog);
   const summary = settingsSummary(model, follow?.resolved ?? settings);
   const canCreate =
-    !!direction.trim() && !usage?.error && !uploading && !follow?.pending && !follow?.error;
+    !!draft.value.trim() && !usage?.error && !uploading && !follow?.pending && !follow?.error;
   const OutputIcon = outputIcons[modality];
   function create() {
     if (!canCreate) return;
@@ -267,7 +270,7 @@ function TypedCreation({
         store.getSnapshot().document,
         references,
         modality,
-        direction.trim(),
+        draft.value.trim(),
       );
       store.change({
         ...next.document,
@@ -320,16 +323,14 @@ function TypedCreation({
           onClick={onClose}
         />
       </div>
-      <Textarea
-        ref={inputRef}
+      <CanvasPromptInput
+        inputRef={inputRef}
         aria-label={t("canvas.creativeDirection")}
         data-creation-prompt
-        value={direction}
+        usage={usage}
+        store={store}
+        source={draft}
         maxLength={20_000}
-        onChange={(event) => {
-          onStart();
-          setDirection(event.target.value);
-        }}
         placeholder={promptHints[modality]}
         className="h-24 leading-6"
         onKeyDown={(event) => {

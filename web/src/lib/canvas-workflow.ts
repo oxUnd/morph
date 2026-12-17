@@ -80,6 +80,17 @@ interface WorkflowSnapshot {
   steps: CanvasRunState["steps"];
 }
 
+export function blockedCanvasSteps(progress: WorkflowSnapshot) {
+  return progress.running
+    ? progress.steps
+        .filter(
+          (step) =>
+            !["completed", "reused", "cancelled", "failed", "blocked"].includes(step.status),
+        )
+        .map((step) => step.node_id)
+    : [];
+}
+
 export class CanvasWorkflow {
   private state: WorkflowSnapshot = {
     running: false,

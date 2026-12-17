@@ -60,6 +60,7 @@ import { canvasBranchIds } from "@/lib/canvas-graph";
 import { tidyCanvas } from "@/lib/canvas-layout";
 import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
+import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { fileKey, type ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { CanvasCollaboration } from "./canvas-collaboration";
@@ -71,6 +72,7 @@ import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
 import { CanvasNavigator } from "./canvas-navigator";
 import { CanvasQuickTools } from "./canvas-quick-tools";
+import { CanvasRename } from "./canvas-rename";
 import { CanvasBoardMenu, CanvasSelectionMenu, CanvasStudio } from "./canvas-studio";
 import { type CanvasFocusRequest, CanvasViewport } from "./canvas-viewport";
 import { CanvasWorkflowNotice } from "./canvas-workflow-notice";
@@ -338,14 +340,7 @@ export function CanvasPanel({
     setFit((value) => value + 1);
   }, [items, visible, stream]);
   const branchIds = branchSeeds ? canvasBranchIds(state.document, branchSeeds) : undefined;
-  const blockedIds = run.running
-    ? run.steps
-        .filter(
-          (step) =>
-            !["completed", "reused", "cancelled", "failed", "blocked"].includes(step.status),
-        )
-        .map((step) => step.node_id)
-    : [];
+  const blockedIds = blockedCanvasSteps(run);
   const selection = items.filter((item) => selected.includes(item.id));
   const [panel, setPanel] = useState<{ id: string; mode: "properties" | "editor" | "closed" }>();
   const dismiss = (id: string) => setPanel({ id, mode: "closed" });
@@ -547,6 +542,17 @@ export function CanvasPanel({
           <SlidersHorizontal />
           <span className="hidden @min-[760px]/canvas:inline">{t("common.properties")}</span>
         </Button>
+      )}
+      {selection.length === 1 && !readonly && (
+        <CanvasRename
+          key={`rename:${selection[0].id}`}
+          store={store}
+          item={selection[0]}
+          disabled={
+            !!selection[0].locked ||
+            (run.running && (!run.steps.length || blockedIds.includes(selection[0].id)))
+          }
+        />
       )}
       {!shared &&
         state.serverRuns &&

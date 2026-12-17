@@ -13,6 +13,7 @@ import {
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, tasks } from "@/lib/canvas-tasks";
+import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { cn } from "@/lib/utils";
 import { DepthSettings } from "./canvas-depth";
 import { FollowFields } from "./canvas-follow";
@@ -20,11 +21,11 @@ import { useGeneration } from "./canvas-generation";
 import { CanvasInputMenu, itemIcon } from "./canvas-input-menu";
 import { CanvasMenu } from "./canvas-menu";
 import { outputIcons, promptHints } from "./canvas-prompt";
+import { CanvasPromptInput } from "./canvas-prompt-input";
 import { type ModelCatalog, selectedModel, stepUsage } from "./canvas-reference-limits";
 import { CanvasCreativeSettings, outputSizeLabel, resultSettings } from "./canvas-settings";
 import { taskIcons } from "./canvas-task-actions";
 import { TaskControls } from "./canvas-task-controls";
-import { CanvasTextarea } from "./canvas-textarea";
 
 export function hasGenerationSheet(item: CanvasItem): item is CanvasGeneration {
   return item.kind === "generation" && !item.locked;
@@ -320,10 +321,12 @@ export function CanvasGenerationSheet({
           <DepthSettings settings={node.settings ?? {}} change={change} />
         </fieldset>
       ) : (
-        <CanvasTextarea
+        <CanvasPromptInput
           inputRef={prompt}
           aria-label={agent ? t("canvas.agentTaskInstructions") : t("canvas.generationNodePrompt")}
-          value={node.prompt}
+          store={store}
+          source={{ node, blocked: blockedCanvasSteps(progress) }}
+          usage={usage}
           disabled={readonly}
           maxLength={20000}
           variant="embedded"
@@ -334,17 +337,7 @@ export function CanvasGenerationSheet({
                 ? t("canvas.describeTheNextChange")
                 : promptHints[node.modality]
           }
-          className="my-2 min-h-6 flex-1 overflow-y-auto overscroll-contain px-1 py-1 text-[15px] leading-7 focus-visible:outline-none"
-          onText={(text) =>
-            store.edit(
-              document.items.map((item) =>
-                item.id === node.id && item.kind === "generation"
-                  ? { ...item, prompt: text }
-                  : item,
-              ),
-              `direction:${node.id}`,
-            )
-          }
+          className="my-2 min-h-6 flex-1 overflow-y-auto overscroll-contain px-1 py-1 text-reading leading-7 focus-visible:outline-none"
         />
       )}
       {warning && (
