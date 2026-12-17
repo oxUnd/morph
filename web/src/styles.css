@@ -714,3 +714,41 @@ html:has([data-canvas-viewport] > :hover) {
     transform: translateY(0) scale(1);
   }
 }
+
+/* The video monitor surrounds the real stage. Only the stage is encoded. */
+.cut-workspace {
+  --cut-monitor: color-mix(in srgb, var(--border) 48%, var(--card));
+  --cut-caption: #724f22;
+  --cut-caption-bg: #f5e9d5;
+  --cut-audio-bg: #d4ece6;
+}
+
+.dark .cut-workspace {
+  --cut-monitor: color-mix(in srgb, var(--background) 78%, black);
+  --cut-caption: #ffda9a;
+  --cut-caption-bg: #554630;
+  --cut-audio-bg: #224644;
+}
+
+@media (forced-colors: none) {
+  .cut-workspace input[type="range"] {
+    appearance: none;
+    background-image: linear-gradient(var(--primary), var(--primary)),
+      linear-gradient(var(--border), var(--border));
+    background-repeat: no-repeat;
+    background-position: left center;
+    background-size: 0% 4px, 100% 4px;
+  }
+  .cut-workspace input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--primary);
+    border-radius: 50%;
+    background: var(--card);
+  }
+  .cut-workspace input[type="range"]::-moz-range-thumb {
+    border: 1.5px solid var(--primary);
+    background: var(--card);
+  }
+}

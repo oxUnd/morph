@@ -40,7 +40,7 @@ void handle_canvas_runs(request_t *request)
 		if (!rc)
 			rc = node ? canvas_execution_cancel_step(request->bridge, request->store,
 				session,
-				request->user_id, id, node, &result)
+				request->user_id, id, node, NULL, &result)
 				: canvas_execution_cancel(request->bridge, request->store, session,
 					request->user_id, id, &result);
 	} else {

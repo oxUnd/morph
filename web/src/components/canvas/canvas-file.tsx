@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { File, Maximize2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Clapperboard, File, Maximize2 } from "lucide-react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { VideoBadge } from "@/components/files/video-badge";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
@@ -8,10 +8,12 @@ import { useMessages } from "@/i18n";
 import { api } from "@/lib/api";
 import type { CanvasItem } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
+import { isCut } from "@/lib/canvas-cut";
 import { useFileManager } from "@/lib/file-context";
 import { fileKey } from "@/lib/files";
 import { mediaClock } from "@/lib/media-info";
 import { cn } from "@/lib/utils";
+import { OpenCut } from "./canvas-cut";
 
 export function CanvasFile({
   sessionId,
@@ -29,6 +31,7 @@ export function CanvasFile({
   const canvas = useCanvas();
   const shared = canvas?.shared;
   const manager = useFileManager();
+  const openCut = useContext(OpenCut);
   const container = useRef<HTMLDivElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
   const [url, setUrl] = useState("");
@@ -80,6 +83,27 @@ export function CanvasFile({
   }, [query.data]);
   const preview = () =>
     manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file);
+  if (openCut && !onEditGeneration && isCut(file))
+    return (
+      <button
+        type="button"
+        data-canvas-pan
+        aria-label={t("cut.open")}
+        onClick={() => openCut(item)}
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-b bg-muted hover:bg-accent"
+      >
+        <Clapperboard className="size-8 text-primary" />
+        <span className="flex w-2/3 flex-col gap-1" aria-hidden>
+          <span className="grid grid-cols-[2fr_3fr_1fr] gap-0.5">
+            <span className="h-2 rounded-sm bg-primary/75" />
+            <span className="rounded-sm bg-primary" />
+            <span className="rounded-sm bg-primary/65" />
+          </span>
+          <span className="h-1.5 w-4/5 rounded-sm bg-primary/35" />
+        </span>
+        <span className="text-xs font-medium">{t("cut.open")}</span>
+      </button>
+    );
   return (
     <div
       ref={container}

@@ -254,6 +254,9 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 		cJSON_CreateString("brief"));
 	char *input NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(request);
 	ASSERT_NE(input, nullptr);
+	const char *cancel = R"({"run_id":"durable","node_id":"brief"})";
+	const char *create = R"({"request_id":"new","revision":"0","operations":[
+		{"op":"add_note","text":"This must not be saved"}]})";
 	for (const permission_policy &policy : std::vector<permission_policy>{
 		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
 		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
@@ -261,6 +264,10 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
 		EXPECT_EQ(tool_exec(&registry, "canvas_plan", input, &result), NB_OK);
 		EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_ERR_NOT_PERMITTED);
+		EXPECT_EQ(tool_exec(&registry, "canvas_create", create, &result),
+			  NB_ERR_NOT_PERMITTED);
+		EXPECT_EQ(tool_exec(&registry, "canvas_cancel", cancel, &result),
+			  NB_ERR_NOT_PERMITTED);
 		EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"runs\"}", &result),
 			NB_OK);
 		EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 0);
@@ -277,11 +284,17 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	const auto *error = cJSON_GetObjectItem(result.envelope, "error");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")), "invalid_arguments");
 	EXPECT_NE(strstr(cJSON_GetStringValue(cJSON_GetObjectItem(error, "message")),
-			 "omit direct"), nullptr);
+			 "Omit direct"), nullptr);
 	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", R"({"view":"runs"})", &result), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 0);
 
-	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
+	ASSERT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
+	ASSERT_EQ(tool_exec(&registry, "canvas_cancel", cancel, &result), NB_ERR_NOT_PERMITTED);
+	error = cJSON_GetObjectItem(result.envelope, "error");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+		     "canvas_cancel_denied");
+	EXPECT_NE(strstr(cJSON_GetStringValue(cJSON_GetObjectItem(error, "message")),
+			 "own turn"), nullptr);
 	cJSON_SetValuestring(cJSON_GetObjectItem(request, "request_id"), "another");
 	char *next NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(request);
 	ASSERT_NE(next, nullptr);
@@ -295,13 +308,12 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 
 	EXPECT_EQ(tool_exec(&registry, "canvas_inspect", "{\"view\":\"runs\"}", &result), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 1);
-	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
-			    &result),
-		  NB_ERR_NOT_PERMITTED);
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
 	runtime.agent_id = "/root/brief";
 	runtime.agent_depth = 1;
 	runtime.root_session_id = id;
 	runtime.turn_id = "chat-policy-child-turn";
+	EXPECT_EQ(tool_exec(&registry, "canvas_cancel", cancel, &result), NB_ERR_NOT_PERMITTED);
 	struct config active_config = {};
 	ASSERT_EQ(config_load(nullptr, &active_config, (root + "/config.toml").c_str()), NB_OK);
 	runtime.config = &active_config;
@@ -310,18 +322,14 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 		&actual_text), NB_OK);
 	std::strcpy(actual_text->model_id, "unselected-raw-model");
 	runtime.models.text = actual_text;
-	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
-			    &result),
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result),
 		  NB_ERR_NOT_PERMITTED);
 	std::strcpy(actual_text->model_id, "configured-model");
 	std::strcpy(actual_text->api_base, "http://127.0.0.1:2/v1");
-	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
-			    &result),
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result),
 		  NB_ERR_NOT_PERMITTED);
 	std::strcpy(actual_text->api_base, active_config.models.text.api_base);
-	EXPECT_EQ(tool_exec(&registry, "canvas_run", R"({"run_id":"durable","node_id":"brief"})",
-			    &result),
-		  NB_OK);
+	EXPECT_EQ(tool_exec(&registry, "canvas_run", input, &result), NB_OK);
 	struct fcgi_canvas_board active NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
 	ASSERT_EQ(canvas_board_get(store, display, actor, &active), NB_OK);
 	cJSON *changed NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(active.document);

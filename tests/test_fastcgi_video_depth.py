@@ -166,7 +166,7 @@ def exercise(root):
             if worker:
                 if stage == 0:
                     assert "vid_depth" in [t["function"]["name"] for t in body["tools"]]
-                    send("canvas_run", base)
+                    send("canvas_run", req)
                 elif stage == 1:
                     assert "vid_depth" in prev
                     send(

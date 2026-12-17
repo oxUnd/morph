@@ -19,13 +19,14 @@ function canvasBinding(runId: unknown, nodeId: unknown) {
   return { runId, nodeId };
 }
 
+function bindingTool(tool: string) {
+  return tool === "canvas_run" || tool === "canvas_result";
+}
+
 function legacyBinding(items: StreamItem[], turnId: string | null) {
   const calls = toolRows(
     items.filter(
-      (item) =>
-        item.kind === "tool" &&
-        item.turnId === turnId &&
-        (item.tool === "canvas_run" || item.tool === "canvas_result"),
+      (item) => item.kind === "tool" && item.turnId === turnId && bindingTool(item.tool),
     ),
   );
   let pending: ReturnType<typeof canvasBinding>;
@@ -33,7 +34,11 @@ function legacyBinding(items: StreamItem[], turnId: string | null) {
     if (row.kind !== "tool_run") continue;
     const request = row.events.find((event) => toolPhase(event) === "call");
     const args = asRecord(request?.args);
-    const pair = canvasBinding(args.run_id, args.node_id);
+    // Older transcripts and explicit results use run_id and node_id.
+    const pair =
+      Array.isArray(args.node_ids) && args.node_ids.length === 1
+        ? canvasBinding(args.request_id, args.node_ids[0])
+        : canvasBinding(args.run_id, args.node_id);
     if (!pair) continue;
     const status = row.events.at(-1)?.status;
     if (status === "done") return pair;
@@ -47,7 +52,7 @@ function creativeLine(value: unknown) {
   const line = value.trim().split(/\r?\n/)[0]?.trim();
   if (
     !line ||
-    /(?:canvas_run|canvas_result|canvas_[a-f0-9]{16,}|node_id|run_id|tool_parameters|Chat already bound this Canvas step)/i.test(
+    /(?:canvas_run|canvas_create|canvas_cancel|canvas_result|canvas_[a-f0-9]{16,}|node_id|run_id|tool_parameters|Chat already bound this Canvas step)/i.test(
       line,
     )
   )
@@ -88,7 +93,7 @@ export function agentAssignment(
       (item) =>
         item.kind === "tool" &&
         (!recorded || item.turnId === recorded.turnId) &&
-        (item.tool === "canvas_run" || item.tool === "canvas_result"),
+        bindingTool(item.tool),
     );
   if (!recorded && !canvas && !initial) return;
   const first: Assignment = recorded ?? {

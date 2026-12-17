@@ -25,7 +25,6 @@ void canvas_execution_close(struct canvas_execution *service);
 struct canvas_reference_error {
 	char message[1024];
 	bool invalid_settings;
-	bool invalid_dispatch;
 	int operation_index;
 };
 
@@ -39,7 +38,7 @@ int canvas_execution_cancel(struct fcgi_bridge *bridge, struct session_store *st
 			    const char *session, const char *actor, const char *id, char **out);
 int canvas_execution_cancel_step(struct fcgi_bridge *bridge, struct session_store *store,
 				 const char *session, const char *actor, const char *id,
-				 const char *node_id, char **out);
+				 const char *node_id, const char *caller_turn, char **out);
 int canvas_execution_check_spawn(struct session_store *store,
 				 const struct tool_runtime_context *parent, const char *id,
 				 const char *target, const char **diagnostic);

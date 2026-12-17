@@ -6,15 +6,23 @@
 #include "errors.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
+#include "agent/tool_model.h"
 #include <nb/cleanup.h>
 #include <stdlib.h>
 #include <string.h>
 
+enum execution_operation {
+	EXECUTION_PLAN,
+	EXECUTION_RUN,
+	EXECUTION_RESULT,
+	EXECUTION_CANCEL,
+};
+
 struct canvas_execution_tool {
 	struct fcgi_bridge *bridge;
 	struct session_store *store;
-	bool preview;
-	bool result;
+	enum execution_operation operation;
+	const char *name;
 };
 
 static int execution_begin(void *data, const struct tool_runtime_context *runtime, nb_buf *input)
@@ -98,14 +106,19 @@ static int execution_prepare_spawn(void *data, cJSON *args,
 static bool execution_request_tool(const char *name)
 {
 	return !strcmp(name, "canvas_plan") || !strcmp(name, "canvas_run") ||
-	       !strcmp(name, "canvas_apply");
+	       !strcmp(name, "canvas_apply") || !strcmp(name, "canvas_create");
 }
 
 static bool execution_same_request(const struct react_step *failure, const char *name,
 				   const char *args)
 {
-	if (!failure->tool_args || !args ||
-	    (!strcmp(name, "canvas_apply") != !strcmp(failure->tool_name, "canvas_apply")))
+	if (!failure->tool_args || !args)
+		return false;
+
+	bool edit = !strcmp(name, "canvas_apply") || !strcmp(name, "canvas_create");
+	bool previous_edit = !strcmp(failure->tool_name, "canvas_apply") ||
+			     !strcmp(failure->tool_name, "canvas_create");
+	if (edit != previous_edit)
 		return false;
 
 	cJSON *previous NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(failure->tool_args);
@@ -115,24 +128,10 @@ static bool execution_same_request(const struct react_step *failure, const char 
 
 	const char *id = cJSON_GetStringValue(
 		cJSON_GetObjectItemCaseSensitive(previous, "request_id"));
-	if (id && *id && strlen(id) <= 96) {
+	if (id && *id && strlen(id) <= (edit ? 100U : 96U)) {
 		cJSON_DeleteItemFromObjectCaseSensitive(previous, "request_id");
 		cJSON_DeleteItemFromObjectCaseSensitive(current, "request_id");
 	}
-
-	if (!strcmp(name, "canvas_apply"))
-		return cJSON_Compare(previous, current, true);
-
-	/* Plan and submit validate the same persisted inputs. */
-	if (!cJSON_HasObjectItem(previous, "node_ids") ||
-	    !cJSON_HasObjectItem(current, "node_ids"))
-		return !strcmp(name, failure->tool_name) && cJSON_Compare(previous, current, true);
-
-	if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(previous, "direct")))
-		cJSON_DeleteItemFromObjectCaseSensitive(previous, "direct");
-
-	if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(current, "direct")))
-		cJSON_DeleteItemFromObjectCaseSensitive(current, "direct");
 
 	return cJSON_Compare(previous, current, true);
 }
@@ -151,7 +150,7 @@ static const char *execution_retry_blocker(const struct react_step *steps, const
 			continue;
 
 		bool request = execution_request_tool(step->tool_name);
-		if (request && !step->error_code) {
+		if (!step->error_code && (request || !strcmp(step->tool_name, "canvas_result"))) {
 			failure = NULL;
 			blocked = 0;
 		} else if (request && step->error_code == NB_ERR_INVAL) {
@@ -171,8 +170,8 @@ static const char *execution_retry_blocker(const struct react_step *steps, const
 		       "Check the card settings against canvas_inspect view=models. "
 		       "No new generation was submitted by this call.";
 
-	return "Resolve the Canvas parameter error first. Use canvas_inspect view=models "
-	       "and correct the named fields with canvas_apply, or report the blocker. "
+	return "Resolve the Canvas parameter error first. Correct the rejected fields. "
+	       "For saved card settings use canvas_inspect view=models and canvas_apply. "
 	       "Changing request_id or searching memory cannot fix the parameters.";
 }
 
@@ -211,174 +210,315 @@ static int execution_run_response(struct tool_result *result, cJSON **record)
 	return tool_result_success_take(result, record);
 }
 
+static const char *execution_field(const cJSON *object, const char *key)
+{
+	return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, key));
+}
+
+static int execution_start_step(struct canvas_execution_tool *context, struct tool_result *result,
+			   const char *id, const char *node)
+{
+	struct tool_runtime_context bound = *result->runtime;
+	cJSON *task NB_CLEANUP(cJSON_DeleteOwner) = execution_assignment(id, node, bound.turn_id);
+	if (!task)
+		return NB_ERR_NOMEM;
+
+	bound.task = task;
+	nb_buf input NB_CLEANUP(nb_buf_destroy) = {0};
+	int rc = execution_begin(context, &bound, &input);
+	if (rc) {
+		if (!input.len)
+			return rc;
+
+		const char *code = rc == NB_ERR_IN_PROGRESS ? "canvas_dependency_pending" :
+				   rc == NB_ERR_EXISTS ? "duplicate_submission" :
+				   "canvas_dispatch_failed";
+		int failure = tool_result_error_format(result, code, "%s: %s", context->name,
+			rc == NB_ERR_EXISTS ? "This step is already complete. Inspect view=runs."
+					    : nb_buf_cstr(&input));
+		return failure ? failure : rc;
+	}
+
+	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!response || !cJSON_AddStringToObject(response, "run_id", id) ||
+	    !cJSON_AddStringToObject(response, "node_id", node) ||
+	    !cJSON_AddStringToObject(response, "input", nb_buf_cstr(&input)))
+		return NB_ERR_NOMEM;
+
+	return tool_result_success_take(result, &response);
+}
+
+/* Use the saved plan, including reused dependencies and variant counts.
+ * Only an untouched, single output can start directly in this Chat turn. */
+static const char *execution_ready_node(const cJSON *value,
+					const struct tool_runtime_context *runtime)
+{
+	const char *status = execution_field(value, "status");
+	const cJSON *questions = cJSON_GetObjectItemCaseSensitive(value, "questions");
+	if (!status || strcmp(status, "running") || cJSON_GetArraySize(questions) != 1)
+		return NULL;
+
+	const cJSON *question = questions->child;
+	const char *node = execution_field(question, "node_id");
+	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(value, "steps");
+	const cJSON *settings = cJSON_GetObjectItemCaseSensitive(question, "settings");
+	const cJSON *count = cJSON_GetObjectItemCaseSensitive(settings, "count");
+	if (!node || (count && count->valueint > 1))
+		return NULL;
+
+	for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
+		const char *id = execution_field(step, "node_id");
+		const char *state = execution_field(step, "status");
+		if (!id || strcmp(id, node) || !state || strcmp(state, "pending"))
+			continue;
+
+		const char *dispatch = execution_field(step, "dispatch");
+		if (dispatch && !strcmp(dispatch, "direct"))
+			return node;
+
+		const char *type = execution_field(question, "modality");
+		const char *key = execution_field(settings, "model_key");
+		if (type && !strcmp(type, "text") && !tool_model_check_text(runtime, key ? key : ""))
+			return node;
+	}
+
+	return NULL;
+}
+
+static int execution_start(struct canvas_execution_tool *context, const char *session,
+			   const cJSON *request, struct tool_result *result,
+			   struct canvas_reference_error *diagnostic)
+{
+	const struct tool_runtime_context *runtime = result->runtime;
+	bool preview = context->operation == EXECUTION_PLAN;
+	if (!!execution_field(request, "revision_node") !=
+	    !!execution_field(request, "revision_version")) {
+		int error = tool_result_error_format(result, "invalid_arguments",
+			"%s: supply revision_node and revision_version together or omit both.",
+			context->name);
+		return error ? error : NB_ERR_INVAL;
+	}
+
+	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
+	if (!preview && runtime->agent_depth) {
+		/* A manually dispatched worker may execute one existing step only. */
+		const cJSON *ids = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
+		if (cJSON_GetArraySize(ids) != 1 || execution_field(request, "retry_of") ||
+		    execution_field(request, "revision_node")) {
+			int error = tool_result_error_copy(result, "invalid_arguments",
+				"canvas_run: workers need the existing request_id, original "
+				"revision and exactly one assigned card in node_ids.");
+			return error ? error : NB_ERR_INVAL;
+		}
+
+		cJSON *step NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		if (!step || !cJSON_AddStringToObject(step, "run_id",
+						     execution_field(request, "request_id")) ||
+		    !cJSON_AddStringToObject(step, "node_id", cJSON_GetStringValue(ids->child)) ||
+		    !cJSON_AddStringToObject(step, "revision", execution_field(request, "revision")))
+			return NB_ERR_NOMEM;
+
+		int status = canvas_execution_task(context->bridge, context->store, session,
+			runtime, step, false, &json, diagnostic);
+		return status ? status : tool_result_success_json_text_copy(result, json);
+	}
+
+	int rc = canvas_execution_submit(context->bridge, context->store, session,
+		runtime->user_id, request, runtime->turn_id, preview, &json, diagnostic);
+	if (rc)
+		return rc;
+
+	if (preview)
+		return tool_result_success_json_text_copy(result, json);
+
+	const char *id = execution_field(request, "request_id");
+	char *bound NB_CLEANUP(nb_charp_cleanup) = NULL;
+	rc = canvas_execution_bind(context->store, session, runtime->user_id, id,
+				   runtime->turn_id, &bound);
+	if (rc)
+		return rc;
+
+	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(bound);
+	const cJSON *value = cJSON_GetObjectItemCaseSensitive(record, "value");
+	const char *node = execution_ready_node(value, runtime);
+	if (node)
+		return execution_start_step(context, result, id, node);
+
+	return execution_run_response(result, &record);
+}
+
+static int execution_perform(struct canvas_execution_tool *context, const char *session,
+			     const cJSON *request, struct tool_result *result,
+			     struct canvas_reference_error *diagnostic)
+{
+	const struct tool_runtime_context *runtime = result->runtime;
+	if (context->operation != EXECUTION_PLAN) {
+		struct permission_policy policy = {0};
+		if (!runtime->turn_id || !*runtime->turn_id || !runtime->permission_context ||
+		    tool_context_get_permission_policy(runtime->permission_context, &policy) ||
+		    policy.access == PERMISSION_READ_ONLY)
+			return NB_ERR_NOT_PERMITTED;
+	}
+
+	const char *id = execution_field(request, "run_id");
+	const char *node = execution_field(request, "node_id");
+	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc;
+	switch (context->operation) {
+	case EXECUTION_PLAN:
+	case EXECUTION_RUN:
+		return execution_start(context, session, request, result, diagnostic);
+	case EXECUTION_RESULT:
+		if (!!execution_field(request, "text") == !!execution_field(request, "asset_id")) {
+			int error = tool_result_error_copy(result, "invalid_arguments",
+				"canvas_result: supply exactly one of text or asset_id.");
+			return error ? error : NB_ERR_INVAL;
+		}
+
+		rc = canvas_execution_task(context->bridge, context->store, session, runtime,
+			request, true, &json, diagnostic);
+		break;
+	case EXECUTION_CANCEL: {
+		if (runtime->agent_depth)
+			return NB_ERR_NOT_PERMITTED;
+
+		rc = canvas_execution_cancel_step(context->bridge, context->store, session,
+			runtime->user_id, id, node, runtime->turn_id, &json);
+		if (rc)
+			return rc;
+
+		cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(json);
+		return execution_run_response(result, &record);
+	}
+	default:
+		return NB_ERR_INVAL;
+	}
+
+	return rc ? rc : tool_result_success_json_text_copy(result, json);
+}
+
 static int execution_tool_call(const char *input, struct tool_result *result, void *data)
 {
 	struct canvas_execution_tool *context = data;
-	const struct tool_runtime_context *runtime = result->runtime;
 	cJSON *request NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(input);
 	struct canvas_reference_error diagnostic = {0};
 	char session[64];
-	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
-	int rc = canvas_tool_session(context->store, runtime, session);
+	int rc = canvas_tool_session(context->store, result->runtime, session);
 	if (!rc && !cJSON_IsObject(request))
-		rc = NB_ERR_INVAL;
-
-	if (!rc && !context->preview) {
-		struct permission_policy policy = {0};
-		rc = !runtime->permission_context ? NB_ERR_NOT_PERMITTED
-						  : tool_context_get_permission_policy(
-							    runtime->permission_context, &policy);
-		if (!rc && policy.access == PERMISSION_READ_ONLY)
-			rc = NB_ERR_NOT_PERMITTED;
-	}
-
-	const char *run_id =
-		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, "run_id"));
-	bool direct = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "direct"));
-	const cJSON *targets = cJSON_GetObjectItemCaseSensitive(request, "node_ids");
-	const char *node = cJSON_GetStringValue(run_id ?
-		cJSON_GetObjectItemCaseSensitive(request, "node_id") : cJSON_GetArrayItem(targets, 0));
-	if (!rc && direct && (context->preview || !runtime->turn_id || runtime->agent_depth ||
-	    !node || !*node || strlen(node) > 200 ||
-	    (run_id && (!*run_id || targets)) ||
-	    (!run_id && cJSON_GetArraySize(targets) != 1) ||
-	    cJSON_GetObjectItemCaseSensitive(request, "cancel_run"))) {
-		int failure = tool_result_error_copy(result, "invalid_arguments",
-			"canvas_run: direct requires one target in the owning Chat turn. "
-			"For multiple targets omit direct and submit all node_ids together.");
-		return failure ? failure : NB_ERR_INVAL;
-	}
-
-	if (!rc && !direct && (context->result || (run_id && !context->preview))) {
-		rc = canvas_execution_task(context->bridge, context->store, session, runtime,
-					   request, context->result, &json, &diagnostic);
-	} else if (!rc && !(direct && run_id)) {
-		const char *cancel = cJSON_GetStringValue(
-			cJSON_GetObjectItemCaseSensitive(request, "cancel_run"));
-		if (cancel && !context->preview)
-			rc = canvas_execution_cancel(context->bridge, context->store, session,
-						     runtime->user_id, cancel, &json);
-		else {
-			if (!context->preview && (runtime->agent_depth > 0 || !runtime->turn_id))
-				return NB_ERR_NOT_PERMITTED;
-
-			rc = canvas_execution_submit(context->bridge, context->store, session,
-				runtime->user_id, request, runtime->turn_id, context->preview,
-				&json, &diagnostic);
-			if (!rc && !context->preview) {
-				const char *id = cJSON_GetStringValue(
-					cJSON_GetObjectItemCaseSensitive(request, "request_id"));
-				char *bound NB_CLEANUP(nb_charp_cleanup) = NULL;
-				rc = canvas_execution_bind(context->store, session,
-							   runtime->user_id, id, runtime->turn_id,
-							   &bound);
-				if (!rc) {
-					cJSON *record NB_CLEANUP(cJSON_DeleteOwner) =
-						cJSON_Parse(bound);
-					const cJSON *value =
-						cJSON_GetObjectItemCaseSensitive(record, "value");
-					const char *status = cJSON_GetStringValue(
-						cJSON_GetObjectItemCaseSensitive(value, "status"));
-					if (!status)
-						return NB_ERR_PROTOCOL;
-
-					if (!direct || !strcmp(status, "completed"))
-						return execution_run_response(result, &record);
-				}
-			}
-		}
-	}
-
-	if (!rc && direct) {
-		struct tool_runtime_context bound = *runtime;
-		const char *id = run_id ? run_id :
-			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, "request_id"));
-		cJSON *task NB_CLEANUP(cJSON_DeleteOwner) =
-			execution_assignment(id, node, runtime->turn_id);
-		if (!task)
-			return NB_ERR_NOMEM;
-
-		bound.task = task;
-		nb_buf input_text NB_CLEANUP(nb_buf_destroy) = {0};
-		rc = execution_begin(context, &bound, &input_text);
-		if (rc && input_text.len)
-			return tool_result_error_copy(result,
-				rc == NB_ERR_IN_PROGRESS ? "canvas_dependency_pending" :
-				"canvas_dispatch_failed", nb_buf_cstr(&input_text));
-
-		if (!rc) {
-			cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
-			if (!response || !cJSON_AddStringToObject(response, "run_id", id) ||
-			    !cJSON_AddStringToObject(response, "node_id", node) ||
-			    !cJSON_AddStringToObject(response, "input", nb_buf_cstr(&input_text)))
-				return NB_ERR_NOMEM;
-
-			return tool_result_success_take(result, &response);
-		}
-	}
+		return NB_ERR_INVAL;
 
 	if (!rc)
-		return tool_result_success_json_text_copy(result, json);
+		rc = execution_perform(context, session, request, result, &diagnostic);
 
-	const char *name = context->preview ? "canvas_plan" :
-		context->result ? "canvas_result" : "canvas_run";
-	if (rc == NB_ERR_BUSY || (rc == NB_ERR_EXISTS && *diagnostic.message)) {
-		int failure = tool_result_error_copy(result,
-			rc == NB_ERR_BUSY ? "canvas_run_busy" : "duplicate_submission",
-			*diagnostic.message ? diagnostic.message :
-			"canvas_run: another step is active. Inspect view=runs and collect "
-			"existing work before retrying. Do not resubmit media.");
-		return failure ? failure : rc;
-	}
+	if (!rc || result->envelope)
+		return rc;
 
-	if (diagnostic.invalid_dispatch) {
-		int failure = tool_result_error_format(result, "invalid_arguments",
-			"%s: %s", name, diagnostic.message);
-		return failure ? failure : NB_ERR_INVAL;
-	}
-
-	if (diagnostic.invalid_settings) {
-		int failure = tool_result_error_format(result, "invalid_arguments",
-			"%s: %s Inspect view=models for options. Do not search memory "
-			"or retry unchanged settings.", name, diagnostic.message);
-		return failure ? failure : NB_ERR_INVAL;
-	}
-
-	if (*diagnostic.message) {
-		const char *code = rc == NB_ERR_IN_PROGRESS ? "canvas_dependency_pending"
-							   : "reference_limit";
-		int failure = tool_result_error_copy(result, code, diagnostic.message);
-		return failure ? failure : rc;
-	}
-
-	if (rc == NB_ERR_INVAL) {
-		int failure = tool_result_error_format(result, "invalid_arguments",
-			"%s: %s", name, context->result ?
+	const char *name = context->name;
+	const char *code = "canvas_execution_failed";
+	const char *hint = nb_status_str(rc);
+	if (rc == NB_ERR_BUSY) {
+		code = "canvas_run_busy";
+		hint = "A step is active. Inspect view=runs and collect existing work.";
+	} else if (rc == NB_ERR_EXISTS) {
+		code = "duplicate_submission";
+		hint = "Inspect view=runs. Reuse the original request to execute an existing card.";
+	} else if (rc == NB_ERR_NOT_PERMITTED && context->operation == EXECUTION_CANCEL) {
+		code = "canvas_cancel_denied";
+		hint = "Only the owning Chat turn may stop a separate branch. "
+		       "Keep the last branch and your own turn active. "
+		       "Use the page controls to stop the whole run.";
+	} else if (rc == NB_ERR_NOT_PERMITTED && *diagnostic.message) {
+		code = "canvas_step_not_owned";
+	} else if (diagnostic.invalid_settings) {
+		code = "invalid_arguments";
+	} else if (rc == NB_ERR_IN_PROGRESS) {
+		code = "canvas_dependency_pending";
+	} else if (*diagnostic.message) {
+		code = "reference_limit";
+	} else if (rc == NB_ERR_INVAL) {
+		code = "invalid_arguments";
+		hint = context->operation == EXECUTION_RESULT ?
 			"Check run_id, node_id and the assigned text or asset_id." :
-			run_id ? "Check run_id and node_id against the active run." :
-			"Supply request_id, current revision and node_ids with 1 to 300 "
-			"existing generation IDs. Inspect the board, not memory.");
-		return failure ? failure : rc;
+			context->operation == EXECUTION_CANCEL
+				? "Check the run and step identifiers against view=runs."
+				: "Use node_ids from existing generation cards at the current revision.";
+	} else if (rc == NB_ERR_AGAIN) {
+		code = "canvas_revision_conflict";
+		hint = result->runtime->agent_depth && context->operation == EXECUTION_RUN
+			? "Use the original revision from the assigned run's request."
+			: "The canvas changed. Inspect the current revision before retrying.";
+	} else if (rc == NB_ERR_NOT_FOUND) {
+		hint = "Canvas binding, run, step or result unavailable. Inspect the canvas.";
+	} else if (rc == NB_ERR_STALE) {
+		hint = "Run or inputs changed. Inspect the board and retained results.";
+	} else if (rc == NB_ERR_UNSUPPORTED && context->operation == EXECUTION_CANCEL) {
+		code = "canvas_cancel_denied";
+		hint = "This step cannot be stopped independently. Inspect view=runs.";
+	} else if (rc == NB_ERR_UNSUPPORTED && context->operation == EXECUTION_RUN) {
+		hint = "Saved run lacks a dependency graph. Report the blocker to the user.";
+	} else if (rc == NB_ERR_NOT_PERMITTED && context->operation == EXECUTION_RUN) {
+		hint = "Check the owning turn and model. Use spawn_agent for separate variants.";
 	}
 
-	int response = tool_result_error_copy(
-		result, rc == NB_ERR_AGAIN ? "canvas_revision_conflict" : "canvas_execution_failed",
-		rc == NB_ERR_NOT_FOUND ? "Canvas binding, run, step or result is unavailable. "
-					 "Inspect the canvas before retrying."
-		: rc == NB_ERR_NOT_PERMITTED && run_id && !context->result &&
-		  runtime->agent_depth <= 0
-			? "Use direct=true only for a single ready output with a matching model. "
-			  "Otherwise use spawn_agent with canvas_run_id and canvas_node_id."
-		: rc == NB_ERR_UNSUPPORTED && run_id && !context->result
-			? "This saved run has no authoritative dependency graph. "
-			  "Stop its workflow and start a new run before claiming more steps."
-		: rc == NB_ERR_STALE && run_id && !context->result
-			? "Run or inputs changed. Inspect the canvas and start a fresh run."
-		: rc == NB_ERR_AGAIN
-			? "The canvas changed. Inspect its current revision before retrying."
-			: nb_status_str(rc));
-	return response ? response : rc;
+	if (*diagnostic.message)
+		hint = diagnostic.message;
+
+	int failure = !strncmp(hint, name, strlen(name)) ?
+		tool_result_error_copy(result, code, hint) :
+		tool_result_error_format(result, code, "%s: %s", name, hint);
+	return failure ? failure : rc;
 }
+
+#define EXECUTION_TARGET_FIELDS \
+	"\"request_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":96}," \
+	"\"revision\":{\"type\":\"string\",\"minLength\":1}," \
+	"\"node_ids\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":300," \
+	"\"items\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200}}," \
+	"\"retry_of\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":96}," \
+	"\"revision_node\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200}," \
+	"\"revision_version\":{\"type\":\"string\",\"minLength\":1}}," \
+	"\"required\":[\"request_id\",\"revision\",\"node_ids\"],\"additionalProperties\":false}"
+#define EXECUTION_RUN_FIELD \
+	"\"run_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":96}"
+#define EXECUTION_STEP_FIELDS \
+	EXECUTION_RUN_FIELD ",\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200}"
+
+struct execution_definition {
+	enum execution_operation operation;
+	const char *name;
+	const char *description;
+	const char *schema;
+};
+
+static const struct execution_definition execution_tools[] = {
+	{EXECUTION_PLAN, "canvas_plan",
+	 "Preview dependencies and settings for existing cards without starting work. "
+	 "Use revision_node and revision_version together for revisions. " CANVAS_BATCH_GUIDANCE,
+	 "{\"type\":\"object\",\"properties\":{" EXECUTION_TARGET_FIELDS},
+	{EXECUTION_RUN, "canvas_run",
+	 "Execute generation cards. Pass request_id, revision and node_ids. For a run "
+	 "started from the board copy the original request object unchanged. For a new "
+	 "run use a fresh request_id and the inspected revision. One matching output "
+	 "starts automatically. Follow returned input once. Chat saves the final result. "
+	 "Use retry_of only for an eligible retry, revision_node and revision_version "
+	 "together for revisions. " CANVAS_BATCH_GUIDANCE,
+	 "{\"type\":\"object\",\"description\":\"Use request_id, revision and node_ids. "
+	 "Omit direct. For an existing run copy the original request unchanged.\","
+	 "\"properties\":{" EXECUTION_TARGET_FIELDS},
+	{EXECUTION_RESULT, "canvas_result",
+	 "Record a step started by this turn with exactly one of text or a ready asset_id "
+	 "generated by this turn. This saves a version without generating or marking it final.",
+	 "{\"type\":\"object\",\"properties\":{" EXECUTION_STEP_FIELDS ","
+	 "\"text\":{\"type\":\"string\",\"minLength\":1},"
+	 "\"asset_id\":{\"type\":\"string\",\"minLength\":1}},"
+	 "\"required\":[\"run_id\",\"node_id\"],\"additionalProperties\":false}"},
+	{EXECUTION_CANCEL, "canvas_cancel",
+	 "On explicit user request, stop one card and its dependent steps in this run. "
+	 "Pass run_id and node_id. Independent branches continue. Never use for recovery. "
+	 "Only the page controls can stop the whole run.",
+	 "{\"type\":\"object\",\"properties\":{" EXECUTION_STEP_FIELDS "},"
+	 "\"required\":[\"run_id\",\"node_id\"],\"additionalProperties\":false}"},
+};
 
 int canvas_execution_tools_register(struct tool_registry *tools, struct tool_context *context,
 				    struct fcgi_bridge *bridge, struct session_store *store)
@@ -386,64 +526,28 @@ int canvas_execution_tools_register(struct tool_registry *tools, struct tool_con
 	if (!tools || !context || !store)
 		return NB_ERR_INVAL;
 
-	const char *const names[] = {"canvas_plan", "canvas_run", "canvas_result"};
-	const char *const descriptions[] = {
-		"Preview a durable creative workflow without running models. Inspect first and "
-		"pass the board revision. Returns dependency order; actual provider cost remains "
-		"unknown until usage is reported. " CANVAS_BATCH_GUIDANCE,
-		"Prepare a Canvas run owned by this Chat turn with request_id, revision and "
-		"node_ids. " CANVAS_BATCH_GUIDANCE " "
-		"Use direct=true for a single ready output in the owning Chat turn. "
-		"Never delegate a step marked dispatch=direct. "
-		"Otherwise pass canvas_run_id and canvas_node_id to spawn_agent for each "
-		"ready pending step. Chat binds inputs and saves output automatically. "
-		"Skip reused steps. Each variant needs a fresh worker. cancel_run stops the owning "
-		"Chat turn.",
-		"Record a claimed Canvas step's chosen output with run_id, node_id and text or "
-		"asset_id. Only the claiming Chat agent turn can record its own output. Assets "
-		"must "
-		"be ready and generated by that turn. This persists a version without executing a "
-		"model "
-		"or marking it final. Inspect the returned run for remaining "
-		"variants/dependencies.",
-	};
-	const char *schema =
-		"{\"type\":\"object\",\"properties\":{"
-		"\"request_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":96},"
-		"\"revision\":{\"type\":\"string\",\"minLength\":1},"
-		"\"node_ids\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":300,"
-		"\"items\":{\"type\":\"string\"}},"
-		"\"revision_node\":{\"type\":\"string\"},\"revision_version\":{\"type\":\"string\"}"
-		","
-		"\"run_id\":{\"type\":\"string\"},\"node_id\":{\"type\":\"string\"},"
-		"\"direct\":{\"type\":\"boolean\"},"
-		"\"cancel_run\":{\"type\":\"string\"}},\"additionalProperties\":false}";
-	for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
+	for (size_t index = 0; index < NB_ARRAY_SIZE(execution_tools); index++) {
+		const struct execution_definition *def = &execution_tools[index];
 		struct canvas_execution_tool *binding = calloc(1, sizeof(*binding));
 		if (!binding)
 			return NB_ERR_NOMEM;
 
 		binding->bridge = bridge;
 		binding->store = store;
-		binding->preview = index == 0;
-		binding->result = index == 2;
+		binding->operation = def->operation;
+		binding->name = def->name;
 		struct tool_spec spec NB_CLEANUP(tool_spec_cleanup) = {
 			.origin = TOOL_ORIGIN_BUILTIN,
-			.name = names[index],
-			.description = descriptions[index],
-			.flags = index == 0 ? TOOL_FLAG_READONLY : TOOL_FLAG_MANAGED_STATE,
-			.input_schema = index == 2 ? "{\"type\":\"object\",\"properties\":{"
-						     "\"run_id\":{\"type\":\"string\"},"
-						     "\"node_id\":{\"type\":\"string\"},"
-						     "\"text\":{\"type\":\"string\"},"
-						     "\"asset_id\":{\"type\":\"string\"}},"
-						     "\"required\":[\"run_id\",\"node_id\"],"
-						     "\"additionalProperties\":false}"
-						   : schema,
+			.name = def->name,
+			.description = def->description,
+			.flags = def->operation == EXECUTION_PLAN ?
+				 TOOL_FLAG_READONLY : TOOL_FLAG_MANAGED_STATE,
+			.input_schema = def->schema,
 			.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 			.exec = execution_tool_call,
-			.validate_call = index == 1 ? execution_validate_call : NULL,
-			.task_adapter = index == 1 ? &execution_adapter : NULL,
+			.validate_call = def->operation == EXECUTION_RUN ?
+					 execution_validate_call : NULL,
+			.task_adapter = def->operation == EXECUTION_RUN ? &execution_adapter : NULL,
 			.user_data = binding,
 			.user_data_destroy = free,
 		};

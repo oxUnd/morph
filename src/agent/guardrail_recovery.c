@@ -191,11 +191,9 @@ static int argument_key(const char *name, const char *args, const cJSON *input, 
 static bool starts_related_work(const char *name, const cJSON *input,
 				const struct tool_target *previous)
 {
-	if (!strcmp(name, "canvas_apply") || !strcmp(name, "followup_task"))
+	if (!strcmp(name, "canvas_apply") || !strcmp(name, "canvas_create") ||
+	    !strcmp(name, "followup_task"))
 		return true;
-
-	if (!strcmp(name, "canvas_run") && *field(input, "cancel_run"))
-		return false;
 
 	bool spawn = !strcmp(name, "spawn_agent");
 	if (!spawn && strcmp(name, "canvas_run"))
@@ -203,9 +201,11 @@ static bool starts_related_work(const char *name, const cJSON *input,
 
 	/* The binding adapter validates membership and ownership before a
 	 * sibling can execute. Never restrict status collection or cancellation. */
-	const char *run = field(input, spawn ? "canvas_run_id" : "run_id");
-	const char *node = field(input, spawn ? "canvas_node_id" : "node_id");
-	return !*run || strcmp(run, previous->workflow) || !*node ||
+	const char *run = field(input, spawn ? "canvas_run_id" : "request_id");
+	const cJSON *ids = cJSON_GetObjectItemCaseSensitive(input, "node_ids");
+	const char *node = spawn ? field(input, "canvas_node_id") :
+		cJSON_GetArraySize(ids) == 1 ? cJSON_GetStringValue(ids->child) : NULL;
+	return !*run || strcmp(run, previous->workflow) || !node || !*node ||
 		!strcmp(node, previous->node);
 }
 

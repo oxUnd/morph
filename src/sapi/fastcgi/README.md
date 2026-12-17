@@ -363,7 +363,7 @@ boolean `canvas_create: true`. Chat is instructed to inspect the board, honor
 requested output types and quantities, and infer missing details from the
 brief, conversation and canvas without expanding the scope unnecessarily.
 Chat then identifies required inputs. A shared theme alone implies no edge.
-Chat batches cards and their connections through `canvas_apply`, immediately
+Chat batches cards and their connections through `canvas_create`, immediately
 queues them through the same execution service as Generate via `canvas_run`
 and binds ready steps to Chat workers or handles one output directly.
 History shows the original brief. The Create menu opens typed generation
@@ -585,10 +585,18 @@ and export. Revocation is checked per request. Comments use server authors.
 Limits: 300 visible objects, 3,000 file records, 8 MiB JSON,
 300 versions/step, 20,000 characters per note, 64 MiB uploads,
 64 invited accounts and 500 comments. FastCGI registers the session-bound
-`canvas_inspect`, `canvas_apply`, `canvas_plan`, `canvas_run` and `canvas_result`
+`canvas_inspect`, `canvas_create`, `canvas_apply`, `canvas_plan`,
+`canvas_run`, `canvas_cancel` and `canvas_result`
 tools through its runtime platform callback;
 other frontends omit them and no legacy aliases are registered. The trusted
 runtime/root conversation resolves through the independent Web-session mapping.
+
+`canvas_create` creates cards without starting a run. Pass a fresh `request_id`,
+the inspected `revision` and 1–50 `operations`. Start with `add_generation`,
+`add_note`, `add_frame` or `add_file`. In the same batch, `configure.node_id`
+and `connect.target` must use an earlier new card's `@ref`. A connection
+source may also be an existing card ID. Use `canvas_apply` for edits or
+mixed batches. Both tools commit atomically and replay identical requests.
 
 `canvas_inspect` pages items, connections, registered generated assets or retained
 versions, returning revision plus bounded previews rather than an editable
@@ -608,21 +616,31 @@ a listed size without ratio. For video, size is a listed preset such as
 1080p. Use a separate ratio only when supported and requested.
 
 To set options on a new card, add_generation with ref "poster", then
-configure node_id "@poster" in the same canvas_apply batch. Unsupported
+configure node_id "@poster" in the same creation or edit batch. Unsupported
 settings reject the entire batch. For an existing card that fails plan
 or run, inspect the named field and correct it with canvas_apply.
-Until a successful apply, plan or run in this turn, Chat blocks memory
+Until a successful creation, edit, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
-Use `direct:true` on a single-output submission or on an existing
-`canvas_run({run_id,node_id,direct:true})` in the owning turn. Pass
-`canvas_run_id` and `canvas_node_id` to `spawn_agent` for ready branches.
+Use `canvas_run` with `request_id`, `revision` and all target `node_ids`
+together. For a new run use a fresh ID and the latest revision. After
+`canvas_create`, use the returned revision and the actual IDs in `changes`.
+For a run started on the board, copy the saved `request` unchanged, including
+any `retry_of` or paired `revision_node` and `revision_version`. The server
+reuses that run. One ready output with a matching model starts automatically.
+Follow the returned `input` once. For parallel branches or variants, pass
+`canvas_run_id` and `canvas_node_id` to `spawn_agent` for each ready step.
+On explicit user request, the owning Chat turn can use `canvas_cancel` with
+`run_id` and `node_id` to stop a branch and its unfinished dependents.
+Independent steps continue. The tool cannot stop its own turn or the last
+active branch. Use the page controls to stop the whole run. Never cancel
+to recover from an argument error.
 Chat binds inputs, verifies media provenance and saves the generated asset
 or final text. Manual `canvas_result` remains available for explicit selection.
 
-A single pending media output with one variant uses `dispatch=direct`. Chat
-uses `canvas_run` with `direct=true`. A second generation call for the same
+A single pending media output with one variant uses `dispatch=direct`.
+Chat executes it in the owning turn. A second generation call for the same
 run, node and variant returns `duplicate_submission` even with a new call ID.
 A new run is a separate submission. Check the provider job before retrying.
 The existing run observer checks delayed assets for 60 additional seconds

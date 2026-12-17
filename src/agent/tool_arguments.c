@@ -288,6 +288,14 @@ int tool_arguments_check(const struct tool_handle *handle, const char *name, con
 	int rc = value ? validate(&check, handle->input_schema, value)
 		       : reject(&check, "must be a valid JSON object");
 	if (rc == NB_ERR_INVAL) {
+		/* Closed built-in tools can explain how to correct a mixed call
+		 * without echoing an untrusted property name or its value. */
+		const char *hint = cJSON_GetStringValue(field(handle->input_schema, "description"));
+		if (check.builtin && hint && strlen(hint) <= 200 && cJSON_IsObject(value) &&
+		    cJSON_IsFalse(field(handle->input_schema, "additionalProperties")) &&
+		    !nb_buf_printf(&check.error, " %s", hint))
+			return NB_ERR_NOMEM;
+
 		int error = tool_result_error_format(result, "invalid_arguments", "%s: %s",
 						     name, nb_buf_cstr(&check.error));
 		if (error)

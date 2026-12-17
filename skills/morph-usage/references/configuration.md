@@ -1139,6 +1139,42 @@ bar without changing its height. This uses no configuration key.
 On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 
+To edit a video on your own canvas, select a video or image and choose
+Create edit. Shift-click more card headers in playback order before opening
+the editor. It covers the board and its toolbar while Chat stays available.
+The editor follows the Morph theme. Click the top-right × or press Esc
+in the editor to return to the canvas. Unsaved edits require confirmation.
+Hiding the canvas pauses playback and keeps unsaved edits while you stay
+in the conversation.
+Completed generation cards use their current result. Visuals
+join the main track in sequence. Images start at three seconds each.
+Selected audio starts on the voice track at zero. The timeline uses 25 fps.
+
+Search the media grid or switch to a list. Import adds a local file to
+this conversation. Click an asset to insert it or drag it to a track.
+Show empty tracks reveals spare overlay, voice, sound effects and music
+tracks. The main video's original audio stays attached to its clips.
+Track mute and subtitle visibility affect export. Preview mute only
+affects listening in the editor.
+
+Drag the divider above the timeline to adjust its height. Drag clip
+edges to trim. Select a clip and press S at the playhead to split.
+Space toggles playback and the arrow keys step through frames. Times
+show minutes, seconds and frames. Add caption inserts editable text at
+the next free position. Use Subtitles to find a caption and jump to it.
+Select a clip to adjust timing, transform, color, volume and opacity
+where supported. On narrow canvases use Media and Properties to toggle
+the side panels. Frame size sets the output dimensions.
+
+Save project (Ctrl/Command-S) adds a .morph-cut.json card. Click Open edit
+to resume. Saving again updates that card. Keep the referenced files in
+the conversation. The project contains editing instructions and references
+to the original media. Use in message can attach the saved project to Chat.
+Export MP4 renders locally in a browser with WebGL 2 and WebCodecs support
+and adds a separate video card. You can also download the last export
+before closing. Save the project separately to retain editable tracks.
+Editing and exporting do not send generation requests.
+
 To use several references for one output, Shift-click card headers or drag
 a selection from empty canvas. Select two or more unlocked notes, files or
 generation cards outside the active workflow. In your own canvas, choose
@@ -1889,7 +1925,8 @@ exact referenced files at /canvases/:session, without chat or file browsing.
 Editors change definitions but only owners add new file references, manage
 members or execute models. Viewers export/comment. Revocation is checked on each
 request and clears the board at next sync; comments use server authors.
-Only FastCGI registers `canvas_inspect`, `canvas_apply`, `canvas_plan`, `canvas_run` and `canvas_result`; other frontends omit
+Only FastCGI registers `canvas_inspect`, `canvas_create`, `canvas_apply`, `canvas_plan`,
+`canvas_run`, `canvas_cancel` and `canvas_result`; other frontends omit
 these tools, and no legacy aliases are registered. They use the authenticated
 Web mapping for the runtime/root conversation, with no caller-selected actor or
 session. `canvas_inspect` pages `items`, `connections`, `runs`, `assets`, `models` or `versions`
@@ -1906,10 +1943,10 @@ a listed size without ratio. For video, size is a listed preset such as
 1080p. Use a separate ratio only when supported and requested.
 
 To set options on a new card, add_generation with ref "poster", then
-configure node_id "@poster" in the same canvas_apply batch. Unsupported
+configure node_id "@poster" in the same creation or edit batch. Unsupported
 settings reject the entire batch. For an existing card that fails plan
 or run, inspect the named field and correct it with canvas_apply.
-Until a successful apply, plan or run in this turn, Chat blocks memory
+Until a successful creation, edit, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
@@ -1946,9 +1983,16 @@ and reference settings. Video quality and aspect ratio remain independent.
 
 For canvas_inspect, omit limit for the default page or use 1 to 20. Pass
 next_offset as offset to continue. A rejected page does not require a write.
-In canvas_apply, declare ref as "poster" and use "@poster" in later operations.
+In canvas_create or canvas_apply, declare ref as "poster" and use "@poster" in later operations.
 An error at operations[1].ref identifies the second operation. Correct the
 declaration before retrying the batch.
+
+`canvas_create` creates cards without starting a run. Pass a fresh `request_id`,
+the inspected `revision` and 1–50 `operations`. Start with `add_generation`,
+`add_note`, `add_frame` or `add_file`. In the same batch, `configure.node_id`
+and `connect.target` must use an earlier new card's `@ref`. A connection
+source may also be an existing card ID. Use `canvas_apply` for edits or
+mixed batches. Both tools commit atomically and replay identical requests.
 
 `canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
 `operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
@@ -1977,12 +2021,14 @@ in the desired reading sequence; it controls order within each dependency layer.
 
 `configure` replaces generation settings; `set_group` assigns a frame ID/`@ref`
 or null, and `set_reference` sets connection role/strength. `canvas_plan` previews
-node_ids at the inspected revision with request_id. `canvas_run` prepares that
-request within the current Chat turn (identical ID retries replay), or cancels via
-cancel_run. Submit multiple target IDs together in a single run.
-For one ready output, include direct=true at submission or use
-canvas_run({run_id,node_id,direct:true}) in the owning turn. Otherwise pass
-canvas_run_id and canvas_node_id to spawn_agent. Workers receive the exact
+node_ids at the inspected revision with request_id. Use `canvas_run` with `request_id`, `revision` and all target `node_ids`
+together. For a new run use a fresh ID and the latest revision. After
+`canvas_create`, use the returned revision and the actual IDs in `changes`.
+For a run started on the board, copy the saved `request` unchanged, including
+any `retry_of` or paired `revision_node` and `revision_version`. The server
+reuses that run. One ready output with a matching model starts automatically.
+Follow the returned `input` once. For parallel branches or variants, pass
+`canvas_run_id` and `canvas_node_id` to `spawn_agent` for each ready step. Workers receive the exact
 inputs automatically. Return complete text or generate the requested media
 once. A step marked dispatch=direct runs in the owning turn. Each media
 variant admits one submission per run, including calls with different IDs.
@@ -1997,13 +2043,17 @@ The run observer checks delayed media for up
 to 60 additional seconds without calling a provider. Check assets and remote
 job status before a new submission. Expand workflow progress to retry one
 eligible branch or all eligible steps. Approval cards show the requesting
-agent, matching Canvas node and reason when available. Legacy manual binding
-via canvas_run({run_id,node_id}) remains available. For explicit selection,
+agent, matching Canvas node and reason when available. For explicit selection,
 canvas_result({run_id,node_id,text or asset_id})
 records only the claiming agent turn's chosen output; media must be its own ready
 asset from an approved tool call with matching hard parameters. Each variant needs
 a fresh agent turn. Optional revision_node/revision_version
 revise a chosen output. Recording a result does not mark it final.
+On explicit user request, the owning Chat turn can use `canvas_cancel` with
+`run_id` and `node_id` to stop a branch and its unfinished dependents.
+Independent steps continue. The tool cannot stop its own turn or the last
+active branch. Use the page controls to stop the whole run. Never cancel
+to recover from an argument error.
 Raw documents, arbitrary patches and fabricated file metadata are not accepted.
 Batches commit atomically using the inspected revision, retaining unrelated
 items/fields, connections and version/final choices. Prompt/text/input/current
@@ -2054,6 +2104,11 @@ reload clears drafts and activity indicators, and opening a session restores its
 runtime snapshot. Execution process defaults to a compact **Took Ns** disclosure
 (**Working Ns** with a single shimmer when work starts). Main and child-agent
 feeds do not repeat a separate Working row beneath the disclosure.
+The main conversation displays the first text or tool output fragment
+immediately and groups rapid follow-up fragments for display about every
+60 ms. The stream processes every event in order. Final replies, approvals,
+questions and stop events update the display immediately. Process details
+render on first expansion and keep tool rows open across a collapse.
 One active Working disclosure stays visible from turn start through turn end,
 including before execution records arrive, during Plan-only work and while
 awaiting feedback. Plan creation/updates do not hide it or reset its timer.
@@ -2068,11 +2123,6 @@ Only a new invocation fades in with a slight upward motion. Reduced motion
 disables this transition. Hover for truncated text. Click either row to open
 details. Collapsing restores both rows without replaying the transition.
 The preview disappears at turn end.
-The main conversation displays the first text or tool output fragment
-immediately and groups rapid follow-up fragments for display about every
-60 ms. The stream processes every event in order. Final replies, approvals,
-questions and stop events update the display immediately. Process details
-render on first expansion and keep tool rows open across a collapse.
 Expand it to see one row per tool invocation, then expand a row to see its
 output/result and generated-file links. A tiny braces icon beside the disclosure
 arrow reveals original call parameters as formatted JSON on hover. Missing request

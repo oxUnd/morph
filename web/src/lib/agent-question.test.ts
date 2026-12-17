@@ -37,6 +37,20 @@ const run: CanvasRunState = {
     },
   ],
 };
+it("matches single-card execution and ignores cancellation as an assignment", () => {
+  const current = {
+    ...claim,
+    tool: "canvas_run",
+    args: { request_id: "run", revision: "0", node_ids: ["color"] },
+  };
+  const info = agentAssignment([], [first, current], agent);
+  expect(info?.binding).toEqual({ runId: "run", nodeId: "color" });
+  expect(assignmentItems([first, current], info, run, agent)[0]).toMatchObject({
+    text: "Write a color slogan",
+  });
+  const cancel = { ...claim, tool: "canvas_cancel", args: { run_id: "run", node_id: "color" } };
+  expect(agentAssignment([], [first, cancel], agent)?.canvas).toBe(false);
+});
 it("recovers legacy assignments only from the matching agent, turn and node", () => {
   const info = agentAssignment([], items, agent);
   expect(info?.binding).toEqual({ runId: "run", nodeId: "color" });

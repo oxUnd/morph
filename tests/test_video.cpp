@@ -966,7 +966,17 @@ TEST_F(MediaRecoveryTest, RelatedWorkStopsButSiblingAndCancellationRemainAvailab
 	EXPECT_EQ(before("spawn_agent", R"({"canvas_run_id":"run","canvas_node_id":"second"})",
 			 unbound), NB_OK);
 	EXPECT_EQ(before("spawn_agent", "{}", unbound), MORPH_ERR_RETRY_BLOCKED);
-	EXPECT_EQ(before("canvas_run", R"({"cancel_run":"run"})", unbound), NB_OK);
+	EXPECT_EQ(before("canvas_run", R"({"request_id":"new"})", unbound),
+		  MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(before("canvas_run", R"({"request_id":"run","node_ids":["first"]})",
+			 unbound),
+		  MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(before("canvas_run", R"({"request_id":"run","node_ids":["second"]})",
+			 unbound),
+		  NB_OK);
+	EXPECT_EQ(before("canvas_create", "{}", unbound), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(before("canvas_cancel", R"({"run_id":"run","node_id":"first"})", unbound),
+		  NB_OK);
 	EXPECT_EQ(before("wait_agent", "{}", unbound), NB_OK);
 }
 

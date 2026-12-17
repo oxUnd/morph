@@ -742,7 +742,12 @@ export const api = {
     );
   },
 
-  async fileContent(sessionId: string, reference: FileReference, preview = false): Promise<Blob> {
+  async fileContent(
+    sessionId: string,
+    reference: FileReference,
+    preview = false,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
     const headers = new Headers();
     const token = getToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -750,7 +755,7 @@ export const api = {
       buildUrl(
         `/api/sessions/${encodeURIComponent(sessionId)}/files/content?${fileQuery(reference)}${preview ? "&preview=1" : ""}`,
       ),
-      { headers },
+      { headers, signal },
     );
     if (!response.ok) {
       if (response.status === 401) clearAuth();

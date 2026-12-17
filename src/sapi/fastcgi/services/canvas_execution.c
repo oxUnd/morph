@@ -116,7 +116,7 @@ static int setting_error(const cJSON *node, const char *field, const char *recei
 	error->invalid_settings = true;
 	snprintf(error->message, sizeof(error->message),
 		 "node %s (%s) settings.%s is unsupported%s%s. %s%s%s%s "
-		 "Omit unrequested settings. Correct settings with canvas_apply before retrying.",
+		 "Omit unrequested settings. Check canvas_inspect view=models before retrying.",
 		 execution_text(node, "id"), execution_text(node, "modality"), field,
 		 literal ? ", received " : "", literal ? received : "", hint,
 		 choices.len ? " Allowed values: " : "", choices.len ? nb_buf_cstr(&choices) : "",
@@ -576,7 +576,8 @@ static int execution_busy(const cJSON *record, const char *turn,
 	const char *action = "Wait for the owning Chat turn. Check canvas_inspect view=runs.";
 	if (!strcmp(execution_text(value, "turn_id"), turn) &&
 	    !strcmp(execution_text(value, "status"), "running")) {
-		action = "Continue ready steps in this run or collect workers with wait_agent.";
+		action = "Use canvas_run with the original request for a single output, "
+			 "spawn_agent for branches or wait_agent for existing workers.";
 		for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
 			if (strcmp(execution_text(step, "status"), "running") ||
 			    strcmp(execution_text(step, "turn_id"), turn))
@@ -607,9 +608,6 @@ static int execution_busy(const cJSON *record, const char *turn,
 static int execution_check_targets(cJSON *document, const cJSON *plan, const char *turn,
 				   struct canvas_reference_error *error)
 {
-	const cJSON *request = cJSON_GetObjectItemCaseSensitive(plan, "request");
-	bool direct = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(request, "direct"));
-	int remaining = execution_integer(plan, "total") - execution_integer(plan, "completed");
 	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(plan, "steps");
 	for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
 		if (execution_done(step))
@@ -617,18 +615,6 @@ static int execution_check_targets(cJSON *document, const cJSON *plan, const cha
 
 		const char *id = execution_text(step, "node_id");
 		const cJSON *node = execution_node(document, id);
-		const cJSON *settings = cJSON_GetObjectItemCaseSensitive(node, "settings");
-		if (direct && (remaining != 1 || execution_integer(settings, "count") > 1)) {
-			if (error) {
-				error->invalid_dispatch = true;
-				snprintf(error->message, sizeof(error->message),
-					 "direct requires one ready output. Omit direct and use "
-					 "spawn_agent for each ready step or variant.");
-			}
-
-			return NB_ERR_INVAL;
-		}
-
 		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(node, "versions");
 		for (const cJSON *version = versions ? versions->child : NULL; version;
 		     version = version->next) {
@@ -671,8 +657,16 @@ int canvas_execution_submit(struct fcgi_bridge *bridge, struct session_store *st
 		cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(existing);
 		const cJSON *original = cJSON_GetObjectItemCaseSensitive(
 			cJSON_GetObjectItemCaseSensitive(record, "value"), "request");
-		if (!cJSON_Compare(original, request, true))
+		if (!cJSON_Compare(original, request, true)) {
+			if (error && turn)
+				snprintf(error->message, sizeof(error->message),
+					 "%s: request_id already identifies a different request. "
+					 "Inspect view=runs. For the existing ready step use "
+					 "canvas_run with the exact saved request.",
+					 preview ? "canvas_plan" : "canvas_run");
+
 			return NB_ERR_EXISTS;
+		}
 
 		*out = existing;
 		existing = NULL;
@@ -890,21 +884,23 @@ int canvas_execution_chat_start(struct fcgi_bridge *bridge, struct session_store
 		    &prompt,
 		    "Execute this Canvas request in this conversation. Chat is the only generation "
 		    "executor. Inspect the nodes and connections with canvas_inspect. Use normal "
-		    "generation tools and permissions. Skip reused steps. When dispatch is direct, "
-		    "do not spawn a worker. Continue variant numbering from the saved variant. "
-		    "For a single ready "
-		    "output with a matching model, use canvas_run with run_id=\"%s\", node_id "
-		    "and direct=true. Otherwise spawn_agent with canvas_run_id=\"%s\" and "
+		    "generation tools and permissions. This run has already started. "
+		    "Do not create another run or cancel to recover. Skip reused steps. "
+		    "For one ready output with a matching model call canvas_run once, "
+		    "copying the request object below unchanged including request_id. "
+		    "Follow the returned input. Handle dispatch=direct in this turn. "
+		    "Continue variant numbering "
+		    "from the saved variant. Otherwise spawn_agent with canvas_run_id=\"%s\" and "
 		    "canvas_node_id for each ready step. For text use fork_turns=none and "
 		    "model_key (empty for default). Chat supplies exact inputs and records the "
-		    "final text or generated asset automatically. Do not ask workers to claim "
-		    "steps, search files or call canvas_result. Wait for completed upstream "
+		    "final text or generated asset automatically. Workers should not call "
+		    "canvas_run again, search files or call canvas_result. Wait for completed upstream "
 		    "outputs. Run independent branches in parallel within thread limits. "
 		    "Respect terminal failures. Report the blocked branch without rewriting, "
 		    "reassigning or investigating history. Continue only independent work. "
 		    "Collect workers before finishing. Use a fresh worker for each variant.\n"
 		    "Run plan:\n%s\n",
-		    id, id, plan))
+		    id, plan))
 		return NB_ERR_NOMEM;
 
 	cJSON *accepted NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -983,6 +979,11 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 	if (rc || !step)
 		return rc ? rc : NB_ERR_NOT_FOUND;
 
+	const char *revision = execution_text(request, "revision");
+	if (*revision && strcmp(revision, execution_text(
+		    cJSON_GetObjectItemCaseSensitive(value, "request"), "revision")))
+		return NB_ERR_AGAIN;
+
 	const cJSON *task = runtime->task;
 	bool automatic = task != NULL;
 	if (automatic &&
@@ -1036,8 +1037,16 @@ static int execution_task_once(struct fcgi_bridge *bridge, struct session_store 
 		return NB_ERR_RANGE;
 
 	if (complete) {
-		if (!owned)
+		if (!owned) {
+			if (diagnostic)
+				snprintf(diagnostic->message, sizeof(diagnostic->message),
+					 "canvas_result: this turn does not own the step. "
+					 "For one pending output use canvas_run with the "
+					 "original request first. Leave assigned steps to "
+					 "their workers.");
+
 			return NB_ERR_NOT_PERMITTED;
+		}
 
 		if (execution_done(step) || !strcmp(execution_text(step, "status"), "pending"))
 			return execution_return(record, out);
@@ -1318,8 +1327,8 @@ int canvas_execution_check_spawn(struct session_store *store,
 	}
 
 	if (!strcmp(execution_text(step, "dispatch"), "direct")) {
-		*diagnostic = "spawn_agent: use canvas_run with run_id, node_id and "
-			      "direct=true for this single media output.";
+		*diagnostic = "spawn_agent: use canvas_run with the original request "
+			      "for this single media output.";
 		return NB_ERR_INVAL;
 	}
 
@@ -1387,7 +1396,7 @@ int canvas_execution_dispatch(struct fcgi_bridge *bridge, struct session_store *
 			execution_text(step, "input")) ? NB_OK : NB_ERR_NOMEM;
 
 	return nb_buf_printf(input,
-		"Chat already bound this Canvas step. Do not call canvas_run or edit the "
+		"Chat already bound this Canvas step. Do not run it again or edit the "
 		"board. For text return the complete work as your final answer. For media "
 		"use the exact parameters below once. Chat saves the result automatically. "
 		"Do not search for files or call canvas_result unless choosing among outputs.\n%s",
@@ -1767,7 +1776,7 @@ static bool execution_id_contains(const cJSON *ids, const char *id)
 
 static int execution_cancel_step_once(struct fcgi_bridge *bridge, struct session_store *store,
 				      const char *session, const char *actor, const char *id,
-				      const char *node_id, char **out)
+				      const char *node_id, const char *caller_turn, char **out)
 {
 	char *json NB_CLEANUP(nb_charp_cleanup) = NULL;
 	int rc = canvas_resource_get(store, session, actor, "run", id, &json);
@@ -1824,6 +1833,24 @@ static int execution_cancel_step_once(struct fcgi_bridge *bridge, struct session
 	}
 
 	const char *agent = execution_text(selected, "agent_id");
+	if (caller_turn) {
+		/* A model may stop a branch, never the whole run or its own turn.
+		 * The authenticated UI can still explicitly stop either. */
+		if (strcmp(caller_turn, execution_text(value, "turn_id")) ||
+		    !strcmp(agent, "/root"))
+			return NB_ERR_NOT_PERMITTED;
+
+		bool independent = false;
+		for (const cJSON *step = steps->child; step; step = step->next) {
+			if (!execution_terminal(step) &&
+			    !execution_id_contains(ids, execution_text(step, "node_id")))
+				independent = true;
+		}
+
+		if (!independent)
+			return NB_ERR_NOT_PERMITTED;
+	}
+
 	if (!strcmp(execution_text(selected, "status"), "running")) {
 		if (!*agent || !strcmp(agent, "/root"))
 			return NB_ERR_UNSUPPORTED;
@@ -1863,14 +1890,14 @@ static int execution_cancel_step_once(struct fcgi_bridge *bridge, struct session
 
 int canvas_execution_cancel_step(struct fcgi_bridge *bridge, struct session_store *store,
 				 const char *session, const char *actor, const char *id,
-				 const char *node_id, char **out)
+				 const char *node_id, const char *caller_turn, char **out)
 {
 	if (!node_id || !*node_id)
 		return NB_ERR_INVAL;
 
 	for (int attempt = 0; attempt < 4; attempt++) {
 		int rc = execution_cancel_step_once(bridge, store, session, actor, id,
-						   node_id, out);
+						   node_id, caller_turn, out);
 		if (rc != NB_ERR_AGAIN)
 			return rc;
 	}

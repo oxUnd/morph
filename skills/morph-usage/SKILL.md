@@ -159,6 +159,12 @@ Do not assume an older installed binary supports unreleased source changes.
   and merging, **Generate with references** for a single connected draft
   from multiple cards, the selection's shared **+** port, numbered reference
   ordering by drag, arrow keys or menu, and model reference limits,
+  **Create edit** covers the board and toolbar, follows the Morph theme
+  and keeps Chat available. Search media, edit captions, transform clips,
+  adjust color, mix audio and export MP4 locally. **Show empty tracks**
+  reveals spare tracks. Use **×** or Esc to return to the canvas.
+  **Save project** creates a reusable .morph-cut.json file card.
+  Keep the original session media available for **Open edit**,
   **Create** opens a floating bar (+ for references, up arrow or Enter to send),
   sends the brief and references to the owning Chat. Chat uses the brief,
   conversation and canvas to infer unspecified output types and quantities.
@@ -223,7 +229,8 @@ Do not assume an older installed binary supports unreleased source changes.
   offline drafts, selective undo, drag previews and viewer access,
   atomic revisions, sharing/comments,
   invalid_arguments, tool parameter validation and Canvas pagination,
-  canvas_inspect/canvas_apply/canvas_plan/canvas_run/canvas_result,
+  canvas_inspect/canvas_create/canvas_apply, canvas_plan/canvas_run,
+  canvas_cancel for one branch and canvas_result for explicit selection,
   batch generation, canvas_run_busy and continuing after a direct result in the same turn,
   view=models, model_options, unsupported card settings, Remove old ratio and retry limits,
   blocked retries after copyright, real-person or other policy review,

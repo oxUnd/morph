@@ -75,12 +75,12 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         bad = {'request_id': 'invalid-format', 'revision': '0', 'operations': [
             {'op': 'add_generation', 'modality': 'video', 'ref': 'clip', 'prompt': 'Waves'},
             {'op': 'configure', 'node_id': '@clip', 'settings': {'size': '1920x1080'}}]}
-        respond(release, 'canvas_apply', bad, 'bad_format')
+        respond(release, 'canvas_create', bad, 'bad_format')
         body, release = harness.Model.requests.get(timeout=8)
         def observation(key):
             return next(m['content'] for m in body['messages'] if m.get('tool_call_id') == key)
         feedback = observation('bad_format')
-        assert all(x in feedback for x in ('canvas_apply:', 'operations[1]', 'settings.size',
+        assert all(x in feedback for x in ('canvas_create:', 'operations[1]', 'settings.size',
                    '1920x1080', '720p', 'No changes saved')), feedback
         respond(release, 'memory', {'type': 'past_tasks', 'query': 'canvas_run'}, 'bad_lookup')
         body, release = harness.Model.requests.get(timeout=8)
@@ -101,7 +101,7 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
             body, release = harness.Model.requests.get(timeout=8)
             feedback = observation(key)
             assert expected in feedback and '2816x1584' in feedback, feedback
-        respond(release, 'canvas_apply', {'request_id': 'create-brief', 'revision': '0',
+        respond(release, 'canvas_create', {'request_id': 'create-brief', 'revision': '0',
             'operations': [{'op': 'add_note', 'text': 'Created through typed canvas operations'}]},
             'canvas_create')
         body, release = harness.Model.requests.get(timeout=8)
@@ -233,8 +233,7 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         run = json.loads(raw)
         turn = run['value']['turn_id']
         body, release = harness.Model.requests.get(timeout=8)
-        respond(release, 'canvas_run', dict(run_id=run['id'], node_id='old-picture',
-                                             direct=True), 'review-claim')
+        respond(release, 'canvas_run', run['value']['request'], 'review-claim')
         body, release = harness.Model.requests.get(timeout=8)
         assert 'img_gen' in observation('review-claim'), observation('review-claim')
         respond(release, 'img_gen', dict(prompt='Policy fixture', model_key=''), 'review-generation')
@@ -259,8 +258,7 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         fresh = json.loads(raw)
         turn = fresh['value']['turn_id']
         body, release = harness.Model.requests.get(timeout=8)
-        respond(release, 'canvas_run', dict(run_id=fresh['id'], node_id='old-picture',
-                                             direct=True), 'fresh-claim')
+        respond(release, 'canvas_run', fresh['value']['request'], 'fresh-claim')
         body, release = harness.Model.requests.get(timeout=8)
         assert 'img_gen' in observation('fresh-claim'), observation('fresh-claim')
         respond(release, 'img_gen', dict(prompt='Rewritten fixture', model_key=''), 'fresh-image')
@@ -678,6 +676,10 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         _, snapshot = stream.wait('snapshot')
         assert snapshot['turn_id'] == turn and snapshot['status'] == 'running', snapshot
 
+        def execute_card(run, node):
+            return dict(request_id=run['id'], revision=run['value']['request']['revision'],
+                        node_ids=[node])
+
         def tools(release, calls):
             release.delta = {'tool_calls': [
                 {'index': index, 'id': invocation, 'type': 'function',
@@ -740,7 +742,7 @@ def verify_canvas_runs(call, endpoint, auth, owner):
                 held.remove(release)
                 finished.add(name)
                 continue
-            tools(release, [('claim-' + name, 'canvas_run', {'run_id': run['id'], 'node_id': name})])
+            tools(release, [('claim-' + name, 'canvas_run', execute_card(run, name))])
             stages[name] = 'claimed'
         root_done = False
         deadline = time.monotonic() + 15
@@ -754,7 +756,7 @@ def verify_canvas_runs(call, endpoint, auth, owner):
                 message = next(item for item in reversed(body['messages']) if item['role'] == 'tool')
                 result = json.loads(message['content']) if message['content'].startswith('{') else {}
                 if not result.get('ok'):
-                    tools(release, [('claim-' + worker, 'canvas_run', {'run_id': run['id'], 'node_id': worker})])
+                    tools(release, [('claim-' + worker, 'canvas_run', execute_card(run, worker))])
                     continue
                 assert 'Workflow ' + worker in message['content'], message
                 tools(release, [('record-' + worker, 'canvas_result', {
@@ -828,8 +830,7 @@ def verify_canvas_runs(call, endpoint, auth, owner):
             if variant:
                 stage = stages.get(variant, 'claim')
                 if stage == 'claim':
-                    tools(release, [('claim-variant', 'canvas_run', {
-                        'run_id': run['id'], 'node_id': 'combined'})])
+                    tools(release, [('claim-variant', 'canvas_run', execute_card(run, 'combined'))])
                     stages[variant] = 'record'
                 elif stage == 'record':
                     tools(release, [('save-variant', 'canvas_result', {
@@ -898,15 +899,13 @@ def verify_canvas_runs(call, endpoint, auth, owner):
             if not worker:
                 tools(release, [('wait-cancellable', 'wait_agent', {'timeout_ms': 5000})])
             elif worker not in stages:
-                tools(release, [('claim-cancellable-' + worker, 'canvas_run', {
-                    'run_id': run['id'], 'node_id': worker})])
+                tools(release, [('claim-cancellable-' + worker, 'canvas_run', execute_card(run, worker))])
                 stages[worker] = 'claim'
             else:
                 message = next(item for item in reversed(body['messages']) if item['role'] == 'tool')
                 result = json.loads(message['content']) if message['content'].startswith('{') else {}
                 if not result.get('ok'):
-                    tools(release, [('claim-cancellable-retry-' + worker, 'canvas_run', {
-                        'run_id': run['id'], 'node_id': worker})])
+                    tools(release, [('claim-cancellable-retry-' + worker, 'canvas_run', execute_card(run, worker))])
                     continue
                 ready[worker] = release
         assert len(ready) == 2, ready
@@ -997,8 +996,44 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         direct = json.loads(raw)
         body, release = harness.Model.requests.get(timeout=8)
         held.append(release)
-        tools(release, [('direct', 'canvas_run', {
-            'run_id': direct['id'], 'node_id': 'second', 'direct': True})])
+        # A Canvas-launched turn must recover from mixed tools without creating a
+        # second run, recording unowned text, or cancelling its own Chat turn.
+        assert 'canvas_run' in body['messages'][-1]['content']
+        specs = {t['function']['name']: t['function']['parameters'] for t in body['tools']}
+        for name, required, optional in (
+            ('canvas_plan', {'request_id', 'revision', 'node_ids'},
+             {'retry_of', 'revision_node', 'revision_version'}),
+            ('canvas_run', {'request_id', 'revision', 'node_ids'},
+             {'retry_of', 'revision_node', 'revision_version'}),
+            ('canvas_create', {'request_id', 'revision', 'operations'}, set()),
+            ('canvas_result', {'run_id', 'node_id'}, {'text', 'asset_id'}),
+            ('canvas_cancel', {'run_id', 'node_id'}, set()),
+        ):
+            schema = specs[name]
+            assert set(schema['required']) == required, schema
+            assert set(schema['properties']) == required | optional, schema
+            assert schema['additionalProperties'] is False, schema
+        step = dict(run_id=direct['id'], node_id='second')
+        original = direct['value']['request']
+        for invocation, name, args, expected in (
+            ('mixed', 'canvas_run', dict(original, direct=True), 'Omit direct'),
+            ('conflict', 'canvas_run', dict(original, revision='different'), 'exact saved request'),
+            ('unowned', 'canvas_result', dict(step, text='Unsaved draft'), 'canvas_run'),
+            ('mixed-step', 'canvas_run', dict(step, node_ids=['second']), 'request_id'),
+            ('mixed-stop', 'canvas_run', dict(original, cancel_run=direct['id']), 'Allowed fields'),
+            ('self-stop', 'canvas_cancel', step, 'own turn'),
+        ):
+            tools(release, [(invocation, name, args)])
+            body, release = harness.Model.requests.get(timeout=8)
+            held.append(release)
+            feedback = next(m['content'] for m in body['messages']
+                            if m.get('tool_call_id') == invocation)
+            assert feedback.startswith('tool error:') and expected in feedback, feedback
+            status, _, raw = call(endpoint, 'GET', route + '/runs/' + direct['id'], extra=auth)
+            assert status == 200 and json.loads(raw)['value'] == direct['value'], raw
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        assert status == 200 and json.loads(raw)['nodes'][0]['revision'] == saved['revision']
+        tools(release, [('direct', 'canvas_run', original)])
         body, release = harness.Model.requests.get(timeout=8)
         held.append(release)
         assert 'already bound' in body['messages'][-1]['content'], body['messages'][-1]
@@ -1009,6 +1044,10 @@ def verify_canvas_runs(call, endpoint, auth, owner):
         status, _, raw = call(endpoint, 'GET', route, extra=auth)
         nodes = {item['id']: item for item in json.loads(raw)['nodes'][0]['meta']['items']}
         assert nodes['second']['output_text'] == 'Direct Chat output', nodes['second']
+        previous = next(n for n in saved['meta']['items'] if n['id'] == 'second')
+        assert len(nodes['second']['versions']) == len(previous.get('versions', [])) + 1, nodes['second']
+        status, _, raw = call(endpoint, 'GET', route + '/runs/' + direct['id'], extra=auth)
+        assert status == 200 and json.loads(raw)['value']['status'] == 'completed', raw
         print('PASS: empty Canvas requests run through one Chat turn, parallel Chat agents use configured models, questions/processes recover, cancellation retains outputs, and dependency reuse plus two variants complete')
         print('PASS: cancelling a claimed child branch leaves its independent sibling and owning Chat turn running')
     finally:

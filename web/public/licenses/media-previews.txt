@@ -17,3 +17,18 @@ https://github.com/Borewit/music-metadata
 @tokenizer/range (MIT), Copyright Borewit and contributors.
 License: tokenizer-range-MIT.txt
 https://github.com/Borewit/tokenizer-range
+
+Browser video editor components
+
+@elah/core, @elah/react, @elah/editor and @elah/timeline 1.0.0
+Copyright 2026 Elah Labs Private Limited
+Apache License 2.0 in elah-Apache-2.0.txt
+https://github.com/elahlabs/elah
+
+Mediabunny 1.66.8 (MPL-2.0), Copyright Vanilagy and contributors.
+License in mediabunny-MPL-2.0.txt
+Unmodified corresponding source
+https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz
+
+Immer, Zustand and tailwind-merge use the MIT license.
+See video-editor-MIT.txt for notices and terms.

@@ -799,13 +799,7 @@ int canvas_actions_prepare(struct session_store *store, const char *session, con
 	return NB_OK;
 }
 
-static const char *const operation_schemas[] = {
-	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"layout\"]},"
-	"\"direction\":{\"type\":\"string\",\"enum\":[\"right\",\"down\"]},\"node_ids\":{\"type\":"
-	"\"array\","
-	"\"minItems\":1,\"maxItems\":300,\"items\":{\"type\":\"string\",\"minLength\":1,"
-	"\"maxLength\":200}}},"
-	"\"required\":[\"op\"],\"additionalProperties\":false}",
+static const char *const creation_schemas[] = {
 	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
 	"[\"add_file\"]},\"asset_id\":{\"type\":\"string\",\"minLength\":1,\"max"
 	"Length\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
@@ -836,6 +830,56 @@ static const char *const operation_schemas[] = {
 	"equired\":[\"op\",\"modality\",\"prompt\"],\"additionalProperties\":f"
 	"alse}",
 	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"connect\"]},\"source\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
+	"gth\":200},\"target\":{\"type\":\"string\",\"minLength\":1,\"maxLength"
+	"\":200}},\"required\":[\"op\",\"source\",\"target\"],\"additionalPrope"
+	"rties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"con"
+	"figure\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20"
+	"0},\"settings\":{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"stri"
+	"ng\",\"maxLength\":80},\"model_key\":{\"type\":\"string\",\"maxLength\":63},\"st"
+	"yle\":{\"type\":\"string\",\"maxLength\":2000},"
+	"\"duration_source\":{\"type\":\"string\",\"maxLength\":205},"
+	"\"ratio_source\":{\"type\":\"string\",\"maxLength\":205},"
+	"\"ratio\":{\"type\":\"string\",\"maxLength\":16},\"duration\":{\"type\":\"numbe"
+	"r\",\"minimum\":1,\"maximum\":360},\"count\":{\"type\":\"integer\",\"minimum\""
+	":1,\"maximum\":8},\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":21"
+	"47483647},\"source_width\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":"
+	"65536},\"source_sha256\":{\"type\":\"string\",\"pattern\":\"^[a-f0-9]{64}$\"},"
+	"\"source_height\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":65"
+	"536},\"operation\":{\"type\":\"string\",\"enum\":[\"generate\",\"inpaint\",\"e"
+	"xpand\",\"remove_background\",\"crop\",\"depth\",\"agent\",\"extract_audio\","
+	"\"replace_audio\",\"mix_audio\",\"add_audio\",\"trim_video\",\"extract_frame\","
+	"\"merge_video\",\"convert_video\"]},"
+	"\"start_time\":{\"type\":\"number\",\"minimum\":0,\"maximum\":86400},"
+	"\"region\":{\"type\":\"object\",\"pr"
+	"operties\":{\"x\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"y\":{\""
+	"type\":\"number\",\"minimum\":0,\"maximum\":100},\"width\":{\"type\":\"number"
+	"\",\"minimum\":0.001,\"maximum\":100},\"height\":{\"type\":\"number\",\"minim"
+	"um\":0.001,\"maximum\":100}},\"required\":[\"x\",\"y\",\"width\",\"height\"],\""
+	"additionalProperties\":false},\"edits\":{\"type\":\"array\",\"minItems\":1,"
+	"\"maxItems\":8,\"items\":{\"type\":\"object\",\"properties\":{"
+	"\"id\":{\"type\":\"string\",\"pattern\":\"^[1-8]$\"},"
+	"\"label\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":2000},"
+	"\"region\":{\"type\":\"object\",\"properties\":{"
+	"\"x\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},"
+	"\"y\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},"
+	"\"width\":{\"type\":\"number\",\"minimum\":0.001,\"maximum\":100},"
+	"\"height\":{\"type\":\"number\",\"minimum\":0.001,\"maximum\":100}},"
+	"\"required\":[\"x\",\"y\",\"width\",\"height\"],\"additionalProperties\":false}},"
+	"\"required\":[\"id\",\"region\",\"label\"],\"additionalProperties\":false}}},"
+	"\"additionalProperties\":false}},\"req"
+	"uired\":[\"op\",\"node_id\",\"settings\"],\"additionalProperties\":false}",
+};
+
+static const char *const operation_schemas[] = {
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"layout\"]},"
+	"\"direction\":{\"type\":\"string\",\"enum\":[\"right\",\"down\"]},\"node_ids\":{\"type\":"
+	"\"array\","
+	"\"minItems\":1,\"maxItems\":300,\"items\":{\"type\":\"string\",\"minLength\":1,"
+	"\"maxLength\":200}}},"
+	"\"required\":[\"op\"],\"additionalProperties\":false}",
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
 	"[\"rename\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
 	"gth\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":"
 	"200}},\"required\":[\"op\",\"node_id\",\"name\"],\"additionalProperti"
@@ -862,11 +906,6 @@ static const char *const operation_schemas[] = {
 	"\"required\":[\"op\",\"node_id\",\"prompt\"],\"additionalProperties\":"
 	"false}",
 	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
-	"[\"connect\"]},\"source\":{\"type\":\"string\",\"minLength\":1,\"maxLen"
-	"gth\":200},\"target\":{\"type\":\"string\",\"minLength\":1,\"maxLength"
-	"\":200}},\"required\":[\"op\",\"source\",\"target\"],\"additionalPrope"
-	"rties\":false}",
-	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
 	"[\"disconnect\"]},\"connection_id\":{\"type\":\"string\",\"minLength\""
 	":1,\"maxLength\":200}},\"required\":[\"op\",\"connection_id\"],\"addi"
 	"tionalProperties\":false}",
@@ -888,41 +927,6 @@ static const char *const operation_schemas[] = {
 	"[\"undo\"]},\"request_id\":{\"type\":\"string\",\"minLength\":1,\"maxLe"
 	"ngth\":100}},\"required\":[\"op\",\"request_id\"],\"additionalProper"
 	"ties\":false}",
-	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"con"
-	"figure\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":20"
-	"0},\"settings\":{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"stri"
-	"ng\",\"maxLength\":80},\"model_key\":{\"type\":\"string\",\"maxLength\":63},\"st"
-	"yle\":{\"type\":\"string\",\"maxLength\":2000},"
-	"\"duration_source\":{\"type\":\"string\",\"maxLength\":205},"
-	"\"ratio_source\":{\"type\":\"string\",\"maxLength\":205},"
-	"\"ratio\":{\"type\":\"string\",\"maxLength\":16},\"duration\":{\"type\":\"numbe"
-	"r\",\"minimum\":1,\"maximum\":360},\"count\":{\"type\":\"integer\",\"minimum\""
-	":1,\"maximum\":8},\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":21"
-	"47483647},\"source_width\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":"
-	"65536},\"source_sha256\":{\"type\":\"string\",\"pattern\":\"^[a-f0-9]{64}$\"},"
-	"\"source_height\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":65"
-	"536},\"operation\":{\"type\":\"string\",\"enum\":[\"generate\",\"inpaint\",\"e"
-	"xpand\",\"remove_background\",\"crop\",\"depth\",\"agent\",\"extract_audio\","
-	"\"replace_audio\",\"mix_audio\",\"add_audio\",\"trim_video\",\"extract_frame\","
-	"\"merge_video\",\"convert_video\"]},"
-	"\"start_time\":{\"type\":\"number\",\"minimum\":0,\"maximum\":86400},\"region\":{\"type\":\"object\",\"pr"
-	"operties\":{\"x\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},\"y\":{\""
-	"type\":\"number\",\"minimum\":0,\"maximum\":100},\"width\":{\"type\":\"number"
-	"\",\"minimum\":0.001,\"maximum\":100},\"height\":{\"type\":\"number\",\"minim"
-	"um\":0.001,\"maximum\":100}},\"required\":[\"x\",\"y\",\"width\",\"height\"],\""
-	"additionalProperties\":false},\"edits\":{\"type\":\"array\",\"minItems\":1,"
-	"\"maxItems\":8,\"items\":{\"type\":\"object\",\"properties\":{"
-	"\"id\":{\"type\":\"string\",\"pattern\":\"^[1-8]$\"},"
-	"\"label\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":2000},"
-	"\"region\":{\"type\":\"object\",\"properties\":{"
-	"\"x\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},"
-	"\"y\":{\"type\":\"number\",\"minimum\":0,\"maximum\":100},"
-	"\"width\":{\"type\":\"number\",\"minimum\":0.001,\"maximum\":100},"
-	"\"height\":{\"type\":\"number\",\"minimum\":0.001,\"maximum\":100}},"
-	"\"required\":[\"x\",\"y\",\"width\",\"height\"],\"additionalProperties\":false}},"
-	"\"required\":[\"id\",\"region\",\"label\"],\"additionalProperties\":false}}},"
-	"\"additionalProperties\":false}},\"req"
-	"uired\":[\"op\",\"node_id\",\"settings\"],\"additionalProperties\":false}",
 	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"set_grou"
 	"p\"]},\"node_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},\"group_"
 	"id\":{\"type\":[\"string\",\"null\"],\"maxLength\":200}},\"required\":[\"op\",\"node"
@@ -933,27 +937,43 @@ static const char *const operation_schemas[] = {
 	"subject\",\"mask\",\"first_frame\",\"last_frame\"]},\"strength\":{\"type\":\"numbe"
 	"r\",\"minimum\":0,\"maximum\":1}},\"required\":[\"op\",\"connection_id\",\"role\",\""
 	"strength\"],\"additionalProperties\":false}",
-
 };
 
-int canvas_actions_schema_copy(char **out)
+int canvas_actions_schema_copy(bool create, char **out)
 {
 	nb_buf schema NB_CLEANUP(nb_buf_destroy) = {0};
 	if (!out || *out)
 		return NB_ERR_INVAL;
 
+	if (!nb_buf_append_cstr(&schema, "{\"type\":\"object\","))
+		return NB_ERR_NOMEM;
+
+	if (create && !nb_buf_append_cstr(&schema,
+			"\"description\":\"Start with add_generation, add_note, add_frame or "
+			"add_file. Only configure or connect to new cards by @ref. "
+			"Use canvas_apply for edits.\","))
+		return NB_ERR_NOMEM;
+
 	if (!nb_buf_append_cstr(
 		    &schema,
-		    "{\"type\":\"object\",\"properties\":{\"request_id\":{\"type\":\"string\","
+		    "\"properties\":{\"request_id\":{\"type\":\"string\","
 		    "\"minLength\":1,\"maxLength\":100},\"revision\":{\"type\":\"string\","
 		    "\"minLength\":1,\"maxLength\":64},\"operations\":{\"type\":\"array\","
 		    "\"minItems\":1,\"maxItems\":50,\"items\":{\"anyOf\":["))
 		return NB_ERR_NOMEM;
 
-	for (size_t index = 0; index < NB_ARRAY_SIZE(operation_schemas); index++) {
+	for (size_t index = 0; index < NB_ARRAY_SIZE(creation_schemas); index++) {
 		if ((index && !nb_buf_append_char(&schema, ',')) ||
-		    !nb_buf_append_cstr(&schema, operation_schemas[index]))
+		    !nb_buf_append_cstr(&schema, creation_schemas[index]))
 			return NB_ERR_NOMEM;
+	}
+
+	if (!create) {
+		for (size_t index = 0; index < NB_ARRAY_SIZE(operation_schemas); index++) {
+			if (!nb_buf_append_char(&schema, ',') ||
+			    !nb_buf_append_cstr(&schema, operation_schemas[index]))
+				return NB_ERR_NOMEM;
+		}
 	}
 
 	if (!nb_buf_append_cstr(&schema, "]}}},\"required\":[\"request_id\",\"revision\","

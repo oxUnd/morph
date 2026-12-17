@@ -132,6 +132,84 @@ TEST_F(FastcgiCanvasToolTest, InvalidImageSettingsAreAtomicAndCorrectable)
 	runtime.config = nullptr;
 }
 
+TEST_F(FastcgiCanvasToolTest, CreateOnlyTargetsNewCardsAndReplaysWithoutExecution)
+{
+	runtime.permission_context = context;
+	auto create = [&](const std::string &actions) {
+		std::string input = R"({"request_id":"new","revision":"0","operations":[)" +
+				    actions + "]}";
+		return tool_exec(&registry, "canvas_create", input.c_str(), &result);
+	};
+	const std::string cards =
+		R"({"op":"add_note","ref":"brief","text":"Brief"},)"
+		R"({"op":"add_generation","ref":"art","modality":"text","prompt":"Draft"},)";
+	for (auto op : {R"({"op":"remove","node_id":"existing"})",
+			R"({"op":"configure","node_id":"existing","settings":{}})",
+			R"({"op":"connect","source":"@brief","target":"existing"})"}) {
+		ASSERT_EQ(create(cards + op), NB_ERR_INVAL);
+		const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			     "invalid_arguments");
+		const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		ASSERT_NE(message, nullptr);
+		EXPECT_NE(strstr(message, "canvas_create"), nullptr);
+		EXPECT_NE(strstr(message, "operations[2]"), nullptr);
+		EXPECT_EQ(Revision(), "0");
+	}
+
+	const std::string batch = cards +
+		R"({"op":"configure","node_id":"@art","settings":{"count":1}},)"
+		R"({"op":"connect","source":"@brief","target":"@art"})";
+	ASSERT_EQ(create(batch), NB_OK);
+	const auto revision = Revision();
+	const auto document = Document();
+	ASSERT_NE(revision, "0");
+	ASSERT_EQ(create(batch), NB_OK);
+	EXPECT_EQ(Revision(), revision);
+	EXPECT_EQ(Document(), document);
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", R"({"view":"runs"})", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 0);
+}
+
+TEST_F(FastcgiCanvasToolTest, ExecutionSchemasRejectMixedArgumentsBeforeMutation)
+{
+	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);
+	runtime.turn_id = "owner";
+	runtime.permission_context = context;
+	auto reject = [&](const char *name, const std::string &args, const char *hint) {
+		ASSERT_EQ(tool_exec(&registry, name, args.c_str(), &result), NB_ERR_INVAL);
+		const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			     "invalid_arguments");
+		const auto *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		ASSERT_NE(message, nullptr);
+		EXPECT_NE(std::strstr(message, name), nullptr);
+		EXPECT_NE(std::strstr(message, hint), nullptr) << message;
+		EXPECT_EQ(std::strstr(message, "sensitive-value"), nullptr);
+	};
+	const std::string submit = R"({"request_id":"r","revision":"0","node_ids":["n"])";
+	const std::string step = R"({"run_id":"r","node_id":"n")";
+	reject("canvas_run", submit + R"(,"direct":true})", "Omit direct");
+	reject("canvas_run", submit + R"(,"cancel_run":"sensitive-value"})", "Allowed fields");
+	reject("canvas_run", step + "}", "request_id");
+	reject("canvas_plan", submit + R"(,"cancel_run":"r"})", "Allowed fields");
+	reject("canvas_run", submit + R"(,"run_id":"r"})", "Allowed fields");
+	reject("canvas_run", R"({"request_id":"r","revision":"0"})", "node_ids");
+	reject("canvas_run", R"({"request_id":"r","revision":"0","node_ids":[")" +
+		std::string(201, 'x') + R"("]})", "200");
+	reject("canvas_cancel", R"({"run_id":")" + std::string(97, 'x') +
+		R"(","node_id":"n"})", "96");
+	reject("canvas_cancel", R"({"run_id":"r"})", "node_id");
+	reject("canvas_cancel", step + R"(,"node_ids":["n"]})", "Allowed fields");
+	reject("canvas_result", step + R"(,"text":"sensitive-value","asset_id":"a"})",
+	       "exactly one");
+	reject("canvas_run", R"({"request_id":"r","revision":"0","node_ids":[]})", "node_ids");
+	reject("canvas_run", submit + R"(,"revision_node":"n"})", "revision_version");
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", R"({"view":"runs"})", &result), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(result.data, "items")), 0);
+	EXPECT_EQ(Revision(), "0");
+}
+
 TEST_F(FastcgiCanvasToolTest, RetryGuardAllowsCorrectedDispatch)
 {
 	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);
@@ -147,8 +225,9 @@ TEST_F(FastcgiCanvasToolTest, RetryGuardAllowsCorrectedDispatch)
 	failure.tool_args = args;
 	failure.error_code = NB_ERR_INVAL;
 	bool stop = false;
-	EXPECT_EQ(guard(&failure, name, R"({"node_ids":["a","b"],"direct":false})", &stop),
-		  nullptr);
+	EXPECT_EQ(guard(&failure, name, R"({"node_ids":["a","b"]})", &stop), nullptr);
+	EXPECT_EQ(guard(&failure, name,
+		R"({"request_id":"job","revision":"0","node_ids":["a"]})", &stop), nullptr);
 	EXPECT_NE(guard(&failure, "memory", "{}", &stop), nullptr);
 	struct react_step success = {};
 	success.type = REACT_STEP_OBSERVATION;
@@ -1390,7 +1469,7 @@ TEST_F(FastcgiCanvasToolTest, DispatchRevalidatesPendingVideoAndRetainsOnlyItsAp
 	EXPECT_EQ(canvas_execution_check_spawn(store, &runtime, "video-run", "film",
 					       &diagnostic), NB_ERR_INVAL);
 	ASSERT_NE(diagnostic, nullptr);
-	EXPECT_NE(strstr(diagnostic, "direct=true"), nullptr);
+	EXPECT_NE(strstr(diagnostic, "canvas_run"), nullptr);
 	runtime.agent_id = "/root/film";
 	runtime.agent_depth = 1;
 	runtime.root_session_id = 1;
@@ -1725,7 +1804,7 @@ TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnec
 		false, &blocked, nullptr), NB_ERR_STALE);
 	char *cancelled NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
-		"frozen-run", "first", &cancelled), NB_OK);
+		"frozen-run", "first", nullptr, &cancelled), NB_OK);
 	cJSON *record NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(cancelled);
 	cJSON *value = cJSON_GetObjectItem(record, "value");
 	cJSON *steps = cJSON_GetObjectItem(value, "steps");
@@ -1742,7 +1821,7 @@ TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnec
 	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "frozen-run",
 		cJSON_GetStringValue(cJSON_GetObjectItem(record, "revision")), value, &legacy), NB_OK);
 	EXPECT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
-		"frozen-run", "independent", &blocked), NB_ERR_UNSUPPORTED);
+		"frozen-run", "independent", nullptr, &blocked), NB_ERR_UNSUPPORTED);
 	EXPECT_EQ(canvas_execution_task(nullptr, store, "canvas-session", &runtime, claim,
 		false, &blocked, nullptr), NB_ERR_UNSUPPORTED);
 	char *retained NB_CLEANUP(nb_charp_cleanup) = nullptr;
@@ -1751,7 +1830,7 @@ TEST_F(FastcgiCanvasTest, FrozenDependenciesKeepCancellationScopeWhenBoardConnec
 	EXPECT_STREQ(retained, legacy);
 }
 
-TEST_F(FastcgiCanvasTest, CancelPendingBranchKeepsIndependentStepsAndRejectsRootIsolation)
+TEST_F(FastcgiCanvasToolTest, CancelPendingBranchKeepsIndependentStepsAndRejectsRootIsolation)
 {
 	const char *document = R"({"format":"morph.canvas","version":1,"items":[
 {"id":"first","kind":"generation","modality":"text","prompt":"A",
@@ -1779,12 +1858,14 @@ TEST_F(FastcgiCanvasTest, CancelPendingBranchKeepsIndependentStepsAndRejectsRoot
 	char *run NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(canvas_resource_put(store, "canvas-session", owner, "run", "branch-run",
 				    "0", value, &run), NB_OK);
-	char *cancelled NB_CLEANUP(nb_charp_cleanup) = nullptr;
-	ASSERT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
-		"branch-run",
-		"first", &cancelled), NB_OK);
-	cJSON *result NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(cancelled);
-	cJSON *steps = cJSON_GetObjectItem(cJSON_GetObjectItem(result, "value"), "steps");
+	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);
+	runtime.permission_context = context;
+	const char *cancel = R"({"run_id":"branch-run","node_id":"first"})";
+	runtime.turn_id = "another";
+	EXPECT_EQ(tool_exec(&registry, "canvas_cancel", cancel, &result), NB_ERR_NOT_PERMITTED);
+	runtime.turn_id = "root";
+	ASSERT_EQ(tool_exec(&registry, "canvas_cancel", cancel, &result), NB_OK);
+	cJSON *steps = cJSON_GetObjectItem(cJSON_GetObjectItem(result.data, "value"), "steps");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
 		cJSON_GetArrayItem(steps, 0), "status")), "cancelled");
 	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(
@@ -1794,7 +1875,7 @@ TEST_F(FastcgiCanvasTest, CancelPendingBranchKeepsIndependentStepsAndRejectsRoot
 	char *unsupported NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	EXPECT_EQ(canvas_execution_cancel_step(nullptr, store, "canvas-session", owner,
 		"branch-run",
-		"independent", &unsupported), NB_ERR_UNSUPPORTED);
+		"independent", nullptr, &unsupported), NB_ERR_UNSUPPORTED);
 	EXPECT_EQ(unsupported, nullptr);
 }
 

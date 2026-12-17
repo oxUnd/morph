@@ -18,7 +18,7 @@ const editRegionSchema = z
   })
   .strict()
   .refine((region) => region.x + region.width <= 100 && region.y + region.height <= 100);
-const fileSchema = z.object({
+export const fileSchema = z.object({
   root: z.enum(["workspace", "output"]),
   path: z.string().max(4096),
   artifact: z.string().max(200).optional(),

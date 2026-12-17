@@ -7,6 +7,11 @@ it("keeps readable tool labels in English even when the browser language is Chin
     expect(toolDisplayName("spawn_agent")).toBe("Start agent");
     expect(toolDisplayName("exec")).toBe("Run command");
     expect(toolDisplayName("canvas_inspect")).toBe("Inspect canvas");
+    expect(toolDisplayName("canvas_create")).toBe("Create canvas cards");
+    expect(toolDisplayName("canvas_run")).toBe("Run card tasks");
+    expect(toolDisplayName("canvas_cancel")).toBe("Cancel card task");
+    expect(toolDisplayName("canvas_plan")).toBe("Preview card tasks");
+    expect(toolDisplayName("canvas_result")).toBe("Save card result");
     expect(toolDisplayName("canvas_apply")).toBe("Apply canvas operations");
     expect(toolDisplayName("wait_agent")).toBe("Wait for agent updates");
   } finally {

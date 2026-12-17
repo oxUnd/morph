@@ -10,6 +10,7 @@ export default defineConfig({
     },
   },
   test: {
+    server: { deps: { inline: [/@elah\//] } },
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],

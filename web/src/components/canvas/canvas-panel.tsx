@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  Clapperboard,
   Copy,
   CornerDownLeft,
   Loader2,
@@ -18,6 +19,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -50,6 +52,7 @@ import {
   currentVersion,
   versionFile,
 } from "@/lib/canvas-creative";
+import { type CutRequest, cutMedia, isCut, mediaType } from "@/lib/canvas-cut";
 import {
   type CanvasExportFormat,
   type CanvasExportOptions,
@@ -67,6 +70,7 @@ import { assetLimit, UploadCancelled, videoLimit } from "@/lib/upload-queue";
 import { cn } from "@/lib/utils";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
+import { CanvasCut, OpenCut } from "./canvas-cut";
 import { CanvasDepth } from "./canvas-depth";
 import { hasGenerationSheet } from "./canvas-generation-sheet";
 import { CanvasImageEdit } from "./canvas-image-edit";
@@ -308,6 +312,14 @@ export function CanvasPanel({
   }, []);
   const [exporting, setExporting] = useState(false);
   const [arranging, setArranging] = useState(false);
+  const [cut, setCut] = useState<CutRequest>();
+  const cutTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (cut || !cutTrigger.current) return;
+    const trigger = cutTrigger.current;
+    cutTrigger.current = null;
+    if (visible && trigger.isConnected) trigger.focus({ preventScroll: true });
+  }, [cut, visible]);
   const [editingImage, setEditingImage] = useState<{
     source: CanvasFileItem;
     referenceId: string;
@@ -344,6 +356,28 @@ export function CanvasPanel({
   const branchIds = branchSeeds ? canvasBranchIds(state.document, branchSeeds) : undefined;
   const blockedIds = blockedCanvasSteps(run);
   const selection = items.filter((item) => selected.includes(item.id));
+  const canCut = !shared && state.ready && state.role === "owner";
+  const openCut = useCallback(
+    (card?: CanvasFileItem, files: ManagedFile[] = []) => {
+      const doc = store.getSnapshot().document;
+      cutTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setCut({ card, files, library: cutMedia(doc, canvasBoardItems(doc)) });
+    },
+    [store],
+  );
+  const selectedCard =
+    selection.length === 1 && selection[0].kind === "file" && isCut(selection[0].file)
+      ? selection[0]
+      : undefined;
+  const sources = useMemo(() => {
+    if (!canCut || !selected.length) return [];
+    const byId = new Map(state.document.items.map((item) => [item.id, item]));
+    return cutMedia(
+      state.document,
+      selected.flatMap((id) => byId.get(id) ?? []),
+    );
+  }, [canCut, selected, state.document]);
   const [panel, setPanel] = useState<{ id: string; mode: "properties" | "editor" | "closed" }>();
   const dismiss = (id: string) => setPanel({ id, mode: "closed" });
   const inspected = selection.length === 1 && selection[0].kind !== "note" ? selection[0] : null;
@@ -431,7 +465,8 @@ export function CanvasPanel({
       shared ||
       !state.ready ||
       state.role !== "owner" ||
-      editingImage
+      editingImage ||
+      cut
     )
       return;
     target.current = {
@@ -543,6 +578,14 @@ export function CanvasPanel({
             {t("canvas.createLabel")}
           </Button>
         ))}
+      {canCut &&
+        (selectedCard ||
+          sources.some((file) => mediaType(file) === "video" || mediaType(file) === "image")) && (
+          <Button size="xs" variant="ghost" onClick={() => openCut(selectedCard, sources)}>
+            <Clapperboard />
+            {t(selectedCard ? "cut.open" : "cut.create")}
+          </Button>
+        )}
       {!shared && state.role === "owner" && (
         <Button
           size="xs"
@@ -669,9 +712,10 @@ export function CanvasPanel({
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
         event.stopPropagation();
-        void upload(Array.from(event.dataTransfer.files));
+        if (!cut) void upload(Array.from(event.dataTransfer.files));
       }}
       onPaste={(event) => {
+        if (cut) return;
         if (
           (event.target as HTMLElement).closest(
             "textarea:not([data-creation-prompt]), input, [contenteditable=true]",
@@ -684,7 +728,11 @@ export function CanvasPanel({
         void upload(files);
       }}
     >
-      <PanelHeader role="toolbar" aria-label={t("canvas.canvasToolbar")}>
+      <PanelHeader
+        role="toolbar"
+        aria-label={t("canvas.canvasToolbar")}
+        className={cut && canCut ? "hidden" : undefined}
+      >
         <PanelTitle className="mr-1 hidden shrink-0 items-center gap-1.5 @min-[600px]/canvas:flex">
           <PanelsTopLeft className="size-4 text-muted-foreground" />
           {t("common.canvas")}
@@ -919,83 +967,100 @@ export function CanvasPanel({
               </p>
             )}
           </CanvasNotifications>
-          <div className="contents" inert={editingImage ? true : undefined}>
-            {state.ready ? (
-              <CanvasViewport
-                catalog={catalog}
-                selectionToolbar={selectionToolbar}
-                onDepthCreated={
-                  !shared && state.serverRuns && state.role === "owner" && !run.running && !creating
-                    ? depthCreated
-                    : undefined
-                }
-                onLayout={onLayout}
-                peers={presence.peers}
-                onCursor={presence.onCursor}
-                onDragPreview={presence.onDrag}
-                sessionId={sessionId}
-                store={store}
-                items={items}
-                selected={selected}
-                onSelect={onSelect}
-                fitVersion={fit}
-                focusRequest={focusRequest}
-                focusedIds={branchIds}
-                blockedIds={blockedIds}
-                onReveal={(id) => {
-                  if (branchIds && !branchIds.includes(id)) setBranchSeeds(null);
-                }}
-                visible={visible}
-                minimap={minimap}
-                onProperties={openProperties}
-                editorId={editorId}
-                onEditGeneration={sheetEnabled ? editGeneration : undefined}
-                onUse={!shared && state.role === "owner" ? onUse : undefined}
-                onUpload={
-                  !shared && state.role === "owner" ? () => input.current?.click() : undefined
-                }
-                onError={onError}
-              />
-            ) : (
-              <div
-                role="status"
-                className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
-              >
-                {state.loading ? t("canvas.openingYourCanvas") : t("canvas.canvasUnavailable")}
-              </div>
-            )}
-            {state.ready &&
-              !shared &&
-              state.role === "owner" &&
-              (creating || (!canvasBoardItems(state.document).length && !starterDismissed)) && (
-                <CanvasCreation
-                  inputRef={creationInput}
-                  type={creationType}
-                  onConfigure={openCreation}
+          <OpenCut.Provider value={canCut ? openCut : undefined}>
+            <div className="contents" inert={editingImage || cut ? true : undefined}>
+              {state.ready ? (
+                <CanvasViewport
                   catalog={catalog}
+                  selectionToolbar={selectionToolbar}
+                  onDepthCreated={
+                    !shared &&
+                    state.serverRuns &&
+                    state.role === "owner" &&
+                    !run.running &&
+                    !creating
+                      ? depthCreated
+                      : undefined
+                  }
+                  onLayout={onLayout}
+                  peers={presence.peers}
+                  onCursor={presence.onCursor}
+                  onDragPreview={presence.onDrag}
+                  sessionId={sessionId}
                   store={store}
-                  references={selected}
-                  onReferencesChange={onSelect}
-                  onStart={startCreation}
-                  uploading={uploading}
-                  onUpload={() => input.current?.click()}
-                  onFiles={() => setGallery(true)}
-                  onClose={closeCreation}
-                  onSubmitted={(turnId) => {
-                    fitCreation.current = {
-                      turnId,
-                      existing: new Set(items.map((item) => item.id)),
-                    };
+                  items={items}
+                  selected={selected}
+                  onSelect={onSelect}
+                  fitVersion={fit}
+                  focusRequest={focusRequest}
+                  focusedIds={branchIds}
+                  blockedIds={blockedIds}
+                  onReveal={(id) => {
+                    if (branchIds && !branchIds.includes(id)) setBranchSeeds(null);
                   }}
-                  onCreated={(id) => {
-                    closeCreation();
-                    onSelect([id]);
-                    dismiss(id);
-                    void runner.run([id]);
-                  }}
+                  visible={visible && !cut}
+                  minimap={minimap}
+                  onProperties={openProperties}
+                  editorId={editorId}
+                  onEditGeneration={sheetEnabled ? editGeneration : undefined}
+                  onUse={!shared && state.role === "owner" ? onUse : undefined}
+                  onUpload={
+                    !shared && state.role === "owner" ? () => input.current?.click() : undefined
+                  }
+                  onError={onError}
                 />
+              ) : (
+                <div
+                  role="status"
+                  className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
+                >
+                  {state.loading ? t("canvas.openingYourCanvas") : t("canvas.canvasUnavailable")}
+                </div>
               )}
-          </div>
+              {state.ready &&
+                !shared &&
+                state.role === "owner" &&
+                (creating || (!canvasBoardItems(state.document).length && !starterDismissed)) && (
+                  <CanvasCreation
+                    inputRef={creationInput}
+                    type={creationType}
+                    onConfigure={openCreation}
+                    catalog={catalog}
+                    store={store}
+                    references={selected}
+                    onReferencesChange={onSelect}
+                    onStart={startCreation}
+                    uploading={uploading}
+                    onUpload={() => input.current?.click()}
+                    onFiles={() => setGallery(true)}
+                    onClose={closeCreation}
+                    onSubmitted={(turnId) => {
+                      fitCreation.current = {
+                        turnId,
+                        existing: new Set(items.map((item) => item.id)),
+                      };
+                    }}
+                    onCreated={(id) => {
+                      closeCreation();
+                      onSelect([id]);
+                      dismiss(id);
+                      void runner.run([id]);
+                    }}
+                  />
+                )}
+            </div>
+          </OpenCut.Provider>
+          {cut && canCut && (
+            <CanvasCut
+              request={cut}
+              visible={visible}
+              store={store}
+              onClose={(id) => {
+                setCut(undefined);
+                if (id) locateCard(id);
+              }}
+            />
+          )}
           {editingImage && (
             <CanvasImageEdit
               store={store}
@@ -1013,7 +1078,7 @@ export function CanvasPanel({
             />
           )}
         </div>
-        {state.ready && properties && !editingImage && (
+        {state.ready && properties && !editingImage && !cut && (
           <CanvasWorkflowPanel
             key={inspected.id}
             onLocate={(id) => locateCard(canvasReferenceCard(state.document, id)?.id ?? id)}

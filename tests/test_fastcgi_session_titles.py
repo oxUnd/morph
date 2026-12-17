@@ -53,12 +53,12 @@ def verify_session_titles(call, endpoint, user, auth):
         brief, _, submitted = body['messages'][-1]['content'].partition('\n\nCreative brief:\n')
         assert submitted == prompt, submitted
         assert 'spawn_agent' in brief and 'canvas_run_id' in brief and 'canvas_node_id' in brief, brief
-        assert brief.index('canvas_inspect') < brief.index('canvas_apply') < brief.index('add_generation')
+        assert brief.index('canvas_inspect') < brief.index('canvas_create') < brief.index('add_generation')
         assert brief.index('add_generation') < brief.index('canvas_run') < brief.index('spawn_agent')
         assert 'view=models' in brief and 'Never search memory' in brief, brief
         assert 'Otherwise omit size, ratio, duration' in brief, brief
-        assert 'direct=true' in brief and 'one separate card for EACH' in brief, brief
-        planning, execution = brief.split('canvas_apply', 1)
+        assert 'canvas_run' in brief and 'starts automatically' in brief and 'one separate card for EACH' in brief, brief
+        planning, execution = brief.split('canvas_create', 1)
         assert planning.index('output types and quantities') < planning.index('which inputs')
         assert 'brief, conversation and current canvas' in planning, planning
         assert 'avoid unnecessary deliverables' in planning, planning

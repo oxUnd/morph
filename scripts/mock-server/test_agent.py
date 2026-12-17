@@ -91,6 +91,39 @@ def exercise(root, user, endpoint):
         stream.close()
 
 
+def exercise_text_run(user, endpoint):
+    session = request(endpoint, '/api/sessions', {'name': 'Canvas text'}, user)['id']
+    stream = EventStream(endpoint, session, user)
+    try:
+        stream.wait('snapshot')
+        turn = request(endpoint, f'/api/sessions/{session}/turns',
+                       {'prompt': 'Write a short scene.', 'canvas_create': True}, user)['turn_id']
+        _, reply = Model.requests.get(timeout=10)
+        reply, saved = call_tool(reply, 'canvas_create', revision='0', request_id='scene',
+                                 operations=[dict(op='add_generation', modality='text',
+                                                  prompt='喜鹊飞上枝头惬意的场景')])
+        node = saved['data']['changes'][0]['node_id']
+        args = dict(request_id='x' * 96, revision=saved['data']['revision'], node_ids=[node])
+        reply, started = call_tool(reply, 'canvas_run', 'start-scene', **args)
+        assert started['data']['run_id'] == args['request_id']
+        assert started['data']['node_id'] == node and '喜鹊' in started['data']['input'], started
+        reply.delta = {'content': 'A magpie settles on a sunlit branch.'}
+        reply.set()
+        stream.wait('turn_end', turn=turn)
+        route = f'/api/canvas/{session}'
+        status, _, data = call(endpoint, 'GET', route + '/runs', user=user)
+        assert status == 200, data
+        run, = json.loads(data)['items']
+        assert run['value']['status'] == 'completed' and run['value']['turn_id'] == turn, run
+        status, _, data = call(endpoint, 'GET', route, user=user)
+        assert status == 200, data
+        card, = json.loads(data)['nodes'][0]['meta']['items']
+        assert len(card['versions']) == 1 and card['output_text'] == reply.delta['content'], card
+        print('PASS: one call starts a text run and Chat saves the final answer once')
+    finally:
+        stream.close()
+
+
 def exercise_canvas_recovery(root, user, endpoint):
     session = request(endpoint, '/api/sessions', {'name': 'Canvas recovery'}, user)['id']
     stream = EventStream(endpoint, session, user)
@@ -113,7 +146,7 @@ def exercise_canvas_recovery(root, user, endpoint):
         body, reply = Model.requests.get(timeout=10)
         tools = {entry['function']['name']: entry['function'] for entry in body['tools']}
         assert 'all target node_ids together' in tools['canvas_run']['description']
-        reply, saved = call_tool(reply, 'canvas_apply', revision='0', request_id='cards',
+        reply, saved = call_tool(reply, 'canvas_create', revision='0', request_id='cards',
                                 operations=[dict(op='add_generation', modality='image',
                                                  prompt=prompt) for prompt in ('Dawn', 'Dusk')])
         revision = saved['data']['revision']
@@ -121,9 +154,12 @@ def exercise_canvas_recovery(root, user, endpoint):
         reply, plan = call_tool(reply, 'canvas_plan', revision=revision,
                                request_id='preview', node_ids=nodes)
         assert plan['data']['total'] == 2
-        first = dict(request_id='first', revision=revision, node_ids=nodes[:1], direct=True)
-        second = dict(request_id='second', revision=revision, node_ids=nodes[1:], direct=True)
-        reply, _ = call_tool(reply, 'canvas_run', 'claim-first', **first)
+        first = dict(request_id='first', revision=revision, node_ids=nodes[:1])
+        second = dict(request_id='second', revision=revision, node_ids=nodes[1:])
+        reply, started = call_tool(reply, 'canvas_run', 'start-first', **first)
+        assert started['data']['run_id'] == 'first' and started['data']['node_id'] == nodes[0]
+        assert 'img_gen' in started['data']['input'], started
+        assert read('/runs/first')['value']['steps'][0]['status'] == 'running'
         reply, _ = generate(reply, 'img_gen', call_id='draw-first', prompt='Dawn', model_key='')
         reply, busy = call_tool(reply, 'canvas_run', 'premature', expect_error='run_id=first',
                                 **second)
@@ -142,9 +178,9 @@ def exercise_canvas_recovery(root, user, endpoint):
         reply, board = call_tool(reply, 'canvas_inspect', 'refresh')
         second['revision'] = board['data']['revision']
         reply, _ = call_tool(reply, 'canvas_run', 'duplicate', expect_error='already recorded',
-                            **dict(second, request_id='duplicate', node_ids=nodes, direct=False))
+                            **dict(second, request_id='duplicate', node_ids=nodes))
         assert len(read('/runs')['items']) == 1 and image_calls() == before + 1
-        reply, _ = call_tool(reply, 'canvas_run', 'claim-second', **second)
+        reply, _ = call_tool(reply, 'canvas_run', 'start-second', **second)
         reply, _ = generate(reply, 'img_gen', call_id='draw-second', prompt='Dusk', model_key='')
         reply.delta = {'content': 'Both frames are ready.'}
         reply.set()
@@ -204,6 +240,7 @@ retry_count = 0
         try:
             user = wait_for_install(endpoint, process, stderr)['user_id']
             exercise(root, user, endpoint)
+            exercise_text_run(user, endpoint)
             exercise_canvas_recovery(root, user, endpoint)
         finally:
             process.terminate()

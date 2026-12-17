@@ -16,7 +16,7 @@
 #include <nb/utf8.h>
 #include <string.h>
 
-static int canvas_tool_error(struct tool_result *result, int rc)
+static int canvas_tool_error(struct tool_result *result, const char *name, int rc)
 {
 	const char *code = "canvas_failed";
 	const char *message =
@@ -40,7 +40,7 @@ static int canvas_tool_error(struct tool_result *result, int rc)
 			  "operation.";
 	}
 
-	int response = tool_result_error_copy(result, code, message);
+	int response = tool_result_error_format(result, code, "%s: %s", name, message);
 	return response ? response : rc;
 }
 
@@ -61,15 +61,15 @@ int canvas_tool_session(struct session_store *store, const struct tool_runtime_c
 		       : rc;
 }
 
-static int canvas_binding_error(struct tool_result *result, int rc)
+static int canvas_binding_error(struct tool_result *result, const char *name, int rc)
 {
 	if (rc != NB_ERR_NOT_FOUND)
-		return canvas_tool_error(result, rc);
+		return canvas_tool_error(result, name, rc);
 
-	int response = tool_result_error_copy(
+	int response = tool_result_error_format(
 	    result, "canvas_unavailable",
-	    "This runtime/root conversation has no Web canvas binding. Stop retrying and "
-	    "report the binding error; do not invent a session ID or bypass authentication.");
+	    "%s: This runtime/root conversation has no Web canvas binding. Stop retrying and "
+	    "report the binding error. Do not invent a session ID or bypass authentication.", name);
 	return response ? response : rc;
 }
 
@@ -311,12 +311,12 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
 	int rc = canvas_tool_session(user_data, runtime, session);
 	if (rc)
-		return canvas_binding_error(result, rc);
+		return canvas_binding_error(result, "canvas_inspect", rc);
 
 	rc = canvas_board_get(user_data, session, runtime->user_id, &board);
 
 	if (rc)
-		return canvas_tool_error(result, rc);
+		return canvas_tool_error(result, "canvas_inspect", rc);
 
 	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(board.document);
 	cJSON *page NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -325,13 +325,13 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 	const cJSON *entries = items;
 	const cJSON *node = node_id ? canvas_find((cJSON *)items, node_id) : NULL;
 	if (node_id && !node)
-		return canvas_tool_error(result, NB_ERR_NOT_FOUND);
+		return canvas_tool_error(result, "canvas_inspect", NB_ERR_NOT_FOUND);
 
 	cJSON *options NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	if (models || (!strcmp(view, "items") && !offset && !node_id)) {
 		rc = canvas_model_options(runtime, &options);
 		if (rc)
-			return canvas_tool_error(result, rc);
+			return canvas_tool_error(result, "canvas_inspect", rc);
 	}
 
 	if (models) {
@@ -349,22 +349,22 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 	} else if (runs) {
 		rc = canvas_resource_list(user_data, session, runtime->user_id, "run", &asset_page);
 		if (rc)
-			return canvas_tool_error(result, rc);
+			return canvas_tool_error(result, "canvas_inspect", rc);
 
 		page = cJSON_Parse(asset_page);
 		if (!page)
-			return canvas_tool_error(result, NB_ERR_NOMEM);
+			return canvas_tool_error(result, "canvas_inspect", NB_ERR_NOMEM);
 
 		entries = cJSON_GetObjectItemCaseSensitive(page, "items");
 	} else if (assets) {
 		rc = store_artifact_page_json(user_data, runtime->user_id, session, limit, offset,
 					      &asset_page);
 		if (rc)
-			return canvas_tool_error(result, rc);
+			return canvas_tool_error(result, "canvas_inspect", rc);
 
 		page = cJSON_Parse(asset_page);
 		if (!page)
-			return canvas_tool_error(result, NB_ERR_NOMEM);
+			return canvas_tool_error(result, "canvas_inspect", NB_ERR_NOMEM);
 
 		entries = cJSON_GetObjectItemCaseSensitive(page, "items");
 	}
@@ -389,8 +389,8 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 	    !cJSON_AddNumberToObject(data, "next_offset", offset + end - start) ||
 	    !cJSON_AddStringToObject(
 		data, "instructions",
-		"These are bounded previews, never editable documents. Use canvas_apply with "
-		"this revision and explicit operations. Asset IDs come from view=assets; "
+		"Use this revision with canvas_create for new cards, canvas_apply for edits "
+		"or canvas_run for execution. Asset IDs come from view=assets. "
 		"version IDs come from view=versions with node_id. Page using next_offset. "
 		"Use view=models for all configured options. Omit unspecified settings. "
 		"Image size encodes ratio. Video size is a preset. Never guess settings. "
@@ -450,12 +450,14 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 	return tool_result_success_take(result, &data);
 }
 
-static int canvas_apply(const char *input, struct tool_result *result, void *user_data)
+static int canvas_edit(const char *input, struct tool_result *result, void *user_data,
+		       bool create)
 {
+	const char *name = create ? "canvas_create" : "canvas_apply";
 	const struct tool_runtime_context *runtime = result->runtime;
 	if (!input || strlen(input) > 1024U * 1024U) {
-		int error = tool_result_error_copy(result, "invalid_arguments",
-			"canvas_apply: use a JSON request of at most 1 MiB.");
+		int error = tool_result_error_format(result, "invalid_arguments",
+			"%s: use a JSON request of at most 1 MiB.", name);
 		return error ? error : NB_ERR_INVAL;
 	}
 
@@ -470,29 +472,60 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 	    strlen(request_id) > 100 || !revision || !*revision || strlen(revision) > 64 ||
 	    !cJSON_IsArray(operations) || cJSON_GetArraySize(operations) < 1 ||
 	    cJSON_GetArraySize(operations) > 50) {
-		int error = tool_result_error_copy(result, "invalid_arguments",
-			"canvas_apply: supply request_id, revision and 1 to 50 operations.");
+		int error = tool_result_error_format(result, "invalid_arguments",
+			"%s: supply request_id, revision and 1 to 50 operations.", name);
 		return error ? error : NB_ERR_INVAL;
+	}
+
+	int index = 0;
+	for (const cJSON *action = operations->child; action; action = action->next) {
+		const char *ref = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
+			action, "ref"));
+		if (ref && strchr(ref, '@')) {
+			int error = tool_result_error_format(result, "invalid_arguments",
+				"%s: operations[%d].ref must not contain @. Declare "
+				"ref as poster, then use @poster in node_id, source or target.",
+				name, index);
+			return error ? error : NB_ERR_INVAL;
+		}
+
+		if (create) {
+			const char *op = cJSON_GetStringValue(
+				cJSON_GetObjectItemCaseSensitive(action, "op"));
+			const char *key = op && !strcmp(op, "connect") ? "target" : "node_id";
+			const char *id = cJSON_GetStringValue(
+				cJSON_GetObjectItemCaseSensitive(action, key));
+			if (!op || (strncmp(op, "add_", 4) &&
+				    (!index || !id || *id != '@' || !id[1]))) {
+				int error = tool_result_error_format(result, "invalid_arguments",
+					"canvas_create: operations[%d].%s must refer to an earlier "
+					"new card, e.g. @poster. Use canvas_apply for existing cards.",
+					index, key);
+				return error ? error : NB_ERR_INVAL;
+			}
+		}
+
+		index++;
 	}
 
 	struct permission_policy policy = {0};
 	if (!runtime || !runtime->permission_context ||
 	    tool_context_get_permission_policy(runtime->permission_context, &policy) ||
 	    policy.access == PERMISSION_READ_ONLY)
-		return canvas_tool_error(result, NB_ERR_NOT_PERMITTED);
+		return canvas_tool_error(result, name, NB_ERR_NOT_PERMITTED);
 
 	char session[64];
 	char *response NB_CLEANUP(nb_charp_cleanup) = NULL;
 	char *request NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(args);
 	int rc = request ? canvas_tool_session(user_data, runtime, session) : NB_ERR_NOMEM;
 	if (rc)
-		return canvas_binding_error(result, rc);
+		return canvas_binding_error(result, name, rc);
 
 	rc = canvas_command_replay(user_data, session, runtime->user_id, request_id, request,
 				   &response);
 
 	if (rc)
-		return canvas_tool_error(result, rc);
+		return canvas_tool_error(result, name, rc);
 
 	if (response)
 		return tool_result_success_json_text_copy(result, response);
@@ -503,22 +536,7 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 		rc = NB_ERR_AGAIN;
 
 	if (rc)
-		return canvas_tool_error(result, rc);
-
-	int index = 0;
-	for (const cJSON *action = operations->child; action; action = action->next) {
-		const char *ref = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(
-			action, "ref"));
-		if (ref && strchr(ref, '@')) {
-			int error = tool_result_error_format(result, "invalid_arguments",
-				"canvas_apply: operations[%d].ref must not contain @. Declare "
-				"ref as poster, then use @poster in node_id, source or target.",
-				index);
-			return error ? error : NB_ERR_INVAL;
-		}
-
-		index++;
-	}
+		return canvas_tool_error(result, name, rc);
 
 	char *document NB_CLEANUP(nb_charp_cleanup) = NULL;
 	cJSON *changes NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -549,9 +567,9 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 		rc = canvas_validate_changes(runtime, document, changes, &diagnostic);
 		if (rc && diagnostic.message[0]) {
 			int error = tool_result_error_format(result, "invalid_arguments",
-				"canvas_apply: operations[%d] %s No changes saved. "
+				"%s: operations[%d] %s No changes saved. "
 				"Resubmit the corrected batch. Do not search memory.",
-				diagnostic.operation_index, diagnostic.message);
+				name, diagnostic.operation_index, diagnostic.message);
 			return error ? error : NB_ERR_INVAL;
 		}
 	}
@@ -565,15 +583,15 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 		if (rc == NB_ERR_INVAL || rc == NB_ERR_RANGE || rc == NB_ERR_STALE) {
 			int error = failed_operation >= 0
 				? tool_result_error_format(result, "canvas_invalid_operation",
-					"canvas_apply: check operations[%d] fields and "
-					"dependencies. No changes saved.", failed_operation)
-				: tool_result_error_copy(result, "canvas_invalid_operation",
-					"canvas_apply: check batch fields and dependencies. "
-					"No changes saved.");
+					"%s: check operations[%d] fields and "
+					"dependencies. No changes saved.", name, failed_operation)
+				: tool_result_error_format(result, "canvas_invalid_operation",
+					"%s: check batch fields and dependencies. "
+					"No changes saved.", name);
 			if (error)
 				return error;
 		} else {
-			status = canvas_tool_error(result, rc);
+			status = canvas_tool_error(result, name, rc);
 		}
 
 		cJSON *error = cJSON_GetObjectItemCaseSensitive(result->envelope, "error");
@@ -585,6 +603,16 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 
 	events_publish(user_data, session, "canvas.updated", "{}");
 	return tool_result_success_json_text_copy(result, response);
+}
+
+static int canvas_create(const char *input, struct tool_result *result, void *user_data)
+{
+	return canvas_edit(input, result, user_data, true);
+}
+
+static int canvas_apply(const char *input, struct tool_result *result, void *user_data)
+{
+	return canvas_edit(input, result, user_data, false);
 }
 
 int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context *context,
@@ -620,17 +648,40 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 		.flags = TOOL_FLAG_READONLY,
 	};
 	char *schema NB_CLEANUP(nb_charp_cleanup) = NULL;
-	int rc = canvas_actions_schema_copy(&schema);
+	char *creation NB_CLEANUP(nb_charp_cleanup) = NULL;
+	int rc = canvas_actions_schema_copy(true, &creation);
+	if (!rc)
+		rc = canvas_actions_schema_copy(false, &schema);
+
 	if (rc)
 		return rc;
 
+	const struct tool_spec create = {
+		.origin = TOOL_ORIGIN_BUILTIN,
+		.flags = TOOL_FLAG_MANAGED_STATE,
+		.name = "canvas_create",
+		.title = "Create canvas cards",
+		.description =
+			"Create cards without executing them. Use a new request_id, inspected "
+			"revision and 1-50 atomic operations. Start with add_generation, "
+			"add_note, add_frame or add_file (asset_id from view=assets). Declare "
+			"ref as poster, then use @poster in configure.node_id or connect.target "
+			"for a new card only. connect.source may also be an existing ID. "
+			"Use view=models settings. Replay identical requests with the same ID. "
+			"To execute, pass returned card IDs and new revision to canvas_run.",
+		.input_schema = creation,
+		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
+		.exec = canvas_create,
+		.user_data = store,
+	};
 	const struct tool_spec apply = {
 		.origin = TOOL_ORIGIN_BUILTIN,
 		.flags = TOOL_FLAG_MANAGED_STATE,
 		.name = "canvas_apply",
 		.title = "Apply canvas operations",
 		.description =
-			"Apply 1-50 typed operations atomically to this conversation's canvas. "
+			"Edit existing cards or apply mixed edits atomically in 1-50 operations. "
+			"Use canvas_create for creation alone. "
 			"Inspect first; pass its revision and a new request_id. Retry identical "
 			"requests with the same ID to avoid duplicates. add_file takes an asset_id "
 			"from inspect view=assets; the server supplies metadata, IDs and layout. "
@@ -663,5 +714,8 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 		.user_data = store,
 	};
 	rc = tool_register_borrow(tools, &inspect);
+	if (!rc)
+		rc = tool_register_borrow(tools, &create);
+
 	return rc ? rc : tool_register_borrow(tools, &apply);
 }
