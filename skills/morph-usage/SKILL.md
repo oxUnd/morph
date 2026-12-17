@@ -159,6 +159,8 @@ Do not assume an older installed binary supports unreleased source changes.
   floating editors for **Ask Agent** instructions, video depth settings
   and local FFmpeg processing of selected versions (drag sound onto video,
   choose **Replace audio**, check Picture/Audio and click **Process**),
+  **Extract frame** with preview and frame stepping, **Trim video** with
+  timeline handles and selected clip playback,
   Properties for locked and shared cards, input ordering, linked settings and version review,
   per-conversation canvas zoom and pan, card dragging and location, Fit all, pinch zoom
   and focused Control/Command zoom shortcuts,
@@ -222,7 +224,8 @@ Do not assume an older installed binary supports unreleased source changes.
   paged list, thumbnail and grid views, virtual rows and thumbnail resource release,
   server-backed file tags and the Web `file_tags` tool, selection, copy, cut,
   paste, drag transfers, dragging files onto Canvas to create file cards,
-  resumable uploads, inline folder creation and rename,
+  shared Files, Chat and Canvas upload progress, pause, cancellation and
+  resumable video uploads after reload, inline folder creation and rename,
   in-panel Trash and tag confirmations, restore and undo,
   full-height source readers, viewport-based Sugar High highlighting, creation/modification timestamps,
   media previews that fit the panel while preserving aspect ratio,
@@ -265,7 +268,8 @@ Do not assume an older installed binary supports unreleased source changes.
   HEIC/HEIF previews and embedded audio/video covers in thumbnail lists,
   clipboard image pasting, conversation drag-and-drop attachments, local file uploads
   and cumulative storage quotas,
-  image crop selection, video time-range clipping and video frame selection,
+  resizable image crops, shared upload and Canvas video previews,
+  frame stepping and video time-range clipping,
   user roles, admin invitations, ledger-backed total/per-user token statistics,
   date filters, daily token trends and annual activity heatmaps
   and Web actions: `*morph-fastcgi*` in `morph-fastcgi.txt`

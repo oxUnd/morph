@@ -88,7 +88,6 @@ export function FileHistory({ op }: { op: FileOperations }) {
 function Transfers({ op }: { op: FileOperations }) {
   const t = useMessages();
   const { upload, active } = op;
-  const current = upload.current;
   return (
     <>
       <Input
@@ -111,34 +110,8 @@ function Transfers({ op }: { op: FileOperations }) {
           </Button>
         </div>
       )}
-      {current && (
-        <div className="flex items-center gap-1 border-b px-3 py-1 text-xs">
-          <div className="min-w-0 flex-1">
-            <div className="truncate">
-              {current.file.name} · {formatBytes(current.offset)} / {formatBytes(current.file.size)}
-            </div>
-            <progress
-              className="h-1 w-full accent-primary"
-              max={current.file.size || 1}
-              value={current.offset}
-            />
-          </div>
-          <Button
-            size="compact"
-            variant="ghost"
-            onClick={() => (current.paused ? void upload.resume() : upload.pause())}
-          >
-            {t(current.paused ? "manager.resume" : "manager.pause")}
-          </Button>
-          {current.paused && (
-            <Button variant="ghost" size="compact" onClick={() => void upload.cancel(current.id)}>
-              {t("manager.cancel")}
-            </Button>
-          )}
-        </div>
-      )}
       {Object.entries(op.state?.uploads ?? {})
-        .filter(([id]) => id !== current?.id)
+        .filter(([id]) => !upload.jobs.some((job) => job.id === id))
         .map(([id, u]) => (
           <div key={id} className="flex items-center gap-1 border-b px-3 py-1 text-xs">
             <span className="min-w-0 flex-1 truncate">

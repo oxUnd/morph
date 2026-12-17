@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router";
 import { Menu, PanelLeftOpen } from "lucide-react";
 import { type CSSProperties, useRef, useState } from "react";
 import { BrandLink } from "@/components/brand";
+import { UploadCenter } from "@/components/files/upload-center";
 import { SessionStreamsProvider } from "@/components/sessions/session-streams-provider";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
@@ -124,6 +125,7 @@ export function AppShell() {
           </main>
         </div>
       </div>
+      <UploadCenter />
     </SessionStreamsProvider>
   );
 }

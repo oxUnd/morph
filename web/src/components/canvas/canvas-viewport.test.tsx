@@ -97,6 +97,14 @@ describe("generation sheet positioning", () => {
     expect(position(1)).toEqual({ width: 960, height: 250, left: 380, top: 734 });
     expect(position(3)).toEqual({ width: 960, height: 250, left: 724, top: 374 });
   });
+  it("leaves the selection toolbar accessible above a video preview when space permits", () => {
+    const view = { x: 0, y: 142, zoom: 1 };
+    const pane = { width: 850, height: 900 };
+    const pos = generationSheetPosition(card, view, pane, false, true, true, true);
+    expect(pos.top).toBeGreaterThanOrEqual(view.y + card.y);
+    expect(pos.height).toBeGreaterThanOrEqual(430);
+    expect(pos.top + pos.height).toBeLessThanOrEqual(pane.height - 56);
+  });
   it("keeps both sizes reachable on narrow canvases", () => {
     for (const large of [false, true]) {
       const pane = { width: 315, height: 344 };

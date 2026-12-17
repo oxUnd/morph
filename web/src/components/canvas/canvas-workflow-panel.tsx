@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronDown, Layers, Play, Square } from "lucide-react";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,13 @@ import { useCanvas } from "@/lib/canvas-context";
 import { canvasReferenceLabel, currentVersion, versionFile } from "@/lib/canvas-creative";
 import { canvasRunScope, canvasRunSelection } from "@/lib/canvas-selection";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { availableTasks, taskInputs, taskOf } from "@/lib/canvas-tasks";
+import {
+  availableTasks,
+  taskAction,
+  taskInputs,
+  taskOf,
+  videoTaskSource,
+} from "@/lib/canvas-tasks";
 import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { DepthSettings } from "./canvas-depth";
 import { CanvasSummary } from "./canvas-fields";
@@ -194,6 +200,7 @@ export function CanvasWorkflowPanel({
   const { runner, progress } = useWorkflow(store);
   const shared = useCanvas()?.shared;
   const prompt = useRef<HTMLTextAreaElement>(null);
+  const [timingBlocked, setTimingBlocked] = useState(false);
   const state = store.getSnapshot();
   const document = state.document;
   const items = document.items;
@@ -266,20 +273,18 @@ export function CanvasWorkflowPanel({
     step?.status === "pending" ||
     step?.status === "queued";
   const error = step?.error || generation?.error;
+  const sources = task ? taskInputs(document, node.id) : [];
   const action = error
     ? t("common.retry")
     : depth
       ? t("common.extractDepth")
       : task
-        ? current
-          ? t("common.runAgain")
-          : local
-            ? t("common.process")
-            : t("common.runTask")
+        ? taskAction(task, !!current, media && !!videoTaskSource(document, task, sources))
         : current
           ? t("common.regenerate")
           : t("common.generate");
   const invalid = !!(
+    timingBlocked ||
     readonly ||
     progress.running ||
     !state.ready ||
@@ -291,7 +296,7 @@ export function CanvasWorkflowPanel({
     config?.invalidRatio ||
     config?.invalidSize ||
     (creative && (generation?.settings?.model !== undefined || (catalog && !model?.configured))) ||
-    (task && !availableTasks(taskInputs(document, node.id)).includes(task)) ||
+    (task && !availableTasks(sources).includes(task)) ||
     (depth &&
       (inputs.length !== 1 ||
         !items.some((item) => item.id === inputs[0].source && canvasOutputType(item) === "video")))
@@ -367,6 +372,7 @@ export function CanvasWorkflowPanel({
               >
                 {task ? (
                   <TaskControls
+                    onTimingBlocked={setTimingBlocked}
                     hideInputs
                     task={task}
                     node={node}

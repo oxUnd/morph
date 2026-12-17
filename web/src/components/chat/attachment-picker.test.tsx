@@ -11,6 +11,15 @@ vi.mock("@/lib/media-selection", async (original) => ({
 }));
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
     value: () => {},
@@ -66,7 +75,8 @@ describe("upload selection", () => {
 
   it("sends only the image crop and releases local preview URLs", async () => {
     const upload = choose([new File(["original"], "photo.png", { type: "image/png" })]);
-    fireEvent.load(screen.getByRole("img", { name: "Preview of photo.png" }));
+    fireEvent.load(await screen.findByRole("img", { name: "Preview of photo.png" }));
+    fireEvent.click(screen.getByText("Capture region (%)"));
     fireEvent.change(screen.getByLabelText("Crop x percent"), { target: { value: "25" } });
     fireEvent.change(screen.getByLabelText("Crop width percent"), { target: { value: "50" } });
     fireEvent.click(screen.getByRole("button", { name: "Attach selected region" }));
@@ -82,12 +92,13 @@ describe("upload selection", () => {
 
   it("waits for video seeks and uploads only selected frames in capture order", async () => {
     const upload = choose([new File(["video"], "clip.mp4", { type: "video/mp4" })]);
+    await screen.findByRole("button", { name: "Extract frame" });
     const video = document.querySelector("video") as HTMLVideoElement;
     Object.defineProperties(video, { duration: { value: 12 }, readyState: { value: 2 } });
     fireEvent.loadedData(video);
-    fireEvent.change(screen.getByRole("slider", { name: "Video frame position" }), {
-      target: { value: "2.5" },
-    });
+    fireEvent.change(screen.getByLabelText("Position (s)"), { target: { value: "2.5" } });
+    fireEvent.blur(screen.getByLabelText("Position (s)"));
+    await waitFor(() => expect(video.currentTime).toBe(2.5));
     expect(screen.getByRole("button", { name: "Add current frame" })).toHaveProperty(
       "disabled",
       true,
@@ -95,9 +106,9 @@ describe("upload selection", () => {
     fireEvent.seeked(video);
     fireEvent.click(screen.getByRole("button", { name: "Add current frame" }));
     await screen.findByAltText("clip-frame-2.500s-1.png");
-    fireEvent.change(screen.getByRole("slider", { name: "Video frame position" }), {
-      target: { value: "7" },
-    });
+    fireEvent.change(screen.getByLabelText("Position (s)"), { target: { value: "7" } });
+    fireEvent.blur(screen.getByLabelText("Position (s)"));
+    await waitFor(() => expect(video.currentTime).toBe(7));
     fireEvent.seeked(video);
     fireEvent.click(screen.getByRole("button", { name: "Add current frame" }));
     await screen.findByAltText("clip-frame-7.000s-2.png");
@@ -113,7 +124,8 @@ describe("upload selection", () => {
   it("allows clearing and retyping numeric bounds without clamping the draft mid-edit", async () => {
     const user = userEvent.setup();
     choose([new File([], "image.png", { type: "image/png" })]);
-    fireEvent.load(screen.getByRole("img", { name: "Preview of image.png" }));
+    fireEvent.load(await screen.findByRole("img", { name: "Preview of image.png" }));
+    fireEvent.click(screen.getByText("Capture region (%)"));
     for (const [name, value] of [
       ["x", "25"],
       ["y", "25"],
@@ -141,6 +153,7 @@ describe("upload selection", () => {
       .mockRejectedValueOnce(new AttachmentUploadError("Interrupted", [pending]))
       .mockResolvedValue(undefined);
     choose([new File([], "clip.mp4", { type: "video/mp4" })], upload);
+    await screen.findByRole("button", { name: "Extract frame" });
     const video = document.querySelector("video") as HTMLVideoElement;
     Object.defineProperties(video, { duration: { value: 5 }, readyState: { value: 2 } });
     fireEvent.loadedData(video);
@@ -160,9 +173,13 @@ describe("upload selection", () => {
       .mockRejectedValueOnce(new AttachmentUploadError("Try again", [source]))
       .mockResolvedValue(undefined);
     choose([source], upload);
+    await screen.findByRole("button", { name: "Extract frame" });
     const video = document.querySelector("video") as HTMLVideoElement;
     Object.defineProperty(video, "duration", { value: 12 });
     fireEvent.loadedData(video);
+    expect(screen.queryByRole("button", { name: "Attach selected clip" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Trim video" }));
+    fireEvent.click(screen.getByText("Capture region (%)"));
     fireEvent.keyDown(screen.getByRole("slider", { name: "Clip start" }), {
       key: "ArrowRight",
       shiftKey: true,

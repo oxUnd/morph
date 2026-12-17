@@ -62,6 +62,7 @@ import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { fileKey, type ManagedFile } from "@/lib/files";
+import { assetLimit, UploadCancelled, videoLimit } from "@/lib/upload-queue";
 import { cn } from "@/lib/utils";
 import { CanvasCollaboration } from "./canvas-collaboration";
 import { CanvasCreation, CanvasFinals } from "./canvas-creation";
@@ -469,10 +470,17 @@ export function CanvasPanel({
     const uploaded: ManagedFile[] = [];
     for (const file of files) {
       try {
-        if (file.size > 64 * 1024 * 1024)
-          throw new Error(t("canvas.uploadsAreLimitedTo64MiBPerFile"));
-        uploaded.push(await api.uploadFile(sessionId, file));
+        if (file.size > assetLimit(file))
+          throw new Error(
+            t(
+              assetLimit(file) === videoLimit
+                ? "manager.videoLimit"
+                : "canvas.uploadsAreLimitedTo64MiBPerFile",
+            ),
+          );
+        uploaded.push(await stream.uploads.asset(sessionId, "canvas", file));
       } catch (error) {
+        if (error instanceof UploadCancelled) continue;
         failures.push(file);
         messages.push(`${file.name}: ${errorMessage(error)}`);
       }

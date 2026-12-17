@@ -163,17 +163,30 @@ export function createTask(
   return next;
 }
 
+export function taskInputFile(doc: CanvasDocument, item: CanvasItem) {
+  if (item.kind === "file") return item.file;
+  if (item.kind === "generation") return versionFile(doc, currentVersion(doc, item))?.file;
+}
+
+export function videoTaskSource(doc: CanvasDocument, task: Task | undefined, inputs: CanvasItem[]) {
+  if ((task !== "trim_video" && task !== "extract_frame") || inputs.length !== 1) return;
+  const file = taskInputFile(doc, inputs[0]);
+  return file?.mime.startsWith("video/") ? file : undefined;
+}
+
+export function taskAction(task: Task, current: boolean, preview: boolean) {
+  if (preview && task === "trim_video") return msg("canvas.saveClip");
+  if (preview && task === "extract_frame") return msg("canvas.extractCurrentFrame");
+  if (current) return msg("common.runAgain");
+  return task === "agent" ? msg("common.runTask") : msg("common.process");
+}
+
 export function editFiles(doc: CanvasDocument, node: CanvasGeneration, task: Task) {
   const inputs = taskInputs(doc, node.id);
   if (!availableTasks(inputs).includes(task))
     throw new Error(msg("canvas.connectTheRequiredVideoAndAudioInputsBefore"));
   const files = inputs.map((item) => {
-    const file =
-      item.kind === "file"
-        ? item.file
-        : item.kind === "generation"
-          ? versionFile(doc, currentVersion(doc, item))?.file
-          : undefined;
+    const file = taskInputFile(doc, item);
     if (!file) throw new Error(msg("canvas.selectASavedResultOnEachInputFirst"));
     return file;
   });

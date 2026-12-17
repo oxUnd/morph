@@ -1,5 +1,5 @@
-import { Loader2, Paperclip, X } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { Camera, Loader2, Paperclip, RotateCcw, Scissors, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,12 +11,14 @@ import {
   captureName,
   fullCrop,
   mediaKind,
-  normalizedCrop,
   type VideoClip,
   type VideoRange,
 } from "@/lib/media-selection";
 import { AttachmentUploadError } from "@/lib/message-files";
-import { VideoClipRange } from "./video-clip-range";
+import { rawUploadLimit, resumable } from "@/lib/upload-queue";
+
+const VideoTiming = lazy(() => import("@/components/files/video-timing"));
+const AttachmentImageCrop = lazy(() => import("./attachment-image-crop"));
 
 function useObjectUrl(file: File) {
   const [url, setUrl] = useState("");
@@ -107,14 +109,12 @@ function AttachmentEditor({
   const dialog = useRef<HTMLDialogElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
   const [crop, setCrop] = useState<Crop>(fullCrop);
   const [ready, setReady] = useState(false);
   const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [trim, setTrim] = useState(false);
   const [clipRange, setClipRange] = useState<VideoRange | null>(null);
-  const preview = useRef<VideoRange | null>(null);
-  const [seeking, setSeeking] = useState(false);
+  const [blocked, setBlocked] = useState(true);
   const [frames, setFrames] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -128,24 +128,21 @@ function AttachmentEditor({
     dialog.current?.showModal();
   }, []);
 
-  function point(event: PointerEvent<HTMLButtonElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * 100,
-      y: ((event.clientY - rect.top) / rect.height) * 100,
-    };
-  }
-
   async function upload(selected: File[], clip?: VideoClip) {
+    video.current?.pause();
     setBusy(true);
     setError("");
     setRetry(selected);
     setRetryClip(clip);
+    // A native modal makes the shared transfer controls inert while open.
+    const background = !clip && selected.some(resumable);
+    if (background) dialog.current?.close();
     try {
       if (clip) await onUpload(selected, clip);
       else await onUpload(selected);
       onClose();
     } catch (failure) {
+      if (background) dialog.current?.showModal();
       setRetry(failure instanceof AttachmentUploadError ? failure.remaining : null);
       setError(errorMessage(failure));
     } finally {
@@ -160,17 +157,13 @@ function AttachmentEditor({
       const source = kind === "video" ? video.current : image.current;
       if (!source) throw new Error(t("chat.mediaIsUnavailable"));
       if (source instanceof HTMLVideoElement) {
-        preview.current = null;
         source.pause();
         if (source.seeking || source.readyState < 2)
           throw new Error(t("chat.waitForTheSelectedVideoFrameToFinish"));
       }
       const name =
         source instanceof HTMLVideoElement
-          ? captureName(
-              file.name,
-              `frame-${source.currentTime.toFixed(3)}s-${++frameSequence.current}`,
-            )
+          ? captureName(file.name, `frame-${time.toFixed(3)}s-${++frameSequence.current}`)
           : captureName(file.name, "crop");
       const selected = await captureImage(source, crop, name);
       if (kind === "video") setFrames((current) => [...current, selected]);
@@ -182,30 +175,15 @@ function AttachmentEditor({
     }
   }
 
-  function loadedDuration() {
-    const length = video.current?.duration ?? 0;
-    if (!Number.isFinite(length) || length <= 0) return;
-    setDuration(length);
-    setClipRange((current) => current ?? { start: 0, end: length });
-  }
-
-  function previewClip() {
-    const source = video.current;
-    if (!source || !clipRange) return;
-    preview.current = clipRange;
-    source.currentTime = clipRange.start;
-    setTime(clipRange.start);
-    void source.play().catch((failure) => {
-      preview.current = null;
-      setError(errorMessage(failure));
-    });
-  }
+  const editing = ready && !busy && !retry;
+  const hasCrop = crop.width < 100 || crop.height < 100;
+  const validCrop = crop.width > 0 && crop.height > 0;
 
   return (
     <Dialog
       ref={dialog}
       aria-labelledby="attachment-title"
-      className="w-[min(92vw,800px)]"
+      className="w-[min(94vw,680px)]"
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
@@ -232,162 +210,112 @@ function AttachmentEditor({
         </Button>
       </div>
       {kind === "image" && (
-        <>
-          <p className="mb-2 text-xs text-muted-foreground">
-            {t("chat.dragOverTheImageToSelectARegion")}
-          </p>
-          <button
-            type="button"
-            aria-label={t("chat.selectImageRegionByDragging")}
-            disabled={busy || !ready}
-            className="relative mx-auto block max-w-full touch-none overflow-hidden"
-            onPointerDown={(event) => {
-              if (!ready) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              drag.current = point(event);
-              setCrop(fullCrop);
-            }}
-            onPointerMove={(event) => {
-              if (drag.current) setCrop(normalizedCrop(drag.current, point(event)));
-            }}
-            onPointerUp={(event) => {
-              if (drag.current) {
-                const next = normalizedCrop(drag.current, point(event));
-                setCrop(next.width >= 0.1 && next.height >= 0.1 ? next : fullCrop);
-              }
-              drag.current = null;
-            }}
-            onPointerCancel={() => {
-              drag.current = null;
-              setCrop(fullCrop);
-            }}
-          >
-            <img
-              ref={image}
-              src={url || undefined}
-              alt={t("chat.previewOf", { 0: file.name })}
-              draggable={false}
-              className="max-h-[42dvh] max-w-full select-none object-contain"
-              onLoad={() => setReady(true)}
-              onError={() => setError(t("chat.thisImageCannotBePreviewedYouCanStill"))}
-            />
-            <span
-              className="pointer-events-none absolute border-2 border-primary bg-primary/15"
-              style={{
-                left: `${crop.x}%`,
-                top: `${crop.y}%`,
-                width: `${crop.width}%`,
-                height: `${crop.height}%`,
-              }}
-            />
-          </button>
-        </>
+        <Suspense fallback={<p>{t("common.loading")}</p>}>
+          <AttachmentImageCrop
+            image={image}
+            src={url}
+            name={file.name}
+            crop={crop}
+            disabled={!editing}
+            onChange={setCrop}
+            onReady={() => setReady(true)}
+            onError={() => setError(t("chat.thisImageCannotBePreviewedYouCanStill"))}
+          />
+          {ready && !hasCrop && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("chat.dragOverTheImageToSelectARegion")}
+            </p>
+          )}
+        </Suspense>
       )}
       {kind === "video" && (
-        <>
-          {/* Local object URLs need no authenticated media requests. */}
-          {/* biome-ignore lint/a11y/useMediaCaption: this is a local video frame selector */}
-          <video
-            ref={video}
-            src={url || undefined}
-            controls
-            playsInline
-            preload="auto"
-            className="mx-auto max-h-[42dvh] max-w-full"
-            onLoadedData={() => {
-              setReady(true);
-              loadedDuration();
+        <Suspense fallback={<p>{t("common.loading")}</p>}>
+          <div className="mb-3 flex gap-1 rounded-lg bg-muted p-1">
+            {[false, true].map((clip) => (
+              <Button
+                key={clip ? "clip" : "frame"}
+                type="button"
+                size="sm"
+                variant={trim === clip ? "outline" : "ghost"}
+                aria-pressed={trim === clip}
+                className="flex-1"
+                disabled={!editing || (blocked && !(trim && clipRange && clipRange.end < 0.05))}
+                onClick={() => setTrim(clip)}
+              >
+                {clip ? <Scissors /> : <Camera />}
+                {clip ? t("common.trimVideo") : t("common.extractFrame")}
+              </Button>
+            ))}
+          </div>
+          <VideoTiming
+            src={url}
+            name={file.name}
+            videoRef={video}
+            layout="upload"
+            disabled={busy || !!retry}
+            start={trim ? (clipRange?.start ?? 0) : time}
+            length={trim && clipRange ? clipRange.end - clipRange.start : undefined}
+            onReady={(duration) => {
+              setReady(duration > 0);
+              if (duration) setClipRange((current) => current ?? { start: 0, end: duration });
             }}
-            onDurationChange={loadedDuration}
-            onSeeking={() => setSeeking(true)}
-            onSeeked={() => setSeeking(false)}
-            onTimeUpdate={() => {
-              const source = video.current;
-              if (!source) return;
-              if (preview.current && source.currentTime >= preview.current.end) {
-                source.pause();
-                source.currentTime = preview.current.end;
-                preview.current = null;
-              }
-              setTime(source.currentTime);
-            }}
-            onEnded={() => {
-              preview.current = null;
-            }}
-            onError={() => setError(t("chat.thisVideoCannotBePreviewedByYourBrowser"))}
-          />
-          {clipRange && (
-            <VideoClipRange
-              duration={duration}
-              value={clipRange}
-              disabled={!ready || busy || retry !== null}
-              onChange={(range) => {
-                preview.current = null;
-                video.current?.pause();
-                setClipRange(range);
-              }}
-              onPreview={previewClip}
-            />
-          )}
-          <label className="mt-3 block text-xs">
-            {t("chat.framePosition")} {time.toFixed(3)} {t("common.s")}
-            <Input
-              aria-label={t("chat.videoFramePosition")}
-              type="range"
-              min={0}
-              max={duration}
-              step={0.001}
-              value={Math.min(time, duration)}
-              disabled={!ready || busy}
-              className="mt-2 w-full"
-              onChange={(event) => {
-                if (!video.current) return;
-                preview.current = null;
-                video.current.pause();
-                const next = Number(event.target.value);
-                setTime(next);
-                if (video.current.currentTime !== next || video.current.seeking) {
-                  setSeeking(true);
-                  video.current.currentTime = next;
-                }
-              }}
-            />
-          </label>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("chat.pauseAtAMomentAndAddItsFrame")}
-          </p>
-        </>
-      )}
-      {kind !== "file" && (
-        <fieldset
-          disabled={busy || !ready || retry !== null}
-          className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
-        >
-          <legend className="mb-1 text-xs">{t("chat.captureRegion")}</legend>
-          {(["x", "y", "width", "height"] as const).map((key) => (
-            <CropField
-              key={key}
-              name={key}
-              value={crop[key]}
-              onChange={(value) => {
-                setCrop((current) => {
-                  const next = {
-                    ...current,
-                    [key]: Math.max(
-                      key === "width" || key === "height" ? 0.1 : 0,
-                      Math.min(key === "x" || key === "y" ? 99.9 : 100, value),
-                    ),
-                  };
-                  next.width = Math.min(next.width, 100 - next.x);
-                  next.height = Math.min(next.height, 100 - next.y);
-                  return next;
+            onChange={({ start_time, duration }) => {
+              if (duration === undefined) setTime(start_time);
+              else
+                setClipRange({
+                  start: start_time,
+                  end: Number((start_time + duration).toFixed(6)),
                 });
-              }}
-            />
-          ))}
-        </fieldset>
+            }}
+            onBlocked={setBlocked}
+          />
+        </Suspense>
       )}
-      {frames.length > 0 && (
+      {kind !== "file" && ready && (
+        <div className="mt-3 flex items-start gap-2">
+          <details className="min-w-0 flex-1">
+            <summary className="w-fit cursor-pointer py-1 text-xs text-muted-foreground hover:text-foreground">
+              {t("chat.captureRegion")}
+            </summary>
+            <fieldset disabled={!editing} className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(["x", "y", "width", "height"] as const).map((key) => (
+                <CropField
+                  key={key}
+                  name={key}
+                  value={crop[key]}
+                  onChange={(value) => {
+                    setCrop((current) => {
+                      const next = {
+                        ...current,
+                        [key]: Math.max(
+                          key === "width" || key === "height" ? 0.1 : 0,
+                          Math.min(key === "x" || key === "y" ? 99.9 : 100, value),
+                        ),
+                      };
+                      next.width = Math.min(next.width, 100 - next.x);
+                      next.height = Math.min(next.height, 100 - next.y);
+                      return next;
+                    });
+                  }}
+                />
+              ))}
+            </fieldset>
+          </details>
+          {hasCrop && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={!editing}
+              onClick={() => setCrop(fullCrop)}
+            >
+              <RotateCcw />
+              {t("chat.resetCrop")}
+            </Button>
+          )}
+        </div>
+      )}
+      {!trim && frames.length > 0 && (
         <ul aria-label={t("chat.selectedVideoFrames")} className="my-3 flex gap-2 overflow-x-auto">
           {frames.map((frame, index) => (
             <FrameThumbnail
@@ -400,6 +328,9 @@ function AttachmentEditor({
             />
           ))}
         </ul>
+      )}
+      {trim && file.size > rawUploadLimit && (
+        <p className="mt-3 text-xs text-muted-foreground">{t("chat.clipSourceLimit")}</p>
       )}
       {error && (
         <p role="alert" className="my-3 text-xs text-destructive">
@@ -418,52 +349,52 @@ function AttachmentEditor({
           </Button>
         ) : (
           <>
-            <Button variant="outline" onClick={() => void upload([file])}>
+            <Button
+              variant={
+                (kind === "image" && hasCrop) || (kind === "video" && ready) ? "outline" : "default"
+              }
+              onClick={() => void upload([file])}
+            >
               {t("chat.attachOriginal")}
             </Button>
-            {kind === "image" && (
-              <Button
-                disabled={!ready || crop.width <= 0 || crop.height <= 0}
-                onClick={() => void capture()}
-              >
+            {kind === "image" && hasCrop && (
+              <Button disabled={!ready || !validCrop} onClick={() => void capture()}>
                 {t("chat.attachSelectedRegion")}
               </Button>
             )}
-            {kind === "video" && (
-              <>
+            {kind === "video" &&
+              ready &&
+              (trim ? (
                 <Button
                   disabled={
-                    !ready ||
+                    blocked ||
+                    file.size > rawUploadLimit ||
                     !clipRange ||
                     clipRange.end - clipRange.start + 1e-9 < 0.05 ||
-                    crop.width <= 0 ||
-                    crop.height <= 0
+                    !validCrop
                   }
                   onClick={() => {
-                    if (!clipRange) return;
-                    preview.current = null;
-                    video.current?.pause();
-                    void upload([file], { ...clipRange, crop });
+                    if (clipRange) void upload([file], { ...clipRange, crop });
                   }}
                 >
                   {t("chat.attachSelectedClip")}
                 </Button>
-                <Button
-                  variant="outline"
-                  disabled={
-                    !ready || seeking || frames.length >= 16 || crop.width <= 0 || crop.height <= 0
-                  }
-                  onClick={() => void capture()}
-                >
-                  {t("chat.addCurrentFrame")}
-                </Button>
-                <Button disabled={!frames.length} onClick={() => void upload([...frames])}>
-                  {frames.length
-                    ? quantity("chat.attachFrames", frames.length)
-                    : t("chat.attachSelected")}
-                </Button>
-              </>
-            )}
+              ) : (
+                <>
+                  <Button
+                    variant={frames.length ? "outline" : "default"}
+                    disabled={blocked || frames.length >= 16 || !validCrop}
+                    onClick={() => void capture()}
+                  >
+                    {t("chat.addCurrentFrame")}
+                  </Button>
+                  {frames.length > 0 && (
+                    <Button onClick={() => void upload([...frames])}>
+                      {quantity("chat.attachFrames", frames.length)}
+                    </Button>
+                  )}
+                </>
+              ))}
           </>
         )}
       </div>

@@ -12,7 +12,7 @@ import {
   versionFile,
 } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { availableTasks, tasks } from "@/lib/canvas-tasks";
+import { availableTasks, taskAction, tasks, videoTaskSource } from "@/lib/canvas-tasks";
 import { blockedCanvasSteps } from "@/lib/canvas-workflow";
 import { cn } from "@/lib/utils";
 import { DepthSettings } from "./canvas-depth";
@@ -39,22 +39,37 @@ export function generationSheetPosition(
   large: boolean,
   references: boolean,
   processing = false,
+  videoTiming = false,
 ) {
   const inset = pane.width < 480 ? 8 : 16;
   const width = Math.min(
-    large ? 1120 : processing ? 540 : 960,
+    large ? 1120 : videoTiming ? 592 : processing ? 540 : 960,
     Math.max(0, pane.width - 2 * inset),
   );
   const center = view.x + (card.x + card.width / 2) * view.zoom;
   const left = Math.max(inset, Math.min(center - width / 2, pane.width - width - inset));
   const footer = pane.height < 320 ? inset : 56;
   const available = Math.max(0, pane.height - footer - inset);
-  const height = Math.min(large ? 540 : processing ? 316 : references ? 250 : 212, available);
+  const height = Math.min(
+    videoTiming ? (large ? 800 : 552) : large ? 540 : processing ? 316 : references ? 250 : 212,
+    available,
+  );
   // When the selection toolbar flips below the card, leave room for it.
-  const below =
-    view.y + (card.y + card.height) * view.zoom + (view.y + card.y * view.zoom < 56 ? 58 : 14);
-  const above = view.y + card.y * view.zoom - height - 56;
+  const cardTop = view.y + card.y * view.zoom;
+  const below = view.y + (card.y + card.height) * view.zoom + (cardTop < 56 ? 58 : 14);
+  const above = cardTop - height - 56;
   const lowest = pane.height - footer - height;
+  // Shrink the preview before covering the selection toolbar, while keeping
+  // enough room for the video, timeline and primary action together.
+  if (videoTiming && !large && below > lowest && above < inset) {
+    const afterToolbar = cardTop < 56 ? below : cardTop;
+    const roomBelow = pane.height - footer - afterToolbar;
+    const roomAbove = cardTop - 56 - inset;
+    if (roomBelow >= 430 && afterToolbar > lowest)
+      return { width, left, top: afterToolbar, height: roomBelow };
+    if (roomAbove >= 430 && afterToolbar > lowest)
+      return { width, left, top: inset, height: roomAbove };
+  }
   const top = large
     ? inset + (available - height) / 2
     : below <= lowest
@@ -106,6 +121,8 @@ export function CanvasGenerationSheet({
   const depth = node.settings?.operation === "depth";
   const creative = !task && !depth;
   const processing = local || depth;
+  const videoTiming = canRun && !!videoTaskSource(document, task, inputs);
+  const [timingBlocked, setTimingBlocked] = useState(false);
   const model = creative ? selectedModel(catalog, node.modality, node.settings) : undefined;
   const config = creative ? resultSettings(model, node.modality, node.settings, follow) : undefined;
   const usage = stepUsage(catalog, document, node);
@@ -116,6 +133,7 @@ export function CanvasGenerationSheet({
     follow?.error ||
     (unavailable && t("canvas.theSavedModelIsNoLongerAConfigured"));
   const invalid = !!(
+    timingBlocked ||
     warning ||
     follow?.pending ||
     config?.invalidSize ||
@@ -128,11 +146,7 @@ export function CanvasGenerationSheet({
   const label = depth
     ? t("common.extractDepth")
     : task
-      ? current
-        ? t("common.runAgain")
-        : local
-          ? t("common.process")
-          : t("common.runTask")
+      ? taskAction(task, !!current, videoTiming)
       : t("canvas.generate", { 0: valueLabel(node.modality) });
   const Icon = task ? taskIcons[task] : outputIcons[node.modality];
   const name =
@@ -152,7 +166,15 @@ export function CanvasGenerationSheet({
     .filter(Boolean)
     .join(" ");
   const modelLabel = model?.key || model?.model || t("canvas.configuredDefault");
-  const position = generationSheetPosition(node, view, pane, large, !!inputs.length, processing);
+  const position = generationSheetPosition(
+    node,
+    view,
+    pane,
+    large,
+    !!inputs.length,
+    processing,
+    videoTiming,
+  );
   const beforeResize = useRef<typeof position | null>(null);
   function resize(expand: boolean) {
     beforeResize.current = position;
@@ -303,8 +325,9 @@ export function CanvasGenerationSheet({
         </div>
       </header>
       {task && local ? (
-        <div className="my-3 flex-1">
+        <div className="my-3 flex flex-1 flex-col">
           <TaskControls
+            onTimingBlocked={setTimingBlocked}
             task={task}
             node={node}
             store={store}

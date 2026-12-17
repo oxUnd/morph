@@ -1,6 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDownUp, Check, Info, Loader2, TriangleAlert } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { Input } from "@/components/ui/input";
@@ -8,15 +8,21 @@ import { PopoverContent } from "@/components/ui/popover";
 import { useSessionStreams } from "@/hooks/use-session-stream";
 import { quantity, useMessages } from "@/i18n";
 import { canvasOutputType } from "@/lib/canvas";
-import {
-  type CanvasGeneration,
-  canvasReferenceLabel,
-  currentVersion,
-  versionFile,
-} from "@/lib/canvas-creative";
+import { useCanvas } from "@/lib/canvas-context";
+import { type CanvasGeneration, canvasReferenceLabel } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
-import { availableTasks, type Task, taskInputs, tasks } from "@/lib/canvas-tasks";
+import {
+  availableTasks,
+  type Task,
+  taskInputFile,
+  taskInputs,
+  tasks,
+  videoTaskSource,
+} from "@/lib/canvas-tasks";
+import { fileKey } from "@/lib/files";
 import { toolDisplayName } from "@/lib/tool-labels";
+
+const VideoTiming = lazy(() => import("./canvas-video-timing"));
 
 export function TaskActivity({
   sessionId,
@@ -75,6 +81,7 @@ export function TaskControls({
   disabled,
   hideInputs = false,
   compactHint = false,
+  onTimingBlocked,
   onReference,
   onRemove,
 }: {
@@ -84,153 +91,190 @@ export function TaskControls({
   disabled: boolean;
   hideInputs?: boolean;
   compactHint?: boolean;
+  onTimingBlocked?: (blocked: boolean) => void;
   onReference: (id: string) => void;
   onRemove?: (id: string) => void;
 }) {
   const t = useMessages();
 
-  const doc = store.getSnapshot().document;
+  const { document: doc, role } = store.getSnapshot();
+  const shared = useCanvas()?.shared;
   const inputs = taskInputs(doc, node.id);
-  const hint = availableTasks(inputs).includes(task)
-    ? tasks[task].hint
-    : t("canvas.connectCompatibleInputsInProperties");
+  const timed = task === "trim_video" || task === "extract_frame";
+  const compatible = availableTasks(inputs).includes(task);
+  const video = role === "owner" && !shared ? videoTaskSource(doc, task, inputs) : undefined;
+  const hint = compatible ? tasks[task].hint : t("canvas.connectCompatibleInputsInProperties");
   const pair = inputs.length === 2 && task !== "agent";
   const swap = pair && inputs.every((item) => canvasOutputType(item) === "video");
-  function update(key: "duration" | "start_time", value: number) {
-    if (!Number.isFinite(value)) return;
+  function update(patch: { start_time?: number; duration?: number }) {
+    if (disabled || !Object.values(patch).every(Number.isFinite)) return;
     store.edit(
       doc.items.map((item) =>
-        item.id === node.id ? { ...node, settings: { ...node.settings, [key]: value } } : item,
+        item.id === node.id ? { ...node, settings: { ...node.settings, ...patch } } : item,
       ),
-      `timing:${node.id}:${key}`,
+      `timing:${node.id}`,
     );
   }
   return (
-    <div className="space-y-2 text-caption">
-      <div className="flex flex-wrap items-center gap-2 text-primary">
-        <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium">
-          {task === "agent" ? t("common.chatAgent") : t("canvas.localFFmpeg")}
-        </span>
-        <span className="text-muted-foreground">
-          {quantity("canvas.inputCount", inputs.length)}
-        </span>
-        {compactHint && (
-          <Popover.Root>
-            <Popover.Trigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="text-muted-foreground"
+    <div
+      className={
+        video ? "flex flex-1 min-w-0 flex-col gap-2 text-caption" : "space-y-2 text-caption"
+      }
+    >
+      <div className={video ? "flex items-center gap-2" : "space-y-2"}>
+        <div className="flex flex-wrap items-center gap-2 text-primary">
+          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium">
+            {task === "agent" ? t("common.chatAgent") : t("canvas.localFFmpeg")}
+          </span>
+          {!video && (
+            <span className="text-muted-foreground">
+              {quantity("canvas.inputCount", inputs.length)}
+            </span>
+          )}
+          {compactHint && (
+            <Popover.Root>
+              <Popover.Trigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-muted-foreground"
+                  aria-label={t("canvas.aboutAgentTasks")}
+                >
+                  <Info />
+                </Button>
+              </Popover.Trigger>
+              <PopoverContent
+                data-canvas-control
                 aria-label={t("canvas.aboutAgentTasks")}
+                className="w-64 p-3 text-xs leading-5"
               >
-                <Info />
-              </Button>
-            </Popover.Trigger>
-            <PopoverContent
-              data-canvas-control
-              aria-label={t("canvas.aboutAgentTasks")}
-              className="w-64 p-3 text-xs leading-5"
+                {hint}
+              </PopoverContent>
+            </Popover.Root>
+          )}
+          {swap && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="ml-auto"
+              disabled={disabled}
+              onClick={() =>
+                store.change({
+                  ...doc,
+                  edges: doc.edges?.map((edge) =>
+                    edge.target !== node.id
+                      ? edge
+                      : { ...edge, role: edge.source === inputs[1].id ? "subject" : "reference" },
+                  ),
+                })
+              }
             >
-              {hint}
-            </PopoverContent>
-          </Popover.Root>
-        )}
-        {swap && (
-          <Button
-            size="xs"
-            variant="ghost"
-            className="ml-auto"
-            disabled={disabled}
-            onClick={() =>
-              store.change({
-                ...doc,
-                edges: doc.edges?.map((edge) =>
-                  edge.target !== node.id
-                    ? edge
-                    : { ...edge, role: edge.source === inputs[1].id ? "subject" : "reference" },
-                ),
-              })
+              <ArrowDownUp />
+              {t("common.swap")}
+            </Button>
+          )}
+        </div>
+        {!hideInputs && inputs.length > 0 && (
+          <div
+            className={
+              video
+                ? "min-w-0 flex-1"
+                : task === "agent"
+                  ? "space-y-1"
+                  : "max-h-24 space-y-1 overflow-y-auto"
             }
           >
-            <ArrowDownUp />
-            {t("common.swap")}
-          </Button>
+            {inputs.map((item, index) => {
+              const file = taskInputFile(doc, item);
+              const label = item.title?.trim() || file?.name || canvasReferenceLabel(item);
+              const role = pair
+                ? task === "merge_video"
+                  ? index
+                    ? t("common.second")
+                    : t("common.first")
+                  : index
+                    ? t("common.audio")
+                    : t("common.picture")
+                : t("common.inputWithValue", { 0: index + 1 });
+              return (
+                <div key={item.id} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onReference(item.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
+                    aria-label={`${role} ${label}`}
+                    title={label}
+                  >
+                    {!video && <span className="w-12 shrink-0 text-muted-foreground">{role}</span>}
+                    <span className="truncate">{label}</span>
+                  </button>
+                  {onRemove && (
+                    <CloseButton
+                      size="icon-xs"
+                      aria-label={t("canvas.removeReference", { 0: label })}
+                      onClick={() => onRemove(item.id)}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
-      {!hideInputs && inputs.length > 0 && (
-        <div className={task === "agent" ? "space-y-1" : "max-h-24 space-y-1 overflow-y-auto"}>
-          {inputs.map((item, index) => {
-            const file =
-              item.kind === "generation"
-                ? versionFile(doc, currentVersion(doc, item))?.file
-                : undefined;
-            const label = item.title?.trim() || file?.name || canvasReferenceLabel(item);
-            const role = pair
-              ? task === "merge_video"
-                ? index
-                  ? t("common.second")
-                  : t("common.first")
-                : index
-                  ? t("common.audio")
-                  : t("common.picture")
-              : t("common.inputWithValue", { 0: index + 1 });
-            return (
-              <div key={item.id} className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onReference(item.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left hover:bg-accent"
-                  aria-label={`${role} ${label}`}
-                  title={label}
-                >
-                  <span className="w-12 shrink-0 text-muted-foreground">{role}</span>
-                  <span className="truncate">{label}</span>
-                </button>
-                {onRemove && (
-                  <CloseButton
-                    size="icon-xs"
-                    aria-label={t("canvas.removeReference", { 0: label })}
-                    onClick={() => onRemove(item.id)}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {!compactHint && <p className="leading-4 text-muted-foreground">{hint}</p>}
-      {(task === "trim_video" || task === "extract_frame") && (
-        <div className="flex gap-2">
-          <label>
-            {t("common.startS")}
-            <Input
-              density="compact"
-              disabled={disabled}
-              type="number"
-              min={0}
-              max={86400}
-              step="any"
-              value={node.settings?.start_time ?? 0}
-              onChange={(e) => update("start_time", e.target.valueAsNumber)}
-            />
-          </label>
-          {task === "trim_video" && (
+      {!compactHint && !video && <p className="leading-4 text-muted-foreground">{hint}</p>}
+      {video ? (
+        <Suspense fallback={<p>{t("common.loading")}</p>}>
+          <VideoTiming
+            key={JSON.stringify([
+              node.id,
+              task,
+              fileKey(video),
+              video.version ?? video.modified_at,
+            ])}
+            sessionId={store.sessionId}
+            file={video}
+            compact={hideInputs}
+            disabled={disabled}
+            start={node.settings?.start_time ?? 0}
+            length={task === "trim_video" ? (node.settings?.duration ?? 5) : undefined}
+            onChange={update}
+            onBlocked={onTimingBlocked}
+          />
+        </Suspense>
+      ) : (
+        timed && (
+          <div className="flex gap-2">
             <label>
-              {t("common.lengthS")}
+              {t("common.startS")}
               <Input
                 density="compact"
                 disabled={disabled}
                 type="number"
-                min={1}
-                max={360}
+                min={0}
+                max={86400}
                 step="any"
-                value={node.settings?.duration ?? 5}
-                onChange={(e) => update("duration", e.target.valueAsNumber)}
+                value={node.settings?.start_time ?? 0}
+                onChange={(e) => update({ start_time: e.target.valueAsNumber })}
               />
             </label>
-          )}
-        </div>
+            {task === "trim_video" && (
+              <label>
+                {t("common.lengthS")}
+                <Input
+                  density="compact"
+                  disabled={disabled}
+                  type="number"
+                  min={1}
+                  max={360}
+                  step="any"
+                  value={node.settings?.duration ?? 5}
+                  onChange={(e) => update({ duration: e.target.valueAsNumber })}
+                />
+              </label>
+            )}
+          </div>
+        )
       )}
     </div>
   );

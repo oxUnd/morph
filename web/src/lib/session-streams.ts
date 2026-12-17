@@ -32,6 +32,13 @@ import {
   streamReducer,
 } from "./stream-reducer";
 import { asRecord } from "./tool-output";
+import {
+  assetLimit,
+  rawUploadLimit,
+  UploadCancelled,
+  UploadQueue,
+  videoLimit,
+} from "./upload-queue";
 
 export interface SessionView {
   state: StreamState;
@@ -97,6 +104,7 @@ export class SessionStream {
     private changed: (stream: SessionStream) => void,
     private refresh: (id: string) => void,
     private refreshFiles: (id: string) => void = () => {},
+    readonly uploads = new UploadQueue(),
   ) {
     this.canvas = new CanvasStore(id);
     this.canvasWorkflow = new CanvasWorkflow(this);
@@ -178,16 +186,26 @@ export class SessionStream {
     if (this.view.files.length + this.view.uploading + files.length > 16)
       throw new Error(msg("common.youCanAttachUpTo16FilesTo"));
     for (const file of files) {
-      if (file.size > 64 * 1024 * 1024)
-        throw new Error(`${file.name}: uploads are limited to 64 MiB per file.`);
+      if (!clip && assetLimit(file) === videoLimit && file.size > videoLimit)
+        throw new Error(msg("manager.videoLimit"));
+      if (file.size > (clip ? rawUploadLimit : assetLimit(file)))
+        throw new Error(`${file.name}: ${msg("canvas.uploadsAreLimitedTo64MiBPerFile")}`);
     }
     this.update({ uploading: this.view.uploading + files.length, error: null });
     let pending = files.length;
     try {
       for (const file of files) {
-        const uploaded = clip
-          ? await api.uploadFile(this.id, file, clip)
-          : await api.uploadFile(this.id, file);
+        let uploaded: ManagedFile;
+        try {
+          uploaded = clip
+            ? await api.uploadFile(this.id, file, clip)
+            : await this.uploads.asset(this.id, "chat", file);
+        } catch (error) {
+          if (!(error instanceof UploadCancelled)) throw error;
+          pending -= 1;
+          this.update({ uploading: this.view.uploading - 1 });
+          continue;
+        }
         pending -= 1;
         this.update({
           uploading: this.view.uploading - 1,
@@ -636,6 +654,7 @@ export class SessionStream {
 }
 
 export class SessionStreams {
+  readonly uploads = new UploadQueue();
   private streams = new Map<string, SessionStream>();
   private listeners = new Set<() => void>();
   private overview: Record<string, SessionActivity> = {};
@@ -646,7 +665,7 @@ export class SessionStreams {
   get = (id: string) => {
     let stream = this.streams.get(id);
     if (!stream) {
-      stream = new SessionStream(id, this.changed, this.refresh, this.refreshFiles);
+      stream = new SessionStream(id, this.changed, this.refresh, this.refreshFiles, this.uploads);
       this.streams.set(id, stream);
     }
     return stream;
@@ -673,6 +692,7 @@ export class SessionStreams {
     for (const stream of this.streams.values()) stream.visibilityChanged();
   };
   forget = (id: string) => {
+    this.uploads.forget(id);
     this.streams.get(id)?.destroy();
     this.streams.delete(id);
     const next = { ...this.overview };
@@ -681,6 +701,7 @@ export class SessionStreams {
     for (const listener of this.listeners) listener();
   };
   dispose = () => {
+    this.uploads.forget();
     for (const stream of this.streams.values()) stream.destroy();
   };
 }

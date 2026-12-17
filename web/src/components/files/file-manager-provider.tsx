@@ -20,6 +20,7 @@ import { FileContext, useFileManager } from "@/lib/file-context";
 import type { CanvasFileSource, FileReference, ManagedFile } from "@/lib/files";
 import { cn } from "@/lib/utils";
 import { FilePanel } from "./file-panel";
+import { useUploadRecovery } from "./upload-center";
 
 export function FileManagerProvider({
   sessionId,
@@ -37,6 +38,7 @@ export function FileManagerProvider({
   const t = useMessages();
 
   const streams = useSessionStreams();
+  useUploadRecovery(sessionId, !shared && !canvasOnly);
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = usePanelPreference(
     shared ? null : `morph.panel-open.files.${sessionId}`,

@@ -1227,6 +1227,18 @@ intact. Run tasks individually, using the selected results of upstream cards.
 Missing results must be produced separately. Repeating a task keeps versions.
 Stopping a local request stops waiting. A file may still appear in Files.
 
+In Extract frame or Trim video, the owner can preview the connected file or
+selected video version in the floating editor and in Properties. Drag on the
+thumbnail strip or focus a handle and use the arrow keys. Extract frame
+also lets you pause playback and use Previous frame and Next frame when the
+average frame rate is known. Frame numbers and steps are approximate for
+variable-rate sources. Choose Extract current frame to save a PNG.
+For Trim video, drag the two handles, use Preview selected clip to check
+the range, then choose Save clip to produce an MP4. Select 1 to 360 seconds.
+Playback starts muted. Use the seconds fields for manual timing, including
+when the browser cannot preview the video. Previewing never runs FFmpeg
+processing or sends a prompt.
+
 Choose Ask Agent to open the floating editor with the selected inputs.
 Type instructions, then click the up arrow or press Control/Command-Enter
 to run the task. Open About agent tasks beside the input count to review
@@ -2348,31 +2360,34 @@ uploads follow ordinary draft/file retention.
 Drop one or more local files anywhere in the main conversation to upload their
 original bytes as input attachments. The conversation highlights while hovering;
 dropping preserves the draft without opening the crop picker or sending a turn.
-Progress, the 16-file/64 MiB-per-file limits, storage quotas and queued feedback
+The 16-attachment limit, file size limits, storage quotas and queued feedback
 use the existing attachment path. **Retry upload** retries only unfinished files;
 the discard control clears their retry. Folders are unsupported. Text and URL
 drags retain normal behavior. Read-only agent feeds and offline idle conversations
 do not accept uploads. Completed/in-flight uploads stay with their original
 session on navigation; unuploaded retry selections clear on navigation/reload.
 
-The input paperclip selects multiple local files, images or videos. **Attach
-original** uploads unchanged bytes; **Attach selected region** uploads an image
-crop chosen by dragging or percentage bounds. Video playback/seek controls and
-the frame-position slider select a moment; **Add current frame** captures it,
-optionally cropped by percentage bounds. Repeat, remove unwanted thumbnails and
-attach the selected frames in capture order. Crop/frame selection uploads only
-the resulting PNG images, with a maximum 4096-pixel longest edge. Unsupported
-browser media can still be attached as originals. The model handles file reading
-and text extraction through existing tools; upload itself does not parse a
-document or run a model turn.
+The paperclip accepts multiple files. Attach original preserves the source
+bytes. For images, drag to draw a crop, then move or resize it with the mouse,
+touch or arrow keys. Expand Capture region (%) for numeric bounds. Reset crop
+restores the full image. Attach selected region uploads just the cropped PNG.
 
-The **Video clip** timeline supports dragging either start/end handle and moving
-the highlighted selection without changing its length, including nonzero start
-times. Focused handles/selection support arrows (0.05 seconds; Shift: one second)
-and Home/End. **Preview selected clip** plays the interval; **Attach selected
-clip** produces an H.264/AAC MP4 attachment with audio when present and the
-percentage crop. Only that clip is retained/attached. The source is temporarily
-transferred for encoding and then removed. Export failures preserve the range.
+For video, Extract frame and Trim video share the Canvas preview and thumbnail
+timeline. Play or scrub to a moment. When the browser can estimate a local
+frame rate, use Previous frame and Next frame for finer control. Frame numbers
+are approximate, especially for variable-rate sources. Add current frame
+captures a PNG. Remove unwanted thumbnails and attach the rest in capture
+order. Crops and frames keep native pixels up to a 4096-pixel longest edge.
+Only the PNGs are uploaded for these actions. Unsupported browser media can
+still be attached as originals. Uploading alone never starts a model turn.
+
+In Trim video, drag either handle or move the highlighted interval. Use the
+seconds fields for precise bounds. Arrow keys adjust by one frame when a rate
+is available or 0.05 seconds otherwise. Shift with an arrow moves one second.
+Preview selected clip plays the interval. Capture region (%) can crop frames
+and clips. Attach selected clip sends the source temporarily for encoding,
+then retains only the H.264 MP4 with AAC audio when present. This export uses
+a single request. Retry preserves the selection.
 
 The raw upload endpoint accepts `clip_start`/`clip_end` seconds and optional
 `crop_x`, `crop_y`, `crop_width`, `crop_height` percentages (0, 0, 100, 100 by
@@ -2482,10 +2497,22 @@ results after partial failures. Cancelling a background copy stops remaining
 work and keeps published files. Open panels periodically refresh server state.
 
 Drop external files on a folder, mount or directory, or use Upload files.
-Dropping on Current session targets the workspace root. Pause and resume in
-the panel. After a reload choose the original file again to resume. The
-browser verifies its saved prefix before sending the rest. Cancel a paused
-upload to release reserved storage. Uploads do not enter the undo stack.
+Dropping on Current session targets the workspace root. The collapsible
+Uploads panel shows progress by source for Files, Chat and Canvas. It stays
+available when Files closes or you switch conversations. Pause, resume or
+cancel individual transfers. Cancelling frees the reserved space. Uploads
+do not enter the undo stack.
+
+Files uses resumable uploads for every file. Chat and Canvas use them for
+all original videos up to 64 GiB and other files from 4 MiB to 64 MiB,
+subject to storage quotas. Smaller non-video files use a single request.
+Resumable Chat and Canvas uploads go to the workspace root with a numeric
+suffix on name collisions. Existing processing and model limits still apply.
+After a reload, reopen the originating conversation and choose the original
+file in Uploads. The browser verifies the name, size and previously received
+bytes before resuming. A completed transfer returns to the Chat draft,
+Canvas board or Files destination that started it. If browser storage is
+unavailable, pending server uploads can still be resumed from Files.
 
 The Web Agent tool file_tags lists the account's named tags and counts with
 {"operation":"list"}. To tag existing files or folders, use for example
