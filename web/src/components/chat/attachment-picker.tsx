@@ -429,12 +429,15 @@ export function AttachmentPicker({
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
+        size="sm"
+        className="gap-1.5 rounded-lg px-2 text-muted-foreground"
+        title={t("chat.uploadFilesImagesOrVideos")}
         aria-label={t("chat.uploadFilesImagesOrVideos")}
         disabled={disabled || queue.length > 0}
         onClick={() => input.current?.click()}
       >
         <Paperclip />
+        <span className="hidden @min-[420px]/composer:inline">{t("chat.attachFiles")}</span>
       </Button>
       {queue[0] && (
         <AttachmentEditor

@@ -797,6 +797,7 @@
   "chat.allAttachments": "全部附件",
   "chat.answerChoices": "回答選項",
   "chat.atLeast": "至少 {{0}}",
+  "chat.attachFiles": "新增附件",
   "chat.attachFrames_one": "附加 {{count}} 幀",
   "chat.attachFrames_other": "附加 {{count}} 幀",
   "chat.attachOriginal": "附加原檔案",

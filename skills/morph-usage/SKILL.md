@@ -220,7 +220,9 @@ Do not assume an older installed binary supports unreleased source changes.
   uniform card titles, diagonal resize handles, automatic panning when a pane
   opens, shared panel headers, per-conversation Files and Canvas visibility,
   responsive toolbar controls, right-side file-manager previews, Create and Add menus,
-  blank generation cards, floating card editor, zoom-independent prompt and
+  blank generation cards, floating card editor, center-cropped image and video
+  thumbnails with full-frame hover previews,
+  read-only Markdown previews for text references, zoom-independent prompt and
   controls, workflow templates and floating Generation settings,
   contextual selection/properties, right-click actions, draft context, autosave, retry
   editable zoom percentages, fixed magnification steps,
@@ -266,6 +268,9 @@ Do not assume an older installed binary supports unreleased source changes.
   lazy thumbnails, Chat video posters and Canvas video duration badges,
   backend-owned artifact/message associations,
   generation prompt copying and retry messages, reusing files as message attachments,
+  thumbnail rows in sent questions, Chat image and video hover previews for inline @ tags, picker results, attachments and history,
+  **+N** attachment overflow and **Mention a resource** at the caret,
+  session uploads and registered outputs in the default @ picker, older uploads and manual directory browsing,
   public response snapshot links, copied attachments and share revocation,
   unified morph-file:// and morph-canvas:// references, @ file/card/frame/canvas/template
   mentions, named input attachments and restored feed references without model JSON,

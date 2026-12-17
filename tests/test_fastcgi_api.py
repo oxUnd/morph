@@ -192,6 +192,12 @@ def verify_file_streaming(endpoint, files, workspace, login, other_auth):
     print('PASS: authenticated native media, byte ranges, HEAD, confinement and revocation')
 
 
+def mention_files(endpoint, files, user, query=''):
+    status, _, raw = call(endpoint, 'GET', files + '/mentions', user=user, query=query)
+    assert status == 200, (status, raw)
+    return json.loads(raw)
+
+
 def verify_file_operations(endpoint, files, workspace, output, user, other_auth):
     def meta(path, root="workspace"):
         status, _, raw = call(endpoint, "GET", files + "/meta", user=user,
@@ -287,6 +293,9 @@ def verify_file_operations(endpoint, files, workspace, output, user, other_auth)
     upload = dict(target, request_id="a"*32, name="complete.bin", size=len(part)+1)
     chunk = "/uploads/" + upload["request_id"]
     assert post("/uploads", upload)["offset"] == 0
+    assert call(endpoint, "GET", files + "/mentions", extra=other_auth)[0] == 403
+    assert not any(item["name"] == "complete.bin" for item in
+                   mention_files(endpoint, files, user, "limit=50")["items"])
     assert call(endpoint, "POST", files+chunk, b"", extra=other_auth)[0] == 403
     post(chunk, part, "offset=0&sha256=bad", 400)
     checksum = hashlib.sha256(part).hexdigest()
@@ -306,6 +315,15 @@ def verify_file_operations(endpoint, files, workspace, output, user, other_auth)
     post("/uploads", dict(upload, request_id="b"*32, name="cancel.bin"))
     assert post("/uploads/"+"b"*32, b"", "cancel=1")["cancelled"]
     post("/uploads/"+"b"*32, b"", "finish=1", 404)
+    names = [item["name"] for item in mention_files(endpoint, files, user, "limit=50")["items"]]
+    for name in ("complete.bin", "complete_1.bin", "complete_2.bin"):
+        assert names.count(name) == 1, names
+    assert "cancel.bin" not in names, names
+    # A new inode at an old upload path must not inherit its provenance.
+    (folder / "complete_2.bin").rename(folder / "kept.bin")
+    (folder / "complete_2.bin").write_bytes(b"replacement")
+    names = [item["name"] for item in mention_files(endpoint, files, user, "limit=50")["items"]]
+    assert "complete_2.bin" not in names and "kept.bin" not in names, names
 
 
 def verify_file_times(endpoint, files, folder, user):
@@ -754,6 +772,16 @@ api_key = "audio-controls-test-key"
                         user=user, binary=True)
                     assert status == 200 and downloaded == content, (status, len(downloaded))
                 assert len({item['path'] for item in uploaded}) == 3, uploaded
+                for query in ('limit=0', 'limit=51', 'uploads=-1', 'artifacts=invalid'):
+                    assert call(endpoint, 'GET', files + '/mentions', user=user, query=query)[0] == 400
+                head = mention_files(endpoint, files, user, 'limit=2')
+                assert head['has_more'] and head['uploads'] == 2 and head['artifacts'] == 0, head
+                tail = mention_files(endpoint, files, user, 'limit=2&uploads=2')
+                assert not tail['has_more'] and tail['uploads'] == 3, tail
+                assert {item['path'] for item in head['items'] + tail['items']} == {
+                    item['path'] for item in uploaded}
+                other_files = f"/api/sessions/{created[0]['id']}/files"
+                assert not mention_files(endpoint, other_files, user)['items']
                 uploaded_clip = verify_video_clip(endpoint, files, user, workspace, database)
                 for name in ['', '.', '..', '../escape.txt', '/tmp/escape', 'folder/file',
                              'folder\\file', 'nul\x00.txt', 'line\n.txt', 'a' * 241]:
@@ -889,11 +917,29 @@ api_key = "audio-controls-test-key"
                     status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
                                           {'prompt': 'Use file', 'attachments': attachments}, user)
                     assert status == 400, (status, raw)
+                # The same account can resume from Files in another session. The
+                # completed upload still belongs to the session that started it.
+                receipt_id = 'e' * 32
+                spec = dict(request_id=receipt_id, root='workspace', path='', name='legacy.mov', size=0)
+                assert call(endpoint, 'POST', files + '/uploads', spec, user)[0] == 200
+                finish = other_files + '/uploads/' + receipt_id
+                assert call(endpoint, 'POST', finish, b'', user, query='finish=1')[0] == 200
+                assert not mention_files(endpoint, other_files, user)['items']
+                assert 'legacy.mov' in [item['path'] for item in mention_files(endpoint, files, user)['items']]
+                (workspace / 'copy.mov').write_bytes(b'')
                 stream = harness.EventStream(endpoint, session, user)
                 try:
                     display = 'Read the attachment\n\nAttached files:\n- [result.txt](morph-file://output/result.txt)'
+                    original = uploaded[0]
+                    encoded = urllib.parse.quote(original['path'])
+                    display += f"\n- [original](morph-file://workspace/{encoded})"
+                    display += "\n- [legacy](morph-file://workspace/legacy.mov)"
+                    display += "\n- [copy](morph-file://workspace/copy.mov)"
                     status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
-                                          {'prompt': display, 'attachments': [{'root': 'output', 'path': 'result.txt'}]}, user)
+                                          {'prompt': display, 'attachments': [
+                                              {'root': 'output', 'path': 'result.txt'}, original,
+                                              {'root': 'workspace', 'path': 'legacy.mov'},
+                                              {'root': 'workspace', 'path': 'copy.mov'}]}, user)
                     assert status == 202, (status, raw)
                     turn = json.loads(raw)['turn_id']
                     body, release = harness.Model.requests.get(timeout=8)
@@ -932,6 +978,28 @@ api_key = "audio-controls-test-key"
                     assert any(feedback in text for text in users), users
                 finally:
                     stream.close()
+                # Simulate an upgrade. Only an explicit attachment backed by an upload
+                # can be imported. Ordinary output/workspace links stay out of the picker.
+                with sqlite3.connect(database) as fixture:
+                    fixture.execute("UPDATE fcgi_web_sessions SET uploads_before=NULL WHERE session_id=?",
+                                    (session,))
+                    fixture.execute("DELETE FROM fcgi_session_uploads WHERE session_id=? "
+                                    "AND (file_id=? OR path='legacy.mov')", (session, original["file_id"]))
+                    key = 'uploads:' + user
+                    receipts = json.loads(fixture.execute(
+                        "SELECT document FROM fcgi_file_state WHERE key=?", (key,)).fetchone()[0])
+                    assert receipts[receipt_id].pop('session_id') == session
+                    fixture.execute("UPDATE fcgi_file_state SET document=? WHERE key=?",
+                                    (json.dumps(receipts), key))
+                restored = mention_files(endpoint, files, user)
+                paths = [item['path'] for item in restored['items']]
+                assert paths.count(original['path']) == 1, paths
+                assert paths.count('legacy.mov') == 1 and 'copy.mov' not in paths, paths
+                assert 'result.txt' not in paths and 'demo/data.json' not in paths, paths
+                with sqlite3.connect(database) as fixture:
+                    assert fixture.execute("SELECT uploads_before FROM fcgi_web_sessions WHERE session_id=?",
+                                           (session,)).fetchone() == (0,)
+                assert mention_files(endpoint, files, user) == restored
                 status, _, raw = call(endpoint, 'GET', files, user='')
                 assert status == 401, (status, raw)
                 status, _, raw = call(endpoint, 'POST', '/api/admin/invitations',

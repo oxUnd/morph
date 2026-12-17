@@ -1,16 +1,10 @@
 import { ArrowUp, Maximize2, Minimize2, RotateCcw, SlidersHorizontal, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { useMessages, valueLabel } from "@/i18n";
 import { type CanvasItem, canvasOutputType, type Rect, type Viewport } from "@/lib/canvas";
-import {
-  type CanvasGeneration,
-  canvasReferenceLabel,
-  currentVersion,
-  versionFile,
-} from "@/lib/canvas-creative";
+import { type CanvasGeneration, canvasReferenceLabel } from "@/lib/canvas-creative";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { availableTasks, taskAction, tasks, videoTaskSource } from "@/lib/canvas-tasks";
 import { blockedCanvasSteps } from "@/lib/canvas-workflow";
@@ -18,11 +12,12 @@ import { cn } from "@/lib/utils";
 import { DepthSettings } from "./canvas-depth";
 import { FollowFields } from "./canvas-follow";
 import { useGeneration } from "./canvas-generation";
-import { CanvasInputMenu, itemIcon } from "./canvas-input-menu";
+import { CanvasInputMenu } from "./canvas-input-menu";
 import { CanvasMenu } from "./canvas-menu";
 import { outputIcons, promptHints } from "./canvas-prompt";
 import { CanvasPromptInput } from "./canvas-prompt-input";
 import { type ModelCatalog, selectedModel, stepUsage } from "./canvas-reference-limits";
+import { CanvasReferencePreview } from "./canvas-reference-preview";
 import { CanvasCreativeSettings, outputSizeLabel, resultSettings } from "./canvas-settings";
 import { taskIcons } from "./canvas-task-actions";
 import { TaskControls } from "./canvas-task-controls";
@@ -260,32 +255,14 @@ export function CanvasGenerationSheet({
           >
             {inputs.map((source) => {
               const label = canvasReferenceLabel(source);
-              const asset =
-                source.kind === "file"
-                  ? source
-                  : source.kind === "generation"
-                    ? versionFile(document, currentVersion(document, source))
-                    : undefined;
-              const SourceIcon = itemIcon(source);
               return (
-                <div key={source.id} className="group/ref relative shrink-0">
-                  <button
-                    type="button"
-                    title={label}
-                    aria-label={t("canvas.goToCard", { 0: label })}
-                    className="grid size-12 place-items-center overflow-hidden rounded-xl bg-muted text-muted-foreground hover:ring-2 hover:ring-ring"
-                    onClick={() => onReference(source.id)}
-                  >
-                    {asset && canRun ? (
-                      <FileThumbnail
-                        sessionId={store.sessionId}
-                        file={asset.file}
-                        className="size-full rounded-none"
-                      />
-                    ) : (
-                      <SourceIcon className="size-5" />
-                    )}
-                  </button>
+                <div key={source.id} className="group/ref relative flex shrink-0">
+                  <CanvasReferencePreview
+                    source={source}
+                    document={document}
+                    sessionId={canRun ? store.sessionId : undefined}
+                    onReference={onReference}
+                  />
                   {!readonly && (
                     <CloseButton
                       size="icon-xs"

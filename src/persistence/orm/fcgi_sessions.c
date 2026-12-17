@@ -20,6 +20,7 @@ int store_session_attach(struct session_store *store, const char *user_id, const
 		.user_id = nb_str_from_cstr(user_id),
 		.runtime_id = runtime_id,
 		.missing_title = true,
+		.uploads_before = 0,
 	};
 	return rc ? rc : orm_insert_row(&scope, &orm_fcgi_session_owner, &row, NULL, NULL);
 }
@@ -209,6 +210,7 @@ static int forget_write(struct session_store *store, const char *session_id, con
 		const struct norm_model *model;
 		size_t session;
 	} tables[] = {
+		{&orm_fcgi_session_upload, 0},
 		{&orm_fcgi_artifacts, 2},      {&orm_fcgi_canvas_nodes, 1},
 		{&orm_fcgi_canvas_command, 1}, {&orm_fcgi_canvas_resource, 1},
 		{&orm_fcgi_canvas_lane, 1},    {&orm_fcgi_response_feedback, 1},

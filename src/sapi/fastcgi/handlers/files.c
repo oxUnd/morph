@@ -6,6 +6,7 @@
 #include "persistence/orm/fcgi_sessions.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_quota.h"
+#include "persistence/orm/fcgi_uploads.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
 #include "sapi/fastcgi/security.h"
@@ -1128,6 +1129,17 @@ static void file_upload_reply(request_t *request, struct file_upload *upload, in
 		upload->reserved_bytes = info.st_size;
 	}
 
+	const struct session_upload record = {
+		.root = "workspace", .path = nb_buf_cstr(&path),
+		.file_id = file_string(metadata, "file_id"),
+	};
+	rc = store_session_upload(request->store, request->user_id,
+				  path_param_borrow(request, "id"), &record);
+	if (rc) {
+		reply_500(request, "upload registration failed");
+		return;
+	}
+
 	upload->committed = 1;
 	reply_201_json(request, body);
 }
@@ -1430,6 +1442,30 @@ void handle_file_media(request_t *request)
 	}
 
 	file_reply_json(request, media);
+}
+
+int fcgi_mention_file(request_t *request, const cJSON *reference, cJSON **out)
+{
+	struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
+	int rc = file_resolve_reference(request, &file, reference);
+	if (rc)
+		return rc == NB_ERR_NOMEM ? rc : NB_ERR_NOT_FOUND;
+
+	if (!S_ISREG(file.info.st_mode) || file.info.st_nlink != 1)
+		return NB_ERR_NOT_FOUND;
+
+	cJSON *metadata NB_CLEANUP(cJSON_DeleteOwner) = fcgi_file_metadata(
+		file.root, file.path, &file.info, file_created_at(file.fd, "", &file.info));
+	if (!metadata)
+		return NB_ERR_NOMEM;
+
+	const char *expected = file_string(reference, "file_id");
+	if (expected && strcmp(expected, file_string(metadata, "file_id")))
+		return NB_ERR_NOT_FOUND;
+
+	*out = metadata;
+	metadata = NULL;
+	return NB_OK;
 }
 
 void handle_file_meta(request_t *request)

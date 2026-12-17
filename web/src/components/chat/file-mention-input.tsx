@@ -13,11 +13,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
+import { FileHoverPreview, InlineFile, isVisualFile } from "@/components/files/file-hover-preview";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { useFilePages } from "@/hooks/use-file-pages";
 import { useMessages, valueLabel } from "@/i18n";
 import { api } from "@/lib/api";
-import { fileMentionQuery } from "@/lib/file-mentions";
+import { fileMentionQuery, fileMentions } from "@/lib/file-mentions";
 import { fileUri, type ManagedFile } from "@/lib/files";
 import {
   canvasInputResources,
@@ -64,7 +66,11 @@ function renderDraft(editor: HTMLElement, value: string) {
     chip.className =
       "inline-block max-w-full truncate align-bottom rounded border border-primary/20 bg-primary/5 px-1 text-primary";
     chip.textContent = `@${mention.name}`;
-    chip.title = mention.resource.uri;
+    if (isVisualFile(mention.reference)) {
+      chip.className =
+        "inline-flex max-w-full items-center align-middle rounded border border-primary/20 bg-primary/5 px-1 text-primary has-[[data-preview-open]]:border-primary has-[[data-preview-open]]:bg-primary/10";
+      chip.dataset.visualMention = "";
+    } else chip.title = mention.resource.uri;
     nodes.push(chip);
     offset = mention.end;
   }
@@ -119,6 +125,7 @@ interface PickerProps {
   files: DraftFile[];
   resources?: DraftResource[];
   onPick: (resource: InputResource) => void;
+  refocusEditor: () => void;
   onActive: (id: string | undefined) => void;
   ref: Ref<PickerHandle>;
 }
@@ -130,6 +137,7 @@ function MentionOptions({
   files,
   resources = [],
   onPick,
+  refocusEditor,
   onActive,
   ref,
   history = [],
@@ -205,7 +213,7 @@ function MentionOptions({
         id={id}
         role="listbox"
         aria-label={t("chat.mentionAResource")}
-        className="max-h-64 overflow-auto p-1"
+        className="max-h-[min(16rem,40dvh)] overflow-auto overscroll-contain p-1"
       >
         {options.map(({ resource, attached }, index) => (
           <div
@@ -224,7 +232,9 @@ function MentionOptions({
             {resource.file?.type === "directory" ? (
               <Folder className="size-4 shrink-0 text-muted-foreground" />
             ) : sessionId && resource.file ? (
-              <FileThumbnail sessionId={sessionId} file={resource.file} />
+              <FileHoverPreview sessionId={sessionId} reference={resource.file} option>
+                <FileThumbnail sessionId={sessionId} file={resource.file} />
+              </FileHoverPreview>
             ) : (
               <ResourceIcon kind={resource.kind} className="size-4" />
             )}
@@ -258,7 +268,10 @@ function MentionOptions({
               disabled={pending}
               className="text-primary disabled:opacity-50"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={loadMore}
+              onClick={() => {
+                refocusEditor();
+                loadMore();
+              }}
             >
               {pending ? t("common.loading") : t("chat.loadEarlierFiles")}
             </button>
@@ -291,7 +304,7 @@ function SessionMentionOptions(props: PickerProps & { sessionId: string }) {
   }
   const pages = useFilePages(
     props.sessionId,
-    address !== undefined ? root : "session",
+    address !== undefined ? root : "mentions",
     root,
     path,
     !/^(?:morph-canvas|canvas):\/\//.test(props.query),
@@ -355,7 +368,30 @@ function SessionMentionOptions(props: PickerProps & { sessionId: string }) {
   );
 }
 
+export interface FileMentionHandle {
+  openPicker: () => void;
+}
+
+function caretOffset(root: HTMLElement) {
+  const selection = window.getSelection();
+  if (
+    !selection?.rangeCount ||
+    !selection.isCollapsed ||
+    !selection.anchorNode ||
+    !root.contains(selection.anchorNode)
+  )
+    return null;
+  const before = selection.getRangeAt(0).cloneRange();
+  before.selectNodeContents(root);
+  before.setEnd(selection.anchorNode, selection.anchorOffset);
+  return editorText(before.cloneContents()).length;
+}
+
+type Mention = NonNullable<ReturnType<typeof fileMentionQuery>> & { suffix?: string };
+
 export function FileMentionInput({
+  ref,
+  describedBy,
   value,
   onChange,
   files,
@@ -367,6 +403,8 @@ export function FileMentionInput({
   onPaste,
   onSubmit,
 }: {
+  ref?: Ref<FileMentionHandle>;
+  describedBy?: string;
   value: string;
   onChange: (value: string) => void;
   files: DraftFile[];
@@ -380,41 +418,96 @@ export function FileMentionInput({
 }) {
   const t = useMessages();
 
+  const container = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLDivElement>(null);
   const picker = useRef<PickerHandle>(null);
   const composing = useRef(false);
-  const [mention, setMention] = useState<ReturnType<typeof fileMentionQuery>>(null);
+  const [mention, setMention] = useState<Mention | null>(null);
   const [active, setActive] = useState<string>();
+  const [chips, setChips] = useState<HTMLSpanElement[]>([]);
   const id = useId();
+  const open = !!mention;
+  useEffect(() => {
+    if (!open) return;
+    // Clicking a picker control can blur the editable before its click fires.
+    // Only a click or focus change outside the whole picker dismisses it.
+    function dismissOutside(event: Event) {
+      if (event.target instanceof Element && event.target.closest("[data-hover-preview]")) return;
+      if (event.target instanceof Node && !container.current?.contains(event.target))
+        setMention(null);
+    }
+    document.addEventListener("click", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside, true);
+    return () => {
+      document.removeEventListener("click", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside, true);
+    };
+  }, [open]);
   useLayoutEffect(() => {
-    if (editor.current && editorText(editor.current) !== value) renderDraft(editor.current, value);
+    const root = editor.current;
+    if (!root) return;
+    if (editorText(root) !== value) renderDraft(root, value);
+    // The browser owns the editable and its undo stack. Mount previews only
+    // inside atomic tags, including those restored by native undo or paste.
+    const next = Array.from(root.querySelectorAll<HTMLSpanElement>("[data-visual-mention]"));
+    if (next.length !== chips.length || next.some((chip, index) => chip !== chips[index])) {
+      for (const chip of next) if (!chips.includes(chip)) chip.replaceChildren();
+      setChips(next);
+    }
     if (!value) setMention(null);
-  }, [value]);
+  }, [value, chips]);
   useLayoutEffect(() => {
     if (focusVersion && editor.current) {
       editor.current.focus();
       setCaret(editor.current, editorText(editor.current).length);
     }
   }, [focusVersion]);
+  useImperativeHandle(ref, () => ({
+    openPicker() {
+      const root = editor.current;
+      if (!root || disabled || composing.current) return;
+      if (mention) {
+        setMention(null);
+        return;
+      }
+      const text = editorText(root);
+      const caret = caretOffset(root) ?? text.length;
+      root.focus();
+      setCaret(root, caret);
+      // The toolbar opens a zero-length query. Dismissing it leaves the draft untouched.
+      setMention(
+        fileMentionQuery(text, caret) ?? {
+          start: caret,
+          end: caret,
+          query: "",
+          suffix: text.slice(caret),
+        },
+      );
+    },
+  }));
   function updateMention() {
-    const selection = window.getSelection();
+    if (composing.current) return;
     const root = editor.current;
-    if (
-      !root ||
-      !selection?.rangeCount ||
-      !selection.isCollapsed ||
-      composing.current ||
-      disabled ||
-      !root.contains(selection.anchorNode)
-    ) {
+    const caret = root && caretOffset(root);
+    if (!root || caret === null || disabled) {
       setMention(null);
       return;
     }
-    const before = selection.getRangeAt(0).cloneRange();
-    before.selectNodeContents(root);
-    before.setEnd(selection.anchorNode as Node, selection.anchorOffset);
-    const caret = editorText(before.cloneContents()).length;
-    setMention(fileMentionQuery(editorText(root), caret));
+    const text = editorText(root);
+    const typed = fileMentionQuery(text, caret);
+    if (
+      !typed &&
+      mention?.suffix !== undefined &&
+      caret >= mention.start &&
+      text.slice(caret) === mention.suffix
+    ) {
+      const query = text.slice(mention.start, caret);
+      if (!query.includes("\n")) {
+        setMention({ ...mention, query, end: caret });
+        return;
+      }
+    }
+    setMention(typed);
   }
   function insertText(text: string) {
     const root = editor.current;
@@ -448,7 +541,10 @@ export function FileMentionInput({
     if (!mention || !editor.current) return;
     const text = editorText(editor.current);
     const directory = resource.file?.type === "directory" ? resource.file : undefined;
-    const token = directory ? `@${fileUri(directory)}/` : `${resourceMention(resource)} `;
+    const separator =
+      mention.suffix !== undefined && /\S$/.test(text.slice(0, mention.start)) ? " " : "";
+    const token =
+      separator + (directory ? `@${fileUri(directory)}/` : `${resourceMention(resource)} `);
     const next = text.slice(0, mention.start) + token + text.slice(mention.end);
     editor.current.focus();
     const range = draftRange(editor.current, mention.start);
@@ -471,11 +567,29 @@ export function FileMentionInput({
     files,
     resources,
     onPick: pick,
+    refocusEditor() {
+      if (mention && editor.current && document.activeElement !== editor.current) {
+        editor.current.focus({ preventScroll: true });
+        setCaret(editor.current, mention.end);
+      }
+    },
     onActive: setActive,
     ref: picker,
   };
   return (
-    <div className="relative min-w-0 flex-1">
+    <div ref={container} className="relative min-w-0">
+      {chips.map((chip) => {
+        const file = fileMentions(chip.dataset.fileMention ?? "")[0];
+        return (
+          file &&
+          createPortal(
+            <InlineFile sessionId={sessionId} reference={file.reference} draft>
+              @{file.name}
+            </InlineFile>,
+            chip,
+          )
+        );
+      })}
       {mention &&
         (sessionId ? (
           <SessionMentionOptions {...pickerProps} sessionId={sessionId} />
@@ -488,6 +602,7 @@ export function FileMentionInput({
         role="textbox"
         aria-label={running ? t("chat.feedbackForCurrentTurn") : t("common.message")}
         aria-multiline="true"
+        aria-describedby={describedBy}
         aria-disabled={disabled}
         aria-autocomplete="list"
         aria-controls={mention ? id : undefined}
@@ -496,7 +611,7 @@ export function FileMentionInput({
         suppressContentEditableWarning
         tabIndex={disabled ? -1 : 0}
         data-placeholder={running ? t("chat.addACorrectionOrMoreContext") : t("chat.messageMorph")}
-        className="max-h-[180px] min-h-[38px] overflow-y-auto whitespace-pre-wrap break-words px-2 py-2 text-sm leading-6 outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
+        className="max-h-[min(11.25rem,28dvh)] min-h-10 overflow-y-auto whitespace-pre-wrap break-words px-1.5 py-1.5 text-reading leading-6 caret-primary outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
         onInput={() => {
           if (editor.current?.innerHTML === "<br>") editor.current.replaceChildren();
           if (editor.current) onChange(editorText(editor.current));
@@ -507,10 +622,9 @@ export function FileMentionInput({
           if (event.key !== "Escape" && event.key !== "Enter" && event.key !== "Tab")
             updateMention();
         }}
-        onBlur={() => setMention(null)}
         onCompositionStart={() => {
           composing.current = true;
-          setMention(null);
+          if (mention?.suffix === undefined) setMention(null);
         }}
         onCompositionEnd={() => {
           composing.current = false;

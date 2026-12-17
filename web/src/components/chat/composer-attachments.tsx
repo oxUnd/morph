@@ -1,105 +1,125 @@
 import * as Popover from "@radix-ui/react-popover";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FileHoverPreview, isVisualFile } from "@/components/files/file-hover-preview";
 import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { PopoverContent } from "@/components/ui/popover";
 import { useMessages, valueLabel } from "@/i18n";
-import { isHeif } from "@/lib/files";
+import { isHeif, type ManagedFile } from "@/lib/files";
 import { type DraftResource, fileResource } from "@/lib/input-resources";
 import type { DraftFile } from "@/lib/message-files";
-import { cn } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { ResourceIcon, ResourceLink } from "./resource-link";
 
-const COUNT_CLASS = "min-w-10 px-2 tabular-nums";
+const COUNT_CLASS = "min-w-10 rounded-xl px-2 tabular-nums";
+const IMAGE_WIDTH = "w-16";
+const FILE_WIDTH = "min-w-40";
+
+function isImage(file?: ManagedFile) {
+  return !!file && (file.mime.startsWith("image/") || isHeif(file));
+}
+
+function fileDetails(file: ManagedFile) {
+  const extension = file.name.match(/\.([a-z0-9]{1,10})$/i)?.[1];
+  const family = file.mime.split("/")[0];
+  const format =
+    extension?.toUpperCase() ??
+    valueLabel(["image", "video", "audio"].includes(family) ? family : "file");
+  return `${format} · ${formatBytes(file.size_bytes)}`;
+}
 
 function Attachment({
   attachment: { id, resource },
   sessionId,
-  variant,
+  compact,
+  gallery = false,
   onRemove,
   onPreview,
 }: {
   attachment: DraftResource;
   sessionId?: string;
-  variant: "chip" | "thumbnail" | "gallery";
+  compact: boolean;
+  gallery?: boolean;
   onRemove?: (id: string) => void;
   onPreview?: () => void;
 }) {
   const t = useMessages();
-
-  const gallery = variant === "gallery";
   const file = resource.file;
-  const visual = !!file && (file.mime.startsWith("image/") || isHeif(file));
+  const thumbnail = file && (isImage(file) || /^(video|audio)\//.test(file.mime));
   return (
     <li
-      title={`${resource.name} · ${valueLabel(resource.kind)}`}
+      title={
+        sessionId && file && isVisualFile(file)
+          ? undefined
+          : `${resource.name} · ${valueLabel(resource.kind)}`
+      }
       className={cn(
-        "flex min-w-0 items-center",
-        gallery
-          ? "relative flex-col p-2"
-          : "gap-1.5 rounded-md border border-border bg-background px-1.5 py-1 text-xs",
-        variant === "chip" && "max-w-[min(12rem,100%)]",
-        variant === "thumbnail" && "relative w-16 shrink-0 flex-col gap-0.5 p-0.5",
+        "relative flex min-w-0 items-center rounded-xl",
+        compact ? (gallery ? "flex-col p-2" : [IMAGE_WIDTH, "shrink-0"]) : "gap-1 bg-muted p-1.5",
+        !compact && !gallery && [FILE_WIDTH, "max-w-sm only:min-w-0"],
       )}
     >
       <ResourceLink
         resource={resource}
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden",
-          variant === "thumbnail" && "w-full flex-col gap-0.5",
-          gallery && "max-w-full flex-col gap-1 no-underline",
+          "group/poster flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left text-foreground no-underline hover:text-primary hover:no-underline",
+          compact && "w-full flex-col gap-1",
         )}
         onOpen={onPreview}
       >
-        {sessionId && file && visual ? (
-          <FileThumbnail
-            sessionId={sessionId}
-            file={file}
-            className={cn("rounded-sm", gallery ? "size-16" : "size-8")}
-          />
+        {sessionId && file && thumbnail ? (
+          <FileHoverPreview sessionId={sessionId} reference={file}>
+            <FileThumbnail
+              sessionId={sessionId}
+              file={file}
+              className={cn(
+                "rounded-lg bg-background [&_img]:object-cover",
+                compact ? "size-16" : "size-10",
+              )}
+            />
+          </FileHoverPreview>
         ) : (
           <span
             className={cn(
-              "flex shrink-0 items-center justify-center text-muted-foreground",
-              gallery ? "size-16 bg-muted" : variant === "thumbnail" && "size-6",
+              "flex shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary",
+              compact ? "size-16" : "size-10",
             )}
           >
-            <ResourceIcon kind={resource.kind} />
+            <ResourceIcon kind={resource.kind} className="size-5" />
           </span>
         )}
-        <span
-          className={cn(
-            "min-w-0 truncate",
-            variant === "thumbnail" &&
-              (visual
-                ? "sr-only"
-                : "line-clamp-2 w-full whitespace-normal break-words text-center text-caption leading-3"),
-            gallery && "max-w-full text-caption",
-          )}
-        >
-          {resource.name}
-          {resource.kind !== "file" && variant !== "thumbnail" && (
-            <span className="ml-1.5 text-caption text-muted-foreground">
-              {valueLabel(resource.kind)}
+        <span className={cn("min-w-0 max-w-full", compact && !gallery && "sr-only")}>
+          <span className="block truncate text-detail font-medium leading-5" title={resource.name}>
+            {resource.name}
+          </span>
+          {!compact && (
+            <span
+              className="block truncate text-caption leading-4 text-muted-foreground"
+              aria-hidden={file ? true : undefined}
+            >
+              {file ? fileDetails(file) : valueLabel(resource.kind)}
               {resource.count !== undefined ? t("canvas.cards", { count: resource.count }) : ""}
             </span>
           )}
         </span>
       </ResourceLink>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        className={cn(
-          (gallery || variant === "thumbnail") && "absolute right-0 top-0 bg-background/95",
-        )}
-        aria-label={t("common.removeWithValue", { 0: resource.name })}
-        onClick={() => onRemove?.(id)}
-      >
-        <X className="size-3" />
-      </Button>
+      {onRemove && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className={cn(
+            "rounded-full text-muted-foreground hover:bg-background hover:text-foreground",
+            compact && "absolute right-0 top-0 bg-background/95",
+          )}
+          aria-label={t("common.removeWithValue", { 0: resource.name })}
+          onClick={() => onRemove(id)}
+        >
+          <X />
+        </Button>
+      )}
     </li>
   );
 }
@@ -121,6 +141,7 @@ export function ComposerAttachments({
     ...uploaded.map(({ id, file }) => ({ id, resource: fileResource(file) })),
     ...resources,
   ];
+  const compact = files.length > 1 && files.every(({ resource }) => isImage(resource.file));
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const thumbnailSize = useRef<HTMLSpanElement>(null);
@@ -140,7 +161,7 @@ export function ComposerAttachments({
       if (!available || !itemWidth) return;
       const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
       const allWidth = files.length * itemWidth + Math.max(0, files.length - 1) * gap;
-      const countWidth = hiddenCount ? count.getBoundingClientRect().width : 0;
+      const countWidth = count.getBoundingClientRect().width;
       const next =
         allWidth <= available
           ? files.length
@@ -155,15 +176,19 @@ export function ComposerAttachments({
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [files.length, hiddenCount]);
+  }, [files.length]);
   useEffect(() => {
     if (!overflow) setOpen(false);
   }, [overflow]);
   if (!files.length) return null;
   return (
     <div ref={container} className="relative mb-2 flex w-full min-w-0 items-center gap-2">
-      <div aria-hidden="true" inert className="invisible absolute flex items-center gap-2">
-        <span ref={thumbnailSize} className="w-16 shrink-0" />
+      <div
+        aria-hidden="true"
+        inert
+        className="invisible absolute flex max-w-full items-center gap-2 overflow-hidden"
+      >
+        <span ref={thumbnailSize} className={cn("shrink-0", compact ? IMAGE_WIDTH : FILE_WIDTH)} />
         <span
           ref={countSize}
           className={cn(buttonVariants({ variant: "outline", size: "lg" }), COUNT_CLASS)}
@@ -181,7 +206,7 @@ export function ComposerAttachments({
             key={attachment.id}
             attachment={attachment}
             sessionId={sessionId}
-            variant={files.length === 1 ? "chip" : "thumbnail"}
+            compact={compact}
             onRemove={onRemove}
           />
         ))}
@@ -215,14 +240,18 @@ export function ComposerAttachments({
             </div>
             <ul
               aria-label={t("chat.allAttachedFiles")}
-              className="grid min-h-0 grid-cols-3 gap-2 overflow-auto overscroll-contain p-3"
+              className={cn(
+                "grid min-h-0 grid-cols-1 gap-2 overflow-auto overscroll-contain p-3",
+                compact && "grid-cols-3",
+              )}
             >
               {files.map((attachment) => (
                 <Attachment
                   key={attachment.id}
                   attachment={attachment}
                   sessionId={sessionId}
-                  variant="gallery"
+                  compact={compact}
+                  gallery
                   onRemove={onRemove}
                   onPreview={() => setOpen(false)}
                 />

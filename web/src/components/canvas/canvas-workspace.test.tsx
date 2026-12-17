@@ -1666,7 +1666,10 @@ describe("creative workspace integration", () => {
     };
     const details = open();
     const links = within(details).getAllByRole("button", { name: /^Go to card:/ });
-    expect(links.map((item) => item.title)).toEqual(references.map((item) => item.title?.trim()));
+    expect(links.map((item) => item.getAttribute("aria-label"))).toEqual(
+      references.map((item) => `Go to card: ${item.title?.trim()}`),
+    );
+    expect(links.every((item) => !item.hasAttribute("title"))).toBe(true);
     const area = screen.getByRole("application", { name: "Creative canvas" });
     const world = area.querySelector<HTMLElement>("[data-canvas-world]");
     const originalView = world?.style.transform;

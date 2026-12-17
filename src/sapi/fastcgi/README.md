@@ -244,6 +244,7 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | POST | `/api/sessions/:id/files/uploads` | Start or resume a chunked upload |
 | POST | `/api/sessions/:id/files/uploads/:item` | Append a chunk, finish or cancel |
 | POST | `/api/sessions/:id/files/transfer` | Copy or move versioned entries, returning ordered per-item outcomes |
+| GET | `/api/sessions/:id/files/mentions` | Registered Chat uploads and artifacts with `uploads?`, `artifacts?` and `limit?` |
 | GET | `/api/sessions/:id/files/meta` | File metadata by `root?` + `path`, or `artifact` ID |
 | GET | `/api/sessions/:id/files/media` | Actual image/video dimensions and video stream details; optional exact `version` |
 | GET | `/api/sessions/:id/files/content` | Authenticated binary download using the same reference |
@@ -853,7 +854,7 @@ arguments are not displayed in the feed.
 
 Each response has a footer for copying its original Markdown, quoting the entire
 response, sharing, and helpful/unhelpful feedback. Quotes are removable and
-expandable above the composer, preserve the draft/files, and enter the existing
+expandable at the top of the composer, preserve the draft/files, and enter the existing
 turn/feedback request as text. They remain session-local across navigation and
 failed sends; reload clears them. Helpful/unhelpful ratings use authenticated
 `PUT /api/sessions/:id/responses/:response/feedback` with
@@ -960,19 +961,25 @@ preserving the composer draft, quote and attachments. It requires an idle turn,
 rejects concurrent sends and leaves errors visible for retry. Missing prompts
 disable Copy/Retry; images without generation metadata omit the prompt control.
 **Use in message** attaches the file to the current composer.
-Composer image attachments reuse the lazy file-thumbnail component, including
-HEIC/HEIF conversion, at a compact size. Thumbnail and filename open the existing
-file preview; the separate remove control retains its behavior. A single file
-keeps its width-capped filename chip; multiple files use compact previews in one
-row, revealing full names on hover. Offscreen or unavailable thumbnails retain
-the file icon. Other file types keep icons. ResizeObserver measures the available
-row width and preview/count sizes, fitting as many previews as possible while
-reserving room for a +N count only when attachments overflow. Window and panel
-resizing update the visible count. That count opens a viewport-bounded,
-scrollable thumbnail grid with the
-existing preview and single-file remove controls. The count toggles it closed;
-Escape, its close control and outside clicks also dismiss it. The input does
-not move. Removing files updates the count; the grid closes once all files fit.
+The composer groups the quote, attachment row, message and controls together.
+**Attach files** and **Mention a resource** sit below the editor, across from the
+send arrow. The latter picker also opens by typing `@`. Opening it with the
+button preserves the draft and uses the caret as the insertion point.
+Chat keeps draft attachments first and uses `files/mentions` for ordinary files.
+The endpoint merges `fcgi_session_uploads` with `fcgi_artifacts` by creation
+time. Pass the returned `uploads` and `artifacts` offsets back while `has_more`
+is true. Both start at zero. The page limit defaults to 20 and accepts 1–50.
+Copies and message links do not register uploads. Separate uploads remain
+distinct. Canvas references, direct directory browsing, and the Files panel
+retain their own sources.
+Media attachments reuse lazy file thumbnails, including HEIC/HEIF conversion,
+video posters and available audio covers. Files show a single-line name, format
+and size. Multiple images alone use compact thumbnails. Hover for the full name
+or click the name or preview to open the file. ResizeObserver measures the row,
+preview and count widths. When the row overflows, **+N** shows the hidden count
+and opens a scrollable list or image grid with preview and removal controls.
+The count toggles it closed. Escape, its close control and outside clicks also
+dismiss it. The panel closes automatically once all attachments fit.
 Attachments retain the text draft, support removal and stay
 session-local across navigation. The limit is 16; attachment-only messages are
 supported. Failure preserves the draft and selected files. Success clears only
@@ -1141,6 +1148,16 @@ Absolute legacy paths are canonicalized and must stay within these mounts.
 Core databases and runtime configuration are outside the mounts. Existing
 artifact downloads use the same confined descriptor-relative content reader.
 Directory listings read the filesystem. The Web ORM stores user tag catalogs.
+
+Single-request uploads and resumed transfers register the final path and file
+identity against the originating session. Repeated finish requests are idempotent.
+Deleting a session removes the index entries without deleting workspace files.
+New sessions start with `fcgi_web_sessions.uploads_before=0`. Older sessions start
+with NULL. Each mention request imports at most 100 historical entries using
+the runtime history API until the cursor reaches zero. Import accepts explicit
+user attachments with matching resolved file metadata and either the original
+single-upload layout or a retained legacy upload receipt with matching identity.
+Ordinary Markdown links, inline mentions and Canvas clipboard copies are excluded.
 
 GET /api/sessions/:id/files/tags reads the owner's shared catalog. POST to
 the same route replaces it with {revision,tags}. Each tag contains a unique

@@ -797,6 +797,7 @@
   "chat.allAttachments": "All attachments",
   "chat.answerChoices": "Answer choices",
   "chat.atLeast": "At least {{0}}",
+  "chat.attachFiles": "Attach files",
   "chat.attachFrames_one": "Attach {{count}} frame",
   "chat.attachFrames_other": "Attach {{count}} frames",
   "chat.attachOriginal": "Attach original",

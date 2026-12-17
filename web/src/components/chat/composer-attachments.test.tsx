@@ -35,11 +35,13 @@ beforeEach(() => {
   ) {
     const width = this.querySelector(':scope > [aria-label="Attached files"]')
       ? availableWidth
-      : this.matches("span.w-16")
-        ? 64
-        : this.matches("span.tabular-nums")
-          ? Math.max(40, (this.textContent?.length ?? 0) * 7 + 18)
-          : null;
+      : this.matches("span.min-w-40")
+        ? 160
+        : this.matches("span.w-16")
+          ? 64
+          : this.matches("span.tabular-nums")
+            ? Math.max(40, (this.textContent?.length ?? 0) * 7 + 18)
+            : null;
     return width === null ? bounds.call(this) : { ...bounds.call(this), width };
   });
   const computedStyle = window.getComputedStyle;
@@ -175,6 +177,8 @@ it("fills the available width, reserves the count and responds to container resi
 it.each([
   { name: "photo.png", mime: "image/png", converted: false },
   { name: "photo.HEIC", mime: "image/heic", converted: true },
+  { name: "recording.mov", mime: "video/quicktime", converted: true },
+  { name: "voice.mp3", mime: "audio/mpeg", converted: true },
 ])(
   "previews attached $name without changing the draft or sending it",
   async ({ name, mime, converted }) => {
@@ -237,6 +241,13 @@ it.each([
     expect(content).not.toHaveBeenCalled();
     expect(decode).toHaveBeenCalledTimes(converted ? 1 : 0);
     const link = screen.getByRole("button", { name });
+    if (mime.startsWith("video/")) {
+      expect(decode).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "video", size: 256 }),
+        expect.any(AbortSignal),
+      );
+      expect(within(link).getByText("MOV · 1.0 KB")).toBeTruthy();
+    }
     expect(screen.getByRole("button", { name: "notes.txt" })).toBeTruthy();
     fireEvent.click(view.container.querySelector("img") as HTMLImageElement);
     expect(open).toHaveBeenCalledWith(image);
@@ -253,3 +264,26 @@ it.each([
     client.clear();
   },
 );
+
+it("keeps long video names accessible when space runs out and expands the row on resize", async () => {
+  const user = userEvent.setup();
+  const files = references(2).map(({ id, file }, index) => {
+    const name = index ? "Screen recording of the final animation for review.mov" : "draft.mov";
+    return { id, file: { ...file, name, path: name, mime: "video/quicktime" } };
+  });
+  render(<ComposerAttachments files={files} />);
+  const row = screen.getByRole("list", { name: "Attached files" });
+  expect(within(row).getAllByText("MOV · 100 B")).toHaveLength(2);
+  expect(within(row).queryByRole("button", { name: /Remove/ })).toBeNull();
+  resizeAttachments(210);
+  expect(row.children).toHaveLength(1);
+  const count = screen.getByRole("button", { name: "View all 2 attachments" });
+  expect(count.textContent).toBe("+1");
+  await user.click(count);
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", { name: files[1].file.name }),
+  ).toBeTruthy();
+  resizeAttachments(328);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(row.children).toHaveLength(2);
+});

@@ -109,12 +109,24 @@ struct orm_fcgi_running_turns_row {
 };
 extern const struct norm_model orm_fcgi_running_turns;
 
+struct orm_fcgi_session_upload_row {
+	nb_str session_id;
+	nb_str file_id;
+	nb_str user_id;
+	nb_str root;
+	nb_str path;
+	int64_t created_at;
+};
+extern const struct norm_model orm_fcgi_session_upload;
+
 struct orm_fcgi_session_owner_row {
 	nb_str session_id;
 	nb_str user_id;
 	int64_t runtime_id;
 	nb_str title;
 	bool missing_title;
+	int64_t uploads_before;
+	bool missing_uploads_before;
 };
 extern const struct norm_model orm_fcgi_session_owner;
 

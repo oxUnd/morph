@@ -57,9 +57,11 @@ it("bounds file-index requests and forwards cancellation through authenticated e
   try {
     await api.listArtifacts("session with spaces", 50, signal);
     await api.listFileMessages("session with spaces", 42, signal);
+    await api.listMentionFiles("session with spaces", { uploads: 8, artifacts: 12 }, signal);
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/api/sessions/session%20with%20spaces/artifacts?limit=50&offset=50",
       "/api/sessions/session%20with%20spaces/messages?limit=50&file_refs=1&before=42",
+      "/api/sessions/session%20with%20spaces/files/mentions?uploads=8&artifacts=12",
     ]);
     for (const [, init] of fetch.mock.calls) {
       expect(init.signal).toBe(signal);

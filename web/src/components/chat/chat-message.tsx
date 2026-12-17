@@ -1,9 +1,12 @@
+import { FileHoverPreview, InlineFile, isVisualFile } from "@/components/files/file-hover-preview";
 import { FileLink } from "@/components/files/file-link";
+import { FileThumbnail } from "@/components/files/file-thumbnail";
 import { Markdown } from "@/components/markdown";
 import { useMessages, valueLabel } from "@/i18n";
 import { useCanvas } from "@/lib/canvas-context";
 import type { CanvasQuestion } from "@/lib/canvas-question";
-import { messageResources, resourceMentions } from "@/lib/input-resources";
+import type { FileReference } from "@/lib/files";
+import { messageResources, resourceFile, resourceMentions } from "@/lib/input-resources";
 import { fileMessageDisplay, messageFiles } from "@/lib/message-files";
 import { type QuotedReply, quotedMessage } from "@/lib/quoted-reply";
 import type { StreamItem } from "@/lib/stream-reducer";
@@ -13,7 +16,7 @@ import { CanvasQuestionBody } from "./canvas-question";
 import { ResourceIcon, ResourceLink } from "./resource-link";
 import { ResponseActions } from "./response-actions";
 
-function UserMessageText({ text }: { text: string }) {
+function UserMessageText({ text, sessionId }: { text: string; sessionId?: string }) {
   const parts = [];
   let offset = 0;
   for (const mention of resourceMentions(text)) {
@@ -22,9 +25,11 @@ function UserMessageText({ text }: { text: string }) {
       <ResourceLink
         key={mention.start}
         resource={mention.resource}
-        className="rounded border border-primary/20 bg-primary/5 px-1"
+        className="inline-flex max-w-full items-center rounded border border-primary/20 bg-primary/5 px-1 align-middle"
       >
-        @{mention.name}
+        <InlineFile sessionId={sessionId} reference={mention.reference}>
+          @{mention.name}
+        </InlineFile>
       </ResourceLink>,
     );
     offset = mention.end;
@@ -123,6 +128,36 @@ export function ChatMessage({
   );
 }
 
+function QuestionAttachment({
+  name,
+  reference,
+  sessionId,
+}: {
+  name: string;
+  reference: FileReference;
+  sessionId?: string;
+}) {
+  if (!sessionId || !isVisualFile(reference))
+    return (
+      <FileLink reference={reference} className="max-w-full">
+        {name}
+      </FileLink>
+    );
+  return (
+    <FileLink reference={reference} className="group/poster flex rounded-lg no-underline">
+      <FileHoverPreview sessionId={sessionId} reference={reference}>
+        <FileThumbnail
+          sessionId={sessionId}
+          file={reference}
+          showVideoBadge="duration"
+          className="size-16 rounded-lg bg-background ring-1 ring-inset ring-border [&_img]:object-cover"
+        />
+        <span className="sr-only">{name}</span>
+      </FileHoverPreview>
+    </FileLink>
+  );
+}
+
 export function UserMessageBody({
   content,
   sessionId,
@@ -135,7 +170,8 @@ export function UserMessageBody({
   const t = useMessages();
 
   const canvas = useCanvas();
-  const resources = messageResources(fileMessageDisplay(content), sessionId ?? canvas?.sessionId);
+  const session = sessionId ?? canvas?.sessionId;
+  const resources = messageResources(fileMessageDisplay(content), session);
   const message = messageFiles(resources.text);
   const input = quotedMessage(message.text);
   return (
@@ -155,14 +191,17 @@ export function UserMessageBody({
             compact ? "text-sm leading-6" : "text-base leading-7",
           )}
         >
-          <UserMessageText text={input.text} />
+          <UserMessageText text={input.text} sessionId={session} />
         </p>
       )}
       {!!message?.files.length && (
-        <ul aria-label={t("chat.messageAttachments")} className="mt-3 flex flex-wrap gap-3 text-xs">
+        <ul
+          aria-label={t("chat.messageAttachments")}
+          className="mt-3 flex flex-wrap items-center gap-2.5 text-xs"
+        >
           {message.files.map(({ name, reference }) => (
-            <li key={`${reference.root}:${reference.path}`}>
-              <FileLink reference={reference}>{name}</FileLink>
+            <li key={`${reference.root}:${reference.path}`} className="min-w-0 max-w-full">
+              <QuestionAttachment name={name} reference={reference} sessionId={session} />
             </li>
           ))}
         </ul>
@@ -172,20 +211,32 @@ export function UserMessageBody({
           aria-label={t("chat.messageResourceAttachments")}
           className="mt-3 flex flex-wrap gap-2 text-xs"
         >
-          {resources.resources.map((resource) => (
-            <li
-              key={resource.uri}
-              className="min-w-0 max-w-full rounded border border-border bg-background px-2 py-1.5"
-            >
-              <ResourceLink resource={resource}>
-                <ResourceIcon kind={resource.kind} />
-                <span className="truncate">{resource.name}</span>
-                <span className="text-caption text-muted-foreground">
-                  {valueLabel(resource.kind)}
-                </span>
-              </ResourceLink>
-            </li>
-          ))}
+          {resources.resources.map((resource) => {
+            const file = resourceFile(resource.uri);
+            if (file && isVisualFile(file))
+              return (
+                <li key={resource.uri}>
+                  <QuestionAttachment name={resource.name} reference={file} sessionId={session} />
+                </li>
+              );
+            return (
+              <li
+                key={resource.uri}
+                className="min-w-0 max-w-full rounded border border-border bg-background px-2 py-1.5"
+              >
+                <ResourceLink
+                  resource={resource}
+                  className="inline-flex min-w-0 max-w-full items-center gap-1.5"
+                >
+                  <ResourceIcon kind={resource.kind} />
+                  <span className="truncate">{resource.name}</span>
+                  <span className="text-caption text-muted-foreground">
+                    {valueLabel(resource.kind)}
+                  </span>
+                </ResourceLink>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

@@ -4,6 +4,7 @@
 #include "sapi/fastcgi/services/media_info.h"
 #include "sapi/fastcgi/services/file_manager.h"
 #include "persistence/orm/fcgi_quota.h"
+#include "persistence/orm/fcgi_uploads.h"
 #include <nb/cleanup.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -60,7 +61,10 @@ static int start_upload(struct upload *upload, const cJSON *body)
 	nb_buf identity NB_CLEANUP(nb_buf_cleanup) = {0};
 	int rc = fstat(fd, &info) ? NB_ERR_IO : fcgi_file_identity(&identity, &info);
 	entry = cJSON_AddObjectToObject(entries, upload->id);
-	if (!rc && (!entry || !cJSON_AddStringToObject(entry, "root", file_string(body, "root")) ||
+	if (!rc && (!entry ||
+		    !cJSON_AddStringToObject(entry, "session_id",
+					     path_param_borrow(upload->request, "id")) ||
+		    !cJSON_AddStringToObject(entry, "root", file_string(body, "root")) ||
 		    !cJSON_AddStringToObject(entry, "path", file_string(body, "path")) ||
 		    !cJSON_AddStringToObject(entry, "name", file_string(body, "name")) ||
 		    !cJSON_AddStringToObject(entry, "identity", nb_buf_cstr(&identity)) ||
@@ -147,6 +151,27 @@ static int finish_upload(struct upload *upload, int fd)
 		if (rc)
 			return rc;
 	}
+
+	/* A retry after publication reaches this point through the inode check
+	 * above. Bind to the session that started the transfer, even after resume. */
+	const char *session = file_string(entry, "session_id");
+	const char *parent = file_string(entry, "path");
+	nb_buf path NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!nb_buf_printf(&path, "%s%s%s", parent, *parent ? "/" : "",
+			   file_string(entry, "final_name")))
+		return NB_ERR_NOMEM;
+
+	const struct session_upload record = {
+		.root = file_string(entry, "root"),
+		.path = nb_buf_cstr(&path),
+		.file_id = file_string(entry, "identity"),
+	};
+	request_t *request = upload->request;
+	int rc =
+		store_session_upload(request->store, request->user_id,
+				     session ? session : path_param_borrow(request, "id"), &record);
+	if (rc)
+		return rc;
 
 	if (!cJSON_AddBoolToObject(entry, "done", 1))
 		return NB_ERR_NOMEM;

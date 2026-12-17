@@ -97,6 +97,7 @@ static const route_t ROUTES[] = {
 	{"GET", "/api/sessions/:id/files/state", handle_file_state, 1, 0},
 	{"GET", "/api/sessions/:id/files/jobs/:item", handle_file_job, 1, 0},
 	{"POST", "/api/sessions/:id/files/jobs/:item/cancel", handle_file_cancel, 1, 0},
+	{"GET", "/api/sessions/:id/files/mentions", handle_file_mentions, 1, 0},
 	{"POST", "/api/sessions/:id/files/uploads", handle_file_upload_session, 1, 0},
 	{"POST", "/api/sessions/:id/files/uploads/:item", handle_file_chunk, 1, 0},
 	{"GET", "/api/sessions/:id/files/tags", handle_file_tags, 1, 0},

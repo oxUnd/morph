@@ -14,6 +14,8 @@ int fcgi_directory_next(DIR *directory, struct dirent **out);
 struct cJSON *fcgi_file_metadata(const char *root, const char *path, const struct stat *info,
 				int64_t created_at);
 
+int fcgi_mention_file(request_t *request, const struct cJSON *reference, struct cJSON **out);
+
 /* Compatibility artifact downloads use the same confined reader. */
 void fcgi_file_send(request_t *request, const char *user, const char *root, const char *path);
 int fcgi_files_model_input_copy(request_t *request, const struct cJSON *attachments,

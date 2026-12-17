@@ -5,7 +5,10 @@ import type { FileRoot, ManagedFile } from "@/lib/files";
 import { listSessionFiles, type SessionFilesCursor } from "@/lib/session-files";
 import { SessionStreamContext } from "@/lib/session-stream-context";
 
-type Cursor = { session: SessionFilesCursor } | { offset: number; snapshot?: string };
+type Cursor =
+  | { session: SessionFilesCursor }
+  | { uploads: number; artifacts: number }
+  | { offset: number; snapshot?: string };
 interface FilePage {
   items: ManagedFile[];
   total?: number;
@@ -15,7 +18,7 @@ interface FilePage {
 
 export function useFilePages(
   sessionId: string,
-  location: "session" | FileRoot,
+  location: "session" | "mentions" | FileRoot,
   root: FileRoot,
   path: string,
   enabled: boolean,
@@ -26,9 +29,22 @@ export function useFilePages(
   const key =
     location === "session"
       ? ["session-files", sessionId]
-      : ["files", sessionId, root, path, newest];
+      : location === "mentions"
+        ? ["session-files", sessionId, "mentions"]
+        : ["files", sessionId, root, path, newest];
 
   async function load(cursor: Cursor | null, signal: AbortSignal): Promise<FilePage> {
+    if (location === "mentions") {
+      const page = await api.listMentionFiles(
+        sessionId,
+        cursor && "uploads" in cursor ? cursor : undefined,
+        signal,
+      );
+      return {
+        items: page.items,
+        next: page.has_more ? { uploads: page.uploads, artifacts: page.artifacts } : null,
+      };
+    }
     if (location === "session") {
       const page = await listSessionFiles(
         sessionId,
@@ -64,7 +80,11 @@ export function useFilePages(
     retry: false,
     gcTime: 30_000,
   });
-  const tailKey = ["file-pages", ...key, head.data?.version];
+  const tailKey = [
+    "file-pages",
+    ...key,
+    location === "mentions" ? head.dataUpdatedAt : head.data?.version,
+  ];
   const tail = useInfiniteQuery({
     queryKey: tailKey,
     queryFn: ({ signal, pageParam }) => load(pageParam, signal),

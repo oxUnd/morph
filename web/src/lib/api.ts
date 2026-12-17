@@ -503,6 +503,20 @@ export const api = {
     );
   },
 
+  listMentionFiles(
+    sessionId: string,
+    cursor: { uploads: number; artifacts: number } | undefined,
+    signal: AbortSignal,
+  ): Promise<{ items: ManagedFile[]; uploads: number; artifacts: number; has_more: boolean }> {
+    const query = new URLSearchParams({
+      uploads: String(cursor?.uploads ?? 0),
+      artifacts: String(cursor?.artifacts ?? 0),
+    });
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}/files/mentions?${query}`, {
+      signal,
+    });
+  },
+
   listFileMessages(
     sessionId: string,
     before?: number,

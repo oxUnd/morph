@@ -259,3 +259,70 @@ describe("running composer", () => {
     expect(stop).toHaveBeenCalled();
   });
 });
+
+describe("composer reference button", () => {
+  const resources = ["Opening", "Closing"].map((name) => ({
+    id: name,
+    resource: { name, kind: "frame" as const, uri: `morph-canvas://session/${name}` },
+  }));
+
+  it("opens and dismisses the picker without inserting a stray @ or submitting the draft", async () => {
+    const user = userEvent.setup();
+    const props = compose({ resources });
+    const trigger = screen.getByRole("button", { name: "Mention a resource" });
+    const input = screen.getByRole("textbox");
+    await user.click(trigger);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await user.click(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.textContent).toBe("Keep this draft");
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("filters at the caret and inserts a resource without losing the surrounding text", async () => {
+    const user = userEvent.setup();
+    const props = compose({ value: "Before after", resources });
+    const input = screen.getByRole("textbox");
+    input.focus();
+    window.getSelection()?.collapse(input.firstChild, 7);
+    await user.click(screen.getByRole("button", { name: "Mention a resource" }));
+    await user.keyboard("Clos");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    expect(input.textContent).toBe("Before @Closing after");
+    expect(props.onChange).toHaveBeenLastCalledWith(
+      "Before [@Closing](morph-canvas://session/Closing) after",
+    );
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("keeps the picker through IME composition and supports an empty draft", async () => {
+    const user = userEvent.setup();
+    const props = compose({
+      value: "",
+      resources: [
+        {
+          id: "intro",
+          resource: { name: "开场", kind: "frame", uri: "morph-canvas://session/intro" },
+        },
+      ],
+    });
+    const input = screen.getByRole("textbox");
+    await user.click(screen.getByRole("button", { name: "Mention a resource" }));
+    fireEvent.compositionStart(input);
+    input.textContent = "开";
+    window.getSelection()?.collapse(input.firstChild, 1);
+    fireEvent.input(input);
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.compositionEnd(input);
+    await user.click(screen.getByRole("option"));
+    expect(input.textContent).toBe("@开场 ");
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+});

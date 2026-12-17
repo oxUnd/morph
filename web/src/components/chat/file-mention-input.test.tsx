@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
 import { fileMention } from "@/lib/file-mentions";
 import type { ManagedFile } from "@/lib/files";
 import { FileMentionInput } from "./file-mention-input";
@@ -17,11 +19,20 @@ const first: ManagedFile = {
 };
 const second: ManagedFile = { ...first, root: "output", path: "report.pdf" };
 
-function Draft({ send = vi.fn(), initial = "" }: { send?: () => void; initial?: string }) {
+function Draft({
+  send = vi.fn(),
+  initial = "",
+  sessionId,
+}: {
+  send?: () => void;
+  initial?: string;
+  sessionId?: string;
+}) {
   const [value, onChange] = useState(initial);
   return (
     <>
       <FileMentionInput
+        sessionId={sessionId}
         value={value}
         onChange={onChange}
         files={[
@@ -78,6 +89,68 @@ function CanvasDraft({ send }: { send: () => void }) {
 }
 
 describe("file mention input", () => {
+  it("keeps drafts first and pages only registered sources until a directory is requested", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient();
+    const generated = { ...second, name: "generated.pdf", path: "generated.pdf" };
+    const older = { ...first, name: "older.pdf", path: "uploads/older.pdf" };
+    const copy = { ...first, name: "copy.pdf", path: "copy.pdf" };
+    client.setQueryData(["session-files", "chat"], { items: [copy], next: null });
+    const history = vi.spyOn(api, "listFileMessages");
+    const mentions = vi
+      .spyOn(api, "listMentionFiles")
+      .mockResolvedValueOnce({
+        items: [first, generated],
+        uploads: 1,
+        artifacts: 1,
+        has_more: true,
+      })
+      .mockResolvedValue({ items: [older], uploads: 2, artifacts: 1, has_more: false });
+    const directory = vi.spyOn(api, "listFiles").mockResolvedValue({
+      ...first,
+      type: "directory",
+      items: [copy],
+      offset: 0,
+      limit: 50,
+      has_more: false,
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Draft sessionId="chat" />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByRole("textbox"), "@");
+    await screen.findByText("generated.pdf");
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(3);
+    expect(options[0]?.textContent).toContain("Attached");
+    expect(options[1]?.textContent).toContain("Attached");
+    expect(mentions).toHaveBeenCalledWith("chat", undefined, expect.any(AbortSignal));
+    expect(screen.queryByText("copy.pdf")).toBeNull();
+    const more = screen.getByRole("button", { name: "Load earlier files" });
+    more.focus();
+    await user.click(more);
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    await screen.findByText("older.pdf");
+    expect(mentions).toHaveBeenLastCalledWith(
+      "chat",
+      { uploads: 1, artifacts: 1 },
+      expect.any(AbortSignal),
+    );
+    expect(directory).not.toHaveBeenCalled();
+    await user.keyboard("files://workspace/");
+    await screen.findByText("copy.pdf");
+    expect(directory).toHaveBeenCalledWith(
+      "chat",
+      { root: "workspace", path: "" },
+      0,
+      expect.any(AbortSignal),
+    );
+    expect(history).not.toHaveBeenCalled();
+    await user.click(document.body);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("selects named frames and whole canvases through the same at-mention picker", async () => {
     const user = userEvent.setup();
     const send = vi.fn();

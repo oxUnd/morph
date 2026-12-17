@@ -79,7 +79,7 @@ export function UploadCenter() {
       ) ||
       items.length < previous.current.length
     ) {
-      for (const key of ["file-state", "file-pages", "files"])
+      for (const key of ["file-state", "file-pages", "files", "session-files"])
         void client.invalidateQueries({ queryKey: [key] });
     }
     previous.current = items;

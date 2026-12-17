@@ -230,7 +230,17 @@ input to remove the connection. Renaming the source keeps earlier wording.
 
 Click an editable generation card or press Enter on its header to reopen
 the editor. It stays at screen size as you zoom. Use + to connect existing
-cards. Click a thumbnail to locate its source or use its X to disconnect it.
+cards. Image and video thumbnails use a center crop to fill each square.
+Hover over a reference to see the full frame or read the text without leaving
+the editor. Move into the card to play a video, scroll through
+a note or enlarge the preview. Both sizes render read-only Markdown, including
+headings, lists and tables. Links show their text and embedded images show
+their alt text without loading the image. Text generation references show the
+selected version's text. If only a prompt is available, the card labels it as
+a prompt.
+Escape closes the enlarged view first, then the preview. On a touch screen,
+tap to preview and tap the same reference again to locate its source.
+Click a thumbnail to locate its source or use its X to disconnect it.
 Choose Generation settings beside the model for output options. Enter adds
 a line. Click the up arrow or press Control/Command-Enter to generate through
 Chat. Revise uses the selected version. To preview media, use the corner
@@ -1221,9 +1231,10 @@ Live events and restored history use the same source classification.
 
 The footer of each Morph response offers Copy response, Quote entire response,
 Share response and helpful/unhelpful feedback. Copy preserves the original
-Markdown. Quote adds a removable, expandable copy of the full response above the
-composer, preserving its text and attachments. Sending includes the quote as
-text through the existing turn/feedback API; failed sends retain it. Quotes stay
+Markdown. Quote adds an expandable copy of the full response at the top of the
+composer. Removing the quote leaves the draft and attachments intact. Sending
+includes the quote as text through the existing turn/feedback API. Failed
+sends retain it. Quotes stay
 with each draft across navigation in the current tab and clear on reload.
 Feedback is exclusive and cancellable, saved in the Web database table
 fcgi_response_feedback by signed-in user, session and persisted response. History
@@ -1277,25 +1288,39 @@ for another attempt. Copy and Retry are disabled if the prompt is unavailable;
 images without generation metadata omit the question-mark control. Close the
 window with its close control, Escape or a click outside it.
 Use in message adds the file to the current session's composer without replacing
-its text. Image attachments above the composer show compact thumbnails, including
-HEIC/HEIF previews; other files keep their file icon. Click the thumbnail or name
-to preview the file. A single attachment retains its compact filename chip;
-multiple attachments use a single row of compact previews, with full names on
-hover. Unavailable thumbnails retain an image icon. The row fits as many previews
-as its actual width allows and recalculates when the window or panels resize.
-Only overflow adds a +N button for the remaining count, reserving room for that
-button. Click the number to view all attachments in a
-scrollable thumbnail grid. Click a file to open its preview, or use its close
-control to remove it. Close the grid by clicking the count again, its close
-control, outside it, or pressing Escape. The input stays in place.
+its text. Attach files and Mention a resource sit below the message on the
+left. Use the up arrow on the right or press Enter to send. In narrow panes
+the buttons show icons only. During a turn, Stop and Send feedback are separate.
+Attachments sit in one row above the message inside the composer. Files show a
+single-line name, format and size. Media previews
+include HEIC/HEIF images, video posters and available audio covers. Multiple
+images alone use compact thumbnails. Click a thumbnail or name to open the file.
+If the row fills up, +N shows the hidden count. Resizing the pane updates it.
+Click +N for a scrollable list, or an image grid for multiple images. Click the
+count again, use the close button, click outside or press Escape to dismiss it.
 Remove an attachment with its close control. Up to 16 files can be
 included, including messages containing only attachments. Attachments remain
 with each in-memory draft across navigation; failed sends preserve them.
 Successful sends clear only submitted attachments, preserving concurrent edits.
 The same workflow supports queued feedback during execution.
 
-Type @ in the composer to find files, cards, frames, entire canvases and
-synced templates. Inserting a reference leaves the draft unsent. File links
+Sent questions show attached images and videos as a row of thumbnails.
+Video thumbnails show a play symbol and the duration when available.
+Other files keep their names. Click a thumbnail to open the file.
+
+Image and video @ tags include a small thumbnail. Hover over a tag, an
+attachment thumbnail, a thumbnail in the @ list or a media poster in Chat
+history to see a larger preview with the file name, format, size and available
+dimensions. Move into the card to play or seek a video, or enlarge the view.
+Playback starts only when requested. Moving away or pressing Escape dismisses
+the preview. In the enlarged view, Escape first returns to the card.
+On a touch screen, tap a thumbnail to preview it. Tap the file name in the @
+list to select it directly, or tap the thumbnail again to use its usual action.
+Previewing does not insert a file, open Files or change the draft.
+
+Click Mention a resource or type @ to find files, cards, frames, entire
+canvases and synced templates. The button opens the picker at the caret without
+adding an @ to the draft. Inserting a reference leaves the draft unsent. File links
 use morph-file://workspace/path or morph-file://output/path.
 Use morph-canvas://session-id/card-id for a card or frame. Omit the card ID
 for the entire canvas, or use morph-canvas://card-id in the current
@@ -1306,9 +1331,13 @@ and copies shared media into the receiving user's workspace when needed.
 Limits are 64 references, 16 distinct files and 2 MiB of resolved context.
 History shows names and links and hides model-only resource data.
 
-Search for files by name or path. Attached files appear
-first, followed by current-session uploads and outputs. Load earlier files
-pages through older conversation files; only loaded files are filtered.
+Search by name or path. Draft attachments appear first. The default file list
+then shows completed uploads and registered artifacts from this conversation,
+newest first. Copying a file or linking it in a message does not add it to the
+list. Two separate uploads remain separate even when their contents match.
+Canvas resources keep their own references. To select another file, use Files
+or browse @morph-file://workspace/ or @morph-file://output/ directly.
+Load earlier files fetches another page. Search filters only loaded entries.
 The list shows at most 20 matches; type more to narrow it. Arrow keys select,
 Enter or Tab inserts a file tag, and Escape dismisses the list. Enter selects
 while the list is open; Shift+Enter otherwise inserts a newline. Email addresses
@@ -1576,6 +1605,14 @@ chunk digest, both encoded as lowercase ASCII hex. POST the same route with
 ?finish=1 to publish, including empty files. final_name includes any numeric
 suffix. Use ?cancel=1 to discard a pending upload. The latest 32 completed
 upload receipts support retries. All relative routes use /api/sessions/:id/.
+
+GET files/mentions returns items, has_more and the next uploads and artifacts
+offsets. Both offsets start at zero. Pass both back unchanged for the next page.
+The limit defaults to 20 and accepts 1 to 50. Missing files are skipped.
+On upgrade, older conversations recover explicit user attachments in batches
+of up to 100 history entries per request. Recovery requires the original upload
+directory or a matching retained transfer receipt. Use Files for older files
+whose upload origin can no longer be verified.
 
 Message links, local images and registered artifacts use the same authenticated
 file protocol, including restored history. Relative message paths resolve from the

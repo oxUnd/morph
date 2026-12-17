@@ -11,6 +11,7 @@ import { cn, formatBytes } from "@/lib/utils";
 import { AudioFileCard } from "./audio-file-card";
 import { AudioPlayer } from "./audio-player";
 import { FileActions } from "./file-actions";
+import { FileHoverPreview } from "./file-hover-preview";
 import { FileMediaDetails } from "./file-media-details";
 import { VideoBadge } from "./video-badge";
 
@@ -185,45 +186,47 @@ export function FileMedia({
         className="@container/file my-3 block w-full min-w-0 max-w-full rounded-xl border border-border bg-card"
       >
         <span className="flex items-center gap-3 px-4 pt-3">
-          {video ? (
-            <button
-              type="button"
-              aria-label={`${file?.name || title} ${expanded ? t("common.collapse") : t("common.expand")} ${valueLabel("video")}`}
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-              className="group/poster relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted"
-            >
-              {thumbnail && thumbnail !== failedCover && (
-                <img
-                  src={thumbnail}
-                  alt=""
-                  className="size-full object-cover"
-                  onError={() => setFailedCover(thumbnail)}
-                />
-              )}
-              <VideoBadge />
-            </button>
-          ) : (
-            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
-              {file?.mime.startsWith("image/") && thumbnail && thumbnail !== failedCover ? (
-                <img
-                  src={thumbnail}
-                  onError={() => setFailedCover(thumbnail)}
-                  alt=""
-                  className="size-full object-cover"
-                  onLoad={(event) =>
-                    remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
-                  }
-                />
-              ) : audio ? (
-                <Music2 className="size-5" />
-              ) : visual ? (
-                <FileImage className="size-5" />
-              ) : (
-                <FileText className="size-5" />
-              )}
-            </span>
-          )}
+          <FileHoverPreview sessionId={sessionId} reference={file ?? reference} resolved={file}>
+            {video ? (
+              <button
+                type="button"
+                aria-label={`${file?.name || title} ${expanded ? t("common.collapse") : t("common.expand")} ${valueLabel("video")}`}
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+                className="group/poster relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted"
+              >
+                {thumbnail && thumbnail !== failedCover && (
+                  <img
+                    src={thumbnail}
+                    alt=""
+                    className="size-full object-cover"
+                    onError={() => setFailedCover(thumbnail)}
+                  />
+                )}
+                <VideoBadge />
+              </button>
+            ) : (
+              <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+                {file?.mime.startsWith("image/") && thumbnail && thumbnail !== failedCover ? (
+                  <img
+                    src={thumbnail}
+                    onError={() => setFailedCover(thumbnail)}
+                    alt=""
+                    className="size-full object-cover"
+                    onLoad={(event) =>
+                      remember(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+                    }
+                  />
+                ) : audio ? (
+                  <Music2 className="size-5" />
+                ) : visual ? (
+                  <FileImage className="size-5" />
+                ) : (
+                  <FileText className="size-5" />
+                )}
+              </span>
+            )}
+          </FileHoverPreview>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium" title={title}>
               {title}

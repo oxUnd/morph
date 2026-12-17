@@ -68,6 +68,7 @@ void handle_file_command(request_t *request);
 void handle_file_state(request_t *request);
 void handle_file_job(request_t *request);
 void handle_file_cancel(request_t *request);
+void handle_file_mentions(request_t *request);
 void handle_file_upload_session(request_t *request);
 void handle_file_chunk(request_t *request);
 void handle_file_tags(request_t *request);

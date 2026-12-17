@@ -369,6 +369,30 @@ const struct norm_model orm_fcgi_running_turns = {
 	.field_count = sizeof(fcgi_running_turns_fields) / sizeof(fcgi_running_turns_fields[0]),
 };
 
+static const struct norm_field session_upload_fields[] = {
+	NORM_TEXT_FIELD(struct orm_fcgi_session_upload_row, session_id, 64, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct orm_fcgi_session_upload_row, file_id, 128, NORM_FIELD_PRIMARY_KEY),
+	NORM_TEXT_FIELD(struct orm_fcgi_session_upload_row, user_id, 64, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_session_upload_row, root, 16, 0),
+	NORM_TEXT_FIELD(struct orm_fcgi_session_upload_row, path, SIZE_MAX, 0),
+	NORM_FIELD(struct orm_fcgi_session_upload_row, created_at, NORM_TYPE_I64, 0),
+};
+static const size_t upload_order[] = {2, 0, 5, 1};
+static const struct norm_index upload_indexes[] = {
+	{.name = NB_STR_LIT("idx_session_uploads_recent"),
+	 .fields = upload_order,
+	 .field_count = NB_ARRAY_SIZE(upload_order)},
+};
+const struct norm_model orm_fcgi_session_upload = {
+	.table = NB_STR_LIT("fcgi_session_uploads"),
+	.size = sizeof(struct orm_fcgi_session_upload_row),
+	.alignment = _Alignof(struct orm_fcgi_session_upload_row),
+	.fields = session_upload_fields,
+	.field_count = NB_ARRAY_SIZE(session_upload_fields),
+	.indexes = upload_indexes,
+	.index_count = NB_ARRAY_SIZE(upload_indexes),
+};
+
 static const struct norm_field fcgi_session_owner_fields[] = {
 	{.column = NB_STR_LIT("session_id"),
 	 .type = NORM_TYPE_TEXT,
@@ -391,6 +415,9 @@ static const struct norm_field fcgi_session_owner_fields[] = {
 	 .size = sizeof(nb_str),
 	 .null_offset = offsetof(struct orm_fcgi_session_owner_row, missing_title),
 	 .flags = NORM_FIELD_NULLABLE},
+	/* NULL is a pre-upgrade session, zero means no historical pages remain. */
+	NORM_NULLABLE_FIELD(struct orm_fcgi_session_owner_row, uploads_before,
+			    missing_uploads_before, NORM_TYPE_I64, 0),
 };
 static const size_t owner_fields[] = {1, 2};
 static const struct norm_index owner_indexes[] = {
@@ -404,7 +431,7 @@ const struct norm_model orm_fcgi_session_owner = {
 	.size = sizeof(struct orm_fcgi_session_owner_row),
 	.alignment = _Alignof(struct orm_fcgi_session_owner_row),
 	.fields = fcgi_session_owner_fields,
-	.field_count = 4,
+	.field_count = NB_ARRAY_SIZE(fcgi_session_owner_fields),
 	.indexes = owner_indexes,
 	.index_count = 1,
 };
@@ -811,6 +838,18 @@ static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 				norm_schema_add_column(scope->connection, &orm_fcgi_session_owner,
 						       3, orm_scope_call(scope), &error),
 				&error);
+
+	bool has_uploads = false;
+	if (!rc)
+		rc = orm_table_has_column(scope, NULL, "fcgi_web_sessions", "uploads_before",
+					  &has_uploads);
+
+	if (!rc && !has_uploads)
+		rc = orm_status(scope->database,
+				norm_schema_add_column(scope->connection, &orm_fcgi_session_owner,
+						       4, orm_scope_call(scope), &error),
+				&error);
+
 	bool has_generation = false;
 	if (rc == NB_OK)
 		rc = orm_table_has_column(scope, NULL, "fcgi_artifacts", "generation_json",
@@ -1028,7 +1067,7 @@ int orm_fcgi_schema(struct db *db)
 		&orm_fcgi_user_quota,	     &orm_fcgi_users,
 		&orm_fcgi_invitation,	     &orm_fcgi_invitation_use,
 		&orm_fcgi_response_feedback, &orm_fcgi_share, &orm_fcgi_file_tags,
-		&orm_fcgi_file_state,
+		&orm_fcgi_file_state,         &orm_fcgi_session_upload,
 		&orm_fcgi_canvas_command,    &orm_fcgi_canvas_resource,
 		&orm_fcgi_canvas_lane,       &orm_fcgi_canvas_operation,
 	};

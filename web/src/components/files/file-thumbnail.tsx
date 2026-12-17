@@ -1,19 +1,64 @@
 import { useQuery } from "@tanstack/react-query";
-import { File, FileAudio, FileImage, FileText, Film, Folder } from "lucide-react";
+import { File, FileAudio, FileImage, FileText, Film, Folder, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFileImage } from "@/hooks/use-file-image";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import { api } from "@/lib/api";
-import { fileKey, isHeif, type ManagedFile } from "@/lib/files";
+import { type FileReference, fileKey, isHeif, type ManagedFile } from "@/lib/files";
 import { mediaClock } from "@/lib/media-info";
 import type { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { cn } from "@/lib/utils";
 import { VideoBadge } from "./video-badge";
 
+export function useThumbnailMeta(
+  sessionId: string,
+  reference: ManagedFile | FileReference,
+  enabled: boolean,
+  reuseMeta = false,
+) {
+  const file = "mime" in reference ? reference : undefined;
+  return useQuery({
+    queryKey: [
+      reuseMeta ? "canvas-thumbnail-meta" : "file-thumbnail",
+      sessionId,
+      fileKey(reference),
+      file?.version ?? file?.modified_at,
+    ],
+    queryFn: ({ signal }) => api.fileMeta(sessionId, reference, signal),
+    enabled,
+    staleTime: reuseMeta ? 60_000 : 3000,
+    gcTime: reuseMeta ? 60_000 : 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+function VideoDuration({
+  sessionId,
+  file,
+  visible,
+  manager,
+}: {
+  sessionId: string;
+  file: ManagedFile;
+  visible: boolean;
+  manager: boolean;
+}) {
+  const duration = useFileMediaInfo(sessionId, file, visible).data?.duration_seconds;
+  if (manager)
+    return <span className="fm-play">▶{duration != null && ` ${mediaClock(duration)}`}</span>;
+  return (
+    <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-caption leading-3 tabular-nums text-white">
+      <Play className="size-2.5 fill-current" />
+      {duration != null && mediaClock(duration)}
+    </span>
+  );
+}
+
 export function FileThumbnail({
   sessionId,
   imageCache,
-  file,
+  file: reference,
   className,
   onImageSize,
   showVideoBadge = true,
@@ -22,9 +67,9 @@ export function FileThumbnail({
 }: {
   sessionId: string;
   imageCache?: ThumbnailCache;
-  file: ManagedFile;
+  file: ManagedFile | FileReference;
   className?: string;
-  showVideoBadge?: boolean;
+  showVideoBadge?: boolean | "duration";
   previewVideo?: boolean;
   managerLayout?: "list" | "grid" | "thumbnails";
   onImageSize?: (size: { width: number; height: number }) => void;
@@ -33,31 +78,24 @@ export function FileThumbnail({
   const container = useRef<HTMLSpanElement>(null);
   const [nearby, setNearby] = useState(typeof IntersectionObserver === "undefined");
   const [failedUrl, setFailedUrl] = useState("");
-  const image = file.type === "file" && (file.mime.startsWith("image/") || isHeif(file));
-  const video = file.type === "file" && file.mime.startsWith("video/");
-  const audio = file.type === "file" && file.mime.startsWith("audio/");
+  const known = "mime" in reference ? reference : undefined;
   const visible = nearby && managerLayout !== "list";
-  const duration = useFileMediaInfo(sessionId, file, !!managerLayout && visible && video).data
-    ?.duration_seconds;
-  const rendered = isHeif(file) || video || audio;
+  const metadata = useThumbnailMeta(
+    sessionId,
+    reference,
+    visible &&
+      (!known ||
+        (known.type === "file" && (/^(image|video|audio)\//.test(known.mime) || isHeif(known)))),
+    !!imageCache && !!known?.version && (known.mime.startsWith("image/") || isHeif(known)),
+  );
+  const file = known ?? metadata.data;
+  const image = file?.type === "file" && (file.mime.startsWith("image/") || isHeif(file));
+  const video = file?.type === "file" && file.mime.startsWith("video/");
+  const audio = file?.type === "file" && file.mime.startsWith("audio/");
+  const rendered = (!!file && isHeif(file)) || video || audio;
   // Owner canvas cards are already virtualized. Once loaded, keep their image
   // element and its source until the viewport actually evicts the card.
   const retain = !!imageCache && image;
-  const reuseMeta = retain && !!file.version;
-  const metadata = useQuery({
-    queryKey: [
-      reuseMeta ? "canvas-thumbnail-meta" : "file-thumbnail",
-      sessionId,
-      fileKey(file),
-      file.version ?? file.modified_at,
-    ],
-    queryFn: ({ signal }) => api.fileMeta(sessionId, file, signal),
-    enabled: visible && (image || video || audio),
-    staleTime: reuseMeta ? 60_000 : 3000,
-    gcTime: reuseMeta ? 60_000 : 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
   // Unversioned, large and shared images retain their ordinary streaming path.
   const cache =
     image &&
@@ -104,7 +142,7 @@ export function FileThumbnail({
     return () => observer.disconnect();
   }, [retain]);
   const Icon =
-    file.type === "directory"
+    file?.type === "directory"
       ? Folder
       : video
         ? Film
@@ -112,7 +150,7 @@ export function FileThumbnail({
           ? FileImage
           : audio
             ? FileAudio
-            : /^(text\/|application\/(pdf|json))/.test(file.mime)
+            : /^(text\/|application\/(pdf|json))/.test(file?.mime ?? "")
               ? FileText
               : File;
   return (
@@ -129,7 +167,7 @@ export function FileThumbnail({
       )}
       aria-hidden="true"
     >
-      {(!video || managerLayout) && <Icon className="size-6" />}
+      {(!video || managerLayout || showVideoBadge !== true) && <Icon className="size-6" />}
       {url && failedUrl !== url && (
         <img
           ref={mediaRef}
@@ -159,10 +197,14 @@ export function FileThumbnail({
       {video &&
         showVideoBadge &&
         !playing &&
-        (managerLayout ? (
-          managerLayout !== "list" && (
-            <span className="fm-play">▶{duration != null && ` ${mediaClock(duration)}`}</span>
-          )
+        managerLayout !== "list" &&
+        (managerLayout || showVideoBadge === "duration" ? (
+          <VideoDuration
+            sessionId={sessionId}
+            file={file}
+            visible={visible}
+            manager={!!managerLayout}
+          />
         ) : (
           <VideoBadge />
         ))}

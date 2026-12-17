@@ -6,6 +6,7 @@ extern "C" {
 #include "persistence/orm/fcgi_quota.h"
 #include "persistence/orm/fcgi_artifacts.h"
 #include "persistence/orm/fcgi_sessions.h"
+#include "persistence/orm/fcgi_uploads.h"
 #include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_canvas.h"
 #include "persistence/orm/fcgi_tokens.h"
@@ -220,6 +221,49 @@ TEST_F(FastcgiSessionStoreTest, ConcurrentArtifactsPreserveAllUsage)
 	EXPECT_EQ(query("SELECT images FROM fcgi_usage_daily "
 			"WHERE user_id='user' AND day=date('now')"),
 		  800);
+}
+
+TEST_F(FastcgiSessionStoreTest, MentionsMergeSessionUploadsAndArtifactsOnce)
+{
+	ASSERT_EQ(store_session_attach(store, "user", "session", 1), NB_OK);
+	ASSERT_EQ(store_session_attach(store, "user", "other", 2), NB_OK);
+	int64_t cursor = -1;
+	ASSERT_EQ(store_upload_cursor(store, "user", "session", &cursor), NB_OK);
+	EXPECT_EQ(cursor, 0);
+	const session_upload earlier = {"workspace", "input/a.jpg", "identity-a", 1};
+	const session_upload later = {"workspace", "input/b.jpg", "identity-b", 3};
+	ASSERT_EQ(store_session_upload(store, "user", "session", &earlier), NB_OK);
+	ASSERT_EQ(store_session_upload(store, "user", "session", &later), NB_OK);
+	ASSERT_EQ(store_session_upload(store, "user", "session", &later), NB_OK);
+	ASSERT_EQ(store_session_upload(store, "user", "other", &later), NB_OK);
+	EXPECT_EQ(store_session_upload(store, "stranger", "session", &later), NB_ERR_NOT_FOUND);
+	ASSERT_EQ(register_artifact(), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&store->db, "UPDATE fcgi_artifacts SET created_at=2"), NB_OK);
+
+	mention_page page = {0, 0, 2, 0};
+	cJSON *head NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	ASSERT_NE(head, nullptr);
+	ASSERT_EQ(store_mention_page(store, "user", "session", &page, head), NB_OK);
+	ASSERT_EQ(cJSON_GetArraySize(head), 2);
+	EXPECT_STREQ(cJSON_GetStringValue(
+			     cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(head, 0), "path")),
+		     later.path);
+	EXPECT_TRUE(cJSON_HasObjectItem(cJSON_GetArrayItem(head, 1), "artifact"));
+	EXPECT_EQ(page.uploads, 1);
+	EXPECT_EQ(page.artifacts, 1);
+	EXPECT_TRUE(page.more);
+
+	cJSON *tail NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	ASSERT_NE(tail, nullptr);
+	ASSERT_EQ(store_mention_page(store, "user", "session", &page, tail), NB_OK);
+	ASSERT_EQ(cJSON_GetArraySize(tail), 1);
+	EXPECT_STREQ(cJSON_GetStringValue(
+			     cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(tail, 0), "path")),
+		     earlier.path);
+	EXPECT_FALSE(page.more);
+	ASSERT_EQ(store_session_forget(store, "session", "user"), NB_OK);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_session_uploads"), 1);
+	EXPECT_EQ(query("SELECT count(*) FROM fcgi_session_uploads WHERE session_id='other'"), 1);
 }
 
 TEST_F(FastcgiSessionStoreTest, ArtifactPagesAreBoundedStableAndSessionScoped)
@@ -553,11 +597,20 @@ TEST_F(FastcgiSessionStoreTest, UpgradesOldWebStoreAndKeepsTitlesAcrossReopen)
 	ASSERT_NE(file_store, nullptr);
 	ASSERT_EQ(store_session_attach(file_store, "user", "legacy", 1), NB_OK);
 	ASSERT_EQ(orm_fixture_execute(&file_store->db,
-				      "ALTER TABLE fcgi_web_sessions DROP COLUMN title"),
+				      "ALTER TABLE fcgi_web_sessions DROP COLUMN title;"
+				      "ALTER TABLE fcgi_web_sessions DROP COLUMN uploads_before;"
+				      "DROP TABLE fcgi_session_uploads"),
 		  NB_OK);
 	session_store_close(file_store);
 	file_store = session_store_open(nullptr, path);
 	ASSERT_NE(file_store, nullptr);
+	int64_t cursor = 0;
+	ASSERT_EQ(store_upload_cursor(file_store, "user", "legacy", &cursor), NB_OK);
+	EXPECT_EQ(cursor, -1);
+	const session_upload upload = {"workspace", "video.mp4", "file-id", 1};
+	ASSERT_EQ(store_session_upload(file_store, "user", "legacy", &upload), NB_OK);
+	ASSERT_EQ(store_upload_advance(file_store, "user", "legacy", cursor, 42), NB_OK);
+	ASSERT_EQ(store_upload_advance(file_store, "user", "legacy", cursor, 43), NB_OK);
 	ASSERT_EQ(store_session_title_set_once(file_store, "legacy", "user", "Persistent title"),
 		  NB_OK);
 	session_store_close(file_store);
@@ -566,6 +619,13 @@ TEST_F(FastcgiSessionStoreTest, UpgradesOldWebStoreAndKeepsTitlesAcrossReopen)
 	char *title NB_CLEANUP(nb_charp_cleanup) = nullptr;
 	ASSERT_EQ(store_session_title_copy(file_store, "legacy", "user", &title), NB_OK);
 	EXPECT_STREQ(title, "Persistent title");
+	ASSERT_EQ(store_upload_cursor(file_store, "user", "legacy", &cursor), NB_OK);
+	EXPECT_EQ(cursor, 42);
+	mention_page page = {0, 0, 20, 0};
+	cJSON *items NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateArray();
+	ASSERT_NE(items, nullptr);
+	ASSERT_EQ(store_mention_page(file_store, "user", "legacy", &page, items), NB_OK);
+	EXPECT_EQ(cJSON_GetArraySize(items), 1);
 	session_store_close(file_store);
 	file_store = nullptr;
 	EXPECT_EQ(unlink(path), 0);

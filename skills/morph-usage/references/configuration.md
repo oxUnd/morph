@@ -1120,7 +1120,17 @@ input to remove the connection. Renaming the source keeps earlier wording.
 
 Click an editable generation card or press Enter on its header to reopen
 the editor. It stays at screen size as you zoom. Use + to connect existing
-cards. Click a thumbnail to locate its source or use its X to disconnect it.
+cards. Image and video thumbnails use a center crop to fill each square.
+Hover over a reference to see the full frame or read the text without leaving
+the editor. Move into the card to play a video, scroll through
+a note or enlarge the preview. Both sizes render read-only Markdown, including
+headings, lists and tables. Links show their text and embedded images show
+their alt text without loading the image. Text generation references show the
+selected version's text. If only a prompt is available, the card labels it as
+a prompt.
+Escape closes the enlarged view first, then the preview. On a touch screen,
+tap to preview and tap the same reference again to locate its source.
+Click a thumbnail to locate its source or use its X to disconnect it.
 Choose Generation settings beside the model for output options. Enter adds
 a line. Click the up arrow or press Control/Command-Enter to generate through
 Chat. Revise uses the selected version. To preview media, use the corner
@@ -2218,7 +2228,7 @@ standalone media cards. Final replies show media where the model explicitly
 references it. Each tool block or reasoning row expands independently for reading.
 
 Each response footer offers copying the original Markdown, quoting the entire
-response, sharing and helpful/unhelpful feedback. Quotes appear above the composer
+response, sharing and helpful/unhelpful feedback. Quotes appear at the top of the composer
 as removable, expandable blocks without replacing text/files; they are sent as text
 through existing turn/feedback requests. Navigation and failed sends preserve
 quotes; reload clears them. Ratings are exclusive and cancellable, persisted in
@@ -2315,24 +2325,36 @@ is recorded. Close the window with its close control, **Escape**, or a click
 outside. Images without generation metadata omit the question-mark control.
 **Use in message**
 adds a file to the current session's composer and focuses it without replacing
-the draft. Image attachments show compact thumbnails above the composer,
-including HEIC/HEIF; other files retain their file icon. The thumbnail and filename
-open the existing preview. A single attachment retains a compact filename chip;
-multiple attachments use a single row of compact previews with full names on
-hover. Unavailable thumbnails keep the image icon. The row displays as many
-previews as its actual width allows, updating when the window or panels resize.
-If attachments overflow, it reserves room for a **+N** button showing the hidden
-count. Click the count to open a scrollable grid of all attachments;
-files retain their preview and individual removal controls. Click the count
-again, the close control, outside the grid, or press **Escape** to dismiss it.
-Opening the grid does not move the input.
+the draft. Inside the composer, attachments sit above the text. **Attach files**
+and **Mention a resource** sit below it on the left. Click the up arrow on the
+right or press **Enter** to send. Narrow panes use icons. A running turn keeps
+**Stop** and **Send feedback** separate.
+Files show a single-line name, format and size. Previews
+include HEIC/HEIF images, video posters and available audio covers. A group of
+images uses compact thumbnails. Click the name or preview to open the file.
+The row adapts to the pane width. **+N** shows the number of hidden attachments
+and opens a scrollable list or image grid. Click the count again, use the close
+button, click outside or press **Escape** to dismiss it.
 Attachments can be removed, deduplicated and submitted with or without
 text, up to 16 per message. Navigation and failed sends preserve them; successful
 sends preserve edits and newly added files made during the request. Running turns
 receive attachments through the existing feedback queue with `expedite: false`.
 Draft attachments are held in browser memory and clear on page reload.
 
-Type **@** to search attached files, conversation files, named canvas cards,
+Sent questions show attached images and videos as a row of thumbnails.
+Video thumbnails show a play symbol and the duration when available.
+Other files keep their names. Click a thumbnail to open the file.
+
+Image and video **@** tags show a thumbnail. Hover over the tag or a thumbnail
+in the picker, attachments or Chat history to inspect the file without opening
+Files. The card shows the name, format, size and available dimensions. Move into
+it to play, seek or enlarge. Videos wait for **Play**. Move away or press
+**Escape** to close the preview. From the enlarged view, **Escape** returns
+to the card first. On touch screens, tap the thumbnail to preview, then tap it
+again for its usual action. Tap the name in the picker to insert directly.
+Previewing alone leaves the draft unchanged.
+
+Click **Mention a resource** or type **@** to search draft attachments, current-session uploads, registered artifacts, named canvas cards,
 Frames, the entire canvas and synced templates. **@morph-file://workspace/path** browses
 file-manager workspace paths; generated outputs use **morph-file://output/path**. **@morph-canvas://card-id** references a card or
 Frame in the current conversation. Canonical cross-conversation references use
@@ -2342,8 +2364,13 @@ Synced templates use **morph-canvas://session-id/templates/template-id**, option
 followed by **/card-id**. Legacy file links remain valid; the earlier short
 files:// and canvas:// spellings are accepted aliases, not the canonical format.
 
-The picker uses names/previews and type labels, not raw JSON. Attached resources
-rank first; **Load earlier files** pages through historical uploads/outputs.
+Draft attachments rank first. **Load earlier files** pages through completed
+uploads and registered artifacts, newest first. A copy or a link in a message
+does not add a file to this list. Repeated uploads remain distinct. For other
+files use **Files**, `@morph-file://workspace/` or `@morph-file://output/`.
+Canvas resources remain separately addressable. Older conversations recover
+explicit attachments with an original upload path or a matching retained receipt.
+Files without that evidence remain accessible through directory browsing.
 At most 20 matches are shown. Use arrows, **Enter/Tab** to insert, or **Escape**
 to dismiss. Enter does not submit while the picker is open. Email addresses and
 IME composition keep their existing behavior. File references open the file
@@ -2571,6 +2598,10 @@ when native entry types are available.
 creation time and ID descending. `GET /api/sessions/:id/messages?file_refs=1`
 retains ordinary ownership checks and history pagination, while omitting feedback
 and artifact enrichment already provided by the separate artifact page.
+Chat uses `GET /api/sessions/:id/files/mentions` independently of the Files
+panel. Start with zero `uploads` and `artifacts` offsets. Send the two returned
+offsets on the next request while `has_more` is true, even for an empty page.
+The optional `limit` accepts 1 to 50 and defaults to 20.
 The Linux source benchmark in `tests/manual/README.md` runs only when explicitly
 invoked; it is outside ctest, npm test and CI and does not add downloads to tests.
 Only runtime artifact events register outputs; links in final Markdown do not

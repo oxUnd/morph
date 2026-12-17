@@ -1,5 +1,5 @@
-import { ArrowUp, Loader2, Square, X } from "lucide-react";
-import { type ClipboardEvent, useState } from "react";
+import { ArrowUp, AtSign, Loader2, Square, X } from "lucide-react";
+import { type ClipboardEvent, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
@@ -9,7 +9,7 @@ import { AttachmentUploadError, type DraftFile } from "@/lib/message-files";
 import type { QuotedReply } from "@/lib/quoted-reply";
 import { AttachmentPicker } from "./attachment-picker";
 import { ComposerAttachments } from "./composer-attachments";
-import { FileMentionInput } from "./file-mention-input";
+import { type FileMentionHandle, FileMentionInput } from "./file-mention-input";
 
 export function Composer({
   value,
@@ -51,6 +51,15 @@ export function Composer({
   sessionId?: string;
 }) {
   const t = useMessages();
+  const editor = useRef<FileMentionHandle>(null);
+  const hint = useId();
+  const sendLabel = running ? t("common.sendFeedback") : t("common.sendMessage");
+  const canSend =
+    !!(value.trim() || files.length || resources.length || quote) &&
+    !sending &&
+    !stopping &&
+    !disabled &&
+    !uploading;
 
   const [pasteFailure, setPasteFailure] = useState<{ message: string; files: File[] } | null>(null);
 
@@ -83,14 +92,7 @@ export function Composer({
   }
 
   async function submit() {
-    if (
-      (!value.trim() && !files.length && !resources.length && !quote) ||
-      sending ||
-      stopping ||
-      disabled ||
-      uploading
-    )
-      return;
+    if (!canSend) return;
     try {
       await onSend(value);
     } catch {
@@ -99,40 +101,42 @@ export function Composer({
   }
   return (
     <div className="@container/composer min-w-0">
-      {quote && (
-        <div className="mb-2 flex min-w-0 gap-3 rounded-lg border border-primary/15 bg-primary/5 px-3 py-2">
-          <details className="group/quote min-w-0 flex-1 text-xs">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t("chat.quotingMorphSResponse")}
-              <span className="mt-1 block truncate group-open/quote:hidden">
-                {quote.text.split("\n", 1)[0]}
-              </span>
-            </summary>
-            <blockquote className="mt-2 max-h-44 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
-              {quote.text}
-            </blockquote>
-          </details>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("chat.removeQuotedResponse")}
-            onClick={onRemoveQuote}
-          >
-            <X />
-          </Button>
-        </div>
-      )}
-      <ComposerAttachments
-        files={files}
-        resources={resources}
-        sessionId={sessionId}
-        onRemove={(id) => {
-          if (resources.some((entry) => entry.id === id)) onRemoveResource?.(id);
-          else onRemoveFile?.(id);
-        }}
-      />
-      <div className="flex items-end gap-2 rounded-md border border-input bg-input-background p-2 focus-within:border-ring">
+      <div className="rounded-2xl border border-input/55 bg-input-background p-2.5 transition-colors has-[[role=textbox]:focus]:border-ring motion-reduce:transition-none dark:border-input dark:has-[[role=textbox]:focus]:border-ring">
+        {quote && (
+          <div className="mb-2 flex min-w-0 items-start gap-3 rounded-xl bg-muted px-3 py-2">
+            <details className="group/quote min-w-0 flex-1 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">
+                {t("chat.quotingMorphSResponse")}
+                <span className="mt-1 block truncate group-open/quote:hidden">
+                  {quote.text.split("\n", 1)[0]}
+                </span>
+              </summary>
+              <blockquote className="mt-2 max-h-44 overflow-auto whitespace-pre-wrap break-words border-l-2 border-primary/30 pl-3 leading-6">
+                {quote.text}
+              </blockquote>
+            </details>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("chat.removeQuotedResponse")}
+              onClick={onRemoveQuote}
+            >
+              <X />
+            </Button>
+          </div>
+        )}
+        <ComposerAttachments
+          files={files}
+          resources={resources}
+          sessionId={sessionId}
+          onRemove={(id) => {
+            if (resources.some((entry) => entry.id === id)) onRemoveResource?.(id);
+            else onRemoveFile?.(id);
+          }}
+        />
         <FileMentionInput
+          ref={editor}
+          describedBy={hint}
           sessionId={sessionId}
           files={files}
           resources={resources}
@@ -144,41 +148,70 @@ export function Composer({
           onPaste={paste}
           onSubmit={() => void submit()}
         />
-        <div className="mb-1 flex shrink-0 gap-1.5">
+        <div className="mt-1 flex flex-wrap items-center gap-1">
           {onUpload && <AttachmentPicker disabled={disabled || uploading} onUpload={onUpload} />}
-          {running && (
-            <Button
-              aria-label={stopping ? t("common.stoppingLabel") : t("common.stop")}
-              variant="outline"
-              size="sm"
-              disabled={stopping}
-              onClick={() => void onStop()}
-            >
-              {stopping ? <Loader2 className="animate-spin" /> : <Square className="size-3" />}
-              <span className="hidden @min-[480px]/composer:inline">
-                {stopping ? t("common.stoppingLabel") : t("common.stop")}
-              </span>
-            </Button>
-          )}
           <Button
+            type="button"
+            variant="ghost"
             size="sm"
-            aria-label={running ? t("common.sendFeedback") : t("common.sendMessage")}
-            disabled={
-              (!value.trim() && !files.length && !resources.length && !quote) ||
-              sending ||
-              stopping ||
-              disabled ||
-              uploading
-            }
-            onClick={() => void submit()}
+            className="gap-1.5 rounded-lg px-2 text-muted-foreground"
+            aria-label={t("chat.mentionAResource")}
+            aria-haspopup="listbox"
+            title={t("chat.mentionAResource")}
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => editor.current?.openPicker()}
           >
-            {sending ? <Loader2 className="animate-spin" /> : <ArrowUp />}
-            <span className="hidden @min-[480px]/composer:inline">
-              {running ? t("common.sendFeedback") : t("common.send")}
+            <AtSign />
+            <span className="hidden @min-[420px]/composer:inline">
+              {t("chat.mentionAResource")}
             </span>
           </Button>
+          <div className="ml-auto flex items-center gap-2">
+            {running ? (
+              <Button
+                type="button"
+                title={stopping ? t("common.stoppingLabel") : t("common.stop")}
+                aria-label={stopping ? t("common.stoppingLabel") : t("common.stop")}
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                disabled={stopping}
+                onClick={() => void onStop()}
+              >
+                {stopping ? <Loader2 className="animate-spin" /> : <Square className="size-3" />}
+                <span className="hidden @min-[480px]/composer:inline">
+                  {stopping ? t("common.stoppingLabel") : t("common.stop")}
+                </span>
+              </Button>
+            ) : (
+              <span
+                id={hint}
+                className="sr-only text-caption text-muted-foreground @min-[560px]/composer:not-sr-only [@media(pointer:coarse)]:hidden"
+              >
+                {t("chat.enterToSendShiftEnterForANew")}
+              </span>
+            )}
+            <Button
+              type="button"
+              size={running ? "sm" : "icon"}
+              className="rounded-full shadow-none"
+              aria-label={sendLabel}
+              title={sendLabel}
+              disabled={!canSend}
+              onClick={() => void submit()}
+            >
+              {sending ? <Loader2 className="animate-spin" /> : <ArrowUp strokeWidth={2.5} />}
+              {running && <span className="hidden @min-[480px]/composer:inline">{sendLabel}</span>}
+            </Button>
+          </div>
         </div>
       </div>
+      {running && (
+        <p id={hint} className="mt-2 text-caption leading-4 text-muted-foreground">
+          {t("chat.feedbackIsQueuedForTheNextInputBoundary")}
+        </p>
+      )}
       {uploading && (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {t("chat.uploadingAttachments")}
@@ -214,11 +247,6 @@ export function Composer({
           </Button>
         </div>
       )}
-      <p className="mt-2 text-caption leading-4 text-muted-foreground">
-        {running
-          ? t("chat.feedbackIsQueuedForTheNextInputBoundary")
-          : t("chat.enterToSendShiftEnterForANew")}
-      </p>
     </div>
   );
 }
