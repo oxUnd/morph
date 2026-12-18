@@ -36,10 +36,12 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
+- For standalone Homebrew installation, the macOS **Web Service** tab, service
+  status, ports and logs, read `*morph-web-macos*` in `morph-fastcgi.txt`.
 - Read `*morph-web-maintenance*` in `morph-fastcgi.txt` and `web-maintenance.md`
   when moving a Web workspace, repairing memory bindings, or diagnosing an old
   session that opens but fails with `operation not permitted` after relocation.
-- First run, onboarding, and the macOS Finder/Dock launcher (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
+- First run, onboarding, and the macOS launcher’s Terminal tab (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
 - Testing local image generation, mock vision checks with `img_qa` and video tools with mixed references uses

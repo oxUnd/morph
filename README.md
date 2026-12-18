@@ -110,8 +110,9 @@ turn; Ctrl+C cancels it. See the [user manual](docs/morph.txt) for all commands.
 
 ## macOS launcher
 
-Requires Swift from Xcode Command Line Tools, Python ≥ 3.11, and Kitty, iTerm2
-or Ghostty:
+Build Morph.app with Swift from Xcode Command Line Tools and Python ≥ 3.11.
+The **Terminal** tab uses Kitty, iTerm2 or Ghostty. Omit `--binary build/bin/morph`
+to build the launcher without a local CLI binary.
 
 ```sh
 python3 scripts/create-macos-app.py --binary build/bin/morph --output ~/Applications/Morph.app
@@ -119,7 +120,13 @@ open ~/Applications/Morph.app
 ```
 
 The launcher selects a configuration and workspace and manages API credentials
-in Keychain. See the [manual](docs/morph.txt) for setup and signing options.
+in Keychain for terminal sessions. See the [manual](docs/morph.txt) for signing options.
+
+The **Web Service** tab works independently. Install the standalone Web console
+with `brew install oxund/morph/morph-fastcgi`, then click **Start Service** or run
+`morph-web start`. The tab shows the address, ports and process status.
+**View Log** opens the service log in TextEdit. See the
+[Web manual](docs/morph-fastcgi.txt) for Homebrew trust and configuration.
 
 ## Windows
 

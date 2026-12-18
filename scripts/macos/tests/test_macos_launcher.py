@@ -104,6 +104,7 @@ class NativeLauncherTests(unittest.TestCase):
                             "-framework", "Security", str(ROOT / "scripts/macos-launcher.swift"),
                             str(ROOT / "scripts/macos-credentials.swift"),
                             str(ROOT / "scripts/macos-handoff.swift"),
+                            str(ROOT / "scripts/macos-web-service.swift"),
                             str(ROOT / "scripts/macos-config-editor.swift"),
                             str(ROOT / "scripts/macos-shell-environment.swift"),
                             str(Path(__file__).with_name("test_macos_onboarding.swift")),

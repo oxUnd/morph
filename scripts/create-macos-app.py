@@ -71,6 +71,7 @@ def main():
     handoff = Path(__file__).with_name("macos-handoff.swift")
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", "-framework", "AppKit",
                     "-framework", "Security", str(source), str(credentials), str(handoff),
+                    str(Path(__file__).with_name("macos-web-service.swift")),
                     str(Path(__file__).with_name("macos-config-editor.swift")),
                     str(Path(__file__).with_name("macos-shell-environment.swift")),
                     "-o", str(executable)], check=True)
@@ -89,7 +90,7 @@ def main():
     info = dict(CFBundleIdentifier="com.morph.terminal-launcher",
                 CFBundleName="Morph", CFBundleDisplayName="Morph",
                 CFBundleExecutable="Morph", CFBundlePackageType="APPL",
-                CFBundleVersion="5", CFBundleShortVersionString="2.2",
+                CFBundleVersion="6", CFBundleShortVersionString="2.3",
                 MorphExecutable=str(binary) if binary else "",
                 MorphHomebrewFormula=args.formula,
                 MorphPythonExecutable=sys.executable,

@@ -64,9 +64,61 @@ func terminalSelectionTests(_ preferences: UserDefaults, terminals: [LauncherTer
     precondition(ghosttyArguments.last?.contains("/tmp/handoff.sock") == true)
 }
 
+func webServiceTests(_ preferences: UserDefaults) throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let log = root.appendingPathComponent("log/fastcgi.log")
+    let script = root.appendingPathComponent("service")
+    try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let fixture = """
+    #!/bin/sh
+    cd "$(dirname "$0")" || exit 2
+    case "$1" in
+        start) echo started >>log/fastcgi.log ;;
+        status) ;;
+        *) exit 2 ;;
+    esac
+    if [ ! -s log/fastcgi.log ]; then
+        printf 'nginx stopped\\ncanvas stopped\\nfastcgi stopped\\n'
+        exit 1
+    fi
+    printf 'nginx 999998\\ncanvas 999997\\nfastcgi 999996\\nhttp://127.0.0.1:18080 healthy /test release\\n'
+    """
+    try fixture.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+    let service = WebServicePanel(root: root)
+    let controller = LaunchWindow(loadConfigurationsOnStart: false, preferences: preferences, webService: service)
+    controller.mode.selectedSegment = 1
+    controller.changeMode(nil)
+    precondition(!controller.environmentSetup.ready && !controller.launchButton.isEnabled)
+    precondition(controller.pageHost.isHidden && !service.view.isHidden)
+    precondition(controller.validateMenuItem(NSMenuItem(title: "Quit",
+        action: #selector(LaunchWindow.cancelLaunch(_:)), keyEquivalent: "q")))
+    runUntil { service.status.state == .stopped }
+    precondition(service.action.isEnabled && !service.log.isEnabled)
+    service.action.performClick(nil)
+    precondition(service.status.state == .starting && !service.action.isEnabled)
+    runUntil { service.status.state == .running }
+    precondition(service.address.stringValue == "http://127.0.0.1:18080")
+    precondition(service.log.isEnabled && service.action.title == "Open Web")
+    precondition(service.fastcgi.stringValue.contains("999996"))
+    service.checkAgain()
+    runUntil { service.refresh.isEnabled }
+    let history = try String(contentsOf: log, encoding: .utf8)
+    precondition(history == "started\n")
+    controller.mode.selectedSegment = 0
+    controller.changeMode(nil)
+    precondition(service.view.isHidden && !controller.pageHost.isHidden)
+    let malformed = "nginx 20\ncanvas 21\nfastcgi 22\nhttp://example.com:9000 healthy\n"
+    precondition(WebServiceStatus.parse(Data(malformed.utf8), exitCode: 0).state == .unhealthy)
+    precondition(WebServiceStatus.parse(Data("fastcgi 22\n".utf8), exitCode: 1).state == .unhealthy)
+    precondition(WebServiceStatus.parse(Data(), exitCode: 1).state == .failed)
+}
+
 @main
 struct OnboardingTests {
     static func main() throws {
+        if try handleShellEnvironmentMode(CommandLine.arguments) { return }
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let suiteName = "com.morph.onboarding-tests." + UUID().uuidString
@@ -79,6 +131,7 @@ struct OnboardingTests {
                              applicationURL: URL(fileURLWithPath: "/tmp/Test Apps/iTerm.app")),
             LauncherTerminal(bundleIdentifier: "com.mitchellh.ghostty", name: "Ghostty",
                              applicationURL: URL(fileURLWithPath: "/tmp/Test Apps/Ghostty.app"))]
+        try webServiceTests(preferences)
         try terminalSelectionTests(preferences, terminals: terminals)
         let reopenedPreferences = UserDefaults(suiteName: suiteName)!
         let controller = LaunchWindow(loadConfigurationsOnStart: false, preferences: reopenedPreferences)

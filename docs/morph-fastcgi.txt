@@ -7,6 +7,9 @@ configuration, models, tools and permissions, see morph.txt |morph|.
 ==============================================================================
 FASTCGI WEB ADAPTER				*morph-fastcgi*
 
+For standalone Homebrew installation and the Web Service tab in Morph.app,
+see |morph-web-macos|.
+
 Build the optional server with -DBUILD_FASTCGI=ON, libfcgi and libuv 1.44 or
 newer. Place an HTTP/FastCGI reverse proxy in front of it. The adapter uses
 runtime request/response/event clients for session CRUD, history, models,
@@ -1773,6 +1776,50 @@ root and sign in again. Legacy shared core databases and old /tmp login-token
 files are not automatically migrated. The adapter never rewrites core history.
 See src/sapi/fastcgi/README.md in the source checkout for deployment, all HTTP
 routes, environment variables, limits and upgrade instructions.
+
+==============================================================================
+LOCAL WEB SERVICE ON MACOS			*morph-web-macos*
+
+Install the standalone Web package with Homebrew. It can coexist with the
+Morph CLI and has its own JavaScript runner, resources and Web assets.
+
+	brew tap oxund/morph
+	brew trust --formula oxund/morph/morph-fastcgi
+	brew install oxund/morph/morph-fastcgi
+	morph-web start
+	morph-web status
+
+Skip the trust command on older Homebrew versions without it. Open the reported
+address (default http://127.0.0.1:8080) and complete account setup on first use.
+The morph-fastcgi executable speaks FastCGI. Use morph-web for the local HTTP
+gateway, backend and Canvas relay together. Check for active work before
+morph-web stop, morph-web restart or a package upgrade. Stop before upgrading,
+then start again to use matching binaries and Web assets.
+
+In Morph.app choose Web Service. This tab works independently of Terminal setup,
+including on a Mac with no Morph CLI or supported terminal. Start Service runs
+the local service in the background. The tab refreshes every five seconds and
+shows the address, process IDs and listening ports. Open Web opens the healthy
+console in your browser. View Log opens ~/.morph/web/log/fastcgi.log in TextEdit.
+Closing Morph.app leaves the service running. If some components are down, check
+the logs before restarting. A pending first account setup is a healthy state.
+
+A fresh installation uses ~/.morph/web for config.toml, web.db, runtime/,
+output/, log/ and run/. It creates a minimal OpenAI text configuration if
+config.toml is absent. Configure models there and export the api_key_env values
+in the launching shell or login environment. The Terminal tab's config choice
+and Keychain form are independent. Restart the service to pick up changes.
+Nginx and the Canvas relay listen on loopback. FastCGI uses a private Unix
+socket. Override the two TCP ports on start when the defaults are occupied.
+
+	MORPH_WEB_PORT=8081 MORPH_CANVAS_PORT=5185 morph-web start
+
+The helper remembers the ports under run/. For an existing installation with
+~/.morph/web/service, both the launcher and morph-web use that executable's
+start and status commands. The helper also delegates stop and restart. Existing
+release links, environment files, configuration and storage remain in place.
+Do not start a second backend on the same database. See |morph-web-maintenance|
+before migrating an older installation.
 
 ==============================================================================
 MOVING AN EXISTING WEB WORKSPACE		*morph-web-maintenance*

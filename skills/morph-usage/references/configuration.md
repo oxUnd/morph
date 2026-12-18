@@ -11,8 +11,13 @@ configuration key. It follows the latest turn or the turn being browsed in histo
 ## First Run
 
 On macOS, after building, run `python3 scripts/create-macos-app.py --binary
-build/bin/morph --output ~/Applications/Morph.app` from the checkout. The opaque
-launch window scans `~/.morph/*.toml` and remembers the last selected config,
+build/bin/morph --output ~/Applications/Morph.app` from the checkout. Omit `--binary build/bin/morph` for a launcher
+without a fixed CLI path. For the independent **Web Service** tab, Homebrew
+installation, ports and log file, see `*morph-web-macos*` in `morph-fastcgi.txt`.
+A new `morph-web` installation uses `~/.morph/web/config.toml`. Changing the
+Terminal selection does not change Web credentials or configuration.
+
+The **Terminal** tab scans `~/.morph/*.toml` and remembers the last selected config,
 including files chosen with Choose Configuration…. Initially `config.toml` is selected when
 available. Workspace defaults to `~/Work`; Choose… selects or creates a folder.
 Start Session passes the choices as `-c` and `-w`; Cancel exits.

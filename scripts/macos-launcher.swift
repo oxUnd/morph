@@ -98,6 +98,10 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     let setupPage = NSView()
     let sessionPage = NSView()
     let header = NSStackView()
+    let mode = NSSegmentedControl(labels: ["Terminal", "Web Service"], trackingMode: .selectOne,
+                                  target: nil, action: nil)
+    let webService: WebServicePanel
+    var showingWeb: Bool { mode.selectedSegment == 1 }
     let environmentSetup: EnvironmentSetup
     let preferences: UserDefaults
     let configs = NSPopUpButton()
@@ -152,7 +156,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         return configURLs[configs.indexOfSelectedItem]
     }
 
-    init(loadConfigurationsOnStart: Bool = true, preferences: UserDefaults = .standard) {
+    init(loadConfigurationsOnStart: Bool = true, preferences: UserDefaults = .standard,
+         webService: WebServicePanel = WebServicePanel()) {
+        self.webService = webService
         self.preferences = preferences
         environmentSetup = EnvironmentSetup(preferences: preferences)
         super.init()
@@ -217,9 +223,26 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         header.alignment = .centerY
         header.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(header)
+        mode.selectedSegment = 0
+        mode.target = self
+        mode.action = #selector(changeMode(_:))
+        mode.setAccessibilityLabel("Launcher mode")
+        for index in 0..<mode.segmentCount { mode.setWidth(115, forSegment: index) }
+        mode.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(mode)
+        let service = webService.view
+        service.isHidden = true
+        service.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(service)
         NSLayoutConstraint.activate([
+            mode.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            mode.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            service.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            service.widthAnchor.constraint(equalTo: header.widthAnchor),
+            service.topAnchor.constraint(equalTo: header.topAnchor),
+            service.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24),
             header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 24),
+            header.topAnchor.constraint(equalTo: mode.bottomAnchor, constant: 22),
             header.widthAnchor.constraint(equalToConstant: 512),
             pageHost.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             pageHost.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -385,6 +408,19 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             bar.bottomAnchor.constraint(equalTo: page.bottomAnchor)])
     }
 
+    @objc func changeMode(_ sender: Any?) {
+        header.isHidden = showingWeb
+        pageHost.isHidden = showingWeb
+        webService.view.isHidden = !showingWeb
+        webService.setVisible(showingWeb, environment: environmentSetup.resolvedEnvironment?.values)
+        launchButton.keyEquivalent = showingWeb ? "" : "\r"
+        updateLaunchButton()
+        fitWindow()
+        window.recalculateKeyViewLoop()
+        window.makeFirstResponder(mode)
+        NSAccessibility.post(element: window, notification: .layoutChanged)
+    }
+
     @objc func toggleEnvironment(_ sender: Any?) {
         environmentSetup.expanded.toggle()
         updateEnvironmentDisclosure()
@@ -398,6 +434,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func environmentChanged() {
+        webService.environment = environmentSetup.resolvedEnvironment?.values
         refreshTerminalPicker()
         updateEnvironmentDisclosure()
         if !environmentSetup.ready {
@@ -456,7 +493,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         showingSession = session
         transitioning = true
         updateLaunchButton()
-        window.makeFirstResponder(nil)
+        if !showingWeb { window.makeFirstResponder(nil) }
         let incoming = session ? sessionPage : setupPage
         let outgoing = session ? setupPage : sessionPage
         let direction: CGFloat = session ? 1 : -1
@@ -483,7 +520,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             self.window.recalculateKeyViewLoop()
             let firstResponder = session ? self.configs : self.setupCancel
             self.window.initialFirstResponder = firstResponder
-            if self.window.isKeyWindow { self.window.makeFirstResponder(firstResponder) }
+            if !self.showingWeb && self.window.isKeyWindow { self.window.makeFirstResponder(firstResponder) }
             NSAccessibility.post(element: self.window, notification: .layoutChanged)
         }
     }
@@ -500,9 +537,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         guard !transitioning else { return }
         root.layoutSubtreeIfNeeded()
         setupRoot.layoutSubtreeIfNeeded()
-        let height = max(360, ceil(max(root.fittingSize.height, setupRoot.fittingSize.height))
+        let height = showingWeb ? 370 : max(396, ceil(max(root.fittingSize.height, setupRoot.fittingSize.height))
             + ceil(max(setupActions.fittingSize.height, sessionActions.fittingSize.height))
-            + ceil(header.fittingSize.height) + 84)
+            + ceil(header.fittingSize.height) + 120)
         guard height > 48 && height < 1600 else { return }
         let previous = window.frame
         var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 560, height: height))
@@ -617,7 +654,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func updateLaunchButton() {
-        launchButton.isEnabled = showingSession && !transitioning && environmentSetup.ready && environmentSetup.terminalApplication != nil && !environmentSetup.preview && !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && missingNames.allSatisfy { name in
+        launchButton.isEnabled = !showingWeb && showingSession && !transitioning && environmentSetup.ready && environmentSetup.terminalApplication != nil && !environmentSetup.preview && !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && missingNames.allSatisfy { name in
             guard let field = fields[name] else { return false }
             return !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -840,6 +877,8 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(cancelLaunch(_:)) { return true }
+        if showingWeb && editor == nil { return false }
         if menuItem.action == #selector(saveConfiguration(_:)) { return editor != nil && editor?.isSaving == false }
         if menuItem.action == #selector(deleteConfiguration(_:)) {
             return selectedConfig != nil && !saving && !picking && !openingEditor && editor == nil && !deletingConfiguration
@@ -900,6 +939,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func setSaving(_ value: Bool) {
         saving = value
+        mode.isEnabled = !value
         environmentSetup.busy = value
         readyBadge.isEnabled = !value
         if value { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
@@ -910,7 +950,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     @objc func launch(_ sender: Any?) {
-        guard showingSession, !transitioning, environmentSetup.ready, !environmentSetup.preview, !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
+        guard !showingWeb, showingSession, !transitioning, environmentSetup.ready, !environmentSetup.preview, !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
         guard let terminal = environmentSetup.terminalApplication else {
             showStatus("Choose an installed terminal before starting.", isError: true)
             return
@@ -1098,6 +1138,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func applicationWillTerminate(_ notification: Notification) {
         pendingSession?.cancel()
+        webService.setVisible(false)
         environmentSetup.shellCancellation.cancel()
         activeHandoff?.cancel()
     }
