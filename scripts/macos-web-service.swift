@@ -1,7 +1,7 @@
 import AppKit
 
 struct WebServiceStatus: Equatable {
-    enum State { case checking, missing, stopped, starting, stopping, running, unhealthy, failed }
+    enum State { case checking, missing, stopped, starting, stopping, running, external, unhealthy, failed }
 
     enum Operation: String { case start, stop, status }
 
@@ -37,10 +37,46 @@ struct WebServiceStatus: Equatable {
         return Self(state: state, address: address, processes: processes)
     }
 
+    // Homebrew refuses to start over a pre-existing Web database. Only open
+    // the old gateway after confirming a loopback listener and a Morph API.
+    static func externalAddress(_ config: URL) -> URL? {
+        guard (try? config.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let file = try? FileHandle(forReadingFrom: config) else { return nil }
+        defer { try? file.close() }
+        guard let bytes = try? file.read(upToCount: 65536) else { return nil }
+        for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            let prefix = "127.0.0.1:"
+            guard fields.count == 2, fields[0] == "listen", fields[1].hasPrefix(prefix),
+                  fields[1].hasSuffix(";"), let port = Int(fields[1].dropFirst(prefix.count).dropLast()),
+                  (1...65535).contains(port) else { continue }
+            return URL(string: "http://127.0.0.1:\(port)")
+        }
+        return nil
+    }
+
+    static func externalStatus(root: URL) -> Self? {
+        let files = FileManager.default
+        let config = root.appendingPathComponent("nginx.conf")
+        guard !files.fileExists(atPath: root.appendingPathComponent("service").path),
+              !files.fileExists(atPath: root.appendingPathComponent("run/homebrew.json").path),
+              files.fileExists(atPath: config.path),
+              files.fileExists(atPath: root.appendingPathComponent("web.db").path) else { return nil }
+        guard let address = externalAddress(config),
+              let (data, code) = try? captureLauncherProbe(arguments: ["--execute-probe", "/usr/bin/curl",
+                  "-q", "-fsS", "--noproxy", "*", "--max-time", "2", "--max-filesize", "65536",
+                  address.absoluteString + "/api/health"], environment: [:], timeout: 3),
+              code == 0, let health = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              health["status"] as? String == "ok", health["setup_required"] is Bool else {
+            return Self(state: .external)
+        }
+        return Self(state: .external, address: address)
+    }
+
     static func check(root: URL, environment: [String: String], operation: Operation,
                       input: Data? = nil) throws -> Self {
-        let local = root.appendingPathComponent("service")
-        guard let path = launcherExecutable("morph-web", configured: local.path, environment: environment) else {
+        if let external = externalStatus(root: root) { return external }
+        guard let path = webController(root: root, environment: environment) else {
             return Self(state: .missing)
         }
         var arguments = ["--execute-probe", path, operation.rawValue]
@@ -102,6 +138,8 @@ final class WebServicePanel: NSObject {
     let popover = NSPopover()
     var environment: [String: String]?
     var onStart: (() -> Void)?
+    var onInstall: (() -> Void)?
+    var showingSetup = true { didSet { updateButtons() } }
     var startAllowed = true { didSet { updateButtons() } }
     private(set) var status = WebServiceStatus(state: .checking)
     private var timer: Timer?
@@ -111,8 +149,9 @@ final class WebServicePanel: NSObject {
     private var lastFailure: String?
     private var dismiss: DispatchWorkItem?
     private var pinned = false
-    private let installCommand = "brew install oxund/morph/morph-fastcgi"
-    private var logURL: URL { root.appendingPathComponent("log/fastcgi.log") }
+    private var logURL: URL {
+        root.appendingPathComponent(status.state == .external ? "fastcgi.log" : "log/fastcgi.log")
+    }
 
     init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".morph/web")) {
         self.root = root
@@ -290,7 +329,9 @@ final class WebServicePanel: NSObject {
     }
 
     private func updateButtons() {
-        action.isEnabled = [.running, .missing, .unhealthy, .failed].contains(status.state) ||
+        view.isHidden = showingSetup && status.state == .missing
+        action.isEnabled = [.running, .external, .unhealthy, .failed].contains(status.state) ||
+            (status.state == .missing && startAllowed) ||
             (status.state == .stopped && startAllowed)
         stop.isHidden = status.processes.isEmpty
         stop.isEnabled = [.running, .unhealthy].contains(status.state)
@@ -304,10 +345,13 @@ final class WebServicePanel: NSObject {
         case .starting: appearance = ("Starting…", .systemOrange, "Waiting for the Web API and Canvas relay.")
         case .stopping: appearance = ("Stopping…", .systemOrange, "Waiting for the service to shut down.")
         case .running: appearance = ("Running", .systemGreen, "Closing Morph leaves the service running.")
+        case .external:
+            appearance = ("Managed separately", result.address == nil ? .systemOrange : .systemGreen,
+                          "Use the original service script to start or stop this Web installation.")
         case .stopped: appearance = ("Stopped", .secondaryLabelColor, "Start Web automatically finds free local ports.")
         case .unhealthy: appearance = ("Unhealthy", .systemOrange, "Check the log before restarting the service.")
         case .failed: appearance = ("Check failed", .systemRed, "Could not check the service. Refresh or inspect the log.")
-        case .missing: appearance = ("Not installed", .secondaryLabelColor, "Install with Homebrew, then refresh.\n" + installCommand)
+        case .missing: appearance = ("Not installed", .secondaryLabelColor, "Choose Set Up Web to install Morph Web with Homebrew.")
         }
         stateLabel.stringValue = appearance.0
         stateLabel.textColor = appearance.1
@@ -317,6 +361,7 @@ final class WebServicePanel: NSObject {
         case .checking, .starting, .stopping: symbol = "clock.fill"
         case .unhealthy, .failed: symbol = "exclamationmark.circle.fill"
         case .running: symbol = "circle.fill"
+        case .external: symbol = result.address == nil ? "exclamationmark.circle.fill" : "circle.fill"
         }
         indicator.image = NSImage(systemSymbolName: lastFailure == nil ? symbol : "exclamationmark.circle.fill",
                                   accessibilityDescription: "Web status")
@@ -337,12 +382,14 @@ final class WebServicePanel: NSObject {
             let transport = port.map { "  ·  Port \($0)" } ?? (socket ? "  ·  Unix socket" : "")
             field.stringValue = "PID \(pid)" + transport
         }
+        log.toolTip = logURL.path
         log.isEnabled = FileManager.default.isReadableFile(atPath: logURL.path)
         switch result.state {
         case .running: action.title = "Open Web"
+        case .external: action.title = result.address == nil ? "Check Web" : "Open Web"
         case .starting: action.title = "Starting Web…"
         case .stopping: action.title = "Stopping Web…"
-        case .missing: action.title = "Copy Web Install Command"
+        case .missing: action.title = "Set Up Web…"
         case .failed, .unhealthy: action.title = "Check Web"
         default: action.title = "Start Web"
         }
@@ -352,14 +399,14 @@ final class WebServicePanel: NSObject {
     @objc func performAction() {
         switch status.state {
         case .stopped: onStart?()
-        case .running:
+        case .running, .external:
             if let url = status.address { NSWorkspace.shared.open(url) }
+            else { showDetails(self) }
         case .failed, .unhealthy:
             showDetails(self)
         case .missing:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(installCommand, forType: .string)
-            action.title = "Copied"
+            popover.close()
+            onInstall?()
         default: break
         }
     }

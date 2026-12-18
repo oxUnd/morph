@@ -61,8 +61,7 @@ struct HomebrewUpdates {
         let installed = source?["tap"] as? String == "oxund/morph" ? keg.lastPathComponent : nil
         let commands = Set([package.rawValue, package.executable])
         let path = package == .cli ? morphExecutable(environment: environment)
-            : launcherExecutable("morph-web", configured: webRoot.appendingPathComponent("service").path,
-                                 environment: environment)
+            : webController(root: webRoot, environment: environment)
         func belongsToPackage(_ url: URL) -> Bool {
             installed != nil && url.resolvingSymlinksInPath().path.hasPrefix(keg.path + "/")
         }

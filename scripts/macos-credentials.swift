@@ -30,6 +30,11 @@ func morphExecutable(environment: [String: String] = ProcessInfo.processInfo.env
                               environment: environment)
 }
 
+func webController(root: URL, environment: [String: String]) -> String? {
+    launcherExecutable("morph-web", configured: root.appendingPathComponent("service").path,
+                       environment: environment)
+}
+
 func launcherPythonExecutable(environment: [String: String] = ProcessInfo.processInfo.environment,
                               cancellation: ShellProbeCancellation? = nil) -> String? {
     let configured = Bundle.main.object(forInfoDictionaryKey: "MorphPythonExecutable") as? String
@@ -172,8 +177,7 @@ func inspectWebConfiguration(_ root: URL, environment: [String: String], python:
     if FileManager.default.fileExists(atPath: file.path) {
         return try inspectConfiguration(file, environment: environment, python: python)
     }
-    guard launcherExecutable("morph-web", configured: root.appendingPathComponent("service").path,
-                             environment: environment) != nil else { return nil }
+    guard webController(root: root, environment: environment) != nil else { return nil }
     // The standalone controller creates this configuration on first start.
     return ConfigEnvironment(names: ["OPENAI_API_KEY"], fingerprint: "")
 }

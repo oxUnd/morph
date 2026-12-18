@@ -36,7 +36,8 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
-- For standalone Homebrew installation, **Start Web**, **Stop Web**, the macOS
+- For **Install Web…**, **Set Up Web…**, standalone Homebrew installation,
+  **Start Web**, **Stop Web**, the macOS
   status popover, automatic ports and logs, read `*morph-web-macos*` in `morph-fastcgi.txt`.
 - Read `*morph-web-maintenance*` in `morph-fastcgi.txt` and `web-maintenance.md`
   when moving a Web workspace, repairing memory bindings, or diagnosing an old
@@ -510,10 +511,12 @@ For the macOS launcher’s New Configuration… template and built-in TOML edito
 after confirmation and preserves saved keys.
 
 
-The macOS Quick Setup checks Homebrew, Morph, a supported terminal and Python
-asynchronously on its own page within the session window. Missing dependencies
-offer installation steps. Morph installation taps oxund/morph and trusts the
-Morph formula before installing (skipping trust on older Homebrew).
+The macOS Quick Setup checks Homebrew, Morph, a supported terminal, Python
+and the Web controller asynchronously. **Install Morph & Web…** installs both
+default packages in Terminal. **Skip Web** remembers a CLI-only setup.
+With an existing CLI, **Install Web…** installs the missing Web package.
+Finish in Terminal and click **Check Again**. See `*morph-web-macos*` for
+standalone installations and separately managed services.
 After success and configuration/key inspection, the completed setup page slides
 left to New Session in the same window (crossfading with macOS Reduce Motion).
 Failed checks stay on Quick Setup. Click Ready to inspect and copy

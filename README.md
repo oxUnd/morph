@@ -125,7 +125,9 @@ Keychain form. Shared variable names need one entry. **Updates…** checks
 Homebrew versions for both `morph` and `morph-fastcgi`. See the
 [manual](docs/morph.txt) for signing options.
 
-Install the standalone Web console with `brew install oxund/morph/morph-fastcgi`.
+Quick Setup offers **Install Morph & Web…** on a fresh Mac or **Install Web…**
+if the CLI is already available. Finish in Terminal and click **Check Again**.
+For a terminal-only setup, choose **Skip Web**. **Set Up Web…** brings it back.
 Click **Start Web** in the same window, then **Open Web**. Hover over or click
 the status symbol for ports, process IDs, **View Log** and **Stop Web**.
 The service tries free local ports automatically. See the

@@ -195,6 +195,85 @@ func webServiceTests(_ preferences: UserDefaults) throws {
     precondition(WebServiceStatus.parse(Data(), exitCode: 1).state == .failed)
 }
 
+func webSetupTests(_ preferences: UserDefaults, terminal: LauncherTerminal) throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    let brew = root.appendingPathComponent("test brew's command")
+    let calls = root.appendingPathComponent("calls")
+    let script = """
+    #!/bin/sh
+    printf '%s\\n' "$*" >> "$CALLS"
+    if [ "$1" = help ]; then exit "$HELP"; fi
+    if [ "$1" = trust ]; then exit "$TRUST"; fi
+    """
+    try script.write(to: brew, atomically: true, encoding: .utf8)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: brew.path)
+    func run(_ command: String, help: Int = 0, trust: Int = 0) throws -> String {
+        try "".write(to: calls, atomically: true, encoding: .utf8)
+        let (_, code) = try captureLauncherProbe(arguments: ["--execute-probe", "/bin/sh", "-c", command],
+            environment: ["CALLS": calls.path, "HELP": String(help), "TRUST": String(trust)], timeout: 3)
+        precondition(code == Int32(trust))
+        return try String(contentsOf: calls, encoding: .utf8)
+    }
+
+    let setup = EnvironmentSetup(preferences: preferences, webRoot: root)
+    setup.homebrewPath = brew.path
+    setup.terminalApplication = terminal
+    setup.pythonPath = "/tmp/python"
+    setup.showNextStep()
+    precondition(setup.install.title == "Install Morph & Web…" && !setup.skipWeb.isHidden)
+    let both = "oxund/morph/morph oxund/morph/morph-fastcgi"
+    let prefix = "tap oxund/morph\nhelp trust\n"
+    let combined = try run(setup.command!)
+    precondition(combined == prefix + "trust --formula \(both)\ninstall \(both)\n")
+    let blocked = try run(setup.command!, trust: 3)
+    precondition(blocked == prefix + "trust --formula \(both)\n")
+    setup.skipWeb.performClick(nil)
+    precondition(!setup.ready && setup.skipWeb.isHidden)
+    let cli = try run(setup.command!)
+    precondition(cli == prefix + "trust --formula oxund/morph/morph\ninstall oxund/morph/morph\n")
+    setup.morphPath = "/tmp/morph"
+    setup.showNextStep()
+    precondition(setup.ready && setup.command == nil)
+    preferences.removeObject(forKey: "skipWebSetup")
+    setup.showNextStep()
+    precondition(!setup.ready && setup.install.title == "Install Web…" && !setup.skipWeb.isHidden)
+    let webOnly = try run(setup.command!)
+    precondition(webOnly == prefix + "trust --formula oxund/morph/morph-fastcgi\ninstall oxund/morph/morph-fastcgi\n")
+    let older = try run(setup.command!, help: 1)
+    precondition(older == prefix + "install oxund/morph/morph-fastcgi\n")
+    setup.skipWeb.performClick(nil)
+    precondition(setup.ready && preferences.bool(forKey: "skipWebSetup"))
+    let controller = root.appendingPathComponent("service")
+    try files.createSymbolicLink(at: controller, withDestinationURL: brew)
+    setup.webPath = webController(root: root, environment: ["PATH": root.path])
+    precondition(setup.webPath == controller.path)
+    setup.showNextStep()
+    precondition(setup.ready && setup.install.isHidden && !preferences.bool(forKey: "skipWebSetup"))
+    setup.morphPath = nil
+    setup.showNextStep()
+    precondition(setup.install.title == "Install Morph…" && !setup.command!.contains("fastcgi"))
+    let custom = SetupStep.morph.installation(brew: brew.path, formula: "other/tap/cli", includeWeb: true)
+    let customCalls = try run(custom.command!)
+    precondition(customCalls == "install other/tap/cli\n")
+
+    let config = root.appendingPathComponent("nginx.conf")
+    try " listen 127.0.0.1:5173;".write(to: config, atomically: true, encoding: .utf8)
+    precondition(WebServiceStatus.externalAddress(config)?.port == 5173)
+    for invalid in ["listen 127.0.0.1:65536;", "# listen 127.0.0.1:5173;", "listen example.com:8080;"] {
+        try invalid.write(to: config, atomically: true, encoding: .utf8)
+        precondition(WebServiceStatus.externalAddress(config) == nil)
+    }
+    try Data().write(to: root.appendingPathComponent("web.db"))
+    precondition(WebServiceStatus.externalStatus(root: root) == nil)
+    try files.removeItem(at: controller)
+    let external = try WebServiceStatus.check(root: root, environment: [:], operation: .start)
+    precondition(external.state == .external && external.address == nil)
+    print("Web setup passed: combined install, Web only, trust, skip, custom formula and existing services.")
+}
+
 func packageUpdateTests() throws {
     let tagged = #"  url "https://github.com/oxUnd/morph/archive/refs/tags/v0.5.3.tar.gz""#
     precondition(MorphPackage.release(in: tagged) == "0.5.3")
@@ -278,6 +357,7 @@ struct OnboardingTests {
                              applicationURL: URL(fileURLWithPath: "/tmp/Test Apps/iTerm.app")),
             LauncherTerminal(bundleIdentifier: "com.mitchellh.ghostty", name: "Ghostty",
                              applicationURL: URL(fileURLWithPath: "/tmp/Test Apps/Ghostty.app"))]
+        try webSetupTests(preferences, terminal: terminals[0])
         try packageUpdateTests()
         try webServiceTests(preferences)
         try terminalSelectionTests(preferences, terminals: terminals)

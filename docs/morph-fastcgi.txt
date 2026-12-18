@@ -1780,8 +1780,20 @@ routes, environment variables, limits and upgrade instructions.
 ==============================================================================
 LOCAL WEB SERVICE ON MACOS			*morph-web-macos*
 
-Install the standalone Web package with Homebrew. It can coexist with the
-Morph CLI and has its own JavaScript runner, resources and Web assets.
+In Morph.app, Quick Setup checks for ~/.morph/web/service or morph-web.
+Install Morph & Web… installs both missing default packages together.
+If the CLI is already present, choose Install Web… at the Web step. Custom
+CLI formulas install separately. The launcher opens Terminal, taps oxund/morph,
+trusts only the selected formulas when supported and installs them with
+Homebrew. Finish in Terminal and click Check Again. Installation leaves
+the service stopped until you choose Start Web.
+
+Skip Web remembers a terminal-only setup. Choose Set Up Web… in New Session
+to return to installation. A later check also detects an existing controller
+and clears the skip preference. See |morph-quickstart| in morph.txt.
+
+To install the standalone Web package manually, run the commands below.
+It has its own JavaScript runner, resources and Web assets.
 
 	brew tap oxund/morph
 	brew trust --formula oxund/morph/morph-fastcgi
@@ -1832,6 +1844,11 @@ morph-web use that controller. Its port policy and support for the private
 credential handoff depend on its version. Update an older controller before
 using saved keys. Existing release links, environment files, configuration
 and storage remain in place.
+
+For a legacy web.db and nginx.conf without a service controller or Homebrew
+state, Morph.app checks the configured 127.0.0.1 listener and /api/health.
+Open Web is available when the API responds successfully. The status panel
+shows Managed separately. Use the original scripts to start or stop it.
 Do not start a second backend on the same database. See |morph-web-maintenance|
 before migrating an older installation.
 

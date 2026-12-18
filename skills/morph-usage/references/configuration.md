@@ -84,18 +84,21 @@ Creating the launcher requires Swift from Xcode Command Line Tools and Python
 the user's initialized login-shell PATH. `--binary` optionally prefers a local
 executable while it exists. Remove the existing App before rebuilding.
 
-The launcher immediately shows a window and checks Homebrew, Morph and Python
-in the background on the Quick Setup page.
-Missing Homebrew opens an installation guide at https://brew.sh; install it and
-click Check Again. Missing Morph offers Install Morph…, running
-`brew tap oxund/morph`, trusting `oxund/morph/morph` with `brew trust --formula`, then running
-`brew install oxund/morph/morph`. Older Homebrew versions without `trust` skip
-that step. Custom `--formula` values use `brew install` directly. Missing Python
-offers `brew install python@3.14`. Finish installation and click Check Again;
-Start Session stays disabled until all dependencies are found. Cancel installation
-or installation failure leaves this check in place. Closing the window exits.
-The launcher
-uses a Python 3.11+ interpreter from the resolved PATH, with the recorded build
+Quick Setup checks dependencies in the background. Install Homebrew at
+https://brew.sh if missing, then click **Check Again**. **Install Morph & Web…**
+installs the default CLI and Web packages together. If only one is missing,
+choose **Install Morph…** or **Install Web…**. The launcher runs
+`brew tap oxund/morph`, then `brew trust --formula` when supported and
+`brew install` for the selected formulas (`oxund/morph/morph`,
+`oxund/morph/morph-fastcgi`). Custom `--formula` values use `brew install`
+directly and Web remains a separate step. Finish in Terminal and click
+**Check Again**. **Skip Web** remembers a CLI-only setup. **Set Up Web…**
+returns to installation. An executable `~/.morph/web/service` or `morph-web`
+satisfies the Web check. A legacy service marked **Managed separately**
+keeps its original start and stop scripts. See `*morph-web-macos*`.
+
+Missing Python offers `brew install python@3.14`. The launcher uses a
+Python 3.11+ interpreter from the resolved PATH, with the recorded build
 interpreter as a final fallback.
 
 If Kitty, iTerm2 and Ghostty are all missing, Install Kitty… runs
@@ -104,7 +107,7 @@ Start Session becomes available. Existing supported terminals are reused.
 
 Quick Setup and New Session are separate pages in one window. Quick Setup shows
 an environment stepper for Homebrew, Morph, the detected terminal (Kitty by default)
-and Python. Completed steps turn green; the next missing step provides its
+and Python, then Web. Completed steps turn green. The next missing step provides its
 installation action. Check Again refreshes the status asynchronously.
 
 When ready, the completed steps remain visible briefly, then the page slides
@@ -116,7 +119,8 @@ crossfade. The shared API Keys form and launch controls stay below both pages.
 A compact Ready status appears beside the New Session heading.
 Click Ready to expand or collapse the environment details. The panel shows the
 selected Homebrew, Morph and Python executable paths, the selected terminal
-application path, and the shell used for the latest check. Paths are selectable for copying; long
+application path, the Web controller or skipped status and the shell used
+for the latest check. Paths are selectable for copying; long
 paths wrap. Check Again returns to Quick Setup and refreshes all paths
 asynchronously; a successful check advances to New Session again. Preview mode
 labels these paths Simulated instead of presenting them as detected installations.

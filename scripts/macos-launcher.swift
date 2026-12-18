@@ -165,7 +165,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         self.vault = vault
         self.webService = webService
         self.preferences = preferences
-        environmentSetup = EnvironmentSetup(preferences: preferences)
+        environmentSetup = EnvironmentSetup(preferences: preferences, webRoot: webService.root)
         super.init()
         window.title = "Morph"
         window.delegate = self
@@ -240,10 +240,12 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         shared.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(shared)
         webService.onStart = { [weak self] in self?.prepareKeys(startWeb: true) }
+        webService.onInstall = { [weak self] in self?.environmentSetup.offerWeb() }
         webService.onStateChanged = { [weak self] state in
             guard let self, !self.inspectingCredentials, !self.saving else { return }
-            if state == .running && self.webSnapshot?.fingerprint == "" {
-                // First start has created the standalone controller's configuration.
+            if (state == .running && self.webSnapshot?.fingerprint == "") ||
+                (state == .stopped && self.webSnapshot == nil) {
+                // A new installation or first start changes the available Web keys.
                 self.refreshCredentials(preservingInputs: true)
             } else if !self.statusIsError {
                 self.showStatus(self.keyHint)
@@ -403,7 +405,8 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         actions.clipsToBounds = false
         actions.spacing = 8
         actions.alignment = .centerY
-        for control in [webService.view, NSView(), setupCancel, launchButton] { actions.addArrangedSubview(control) }
+        if !environmentSetup.preview { actions.addArrangedSubview(webService.view) }
+        for control in [NSView(), setupCancel, launchButton] { actions.addArrangedSubview(control) }
         addShared(actions)
         refreshWorkspace()
         updateLaunchButton()
@@ -411,7 +414,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         window.center()
         window.initialFirstResponder = setupCancel
         if loadConfigurationsOnStart {
-            webService.setVisible(true)
+            if !environmentSetup.preview { webService.setVisible(true) }
             loadConfigurations()
         }
         else { configurationsLoaded = true }
@@ -451,6 +454,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func environmentChanged() {
         webService.environment = environmentSetup.resolvedEnvironment?.values
+        if !environmentSetup.checking && environmentSetup.resolvedEnvironment != nil && !environmentSetup.preview {
+            webService.checkAgain()
+        }
         refreshTerminalPicker()
         updateEnvironmentDisclosure()
         if !environmentSetup.ready {
@@ -506,6 +512,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         let generation = UUID()
         presentationGeneration = generation
         showingSession = session
+        webService.showingSetup = !session
         transitioning = true
         updateLaunchButton()
         window.makeFirstResponder(nil)
@@ -1260,7 +1267,64 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 }
 
+enum SetupStep: CaseIterable {
+    case homebrew, morph, terminal, python, web
+
+    func name(terminal: String = "Kitty") -> String {
+        switch self {
+        case .homebrew: return "Homebrew"
+        case .morph: return "Morph"
+        case .terminal: return terminal
+        case .python: return "Python"
+        case .web: return "Web"
+        }
+    }
+
+    func installation(brew: String, formula: String, includeWeb: Bool) -> (title: String, detail: String, command: String?) {
+        let tool = shellQuote(brew)
+        let packages: [MorphPackage]
+        switch self {
+        case .homebrew:
+            return ("Install Homebrew", "Required to install Morph and its dependencies.", nil)
+        case .terminal:
+            return ("Install Kitty", "A terminal for your Morph sessions.", tool + " install --cask kitty")
+        case .python:
+            return ("Install Python", "Required to read configuration files.", tool + " install python@3.14")
+        case .morph:
+            guard formula == MorphPackage.cli.formula else {
+                return ("Install Morph", "Install your configured formula.", tool + " install " + shellQuote(formula))
+            }
+            packages = includeWeb ? [.cli, .web] : [.cli]
+        case .web:
+            packages = [.web]
+        }
+        let names = packages.map { shellQuote($0.formula) }.joined(separator: " ")
+        let command = tool + " tap oxund/morph && "
+            + "if " + tool + " help trust >/dev/null 2>&1; then "
+            + tool + " trust --formula " + names + "; else true; fi && "
+            + tool + " install " + names
+        let title = packages.count == 2 ? "Install Morph & Web" : "Install " + name()
+        let detail = self == .web ? "Add the local Web console."
+            : packages.count == 2 ? "Get both with Homebrew." : "Install the Morph CLI with Homebrew."
+        return (title, detail, command)
+    }
+}
+
 final class EnvironmentSetup: NSObject {
+    let webRoot: URL
+    let skipWeb = NSButton(title: "Skip Web", target: nil, action: nil)
+    var webPath: String?
+    private var completed: Set<SetupStep> {
+        if preview { return simulatedSteps }
+        var found: Set<SetupStep> = []
+        if homebrewPath != nil { found.insert(.homebrew) }
+        if morphPath != nil { found.insert(.morph) }
+        if terminalApplication != nil { found.insert(.terminal) }
+        if pythonPath != nil { found.insert(.python) }
+        if webPath != nil { found.insert(.web) }
+        return found
+    }
+    private var skipsWeb: Bool { preview ? simulatedSkip : preferences.bool(forKey: "skipWebSetup") }
     let preferences: UserDefaults
     let view = NSStackView()
     let summary = NSTextField(labelWithString: "Checking your environment…")
@@ -1282,13 +1346,15 @@ final class EnvironmentSetup: NSObject {
     var busy = false
     let shellCancellation = ShellProbeCancellation()
     var terminalName = "Kitty"
-    var previewStep = 0
+    private var simulatedSteps: Set<SetupStep> = []
+    private var simulatedSkip = false
     var ready = false
     var checking = false
     var command: String?
     var onChange: (() -> Void)?
 
-    init(preferences: UserDefaults = .standard) {
+    init(preferences: UserDefaults, webRoot: URL) {
+        self.webRoot = webRoot
         self.preferences = preferences
         super.init()
         view.orientation = .vertical
@@ -1310,7 +1376,11 @@ final class EnvironmentSetup: NSObject {
         retry.controlSize = .small
         retry.target = self
         retry.action = #selector(check(_:))
-        for button in [install, retry] {
+        skipWeb.controlSize = .small
+        skipWeb.target = self
+        skipWeb.action = #selector(skipWebSetup)
+        skipWeb.isHidden = true
+        for button in [install, skipWeb, retry] {
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         let copy = NSStackView(views: [summary, detail])
@@ -1324,7 +1394,8 @@ final class EnvironmentSetup: NSObject {
         taskCard.wantsLayer = true
         taskCard.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.07).cgColor
         taskCard.layer?.cornerRadius = 8
-        for child in [copy, NSView(), install, retry] { taskCard.addArrangedSubview(child) }
+        taskCard.detachesHiddenViews = true
+        for child in [copy, NSView(), skipWeb, install, retry] { taskCard.addArrangedSubview(child) }
         previewLabel.font = .systemFont(ofSize: 10)
         previewLabel.textColor = .tertiaryLabelColor
         previewLabel.isHidden = !preview
@@ -1343,7 +1414,7 @@ final class EnvironmentSetup: NSObject {
         taskCard.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
         install.isEnabled = false
         retry.isEnabled = false
-        renderSteps([false, false, false, false], checking: true)
+        renderSteps(checking: true)
     }
 
     func renderPaths(_ entries: [(String, String?)]) {
@@ -1360,12 +1431,12 @@ final class EnvironmentSetup: NSObject {
         pathsPanel.addArrangedSubview(header)
         header.widthAnchor.constraint(equalTo: pathsPanel.widthAnchor, constant: -24).isActive = true
         for (name, path) in entries {
-            let checkmark = NSTextField(labelWithString: "✓")
-            checkmark.textColor = .systemGreen
+            let checkmark = NSTextField(labelWithString: path == nil ? "–" : "✓")
+            checkmark.textColor = path == nil ? .secondaryLabelColor : .systemGreen
             let label = NSTextField(labelWithString: name)
             label.font = .systemFont(ofSize: 11, weight: .medium)
             label.widthAnchor.constraint(equalToConstant: 68).isActive = true
-            let value = NSTextField(wrappingLabelWithString: path ?? "Not found")
+            let value = NSTextField(wrappingLabelWithString: path ?? (name == "Web" && skipsWeb ? "Skipped" : "Not found"))
             value.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             value.textColor = .secondaryLabelColor
             value.isSelectable = true
@@ -1388,6 +1459,7 @@ final class EnvironmentSetup: NSObject {
                      ("Morph", preview ? "Simulated" : morphPath),
                      (terminalName, preview ? "Simulated" : terminalApplication?.applicationURL.path),
                      ("Python", preview ? "Simulated" : pythonPath),
+                     ("Web", skipsWeb ? nil : preview ? "Simulated" : webPath),
                      ("Shell", preview ? "Simulated" : resolvedEnvironment?.shell)])
     }
 
@@ -1396,12 +1468,17 @@ final class EnvironmentSetup: NSObject {
         terminalApplication = terminal
         terminalName = terminal.name
         preferences.set(terminal.bundleIdentifier, forKey: "lastTerminal")
-        renderSteps([true, true, true, true])
+        renderSteps()
         renderEnvironmentPaths()
         onChange?()
     }
 
-    func renderSteps(_ satisfied: [Bool], checking: Bool = false) {
+    private var pendingStep: SetupStep? {
+        let done = completed
+        return SetupStep.allCases.first { !done.contains($0) && ($0 != .web || !skipsWeb) }
+    }
+
+    func renderSteps(checking: Bool = false) {
         for child in steps.subviews { child.removeFromSuperview() }
         let columns = NSStackView()
         columns.orientation = .horizontal
@@ -1414,11 +1491,14 @@ final class EnvironmentSetup: NSObject {
             columns.trailingAnchor.constraint(equalTo: steps.trailingAnchor),
             columns.topAnchor.constraint(equalTo: steps.topAnchor),
             columns.bottomAnchor.constraint(equalTo: steps.bottomAnchor)])
-        let current = satisfied.firstIndex(of: false)
+        let current = pendingStep
+        let completed = self.completed
         var previousBadge: NSView?
-        for (index, title) in ["Homebrew", "Morph", terminalName, "Python"].enumerated() {
-            let done = satisfied[index]
-            let active = !checking && current == index
+        for (index, step) in SetupStep.allCases.enumerated() {
+            let title = step.name(terminal: terminalName)
+            let done = completed.contains(step)
+            let skipped = step == .web && !done && skipsWeb
+            let active = !checking && current == step
             let color: NSColor = done ? .systemGreen : active ? .controlAccentColor : .tertiaryLabelColor
             let badge = NSView()
             badge.wantsLayer = true
@@ -1426,7 +1506,7 @@ final class EnvironmentSetup: NSObject {
             badge.layer?.cornerRadius = 11
             badge.widthAnchor.constraint(equalToConstant: 22).isActive = true
             badge.heightAnchor.constraint(equalToConstant: 22).isActive = true
-            let number = NSTextField(labelWithString: done ? "✓" : String(index + 1))
+            let number = NSTextField(labelWithString: done ? "✓" : skipped ? "–" : String(index + 1))
             number.font = .systemFont(ofSize: 12, weight: .semibold)
             number.textColor = done || active ? .white : .secondaryLabelColor
             number.translatesAutoresizingMaskIntoConstraints = false
@@ -1446,7 +1526,8 @@ final class EnvironmentSetup: NSObject {
                 let line = NSView()
                 line.translatesAutoresizingMaskIntoConstraints = false
                 line.wantsLayer = true
-                line.layer?.backgroundColor = (satisfied[index - 1] ? NSColor.systemGreen : NSColor.separatorColor).cgColor
+                let connected = completed.contains(SetupStep.allCases[index - 1])
+                line.layer?.backgroundColor = (connected ? NSColor.systemGreen : NSColor.separatorColor).cgColor
                 steps.addSubview(line, positioned: .below, relativeTo: columns)
                 NSLayoutConstraint.activate([
                     line.leadingAnchor.constraint(equalTo: previous.trailingAnchor),
@@ -1460,11 +1541,17 @@ final class EnvironmentSetup: NSObject {
 
     @objc func check(_ sender: Any?) {
         guard !checking, !busy else { return }
-        if preview && sender != nil { previewStep = min(previewStep + 1, 4) }
-        let simulatedStep = previewStep
+        if preview && sender != nil, let step = pendingStep {
+            if sender as? NSButton === install && step == .morph && !skipWeb.isHidden {
+                simulatedSteps.insert(.web)
+            }
+            simulatedSteps.insert(step)
+        }
         let terminalIdentifier = terminalApplication?.bundleIdentifier ?? preferences.string(forKey: "lastTerminal")
         checking = true
         ready = false
+        command = nil
+        skipWeb.isHidden = true
         install.isEnabled = false
         retry.isEnabled = false
         summary.stringValue = "Loading your shell environment…"
@@ -1502,74 +1589,74 @@ final class EnvironmentSetup: NSObject {
                 ? launcherPythonExecutable(environment: resolved.values, cancellation: self.shellCancellation) : nil
             let terminals = supportedTerminals()
             let terminal = preferredTerminal(in: terminals, identifier: terminalIdentifier)
-            let satisfied = self.preview ? (0..<4).map { $0 < simulatedStep }
-                : [brew != nil, morph != nil, terminal != nil, python != nil]
-            let current = satisfied.firstIndex(of: false)
-            let formula = Bundle.main.object(forInfoDictionaryKey: "MorphHomebrewFormula") as? String ?? "oxund/morph/morph"
-            let arguments: [String]
-            switch current {
-            case 1: arguments = [brew ?? "brew", "install", formula]
-            case 2: arguments = [brew ?? "brew", "install", "--cask", "kitty"]
-            case 3: arguments = [brew ?? "brew", "install", "python@3.14"]
-            default: arguments = []
-            }
-            let installCommand = arguments.map(shellQuote).joined(separator: " ")
-            let command: String
-            if current == 1 && formula == "oxund/morph/morph" {
-                let brewCommand = shellQuote(brew ?? "brew")
-                command = brewCommand + " tap oxund/morph && "
-                    + "if " + brewCommand + " help trust >/dev/null 2>&1; then "
-                    + brewCommand + " trust --formula oxund/morph/morph; "
-                    + "else true; fi && " + installCommand
-            } else {
-                command = installCommand
-            }
+            let web = webController(root: self.webRoot, environment: resolved.values)
             DispatchQueue.main.async {
                 self.checking = false
-                self.ready = current == nil
                 self.resolvedEnvironment = resolved
                 self.homebrewPath = brew
                 self.morphPath = morph
                 self.terminalApplications = terminals
                 self.terminalApplication = terminal
                 self.pythonPath = python
-                self.command = arguments.isEmpty ? nil : command
-                self.summary.stringValue = current.map { ["Install Homebrew", "Install Morph", "Install Kitty", "Install Python"][$0] } ?? "Environment ready"
-                self.summary.textColor = self.ready ? .systemGreen : .labelColor
-                self.terminalName = self.preview && !satisfied[2] ? "Kitty" : (terminal?.name ?? "Kitty")
-                self.renderSteps(satisfied)
-                self.renderEnvironmentPaths()
-                self.taskCard.isHidden = false
-                self.steps.isHidden = false
-                self.detail.isHidden = false
-                self.install.isHidden = self.ready
-                self.retry.isHidden = self.ready && !self.preview
-                let explanations = ["Required to install Morph and Kitty.",
-                    "Trust the Morph Homebrew formula, then install Morph.",
-                    "A terminal for your Morph sessions.",
-                    "Required to read configuration files."]
-                self.detail.stringValue = current.map { explanations[$0] } ?? "Continue to choose a configuration and workspace."
-                self.taskCard.toolTip = command.isEmpty ? "Install Homebrew from brew.sh" : command
-                self.install.title = current == 0 ? "Install Homebrew…" : current == 2 ? "Install Kitty…" : current == 3 ? "Install Python…" : "Install Morph…"
-                self.install.attributedTitle = NSAttributedString(string: self.install.title, attributes: [
-                    .foregroundColor: NSColor.white,
-                    .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
-                self.retry.title = "Check Again"
-                self.install.isEnabled = !self.ready
-                self.retry.isEnabled = !self.ready || self.preview
-                self.onChange?()
+                self.webPath = web
+                self.terminalName = terminal?.name ?? "Kitty"
+                if self.preview && !self.completed.contains(.terminal) { self.terminalName = "Kitty" }
+                self.showNextStep()
             }
         }
     }
 
+    func showNextStep() {
+        if !preview && webPath != nil && skipsWeb { preferences.removeObject(forKey: "skipWebSetup") }
+        let current = pendingStep
+        let formula = Bundle.main.object(forInfoDictionaryKey: "MorphHomebrewFormula") as? String ?? MorphPackage.cli.formula
+        let includeWeb = !completed.contains(.web) && !skipsWeb
+        let task = current?.installation(brew: homebrewPath ?? "brew", formula: formula, includeWeb: includeWeb)
+        ready = current == nil
+        command = task?.command
+        summary.stringValue = task?.title ?? "Environment ready"
+        summary.textColor = ready ? .systemGreen : .labelColor
+        renderSteps()
+        renderEnvironmentPaths()
+        install.isHidden = ready
+        retry.isHidden = ready && !preview
+        let combined = current == .morph && formula == MorphPackage.cli.formula && includeWeb
+        skipWeb.isHidden = current != .web && !combined
+        detail.toolTip = command
+        detail.stringValue = task?.detail ?? "Continue to choose a configuration and workspace."
+        taskCard.toolTip = current == .homebrew ? "Install Homebrew from brew.sh" : command
+        install.title = (task?.title ?? "Install") + "…"
+        install.attributedTitle = NSAttributedString(string: install.title, attributes: [
+            .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
+        install.isEnabled = !ready
+        retry.isEnabled = !ready || preview
+        onChange?()
+    }
+
+    @objc func skipWebSetup() {
+        guard !busy, !checking, !skipWeb.isHidden else { return }
+        if preview { simulatedSkip = true }
+        else { preferences.set(true, forKey: "skipWebSetup") }
+        showNextStep()
+    }
+
+    func offerWeb() {
+        guard !busy, !checking, !preview else { return }
+        preferences.removeObject(forKey: "skipWebSetup")
+        check(nil)
+    }
+
     @objc func installDependencies(_ sender: Any?) {
+        guard !busy, !checking, !ready, install.isEnabled else { return }
         if preview { check(sender); return }
         guard let command = command else {
             NSWorkspace.shared.open(URL(string: "https://brew.sh")!)
             return
         }
         install.isEnabled = false
-        detail.stringValue = "Finish installation in Terminal, then click Check Again.\n" + command
+        detail.stringValue = "Finish in Terminal, then click Check Again."
+        onChange?()
         let script = "on run argv\ntell application \"Terminal\"\nactivate\ndo script (item 1 of argv)\nend tell\nend run"
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -1577,7 +1664,9 @@ final class EnvironmentSetup: NSObject {
                 return
             } catch {}
             DispatchQueue.main.async {
-                self.detail.stringValue = "Could not open Terminal. Run this command, then check again:\n" + command
+                guard self.command == command, !self.checking, !self.ready else { return }
+                self.detail.stringValue = "Could not open Terminal. Allow Automation for Terminal and retry."
+                self.detail.toolTip = command
                 self.install.isEnabled = true
                 self.onChange?()
             }
