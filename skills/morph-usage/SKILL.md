@@ -37,8 +37,8 @@ Do not assume an older installed binary supports unreleased source changes.
 ## Routing
 
 - For **Install Web…**, **Set Up Web…**, standalone Homebrew installation,
-  **Start Web**, **Stop Web**, the macOS
-  status popover, automatic ports and logs, read `*morph-web-macos*` in `morph-fastcgi.txt`.
+  **Start Web**, **Stop Web**, the Web Service panel’s **Edit Config…** action,
+  automatic ports and logs, read `*morph-web-macos*` in `morph-fastcgi.txt`.
 - Read `*morph-web-maintenance*` in `morph-fastcgi.txt` and `web-maintenance.md`
   when moving a Web workspace, repairing memory bindings, or diagnosing an old
   session that opens but fails with `operation not permitted` after relocation.

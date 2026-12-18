@@ -127,6 +127,9 @@ final class WebServicePanel: NSObject {
     let indicator = NSButton()
     let stop = NSButton(title: "Stop Web", target: nil, action: nil)
     let log = NSButton(title: "View Log", target: nil, action: nil)
+    let editConfig = NSButton(title: "Edit Config…", target: nil, action: nil)
+    let configPath = NSTextField(wrappingLabelWithString: "")
+    var configURL: URL { root.appendingPathComponent("config.toml") }
     let refresh = NSButton()
     let stateLabel = NSTextField(labelWithString: "Checking…")
     let address = NSTextField(labelWithString: "")
@@ -136,9 +139,11 @@ final class WebServicePanel: NSObject {
     let detail = NSTextField(wrappingLabelWithString: "")
     let root: URL
     let popover = NSPopover()
+    private let panel = NSStackView()
     var environment: [String: String]?
     var onStart: (() -> Void)?
     var onInstall: (() -> Void)?
+    var onEditConfiguration: (() -> Void)?
     var showingSetup = true { didSet { updateButtons() } }
     var startAllowed = true { didSet { updateButtons() } }
     private(set) var status = WebServiceStatus(state: .checking)
@@ -184,7 +189,8 @@ final class WebServicePanel: NSObject {
     }
 
     private func buildPopover() {
-        let content = ServiceHoverView(frame: NSRect(x: 0, y: 0, width: 338, height: 228))
+        let width: CGFloat = 346
+        let content = ServiceHoverView(frame: NSRect(x: 0, y: 0, width: width + 36, height: 300))
         content.onHover = { [weak self] inside in self?.hover(inside) }
         let controller = NSViewController()
         controller.view = content
@@ -218,24 +224,41 @@ final class WebServicePanel: NSObject {
         grid.column(at: 1).xPlacement = .fill
         grid.rowAlignment = .firstBaseline
         detail.font = .systemFont(ofSize: 12)
-        detail.preferredMaxLayoutWidth = 302
+        detail.preferredMaxLayoutWidth = width
         detail.isSelectable = true
+        let divider = NSBox()
+        divider.boxType = .separator
+        let configTitle = NSTextField(labelWithString: "Web configuration")
+        configTitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        configPath.stringValue = configURL.path
+        configPath.toolTip = configURL.path
+        configPath.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        configPath.preferredMaxLayoutWidth = width
+        configPath.lineBreakMode = .byCharWrapping
+        configPath.isSelectable = true
+        configPath.setAccessibilityLabel("Web configuration path")
+        editConfig.target = self
+        editConfig.action = #selector(editWebConfiguration)
+        editConfig.toolTip = configURL.path
+        editConfig.setAccessibilityLabel("Edit Web configuration")
         log.target = self
         log.action = #selector(openLog)
-        log.toolTip = logURL.path
-        let footer = NSStackView(views: [log, NSView(), stop])
+        let footer = NSStackView(views: [editConfig, log, NSView(), stop])
         footer.alignment = .centerY
-        for element in [header, grid, detail, footer] {
-            content.addSubview(element)
-            element.translatesAutoresizingMaskIntoConstraints = false
-            element.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18).isActive = true
-            element.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18).isActive = true
+        panel.orientation = .vertical
+        panel.alignment = .leading
+        panel.spacing = 12
+        panel.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 15, right: 18)
+        for element in [header, grid, detail, divider, configTitle, configPath, footer] {
+            panel.addArrangedSubview(element)
+            element.widthAnchor.constraint(equalToConstant: width).isActive = true
         }
+        panel.setCustomSpacing(5, after: configTitle)
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(panel)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            grid.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16),
-            detail.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 14),
-            footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -15)
+            panel.topAnchor.constraint(equalTo: content.topAnchor),
+            panel.leadingAnchor.constraint(equalTo: content.leadingAnchor)
         ])
     }
 
@@ -394,6 +417,13 @@ final class WebServicePanel: NSObject {
         default: action.title = "Start Web"
         }
         updateButtons()
+        let size = panel.fittingSize
+        popover.contentSize = NSSize(width: ceil(size.width), height: ceil(size.height))
+    }
+
+    @objc func editWebConfiguration() {
+        popover.close()
+        onEditConfiguration?()
     }
 
     @objc func performAction() {

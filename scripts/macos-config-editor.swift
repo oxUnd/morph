@@ -12,13 +12,19 @@ func readConfigurationText(_ url: URL) throws -> String {
 }
 
 func createInitialConfiguration(at destination: URL, template: URL) throws {
+    try createInitialConfiguration(at: destination, text: readConfigurationText(template))
+}
+
+private func createInitialConfiguration(at destination: URL, text: String) throws {
     guard destination.pathExtension == "toml" else {
         throw LauncherFailure(message: "Choose a filename ending in .toml.")
     }
-    let text = try readConfigurationText(template)
     let descriptor = Darwin.open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode_t(0o600))
     guard descriptor >= 0 else {
-        throw LauncherFailure(message: "Could not create the configuration. Choose a new filename in a writable folder.")
+        if errno == EEXIST {
+            throw LauncherFailure(message: "This file already exists. Reopen it to review its contents before saving.")
+        }
+        throw LauncherFailure(message: "Could not create the configuration. Check the folder permissions and retry.")
     }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     var complete = false
@@ -63,7 +69,9 @@ func saveConfigurationText(_ text: String, at url: URL, expected: String, coordi
 }
 
 final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
+    enum Scope { case terminal, web }
     enum SaveIntent { case save, use, close }
+    let scope: Scope
     let window: NSWindow
     let textView = NSTextView()
     let status = NSTextField(labelWithString: "")
@@ -75,15 +83,26 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
     let inspectionEnvironment: [String: String]
     let inspectionPython: String?
     let inspectionCancellation: ShellProbeCancellation
-    private var savedText: String
+    private var savedText: String?
+    /* Match the standalone controller's first-start configuration. */
+    private static let webTemplate = """
+    [model.text]
+    provider = "openai"
+    model = "gpt-4o"
+    api_base = "https://api.openai.com/v1"
+    api_key_env = "OPENAI_API_KEY"
+
+    """
     private(set) var isSaving = false
     private var coordinator: NSFileCoordinator?
     private let queue = DispatchQueue(label: "com.morph.launcher.editor", qos: .userInitiated)
 
-    init(url: URL, text: String, inspectionEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+    init(url: URL, text: String?, scope: Scope = .terminal,
+         inspectionEnvironment: [String: String] = ProcessInfo.processInfo.environment,
          inspectionPython: String? = nil, inspectionCancellation: ShellProbeCancellation = ShellProbeCancellation(),
          onSaved: @escaping (URL) -> Void, onClosed: @escaping () -> Void) {
         self.url = url
+        self.scope = scope
         self.inspectionEnvironment = inspectionEnvironment
         self.inspectionPython = inspectionPython
         self.inspectionCancellation = inspectionCancellation
@@ -93,7 +112,7 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
-        window.title = url.lastPathComponent
+        window.title = scope == .web ? "Web Configuration — " + url.lastPathComponent : url.lastPathComponent
         window.representedURL = url
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -130,7 +149,7 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
         textView.textContainer?.containerSize = NSSize(width: 760, height: CGFloat.greatestFiniteMagnitude)
         textView.frame = NSRect(x: 0, y: 0, width: 760, height: 500)
         textView.isEditable = true
-        textView.string = text
+        textView.string = text ?? Self.webTemplate
         textView.delegate = self
         textView.setAccessibilityLabel("Configuration TOML")
         scroll.documentView = textView
@@ -146,7 +165,12 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
         useButton.bezelStyle = .rounded
         useButton.keyEquivalent = "\r"
         useButton.keyEquivalentModifierMask = [.command]
-        useButton.toolTip = "Save and use this configuration (Cmd+Return)"
+        if scope == .web {
+            useButton.title = "Save & Close"
+            useButton.toolTip = "Save the Web configuration and close (Cmd+Return)"
+        } else {
+            useButton.toolTip = "Save and use this configuration (Cmd+Return)"
+        }
         let footer = NSStackView(views: [status, NSView(), saveButton, useButton])
         footer.orientation = .horizontal
         footer.alignment = .centerY
@@ -167,7 +191,7 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
         window.center()
     }
 
-    var isEdited: Bool { textView.string != savedText }
+    var isEdited: Bool { textView.string != (savedText ?? Self.webTemplate) }
 
     func show() {
         window.makeKeyAndOrderFront(nil)
@@ -176,7 +200,10 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
 
     func updateEditedState() {
         window.isDocumentEdited = isEdited
-        status.stringValue = isEdited ? "Unsaved changes" : "Saved — edit the connection settings, then Save & Use."
+        if isEdited { status.stringValue = "Unsaved changes" }
+        else if savedText == nil { status.stringValue = "Save to create the Web configuration." }
+        else if scope == .web { status.stringValue = "Changes take effect the next time Web starts." }
+        else { status.stringValue = "Saved — edit the connection settings, then Save & Use." }
         status.toolTip = status.stringValue
     }
 
@@ -202,7 +229,13 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
         status.stringValue = "Saving…"
         queue.async {
             let result = Result { () -> String? in
-                try saveConfigurationText(text, at: self.url, expected: expected, coordinator: operation)
+                if let expected {
+                    try saveConfigurationText(text, at: self.url, expected: expected, coordinator: operation)
+                } else {
+                    try FileManager.default.createDirectory(at: self.url.deletingLastPathComponent(),
+                        withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                    try createInitialConfiguration(at: self.url, text: text)
+                }
                 do { _ = try inspectConfiguration(self.url, environment: self.inspectionEnvironment, python: self.inspectionPython, cancellation: self.inspectionCancellation); return nil }
                 catch { return error.localizedDescription }
             }
@@ -216,6 +249,7 @@ final class ConfigurationEditor: NSObject, NSWindowDelegate, NSTextViewDelegate 
                 switch result {
                 case .success(let validationError):
                     self.savedText = text
+                    self.status.textColor = .secondaryLabelColor
                     self.updateEditedState()
                     self.onSaved(self.url)
                     if let error = validationError {

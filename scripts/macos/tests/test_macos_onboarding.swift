@@ -1,11 +1,11 @@
 import AppKit
 
-func runUntil(_ condition: () -> Bool, timeout: TimeInterval = 2) {
+func runUntil(_ condition: () -> Bool, timeout: TimeInterval = 2, line: UInt = #line) {
     let deadline = ProcessInfo.processInfo.systemUptime + timeout
     while !condition() && ProcessInfo.processInfo.systemUptime < deadline {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
     }
-    precondition(condition(), "Onboarding did not reach the expected state")
+    precondition(condition(), "Onboarding did not reach the expected state", line: line)
 }
 
 func terminalSelectionTests(_ preferences: UserDefaults, terminals: [LauncherTerminal]) throws {
@@ -177,6 +177,37 @@ func webServiceTests(_ preferences: UserDefaults) throws {
     precondition(service.popover.isShown && service.stop.window === details.window)
     track(details, inside: false)
     runUntil { !service.popover.isShown }
+    service.showDetails(service.indicator)
+    runUntil { service.popover.isShown }
+    details.layoutSubtreeIfNeeded()
+    precondition(service.configPath.stringValue == web.path && service.configPath.isSelectable)
+    precondition(service.editConfig.window === details.window && service.editConfig.isEnabled)
+    for control in [service.configPath, service.editConfig, service.stop, service.log] {
+        precondition(details.bounds.contains(control.convert(control.bounds, to: details)))
+    }
+    let originalTerminal = try readConfigurationText(terminal)
+    controller.fields["SHARED"]?.stringValue = "draft-key"
+    service.editConfig.performClick(nil)
+    runUntil { controller.editor != nil && !service.popover.isShown }
+    let editor = controller.editor!
+    precondition(editor.scope == .web && editor.url == web.resolvingSymlinksInPath())
+    precondition(editor.useButton.title == "Save & Close" && editor.textView.string.contains("WEB_ONLY"))
+    precondition(controller.selectedConfig == terminal && controller.configURLs == [terminal])
+    editor.textView.string = "api_key_env='WEB_UPDATED'"
+    service.editConfig.performClick(nil)
+    precondition(controller.editor === editor && editor.isEdited)
+    editor.useButton.performClick(nil)
+    runUntil { controller.editor == nil && !controller.inspectingCredentials }
+    let savedWeb = try readConfigurationText(web)
+    let unchangedTerminal = try readConfigurationText(terminal)
+    precondition(savedWeb == "api_key_env='WEB_UPDATED'" && unchangedTerminal == originalTerminal)
+    precondition(controller.selectedConfig == terminal && controller.configURLs == [terminal])
+    precondition(preferences.string(forKey: "lastConfiguration") == terminal.path)
+    precondition(controller.webSnapshot?.names == ["WEB_UPDATED"])
+    precondition(controller.fields["WEB_UPDATED"] != nil && controller.fields["WEB_ONLY"] == nil)
+    precondition(controller.fields["SHARED"]?.stringValue == "draft-key")
+    precondition(service.status.state == .running && vault.values["SHARED"] == "shared-test")
+    controller.fields["SHARED"]?.stringValue = ""
     controller.window.orderOut(nil)
     let history = try String(contentsOf: log, encoding: .utf8)
     precondition(history == "started\n")
@@ -193,6 +224,52 @@ func webServiceTests(_ preferences: UserDefaults) throws {
     precondition(WebServiceStatus.parse(Data(malformed.utf8), exitCode: 0).state == .unhealthy)
     precondition(WebServiceStatus.parse(Data("fastcgi 22\n".utf8), exitCode: 1).state == .unhealthy)
     precondition(WebServiceStatus.parse(Data(), exitCode: 1).state == .failed)
+}
+
+func newWebConfigTests(_ preferences: UserDefaults) throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: folder) }
+    let service = WebServicePanel(root: folder.appendingPathComponent("web"))
+    let controller = LaunchWindow(loadConfigurationsOnStart: false, preferences: preferences,
+                                  webService: service, vault: ServiceVault())
+    let remembered = preferences.string(forKey: "lastConfiguration")
+    let file = service.configURL
+    service.editConfig.performClick(nil)
+    runUntil { controller.editor != nil }
+    let draft = controller.editor!
+    precondition(!files.fileExists(atPath: file.path) && !draft.isEdited)
+    precondition(draft.textView.string.contains("OPENAI_API_KEY"))
+    draft.window.performClose(nil)
+    runUntil { controller.editor == nil }
+    precondition(!files.fileExists(atPath: file.path))
+    service.editConfig.performClick(nil)
+    runUntil { controller.editor != nil }
+    let editor = controller.editor!
+    editor.saveButton.performClick(nil)
+    runUntil { !editor.isSaving && !controller.inspectingCredentials }
+    let saved = try readConfigurationText(file)
+    let attributes = try files.attributesOfItem(atPath: file.path)
+    precondition(saved == editor.textView.string && !editor.isEdited)
+    precondition((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    precondition(controller.webSnapshot?.names == ["OPENAI_API_KEY"])
+    precondition(controller.selectedConfig == nil && controller.configURLs.isEmpty)
+    precondition(preferences.string(forKey: "lastConfiguration") == remembered)
+    editor.window.performClose(nil)
+    runUntil { controller.editor == nil }
+    try files.removeItem(at: file)
+    service.editConfig.performClick(nil)
+    runUntil { controller.editor != nil }
+    let conflict = controller.editor!
+    try "external=true".write(to: file, atomically: true, encoding: .utf8)
+    conflict.saveButton.performClick(nil)
+    runUntil { !conflict.isSaving }
+    let preserved = try readConfigurationText(file)
+    precondition(preserved == "external=true" && conflict.status.textColor == .systemRed)
+    precondition(conflict.status.stringValue.contains("already exists"))
+    conflict.window.performClose(nil)
+    controller.window.orderOut(nil)
+    print("Web configuration editor passed: path, selection, keys, draft creation and conflicts.")
 }
 
 func webSetupTests(_ preferences: UserDefaults, terminal: LauncherTerminal) throws {
@@ -360,6 +437,7 @@ struct OnboardingTests {
         try webSetupTests(preferences, terminal: terminals[0])
         try packageUpdateTests()
         try webServiceTests(preferences)
+        try newWebConfigTests(preferences)
         try terminalSelectionTests(preferences, terminals: terminals)
         let reopenedPreferences = UserDefaults(suiteName: suiteName)!
         let controller = LaunchWindow(loadConfigurationsOnStart: false, preferences: reopenedPreferences)

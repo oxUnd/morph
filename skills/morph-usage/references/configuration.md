@@ -13,10 +13,17 @@ configuration key. It follows the latest turn or the turn being browsed in histo
 On macOS, after building, run `python3 scripts/create-macos-app.py --binary
 build/bin/morph --output ~/Applications/Morph.app` from the checkout. Omit `--binary build/bin/morph` for a launcher
 without a fixed CLI path. For **Start Web**, **Open Web**, automatic port
-selection and the status popover with **View Log** and **Stop Web**, see
+selection and the status popover with **Edit Config…**, **View Log** and **Stop Web**, see
 `*morph-web-macos*` in `morph-fastcgi.txt`. Start Web rechecks
 `~/.morph/web/config.toml` and supplies its matching saved keys to FastCGI
 before launch. Stop and start Web to apply changes to an existing process.
+
+To edit Web settings, click the status symbol beside the Web button. The
+**Web configuration** section shows the full path for copying. **Edit Config…**
+opens the Web file without changing the terminal configuration selection.
+If missing, the file is created only when you save. **Save & Close** refreshes
+the shared API key fields. For **Managed separately**, use the original
+service script to restart Web.
 
 **Updates…** compares installed `morph` and `morph-fastcgi` Homebrew versions
 with the oxund/morph tap on GitHub. **Update…** requires confirmation. Stop

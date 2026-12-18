@@ -91,7 +91,7 @@ def main():
     info = dict(CFBundleIdentifier="com.morph.terminal-launcher",
                 CFBundleName="Morph", CFBundleDisplayName="Morph",
                 CFBundleExecutable="Morph", CFBundlePackageType="APPL",
-                CFBundleVersion="8", CFBundleShortVersionString="2.5",
+                CFBundleVersion="9", CFBundleShortVersionString="2.6",
                 MorphExecutable=str(binary) if binary else "",
                 MorphHomebrewFormula=args.formula,
                 MorphPythonExecutable=sys.executable,

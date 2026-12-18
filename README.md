@@ -130,6 +130,8 @@ if the CLI is already available. Finish in Terminal and click **Check Again**.
 For a terminal-only setup, choose **Skip Web**. **Set Up Web…** brings it back.
 Click **Start Web** in the same window, then **Open Web**. Hover over or click
 the status symbol for ports, process IDs, **View Log** and **Stop Web**.
+The panel shows the Web configuration path. **Edit Config…** opens that
+file while keeping your terminal configuration selected.
 The service tries free local ports automatically. See the
 [Web manual](docs/morph-fastcgi.txt) for Homebrew trust and configuration.
 

@@ -1821,6 +1821,19 @@ TextEdit. Stop Web asks for confirmation before interrupting active requests.
 If a component fails, inspect the log, stop remaining components and start
 again. A pending first account setup is a healthy state.
 
+The Web configuration section shows the full, selectable path to
+~/.morph/web/config.toml. Click Edit Config… to open the built-in editor,
+including when the service is managed separately. The terminal configuration
+and its remembered selection stay unchanged. If the Web file is missing,
+the editor offers a draft with the default text model. Saving creates the
+file with owner-only access. If another process creates or changes the file
+first, reopen it to review the changes.
+
+Cmd+S saves the file and refreshes the API Keys form. Save & Close
+(Cmd+Return) closes the editor after a successful check. Invalid TOML is
+saved with a warning. Correct it before starting Web. Saving leaves a
+running service alone. Restart it to load the new settings.
+
 A fresh installation uses ~/.morph/web for config.toml, web.db, runtime/,
 output/, log/ and run/. It creates a minimal OpenAI text configuration if
 config.toml is absent. The terminal configuration picker does not change this

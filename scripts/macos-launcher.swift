@@ -241,6 +241,10 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         content.addSubview(shared)
         webService.onStart = { [weak self] in self?.prepareKeys(startWeb: true) }
         webService.onInstall = { [weak self] in self?.environmentSetup.offerWeb() }
+        webService.onEditConfiguration = { [weak self] in
+            guard let self else { return }
+            self.editConfiguration(at: self.webService.configURL, scope: .web)
+        }
         webService.onStateChanged = { [weak self] state in
             guard let self, !self.inspectingCredentials, !self.saving else { return }
             if (state == .running && self.webSnapshot?.fingerprint == "") ||
@@ -694,7 +698,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         let editing = fields.values.contains { !$0.stringValue.isEmpty }
         saveKeysButton.isHidden = !editing
         saveKeysButton.isEnabled = !saving && !inspectingCredentials
-        webService.startAllowed = configurationsLoaded && !saving && !inspectingCredentials
+        webService.startAllowed = configurationsLoaded && !saving && !inspectingCredentials &&
+            !openingEditor && editor?.scope != .web
+        webService.editConfig.isEnabled = !saving && !openingEditor && !deletingConfiguration
         let terminalMissing = missingNames.filter { snapshot?.names.contains($0) == true }
         launchButton.isEnabled = showingSession && !transitioning && environmentSetup.ready && environmentSetup.terminalApplication != nil && !environmentSetup.preview && !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && terminalMissing.allSatisfy { name in
             guard let field = fields[name] else { return false }
@@ -1157,9 +1163,17 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     @objc func editConfiguration(_ sender: Any?) {
-        guard !saving, !picking, !openingEditor, let url = selectedConfig else { return }
-        if let current = editor, current.url == url.resolvingSymlinksInPath() { current.show(); return }
-        closeEditorThen { self.openEditor(url) }
+        guard let url = selectedConfig else { return }
+        editConfiguration(at: url, scope: .terminal)
+    }
+
+    private func editConfiguration(at url: URL, scope: ConfigurationEditor.Scope) {
+        guard !saving, !picking, !openingEditor, !deletingConfiguration, window.attachedSheet == nil else { return }
+        if let current = editor, current.scope == scope, current.url == url.resolvingSymlinksInPath() {
+            current.show()
+            return
+        }
+        closeEditorThen { self.openEditor(url, scope: scope) }
     }
 
     func selectConfiguration(_ url: URL) {
@@ -1168,22 +1182,27 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         refreshCredentials(preservingInputs: true)
     }
 
-    func openEditor(_ source: URL) {
+    func openEditor(_ source: URL, scope: ConfigurationEditor.Scope = .terminal) {
         openingEditor = true
         updateLaunchButton()
-        let url = source.resolvingSymlinksInPath()
         credentialQueue.async {
-            let result = Result { try readConfigurationText(url) }
+            let url = source.resolvingSymlinksInPath()
+            let result = Result { () -> String? in
+                do { return try readConfigurationText(url) }
+                catch let error as CocoaError where scope == .web &&
+                    [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) { return nil }
+            }
             DispatchQueue.main.async {
                 self.openingEditor = false
                 switch result {
                 case .success(let text):
-                    self.selectConfiguration(url)
-                    let document = ConfigurationEditor(url: url, text: text,
+                    if scope == .terminal { self.selectConfiguration(url) }
+                    let document = ConfigurationEditor(url: url, text: text, scope: scope,
                         inspectionEnvironment: self.environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment,
                         inspectionPython: self.environmentSetup.pythonPath,
                         inspectionCancellation: self.environmentSetup.shellCancellation, onSaved: { [weak self = self] saved in
-                        self?.selectConfiguration(saved)
+                        if scope == .web { self?.refreshCredentials(preservingInputs: true) }
+                        else { self?.selectConfiguration(saved) }
                     }, onClosed: { [weak self = self] in
                         self?.editor = nil
                         self?.updateLaunchButton()
