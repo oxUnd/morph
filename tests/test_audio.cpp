@@ -495,6 +495,53 @@ TEST_F(AudioTest, DownloadFailureReportsErrorWithoutPublishingAnArtifact)
 	EXPECT_EQ(server.snapshot().size(), 2U);
 }
 
+static void audio_permission_cleanup(struct tool_context **context)
+{
+	tool_context_destroy(*context);
+}
+
+TEST_F(AudioTest, PromptAloneUsesTheBoundAudioModelForInstrumentalMusic)
+{
+	AudioServer server;
+	server.start();
+	connect(server);
+	struct model fallback{};
+	std::strcpy(fallback.model_id, "other-audio-model");
+	struct tool_runtime_context runtime{};
+	runtime.models.audio = &model;
+	struct tool_context *permissions NB_CLEANUP(audio_permission_cleanup) =
+		tool_context_create(nullptr, directory.c_str(), directory.c_str());
+	ASSERT_NE(permissions, nullptr);
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	registry.permission_context = permissions;
+	ASSERT_EQ(audio_gen_init(&registry, &fallback, permissions), NB_OK);
+	struct permission_policy policy{};
+	ASSERT_EQ(permission_policy_parse("full", "never", "user", &policy), NB_OK);
+	ASSERT_EQ(tool_context_set_permission_policy(permissions, &policy), NB_OK);
+
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	result.runtime = &runtime;
+	const char *arguments = R"({"prompt":"Instrumental piano, 120 BPM, no vocals."})";
+	ASSERT_EQ(tool_exec(&registry, "audio_gen", arguments, &result), NB_OK);
+	const auto requests = server.snapshot();
+	ASSERT_EQ(requests.size(), 2U);
+	const auto body_start = requests.front().find("\r\n\r\n");
+	ASSERT_NE(body_start, std::string::npos);
+	cJSON *body NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(requests.front().c_str() + body_start + 4);
+	ASSERT_NE(body, nullptr);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(body, "model")), model.model_id);
+	const auto *content = cJSON_GetObjectItem(body, "content");
+	ASSERT_EQ(cJSON_GetArraySize(content), 1);
+	auto *text = cJSON_GetArrayItem(content, 0);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(text, "text")),
+		     "Instrumental piano, 120 BPM, no vocals.");
+	ASSERT_EQ(result.artifacts.count, 1);
+	EXPECT_EQ(result.artifacts.items[0].kind, TOOL_ARTIFACT_AUDIO);
+	EXPECT_STREQ(fallback.model_id, "other-audio-model");
+}
+
 TEST_F(AudioTest, ToolUsesSharedPolicyAndReturnsTypedAudio)
 {
 	AudioServer server;

@@ -263,7 +263,7 @@ focus rings and scroll focused inputs into view during keyboard navigation.
 | `[model.vision]` | Image understanding/OCR through `img_qa` | Chat adapters; the selected model must support vision |
 | `[model.image]` | Image generation and editing | `openai-images`, `volcengine-images` |
 | `[model.video]` | Video generation | `volcengine-videos` |
-| `[model.audio]` | Optional speech/audio generation through `audio_gen` | `volcengine-audio` (Ark Seed Audio 1.5) |
+| `[model.audio]` | Optional music, speech, effects and ambience through `audio_gen` | `volcengine-audio` (Ark Seed Audio 1.5) |
 
 `provider` identifies the service; `model` identifies its model or deployment;
 `api_base` is the service's base URL; `adapter` selects request/response behavior.
@@ -352,9 +352,20 @@ Export the named variable before starting Morph. The adapter uses the
 `POST /contents/generations`, synchronously. The older Seed Audio 1.0 OpenSpeech
 endpoint uses a different protocol and is not supported by this adapter.
 
-Ask Morph to generate speech with exact dialogue, voices, effects, music and
-timing; pure music is unsupported. `audio_gen` requires a prompt of 1-10000
-Unicode characters. It accepts up to six ordered `reference_audios` (local
+When enabled, `audio_gen` is the first choice for new music, songs, voiceovers,
+dialogue, effects and ambience, including with a replacement system prompt.
+Pass just the prompt for ordinary text-to-audio requests. The tool resolves
+the session selection or configured default. Omit `model` and `model_key`
+unless the user or workflow explicitly specifies a selection.
+Honor explicit requests for another generation method. For edits,
+reuse existing audio and use media tools to trim, mix, sync or replace tracks.
+If generation fails, report the problem and ask before using local synthesis.
+
+`audio_gen` requires a prompt of 1-10000 Unicode characters. Instrumental music
+and environmental sounds need no dialogue. For speech, include the exact lines
+and describe the voices and timing. See the [Seed Audio 1.5 examples](https://docs.volcengine.com/docs/ark/seed-audio-1-5?lang=zh).
+
+It accepts up to six ordered `reference_audios` (local
 MP3/WAV, HTTP(S), `speaker://` or registered `file://file-v-` voice IDs), one
 `reference_image` (local/HTTP(S)), or one `reference_video` (HTTP(S)/`tos://`).
 Audio and video references may be combined; images cannot accompany either.

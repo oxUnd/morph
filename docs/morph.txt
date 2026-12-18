@@ -800,9 +800,18 @@ It targets Seed Audio 1.5, not the legacy Seed Audio 1.0 OpenSpeech protocol.
 The default request timeout is 600 seconds. Generation requests are not
 automatically retried or polled; cancellation reaches generation and download.
 
-audio_gen requires prompt (1-10000 Unicode characters). Include exact spoken
-dialogue and describe voices, background music, effects and timing; pure music
-generation is unsupported. Supported optional inputs:
+When audio_gen is available, Morph instructs the assistant to use it first
+for new music, songs, narration, dialogue, effects and ambience. This guidance
+also applies with prompt.mode = "replace". The assistant can send just a prompt.
+The tool uses the session's selected audio model or the configured default.
+An explicit request for a different method takes precedence.
+For editing tasks, reuse the supplied track to trim, mix, sync or replace audio.
+
+audio_gen requires a prompt of 1-10000 Unicode characters. For instrumental
+music or sound effects, describe the sound and timing without dialogue.
+For example, "Generate 22 seconds of instrumental piano at 120 BPM, no vocals."
+For speech, specify the voices and exact lines to speak.
+Supported optional inputs:
 
 	reference_audios	Up to 6 ordered MP3/WAV paths, HTTP(S) URLs,
 				speaker:// IDs or file://file-v- voice IDs.
@@ -1131,7 +1140,7 @@ Creative and processing tools include:
 	list_video_tasks	CLI primary agent only. Query vid_gen with action=list
 			and an optional model_key under the same permissions.
 	vid_depth	Extract a local depth video (optional Ext). See |morph-vid-depth|.
-	audio_gen	Generate speech with music/effects using model.audio.
+	audio_gen	Generate music, speech, sound effects or ambience using model.audio.
 
 Workspace, task, and configuration tools include:
 

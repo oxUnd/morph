@@ -220,10 +220,11 @@ int audio_gen_init(struct tool_registry *registry, struct model *model,
 		.flags = TOOL_FLAG_MEDIA | TOOL_FLAG_MANAGED_STATE,
 		.name = "audio_gen",
 		.description =
-			"Generate speech with music, sound effects and ambience using "
-			"[model.audio] (Seed Audio 1.5). Describe the content, voices and timing "
-			"in "
-			"prompt and include the exact spoken dialogue; pure music is unsupported. "
+			"Generate instrumental music, songs, voiceovers, dialogue, sound effects "
+			"or ambience. A prompt alone uses the configured audio model. Omit model "
+			"and model_key unless explicitly specified. Describe style and timing. "
+			"Music and effects need no dialogue. For speech, specify voices "
+			"and exact lines. "
 			"Pass all references in one call, in prompt order. "
 			"Images cannot accompany audio/video references. "
 			"Returns a saved local audio file. This tool does not transcribe audio.",

@@ -17,6 +17,7 @@
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
 #include "agent/tools/apply_patch.h"
+#include "agent/tools/audio_gen.h"
 #include "agent/tools/exec_tool.h"
 #include "agent/tools/img_gen.h"
 #include "agent/tools/img_qa.h"
@@ -5599,6 +5600,60 @@ TEST_F(PromptModeTest, MediaLimitsSurviveReplacementWithoutDuplication)
 			EXPECT_EQ(prompt.find(rule), prompt.rfind(rule)) << rule;
 		}
 	}
+}
+
+TEST_F(PromptModeTest, NewAudioPrefersTheEnabledModelEvenWithCustomBehavior)
+{
+	struct model audio = {};
+	std::strcpy(audio.model_id, "doubao-seed-audio-1-5-261128");
+	std::strcpy(audio.api_key, "excluded-audio-credential");
+	ctx->tool_models.audio = &audio;
+	ctx->system_prompt = strdup("Use relevant skills.");
+	ASSERT_NE(ctx->system_prompt, nullptr);
+	ASSERT_EQ(exec_tool_init(&tools, tctx, nullptr), NB_OK);
+	ASSERT_EQ(react_run(ctx, "Create an instrumental score.", nullptr, nullptr), NB_OK);
+	ASSERT_NE(capt->system_prompt, nullptr);
+	EXPECT_EQ(strstr(capt->system_prompt, "audio_gen"), nullptr);
+
+	ASSERT_EQ(audio_gen_init(&tools, &audio, tctx), NB_OK);
+	for (int replace : {0, 1}) {
+		ctx->system_prompt_replace = replace;
+		ASSERT_EQ(react_run(ctx, "Create an instrumental score.", nullptr, nullptr), NB_OK);
+		ASSERT_NE(capt->system_prompt, nullptr);
+		const std::string prompt = capt->system_prompt;
+		const auto custom = prompt.find(ctx->system_prompt);
+		ASSERT_NE(custom, std::string::npos);
+		for (const auto *rule : {"use audio_gen first", "use its configured model",
+					 "user requests a different method", "existing audio"}) {
+			EXPECT_LT(prompt.find(rule), custom) << rule;
+			EXPECT_EQ(prompt.find(rule), prompt.rfind(rule)) << rule;
+		}
+
+		ASSERT_NE(capt->tool_descs, nullptr);
+		for (const auto *hidden : {audio.model_id, audio.api_key}) {
+			EXPECT_EQ(prompt.find(hidden), std::string::npos);
+			EXPECT_EQ(strstr(capt->tool_descs, hidden), nullptr);
+		}
+
+		EXPECT_NE(strstr(capt->tool_descs, "audio_gen:"), nullptr);
+		EXPECT_NE(strstr(capt->tool_descs, "A prompt alone"), nullptr);
+		EXPECT_NE(strstr(capt->tool_descs, "instrumental music"), nullptr);
+		EXPECT_NE(strstr(capt->tool_descs, "no dialogue"), nullptr);
+		EXPECT_EQ(strstr(capt->tool_descs, "pure music is unsupported"), nullptr);
+		EXPECT_EQ(strstr(capt->tool_descs, "Seed Audio"), nullptr);
+	}
+
+	const std::string guidance = capt->system_prompt;
+	std::strcpy(audio.model_id, "ep-selected-audio");
+	ASSERT_EQ(react_run(ctx, "Make another version.", nullptr, nullptr), NB_OK);
+	ASSERT_NE(capt->system_prompt, nullptr);
+	EXPECT_EQ(guidance, capt->system_prompt);
+	ASSERT_EQ(tool_disable(&tools, "audio_gen"), NB_OK);
+	ASSERT_EQ(react_run(ctx, "Mix existing audio.", nullptr, nullptr), NB_OK);
+	ASSERT_NE(capt->system_prompt, nullptr);
+	EXPECT_EQ(strstr(capt->system_prompt, "audio_gen"), nullptr);
+	ASSERT_NE(capt->tool_descs, nullptr);
+	EXPECT_EQ(strstr(capt->tool_descs, "audio_gen:"), nullptr);
 }
 
 TEST_F(PromptModeTest, CoreContractsSurviveReplacementWithoutDuplication)

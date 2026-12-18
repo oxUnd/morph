@@ -68,9 +68,10 @@ Do not assume an older installed binary supports unreleased source changes.
   and support keyboard navigation.
   Generation parameters use model-specific presets and recommended defaults;
   audio target lengths are approximate, and audio has no image size control.
-- Audio generation with `audio_gen` and `[model.audio]`: `*morph-model-audio*`.
-  Use the Ark Seed Audio 1.5 adapter; see the configuration reference for supported
-  inputs and the separate legacy OpenSpeech protocol.
+- For new music, speech, sound effects or ambience, use the configured
+  `audio_gen` first. Instrumental music needs no dialogue. See
+  [Seed Audio generation](references/configuration.md#seed-audio-generation)
+  and `*morph-model-audio*` for configuration, references and editing guidance.
 - CLI media, playback, video recovery and scripting use `*morph-cli-media*`,
   `*morph-tool-recovery*` and [CLI media and recovery](references/configuration.md#cli-media-and-recovery).
   Repeat `/attach <path>` before a message. Use `/attach --clear` to discard

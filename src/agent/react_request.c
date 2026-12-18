@@ -222,6 +222,23 @@ static int append_media_profiles(struct react_context *ctx, nb_buf *buf, int vid
 	return NB_OK;
 }
 
+static int append_audio_guidance(struct react_context *ctx, nb_buf *buf)
+{
+	if (!react_has_active_tool(ctx, "audio_gen") ||
+	    !agent_control_tool_allowed(ctx->agents, ctx->agent_id, "audio_gen"))
+		return NB_OK;
+
+	nb_buf_append_cstr(buf,
+		"For new audio (music, songs, narration, dialogue, effects or ambience), "
+		"use audio_gen first unless the user requests a different method. "
+		"Let the tool use its configured model unless the user or workflow "
+		"specifies a selection. Do not write or run scripts to synthesize a "
+		"substitute by default. Use media tools to inspect references or to "
+		"trim, sync, mix or reuse existing audio. If generation fails, report "
+		"the error and ask before switching methods.\n");
+	return nb_buf_ok(buf) ? NB_OK : NB_ERR_NOMEM;
+}
+
 char *react_system_prompt_create(struct react_context *ctx)
 {
 	nb_buf buf NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -235,7 +252,8 @@ char *react_system_prompt_create(struct react_context *ctx)
 	if (rc != 0)
 		return NULL;
 
-	if (append_media_profiles(ctx, &buf, 0) || append_media_profiles(ctx, &buf, 1))
+	if (append_media_profiles(ctx, &buf, 0) || append_media_profiles(ctx, &buf, 1) ||
+	    append_audio_guidance(ctx, &buf))
 		return NULL;
 
 	if (ctx->tool_runtime.append_instructions) {
