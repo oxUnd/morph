@@ -36,12 +36,13 @@ Do not assume an older installed binary supports unreleased source changes.
 
 ## Routing
 
-- For standalone Homebrew installation, the macOS **Web Service** tab, service
-  status, ports and logs, read `*morph-web-macos*` in `morph-fastcgi.txt`.
+- For standalone Homebrew installation, **Start Web**, **Stop Web**, the macOS
+  status popover, automatic ports and logs, read `*morph-web-macos*` in `morph-fastcgi.txt`.
 - Read `*morph-web-maintenance*` in `morph-fastcgi.txt` and `web-maintenance.md`
   when moving a Web workspace, repairing memory bindings, or diagnosing an old
   session that opens but fails with `operation not permitted` after relocation.
-- First run, onboarding, and the macOS launcher’s Terminal tab (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
+- For the **Updates…** check in Morph.app, Homebrew versions and local builds, read `*morph-quickstart*` in `morph.txt`.
+- First run, onboarding, and the macOS launcher’s terminal settings (remembered choice of Kitty, iTerm2 or Ghostty, with a Kitty single-window profile, remembered config, native path chooser, system file sheets and grouped Keychain credential form): `*morph-quickstart*`.
 - Config paths, database storage, sections, keys, and models: `*morph-config*`,
   `*morph-models*`.
 - Testing local image generation, mock vision checks with `img_qa` and video tools with mixed references uses
@@ -375,8 +376,10 @@ Do not assume an older installed binary supports unreleased source changes.
 - Do not invent model IDs, capability support, token limits, or prices. Preserve
   a user's deployment/endpoint ID; setup defaults and hand-written defaults can differ.
 - Use `api_key_env` in examples. CLI users export it before launch. The macOS
-  App checks one grouped Keychain item's nonsecret metadata and asks for missing
-  keys; upgrading from old per-key storage requires entering keys once. It never
+  app combines terminal and Web config names in one **API Keys** form and
+  checks one Keychain item's name metadata. **Save Keys** saves edits.
+  **Start Web** loads matching keys before starting FastCGI. Restart Web
+  to apply changes. Upgrading from per-key storage requires re-entry. It never
   reads or changes the old `morphctl.*` items. On Launch, it reads the bundle at
   most once and passes required keys in memory; the terminal helper never queries
   Keychain. Keep signing identity stable across updates. Setup also permits a

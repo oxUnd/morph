@@ -8,10 +8,11 @@ import json
 import os
 from pathlib import Path
 import signal
-import socket
 import subprocess
 import sys
 import time
+
+from morph_web_ports import HOST, RELAY_PORT, WEB_PORT, start_on_free_ports
 
 
 PACKAGE = Path(__file__).resolve().parent
@@ -20,9 +21,8 @@ RUN = ROOT / "run"
 LOG = ROOT / "log"
 STATE = RUN / "homebrew.json"
 SOCKET = RUN / "fastcgi.sock"
-HOST = "127.0.0.1"
 COMPONENTS = ("nginx", "canvas", "fastcgi")
-DEFAULTS = {"port": 8080, "relay": 5184, "processes": {}}
+DEFAULTS = {"port": WEB_PORT, "relay": RELAY_PORT, "processes": {}}
 
 
 def endpoint(state):
@@ -132,7 +132,7 @@ http {{
     return [PACKAGE / "bin/nginx", "-p", ROOT, "-e", LOG / "nginx-error.log", "-c", config]
 
 
-def start(state):
+def start(state, credentials):
     live = running(state)
     if live:
         if len(live) == len(COMPONENTS) and healthy(state):
@@ -140,30 +140,29 @@ def start(state):
         raise RuntimeError("Service partially running or unhealthy. Check logs before restarting.")
     if not STATE.exists() and any((ROOT / path).exists() for path in ("web.db", "current", "nginx.conf")):
         raise RuntimeError("Existing Web installation. Use its original service script.")
-    configure_ports(state)
     if len(os.fsencode(SOCKET)) >= 104 or any(c in str(SOCKET) for c in '"$\\\n'):
         raise ValueError("Unsupported Unix socket path")
-    commands = service_commands(state)
-    launch(state, commands)
-
-
-def configure_ports(state):
+    preferred = {}
     for key, variable in [("port", "MORPH_WEB_PORT"), ("relay", "MORPH_CANVAS_PORT")]:
-        port = int(os.environ.get(variable, state[key]))
-        if not 1 <= port <= 65535:
+        value = os.environ.get(variable)
+        if value is not None and (not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 65535):
             raise ValueError(f"Invalid {variable}")
-        with socket.socket() as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                probe.bind((HOST, port))
-            except OSError as error:
-                raise RuntimeError(f"Cannot bind {HOST}:{port}: {error}") from error
-        state[key] = port
-    if state["port"] == state["relay"]:
-        raise ValueError("Web and Canvas need different ports")
+        preferred[key] = int(value) if value is not None else state[key]
+
+    def attempt(ports):
+        candidate = dict(ports, processes={})
+        commands = service_commands(candidate, credentials)
+        # Mark ownership before the backend creates web.db. Only a healthy
+        # launch commits the new port choices and process identities.
+        if not STATE.exists():
+            save(state)
+        launch(candidate, commands)
+        state.update(candidate)
+
+    start_on_free_ports(preferred, attempt)
 
 
-def service_commands(state):
+def service_commands(state, credentials):
     config = ROOT / "config.toml"
     if not config.exists():
         with config.open("x") as stream:
@@ -171,6 +170,7 @@ def service_commands(state):
                          'api_base = "https://api.openai.com/v1"\napi_key_env = "OPENAI_API_KEY"\n')
     basic = {k: os.environ[k] for k in ("HOME", "USER", "TMPDIR", "LANG", "PATH") if k in os.environ}
     backend = dict(os.environ)
+    backend.update(credentials)
     backend.pop("MORPH_FCGI_TRUST_HDR", None)
     backend.update(MORPH_FCGI_LISTEN=f"unix:{SOCKET}", MORPH_FCGI_CONFIG=str(config),
                    MORPH_FCGI_DB=str(ROOT / "web.db"), MORPH_FCGI_RUNTIME_DIR=str(ROOT / "runtime"),
@@ -188,8 +188,6 @@ def service_commands(state):
 
 def launch(state, commands):
     children = {}
-    state["processes"] = {}
-    save(state)
     try:
         for name, (command, env) in commands.items():
             with (LOG / "fastcgi.log").open("ab") as log:
@@ -219,13 +217,17 @@ def launch(state, commands):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("start", "stop", "restart", "status"), nargs="?", default="status")
-    action = parser.parse_args().action
+    parser.add_argument("--credentials-stdin", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    action = args.action
+    if args.credentials_stdin and action != "start":
+        parser.error("Credential handoff requires start.")
     os.umask(0o077)
     existing = ROOT / "service"
     if existing.exists() or existing.is_symlink():
         if existing.samefile(__file__):
             raise RuntimeError("Recursive service link")
-        os.execv(existing, [str(existing), action])
+        os.execv(existing, [str(existing), *sys.argv[1:]])
     if action == "status" and not STATE.exists():
         return status(DEFAULTS)
     RUN.mkdir(parents=True, exist_ok=True)
@@ -239,7 +241,11 @@ def main():
         if action == "stop":
             return 0
         if action != "status":
-            start(state)
+            credentials = {}
+            if args.credentials_stdin:
+                from morph_config_env import web_credentials
+                credentials = web_credentials(ROOT / "config.toml", sys.stdin.buffer)
+            start(state, credentials)
         return status(state)
 
 
@@ -248,7 +254,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         message = f"morph-web: {error}"
-        if sys.argv[1:] in (["start"], ["restart"]) and LOG.is_dir():
+        if sys.argv[1:2] in (["start"], ["restart"]) and LOG.is_dir():
             with (LOG / "fastcgi.log").open("a") as log:
                 print(message, file=log)
         sys.exit(message)

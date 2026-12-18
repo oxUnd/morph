@@ -92,16 +92,16 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     let root = NSStackView()
     let setupRoot = NSStackView()
-    let setupActions = NSStackView()
-    let sessionActions = NSStackView()
+    let shared = NSStackView()
+    let actions = NSStackView()
+    let saveKeysButton = NSButton(title: "Save Keys", target: nil, action: nil)
     let pageHost = NSView()
     let setupPage = NSView()
     let sessionPage = NSView()
     let header = NSStackView()
-    let mode = NSSegmentedControl(labels: ["Terminal", "Web Service"], trackingMode: .selectOne,
-                                  target: nil, action: nil)
     let webService: WebServicePanel
-    var showingWeb: Bool { mode.selectedSegment == 1 }
+    let vault: CredentialVault
+    var webSnapshot: ConfigEnvironment?
     let environmentSetup: EnvironmentSetup
     let preferences: UserDefaults
     let configs = NSPopUpButton()
@@ -111,11 +111,15 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     let credentialSummary = NSTextField(labelWithString: "")
     let credentialScroll = NSScrollView()
     let credentialDetails = NSView()
+    let credentialViewport = NSView()
+    lazy var viewportHeight = credentialViewport.heightAnchor.constraint(equalToConstant: 0)
     let configurationMenu = NSPopUpButton(frame: .zero, pullsDown: true)
     let sessionTitle = NSTextField(labelWithString: "Quick Setup")
     let sessionSubtitle = NSTextField(labelWithString: "Preparing your environment.")
     let readyBadge = NSButton(title: "✓  Ready  ⌄", target: nil, action: nil)
     let readyPill = NSStackView()
+    let updates = NSButton(title: "Updates…", target: nil, action: nil)
+    var updateSheet: UpdateSheet?
     var statusIsError = false
     var deletingConfiguration = false
     var editor: ConfigurationEditor?
@@ -157,7 +161,8 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     init(loadConfigurationsOnStart: Bool = true, preferences: UserDefaults = .standard,
-         webService: WebServicePanel = WebServicePanel()) {
+         webService: WebServicePanel = WebServicePanel(), vault: CredentialVault = SystemCredentialVault()) {
+        self.vault = vault
         self.webService = webService
         self.preferences = preferences
         environmentSetup = EnvironmentSetup(preferences: preferences)
@@ -217,44 +222,50 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         readyPill.layer?.cornerRadius = 12
         readyPill.isHidden = true
         readyBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for child in [icon, heading, NSView(), readyPill] { header.addArrangedSubview(child) }
+        updates.controlSize = .small
+        updates.isEnabled = !environmentSetup.preview
+        updates.target = self
+        updates.toolTip = "Check for Morph and FastCGI updates"
+        updates.action = #selector(checkUpdates(_:))
+        for child in [icon, heading, NSView(), updates, readyPill] { header.addArrangedSubview(child) }
         header.orientation = .horizontal
         header.spacing = 12
         header.alignment = .centerY
         header.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(header)
-        mode.selectedSegment = 0
-        mode.target = self
-        mode.action = #selector(changeMode(_:))
-        mode.setAccessibilityLabel("Launcher mode")
-        for index in 0..<mode.segmentCount { mode.setWidth(115, forSegment: index) }
-        mode.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(mode)
-        let service = webService.view
-        service.isHidden = true
-        service.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(service)
+        shared.orientation = .vertical
+        shared.alignment = .leading
+        shared.spacing = 12
+        shared.clipsToBounds = false
+        shared.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(shared)
+        webService.onStart = { [weak self] in self?.prepareKeys(startWeb: true) }
+        webService.onStateChanged = { [weak self] state in
+            guard let self, !self.inspectingCredentials, !self.saving else { return }
+            if state == .running && self.webSnapshot?.fingerprint == "" {
+                // First start has created the standalone controller's configuration.
+                self.refreshCredentials(preservingInputs: true)
+            } else if !self.statusIsError {
+                self.showStatus(self.keyHint)
+            }
+        }
         NSLayoutConstraint.activate([
-            mode.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            mode.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            service.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            service.widthAnchor.constraint(equalTo: header.widthAnchor),
-            service.topAnchor.constraint(equalTo: header.topAnchor),
-            service.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24),
+            shared.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            shared.widthAnchor.constraint(equalTo: header.widthAnchor),
+            shared.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -22),
             header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            header.topAnchor.constraint(equalTo: mode.bottomAnchor, constant: 22),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
             header.widthAnchor.constraint(equalToConstant: 512),
             pageHost.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             pageHost.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             pageHost.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 18),
-            pageHost.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24)])
+            pageHost.bottomAnchor.constraint(equalTo: shared.topAnchor, constant: -16)])
         setupRoot.addArrangedSubview(environmentSetup.view)
         environmentSetup.view.widthAnchor.constraint(equalTo: setupRoot.widthAnchor).isActive = true
         setupCancel.target = self
         setupCancel.action = #selector(cancelLaunch(_:))
         setupCancel.bezelStyle = .rounded
         setupCancel.keyEquivalent = "\u{1b}"
-        addActions([NSView(), setupCancel], to: setupPage, bar: setupActions)
         addFullWidth(environmentSetup.pathsPanel)
         environmentSetup.onChange = { [weak self] in
             self?.environmentChanged()
@@ -311,7 +322,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         let divider = NSBox()
         divider.boxType = .separator
         divider.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        addFullWidth(divider)
+        addShared(divider)
 
         credentialsToggle.bezelStyle = .disclosure
         credentialsToggle.setButtonType(.onOff)
@@ -340,17 +351,36 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         progress.isDisplayedWhenStopped = false
         progress.widthAnchor.constraint(equalToConstant: 16).isActive = true
         progress.heightAnchor.constraint(equalToConstant: 16).isActive = true
-        let disclosure = stack([credentialsToggle, credentialTitle, credentialSummary, NSView(), progress, retry],
+        saveKeysButton.target = self
+        saveKeysButton.action = #selector(saveKeys(_:))
+        saveKeysButton.controlSize = .small
+        let disclosure = stack([credentialsToggle, credentialTitle, credentialSummary, NSView(), progress, saveKeysButton, retry],
                                orientation: .horizontal, spacing: 6)
         disclosure.alignment = .centerY
-        addFullWidth(disclosure)
-        root.setCustomSpacing(8, after: disclosure)
+        addShared(disclosure)
+        shared.setCustomSpacing(6, after: disclosure)
 
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.textColor = .secondaryLabelColor
         status.preferredMaxLayoutWidth = 512
         status.setContentHuggingPriority(.required, for: .vertical)
-        addFullWidth(status)
+        // Keep the form at its full intrinsic size. Only the clipped area and
+        // the window's bottom edge move during a disclosure animation.
+        credentialViewport.wantsLayer = true
+        credentialViewport.clipsToBounds = true
+        addShared(credentialViewport)
+        shared.setCustomSpacing(4, after: credentialViewport)
+        for child in [status, credentialDetails] {
+            credentialViewport.addSubview(child)
+            child.translatesAutoresizingMaskIntoConstraints = false
+            child.leadingAnchor.constraint(equalTo: credentialViewport.leadingAnchor).isActive = true
+            child.trailingAnchor.constraint(equalTo: credentialViewport.trailingAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            viewportHeight,
+            status.topAnchor.constraint(equalTo: credentialViewport.topAnchor),
+            credentialDetails.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 10)
+        ])
         credentialScroll.hasVerticalScroller = true
         credentialScroll.autohidesScrollers = true
         credentialScroll.borderType = .noBorder
@@ -358,24 +388,32 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         credentialScroll.contentView.drawsBackground = false
         detailsHeight = credentialDetails.heightAnchor.constraint(equalToConstant: 0)
         detailsHeight?.isActive = true
-        addFullWidth(credentialDetails)
         credentialDetails.isHidden = true
 
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelLaunch(_:)))
-        cancel.bezelStyle = .rounded
-        cancel.keyEquivalent = "\u{1b}"
+        launchButton.isHidden = true
         launchButton.bezelStyle = .rounded
         launchButton.keyEquivalent = "\r"
         launchButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 112).isActive = true
         launchButton.target = self
         launchButton.action = #selector(launch(_:))
-        addActions([NSView(), cancel, launchButton], to: sessionPage, bar: sessionActions)
+        let bottomDivider = NSBox()
+        bottomDivider.boxType = .separator
+        addShared(bottomDivider)
+        actions.orientation = .horizontal
+        actions.clipsToBounds = false
+        actions.spacing = 8
+        actions.alignment = .centerY
+        for control in [webService.view, NSView(), setupCancel, launchButton] { actions.addArrangedSubview(control) }
+        addShared(actions)
         refreshWorkspace()
         updateLaunchButton()
         fitWindow()
         window.center()
         window.initialFirstResponder = setupCancel
-        if loadConfigurationsOnStart { loadConfigurations() }
+        if loadConfigurationsOnStart {
+            webService.setVisible(true)
+            loadConfigurations()
+        }
         else { configurationsLoaded = true }
     }
 
@@ -394,31 +432,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     }
 
-    func addActions(_ controls: [NSView], to page: NSView, bar: NSStackView) {
-        for control in controls { bar.addArrangedSubview(control) }
-        bar.orientation = .horizontal
-        bar.alignment = .centerY
-        bar.spacing = 8
-        bar.clipsToBounds = false
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        page.addSubview(bar)
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 24),
-            bar.widthAnchor.constraint(equalToConstant: 512),
-            bar.bottomAnchor.constraint(equalTo: page.bottomAnchor)])
-    }
-
-    @objc func changeMode(_ sender: Any?) {
-        header.isHidden = showingWeb
-        pageHost.isHidden = showingWeb
-        webService.view.isHidden = !showingWeb
-        webService.setVisible(showingWeb, environment: environmentSetup.resolvedEnvironment?.values)
-        launchButton.keyEquivalent = showingWeb ? "" : "\r"
-        updateLaunchButton()
-        fitWindow()
-        window.recalculateKeyViewLoop()
-        window.makeFirstResponder(mode)
-        NSAccessibility.post(element: window, notification: .layoutChanged)
+    func addShared(_ view: NSView) {
+        shared.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: shared.widthAnchor).isActive = true
     }
 
     @objc func toggleEnvironment(_ sender: Any?) {
@@ -440,12 +456,11 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         if !environmentSetup.ready {
             pendingSession?.cancel()
             pendingSession = nil
-            requestID = UUID()
             snapshot = nil
-            inspectingCredentials = false
-            progress.stopAnimation(nil)
             presentPage(session: false)
-        } else if configurationsLoaded && snapshot == nil && !inspectingCredentials {
+        }
+        if configurationsLoaded && selectedConfig != nil && !environmentSetup.checking &&
+            snapshot == nil && !inspectingCredentials {
             refreshCredentials(preservingInputs: true)
         }
         updateLaunchButton()
@@ -493,7 +508,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         showingSession = session
         transitioning = true
         updateLaunchButton()
-        if !showingWeb { window.makeFirstResponder(nil) }
+        window.makeFirstResponder(nil)
         let incoming = session ? sessionPage : setupPage
         let outgoing = session ? setupPage : sessionPage
         let direction: CGFloat = session ? 1 : -1
@@ -515,12 +530,13 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             self.sessionTitle.stringValue = session ? "New Session" : "Quick Setup"
             self.sessionSubtitle.stringValue = session ? "Choose a configuration and workspace." : "Preparing your environment."
             self.readyPill.isHidden = !session
+            self.launchButton.isHidden = !session
             self.updateLaunchButton()
             self.fitWindow()
             self.window.recalculateKeyViewLoop()
             let firstResponder = session ? self.configs : self.setupCancel
             self.window.initialFirstResponder = firstResponder
-            if !self.showingWeb && self.window.isKeyWindow { self.window.makeFirstResponder(firstResponder) }
+            if self.window.isKeyWindow { self.window.makeFirstResponder(firstResponder) }
             NSAccessibility.post(element: self.window, notification: .layoutChanged)
         }
     }
@@ -537,17 +553,22 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         guard !transitioning else { return }
         root.layoutSubtreeIfNeeded()
         setupRoot.layoutSubtreeIfNeeded()
-        let height = showingWeb ? 370 : max(396, ceil(max(root.fittingSize.height, setupRoot.fittingSize.height))
-            + ceil(max(setupActions.fittingSize.height, sessionActions.fittingSize.height))
-            + ceil(header.fittingSize.height) + 120)
+        shared.layoutSubtreeIfNeeded()
+        let bodyHeight = ceil((showingSession ? root : setupRoot).fittingSize.height)
+        let base = bodyHeight + ceil(header.fittingSize.height) + ceil(shared.fittingSize.height)
+            - viewportHeight.constant + 76
+        let showMessage = credentialsExpanded || statusIsError || saving || inspectingCredentials
+        let messageHeight = showMessage ? ceil(status.fittingSize.height) + 8 : 0
+        let reveal = messageHeight + (credentialsExpanded ? fieldsContentHeight + 10 : 0)
+        let height = base + reveal
         guard height > 48 && height < 1600 else { return }
         let previous = window.frame
         var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 560, height: height))
         frame.origin = NSPoint(x: previous.minX, y: previous.maxY - frame.height)
-        if previous.size != frame.size {
-            animateWindowFrame(to: frame)
+        if let screen = window.screen, frame.minY < screen.visibleFrame.minY {
+            frame.origin.y = screen.visibleFrame.minY
         }
-        layoutPages()
+        animateWindowFrame(to: frame, reveal: reveal)
     }
 
     func layoutPages() {
@@ -559,36 +580,50 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         hidden.frame = pageHost.bounds.offsetBy(dx: showingSession ? -pageHost.bounds.width : pageHost.bounds.width, dy: 0)
     }
 
-    func animateWindowFrame(to target: NSRect) {
+    func animateWindowFrame(to target: NSRect, reveal: CGFloat) {
         resizeTimer?.invalidate()
         resizeTimer = nil
-        guard window.isVisible else {
-            window.setFrame(target, display: false)
+        let start = window.frame
+        let initialReveal = viewportHeight.constant
+        let motion = window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reveal > 0 { status.isHidden = false }
+        if credentialsExpanded { credentialDetails.isHidden = false }
+
+        func apply(_ owner: LaunchWindow, progress: CGFloat) {
+            func interpolate(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
+                (from + (to - from) * progress).rounded()
+            }
+            let height = interpolate(start.height, target.height)
+            let top = interpolate(start.maxY, target.maxY)
+            owner.viewportHeight.constant = interpolate(initialReveal, reveal)
+            if progress == 1 {
+                owner.status.isHidden = reveal == 0
+                owner.credentialDetails.isHidden = !owner.credentialsExpanded
+            }
+            var frame = target
+            frame.size.height = height
+            frame.origin.y = top - height
+            if frame != owner.window.frame { owner.window.setFrame(frame, display: false) }
+            owner.layoutPages()
+            owner.window.displayIfNeeded()
+        }
+
+        guard motion, start != target || initialReveal != reveal else {
+            apply(self, progress: 1)
             return
         }
-        let start = window.frame
         let begin = CACurrentMediaTime()
-        let duration = 0.22
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-            guard let self = self, self.resizeTimer === timer else {
+            guard let self, self.resizeTimer === timer else {
                 timer.invalidate()
                 return
             }
-            let elapsed = CACurrentMediaTime() - begin
-            let linear = min(1, max(0, elapsed / duration))
-            let progress = linear * linear * (3 - 2 * linear)
-            let height = start.height + (target.height - start.height) * progress
-            let width = start.width + (target.width - start.width) * progress
-            let x = start.minX + (target.minX - start.minX) * progress
-            let y = target.maxY - height
-            self.window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
-            self.layoutPages()
-            if linear >= 1 {
+            let fraction = min(1, (CACurrentMediaTime() - begin) / 0.22)
+            if fraction == 1 {
                 timer.invalidate()
                 self.resizeTimer = nil
-                self.window.setFrame(target, display: true)
-                self.layoutPages()
             }
+            apply(self, progress: fraction * fraction * (3 - 2 * fraction))
         }
         resizeTimer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -597,13 +632,8 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     func showStatus(_ message: String, isError: Bool = false) {
         statusIsError = isError
         status.stringValue = message
-        updateStatusVisibility()
         status.textColor = isError ? .systemRed : .secondaryLabelColor
         fitWindow()
-    }
-
-    func updateStatusVisibility() {
-        status.isHidden = !statusIsError && snapshot != nil && missingNames.isEmpty && !credentialsExpanded && !saving
     }
 
     func loadConfigurations() {
@@ -654,21 +684,25 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func updateLaunchButton() {
-        launchButton.isEnabled = !showingWeb && showingSession && !transitioning && environmentSetup.ready && environmentSetup.terminalApplication != nil && !environmentSetup.preview && !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && missingNames.allSatisfy { name in
+        let editing = fields.values.contains { !$0.stringValue.isEmpty }
+        saveKeysButton.isHidden = !editing
+        saveKeysButton.isEnabled = !saving && !inspectingCredentials
+        webService.startAllowed = configurationsLoaded && !saving && !inspectingCredentials
+        let terminalMissing = missingNames.filter { snapshot?.names.contains($0) == true }
+        launchButton.isEnabled = showingSession && !transitioning && environmentSetup.ready && environmentSetup.terminalApplication != nil && !environmentSetup.preview && !saving && editor == nil && !openingEditor && !deletingConfiguration && snapshot != nil && terminalMissing.allSatisfy { name in
             guard let field = fields[name] else { return false }
             return !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        launchButton.title = fields.values.contains(where: { !$0.stringValue.isEmpty }) ? "Save & Start" : "Start Session"
+        launchButton.title = editing ? "Save & Start" : "Start Session"
     }
 
     func setCredentialsExpanded(_ expanded: Bool) {
         credentialsExpanded = expanded
-        updateStatusVisibility()
         credentialsToggle.state = expanded ? .on : .off
         credentialsToggle.setAccessibilityLabel(expanded ? "Hide API keys" : "Show API keys")
-        credentialDetails.isHidden = !expanded
-        detailsHeight?.constant = expanded ? fieldsContentHeight : 0
-        root.setCustomSpacing(expanded ? 12 : 0, after: status)
+        if !expanded, fields.values.contains(where: { $0.currentEditor() != nil }) {
+            window.makeFirstResponder(credentialsToggle)
+        }
         fitWindow()
     }
 
@@ -694,10 +728,18 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             field.setAccessibilityTitleUIElement(label)
             field.toolTip = missingNames.contains(name) ? name : "Leave blank to keep the saved key."
             field.delegate = self
-            let row = stack([label, field], orientation: .vertical, spacing: 5)
+            let terminal = snapshot?.names.contains(name) == true
+            let web = webSnapshot?.names.contains(name) == true
+            let scope = NSTextField(labelWithString: terminal && web ? "Terminal + Web" : terminal ? "Terminal" : "Web")
+            scope.font = .systemFont(ofSize: 11)
+            scope.textColor = .secondaryLabelColor
+            scope.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let heading = stack([label, NSView(), scope], orientation: .horizontal, spacing: 8)
+            let row = stack([heading, field], orientation: .vertical, spacing: 5)
             row.alignment = .leading
             row.clipsToBounds = false
-            label.widthAnchor.constraint(equalToConstant: 480).isActive = true
+            heading.widthAnchor.constraint(equalToConstant: 480).isActive = true
+            label.preferredMaxLayoutWidth = 366
             field.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
             rows.append([row])
             fields[name] = field
@@ -716,7 +758,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         grid.column(at: 0).xPlacement = .fill
         grid.column(at: 0).width = 480
         let gridHeight = ceil(grid.fittingSize.height)
-        let available = max(96, (window.screen?.visibleFrame.height ?? 800) - 360)
+        let available = max(92, (window.screen?.visibleFrame.height ?? 800) - 442)
         let maximum = min(280, available)
         if gridHeight + 12 <= maximum {
             credentialDetails.addSubview(grid)
@@ -745,80 +787,139 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             fieldsContentHeight = maximum
             document.scroll(NSPoint(x: 0, y: document.bounds.height))
         }
-        detailsHeight?.constant = credentialsExpanded ? fieldsContentHeight : 0
+        detailsHeight?.constant = fieldsContentHeight
         window.recalculateKeyViewLoop()
         fitWindow()
+    }
+
+    private var keyHint: String {
+        let guidance = webService.status.state == .running
+            ? "Restart Web to apply changes." : "Keys apply on the next launch."
+        return "Leave fields blank to keep saved keys. " + guidance
     }
 
     func refreshCredentials(preservingInputs: Bool = false) {
         let drafts = preservingInputs ? fields.mapValues { $0.stringValue } : [:]
         let identifier = UUID()
         requestID = identifier
-        inspectingCredentials = false
         snapshot = nil
-        missingNames = []
-        credentialSummary.stringValue = ""
+        webSnapshot = nil
+        inspectingCredentials = true
         credentialsToggle.isEnabled = false
         credentialTitle.isEnabled = false
-        setCredentialsExpanded(false)
-        renderFields([])
+        credentialSummary.stringValue = ""
+        for field in fields.values { field.isEnabled = false }
         updateLaunchButton()
-        guard environmentSetup.ready else {
-            showStatus("")
-            status.isHidden = true
-            return
+        let config = selectedConfig
+        if let config {
+            preferences.set(config.path, forKey: "lastConfiguration")
+            configs.toolTip = config.path
         }
-        guard !environmentSetup.preview else {
-            showStatus("Preview · session launch is disabled.")
-            return
-        }
-        guard let config = selectedConfig else {
-            showStatus("Choose a configuration to continue.")
-            return
-        }
-        preferences.set(config.path, forKey: "lastConfiguration")
-        configs.toolTip = config.path
         showStatus("Checking saved API keys…")
         progress.startAnimation(nil)
-        inspectingCredentials = true
         retry.isEnabled = false
-        let inspectionEnvironment = environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment
-        let inspectionPython = environmentSetup.pythonPath
+        let environment = environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment
+        let python = environmentSetup.pythonPath
+        let webRoot = webService.root
         credentialQueue.async {
-            let result = Result { () -> (ConfigEnvironment, [String]) in
-                let environment = try inspectConfiguration(config, environment: inspectionEnvironment, python: inspectionPython, cancellation: self.environmentSetup.shellCancellation)
-                return (environment, try missingCredentials(environment.names, vault: SystemCredentialVault()))
-            }
+            let terminal = Result { try config.map { try inspectConfiguration($0, environment: environment, python: python) } }
+            let web = Result { try inspectWebConfiguration(webRoot, environment: environment, python: python) }
+            let names = credentialNames(terminal: try? terminal.get(), web: try? web.get())
+            let metadata = Result { try missingCredentials(names, vault: self.vault) }
             DispatchQueue.main.async {
                 guard self.requestID == identifier else { return }
                 self.inspectingCredentials = false
                 self.progress.stopAnimation(nil)
                 self.retry.isEnabled = true
-                switch result {
-                case .success(let (environment, missing)):
-                    self.snapshot = environment
-                    self.missingNames = missing
-                    self.credentialsToggle.isEnabled = !environment.names.isEmpty
-                    self.credentialTitle.isEnabled = !environment.names.isEmpty
-                    self.credentialSummary.stringValue = environment.names.isEmpty ? "Not required"
-                        : missing.isEmpty ? "✓  \(environment.names.count) saved" : "\(missing.count) required"
-                    self.renderFields(missing + environment.names.filter { !missing.contains($0) }, drafts: drafts)
-                    self.setCredentialsExpanded(!missing.isEmpty)
-                    self.showStatus(environment.names.isEmpty ? "No additional API keys are needed."
-                        : missing.isEmpty ? "Ready to start. Leave saved key fields blank to keep them."
-                        : "Add the missing keys once. They are saved securely in Keychain.")
-                case .failure(let error):
-                    self.showStatus(error.localizedDescription, isError: true)
-                }
+                var errors: [String] = []
+                do { self.snapshot = try terminal.get() }
+                catch { errors.append("Terminal: " + error.localizedDescription) }
+                do { self.webSnapshot = try web.get() }
+                catch { errors.append("Web: " + error.localizedDescription) }
+                do { self.missingNames = try metadata.get() }
+                catch { self.missingNames = names; errors.append(error.localizedDescription) }
+                let missing = self.missingNames
+                self.credentialsToggle.isEnabled = !names.isEmpty
+                self.credentialTitle.isEnabled = !names.isEmpty
+                self.credentialSummary.stringValue = names.isEmpty ? "Not required"
+                    : missing.isEmpty ? "\(names.count) saved" : "\(missing.count) not saved"
+                self.renderFields(missing + names.filter { !missing.contains($0) }, drafts: drafts)
+                let needsInput = missing.contains { self.snapshot?.names.contains($0) == true }
+                let hasDraft = self.fields.values.contains { !$0.stringValue.isEmpty }
+                self.setCredentialsExpanded(needsInput || hasDraft)
+                self.showStatus(errors.isEmpty
+                    ? self.keyHint
+                    : errors.joined(separator: "\n"), isError: !errors.isEmpty)
                 self.updateLaunchButton()
                 self.scheduleSessionPage()
             }
         }
     }
 
-    @objc func configChanged(_ sender: Any?) { refreshCredentials() }
+    @objc func saveKeys(_ sender: Any?) { prepareKeys(startWeb: false) }
+
+    func prepareKeys(startWeb: Bool) {
+        guard !saving, !inspectingCredentials else { return }
+        let values = environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment
+        let python = environmentSetup.pythonPath
+        let root = webService.root
+        let expected = webSnapshot
+        let inputs = fields.mapValues { $0.stringValue }
+        let visibleNames = credentialNames(terminal: snapshot, web: expected)
+        setSaving(true)
+        showStatus(startWeb ? "Preparing Web credentials…" : "Saving API keys…")
+        credentialQueue.async {
+            let result = Result { () -> Data? in
+                let requested: [String]
+                if startWeb {
+                    let current = try inspectWebConfiguration(root, environment: values, python: python)
+                    guard let current, current == expected else {
+                        throw LauncherFailure(message: "Web configuration changed. Refresh API keys and retry.")
+                    }
+                    requested = current.names
+                } else {
+                    requested = []
+                }
+                let credentials = try prepareCredentials(requested, inputs: inputs, vault: self.vault,
+                                                         required: false, saveAlso: visibleNames)
+                guard startWeb, let expected, !credentials.isEmpty else { return nil }
+                return try JSONEncoder().encode(WebCredentialPacket(fingerprint: expected.fingerprint, values: credentials))
+            }
+            DispatchQueue.main.async {
+                self.setSaving(false)
+                switch result {
+                case .success(let packet):
+                    if startWeb { self.webService.run(.start, input: packet) }
+                    if inputs.values.contains(where: { !$0.isEmpty }) {
+                        self.refreshCredentials()
+                    } else {
+                        self.showStatus(self.keyHint)
+                    }
+                case .failure(let error):
+                    self.showStatus(error.localizedDescription, isError: true)
+                }
+            }
+        }
+    }
+
+    @objc func configChanged(_ sender: Any?) { refreshCredentials(preservingInputs: true) }
     @objc func checkAgain(_ sender: Any?) { refreshCredentials(preservingInputs: true) }
     func controlTextDidChange(_ notification: Notification) { updateLaunchButton() }
+
+    @objc func checkUpdates(_ sender: Any?) {
+        guard window.attachedSheet == nil, !saving, !environmentSetup.preview else { return }
+        webService.popover.close()
+        var values = environmentSetup.resolvedEnvironment?.values ?? ProcessInfo.processInfo.environment
+        values["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
+        values["HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK"] = "1"
+        let sheet = UpdateSheet(service: HomebrewUpdates(environment: values, webRoot: webService.root))
+        sheet.onUpgrade = { [weak self] in
+            self?.webService.checkAgain()
+            self?.environmentSetup.check(nil)
+        }
+        updateSheet = sheet
+        sheet.show(in: window)
+    }
 
     func installMenuBar() {
         let bar = NSMenu()
@@ -839,6 +940,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
         }
         let application = menu("Morph")
         item(application, "About Morph", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp)
+        item(application, "Check for Updates…", #selector(checkUpdates(_:)), target: self)
         application.addItem(.separator())
         let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
         let services = NSMenu(title: "Services")
@@ -877,8 +979,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(cancelLaunch(_:)) { return true }
-        if showingWeb && editor == nil { return false }
+        if menuItem.action == #selector(checkUpdates(_:)) { return updates.isEnabled && window.attachedSheet == nil }
         if menuItem.action == #selector(saveConfiguration(_:)) { return editor != nil && editor?.isSaving == false }
         if menuItem.action == #selector(deleteConfiguration(_:)) {
             return selectedConfig != nil && !saving && !picking && !openingEditor && editor == nil && !deletingConfiguration
@@ -939,9 +1040,9 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
 
     func setSaving(_ value: Bool) {
         saving = value
-        mode.isEnabled = !value
         environmentSetup.busy = value
         readyBadge.isEnabled = !value
+        updates.isEnabled = !value && !environmentSetup.preview
         if value { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
         for control in [configs, configurationMenu, change, retry] { control.isEnabled = !value }
         terminalPicker.isEnabled = !value && environmentSetup.ready && environmentSetup.terminalApplications.count > 1
@@ -950,7 +1051,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     @objc func launch(_ sender: Any?) {
-        guard !showingWeb, showingSession, !transitioning, environmentSetup.ready, !environmentSetup.preview, !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
+        guard showingSession, !transitioning, environmentSetup.ready, !environmentSetup.preview, !saving, editor == nil, !openingEditor, let config = selectedConfig, let expected = snapshot else { return }
         guard let terminal = environmentSetup.terminalApplication else {
             showStatus("Choose an installed terminal before starting.", isError: true)
             return
@@ -965,6 +1066,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
             return
         }
         let workspacePath = directory.path
+        let webNames = webSnapshot?.names ?? []
         let inputs = fields.mapValues { $0.stringValue }
         setSaving(true)
         showStatus("Starting Morph…")
@@ -977,7 +1079,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
                 guard try inspectConfiguration(config, environment: resolved.values, python: python, cancellation: self.environmentSetup.shellCancellation) == expected else {
                     throw LauncherFailure(message: "The configuration changed. Click Check again before launching.")
                 }
-                let values = try prepareCredentials(expected.names, inputs: inputs, vault: SystemCredentialVault())
+                let values = try prepareCredentials(expected.names, inputs: inputs, vault: self.vault, saveAlso: webNames)
                 let envelope = LaunchEnvelope(binary: binary,
                     arguments: ["-c", config.path, "-w", workspacePath],
                     fingerprint: expected.fingerprint, environment: values,
@@ -1127,7 +1229,7 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !openingEditor, !deletingConfiguration else { return .terminateCancel }
+        guard !openingEditor, !deletingConfiguration, updateSheet?.upgrading != true else { return .terminateCancel }
         guard let current = editor else { return .terminateNow }
         if current.isSaving { return .terminateCancel }
         DispatchQueue.main.async {
@@ -1144,6 +1246,10 @@ final class LaunchWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSMen
     }
 
     @objc func cancelLaunch(_ sender: Any?) {
+        if webService.popover.isShown && sender as? NSButton === setupCancel {
+            webService.popover.close()
+            return
+        }
         activeHandoff?.cancel()
         NSApplication.shared.terminate(nil)
     }

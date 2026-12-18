@@ -37,6 +37,27 @@ def inspect_config(path):
     return {"names": sorted(names), "fingerprint": hashlib.sha256(source).hexdigest()}
 
 
+def web_credentials(path, stream):
+    """Accept a private launcher handoff only for the inspected Web configuration."""
+    raw = stream.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("Web credential handoff is too large.")
+    try:
+        packet = json.loads(raw)
+        values = packet["values"]
+        fingerprint = packet["fingerprint"]
+        expected = inspect_config(path) if path.exists() else {"names": ["OPENAI_API_KEY"], "fingerprint": ""}
+    except (KeyError, TypeError, ValueError, UnicodeError):
+        raise ValueError("Invalid Web configuration or credential handoff.") from None
+    if fingerprint != expected["fingerprint"]:
+        raise ValueError("Web configuration changed. Refresh API keys and retry.")
+    if not isinstance(values, dict) or not values.keys() <= set(expected["names"]):
+        raise ValueError("Unexpected Web credential names.")
+    if any(not isinstance(v, str) or not v.strip() or "\0" in v for v in values.values()):
+        raise ValueError("Invalid Web credential value.")
+    return values
+
+
 def main():
     try:
         result = inspect_config(sys.argv[1])

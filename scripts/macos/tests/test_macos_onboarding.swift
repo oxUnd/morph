@@ -64,6 +64,13 @@ func terminalSelectionTests(_ preferences: UserDefaults, terminals: [LauncherTer
     precondition(ghosttyArguments.last?.contains("/tmp/handoff.sock") == true)
 }
 
+final class ServiceVault: CredentialVault {
+    var values = ["SHARED": "shared-test", "TERMINAL_ONLY": "private-test"]
+    func storedNames() throws -> Set<String> { Set(values.keys) }
+    func load() throws -> [String: String] { values }
+    func save(_ values: [String: String]) throws { self.values = values }
+}
+
 func webServiceTests(_ preferences: UserDefaults) throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let log = root.appendingPathComponent("log/fastcgi.log")
@@ -74,7 +81,14 @@ func webServiceTests(_ preferences: UserDefaults) throws {
     #!/bin/sh
     cd "$(dirname "$0")" || exit 2
     case "$1" in
-        start) echo started >>log/fastcgi.log ;;
+        start)
+            [ "$2" = --credentials-stdin ] || exit 2
+            data=$(cat)
+            case "$data" in *TERMINAL_ONLY*|*private-test*) exit 2 ;; esac
+            case "$data" in *shared-test*) ;; *) exit 2 ;; esac
+            case "$data" in *web-test*) ;; *) exit 2 ;; esac
+            echo started >>log/fastcgi.log ;;
+        stop) rm -f log/fastcgi.log ;;
         status) ;;
         *) exit 2 ;;
     esac
@@ -86,33 +100,166 @@ func webServiceTests(_ preferences: UserDefaults) throws {
     """
     try fixture.write(to: script, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+    let terminal = root.appendingPathComponent("terminal.toml")
+    let web = root.appendingPathComponent("config.toml")
+    try "api_key_env='SHARED'\n[other]\napi_key_env='TERMINAL_ONLY'".write(
+        to: terminal, atomically: true, encoding: .utf8)
+    try "api_key_env='SHARED'\n[other]\napi_key_env='WEB_ONLY'".write(
+        to: web, atomically: true, encoding: .utf8)
     let service = WebServicePanel(root: root)
-    let controller = LaunchWindow(loadConfigurationsOnStart: false, preferences: preferences, webService: service)
-    controller.mode.selectedSegment = 1
-    controller.changeMode(nil)
+    let vault = ServiceVault()
+    let controller = LaunchWindow(loadConfigurationsOnStart: false, preferences: preferences,
+                                  webService: service, vault: vault)
+    controller.configURLs = [terminal]
+    controller.refreshConfigs(selecting: terminal)
+    service.setVisible(true)
+    defer { service.setVisible(false) }
+    controller.refreshCredentials()
     precondition(!controller.environmentSetup.ready && !controller.launchButton.isEnabled)
-    precondition(controller.pageHost.isHidden && !service.view.isHidden)
+    precondition(!controller.pageHost.isHidden && !service.view.isHidden)
     precondition(controller.validateMenuItem(NSMenuItem(title: "Quit",
         action: #selector(LaunchWindow.cancelLaunch(_:)), keyEquivalent: "q")))
-    runUntil { service.status.state == .stopped }
-    precondition(service.action.isEnabled && !service.log.isEnabled)
+    runUntil { service.status.state == .stopped && !controller.inspectingCredentials }
+    precondition(controller.fields.keys.sorted() == ["SHARED", "TERMINAL_ONLY", "WEB_ONLY"])
+    precondition(controller.missingNames == ["WEB_ONLY"])
+    precondition(service.action.isEnabled && !service.log.isEnabled && service.stop.isHidden)
+    controller.fields["WEB_ONLY"]?.stringValue = "web-test"
+    controller.saveKeys(nil)
+    runUntil { !controller.saving && !controller.inspectingCredentials }
+    precondition(vault.values["WEB_ONLY"] == "web-test" && controller.missingNames.isEmpty)
     service.action.performClick(nil)
-    precondition(service.status.state == .starting && !service.action.isEnabled)
     runUntil { service.status.state == .running }
     precondition(service.address.stringValue == "http://127.0.0.1:18080")
     precondition(service.log.isEnabled && service.action.title == "Open Web")
+    precondition(!service.stop.isHidden && service.stop.isEnabled)
     precondition(service.fastcgi.stringValue.contains("999996"))
-    service.checkAgain()
-    runUntil { service.refresh.isEnabled }
+    controller.window.orderFront(nil)
+    runUntil { controller.resizeTimer == nil }
+    let compact = controller.window.frame
+    let title = controller.credentialTitle
+    func checkAnchor() -> CGFloat {
+        let point = title.convert(NSPoint.zero, to: nil)
+        return controller.window.convertPoint(toScreen: point).y
+    }
+    let anchor = checkAnchor()
+    controller.setCredentialsExpanded(true)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+    precondition(abs(checkAnchor() - anchor) <= 1)
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        precondition(controller.viewportHeight.constant > 0 &&
+                     controller.viewportHeight.constant < controller.fieldsContentHeight)
+    }
+    controller.setCredentialsExpanded(false)
+    controller.setCredentialsExpanded(true)
+    runUntil { controller.resizeTimer == nil }
+    precondition(abs(checkAnchor() - anchor) <= 1)
+    precondition(controller.window.frame.height > compact.height && !controller.credentialDetails.isHidden)
+    controller.setCredentialsExpanded(false)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+    precondition(abs(checkAnchor() - anchor) <= 1)
+    runUntil { controller.resizeTimer == nil }
+    precondition(controller.window.frame == compact && controller.credentialDetails.isHidden)
+    let hitArea = service.indicator.superview!
+    hitArea.updateTrackingAreas()
+    let details = service.popover.contentViewController!.view
+    func track(_ view: NSView, inside: Bool) {
+        let event = NSEvent.enterExitEvent(with: inside ? .mouseEntered : .mouseExited,
+            location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window!.windowNumber,
+            context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+        if inside { view.mouseEntered(with: event) } else { view.mouseExited(with: event) }
+    }
+    precondition(hitArea.trackingAreas.contains { $0.options.contains(.mouseEnteredAndExited) })
+    track(hitArea, inside: true)
+    runUntil { service.popover.isShown }
+    track(hitArea, inside: false)
+    track(details, inside: true)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.42))
+    precondition(service.popover.isShown && service.stop.window === details.window)
+    track(details, inside: false)
+    runUntil { !service.popover.isShown }
+    controller.window.orderOut(nil)
     let history = try String(contentsOf: log, encoding: .utf8)
     precondition(history == "started\n")
-    controller.mode.selectedSegment = 0
-    controller.changeMode(nil)
-    precondition(service.view.isHidden && !controller.pageHost.isHidden)
+    service.checkAgain()
+    service.run(.stop)
+    runUntil { service.status.state == .stopped }
+    precondition(service.action.title == "Start Web" && service.stop.isHidden)
+    try "api_key_env='CHANGED'".write(to: web, atomically: true, encoding: .utf8)
+    service.action.performClick(nil)
+    runUntil { !controller.saving }
+    precondition(controller.statusIsError && service.status.state == .stopped)
+    precondition(!FileManager.default.fileExists(atPath: log.path))
     let malformed = "nginx 20\ncanvas 21\nfastcgi 22\nhttp://example.com:9000 healthy\n"
     precondition(WebServiceStatus.parse(Data(malformed.utf8), exitCode: 0).state == .unhealthy)
     precondition(WebServiceStatus.parse(Data("fastcgi 22\n".utf8), exitCode: 1).state == .unhealthy)
     precondition(WebServiceStatus.parse(Data(), exitCode: 1).state == .failed)
+}
+
+func packageUpdateTests() throws {
+    let tagged = #"  url "https://github.com/oxUnd/morph/archive/refs/tags/v0.5.3.tar.gz""#
+    precondition(MorphPackage.release(in: tagged) == "0.5.3")
+    precondition(MorphPackage.release(in: #"  version "0.5.3.2""#) == "0.5.3.2")
+    precondition(MorphPackage.release(in: "invalid\n  resource x\n  version \"1.2.3\"") == nil)
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+    let bin = root.appendingPathComponent("bin")
+    let opt = root.appendingPathComponent("opt")
+    for dir in [bin, opt] { try files.createDirectory(at: dir, withIntermediateDirectories: true) }
+    defer { try? files.removeItem(at: root) }
+    let brew = bin.appendingPathComponent("brew")
+    let calls = root.appendingPathComponent("calls")
+    let script = """
+    #!/bin/sh
+    cd "$(dirname "$0")/.." || exit 1
+    if [ "$1" = --prefix ]; then pwd -P; exit 0; fi
+    echo "$*" >>calls
+    if [ "$1" = upgrade ]; then ln -sfn ../0.5.10 opt/morph; fi
+    """
+    try script.write(to: brew, atomically: true, encoding: .utf8)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: brew.path)
+    let updates = HomebrewUpdates(environment: ["PATH": bin.path + ":/usr/bin:/bin"], webRoot: root)
+    precondition(updates.localVersion(.web, prefix: root, latest: "0.5.3").installed == nil)
+    for version in ["0.5.9", "0.5.10"] {
+        let directory = root.appendingPathComponent(version)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        try #"{"source":{"tap":"oxund/morph"}}"#.write(to: directory.appendingPathComponent("INSTALL_RECEIPT.json"),
+                                                       atomically: true, encoding: .utf8)
+    }
+    try files.createSymbolicLink(atPath: opt.appendingPathComponent("morph").path,
+                                 withDestinationPath: "../0.5.9")
+    let update = updates.localVersion(.cli, prefix: root, latest: "0.5.10")
+    precondition(update.outdated && update.installed == "0.5.9")
+    let conflict = bin.appendingPathComponent("morph")
+    try "local".write(to: conflict, atomically: true, encoding: .utf8)
+    do {
+        try updates.upgrade(update)
+        preconditionFailure("A conflicting local command must not be overwritten")
+    } catch { precondition(!files.fileExists(atPath: calls.path)) }
+    try files.removeItem(at: conflict)
+    try files.createSymbolicLink(atPath: opt.appendingPathComponent("morph-fastcgi").path,
+                                 withDestinationPath: "../0.5.9")
+    let web = root.appendingPathComponent("0.5.9/morph-web")
+    try """
+        #!/bin/sh
+        echo 'nginx 999998'
+        echo 'canvas 999997'
+        echo 'fastcgi 999996'
+        echo 'http://127.0.0.1:38271 healthy'
+        """.write(to: web, atomically: true, encoding: .utf8)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: web.path)
+    try files.createSymbolicLink(at: bin.appendingPathComponent("morph-web"), withDestinationURL: web)
+    let webUpdate = updates.localVersion(.web, prefix: root, latest: "0.5.10")
+    precondition(webUpdate.outdated && !webUpdate.local && !webUpdate.linkConflict)
+    do {
+        try updates.upgrade(webUpdate)
+        preconditionFailure("Running services must not be upgraded")
+    } catch {
+        precondition(error.localizedDescription.contains("Stop Web") && !files.fileExists(atPath: calls.path))
+    }
+    try updates.upgrade(update)
+    let history = try String(contentsOf: calls, encoding: .utf8)
+    precondition(history == "update\nupgrade --formula oxund/morph/morph\n")
+    precondition(!updates.localVersion(.cli, prefix: root, latest: "0.5.10").outdated)
 }
 
 @main
@@ -131,6 +278,7 @@ struct OnboardingTests {
                              applicationURL: URL(fileURLWithPath: "/tmp/Test Apps/iTerm.app")),
             LauncherTerminal(bundleIdentifier: "com.mitchellh.ghostty", name: "Ghostty",
                              applicationURL: URL(fileURLWithPath: "/tmp/Test Apps/Ghostty.app"))]
+        try packageUpdateTests()
         try webServiceTests(preferences)
         try terminalSelectionTests(preferences, terminals: terminals)
         let reopenedPreferences = UserDefaults(suiteName: suiteName)!
@@ -143,7 +291,7 @@ struct OnboardingTests {
         precondition(controller.sessionPage.isHidden)
         precondition(!controller.launchButton.isEnabled)
         precondition(controller.environmentSetup.pathsPanel.isHidden)
-        precondition(controller.setupActions.frame.minY == 0)
+        precondition(controller.pageHost.frame.minY > controller.shared.frame.maxY)
         let originalFrame = window.frame
         window.orderFront(nil)
 
@@ -158,13 +306,14 @@ struct OnboardingTests {
         precondition(window.frame == originalFrame)
         precondition(!controller.launchButton.isEnabled)
         runUntil { controller.showingSession && !controller.transitioning }
-        precondition(controller.window === window)
-        precondition(window.frame == originalFrame)
+        runUntil { controller.resizeTimer == nil }
+        precondition(controller.window === window && window.frame.maxY == originalFrame.maxY)
+        let compactFrame = window.frame
         precondition(controller.setupPage.isHidden)
         precondition(!controller.sessionPage.isHidden)
         precondition(controller.sessionPage.frame == controller.pageHost.bounds)
-        precondition(controller.sessionActions.frame.minY == 0)
-        precondition(controller.root.frame.minY >= controller.sessionActions.frame.maxY + 18)
+        precondition(controller.pageHost.frame.minY > controller.shared.frame.maxY)
+        precondition(controller.webService.view.superview === controller.actions)
         precondition(controller.sessionTitle.stringValue == "New Session")
         precondition(!controller.readyPill.isHidden)
         controller.snapshot = ConfigEnvironment(names: [], fingerprint: "onboarding-test")
@@ -209,7 +358,8 @@ struct OnboardingTests {
         controller.inspectingCredentials = false
         controller.scheduleSessionPage()
         runUntil { controller.showingSession && !controller.transitioning }
-        precondition(window.frame == originalFrame)
+        runUntil { controller.resizeTimer == nil }
+        precondition(window.frame == compactFrame)
 
         /* Reduced motion fades in place and still hides the outgoing controls. */
         controller.presentPage(session: false, reduceMotion: true)

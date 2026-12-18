@@ -1,9 +1,11 @@
 import AppKit
 
 struct WebServiceStatus: Equatable {
-    enum State { case checking, missing, stopped, starting, running, unhealthy, failed }
+    enum State { case checking, missing, stopped, starting, stopping, running, unhealthy, failed }
 
-    let state: State
+    enum Operation: String { case start, stop, status }
+
+    var state: State
     var address: URL?
     var processes: [String: Int32] = [:]
     var ports: [String: Int] = [:]
@@ -35,14 +37,19 @@ struct WebServiceStatus: Equatable {
         return Self(state: state, address: address, processes: processes)
     }
 
-    static func check(root: URL, environment: [String: String], start: Bool) throws -> Self {
+    static func check(root: URL, environment: [String: String], operation: Operation,
+                      input: Data? = nil) throws -> Self {
         let local = root.appendingPathComponent("service")
         guard let path = launcherExecutable("morph-web", configured: local.path, environment: environment) else {
             return Self(state: .missing)
         }
-        let (output, code) = try captureLauncherProbe(
-            arguments: ["--execute-probe", path, start ? "start" : "status"],
-            environment: environment, timeout: start ? 60 : 10)
+        var arguments = ["--execute-probe", path, operation.rawValue]
+        if operation == .start && input != nil { arguments.append("--credentials-stdin") }
+        let (output, code) = try captureLauncherProbe(arguments: arguments, environment: environment,
+            timeout: operation == .stop ? 100 : operation == .start ? 60 : 10, input: input)
+        if operation == .stop || (operation == .start && code != 0) {
+            return try check(root: root, environment: environment, operation: .status)
+        }
         var result = parse(output, exitCode: code)
         // Older installations only print the HTTP address. Read actual listeners by PID.
         for name in ["fastcgi", "canvas"] {
@@ -60,9 +67,29 @@ struct WebServiceStatus: Equatable {
     }
 }
 
+private final class ServiceHoverView: NSView {
+    var onHover: ((Bool) -> Void)?
+    private var tracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let options: NSTrackingArea.Options = [.activeAlways, .inVisibleRect, .enabledDuringMouseDrag,
+                                              .mouseEnteredAndExited]
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+}
+
 final class WebServicePanel: NSObject {
-    let view = NSView()
-    let action = NSButton(title: "Start Service", target: nil, action: nil)
+    let view = NSStackView()
+    let action = NSButton(title: "Start Web", target: nil, action: nil)
+    let indicator = NSButton()
+    let stop = NSButton(title: "Stop Web", target: nil, action: nil)
     let log = NSButton(title: "View Log", target: nil, action: nil)
     let refresh = NSButton()
     let stateLabel = NSTextField(labelWithString: "Checking…")
@@ -72,20 +99,62 @@ final class WebServicePanel: NSObject {
     let nginx = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
     let root: URL
+    let popover = NSPopover()
     var environment: [String: String]?
+    var onStart: (() -> Void)?
+    var startAllowed = true { didSet { updateButtons() } }
     private(set) var status = WebServiceStatus(state: .checking)
     private var timer: Timer?
     private var checking = false
-    private var startFailed = false
+    private var queued: (WebServiceStatus.Operation, Data?)?
+    var onStateChanged: ((WebServiceStatus.State) -> Void)?
+    private var lastFailure: String?
+    private var dismiss: DispatchWorkItem?
+    private var pinned = false
     private let installCommand = "brew install oxund/morph/morph-fastcgi"
     private var logURL: URL { root.appendingPathComponent("log/fastcgi.log") }
 
     init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".morph/web")) {
         self.root = root
         super.init()
-        let title = NSTextField(labelWithString: "FastCGI Server")
-        title.font = .systemFont(ofSize: 19, weight: .semibold)
-        stateLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        action.target = self
+        action.action = #selector(performAction)
+        action.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+        action.imagePosition = .imageLeading
+        action.imageScaling = .scaleProportionallyDown
+        action.widthAnchor.constraint(greaterThanOrEqualToConstant: 136).isActive = true
+        stop.target = self
+        stop.action = #selector(confirmStop)
+        indicator.imageScaling = .scaleProportionallyDown
+        indicator.isBordered = false
+        indicator.target = self
+        indicator.action = #selector(showDetails)
+        let hitArea = ServiceHoverView()
+        hitArea.addSubview(indicator)
+        indicator.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
+        hitArea.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        hitArea.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        hitArea.onHover = { [weak self] inside in self?.hover(inside) }
+        view.orientation = .horizontal
+        view.alignment = .centerY
+        view.spacing = 4
+        view.clipsToBounds = false
+        for control in [action, hitArea] { view.addArrangedSubview(control) }
+        buildPopover()
+        render(status)
+    }
+
+    private func buildPopover() {
+        let content = ServiceHoverView(frame: NSRect(x: 0, y: 0, width: 338, height: 228))
+        content.onHover = { [weak self] inside in self?.hover(inside) }
+        let controller = NSViewController()
+        controller.view = content
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.animates = false
+        let title = NSTextField(labelWithString: "Web Service")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        stateLabel.font = .systemFont(ofSize: 12, weight: .medium)
         refresh.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh status")
         refresh.isBordered = false
         refresh.toolTip = "Refresh status"
@@ -94,90 +163,137 @@ final class WebServicePanel: NSObject {
         refresh.action = #selector(checkAgain)
         let header = NSStackView(views: [title, NSView(), stateLabel, refresh])
         header.alignment = .centerY
-
         let rows = [("Web address", address), ("FastCGI", fastcgi), ("Nginx", nginx), ("Canvas relay", canvas)]
         let grid = NSGridView(views: rows.map { name, value -> [NSView] in
             let label = NSTextField(labelWithString: name)
             label.textColor = .secondaryLabelColor
+            label.font = .systemFont(ofSize: 12)
             value.setAccessibilityLabel(name)
             value.isSelectable = true
-            value.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+            value.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             return [label, value]
         })
-        grid.columnSpacing = 20
-        grid.rowSpacing = 15
-        grid.column(at: 0).width = 100
+        grid.columnSpacing = 12
+        grid.rowSpacing = 8
+        grid.column(at: 0).width = 84
         grid.column(at: 1).xPlacement = .fill
         grid.rowAlignment = .firstBaseline
-        let box = NSBox()
-        box.titlePosition = .noTitle
-        box.contentViewMargins = NSSize(width: 16, height: 16)
-        box.contentView = grid
-        detail.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 12)
-        detail.preferredMaxLayoutWidth = 512
+        detail.preferredMaxLayoutWidth = 302
         detail.isSelectable = true
         log.target = self
         log.action = #selector(openLog)
         log.toolTip = logURL.path
-        action.target = self
-        action.action = #selector(performAction)
-        action.widthAnchor.constraint(greaterThanOrEqualToConstant: 112).isActive = true
-        let buttons = NSStackView(views: [log, NSView(), action])
-        buttons.clipsToBounds = false
-        for element in [header, box, detail, buttons] {
-            view.addSubview(element)
+        let footer = NSStackView(views: [log, NSView(), stop])
+        footer.alignment = .centerY
+        for element in [header, grid, detail, footer] {
+            content.addSubview(element)
             element.translatesAutoresizingMaskIntoConstraints = false
-            element.leadingAnchor.constraint(equalTo: view.leadingAnchor).isActive = true
-            element.trailingAnchor.constraint(equalTo: view.trailingAnchor).isActive = true
+            element.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18).isActive = true
+            element.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18).isActive = true
         }
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: view.topAnchor),
-            box.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 18),
-            box.heightAnchor.constraint(equalToConstant: 158),
-            detail.topAnchor.constraint(equalTo: box.bottomAnchor, constant: 14),
-            buttons.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            grid.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16),
+            detail.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 14),
+            footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -15)
         ])
-        render(status)
+    }
+
+    private func hover(_ inside: Bool) {
+        dismiss?.cancel()
+        if inside {
+            if !popover.isShown { showDetails(nil) }
+        } else if !pinned {
+            let work = DispatchWorkItem { [weak self] in self?.popover.close() }
+            dismiss = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        }
+    }
+
+    @objc func showDetails(_ sender: Any?) {
+        dismiss?.cancel()
+        guard indicator.window?.isVisible == true else { return }
+        if popover.isShown && pinned && sender != nil {
+            pinned = false
+            popover.close()
+            return
+        }
+        pinned = sender != nil
+        if !popover.isShown {
+            popover.show(relativeTo: indicator.bounds, of: indicator, preferredEdge: .minY)
+        }
     }
 
     func setVisible(_ visible: Bool, environment: [String: String]? = nil) {
         timer?.invalidate()
         timer = nil
         self.environment = environment
-        action.keyEquivalent = visible ? "\r" : ""
-        guard visible else { return }
-        run(start: false)
+        guard visible else { popover.close(); return }
+        run(.status)
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            self?.run(start: false)
+            self?.run(.status)
         }
     }
 
-    @objc func checkAgain() { run(start: false) }
+    @objc func checkAgain() {
+        lastFailure = nil
+        run(.status)
+    }
 
-    func run(start: Bool) {
-        guard !checking else { return }
+    func run(_ operation: WebServiceStatus.Operation, input: Data? = nil) {
+        // A click during a periodic check must survive the in-flight result.
+        if checking {
+            if operation != .status && ![.starting, .stopping].contains(status.state) {
+                queued = (operation, input)
+            }
+            return
+        }
         checking = true
         refresh.isEnabled = false
-        if status.state == .stopped { action.isEnabled = false }
-        if start {
-            startFailed = false
-            render(WebServiceStatus(state: .starting))
+        if operation != .status {
+            lastFailure = nil
+            var pending = status
+            pending.state = operation == .start ? .starting : .stopping
+            render(pending)
         }
         let values = environment ?? ProcessInfo.processInfo.environment
         let root = self.root
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = (try? WebServiceStatus.check(root: root, environment: values, start: start))
+            let result = (try? WebServiceStatus.check(root: root, environment: values,
+                                                      operation: operation, input: input))
                 ?? WebServiceStatus(state: .failed)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 self.checking = false
                 self.refresh.isEnabled = true
-                if start { self.startFailed = result.state != .running }
-                if result.state == .running { self.startFailed = false }
+                if let (command, packet) = self.queued {
+                    self.queued = nil
+                    let canStart = command == .start && result.state == .stopped
+                    let canStop = command == .stop && result.processes == self.status.processes
+                    if canStart || canStop {
+                        self.run(command, input: packet)
+                        return
+                    }
+                }
+                if operation != .status {
+                    let success = operation == .start ? result.state == .running : result.state == .stopped
+                    self.lastFailure = success ? nil : "Could not \(operation.rawValue) the service. Check the log and refresh."
+                }
+                if operation == .status && result.state != self.status.state { self.lastFailure = nil }
+                let previous = self.status.state
                 self.render(result)
+                if result.state != previous { self.onStateChanged?(result.state) }
+                if operation != .status && self.lastFailure != nil { self.showDetails(self) }
             }
         }
+    }
+
+    private func updateButtons() {
+        action.isEnabled = [.running, .missing, .unhealthy, .failed].contains(status.state) ||
+            (status.state == .stopped && startAllowed)
+        stop.isHidden = status.processes.isEmpty
+        stop.isEnabled = [.running, .unhealthy].contains(status.state)
     }
 
     private func render(_ result: WebServiceStatus) {
@@ -186,19 +302,30 @@ final class WebServicePanel: NSObject {
         switch result.state {
         case .checking: appearance = ("Checking…", .secondaryLabelColor, "Checking local processes and the Web API.")
         case .starting: appearance = ("Starting…", .systemOrange, "Waiting for the Web API and Canvas relay.")
-        case .running: appearance = ("Running", .systemGreen, "The service stays running when you close Morph.")
-        case .stopped: appearance = ("Stopped", .secondaryLabelColor, "Start the local Web console with your Web configuration.")
-        case .unhealthy: appearance = ("Unhealthy", .systemOrange, "Check the service log before restarting any processes.")
-        case .failed: appearance = ("Check failed", .systemRed, "Could not check the service. Refresh or inspect the service log.")
-        case .missing:
-            appearance = ("Not installed", .secondaryLabelColor,
-                          "Install with Homebrew, then refresh.\n" + installCommand)
+        case .stopping: appearance = ("Stopping…", .systemOrange, "Waiting for the service to shut down.")
+        case .running: appearance = ("Running", .systemGreen, "Closing Morph leaves the service running.")
+        case .stopped: appearance = ("Stopped", .secondaryLabelColor, "Start Web automatically finds free local ports.")
+        case .unhealthy: appearance = ("Unhealthy", .systemOrange, "Check the log before restarting the service.")
+        case .failed: appearance = ("Check failed", .systemRed, "Could not check the service. Refresh or inspect the log.")
+        case .missing: appearance = ("Not installed", .secondaryLabelColor, "Install with Homebrew, then refresh.\n" + installCommand)
         }
         stateLabel.stringValue = appearance.0
         stateLabel.textColor = appearance.1
-        detail.stringValue = startFailed ? "Startup failed. Check the service log and available ports, then retry." : appearance.2
-        detail.textColor = startFailed ? .systemRed : .secondaryLabelColor
-        address.stringValue = result.address?.absoluteString ?? "—"
+        let symbol: String
+        switch result.state {
+        case .stopped, .missing: symbol = "circle"
+        case .checking, .starting, .stopping: symbol = "clock.fill"
+        case .unhealthy, .failed: symbol = "exclamationmark.circle.fill"
+        case .running: symbol = "circle.fill"
+        }
+        indicator.image = NSImage(systemSymbolName: lastFailure == nil ? symbol : "exclamationmark.circle.fill",
+                                  accessibilityDescription: "Web status")
+        indicator.contentTintColor = lastFailure == nil ? appearance.1 : .systemRed
+        let statusDescription = lastFailure ?? appearance.0
+        indicator.setAccessibilityLabel("Web service: " + statusDescription + ". Show details")
+        detail.stringValue = lastFailure ?? appearance.2
+        detail.textColor = lastFailure == nil ? .secondaryLabelColor : .systemRed
+        address.stringValue = result.state == .stopped ? "—" : result.address?.absoluteString ?? "—"
         for (name, field) in [("fastcgi", fastcgi), ("nginx", nginx), ("canvas", canvas)] {
             guard let pid = result.processes[name] else {
                 field.stringValue = [.unhealthy, .stopped].contains(result.state) ? "Stopped" : "—"
@@ -207,24 +334,48 @@ final class WebServicePanel: NSObject {
             let port = name == "nginx" ? result.address?.port : result.ports[name]
             let socket = name == "fastcgi" && FileManager.default.fileExists(
                 atPath: root.appendingPathComponent("run/fastcgi.sock").path)
-            let transport = port.map { "   ·   Port \($0)" } ?? (socket ? "   ·   Unix socket" : "")
+            let transport = port.map { "  ·  Port \($0)" } ?? (socket ? "  ·  Unix socket" : "")
             field.stringValue = "PID \(pid)" + transport
         }
         log.isEnabled = FileManager.default.isReadableFile(atPath: logURL.path)
-        action.title = result.state == .running ? "Open Web" : result.state == .missing ? "Copy Install Command" : "Start Service"
-        action.isEnabled = [.stopped, .running, .missing].contains(result.state)
+        switch result.state {
+        case .running: action.title = "Open Web"
+        case .starting: action.title = "Starting Web…"
+        case .stopping: action.title = "Stopping Web…"
+        case .missing: action.title = "Copy Web Install Command"
+        case .failed, .unhealthy: action.title = "Check Web"
+        default: action.title = "Start Web"
+        }
+        updateButtons()
     }
 
     @objc func performAction() {
         switch status.state {
-        case .stopped: run(start: true)
+        case .stopped: onStart?()
         case .running:
             if let url = status.address { NSWorkspace.shared.open(url) }
+        case .failed, .unhealthy:
+            showDetails(self)
         case .missing:
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(installCommand, forType: .string)
             action.title = "Copied"
         default: break
+        }
+    }
+
+    @objc func confirmStop() {
+        guard let window = view.window, !status.processes.isEmpty else { return }
+        popover.close()
+        let observed = status.processes
+        let alert = NSAlert()
+        alert.messageText = "Stop Web service?"
+        alert.informativeText = "Active requests will be interrupted and browser sessions will disconnect."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Stop Web").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertSecondButtonReturn, self.status.processes == observed else { return }
+            self.run(.stop)
         }
     }
 

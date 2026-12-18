@@ -88,9 +88,17 @@ installation action. Check Again refreshes the status asynchronously.
 When ready, the completed steps remain visible briefly, then the page slides
 left to New Session without closing or repositioning the window. Configuration
 scanning and saved-key checks finish before the session form appears. The page
-transition keeps the window size fixed; larger key forms and expanded details
-resize it smoothly. With macOS Reduce Motion enabled, the pages crossfade.
-Action buttons stay at the bottom of each page.
+transition keeps the window size fixed until the slide finishes. The window
+then fits the visible form. With macOS Reduce Motion enabled, the pages
+crossfade. The shared API Keys form and launch controls stay below both pages.
+Click Updates… or choose Morph > Check for Updates… to compare Homebrew
+installations with releases in the oxund/morph tap on GitHub. Checking does
+not install anything. Update… asks for confirmation before refreshing
+Homebrew and upgrading the chosen formula and its dependencies. The app
+checks the installed version again afterwards. Local builds and the launcher
+itself are managed separately. An update is blocked if a local command
+occupies the Homebrew link. For Web see |morph-web-macos| in morph-fastcgi.txt.
+
 A compact Ready status appears beside the New Session heading.
 Click Ready to expand or collapse the environment details. The panel shows the
 selected Homebrew, Morph and Python executable paths, the selected terminal
@@ -147,14 +155,15 @@ The launcher displays each full credential variable name above its input; long
 names wrap instead of being truncated. Overflowing forms reserve space for
 focus rings and scroll focused inputs into view during keyboard navigation.
 
-Selecting a config parses all nonempty api_key_env entries in its TOML tables
-and arrays. Duplicate names share one key. The app silently checks only the
-variable-name metadata of one grouped Keychain item. It does not read secret
-values or allow authentication dialogs during this check. If all required keys
-are stored, the form starts collapsed; any missing key expands it. Click the
-heading to toggle. The window shrinks/grows with the form, keeping its top edge
-fixed. The scrollbar appears only for overflowing fields. Existing-key fields
-are optional replacements: blank keeps the saved value.
+The API Keys form combines nonempty api_key_env names from the selected
+terminal config and ~/.morph/web/config.toml, including nested tables and
+arrays. Each name appears once, labelled Terminal, Web or Terminal + Web.
+See |morph-web-macos| in morph-fastcgi.txt for the Web launch workflow.
+The app checks only the variable-name metadata of one grouped Keychain item
+without reading secrets or requesting authentication. Missing terminal keys
+expand the form. Web-only keys do not block Start Session. Click API Keys to
+toggle the form. Leave fields blank to retain saved values. Save Keys appears
+when editing and saves changes without starting a session.
 
 All App API keys are stored together in one encrypted generic-password item:
 service morph.app.credentials.v1, account current username. Variable names are
@@ -164,9 +173,9 @@ deleted. They remain usable by morphctl; App edits do not update old CLI entries
 
 Clicking Start Session validates missing/replacement inputs, reads the existing bundle
 at most once and writes one updated bundle only if values changed. Initial setup
-needs no secret read. Literal api_key without api_key_env needs no Keychain
-access. Parse/read/save failures stop launch. The refresh button retries. Saved values
-remain available if opening the terminal fails.
+needs no secret read. A literal api_key requires no Keychain entry. Errors
+reading the selected config or saving credentials stop launch. The refresh
+button retries. Saved values remain available if opening the terminal fails.
 
 Only the selected config's required credentials are passed in memory over a
 one-use Unix socket in a private directory. Peers verify the user, executable
@@ -177,7 +186,7 @@ or cancellation. Values never enter arguments, regular files, TOML, App resource
 logs or preferences. Preferences remember only the config path and selected
 terminal identifier.
 
-After Start Session, Keychain may require unlocking or app-access approval for that
+Saving or launching may require Keychain unlocking or app-access approval for the
 single credential bundle. The App no longer reads separate items per API key.
 Keep its bundle identifier and signing identity stable across updates. The
 builder chooses a unique Developer ID Application identity, or a unique Apple

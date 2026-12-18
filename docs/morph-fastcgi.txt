@@ -7,7 +7,7 @@ configuration, models, tools and permissions, see morph.txt |morph|.
 ==============================================================================
 FASTCGI WEB ADAPTER				*morph-fastcgi*
 
-For standalone Homebrew installation and the Web Service tab in Morph.app,
+For standalone Homebrew installation and the Start Web control in Morph.app,
 see |morph-web-macos|.
 
 Build the optional server with -DBUILD_FASTCGI=ON, libfcgi and libuv 1.44 or
@@ -1790,34 +1790,48 @@ Morph CLI and has its own JavaScript runner, resources and Web assets.
 	morph-web status
 
 Skip the trust command on older Homebrew versions without it. Open the reported
-address (default http://127.0.0.1:8080) and complete account setup on first use.
-The morph-fastcgi executable speaks FastCGI. Use morph-web for the local HTTP
-gateway, backend and Canvas relay together. Check for active work before
-morph-web stop, morph-web restart or a package upgrade. Stop before upgrading,
-then start again to use matching binaries and Web assets.
+address and complete account setup on first use. The morph-fastcgi executable
+speaks FastCGI. Use morph-web for the gateway, backend and Canvas relay together.
+Check for active work before stopping or restarting. Stop before upgrading and
+start again afterwards to use matching binaries and Web assets.
 
-In Morph.app choose Web Service. This tab works independently of Terminal setup,
-including on a Mac with no Morph CLI or supported terminal. Start Service runs
-the local service in the background. The tab refreshes every five seconds and
-shows the address, process IDs and listening ports. Open Web opens the healthy
-console in your browser. View Log opens ~/.morph/web/log/fastcgi.log in TextEdit.
-Closing Morph.app leaves the service running. If some components are down, check
-the logs before restarting. A pending first account setup is a healthy state.
+Morph.app's Updates… sheet lists morph-fastcgi separately from morph. Stop
+a Homebrew-managed Web service before upgrading and start it again afterwards.
+An independent ~/.morph/web/service deployment keeps its own release. See
+|morph-quickstart| in morph.txt for the shared update workflow.
+
+In Morph.app, click Start Web in the bottom row, then Open Web. The Web
+control remains available during terminal setup. Closing the app leaves the
+service running. Hover over the status symbol or click it to keep details
+open. The panel shows the address, process IDs, ports or Unix socket and
+refreshes every five seconds. View Log opens ~/.morph/web/log/fastcgi.log in
+TextEdit. Stop Web asks for confirmation before interrupting active requests.
+If a component fails, inspect the log, stop remaining components and start
+again. A pending first account setup is a healthy state.
 
 A fresh installation uses ~/.morph/web for config.toml, web.db, runtime/,
 output/, log/ and run/. It creates a minimal OpenAI text configuration if
-config.toml is absent. Configure models there and export the api_key_env values
-in the launching shell or login environment. The Terminal tab's config choice
-and Keychain form are independent. Restart the service to pick up changes.
-Nginx and the Canvas relay listen on loopback. FastCGI uses a private Unix
-socket. Override the two TCP ports on start when the defaults are occupied.
+config.toml is absent. The terminal configuration picker does not change this
+file. For the shared API Keys form see |morph-quickstart| in morph.txt.
+Start Web rechecks the Web config and reads matching saved keys before launch.
+The controller checks the config fingerprint and sets those variables in the
+FastCGI environment only. Saved keys override existing values for this launch.
+Unsaved keys can come from the service environment. Stop Web and Start Web
+to pick up changes. Direct morph-web starts use the existing environment
+without reading the app's Keychain item.
 
-	MORPH_WEB_PORT=8081 MORPH_CANVAS_PORT=5185 morph-web start
+Fresh installs prefer http://127.0.0.1:38271 for Web and loopback port 38281
+for Canvas. FastCGI uses a private Unix socket. If a port is busy, the helper
+tries nearby ports, then asks the OS for a free port. It remembers successful
+choices under run/. Optional preferences for a standalone start are
 
-The helper remembers the ports under run/. For an existing installation with
-~/.morph/web/service, both the launcher and morph-web use that executable's
-start and status commands. The helper also delegates stop and restart. Existing
-release links, environment files, configuration and storage remain in place.
+	MORPH_WEB_PORT=38275 MORPH_CANVAS_PORT=38285 morph-web start
+
+For an existing installation with ~/.morph/web/service, the launcher and
+morph-web use that controller. Its port policy and support for the private
+credential handoff depend on its version. Update an older controller before
+using saved keys. Existing release links, environment files, configuration
+and storage remain in place.
 Do not start a second backend on the same database. See |morph-web-maintenance|
 before migrating an older installation.
 

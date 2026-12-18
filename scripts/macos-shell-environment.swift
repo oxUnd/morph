@@ -109,8 +109,28 @@ func handleShellEnvironmentMode(_ arguments: [String]) throws -> Bool {
     return false
 }
 
+/* Queue a bounded private request before exec. No process arguments, environment
+   snapshot or temporary file contains the Keychain payload. */
+private func launcherInput(_ data: Data) throws -> FileHandle {
+    var pair: [Int32] = [-1, -1]
+    guard data.count <= 65536, socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+        throw LauncherFailure(message: "Could not create a private service channel.")
+    }
+    let reader = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
+    defer { Darwin.close(pair[1]) }
+    var capacity = Int32(131072)
+    guard fcntl(pair[0], F_SETFD, FD_CLOEXEC) == 0,
+          fcntl(pair[1], F_SETFD, FD_CLOEXEC) == 0,
+          setsockopt(pair[1], SOL_SOCKET, SO_SNDBUF, &capacity, socklen_t(MemoryLayout.size(ofValue: capacity))) == 0,
+          data.withUnsafeBytes({ Darwin.send(pair[1], $0.baseAddress, $0.count, MSG_DONTWAIT) }) == data.count else {
+        throw LauncherFailure(message: "Could not send the service credentials.")
+    }
+    return reader
+}
+
 /* No EOF wait: a startup script may leave descendants holding stdout open. */
 func captureLauncherProbe(arguments: [String], environment: [String: String], timeout: Double,
+                          input: Data? = nil,
                           cancellation: ShellProbeCancellation = ShellProbeCancellation()) throws -> (Data, Int32) {
     guard let helper = Bundle.main.executableURL else {
         throw LauncherFailure(message: "The environment helper is unavailable.")
@@ -125,7 +145,7 @@ func captureLauncherProbe(arguments: [String], environment: [String: String], ti
     child.arguments = arguments
     child.environment = environment
     child.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-    child.standardInput = FileHandle.nullDevice
+    child.standardInput = try input.map(launcherInput) ?? FileHandle.nullDevice
     child.standardOutput = pipe
     child.standardError = FileHandle.nullDevice
     let completed = DispatchSemaphore(value: 0)

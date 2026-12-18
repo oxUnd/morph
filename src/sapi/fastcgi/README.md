@@ -7,7 +7,7 @@ It speaks FastCGI, not HTTP: put nginx, Apache or another FastCGI gateway in
 front of it. The supplied Web application consumes this API.
 
 On macOS, `brew install oxund/morph/morph-fastcgi` installs the standalone
-console. Use `morph-web start` or the **Web Service** tab in Morph.app.
+console. Use `morph-web start` or click **Start Web** in Morph.app.
 See `*morph-web-macos*` in the [Web manual](../../../docs/morph-fastcgi.txt)
 for setup, status checks and existing deployments.
 

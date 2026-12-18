@@ -12,12 +12,19 @@ configuration key. It follows the latest turn or the turn being browsed in histo
 
 On macOS, after building, run `python3 scripts/create-macos-app.py --binary
 build/bin/morph --output ~/Applications/Morph.app` from the checkout. Omit `--binary build/bin/morph` for a launcher
-without a fixed CLI path. For the independent **Web Service** tab, Homebrew
-installation, ports and log file, see `*morph-web-macos*` in `morph-fastcgi.txt`.
-A new `morph-web` installation uses `~/.morph/web/config.toml`. Changing the
-Terminal selection does not change Web credentials or configuration.
+without a fixed CLI path. For **Start Web**, **Open Web**, automatic port
+selection and the status popover with **View Log** and **Stop Web**, see
+`*morph-web-macos*` in `morph-fastcgi.txt`. Start Web rechecks
+`~/.morph/web/config.toml` and supplies its matching saved keys to FastCGI
+before launch. Stop and start Web to apply changes to an existing process.
 
-The **Terminal** tab scans `~/.morph/*.toml` and remembers the last selected config,
+**Updates…** compares installed `morph` and `morph-fastcgi` Homebrew versions
+with the oxund/morph tap on GitHub. **Update…** requires confirmation. Stop
+Homebrew Web before upgrading it. The launcher identifies local builds and
+blocks upgrades that would replace a local command. It does not update itself
+or a separate Web release. See `*morph-quickstart*` in `morph.txt`.
+
+The launcher scans `~/.morph/*.toml` and remembers the last terminal config,
 including files chosen with Choose Configuration…. Initially `config.toml` is selected when
 available. Workspace defaults to `~/Work`; Choose… selects or creates a folder.
 Start Session passes the choices as `-c` and `-w`; Cancel exits.
@@ -30,13 +37,13 @@ falls back in Kitty → iTerm2 → Ghostty order. Ready shows the selected termi
 path, and Start Session opens that terminal. Check Again refreshes the installed
 terminal list.
 
-The App parses all nonempty `api_key_env` entries in the selected TOML's tables
-and arrays, deduplicating names. It silently checks only variable-name metadata
-in one Keychain item. This check neither reads secrets nor permits authentication
-dialogs. If all names are stored, the form starts collapsed; missing names expand
-it. The heading toggles it, the window shrinks/grows with a fixed top edge, and
-scrollbars appear only for overflow. Existing-key fields are optional replacements;
-leave blank to retain the saved value.
+**API Keys** combines all nonempty `api_key_env` entries from the selected
+terminal config and the Web config, including nested tables and arrays. Each
+name appears once with a Terminal, Web or Terminal + Web label. The app checks
+Keychain name metadata without reading secrets or asking for authentication.
+Missing terminal keys expand the form. Web-only keys do not block a terminal
+session. Click the heading to toggle the form. Leave saved fields blank to
+retain existing values. **Save Keys** saves edits without starting a process.
 
 The single encrypted generic-password item uses service `morph.app.credentials.v1`
 and the current username as account. Only variable names are nonsecret metadata.
@@ -45,12 +52,12 @@ Old `morphctl.*` entries are deliberately not read, migrated, changed or deleted
 the CLI can still use them. App key edits do not update those old entries.
 
 On Start Session, validate inputs, read the existing bundle at most once, merge changes
-and save one bundle if needed. A new bundle requires no secret read. Configs with
-literal `api_key` and no `api_key_env` bypass Keychain entirely. Parse/read/save
-failures stop launch; The refresh button retries. Saved changes remain if terminal
+and save one bundle if needed. A new bundle requires no secret read. Literal `api_key`
+values require no Keychain entry. A terminal config error or failure to read
+or save required keys stops launch. The refresh button retries. Saved changes remain if terminal
 startup subsequently fails. Only required variables are passed to Morph.
 
-The App sends credentials through a one-use Unix socket in a private directory.
+For Start Session, the app sends credentials through a one-use Unix socket in a private directory.
 Both peers check user, executable path and code-signing identity; the helper also
 checks the config fingerprint. It exports the received values and execs Morph
 without querying Keychain. The App waits for acknowledgement. Timeouts and
@@ -103,9 +110,9 @@ installation action. Check Again refreshes the status asynchronously.
 When ready, the completed steps remain visible briefly, then the page slides
 left to New Session without closing or repositioning the window. Configuration
 scanning and saved-key checks finish before the session form appears. The page
-transition keeps the window size fixed; larger key forms and expanded details
-resize it smoothly. With macOS Reduce Motion enabled, the pages crossfade.
-Action buttons stay at the bottom of each page.
+transition keeps the window size fixed until the slide finishes. The window
+then fits the visible form. With macOS Reduce Motion enabled, the pages
+crossfade. The shared API Keys form and launch controls stay below both pages.
 A compact Ready status appears beside the New Session heading.
 Click Ready to expand or collapse the environment details. The panel shows the
 selected Homebrew, Morph and Python executable paths, the selected terminal

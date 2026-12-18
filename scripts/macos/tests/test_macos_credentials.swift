@@ -83,6 +83,17 @@ func vaultTests() throws {
     for index in 0..<100 { many.values["PROVIDER_\(index)_KEY"] = "test-placeholder" }
     _ = try prepareCredentials(many.values.keys.sorted(), inputs: [:], vault: many)
     precondition(many.reads == 1 && many.writes == 0)
+    let shared = FakeVault()
+    let terminal = try prepareCredentials(["SHARED", "TERM_ONLY"],
+        inputs: ["SHARED": literal, "TERM_ONLY": "terminal", "WEB_ONLY": "web", "OTHER": "ignored"],
+        vault: shared, saveAlso: ["WEB_ONLY"])
+    precondition(terminal == ["SHARED": literal, "TERM_ONLY": "terminal"])
+    precondition(shared.values["OTHER"] == nil && shared.writes == 1)
+    let web = try prepareCredentials(["SHARED", "WEB_ONLY", "OPTIONAL"], inputs: [:],
+                                     vault: shared, required: false)
+    precondition(web == ["SHARED": literal, "WEB_ONLY": "web"] && shared.reads == 1)
+    let fallback = try prepareCredentials(["OPTIONAL"], inputs: [:], vault: shared, required: false)
+    precondition(fallback.isEmpty && shared.reads == 1)
     let query = SystemCredentialVault().metadataQuery()
     precondition(query[kSecReturnData as String] == nil)
     precondition(query[kSecReturnAttributes as String] as? Bool == true)

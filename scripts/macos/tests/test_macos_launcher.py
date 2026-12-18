@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Launcher regressions using temporary configs and a fake credential store."""
+import io
 import json
+import socket
 from pathlib import Path
 import plistlib
 import shutil
@@ -11,8 +13,10 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-INSPECTOR = ROOT / "scripts/macos-config-env.py"
-inspect_config = runpy.run_path(str(INSPECTOR))["inspect_config"]
+INSPECTOR = ROOT / "scripts/morph_config_env.py"
+inspector = runpy.run_path(str(INSPECTOR))
+inspect_config = inspector["inspect_config"]
+ports = runpy.run_path(str(ROOT / "scripts/morph_web_ports.py"))
 choose_signing_identity = runpy.run_path(str(ROOT / "scripts/create-macos-app.py"))["choose_signing_identity"]
 
 
@@ -69,6 +73,60 @@ api_key_env = ""
                 self.assertEqual(result.stderr, "")
 
 
+    def test_web_handoff_is_bound_to_web_config(self):
+        def payload(values, fingerprint=""):
+            return io.BytesIO(json.dumps(dict(fingerprint=fingerprint, values=values)).encode())
+
+        read = inspector["web_credentials"]
+        first = {"OPENAI_API_KEY": "first"}
+        self.assertEqual(read(self.config, payload(first)), first)
+        self.config.write_text('api_key_env = "WEB_KEY"')
+        digest = inspect_config(self.config)["fingerprint"]
+        values = {"WEB_KEY": "web-placeholder"}
+        self.assertEqual(read(self.config, payload(values, digest)), values)
+        for packet in (payload(first, digest), payload(values), payload({"WEB_KEY": " "}, digest),
+                       io.BytesIO(b"{" + b"x" * 65536), payload({"WEB_KEY": 1}, digest)):
+            with self.assertRaises(ValueError):
+                read(self.config, packet)
+
+
+class ListenerTests(unittest.TestCase):
+    def test_conflicts_duplicates_and_reserved_preferences(self):
+        with socket.socket() as busy, socket.socket() as available:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen()
+            available.bind(("127.0.0.1", 0))
+            free = available.getsockname()[1]
+            available.close()
+            port = busy.getsockname()[1]
+            result = ports["select_ports"]({"port": port, "relay": free, "fastcgi": free})
+            self.assertEqual(result["relay"], free)
+            self.assertNotIn(port, result.values())
+            self.assertEqual(len(set(result.values())), 3)
+            self.assertTrue(38271 <= result["port"] <= 38280)
+            self.assertTrue(38291 <= result["fastcgi"] <= 38300)
+            for invalid in (0, -1, 65536, True):
+                with self.assertRaises(ValueError):
+                    ports["select_ports"]({"port": invalid})
+
+    def test_retry_only_on_lost_listener(self):
+        attempts = []
+        with socket.socket() as raced:
+            def launch(selected):
+                attempts.append(selected)
+                if len(attempts) == 1:
+                    raced.bind(("127.0.0.1", selected["port"]))
+                    raced.listen()
+                    raise RuntimeError("bind failed")
+                raise RuntimeError("bad config")
+
+            with self.assertRaisesRegex(RuntimeError, "bad config"):
+                ports["start_on_free_ports"]({"port": 38271, "relay": 38281}, launch)
+        self.assertEqual(len(attempts), 2)
+        self.assertNotEqual(attempts[0]["port"], attempts[1]["port"])
+        self.assertEqual(attempts[0]["relay"], attempts[1]["relay"])
+
+
 class SigningTests(unittest.TestCase):
     def test_stable_identity_selection_and_no_silent_adhoc_fallback(self):
         development = "A" * 40
@@ -97,6 +155,7 @@ class NativeLauncherTests(unittest.TestCase):
                 plistlib.dump({"CFBundleExecutable": binary.name,
                                "CFBundleIdentifier": "com.morph.onboarding-tests",
                                "CFBundlePackageType": "APPL"}, stream)
+            shutil.copy2(INSPECTOR, resources / INSPECTOR.name)
             shutil.copy2(ROOT / "scripts/macos-kitty.conf", resources / "macos-kitty.conf")
             (resources / "launch-morph.sh").write_text("#!/bin/sh\nexit 1\n")
             subprocess.run(["/usr/bin/xcrun", "swiftc", "-warnings-as-errors",
@@ -105,12 +164,13 @@ class NativeLauncherTests(unittest.TestCase):
                             str(ROOT / "scripts/macos-credentials.swift"),
                             str(ROOT / "scripts/macos-handoff.swift"),
                             str(ROOT / "scripts/macos-web-service.swift"),
+                            str(ROOT / "scripts/macos-updates.swift"),
                             str(ROOT / "scripts/macos-config-editor.swift"),
                             str(ROOT / "scripts/macos-shell-environment.swift"),
                             str(Path(__file__).with_name("test_macos_onboarding.swift")),
                             "-o", str(binary)], check=True)
             subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-            subprocess.run([str(binary)], check=True, timeout=15)
+            subprocess.run([str(binary)], check=True, timeout=25)
 
     def test_fake_keychain_and_packaged_run_mode(self):
         with tempfile.TemporaryDirectory(prefix="morph-native-test-") as directory:

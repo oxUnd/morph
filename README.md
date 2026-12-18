@@ -111,7 +111,7 @@ turn; Ctrl+C cancels it. See the [user manual](docs/morph.txt) for all commands.
 ## macOS launcher
 
 Build Morph.app with Swift from Xcode Command Line Tools and Python ≥ 3.11.
-The **Terminal** tab uses Kitty, iTerm2 or Ghostty. Omit `--binary build/bin/morph`
+The launcher opens terminal sessions in Kitty, iTerm2 or Ghostty. Omit `--binary build/bin/morph`
 to build the launcher without a local CLI binary.
 
 ```sh
@@ -119,13 +119,16 @@ python3 scripts/create-macos-app.py --binary build/bin/morph --output ~/Applicat
 open ~/Applications/Morph.app
 ```
 
-The launcher selects a configuration and workspace and manages API credentials
-in Keychain for terminal sessions. See the [manual](docs/morph.txt) for signing options.
+Choose the terminal configuration and workspace in the launcher. **API Keys**
+combines the selected configuration and `~/.morph/web/config.toml` in one
+Keychain form. Shared variable names need one entry. **Updates…** checks
+Homebrew versions for both `morph` and `morph-fastcgi`. See the
+[manual](docs/morph.txt) for signing options.
 
-The **Web Service** tab works independently. Install the standalone Web console
-with `brew install oxund/morph/morph-fastcgi`, then click **Start Service** or run
-`morph-web start`. The tab shows the address, ports and process status.
-**View Log** opens the service log in TextEdit. See the
+Install the standalone Web console with `brew install oxund/morph/morph-fastcgi`.
+Click **Start Web** in the same window, then **Open Web**. Hover over or click
+the status symbol for ports, process IDs, **View Log** and **Stop Web**.
+The service tries free local ports automatically. See the
 [Web manual](docs/morph-fastcgi.txt) for Homebrew trust and configuration.
 
 ## Windows

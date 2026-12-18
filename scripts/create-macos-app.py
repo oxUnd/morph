@@ -72,11 +72,12 @@ def main():
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", "-framework", "AppKit",
                     "-framework", "Security", str(source), str(credentials), str(handoff),
                     str(Path(__file__).with_name("macos-web-service.swift")),
+                    str(Path(__file__).with_name("macos-updates.swift")),
                     str(Path(__file__).with_name("macos-config-editor.swift")),
                     str(Path(__file__).with_name("macos-shell-environment.swift")),
                     "-o", str(executable)], check=True)
-    shutil.copy2(Path(__file__).with_name("macos-config-env.py"),
-                 resources / "macos-config-env.py")
+    shutil.copy2(Path(__file__).with_name("morph_config_env.py"),
+                 resources / "morph_config_env.py")
     shutil.copy2(Path(__file__).with_name("macos-kitty.conf"),
                  resources / "macos-kitty.conf")
     shutil.copy2(Path(__file__).resolve().parent.parent / "misc/macos/starter-config.toml",
@@ -90,7 +91,7 @@ def main():
     info = dict(CFBundleIdentifier="com.morph.terminal-launcher",
                 CFBundleName="Morph", CFBundleDisplayName="Morph",
                 CFBundleExecutable="Morph", CFBundlePackageType="APPL",
-                CFBundleVersion="6", CFBundleShortVersionString="2.3",
+                CFBundleVersion="7", CFBundleShortVersionString="2.4",
                 MorphExecutable=str(binary) if binary else "",
                 MorphHomebrewFormula=args.formula,
                 MorphPythonExecutable=sys.executable,

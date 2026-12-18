@@ -64,7 +64,7 @@ func inspectConfiguration(_ url: URL, environment: [String: String] = ProcessInf
                           python selectedPython: String? = nil,
                           cancellation: ShellProbeCancellation = ShellProbeCancellation()) throws -> ConfigEnvironment {
     guard let python = selectedPython ?? launcherPythonExecutable(environment: environment, cancellation: cancellation),
-          let script = Bundle.main.url(forResource: "macos-config-env", withExtension: "py") else {
+          let script = Bundle.main.url(forResource: "morph_config_env", withExtension: "py") else {
         throw LauncherFailure(message: "The bundled configuration inspector is missing.")
     }
     let (data, status) = try captureLauncherProbe(arguments: ["--execute-probe", python, script.path, url.path],
@@ -162,29 +162,51 @@ func missingCredentials(_ names: [String], vault: CredentialVault) throws -> [St
     return names.filter { !stored.contains($0) }
 }
 
-func prepareCredentials(_ names: [String], inputs: [String: String], vault: CredentialVault) throws -> [String: String] {
-    if names.isEmpty { return [:] }
-    let required = Set(names)
+struct WebCredentialPacket: Encodable {
+    let fingerprint: String
+    let values: [String: String]
+}
+
+func inspectWebConfiguration(_ root: URL, environment: [String: String], python: String?) throws -> ConfigEnvironment? {
+    let file = root.appendingPathComponent("config.toml")
+    if FileManager.default.fileExists(atPath: file.path) {
+        return try inspectConfiguration(file, environment: environment, python: python)
+    }
+    guard launcherExecutable("morph-web", configured: root.appendingPathComponent("service").path,
+                             environment: environment) != nil else { return nil }
+    // The standalone controller creates this configuration on first start.
+    return ConfigEnvironment(names: ["OPENAI_API_KEY"], fingerprint: "")
+}
+
+func credentialNames(terminal: ConfigEnvironment?, web: ConfigEnvironment?) -> [String] {
+    Set(terminal?.names ?? []).union(web?.names ?? []).sorted()
+}
+
+func prepareCredentials(_ names: [String], inputs: [String: String], vault: CredentialVault,
+                        required: Bool = true, saveAlso: [String] = []) throws -> [String: String] {
+    let requested = Set(names)
+    let visible = requested.union(saveAlso)
+    let changes = inputs.filter { visible.contains($0.key) && !$0.value.isEmpty }
+    if changes.isEmpty && requested.isEmpty { return [:] }
     let stored = try vault.storedNames()
-    for name in required {
-        let value = inputs[name] ?? ""
-        if !value.isEmpty || !stored.contains(name) {
-            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  !value.utf8.contains(0) else {
-                throw LauncherFailure(message: "Enter a credential for \(name) before launching.")
-            }
+    for (name, value) in changes {
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !value.utf8.contains(0) else {
+            throw LauncherFailure(message: "Enter a valid credential for \(name).")
         }
     }
+    if required, let name = names.first(where: { changes[$0] == nil && !stored.contains($0) }) {
+        throw LauncherFailure(message: "Enter a credential for \(name) before launching.")
+    }
+    if changes.isEmpty && requested.isDisjoint(with: stored) { return [:] }
     let original = stored.isEmpty ? [:] : try vault.load()
-    var values = original
-    for name in required {
-        if let value = inputs[name], !value.isEmpty { values[name] = value }
+    let values = original.merging(changes) { _, new in new }
+    for name in requested where required || stored.contains(name) {
         guard let value = values[name], !value.isEmpty, !value.utf8.contains(0) else {
             throw LauncherFailure(message: "The saved value for \(name) is unavailable. Expand the form to replace it.")
         }
     }
     if values != original { try vault.save(values) }
-    return values.filter { required.contains($0.key) }
+    return values.filter { requested.contains($0.key) }
 }
 
 func runMorph(handoffPath: String) throws -> Never {
