@@ -104,7 +104,10 @@ static int tool_execute_admitted(const struct tool_handle *handle, const char *n
 	for (;;) {
 		rc = handle->exec(args_json, result, handle->user_data);
 		/* Only the executing adapter can assert that replay is safe. */
-		if (!rc || result->failure.kind != TOOL_FAILURE_TRANSIENT || *retries >= 2)
+		bool replay = result->failure.kind == TOOL_FAILURE_TRANSIENT ||
+			      (result->failure.kind == TOOL_FAILURE_RATE_LIMIT &&
+			       !target->limit_retries);
+		if (!rc || !replay || *retries >= 2)
 			break;
 
 		int wait = guardrail_retry_delay(&execution, *retries);
@@ -280,6 +283,7 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	struct tool_image_source source = {0};
 	if (rc == 0 && result->runtime) {
 		struct tool_runtime_context validation = *result->runtime;
+		validation.target = &target;
 		if (!strcmp(name, "img_gen"))
 			validation.image_source = &source;
 

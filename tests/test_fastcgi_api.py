@@ -25,6 +25,7 @@ from test_fastcgi_session_titles import verify_session_titles
 from test_fastcgi_canvas_clipboard import verify_canvas_clipboard
 from test_fastcgi_input_resources import verify_input_resources
 from test_fastcgi_media_info import verify_media_info
+from test_fastcgi_media_limits import MediaModel, verify_audio_limits
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -624,7 +625,7 @@ def verify_response_sharing(endpoint, session, response_id, workspace, owner_aut
 
 def main():
     binary = Path(sys.argv[1]).resolve()
-    model = LoopbackHTTPServer(('127.0.0.1', 0), harness.Model)
+    model = LoopbackHTTPServer(('127.0.0.1', 0), MediaModel)
     model.daemon_threads = True
     threading.Thread(target=model.serve_forever, daemon=True).start()
     process = None
@@ -1097,6 +1098,7 @@ api_key = "audio-controls-test-key"
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
                 verify_canvas_tools(call, endpoint, user, admin_auth, workspace)
                 verify_canvas_runs(call, endpoint, admin_auth, user)
+                verify_audio_limits(call, endpoint, user, model)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 verify_file_operations(endpoint, files, workspace, output, user, other_auth)
                 # Response feedback is durable Web data, scoped to the authenticated owner.

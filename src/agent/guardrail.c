@@ -45,7 +45,11 @@ enum guardrail_retry_policy guardrail_tool_retry_policy(const struct react_step 
 	if (observation->failure.kind == TOOL_FAILURE_NEEDS_USER)
 		return GUARDRAIL_RETRY_NEEDS_USER;
 
-	if (observation->failure.kind >= TOOL_FAILURE_PENDING)
+	if (tool_failure_is_limit(observation->failure.kind))
+		return GUARDRAIL_RETRY_AFTER_BACKOFF;
+
+	if (tool_failure_stops_generation(observation->failure.kind) ||
+	    observation->failure.kind == TOOL_FAILURE_LIMIT_EXHAUSTED)
 		return GUARDRAIL_RETRY_NEVER;
 
 	if (text && strncmp(text, prefix, sizeof(prefix) - 1) == 0)

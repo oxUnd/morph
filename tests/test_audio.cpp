@@ -3,6 +3,7 @@
 
 extern "C" {
 #include "agent/tools/audio_gen.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_runtime.h"
 #include "models/audio_gen.h"
 #include "models/llm.h"
@@ -44,6 +45,7 @@ class AudioServer
 	bool malformed = false;
 	bool omit_format = false;
 	int download_status = 200;
+	int error_status = 400;
 
 	void start()
 	{
@@ -142,7 +144,7 @@ class AudioServer
 			std::string body = payload;
 			int status = download_status;
 			if (post) {
-				status = error.empty() ? 200 : 400;
+				status = error.empty() ? 200 : error_status;
 				if (malformed)
 					body = "{invalid";
 				else if (!error.empty())
@@ -498,6 +500,67 @@ TEST_F(AudioTest, DownloadFailureReportsErrorWithoutPublishingAnArtifact)
 static void audio_permission_cleanup(struct tool_context **context)
 {
 	tool_context_destroy(*context);
+}
+
+TEST_F(AudioTest, ConcurrentLimitReturnsGuidanceAndBoundsOnlyRefusedRequests)
+{
+	AudioServer server;
+	server.error_status = 429;
+	server.error = R"({"error":{"code":"ModelAccountConcurrentRequestsLimitExceeded",)"
+		       R"("message":"secret provider details"}})";
+	server.start();
+	connect(server);
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	struct tool_runtime_context runtime{};
+	runtime.recovery = state.get();
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	ASSERT_EQ(audio_gen_init(&registry, &model, nullptr), NB_OK);
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	result.runtime = &runtime;
+	const char *args = R"({"prompt":"Sample"})";
+	auto submit = [&] { return tool_exec(&registry, "audio_gen", args, &result); };
+	ASSERT_EQ(submit(), MORPH_ERR_API);
+	ASSERT_EQ(server.snapshot().size(), 1U);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
+	const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")), "concurrency_limit");
+	EXPECT_NE(strstr(result.text.ptr, "audio_gen"), nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "Reduce concurrency"), nullptr);
+	EXPECT_EQ(strstr(result.text.ptr, "secret"), nullptr);
+	const auto *info = cJSON_GetObjectItem(result.meta, "recovery");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(info, "retry")),
+		     "reduce_concurrency");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(info, "retries")), 0);
+	struct tool_target reserved{};
+	struct tool_result retry NB_CLEANUP(tool_result_cleanup) = {};
+	retry.runtime = &runtime;
+	ASSERT_EQ(guardrail_before_tool("audio_gen", args, &retry, &reserved), NB_OK);
+	EXPECT_EQ(submit(), NB_ERR_BUSY);
+	EXPECT_NE(strstr(result.text.ptr, "already in progress"), nullptr);
+	EXPECT_EQ(server.snapshot().size(), 1U);
+	retry.failure.kind = TOOL_FAILURE_CONCURRENCY_LIMIT;
+	ASSERT_EQ(guardrail_after_tool("audio_gen", args, &retry, &reserved, MORPH_ERR_API, 0),
+		  MORPH_ERR_API);
+	ASSERT_EQ(submit(), MORPH_ERR_API);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_LIMIT_EXHAUSTED);
+	EXPECT_EQ(submit(), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.snapshot().size(), 2U);
+	EXPECT_EQ(tool_exec(&registry, "audio_gen", R"({"prompt":"Other"})", &result),
+		  MORPH_ERR_API);
+	EXPECT_EQ(server.snapshot().size(), 3U);
+	EXPECT_EQ(tool_exec(&registry, "audio_gen",
+			    R"({"prompt":"Sample","model":"alternate-audio"})", &result),
+		  MORPH_ERR_API);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
+	ASSERT_EQ(server.snapshot().size(), 4U);
+	EXPECT_NE(server.snapshot().back().find("alternate-audio"), std::string::npos);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(submit(), MORPH_ERR_API);
+	EXPECT_EQ(server.snapshot().size(), 5U);
+	EXPECT_TRUE(std::filesystem::is_empty(directory));
 }
 
 TEST_F(AudioTest, PromptAloneUsesTheBoundAudioModelForInstrumentalMusic)

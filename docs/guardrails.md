@@ -30,8 +30,14 @@ over all UI content.
 
 ## Tool recovery
 
-The adapter supplies a typed outcome to shared tool dispatch. Only an
-explicit transient classification permits replay. An ambiguous response
+The adapter supplies a typed outcome to shared tool dispatch. Concurrency
+refusals return to Chat immediately. Ordinary rate limits receive bounded
+automatic backoff before returning to Chat. The model receives all batch
+observations and can retry refused calls in smaller groups. The turn shares
+two additional attempts per tool and request, or per bound Canvas step.
+Exhaustion blocks that request while other outputs remain available.
+Use the failure predicates rather than enum ordering because stored rejection
+values must stay stable across upgrades. An ambiguous response
 to a generation request is pending. A provider review is terminal for the
 branch, including a refusal delivered while polling. Tool history carries
 recovery metadata with the reason, disposition, retry count and available

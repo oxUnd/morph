@@ -913,14 +913,29 @@ TEST_F(MediaRecoveryTest, OtherReviewNeedsExplicitSingleUseConfirmation)
 	EXPECT_EQ(questions, 1);
 }
 
-TEST_F(MediaRecoveryTest, RateLimitRetriesAreBoundedAndChargedToOneTurn)
+TEST_F(MediaRecoveryTest, RateLimitAllowsPacedRetriesWithoutRepeatingAutomaticBackoff)
 {
 	VideoTaskServer server(VideoTaskServer::BUSY);
 	Start(server);
-	ASSERT_NE(Submit(R"({"prompt":"one"})"), NB_OK);
+	const char *args = R"({"prompt":"one"})";
+	ASSERT_NE(Submit(args), NB_OK);
 	EXPECT_EQ(server.posts.load(), 3);
-	EXPECT_EQ(Submit(R"({"prompt":"two"})"), MORPH_ERR_RETRY_BLOCKED);
-	EXPECT_EQ(server.posts.load(), 3);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_RATE_LIMIT);
+	const auto *info = cJSON_GetObjectItem(result.meta, "recovery");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(info, "retry")), "after_backoff");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(info, "retries")), 2);
+	EXPECT_NE(strstr(result.text.ptr, "slower pace"), nullptr);
+	runtime.agent_id = "/root/child";
+	EXPECT_NE(Submit(args), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_RATE_LIMIT);
+	EXPECT_EQ(server.posts.load(), 4);
+	EXPECT_NE(Submit(args), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_LIMIT_EXHAUSTED);
+	EXPECT_EQ(Submit(R"({ "prompt": "one" })"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.posts.load(), 5);
+	EXPECT_NE(Submit(R"({"prompt":"two"})"), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_RATE_LIMIT);
+	EXPECT_EQ(server.posts.load(), 8);
 }
 
 TEST_F(MediaRecoveryTest, ReviewAfterResumeReplacesPendingState)
@@ -948,9 +963,9 @@ TEST_F(MediaRecoveryTest, ReviewAfterResumeReplacesPendingState)
 
 TEST_F(MediaRecoveryTest, RelatedWorkStopsButSiblingAndCancellationRemainAvailable)
 {
-	const tool_target rejected{"run", "first", ""};
-	const tool_target sibling{"run", "second", ""};
-	const tool_target other{"new", "second", ""};
+	const tool_target rejected{"run", "first", "", 0};
+	const tool_target sibling{"run", "second", "", 0};
+	const tool_target other{"new", "second", "", 0};
 	const tool_target unbound{};
 	result.failure.kind = TOOL_FAILURE_COPYRIGHT;
 	ASSERT_EQ(guardrail_after_tool("vid_gen", R"({"prompt":"one"})", &result, &rejected,
@@ -1010,6 +1025,15 @@ TEST_F(MediaRecoveryTest, GenericDispatchAllowsOneChangedCorrection)
 
 TEST_F(MediaRecoveryTest, CredentialsQuotaAndUnknownDeliveryNeverReplay)
 {
+	const char *limit = R"({"error":{"code":"ModelAccountConcurrentRequestsLimitExceeded"}})";
+	model_media_failure_body(&provider, 429, limit);
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
+	model_media_failure_body(&provider, 503, limit);
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	model_media_failure_body(&provider, 429, R"({"error":{"code":"AccountQuotaExceeded"}})");
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	model_media_failure_body(&provider, 429, R"({"error":{"code":"content_filter"}})");
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_POLICY);
 	model_media_failure_body(&provider, 429, R"({"error":{"code":"insufficient_quota"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
 	model_media_failure_body(&provider, 401, R"({"error":{"message":"invalid token"}})");

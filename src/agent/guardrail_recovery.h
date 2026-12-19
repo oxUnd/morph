@@ -15,6 +15,8 @@ void guardrail_recovery_reset(struct guardrail_recovery *state);
 int guardrail_fingerprint(const char *domain, const char *value, char out[65]);
 const char *guardrail_failure_code(enum tool_failure_kind kind);
 const char *guardrail_failure_message(enum tool_failure_kind kind);
+bool guardrail_submission_refused(struct guardrail_recovery *state, const char *workflow,
+				 const char *node, const char *call_id);
 int guardrail_video_accepted(struct tool_result *result, const cJSON *input,
 			     const char *scope, const char *id);
 int guardrail_video_finished(struct tool_result *result, const char *scope, const char *id);

@@ -38,6 +38,7 @@ enum guardrail_retry_policy {
 	GUARDRAIL_RETRY_NEEDS_USER,
 	GUARDRAIL_RETRY_NEVER,
 	GUARDRAIL_RETRY_BLOCKED,
+	GUARDRAIL_RETRY_AFTER_BACKOFF,
 };
 
 enum guardrail_retry_policy guardrail_tool_retry_policy(const struct react_step *observation);

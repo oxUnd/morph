@@ -1392,13 +1392,15 @@ int canvas_execution_dispatch(struct fcgi_bridge *bridge, struct session_store *
 			"when this turn ends. To continue with other targets in this turn, "
 			"first inspect view=assets and record this ready asset with canvas_result "
 			"using run_id, node_id and asset_id. Inspect the new revision and submit "
-			"only remaining targets together. Do not search files or resubmit media.\n%s",
+			"only remaining targets together. Do not search files. Retry only when "
+			"the media tool reports a refused request and advises a slower retry.\n%s",
 			execution_text(step, "input")) ? NB_OK : NB_ERR_NOMEM;
 
 	return nb_buf_printf(input,
 		"Chat already bound this Canvas step. Do not run it again or edit the "
 		"board. For text return the complete work as your final answer. For media "
-		"use the exact parameters below once. Chat saves the result automatically. "
+		"use the exact parameters below once. Retry only when the media tool reports "
+		"a refused request and advises a slower retry. Chat saves the result. "
 		"Do not search for files or call canvas_result unless choosing among outputs.\n%s",
 		execution_text(step, "input")) ? NB_OK : NB_ERR_NOMEM;
 }
@@ -1544,7 +1546,14 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 
 			const char *code = "output_missing";
 			const char *reason = "No verified output was retained. Check existing assets.";
-			if (detail.kind >= TOOL_FAILURE_PENDING &&
+			if (tool_failure_is_limit(detail.kind) ||
+			    detail.kind == TOOL_FAILURE_LIMIT_EXHAUSTED) {
+				code = guardrail_failure_code(detail.kind);
+				reason = "Provider limit reached. Retry this step later with fewer "
+					 "simultaneous requests.";
+				if (!execution_set(step, "provider_code", detail.provider_code))
+					return NB_ERR_NOMEM;
+			} else if (tool_failure_stops_generation(detail.kind) &&
 			    failure != NB_ERR_PERMISSION && failure != NB_ERR_NOT_PERMITTED) {
 				code = guardrail_failure_code(detail.kind);
 				reason = guardrail_failure_message(detail.kind);
@@ -1651,10 +1660,20 @@ static int execution_validate_once(struct session_store *store,
 				return rc;
 
 			cJSON *calls = cJSON_GetObjectItemCaseSensitive(step, "tool_call_ids");
-			/* One contract per variant. The revision check in execution_save
-			 * arbitrates racing calls before either reaches the provider. */
-			if (cJSON_GetArraySize(calls))
-				return NB_ERR_EXISTS;
+			/* Only a trusted refusal for the exact previous call permits a
+			 * replacement. Recheck the contract and revision on every attempt. */
+			if (cJSON_GetArraySize(calls)) {
+				const char *previous = cJSON_GetStringValue(calls->child);
+				if (cJSON_GetArraySize(calls) != 1 || !previous ||
+				    !runtime->tool_call_id ||
+				    !strcmp(previous, runtime->tool_call_id) ||
+				    (authorized && (!runtime->target ||
+						    !runtime->target->limit_retries)) ||
+				    !guardrail_submission_refused(runtime->recovery,
+						execution_text(record, "id"),
+						execution_text(step, "node_id"), previous))
+					return NB_ERR_EXISTS;
+			}
 
 			if (!authorized && runtime->target) {
 				struct tool_target *target = runtime->target;
@@ -1694,6 +1713,7 @@ static int execution_validate_once(struct session_store *store,
 			if (!calls || !runtime->tool_call_id || !*runtime->tool_call_id)
 				return NB_ERR_INVAL;
 
+			cJSON_DeleteItemFromArray(calls, 0);
 			if (!cJSON_AddItemToArray(calls, cJSON_CreateString(runtime->tool_call_id)))
 				return NB_ERR_NOMEM;
 

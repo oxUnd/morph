@@ -671,10 +671,9 @@ Until a successful creation, edit, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
-Chat, CLI and Canvas share tool recovery checks. A tool can explicitly mark
-a request safe to replay, for example after a rate limit refusal. Morph waits
-250 ms and then 500 ms for at most two retries, subject to cancellation and
-the deadline. A rejected generation parameter allows one corrected attempt.
+Chat, CLI and Canvas share the recovery checks in `*morph-tool-recovery*`.
+Concurrency refusals go straight to Chat. Persistent rate limits return to
+Chat after bounded backoff. A rejected generation parameter allows one corrected attempt.
 An unchanged invalid request cannot run again. Access, credential or quota
 failures require user action. Fatal errors stop automatic retries.
 
@@ -750,7 +749,10 @@ Registries without this adapter expose the ordinary spawn schema.
 
 A single pending media output with one variant uses `dispatch=direct`.
 Chat executes it in the owning turn. A second generation call for the same
-run, node and variant returns `duplicate_submission` even with a new call ID.
+run, node and variant returns `duplicate_submission` unless shared recovery
+has a confirmed limit refusal for that exact call. The same owner may then
+replace the refused call ID after contract, permission and revision checks.
+Only the replacement ID can supply an artifact for that variant.
 A new run is a separate submission. Check the provider job before retrying.
 The existing run observer checks delayed assets for 60 additional seconds
 using the original turn, agent, tool call and generation contract. It never

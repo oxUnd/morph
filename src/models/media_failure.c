@@ -71,12 +71,15 @@ void model_media_failure(struct model *model, int status, const cJSON *error)
 		}
 	} else if (status == 401 || status == 402 || status == 403 ||
 		   contains(code, "insufficient") || contains(code, "balance") ||
-		   contains(code, "quota_exceeded") || contains(code, "accountoverdue") ||
+		   contains(code, "quota_exceeded") || contains(code, "quotaexceeded") ||
+		   contains(code, "accountoverdue") ||
 		   contains(code, "authentication")) {
 		failure->kind = TOOL_FAILURE_NEEDS_USER;
 	} else if (status == 429) {
 		/* The request was explicitly refused, no job was accepted. */
-		failure->kind = TOOL_FAILURE_TRANSIENT;
+		failure->kind = contains(code, "concurrent") || contains(code, "concurrency")
+					? TOOL_FAILURE_CONCURRENCY_LIMIT
+					: TOOL_FAILURE_RATE_LIMIT;
 	} else if (status == 400 || status == 422) {
 		failure->kind = TOOL_FAILURE_CORRECTABLE;
 	} else if (status >= 500 || status == 408 || !status) {

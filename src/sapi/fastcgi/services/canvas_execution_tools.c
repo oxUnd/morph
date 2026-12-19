@@ -499,7 +499,8 @@ static const struct execution_definition execution_tools[] = {
 	 "Execute generation cards. Pass request_id, revision and node_ids. For a run "
 	 "started from the board copy the original request object unchanged. For a new "
 	 "run use a fresh request_id and the inspected revision. One matching output "
-	 "starts automatically. Follow returned input once. Chat saves the final result. "
+	 "starts automatically. Follow the returned input and any media tool retry guidance. "
+	 "Chat saves the final result. "
 	 "Use retry_of only for an eligible retry, revision_node and revision_version "
 	 "together for revisions. " CANVAS_BATCH_GUIDANCE,
 	 "{\"type\":\"object\",\"description\":\"Use request_id, revision and node_ids. "

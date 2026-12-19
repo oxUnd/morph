@@ -1348,9 +1348,22 @@ tool.recovery event associates this guidance with a turn and tool call.
 The live lookup has a two-second total deadline. If it is incomplete, check
 the saved tool result in conversation history.
 
-A tool can mark a request safe to replay after a rate limit refusal or
-other transient failure. Morph waits 250 ms before the first retry and
-500 ms before the second, subject to cancellation and the deadline.
+When a provider rejects a generation with HTTP 429 and a concurrency limit
+code, Morph returns the whole batch to the model without automatically
+repeating the refused calls. Keep the successful files. Retry only refused
+calls in smaller batches or one at a time (reduce_concurrency). The model
+chooses the batch size from the results for that generation model. No
+concurrency ceiling is inferred for other models or written to configuration.
+
+For ordinary rate limits and other explicitly safe transient failures,
+Morph waits 250 ms before the first retry and 500 ms before the second,
+subject to cancellation and the deadline. If the rate limit persists,
+the model can slow down and retry (after_backoff). Each refused generation
+allows up to two model-directed retries in the same turn. These retries
+do not repeat the automatic backoff cycle. If the limit persists, report
+the unfinished outputs. For a known service ceiling, set max_concurrency
+under [concurrency.tools.audio_gen] or the relevant tool. See |morph-concurrency|.
+
 A rejected generation parameter allows one corrected attempt.
 An unchanged invalid request cannot run again. Access, credential or quota
 failures require user action. Fatal errors stop automatic retries.

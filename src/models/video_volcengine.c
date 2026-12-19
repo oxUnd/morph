@@ -259,7 +259,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 			const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 			if (error) {
 				model_media_failure(self, qresp->status_code, error);
-				if (self->failure.kind >= TOOL_FAILURE_PRIVACY) {
+				if (tool_failure_is_review(self->failure.kind)) {
 					result->terminal_failure = 1;
 					*remote_in_use = 0;
 					return MORPH_ERR_API;
@@ -656,7 +656,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		nb_log_write(self ? self->http.logger : NULL, NB_LOG_INFO,
 			     "video_gen: task submitted: %s", task_id);
 
-	if (video_terminal_failure(task_status) || self->failure.kind >= TOOL_FAILURE_PRIVACY) {
+	if (video_terminal_failure(task_status) || tool_failure_is_review(self->failure.kind)) {
 		uploads.remote_in_use = 0;
 		result->terminal_failure = 1;
 		snprintf(result->error_msg, sizeof(result->error_msg),

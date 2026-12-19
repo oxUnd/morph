@@ -2516,7 +2516,12 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 			react_set_result(ctx, REACT_OUTCOME_TOOL_ERROR, rc, "retry_blocked");
 		}
 
-		if (stop || (!call->retry_blocker &&
+		/* Throttled submissions have their own per-request budget. Collect the
+		 * entire batch so the model can keep successful sibling results. */
+		bool limited = tool_failure_is_limit(call->failure.kind) ||
+			       (call->failure.kind == TOOL_FAILURE_LIMIT_EXHAUSTED &&
+				rc != MORPH_ERR_RETRY_BLOCKED);
+		if (stop || (!call->retry_blocker && !limited &&
 		    react_track_tool_failure(ctx, call->tool_name, call->tool_args, rc, cb,
 					     user_data))) {
 			if (agent_history_record_tool_result_ex(
@@ -2634,7 +2639,7 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 					 "history_persistence_error");
 			return 1;
 		}
-		if (call->failure.kind >= TOOL_FAILURE_PENDING &&
+		if (tool_failure_stops_generation(call->failure.kind) &&
 		    tool_media_operation_for_name(call->tool_name) == TOOL_MEDIA_GENERATION) {
 			react_set_error_detail_copy(ctx, obs_text);
 			ctx->terminal_tool_error = MORPH_ERR_RETRY_BLOCKED;

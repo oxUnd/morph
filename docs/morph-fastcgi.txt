@@ -1051,7 +1051,10 @@ Follow the returned input once. For parallel branches or variants, pass
 canvas_run_id and canvas_node_id to spawn_agent for each ready step. Workers receive the exact
 inputs automatically. Return complete text or generate the requested media
 once. A step marked dispatch=direct runs in the owning turn. Each media
-variant admits one submission per run, including calls with different IDs.
+variant admits one accepted submission per run. After a confirmed provider
+limit refusal, the same owner can retry the bound step using the original
+parameters under |morph-tool-recovery| in morph.txt. Only the replacement
+call can supply its result. An uncertain submission keeps its original claim.
 Chat records verified outputs. The last verified result completes the run
 even while Chat is still responding. A direct result normally saves at turn
 end. To continue in the same turn, use canvas_inspect view=assets and

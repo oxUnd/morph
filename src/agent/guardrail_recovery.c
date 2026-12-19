@@ -21,6 +21,8 @@ struct recovery_entry {
 	struct tool_failure failure;
 	char tool[TOOL_NAME_MAX];
 	char arguments[65];
+	char refused_call[65];
+	bool retrying;
 	unsigned corrections;
 };
 
@@ -101,6 +103,9 @@ const char *guardrail_failure_code(enum tool_failure_kind kind)
 	case TOOL_FAILURE_COPYRIGHT: return "media_copyright";
 	case TOOL_FAILURE_POLICY: return "media_policy";
 	case TOOL_FAILURE_PENDING: return "submission_pending";
+	case TOOL_FAILURE_CONCURRENCY_LIMIT: return "concurrency_limit";
+	case TOOL_FAILURE_RATE_LIMIT: return "rate_limit";
+	case TOOL_FAILURE_LIMIT_EXHAUSTED: return "limit_retries_exhausted";
 	case TOOL_FAILURE_EXHAUSTED:
 	case TOOL_FAILURE_TRANSIENT: return "transient";
 	case TOOL_FAILURE_CORRECTABLE: return "correctable";
@@ -127,6 +132,18 @@ const char *guardrail_failure_message(enum tool_failure_kind kind)
 		return "User action required. Check access, credentials and available quota.";
 	case TOOL_FAILURE_CORRECTABLE:
 		return "Correct the invalid input before retrying.";
+	case TOOL_FAILURE_CONCURRENCY_LIMIT:
+		return "Concurrency limit (HTTP 429). This request was not accepted. "
+		       "Keep successful outputs. Reduce concurrency for this model based on "
+		       "its batch results. Retry only refused requests with the same inputs "
+		       "in smaller batches or one at a time. Other models may differ.";
+	case TOOL_FAILURE_RATE_LIMIT:
+		return "Rate limit (HTTP 429). This request was not accepted. Keep successful "
+		       "outputs. Wait before retrying only refused requests for this model "
+		       "at a slower pace.";
+	case TOOL_FAILURE_LIMIT_EXHAUSTED:
+		return "Repeated provider limit (HTTP 429). Stop retrying this request this "
+		       "turn. Keep successful outputs and report any unfinished work.";
 	case TOOL_FAILURE_EXHAUSTED:
 	case TOOL_FAILURE_TRANSIENT:
 		return "Temporary failure. Retry budget exhausted.";
@@ -149,6 +166,8 @@ static int annotate(struct tool_result *result, unsigned retries, bool blocked)
 		cJSON_Duplicate(result->meta, true) : cJSON_CreateObject();
 	cJSON *info = meta ? cJSON_AddObjectToObject(meta, "recovery") : NULL;
 	const char *policy = kind == TOOL_FAILURE_CORRECTABLE ? "after_correction" :
+		kind == TOOL_FAILURE_CONCURRENCY_LIMIT ? "reduce_concurrency" :
+		kind == TOOL_FAILURE_RATE_LIMIT ? "after_backoff" :
 		kind == TOOL_FAILURE_PENDING ? "query_only" :
 		kind == TOOL_FAILURE_NEEDS_USER ? "needs_user" :
 		kind == TOOL_FAILURE_NONE ? "completed" : "never";
@@ -177,6 +196,43 @@ static bool generates(const char *name, const cJSON *input)
 	return tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION &&
 		(strcmp(name, "vid_gen") || (strcmp(field(input, "action"), "resume") &&
 					   strcmp(field(input, "action"), "list")));
+}
+
+/* A bound output keeps its contract across attempts. Unbound siblings can
+ * share the tool and user objective while requesting different outputs. */
+static bool same_submission(const struct recovery_entry *entry,
+			    const struct tool_target *target, const char *key)
+{
+	if (*target->workflow || *entry->target.workflow)
+		return !strcmp(entry->target.workflow, target->workflow) &&
+		       !strcmp(entry->target.node, target->node);
+
+	return !strcmp(entry->arguments, key);
+}
+
+bool guardrail_submission_refused(struct guardrail_recovery *state, const char *workflow,
+				 const char *node, const char *call_id)
+{
+	char digest[65];
+	if (!state || !workflow || !*workflow || !node || !*node || !call_id || !*call_id ||
+	    guardrail_fingerprint("refused_call", call_id, digest))
+		return false;
+
+	bool refused = false;
+	nb_mutex_lock(state->mutex);
+	for (size_t i = 0; i < state->entries.len; i++) {
+		const struct recovery_entry *entry = nb_vec_at(&state->entries, i);
+		if (tool_failure_is_limit(entry->failure.kind) &&
+		    !strcmp(entry->refused_call, digest) &&
+		    !strcmp(entry->target.workflow, workflow) &&
+		    !strcmp(entry->target.node, node)) {
+			refused = true;
+			break;
+		}
+	}
+
+	nb_mutex_unlock(state->mutex);
+	return refused;
 }
 
 static int argument_key(const char *name, const char *args, const cJSON *input, char key[65])
@@ -210,7 +266,7 @@ static bool starts_related_work(const char *name, const cJSON *input,
 }
 
 static int recovery_check(struct guardrail_recovery *state, const char *name,
-			  const char *args, const struct tool_target *target,
+			  const char *args, struct tool_target *target,
 			  const cJSON *input, bool media, struct tool_failure *failure)
 {
 	char key[65];
@@ -218,12 +274,13 @@ static int recovery_check(struct guardrail_recovery *state, const char *name,
 	if (rc)
 		return rc;
 
+	struct recovery_entry *retry = NULL;
 	nb_mutex_lock(state->mutex);
 	if (state->exhausted)
 		rc = NB_ERR_NOMEM;
 
 	for (size_t i = 0; !rc && i < state->entries.len; i++) {
-		const struct recovery_entry *entry = nb_vec_at(&state->entries, i);
+		struct recovery_entry *entry = nb_vec_at(&state->entries, i);
 		enum tool_failure_kind kind = entry->failure.kind;
 		if (!kind || !same_branch(&entry->target, target))
 			continue;
@@ -231,10 +288,20 @@ static int recovery_check(struct guardrail_recovery *state, const char *name,
 		bool same = !strcmp(entry->tool, name);
 		bool previous_media = tool_media_operation_for_name(entry->tool)
 				      == TOOL_MEDIA_GENERATION;
-		if (previous_media && kind >= TOOL_FAILURE_PENDING &&
+		if (previous_media && tool_failure_stops_generation(kind) &&
 		    (media || starts_related_work(name, input, &entry->target))) {
 			*failure = entry->failure;
 			break;
+		}
+
+		if (same && media && same_submission(entry, target, key)) {
+			if (kind == TOOL_FAILURE_LIMIT_EXHAUSTED) {
+				*failure = entry->failure;
+				break;
+			}
+
+			if (tool_failure_is_limit(kind))
+				retry = entry;
 		}
 
 		if (same && !previous_media && !strcmp(entry->arguments, key)) {
@@ -252,24 +319,48 @@ static int recovery_check(struct guardrail_recovery *state, const char *name,
 		}
 	}
 
+	if (!rc && !failure->kind && retry) {
+		if (retry->retrying) {
+			rc = NB_ERR_BUSY;
+		} else {
+			retry->retrying = true;
+			target->limit_retries = retry->target.limit_retries + 1;
+		}
+	}
+
 	nb_mutex_unlock(state->mutex);
 	return rc;
 }
 
 static void recovery_record(struct guardrail_recovery *state, const char *name,
 			    const char *args, const struct tool_target *target,
-			    const struct tool_failure *failure, const cJSON *input)
+			    const struct tool_failure *failure, const cJSON *input,
+			    const char *call_id)
 {
 	struct recovery_entry record = {.target = *target, .failure = *failure};
 	int rc = argument_key(name, args, input, record.arguments);
 	if (!rc)
 		rc = nb_str_copy_to(nb_str_from_cstr(name), record.tool, sizeof(record.tool));
 
+	if (!rc && *target->workflow && call_id && tool_failure_is_limit(failure->kind))
+		rc = guardrail_fingerprint("refused_call", call_id, record.refused_call);
+
 	nb_mutex_lock(state->mutex);
 	for (size_t i = 0; !rc && i < state->entries.len; i++) {
 		struct recovery_entry *entry = nb_vec_at(&state->entries, i);
 		if (strcmp(name, entry->tool) || !same_branch(&entry->target, target))
 			continue;
+
+		if (tool_failure_is_limit(entry->failure.kind) &&
+		    (target->limit_retries || tool_failure_is_limit(failure->kind)) &&
+		    same_submission(entry, target, record.arguments)) {
+			/* Only the reserved attempt can replace an outstanding refusal. */
+			if (target->limit_retries)
+				*entry = record;
+
+			nb_mutex_unlock(state->mutex);
+			return;
+		}
 
 		if (entry->failure.kind == TOOL_FAILURE_CORRECTABLE) {
 			if (failure->kind == TOOL_FAILURE_CORRECTABLE &&
@@ -597,7 +688,7 @@ int guardrail_video_finished(struct tool_result *result, const char *scope, cons
 	char task[65];
 	int rc = guardrail_fingerprint(scope, id, task);
 	int64_t session = root_session(runtime);
-	if (!rc && result->failure.kind >= TOOL_FAILURE_PRIVACY) {
+	if (!rc && tool_failure_is_review(result->failure.kind)) {
 		char *data NB_CLEANUP(nb_charp_cleanup) = NULL;
 		rc = runtime_rejection_evidence(runtime->db, session, task, &data);
 		if (!rc && data) {
@@ -629,6 +720,12 @@ int guardrail_before_tool(const char *name, const char *args, struct tool_result
 
 	struct tool_failure failure = {0};
 	int rc = recovery_check(runtime->recovery, name, args, target, input, media, &failure);
+	if (rc == NB_ERR_BUSY) {
+		int error = tool_result_error_format(result, "retry_in_progress",
+			"%s: a retry is already in progress. Wait for its result.", name);
+		return error ? error : rc;
+	}
+
 	bool persistent = !rc && media && !failure.kind;
 	if (persistent) {
 		rc = media_restriction(runtime, input, target, result, &failure, false);
@@ -652,8 +749,8 @@ int guardrail_before_tool(const char *name, const char *args, struct tool_result
 	if (!rc)
 		rc = annotate(result, 0, true);
 
-	if (!rc && persistent && failure.kind >= TOOL_FAILURE_PENDING)
-		recovery_record(runtime->recovery, name, args, target, &failure, input);
+	if (!rc && persistent && tool_failure_stops_generation(failure.kind))
+		recovery_record(runtime->recovery, name, args, target, &failure, input, NULL);
 
 	return rc ? rc : MORPH_ERR_RETRY_BLOCKED;
 }
@@ -677,6 +774,9 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 	if (failure->kind == TOOL_FAILURE_TRANSIENT)
 		failure->kind = TOOL_FAILURE_EXHAUSTED;
 
+	if (tool_failure_is_limit(failure->kind) && target->limit_retries >= 2)
+		failure->kind = TOOL_FAILURE_LIMIT_EXHAUSTED;
+
 	cJSON *input NB_CLEANUP(cJSON_DeleteOwner) =
 		args ? cJSON_ParseWithOpts(args, NULL, true) : NULL;
 	bool media = generates(name, input);
@@ -684,12 +784,13 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 		bool generation_tool = tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION;
 		if (media || (!generation_tool && (declared || !rc ||
 		    failure->kind == TOOL_FAILURE_NEEDS_USER)) ||
-		    (generation_tool && failure->kind >= TOOL_FAILURE_PRIVACY))
-			recovery_record(runtime->recovery, name, args, target, failure, input);
+		    (generation_tool && tool_failure_is_review(failure->kind)))
+			recovery_record(runtime->recovery, name, args, target, failure, input,
+					runtime->tool_call_id);
 
 		int saved = NB_OK;
 		if (media && rc != MORPH_ERR_RETRY_BLOCKED &&
-		    (failure->kind >= TOOL_FAILURE_PRIVACY ||
+		    (tool_failure_is_review(failure->kind) ||
 		     (failure->kind == TOOL_FAILURE_PENDING && !*failure->task)))
 			saved = media_restriction(runtime, input, target, result, failure, true);
 
@@ -698,7 +799,7 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 				     "Could not persist recovery state (%d)", saved);
 	}
 
-	if (failure->kind >= TOOL_FAILURE_PRIVACY ||
+	if (tool_failure_is_review(failure->kind) ||
 	    (declared && media && !*failure->task)) {
 		int err = tool_result_error_format(result, guardrail_failure_code(failure->kind),
 			"%s: %s%s%s", name, guardrail_failure_message(failure->kind),

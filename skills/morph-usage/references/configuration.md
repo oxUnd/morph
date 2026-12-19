@@ -1984,10 +1984,18 @@ Until a successful creation, edit, plan or run in this turn, Chat blocks memory
 lookups and repeats of the failed request even with a new request_id.
 The third blocked attempt ends the turn. Report any unresolved constraint.
 
-Chat, CLI and Canvas share tool recovery checks. A tool can explicitly mark
-a request safe to replay, for example after a rate limit refusal. Morph waits
-250 ms and then 500 ms for at most two retries, subject to cancellation and
-the deadline. A rejected generation parameter allows one corrected attempt.
+Chat, CLI and Canvas share tool recovery checks. On an HTTP 429 concurrency
+refusal (`reduce_concurrency`), keep all successful outputs and retry only
+refused calls in smaller groups or one at a time. Choose the batch size
+separately for each model based on its results. Morph returns the batch to
+the model immediately after collection. Ordinary rate limits allow automatic
+retries after 250 ms and 500 ms, subject to cancellation and the deadline.
+If still limited (`after_backoff`), slow down before retrying. Each refused
+request allows two model-directed retries per turn without another automatic
+retry cycle. Report any remaining gaps. For known limits, see
+[Tool concurrency](#tool-concurrency) and `*morph-tool-recovery*`.
+
+A rejected generation parameter allows one corrected attempt.
 An unchanged invalid request cannot run again. Access, credential or quota
 failures require user action. Fatal errors stop automatic retries.
 
@@ -2065,14 +2073,15 @@ Follow the returned `input` once. For parallel branches or variants, pass
 `canvas_run_id` and `canvas_node_id` to `spawn_agent` for each ready step. Workers receive the exact
 inputs automatically. Return complete text or generate the requested media
 once. A step marked dispatch=direct runs in the owning turn. Each media
-variant admits one submission per run, including calls with different IDs.
+variant admits one accepted submission per run. A confirmed provider limit
+refusal allows the same owner to retry with the original parameters.
 Chat records verified outputs. The last verified result completes the run
 within the owning turn. For `canvas_run_busy`, check the reported run and
 progress. Continue its ready steps or collect workers with `wait_agent`.
 Direct results normally save at turn end. To continue sooner, inspect
 `view=assets`, record the matching ready asset with `canvas_result`, and
 inspect the new revision before submitting only the remaining targets.
-Do not repeat the media call or search the source tree for recovery steps.
+Do not repeat accepted or uncertain calls or search the source tree for recovery steps.
 The run observer checks delayed media for up
 to 60 additional seconds without calling a provider. Check assets and remote
 job status before a new submission. Expand workflow progress to retry one

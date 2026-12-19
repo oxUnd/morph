@@ -8,6 +8,8 @@
 #include <vector>
 extern "C" {
 #include "agent/tool.h"
+#include "agent/guardrail_recovery.h"
+#include "errors.h"
 #include "agent/react.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
@@ -1320,6 +1322,11 @@ static int canvas_contract_media_call(const char *, struct tool_result *result, 
 	EXPECT_EQ(result->runtime->image_source->height, 600);
 	int *calls = static_cast<int *>(data);
 	(*calls)++;
+	if (!strcmp(result->runtime->tool_call_id, "refused-image")) {
+		result->failure.kind = TOOL_FAILURE_CONCURRENCY_LIMIT;
+		return MORPH_ERR_API;
+	}
+
 	return tool_result_success_text_copy(result, "Generated");
 }
 
@@ -1381,10 +1388,24 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 	EXPECT_STREQ(run, denied);
 	const struct permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
 	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	runtime.recovery = state.get();
+	runtime.tool_call_id = "refused-image";
+	const char *args = R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})";
+	ASSERT_EQ(tool_exec(&child, "img_gen", args, &result), MORPH_ERR_API);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
+	EXPECT_EQ(tool_exec(&child, "img_gen", args, &result), NB_ERR_EXISTS);
+	runtime.tool_call_id = "approved-image";
+	EXPECT_EQ(tool_exec(&child, "img_gen",
+		R"({"prompt":"Poster","size":"1024x1024","model_key":"other"})",
+		&result), NB_ERR_INVAL);
+	EXPECT_EQ(calls, 1);
 	ASSERT_EQ(tool_exec(&child, "img_gen",
 		R"({"prompt":"Poster","size":"1024x1024","model_key":"picture"})",
 		&result), NB_OK);
-	EXPECT_EQ(calls, 1);
+	EXPECT_EQ(calls, 2);
 	for (const char *id : {"approved-image", "second-attempt"}) {
 		runtime.tool_call_id = id;
 		EXPECT_EQ(tool_exec(&child, "img_gen",
@@ -1393,7 +1414,7 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 		const auto *error = cJSON_GetObjectItem(result.envelope, "error");
 		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
 			     "duplicate_submission");
-		EXPECT_EQ(calls, 1);
+		EXPECT_EQ(calls, 2);
 	}
 
 	char *stored NB_CLEANUP(nb_charp_cleanup) = nullptr;
@@ -1403,6 +1424,8 @@ TEST_F(FastcgiCanvasToolTest, ClaimedMediaGuardsSurviveChildCopiesAndBindActualC
 	cJSON *saved_value = cJSON_GetObjectItem(record, "value");
 	cJSON *step = cJSON_GetArrayItem(cJSON_GetObjectItem(saved_value, "steps"), 0);
 	ASSERT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(step, "tool_call_ids")), 1);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetArrayItem(
+		cJSON_GetObjectItem(step, "tool_call_ids"), 0)), "approved-image");
 
 	char wrong[64] = {}, changed_hash[64] = {}, correct[64] = {};
 	std::string prefix = std::string(owner) + "/";
