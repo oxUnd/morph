@@ -1,40 +1,14 @@
-#include "video_gen.h"
-#include "video_provider.h"
-#include "models/llm.h"
+#include "models/video_gen.h"
+#include "models/video_provider.h"
+#include "models/model.h"
+#include "models/adapters/registry.h"
 #include "errors.h"
+#include <nb/cleanup.h>
 #include <nb/str.h>
 #include <nb/utf8.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-
-#define VIDEO_VOLCENGINE_ADAPTER "volcengine-videos"
-
-int video_gen_adapter_supported(const char *provider, const char *adapter)
-{
-	const char *name;
-
-	if (!provider)
-		return 0;
-	name = adapter && adapter[0] ? adapter : provider;
-	if (strcmp(name, VIDEO_VOLCENGINE_ADAPTER) == 0)
-		return 1;
-	return (!adapter || !adapter[0]) && strcmp(name, "volcengine") == 0;
-}
-
-static const struct video_provider_ops *video_provider_resolve(const struct model *model)
-{
-	if (!model || !video_gen_adapter_supported(model->provider, model->adapter))
-		return NULL;
-	return video_volcengine_provider_borrow();
-}
-
-const char *video_gen_adapter_name(const struct model *model)
-{
-	const struct video_provider_ops *ops = video_provider_resolve(model);
-
-	return ops ? ops->name : NULL;
-}
 
 int video_gen_capabilities(const struct model *model, struct video_capabilities *caps)
 {
@@ -45,7 +19,19 @@ int video_gen_capabilities(const struct model *model, struct video_capabilities 
 	ops = video_provider_resolve(model);
 	if (!ops)
 		return NB_ERR_UNSUPPORTED;
-	return ops->capabilities(model, caps);
+	int rc = ops->capabilities(model, caps);
+	if (rc)
+		return rc;
+
+	caps->references = model_reference_resolve(model, true, caps->references);
+	caps->supports_reference_images = caps->references.images > 0;
+	caps->supports_multi_reference_images = caps->references.images > 1;
+	caps->supports_reference_videos = caps->references.videos > 0;
+	caps->supports_reference_audios = caps->references.audios > 0;
+	if (caps->supports_reference_audios)
+		caps->supports_generate_audio = 1;
+
+	return NB_OK;
 }
 
 static int video_capability_error(struct model *self, struct video_result *result,
@@ -57,12 +43,13 @@ static int video_capability_error(struct model *self, struct video_result *resul
 	snprintf(result->error_msg, sizeof(result->error_msg),
 		 "video adapter '%s' does not support %s for model '%s'",
 		 adapter ? adapter : "(unknown)", capability, model_id);
-	if (self)
-		(void)nb_str_copy_to(
-			nb_str_from_parts(result->error_msg,
-					  nb_utf8_clamp_bytes(result->error_msg,
-							      sizeof(self->last_error) - 1)),
-			self->last_error, sizeof(self->last_error));
+	if (self) {
+		size_t length = nb_utf8_clamp_bytes(result->error_msg,
+						    sizeof(self->result.last_error) - 1);
+		memcpy(self->result.last_error, result->error_msg, length);
+		self->result.last_error[length] = 0;
+	}
+
 	return NB_ERR_UNSUPPORTED;
 }
 
@@ -111,6 +98,52 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 		     const char **audio_paths, int num_audios, int generate_audio, int duration,
 		     const char *output_dir, struct video_result *result)
 {
+	const struct video_request request = {
+		.prompt = prompt, .image_paths = image_paths, .num_images = num_images,
+		.video_paths = video_paths, .num_videos = num_videos,
+		.audio_paths = audio_paths, .num_audios = num_audios,
+		.generate_audio = generate_audio, .duration = duration,
+	};
+	return video_gen_submit(self, &request, output_dir, NULL, result);
+}
+
+int video_gen_resume(struct model *self, const char *id, int duration,
+		     const char *output_dir, struct video_result *result)
+{
+	return video_gen_collect(self, id, duration, output_dir, NULL, result);
+}
+
+int video_gen_collect(struct model *self, const char *id, int duration, const char *output_dir,
+		      const struct video_task_observer *observer, struct video_result *result)
+{
+	const struct video_provider_ops *ops = video_provider_resolve(self);
+	if (!ops || !result || !ops->valid_id(id) || !self->api_base[0] ||
+	    !model_api_key_borrow(self)[0])
+		return NB_ERR_INVAL;
+
+	self->result = (struct model_result){0};
+	memset(result, 0, sizeof(*result));
+	if (nb_str_copy_to(nb_str_from_cstr(id), result->task_id, sizeof(result->task_id)))
+		return NB_ERR_RANGE;
+
+	const struct video_request request = {.duration = duration};
+	return video_task_run(self, ops, &request, NULL, output_dir, observer, result);
+}
+
+int video_gen_submit(struct model *self, const struct video_request *request,
+		     const char *output_dir, const struct video_task_observer *observer,
+		     struct video_result *result)
+{
+	if (!request)
+		return NB_ERR_INVAL;
+
+	const char *prompt = request->prompt;
+	const char **image_paths = request->image_paths;
+	const char **video_paths = request->video_paths;
+	const char **audio_paths = request->audio_paths;
+	int num_images = request->num_images, num_videos = request->num_videos;
+	int num_audios = request->num_audios, generate_audio = request->generate_audio;
+	int duration = request->duration;
 	const struct video_provider_ops *ops;
 	struct video_capabilities caps;
 	int rc;
@@ -122,7 +155,7 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 	    (num_videos > 0 && !video_paths) || (num_audios > 0 && !audio_paths) ||
 	    generate_audio < -1 || generate_audio > 1)
 		return NB_ERR_INVAL;
-	self->failure = (struct tool_failure){0};
+	self->result = (struct model_result){.failure.phase = MEDIA_PHASE_PREPARE};
 	memset(result, 0, sizeof(*result));
 	if (!self->model_id[0]) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
@@ -145,7 +178,7 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 			 "unsupported video adapter for provider '%s'", self->provider);
 		return NB_ERR_UNSUPPORTED;
 	}
-	rc = ops->capabilities(self, &caps);
+	rc = video_gen_capabilities(self, &caps);
 	if (rc != 0) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "unsupported video adapter for provider '%s'", self->provider);
@@ -167,7 +200,7 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 		return video_capability_error(self, result, "reference videos");
 	if (num_audios > 0 && !caps.supports_reference_audios)
 		return video_capability_error(self, result, "reference audios");
-	rc = reference_counts_check(model_reference_limits(self, 1),
+	rc = reference_counts_check(caps.references,
 		num_images, num_videos, num_audios, result->error_msg, sizeof(result->error_msg));
 	if (rc)
 		return rc;
@@ -189,7 +222,33 @@ int video_gen_create(struct model *self, const char *prompt, const char **image_
 	else if (generate_audio < 0 && caps.supports_generate_audio)
 		generate_audio = 1;
 
-	return ops->execute(self, prompt, image_paths, num_images, video_paths, num_videos,
-			    audio_paths, num_audios, generate_audio, &caps, duration, output_dir,
-			    result);
+	/* Validate the effective settings, including inherited options, before
+	 * preparing any external reference or starting an upload. */
+	cJSON *extra NB_CLEANUP(cJSON_DeleteOwner) = self->extra_body_json[0] ?
+		cJSON_ParseWithOpts(self->extra_body_json, NULL, true) : NULL;
+	if (self->extra_body_json[0] && !cJSON_IsObject(extra))
+		return MORPH_ERR_CONFIG;
+
+	const cJSON *ratio = cJSON_GetObjectItemCaseSensitive(extra, "ratio");
+	const cJSON *resolution = cJSON_GetObjectItemCaseSensitive(extra, "resolution");
+	struct video_options options = {
+		.ratio = cJSON_GetStringValue(ratio),
+		.resolution = cJSON_GetStringValue(resolution),
+		.multi_reference = caps.supports_multi_reference_images != 0,
+	};
+	if (ratio && video_gen_validate_ratio(self, options.ratio)) {
+		snprintf(result->error_msg, sizeof(result->error_msg),
+			 "vid_gen: ratio is unsupported. Choose a supported aspect ratio.");
+		return NB_ERR_INVAL;
+	}
+
+	if (resolution && video_gen_validate_resolution(self, options.resolution)) {
+		snprintf(result->error_msg, sizeof(result->error_msg),
+			 "vid_gen: resolution is unsupported. Choose a supported resolution.");
+		return NB_ERR_INVAL;
+	}
+
+	struct video_request effective = *request;
+	effective.generate_audio = generate_audio;
+	return video_task_run(self, ops, &effective, &options, output_dir, observer, result);
 }

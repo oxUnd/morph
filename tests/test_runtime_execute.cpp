@@ -58,7 +58,7 @@ static int runtime_scripted_chat(struct model *self, const char *, const char **
 		std::unique_lock<std::mutex> lock(state->mutex);
 		state->calls++;
 		state->observed_usage_user_data =
-			self->usage_sink ? self->usage_sink->user_data : nullptr;
+			self->request.usage_sink ? self->request.usage_sink->user_data : nullptr;
 		for (int i = 0; i < count; i++)
 			state->observed_messages.emplace_back(messages[i] ? messages[i] : "");
 		state->entered = true;
@@ -82,7 +82,7 @@ static int runtime_scripted_chat_with_tools(struct model *self, const char *,
 		std::unique_lock<std::mutex> lock(state->mutex);
 		state->calls++;
 		state->observed_usage_user_data =
-			self->usage_sink ? self->usage_sink->user_data : nullptr;
+			self->request.usage_sink ? self->request.usage_sink->user_data : nullptr;
 		for (int i = 0; i < count; i++) {
 			std::string item = messages[i].role ? messages[i].role : "";
 			item += ":";
@@ -750,7 +750,7 @@ TEST_F(RuntimeExecuteTest, HookPreparationFailureRestoresBorrowedCallbacksAndUsa
 	int temporary_drains = 0;
 	struct model_usage_sink sink{};
 	sink.user_data = &original_usage;
-	scripted.model->usage_sink = &sink;
+	scripted.model->request.usage_sink = &sink;
 	const std::string hooks_path = directory + "/hooks.json";
 	std::ofstream(hooks_path) << "{invalid";
 
@@ -783,7 +783,7 @@ TEST_F(RuntimeExecuteTest, HookPreparationFailureRestoresBorrowedCallbacksAndUsa
 	EXPECT_EQ(temporary_events, failed_request_events);
 	EXPECT_EQ(temporary_drains, 0);
 	EXPECT_EQ(sink.user_data, &original_usage);
-	scripted.model->usage_sink = nullptr;
+	scripted.model->request.usage_sink = nullptr;
 }
 
 TEST_F(RuntimeExecuteTest, UsageOverrideIsBoundOnceAndRestoredForTheNextTurn)
@@ -793,7 +793,7 @@ TEST_F(RuntimeExecuteTest, UsageOverrideIsBoundOnceAndRestoredForTheNextTurn)
 	int request_usage = 0;
 	struct model_usage_sink sink{};
 	sink.user_data = &original_usage;
-	scripted.model->usage_sink = &sink;
+	scripted.model->request.usage_sink = &sink;
 	struct runtime_request request{};
 	struct runtime_result result{};
 	request.model_input = "request with separate usage owner";
@@ -805,7 +805,7 @@ TEST_F(RuntimeExecuteTest, UsageOverrideIsBoundOnceAndRestoredForTheNextTurn)
 	EXPECT_EQ(Execute("next request", &result), 0);
 	EXPECT_EQ(scripted.observed_usage_user_data, instance);
 	EXPECT_EQ(sink.user_data, &original_usage);
-	scripted.model->usage_sink = nullptr;
+	scripted.model->request.usage_sink = nullptr;
 }
 
 static std::string runtime_checkpoint_read_file(const std::string &path)

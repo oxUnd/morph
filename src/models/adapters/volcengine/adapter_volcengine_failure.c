@@ -1,4 +1,4 @@
-#include "models/adapter_volcengine_failure.h"
+#include "models/adapters/volcengine/adapter_volcengine_failure.h"
 #include <nb/str.h>
 #include <string.h>
 #include <strings.h>
@@ -50,6 +50,17 @@ void volcengine_classify_failure(const struct media_error *error, struct tool_fa
 {
 	const char *code = error->code;
 	int status = error->status;
+	if (error->status == 400 || error->status == 422) {
+		static const char *const fields[] = {
+			"size", "prompt", "model", "duration", "resolution",
+			"ratio", "generate_audio", "seed", "output_format",
+		};
+		for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+			media_failure_field(failure, error->param, fields[i], fields[i]);
+
+		media_failure_field(failure, error->param, "image", "reference_images");
+	}
+
 	failure->kind = volcengine_review_kind(error);
 	if (tool_failure_is_review(failure->kind)) {
 		bool input = !strncasecmp(code, "Input", 5);

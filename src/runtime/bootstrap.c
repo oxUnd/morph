@@ -146,60 +146,22 @@ active_permission_profile(const struct config_react *react)
 	return NULL;
 }
 
-static void runtime_configure_model(struct model *model, const struct config_model_entry *cfg)
+static int runtime_create_model(struct nb_log *logger, const char *type,
+				const struct config_model_entry *entry, bool optional,
+				struct model **out)
 {
-	if (!model || !cfg)
-		return;
-	if (cfg->adapter[0])
-		(void)nb_str_copy_to(
-			nb_str_from_parts(
-				cfg->adapter,
-				nb_utf8_clamp_bytes(cfg->adapter, sizeof(model->adapter) - 1)),
-			model->adapter, (sizeof(model->adapter) - 1) + 1);
-	if (cfg->extra_body_json[0])
-		(void)nb_str_copy_to(
-			nb_str_from_parts(cfg->extra_body_json,
-					  nb_utf8_clamp_bytes(cfg->extra_body_json,
-							      sizeof(model->extra_body_json) - 1)),
-			model->extra_body_json, (sizeof(model->extra_body_json) - 1) + 1);
-	model->timeout_seconds = cfg->timeout_seconds;
-	model->retry_count = cfg->retry_count;
-	model->connect_timeout_seconds = cfg->connect_timeout_seconds;
-	model->idle_timeout_seconds = cfg->idle_timeout_seconds;
-	model->poll_interval_seconds = cfg->poll_interval_seconds;
-	model->poll_idle_timeout_seconds = cfg->poll_idle_timeout_seconds;
-	model->poll_timeout_seconds = cfg->poll_timeout_seconds;
-	if (cfg->max_tokens > 0)
-		model->max_tokens = cfg->max_tokens;
-	if (cfg->context_limit > 0)
-		model->context_limit = cfg->context_limit;
-}
+	if (optional && !entry->model[0])
+		return NB_OK;
 
-static struct model *runtime_create_model(struct nb_log *logger,
-					  const struct config_model_entry *cfg, int nullable_model)
-{
-	const char *api_key;
-	struct model *model;
+	int rc = model_configured_create(logger, type, entry, out);
+	if (rc == NB_ERR_UNSUPPORTED) {
+		nb_log_write(logger, NB_LOG_ERROR,
+			"unsupported %s adapter '%s' for provider '%s'", type,
+			entry->adapter[0] ? entry->adapter : "(auto)", entry->provider);
+		return NB_ERR_INVAL;
+	}
 
-	if (!cfg || (!nullable_model && !cfg->model[0]))
-		return NULL;
-	api_key = runtime_api_key(cfg);
-	model = model_llm_create(logger, cfg->provider, cfg->model,
-				 cfg->api_base[0] ? cfg->api_base : NULL, api_key ? api_key : "");
-	runtime_configure_model(model, cfg);
-	return model;
-}
-
-static void runtime_configure_media_model(struct model *model,
-					  const struct config_model_entry *config)
-{
-	if (!model)
-		return;
-
-	/* A media client must not inherit the chat constructor's protocol/base. */
-	model->references = config->references;
-	memcpy(model->adapter, config->adapter, sizeof(model->adapter));
-	memcpy(model->api_base, config->api_base, sizeof(model->api_base));
+	return rc;
 }
 
 static int runtime_apply_system_prompt(struct react_context *react, const struct config *config)
@@ -290,8 +252,8 @@ static int runtime_apply_guardrails(struct react_context *react, const struct co
 			return NB_ERR_NOMEM;
 		snprintf(react->guardrail_model->model_id, sizeof(react->guardrail_model->model_id),
 			 "%s", config->react.guardrail_llm_model);
-		react->guardrail_model->usage_sink = llm->usage_sink;
-		react->guardrail_model->budget_sink = llm->budget_sink;
+		react->guardrail_model->request.usage_sink = llm->request.usage_sink;
+		react->guardrail_model->request.budget_sink = llm->request.budget_sink;
 	}
 	if (llm)
 		guardrail_set_llm(&react->guardrail,
@@ -337,38 +299,6 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 			if (options_rc != NB_OK)
 				return options_rc;
 		}
-	}
-
-	if (config->models.image.model[0] &&
-	    !image_gen_adapter_supported(config->models.image.provider,
-					 config->models.image.adapter)) {
-		nb_log_write(profile ? profile->logger : NULL, NB_LOG_ERROR,
-			     "unsupported image adapter '%s' for provider '%s'",
-			     config->models.image.adapter[0] ? config->models.image.adapter
-							     : "(auto)",
-			     config->models.image.provider);
-		return NB_ERR_INVAL;
-	}
-	if (config->models.video.model[0] &&
-	    !video_gen_adapter_supported(config->models.video.provider,
-					 config->models.video.adapter)) {
-		nb_log_write(profile ? profile->logger : NULL, NB_LOG_ERROR,
-			     "unsupported video adapter '%s' for provider '%s'",
-			     config->models.video.adapter[0] ? config->models.video.adapter
-							     : "(auto)",
-			     config->models.video.provider);
-		return NB_ERR_INVAL;
-	}
-
-	if (config->models.audio.model[0] &&
-	    !audio_gen_adapter_supported(config->models.audio.provider,
-					 config->models.audio.adapter)) {
-		nb_log_write(profile->logger, NB_LOG_ERROR,
-			     "unsupported audio adapter '%s' for provider '%s'",
-			     config->models.audio.adapter[0] ? config->models.audio.adapter
-							     : "(auto)",
-			     config->models.audio.provider);
-		return NB_ERR_INVAL;
 	}
 
 	memset(models, 0, sizeof(*models));
@@ -443,18 +373,34 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 		runtime_bootstrap_cleanup_models(models);
 		return prompt_rc;
 	}
-	models->text = runtime_create_model(profile->logger, &config->models.text, 0);
-	/* Background extraction must not mutate the foreground model or bill its turn. */
-	models->memory_text = runtime_create_model(profile->logger, &config->models.text, 0);
-	/* Durable jobs own retry/backoff; a failed background request returns promptly. */
+	const struct {
+		const char *type;
+		const struct config_model_entry *entry;
+		bool optional;
+		struct model **slot;
+	} clients[] = {
+		{"text", &config->models.text, true, &models->text},
+		{"text", &config->models.text, true, &models->memory_text},
+		{"vision", &config->models.vision, true, &models->vision},
+		{"image", &config->models.image, false, &models->image},
+		{"video", &config->models.video, false, &models->video},
+		{"audio", &config->models.audio, true, &models->audio},
+	};
+	for (size_t i = 0; i < NB_ARRAY_SIZE(clients); i++) {
+		int rc = runtime_create_model(profile->logger, clients[i].type,
+			clients[i].entry, clients[i].optional, clients[i].slot);
+		if (rc) {
+			runtime_bootstrap_cleanup_models(models);
+			return rc;
+		}
+	}
+
+	/* The background client owns its retry policy and usage binding. */
 	if (models->memory_text)
 		models->memory_text->retry_count = 0;
+
 	models->react->logger = profile->logger;
 	models->react->llm_model = models->text;
-	models->vision = runtime_create_model(profile->logger, &config->models.vision, 0);
-	models->image = runtime_create_model(profile->logger, &config->models.image, 1);
-	models->video = runtime_create_model(profile->logger, &config->models.video, 1);
-	models->audio = runtime_create_model(profile->logger, &config->models.audio, 0);
 	if (!models->audio) {
 		cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 		int options_rc = config_model_keys_copy(config, "audio", &keys);
@@ -469,12 +415,6 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 		}
 	}
 
-	runtime_configure_media_model(models->image, &config->models.image);
-	runtime_configure_media_model(models->video, &config->models.video);
-	runtime_configure_media_model(models->audio, &config->models.audio);
-	if (config->models.audio.model[0] && !models->audio)
-		return NB_ERR_NOMEM;
-
 	models->react->tool_models = (struct tool_runtime_models){
 		.text = models->text,
 		.vision = models->vision,
@@ -487,8 +427,8 @@ int runtime_bootstrap_models(struct runtime_bootstrap_profile *profile)
 
 	for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		if (all[i]) {
-			all[i]->usage_sink = profile->usage_sink;
-			all[i]->http.logger = profile->logger;
+			all[i]->request.usage_sink = profile->usage_sink;
+			all[i]->request.http.logger = profile->logger;
 		}
 	}
 	return runtime_apply_guardrails(models->react, config, models->text);
@@ -799,7 +739,7 @@ static int runtime_child_usage_bind(struct runtime_child_state *state, struct mo
 		.callback = runtime_child_usage,
 		.user_data = state,
 	};
-	model->usage_sink = &state->usage_sink;
+	model->request.usage_sink = &state->usage_sink;
 	return 0;
 }
 
@@ -829,31 +769,36 @@ static int runtime_child_model_tool(struct tool_registry *tools, const char *nam
 static int runtime_child_tools(struct runtime_child_state *state, struct tool_registry *tools,
 			       struct model *model, const struct tool_runtime_context *runtime)
 {
-	model_destroy(state->vision);
-	model_destroy(state->image);
-	model_destroy(state->video);
-	model_destroy(state->audio);
-	state->vision =
-		runtime_create_model(model->http.logger, &runtime->config->models.vision, 1);
-	state->image = runtime_create_model(model->http.logger, &runtime->config->models.image, 1);
-	state->video = runtime_create_model(model->http.logger, &runtime->config->models.video, 1);
-	state->audio = runtime_create_model(model->http.logger, &runtime->config->models.audio, 0);
-	runtime_configure_media_model(state->image, &runtime->config->models.image);
-	runtime_configure_media_model(state->video, &runtime->config->models.video);
-	runtime_configure_media_model(state->audio, &runtime->config->models.audio);
-	if ((runtime->config->models.vision.model[0] && !state->vision) ||
-	    (runtime->config->models.image.model[0] && !state->image) ||
-	    (runtime->config->models.video.model[0] && !state->video) ||
-	    (runtime->config->models.audio.model[0] && !state->audio))
-		return NB_ERR_NOMEM;
+	model_owner_cleanup(&state->vision);
+	model_owner_cleanup(&state->image);
+	model_owner_cleanup(&state->video);
+	model_owner_cleanup(&state->audio);
+	struct nb_log *logger = model->request.http.logger;
+	int rc = runtime_create_model(logger, "vision", &runtime->config->models.vision,
+				      false, &state->vision);
+	if (!rc)
+		rc = runtime_create_model(logger, "image", &runtime->config->models.image,
+					  false, &state->image);
+
+	if (!rc)
+		rc = runtime_create_model(logger, "video", &runtime->config->models.video,
+					  false, &state->video);
+
+	if (!rc)
+		rc = runtime_create_model(logger, "audio", &runtime->config->models.audio,
+					  true, &state->audio);
+
+	if (rc)
+		return rc;
+
 	struct model *clients[] = {state->vision, state->image, state->video, state->audio};
 	for (size_t i = 0; i < sizeof(clients) / sizeof(clients[0]); i++) {
 		if (clients[i]) {
-			clients[i]->usage_sink = model->usage_sink;
-			clients[i]->budget_sink = model->budget_sink;
+			clients[i]->request.usage_sink = model->request.usage_sink;
+			clients[i]->request.budget_sink = model->request.budget_sink;
 		}
 	}
-	int rc = runtime_child_model_tool(tools, "img_qa", img_qa_init, state->vision);
+	rc = runtime_child_model_tool(tools, "img_qa", img_qa_init, state->vision);
 	if (rc == 0)
 		rc = runtime_child_model_tool(tools, "img_gen", img_gen_init, state->image);
 	if (rc == 0)

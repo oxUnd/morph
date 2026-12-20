@@ -250,12 +250,14 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         assert value['status'] == step['status'] == 'failed', value
         assert step['error_code'] == 'endpoint_closed' and step['retry'] == 'change_model', step
         assert step['provider_code'] == 'InvalidEndpoint.ClosedEndpoint', step
+        assert step['phase'] == 'submit', step
         respond(release, 'canvas_inspect', {'view': 'runs'}, 'closed-summary')
         body, release = harness.Model.requests.get(timeout=8)
         previous = next(item for item in result(body, 'closed-summary')['items']
                         if item['id'] == 'closed-endpoint')
         assert previous['first_failure']['error_code'] == 'endpoint_closed', previous
         assert previous['first_failure']['node_id'] == 'old-picture', previous
+        assert previous['first_failure']['phase'] == 'submit', previous
         respond(release, 'canvas_apply', dict(request_id='switch-model', revision=args['revision'],
                 operations=[dict(op='configure', node_id='old-picture', settings={})]), 'switch')
         body, release = harness.Model.requests.get(timeout=8)

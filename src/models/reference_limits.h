@@ -2,6 +2,7 @@
 #define MORPH_REFERENCE_LIMITS_H
 
 #include <stddef.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,9 @@ struct reference_options {
 	char instructions[1024];
 };
 
+bool model_family_matches(const char *id, const char *family);
+struct reference_limits model_reference_resolve(const struct model *model, bool video,
+						struct reference_limits defaults);
 struct reference_limits model_reference_limits(const struct model *model, int video);
 int reference_counts_check(struct reference_limits limits, int images, int videos, int audios,
 			   char *error, size_t capacity);

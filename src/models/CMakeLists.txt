@@ -8,3 +8,6 @@ target_include_directories(morph-models PUBLIC
 	${CMAKE_SOURCE_DIR}/src
 )
 target_link_libraries(morph-models PUBLIC morph-ext-sdk nbase::nbase morph-cjson morph-http morph-media)
+
+pkg_check_modules(MODEL_WEBP REQUIRED IMPORTED_TARGET libwebp)
+target_link_libraries(morph-models PRIVATE PkgConfig::MODEL_WEBP)

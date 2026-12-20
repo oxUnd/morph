@@ -54,7 +54,7 @@ static int img_qa_report_call_error(struct tool_result *result, struct model *ll
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	if (!root || !cJSON_AddStringToObject(root, "error", "image QA LLM call failed"))
 		return NB_ERR_NOMEM;
-	if (llm && llm->last_error[0] && !cJSON_AddStringToObject(root, "detail", llm->last_error))
+	if (llm && llm->result.last_error[0] && !cJSON_AddStringToObject(root, "detail", llm->result.last_error))
 		return NB_ERR_NOMEM;
 	if (!cJSON_AddStringToObject(root, "hint",
 				     "img_qa uses [model.vision]; configure it to a vision-capable "

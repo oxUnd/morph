@@ -38,7 +38,7 @@
 ### 相关文件
 
 - `src/models/llm/adapter.h`
-- `src/models/llm/deepseek.c`
+- `src/models/adapters/deepseek/adapter_deepseek.c`
 - `src/agent/guardrail.h`
 - `src/agent/guardrail.c`
 - `src/agent/react.c`

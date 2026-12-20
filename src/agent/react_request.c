@@ -1003,7 +1003,8 @@ int react_checkpoint_create(const char *text, void *user_data, char **out)
 		return NB_ERR_INVAL;
 	if (*out)
 		return NB_ERR_STATE;
-	llm = ctx->llm_model;
+	struct model view = {0};
+	llm = model_request_view_init(ctx->llm_model, NULL, &view);
 	if (!llm || !llm->chat || !model_api_key_borrow(llm)[0]) {
 		return MORPH_ERR_NOT_CONFIGURED;
 	}
@@ -1059,12 +1060,10 @@ int react_checkpoint_create(const char *text, void *user_data, char **out)
 		     "max_tokens=%d input_bytes=%zu",
 		     (long long)ctx->history_session_id, ctx->turn_id, llm->provider, llm->model_id,
 		     options.max_tokens, strlen(text));
-	struct http_control previous_http = llm->http;
-	llm->http.cancel_token = &ctx->cancel_token;
-	llm->http.cancel_flag = &ctx->cancelled;
+	llm->request.http.cancel_token = &ctx->cancel_token;
+	llm->request.http.cancel_flag = &ctx->cancelled;
 	rc = llm->chat(llm, nb_buf_cstr(&instructions), msgs, 1, &options, request_collect_token,
 		       &b);
-	llm->http = previous_http;
 	nb_buf_cleanup(&instructions);
 	nb_log_write(ctx->logger, NB_LOG_INFO,
 		     "compaction model output: session=%lld turn=%s finish=%s output_tokens=%lld "
@@ -1073,8 +1072,8 @@ int react_checkpoint_create(const char *text, void *user_data, char **out)
 		     usage.finish_reason[0] ? usage.finish_reason : "unknown",
 		     (long long)usage.output_tokens, (long long)usage.reasoning_tokens, b.len);
 	if (rc < 0) {
-		react_set_error_detail_copy(ctx, llm->last_error[0]
-							 ? llm->last_error
+		react_set_error_detail_copy(ctx, llm->result.last_error[0]
+							 ? llm->result.last_error
 							 : nb_err_str(morph_error_descriptions(),
 								      MORPH_ERROR_COUNT, rc));
 		nb_log_write(ctx->logger, NB_LOG_WARN,

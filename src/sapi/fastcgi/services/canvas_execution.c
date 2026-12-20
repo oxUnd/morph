@@ -1546,6 +1546,11 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 
 			const char *code = "output_missing";
 			const char *reason = "No verified output was retained. Check existing assets.";
+			const char *phase = guardrail_media_phase(detail.phase);
+			if ((*phase && !execution_set(step, "phase", phase)) ||
+			    (*detail.field && !execution_set(step, "field", detail.field)))
+				return NB_ERR_NOMEM;
+
 			if (tool_failure_is_limit(detail.kind) ||
 			    detail.kind == TOOL_FAILURE_LIMIT_EXHAUSTED) {
 				code = guardrail_failure_code(detail.kind);
@@ -1556,7 +1561,7 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 			} else if (tool_failure_stops_generation(detail.kind) &&
 			    failure != NB_ERR_PERMISSION && failure != NB_ERR_NOT_PERMITTED) {
 				code = guardrail_failure_code(detail.kind);
-				reason = guardrail_failure_message(detail.kind);
+				reason = guardrail_media_guidance(&detail);
 				const char *retry = detail.kind == TOOL_FAILURE_PENDING
 					? "query_only" :
 					detail.kind == TOOL_FAILURE_ENDPOINT_CLOSED ?
@@ -1572,6 +1577,12 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 
 				reason = "Generation permission was denied. Check the approval decision.";
 				rc = NB_ERR_PERMISSION;
+			} else if (detail.kind == TOOL_FAILURE_PREPARATION ||
+				   detail.kind == TOOL_FAILURE_CORRECTABLE) {
+				code = guardrail_failure_code(detail.kind);
+				reason = guardrail_media_guidance(&detail);
+				if (!execution_set(step, "provider_code", detail.provider_code))
+					return NB_ERR_NOMEM;
 			} else if (failure) {
 				code = "generation_failed";
 				reason = "Generation failed. Check the provider job before retrying.";

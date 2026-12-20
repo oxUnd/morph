@@ -55,6 +55,7 @@ cJSON *llm_content_create(const char *prefix, const cJSON *parts, int responses)
 						     responses ? "input_image" : "image_url"))
 				return NULL;
 
+			cJSON *target = part;
 			if (responses) {
 				if (!cJSON_AddStringToObject(part, "image_url", nb_buf_cstr(&uri)))
 					return NULL;
@@ -62,7 +63,13 @@ cJSON *llm_content_create(const char *prefix, const cJSON *parts, int responses)
 				cJSON *url = cJSON_AddObjectToObject(part, "image_url");
 				if (!url || !cJSON_AddStringToObject(url, "url", nb_buf_cstr(&uri)))
 					return NULL;
+				target = url;
 			}
+
+			const char *detail = cJSON_GetStringValue(
+				cJSON_GetObjectItemCaseSensitive(input, "detail"));
+			if (detail && !cJSON_AddStringToObject(target, "detail", detail))
+				return NULL;
 		} else if (!strcmp(type, "audio")) {
 			const char *format =
 				!strcmp(mime, "audio/wav") || !strcmp(mime, "audio/x-wav") ? "wav"

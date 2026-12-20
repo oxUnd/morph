@@ -3,6 +3,20 @@
 
 #include "models/llm.h"
 
+#define MODEL_KEY_SCHEMA                                                                 \
+	"\"model_key\":{\"type\":\"string\",\"maxLength\":63,"                                   \
+	"\"description\":\"Configured media alias; empty selects configured default, omitted keeps " \
+	"current model\"},"
+#define MODEL_MEDIA_OPTIONS_SCHEMA MODEL_KEY_SCHEMA \
+	"\"model\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":127,"                        \
+	"\"description\":\"Model on the configured provider; does not change defaults\"},"
+#define MODEL_IMAGE_OPTIONS_SCHEMA                                                                 \
+	MODEL_KEY_SCHEMA \
+	"\"seed\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":2147483647,"                     \
+	"\"description\":\"Reproducible seed; requires the Volcengine image adapter\"},"           \
+	"\"background\":{\"type\":\"string\",\"enum\":[\"auto\",\"opaque\",\"transparent\"],"      \
+	"\"description\":\"Background transparency; requires a supported GPT image model\"},"
+
 struct tool_runtime_context;
 
 struct tool_model_request {
@@ -10,6 +24,9 @@ struct tool_model_request {
 	struct model *owned;
 	struct model *model;
 };
+
+int tool_model_endpoint(const struct tool_runtime_context *runtime, const char *name,
+			const cJSON *input, char hash[65]);
 
 /* Require both the session choice and the active text client to match. */
 int tool_model_check_text(const struct tool_runtime_context *runtime, const char *key);

@@ -1,25 +1,20 @@
-#include "audio_gen.h"
+#include "models/audio_gen.h"
 
-#include "audio_provider.h"
-#include "models/llm.h"
+#include "models/audio_provider.h"
+#include "models/media_output.h"
+#include "models/model.h"
+#include "models/adapters/registry.h"
 #include "errors.h"
 #include <nb/utf8.h>
 #include <stdio.h>
 #include <string.h>
 
-int audio_gen_adapter_supported(const char *provider, const char *adapter)
+void audio_gen_capabilities(const struct model *model, struct audio_capabilities *caps)
 {
-	if (adapter && *adapter)
-		return !strcmp(adapter, "volcengine-audio");
-
-	return provider && !strcmp(provider, "volcengine");
-}
-
-const char *audio_gen_adapter_name(const struct model *model)
-{
-	return model && audio_gen_adapter_supported(model->provider, model->adapter)
-		       ? "volcengine-audio"
-		       : NULL;
+	const struct audio_provider_ops *ops = audio_provider_resolve(model);
+	*caps = (struct audio_capabilities){0};
+	if (ops)
+		ops->capabilities(model, caps);
 }
 
 int audio_gen_validate(const struct audio_request *request)
@@ -76,20 +71,37 @@ int audio_gen_create(struct model *model, const struct audio_request *request,
 		return MORPH_ERR_NOT_CONFIGURED;
 	}
 
-	model->failure = (struct tool_failure){0};
+	model->result = (struct model_result){.failure.phase = MEDIA_PHASE_PREPARE};
 	int rc = audio_gen_validate(request);
 	if (rc != 0)
 		return rc;
 
-	if (!audio_gen_adapter_name(model)) {
+	const struct audio_provider_ops *ops = audio_provider_resolve(model);
+	if (!ops) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "unsupported audio adapter for provider '%s'", model->provider);
 		return NB_ERR_UNSUPPORTED;
 	}
 
-	model->last_error[0] = '\0';
-	memset(&model->error_info, 0, sizeof(model->error_info));
-	rc = audio_volcengine_create(model, request, output_dir, result);
+	struct model_usage usage = {0};
+	rc = ops->execute(model, request, result, &usage);
+	if (!rc) {
+		/* The provider has completed billable work even if saving fails. */
+		model_report_usage(model, &usage);
+		model->result.failure = (struct tool_failure){
+			.kind = TOOL_FAILURE_PENDING, .phase = MEDIA_PHASE_DOWNLOAD};
+		const char *format = result->output_format;
+		const char *extension = !strcmp(format, "ogg_opus") ? "ogg" : format;
+		rc = media_output_download(&model->request.http, result->url, output_dir, "audio",
+					    extension, result->path, sizeof(result->path));
+		if (rc)
+			snprintf(result->error_msg, sizeof(result->error_msg),
+				 "audio_gen: audio download failed: %s",
+				 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
+		else
+			model->result.failure = (struct tool_failure){0};
+	}
+
 	if (rc != 0 && !result->error_msg[0])
 		snprintf(result->error_msg, sizeof(result->error_msg), "audio_gen: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));

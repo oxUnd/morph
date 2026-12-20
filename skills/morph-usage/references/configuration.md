@@ -288,8 +288,11 @@ for current eligibility and other content checks.
 
 When omitted, a chat adapter is inferred as `deepseek` for provider `deepseek`,
 and `openai-chat-compatible` otherwise. `openai-responses` must be explicitly
-selected; it supports native freeform custom tools. Do not apply DeepSeek message
-rules to OpenAI-compatible Chat or Responses requests.
+selected. It supports native freeform custom tools. For `img_qa`, set the
+adapter on `[model.vision]`. Responses sends `input_image` to `/responses` and
+uses `max_output_tokens`. Chat sends `image_url` to `/chat/completions`.
+An unrecognized explicit adapter fails configuration. DeepSeek-specific
+message rules apply only to the DeepSeek adapter.
 
 `context_limit` budgets input/context; `max_tokens` limits generated output.
 They are not interchangeable. Setup enforces an output limit below the context
@@ -561,7 +564,21 @@ overrides inference from `provider`, including for custom gateways. A
 Volcengine `InvalidEndpoint.ClosedEndpoint` refusal can produce
 `endpoint_closed` with `change_model`. Choose a different compatible endpoint
 and keep the inputs. An alias for the same API base and model cannot recover
-the request. Follow the reported policy for other adapters and for timeouts.
+the request. A direct video or audio `model` override identifies the actual
+upstream model for this check. A rejected parameter may include a safe
+`field`. Correct the named value before retrying.
+
+Use the recovery `phase` alongside the retry policy.
+
+| Phase | Next action |
+| --- | --- |
+| `prepare` | For `preparation_failed` with `prepare_again`, check references and connectivity. Generation has not started. Respect any review decision. |
+| `submit` | An uncertain submission can be billable. Inspect the provider before making another request. |
+| `query` | Keep the accepted task ID. Resolve authorization issues and resume on the original video model. |
+| `download` | A missing or invalid file may already be billed. Resume the accepted video or inspect provider output for synchronous media. |
+
+For decode requirements, size limits and validation of downloaded results,
+see `*morph-tool-recovery*` in `morph.txt`.
 
 A failed `morph -p` exits with status 1 even with `--events json`.
 A `tool.recovery` event can carry retry policy, reason, failure stage, input

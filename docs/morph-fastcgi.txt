@@ -968,12 +968,14 @@ a listed size without ratio. For video, size is a listed preset such as
 1080p. Use a separate ratio only when supported and requested.
 
 A run summary includes first_failure when a step has an error code. Check its
-node_id, error_code, provider_code and retry policy when present. A closed
+node_id, error_code, phase, field, provider_code and retry policy when present. A closed
 endpoint ends the old assignment. The owning Chat can use canvas_apply to
 configure a different compatible model on the same card, preserving inputs
 and other settings. Start a fresh canvas_run with the new revision and a new
-request_id for failed cards only. Keep successful outputs. See
-|morph-tool-recovery| in morph.txt.
+request_id for failed cards only. Keep successful outputs. Check the owning
+Chat tool result before retrying a failed upload or collecting an accepted
+video. See |morph-tool-recovery| in morph.txt for recovery phases and output
+validation limits.
 Use wait_agent for dispatched workers. After two first-page run checks with
 the current run still running, Chat blocks further first-page polls and exec
 until a worker wait, read, dispatch or Canvas run transition. Other pages and

@@ -44,10 +44,10 @@ def exercise(driver, port, width):
             terminal.wait_for_composer()
             clip = directory / 'sample.mp4'
             clip.touch()
-            for command, receipt in ((f'/render {clip}', 'video: '),
-                                     (str(clip), 'video loaded: ')):
-                terminal.send(command + '\r')
-                wait_for(terminal, lambda: receipt in '\n'.join(terminal.screen.display))
+            # A bare path attaches a reference. Both player commands must isolate I/O.
+            for count, command in enumerate(('/render', '/r'), start=1):
+                terminal.send(f'{command} {clip}\r')
+                wait_for(terminal, lambda: '\n'.join(terminal.screen.display).count('video: ') >= count)
                 composer(terminal)
             assert (directory / 'played').read_text() == 'playedplayed'
             assert 'PLAYER_STDOUT' not in terminal.raw and 'PLAYER_STDERR' not in terminal.raw
@@ -86,6 +86,7 @@ def exercise(driver, port, width):
             release.set()
             wait_for(terminal, lambda: 'IMAGE_TOOLS_CHECKED' in
                      '\n'.join(terminal.screen.display))
+            wait_for(terminal, lambda: 'Worked for ' in '\n'.join(terminal.screen.display))
             composer(terminal, 'draft中文')
             terminal.send('\x15/quit\r')
             terminal.child.expect_exact(pexpect.EOF)

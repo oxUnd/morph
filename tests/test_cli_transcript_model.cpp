@@ -471,6 +471,19 @@ TEST_F(CliTranscriptModelTest, QueueMessagesAreSanitizedClippedAndClearedOnFailu
 	EXPECT_NE(strstr(nb_buf_cstr(&row), "TIMEOUT"), nullptr);
 }
 
+TEST_F(CliTranscriptModelTest, RefusedRequestShowsTheActionAndSafeField)
+{
+	cJSON *info NB_CLEANUP(cJSON_DeleteOwner) =
+		cJSON_Parse(R"({"retry":"change_model","phase":"submit","field":"model"})");
+	nb_buf row NB_CLEANUP(nb_buf_cleanup) = {};
+	ASSERT_NE(info, nullptr);
+	ASSERT_EQ(cli_transcript_recovery(info, &row), NB_OK);
+	EXPECT_NE(strstr(nb_buf_cstr(&row), "different compatible model"), nullptr);
+	EXPECT_NE(strstr(nb_buf_cstr(&row), "Phase: submit"), nullptr);
+	EXPECT_NE(strstr(nb_buf_cstr(&row), "Field: model"), nullptr);
+	EXPECT_EQ(strstr(nb_buf_cstr(&row), "Do not retry"), nullptr);
+}
+
 TEST_F(CliTranscriptModelTest, HistoricalToolFailureRetainsRecoveryGuidance)
 {
 	cJSON *call NB_CLEANUP(cJSON_DeleteOwner) =

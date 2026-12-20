@@ -1551,17 +1551,6 @@ static void react_model_retry_notify(const struct model_retry_event *retry, void
 		nb_log_write(ctx->logger, NB_LOG_DEBUG, "Could not publish model retry progress: %d", rc);
 }
 
-struct react_model_retry_binding {
-	struct model *model;
-	const struct model_retry_observer *previous;
-};
-
-static void react_model_retry_binding_cleanup(struct react_model_retry_binding *binding)
-{
-	if (binding->model)
-		binding->model->retry_observer = binding->previous;
-}
-
 static int react_chat_once(struct react_context *ctx, struct model *llm, const char *system_prompt,
 			   struct chat_message *messages, int msg_count,
 			   struct tool_desc *active_tools, int active_tool_count,
@@ -1633,8 +1622,8 @@ static int react_chat_once(struct react_context *ctx, struct model *llm, const c
 		.control = ctx->agents,
 		.id = ctx->agent_id,
 	};
-	struct model request_model = *llm;
-	llm = &request_model;
+	struct model request_model = {0};
+	llm = model_request_view_init(llm, NULL, &request_model);
 	llm->max_tokens = llm->max_tokens > 0 ? llm->max_tokens : 4096;
 	status = agent_control_budget_reserve_request(ctx->agents, ctx->agent_id, estimate,
 						      &llm->max_tokens, &reservation.units);
@@ -1689,13 +1678,11 @@ static int react_chat_once(struct react_context *ctx, struct model *llm, const c
 
 	struct model_retry_observer retry_observer = {
 		.notify = react_model_retry_notify, .data = ctx, .reconnect = 1};
-	struct react_model_retry_binding retry_binding NB_CLEANUP(react_model_retry_binding_cleanup) = {
-		.model = llm, .previous = llm->retry_observer};
-	llm->retry_observer = &retry_observer;
-	llm->http.cancel_token = &ctx->cancel_token;
-	llm->http.cancel_flag = &ctx->cancelled;
-	llm->http.interrupt_check = ctx->prompt_pending_fn;
-	llm->http.interrupt_user_data = ctx->action_drain_user_data;
+	llm->request.retry_observer = &retry_observer;
+	llm->request.http.cancel_token = &ctx->cancel_token;
+	llm->request.http.cancel_flag = &ctx->cancelled;
+	llm->request.http.interrupt_check = ctx->prompt_pending_fn;
+	llm->request.http.interrupt_user_data = ctx->action_drain_user_data;
 	if (llm->chat_with_tools_stream) {
 		status = llm->chat_with_tools_stream(llm, system_prompt, messages, msg_count,
 						     active_tools, active_tool_count, response,
@@ -1736,8 +1723,8 @@ static int react_chat_once(struct react_context *ctx, struct model *llm, const c
 				status = NB_ERR_NOMEM;
 		}
 	}
-	if (ctx->agents && llm->budget_sink && response->usage.input_tokens == 0 &&
-	    response->usage.output_tokens == 0 && (status >= 0 || llm->error_info.output_started)) {
+	if (ctx->agents && llm->request.budget_sink && response->usage.input_tokens == 0 &&
+	    response->usage.output_tokens == 0 && (status >= 0 || llm->result.error_info.output_started)) {
 		int64_t estimated_output =
 			tokenizer_count(ctx->tokenizer, response->content ? response->content : "");
 		estimated_output += tokenizer_count(
@@ -1750,12 +1737,12 @@ static int react_chat_once(struct react_context *ctx, struct model *llm, const c
 							: "");
 		struct model_usage fallback = {.input_tokens = estimate,
 					       .output_tokens = estimated_output};
-		llm->budget_sink->callback(&fallback, llm->budget_sink->user_data);
+		llm->request.budget_sink->callback(&fallback, llm->request.budget_sink->user_data);
 	}
-	ctx->llm_output_started = llm->error_info.output_started;
-	ctx->llm_stream_recoverable = llm->error_info.recoverable;
-	if (status < 0 && llm->last_error[0]) {
-		ctx->llm_error_detail = strdup(llm->last_error);
+	ctx->llm_output_started = llm->result.error_info.output_started;
+	ctx->llm_stream_recoverable = llm->result.error_info.recoverable;
+	if (status < 0 && llm->result.last_error[0]) {
+		ctx->llm_error_detail = strdup(llm->result.last_error);
 		if (!ctx->llm_error_detail)
 			status = NB_ERR_NOMEM;
 	}
@@ -1857,7 +1844,7 @@ static int react_recover_stream(struct react_context *ctx, const struct chat_res
 		     "react: interrupted model stream, status=%d, recovery %d/%d in %ds; "
 		     "discarding %d uncommitted tool calls",
 		     status, *recoveries + 1, limit, delay, response->tool_call_count);
-	struct http_control control = model->http;
+	struct http_control control = model->request.http;
 	control.cancel_token = &ctx->cancel_token;
 	control.cancel_flag = &ctx->cancelled;
 	control.interrupt_check = ctx->prompt_pending_fn;

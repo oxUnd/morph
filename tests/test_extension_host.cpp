@@ -387,8 +387,8 @@ TEST_F(ExtensionHostTest, ChatUsesRequestViewAndPreservesUsageBudgetCancellation
 		[](const struct model_usage *, void *opaque) {
 			static_cast<ExtensionModelState *>(opaque)->budgets++;
 		}, &state};
-	source.usage_sink = &usage;
-	source.budget_sink = &budget;
+	source.request.usage_sink = &usage;
+	source.request.budget_sink = &budget;
 	source.handle = &state;
 	source.timeout_seconds = 600;
 	source.chat = [](struct model *model, const char *system, const char **messages,
@@ -397,7 +397,7 @@ TEST_F(ExtensionHostTest, ChatUsesRequestViewAndPreservesUsageBudgetCancellation
 		auto *state = static_cast<ExtensionModelState *>(model->handle);
 		state->chats++;
 		EXPECT_NE(model, state->source);
-		EXPECT_EQ(model->http.cancel_token, state->cancel);
+		EXPECT_EQ(model->request.http.cancel_token, state->cancel);
 		EXPECT_STREQ(system, "system");
 		EXPECT_EQ(count, 1);
 		EXPECT_STREQ(messages[0], "question");
@@ -427,8 +427,8 @@ TEST_F(ExtensionHostTest, ChatUsesRequestViewAndPreservesUsageBudgetCancellation
 	EXPECT_EQ(state.usages, 1);
 	EXPECT_EQ(state.budgets, 1);
 	EXPECT_EQ(events.size(), 1u);
-	EXPECT_EQ(source.http.cancel_token, nullptr);
-	EXPECT_EQ(source.http.interrupt_check, nullptr);
+	EXPECT_EQ(source.request.http.cancel_token, nullptr);
+	EXPECT_EQ(source.request.http.interrupt_check, nullptr);
 	EXPECT_EQ(source.timeout_seconds, 600);
 	EXPECT_STREQ(config->models.text.model, "changed-during-call");
 }
@@ -481,7 +481,7 @@ TEST_F(ExtensionHostTest, TextServiceUsesTheConfiguredHttpClientAndBillsOnce)
 		[](const struct model_usage *usage, void *opaque) {
 			static_cast<std::vector<struct model_usage> *>(opaque)->push_back(*usage);
 		}, &usages};
-	model->usage_sink = &sink;
+	model->request.usage_sink = &sink;
 	runtime.models.text = model.get();
 	extension.run_v2 = [](const struct ext_context *ctx, const char *, char **out) -> int {
 		const char *messages[] = {"extension question"};
@@ -520,8 +520,8 @@ TEST_F(ExtensionHostTest, VisionUsesItsOwnModelAndAnAuthorizedReferencePath)
 		[](const struct model_usage *, void *opaque) {
 			static_cast<ExtensionModelState *>(opaque)->budgets++;
 		}, &state};
-	text.usage_sink = &usage;
-	text.budget_sink = &budget;
+	text.request.usage_sink = &usage;
+	text.request.budget_sink = &budget;
 	vision.handle = &state;
 	vision.timeout_seconds = 120;
 	vision.chat_with_image = [](struct model *model, const char *, const char *prompt,

@@ -234,6 +234,7 @@ static int canvas_run_failure_summary(const cJSON *run, cJSON *summary)
 
 		const char *const fields[] = {
 			"node_id", "error_code", "provider_code", "retry", "error",
+			"phase", "field",
 		};
 		cJSON *detail NB_CLEANUP(cJSON_DeleteOwner) =
 			canvas_fields_summary(step, fields, NB_ARRAY_SIZE(fields));

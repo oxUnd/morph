@@ -261,7 +261,7 @@ static void recap_bill(struct runtime_recap_job *job, const struct model_usage *
 {
 	struct db db = {0};
 	if (!runtime_model_usage_is_billable(usage) || !job->database ||
-	    db_open_connection(job->model ? job->model->http.logger : NULL, &db, job->database) !=
+	    db_open_connection(job->model ? job->model->request.http.logger : NULL, &db, job->database) !=
 		    0)
 		return;
 	(void)runtime_record_model_usage_with_credits(&db, &job->credits, "local", job->identity,
@@ -279,7 +279,7 @@ static void *recap_worker(void *opaque)
 	int rc = NB_ERR_NOMEM;
 
 	recap_event(job, "begin", NULL, 0);
-	job->model->http.cancel_token = &job->cancel;
+	job->model->request.http.cancel_token = &job->cancel;
 	rc = job->model->chat_with_tools(job->model, recap_instructions, &message, 1, NULL, 0,
 					 &response, NULL, NULL);
 	if (rc >= 0) {

@@ -1,4 +1,4 @@
-#include "adapter.h"
+#include "models/llm/adapter.h"
 #include "errors.h"
 #include <errno.h>
 #include <string.h>

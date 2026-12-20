@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-#include "models/llm.h"
+#include "models/model.h"
 #include "models/media_failure.h"
 #include <nb/err.h>
 #include <nb/buf.h>
@@ -38,7 +38,17 @@ struct image_payload {
 	int has_usage;
 };
 
+struct generation_size {
+	const char *value;
+	const char *label;
+};
+
 struct image_capabilities {
+	struct reference_limits references;
+	const struct generation_size *sizes;
+	size_t size_count;
+	const char *default_size;
+	bool supports_seed;
 	int supports_generate;
 	int supports_edit;
 	int supports_mask;

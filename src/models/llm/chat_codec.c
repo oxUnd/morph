@@ -102,11 +102,12 @@ nb_status llm_chat_decode_event(nb_sse *parser, const nb_sse_event *event, void 
 	if (!data.len)
 		return NB_OK;
 
-	if (ctx->terminal_error)
+	if (ctx->terminal_error || ctx->chat_done)
 		return NB_OK;
 
 	if (nb_str_eq_cstr(data, "[DONE]")) {
 		ctx->terminal_received = 1;
+		ctx->chat_done = 1;
 		nb_log_write(ctx ? ctx->logger : NULL, NB_LOG_DEBUG,
 			     "llm_chat_decode_event: [DONE]");
 		return 0;
@@ -147,24 +148,14 @@ nb_status llm_chat_decode_event(nb_sse *parser, const nb_sse_event *event, void 
 
 	cJSON *delta = cJSON_GetObjectItem(first, "delta");
 	if (!delta) {
-		cJSON *text_item = cJSON_GetObjectItem(first, "text");
-		if (cJSON_IsString(text_item) && text_item->valuestring) {
-			llm_stream_append(ctx, text_item->valuestring);
-			if (ctx->user_cb) {
-				int rc = ctx->user_cb(text_item->valuestring, ctx->user_data);
-				if (rc != 0) {
-					cJSON_Delete(root);
-					return rc;
-				}
-			}
-		}
+		const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(first, "text"));
+		int rc = llm_stream_emit(ctx, LLM_STREAM_CONTENT, text);
 		cJSON_Delete(root);
-		return 0;
+		return rc;
 	}
 
 	cJSON *content = cJSON_GetObjectItem(delta, "content");
 	if (cJSON_IsString(content) && content->valuestring) {
-		llm_stream_append(ctx, content->valuestring);
 		int rc = llm_stream_emit(ctx, LLM_STREAM_CONTENT, content->valuestring);
 		if (rc != 0) {
 			cJSON_Delete(root);
@@ -174,7 +165,11 @@ nb_status llm_chat_decode_event(nb_sse *parser, const nb_sse_event *event, void 
 
 	cJSON *reasoning = cJSON_GetObjectItem(delta, "reasoning_content");
 	if (cJSON_IsString(reasoning) && reasoning->valuestring) {
-		(void)nb_buf_append_cstr(&ctx->reasoning, reasoning->valuestring);
+		if (!nb_buf_append_cstr(&ctx->reasoning, reasoning->valuestring)) {
+			cJSON_Delete(root);
+			return nb_buf_status(&ctx->reasoning);
+		}
+
 		int rc = llm_stream_emit(ctx, LLM_STREAM_REASONING, reasoning->valuestring);
 		if (rc != 0) {
 			cJSON_Delete(root);

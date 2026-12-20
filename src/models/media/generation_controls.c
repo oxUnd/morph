@@ -1,17 +1,13 @@
 #include "models/generation_controls.h"
-#include "models/llm.h"
+#include "models/model.h"
 #include "models/image_gen.h"
 #include "models/image_provider.h"
+#include "models/audio_provider.h"
 #include "models/video_gen.h"
 #include "models/video_provider.h"
 #include <nb/cleanup.h>
 #include <nb/str.h>
 #include <string.h>
-
-struct generation_size {
-	const char *value;
-	const char *label;
-};
 
 static int generation_sizes(cJSON *array, const struct generation_size *sizes, size_t count)
 {
@@ -85,24 +81,6 @@ int model_generation_controls_with_options(const char *type, const char *provide
 			return NB_ERR_NOMEM;
 	}
 
-	static const struct generation_size seedream[] = {
-		{"2048x2048", "Square (1:1) - 2048 x 2048"},
-		{"2816x1584", "Wide screen (16:9) - 2816 x 1584"},
-		{"1584x2816", "Mobile portrait (9:16) - 1584 x 2816"},
-		{"2496x1664", "Landscape photo (3:2) - 2496 x 1664"},
-		{"1664x2496", "Portrait photo (2:3) - 1664 x 2496"},
-	};
-	static const struct generation_size gpt[] = {
-		{"2048x2048", "Square (1:1) - 2048 x 2048"},
-		{"1536x1024", "Landscape (3:2) - 1536 x 1024"},
-		{"1024x1536", "Portrait (2:3) - 1024 x 1536"},
-	};
-	static const struct generation_size dalle[] = {
-		{"1024x1024", "Square (1:1) - 1024 x 1024"},
-		{"1792x1024", "Landscape - 1792 x 1024"},
-		{"1024x1792", "Portrait - 1024 x 1792"},
-	};
-	const char *wire = *adapter ? adapter : provider;
 	const char *default_size = "";
 	const char *duration_mode = "none";
 	int duration_min = 0, duration_max = 0, default_duration = 0;
@@ -117,20 +95,9 @@ int model_generation_controls_with_options(const char *type, const char *provide
 					   caps_rc == NB_OK && caps.supports_background))
 			return NB_ERR_NOMEM;
 
-		if ((!strcmp(wire, "volcengine") || !strcmp(wire, "volcengine-images")) &&
-		    (!strncmp(name, "doubao-seedream-4-", 18) ||
-		     !strncmp(name, "doubao-seedream-5-", 18))) {
-			rc = generation_sizes(sizes, seedream,
-				sizeof(seedream) / sizeof(seedream[0]));
-			default_size = "2048x2048";
-		} else if ((!strcmp(wire, "openai") || !strcmp(wire, "openai-images")) &&
-			   !strncmp(name, "gpt-image-", 10)) {
-			rc = generation_sizes(sizes, gpt, sizeof(gpt) / sizeof(gpt[0]));
-			default_size = "2048x2048";
-		} else if ((!strcmp(wire, "openai") || !strcmp(wire, "openai-images")) &&
-			   (!strcmp(name, "dall-e-2") || !strcmp(name, "dall-e-3"))) {
-			rc = generation_sizes(sizes, dalle, !strcmp(name, "dall-e-2") ? 1 : 3);
-			default_size = "1024x1024";
+		if (caps_rc == NB_OK && caps.size_count) {
+			rc = generation_sizes(sizes, caps.sizes, caps.size_count);
+			default_size = caps.default_size;
 		}
 	} else if (!strcmp(type, "video")) {
 		struct video_capabilities caps = {0};
@@ -168,18 +135,23 @@ int model_generation_controls_with_options(const char *type, const char *provide
 			duration_max = caps.max_duration;
 			default_duration = 5;
 		}
-	} else if (!strcmp(type, "audio") &&
-		   (!strcmp(wire, "volcengine") || !strcmp(wire, "volcengine-audio")) &&
-		   !strncmp(name, "doubao-seed-audio-1-5-", sizeof("doubao-seed-audio-1-5-") - 1)) {
-		static const int seconds[] = {10, 30, 60, 120, 180, 360};
-		for (size_t i = 0; i < sizeof(seconds) / sizeof(seconds[0]); i++) {
-			if (!cJSON_AddItemToArray(durations, cJSON_CreateNumber(seconds[i])))
+	} else if (!strcmp(type, "audio")) {
+		struct audio_capabilities caps = {0};
+		audio_gen_capabilities(&model, &caps);
+		for (size_t i = 0; i < caps.count; i++) {
+			cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateNumber(
+				caps.durations[i]);
+			if (!value || !cJSON_AddItemToArray(durations, value))
 				return NB_ERR_NOMEM;
+
+			value = NULL;
 		}
 
-		duration_mode = "target";
-		duration_min = 1;
-		duration_max = 360;
+		if (caps.count) {
+			duration_mode = "target";
+			duration_min = caps.minimum;
+			duration_max = caps.maximum;
+		}
 	}
 
 	if (rc != NB_OK)

@@ -20,9 +20,9 @@ void llm_usage_copy(char *dst, size_t dst_cap, const char *src)
 {
 	if (!dst || dst_cap == 0 || !src)
 		return;
-	(void)nb_str_copy_to(nb_str_from_parts(src, nb_utf8_clamp_bytes(src, dst_cap - 1)), dst,
-			     (dst_cap - 1) + 1);
-	dst[dst_cap - 1] = '\0';
+	size_t length = nb_utf8_clamp_bytes(src, dst_cap - 1);
+	memmove(dst, src, length);
+	dst[length] = '\0';
 }
 
 static void llm_stream_calls_clear(struct llm_stream_ctx *ctx)
@@ -71,15 +71,13 @@ void llm_stream_init_typed(struct llm_stream_ctx *ctx, llm_stream_callback cb, v
 	ctx->stream_cb = cb;
 }
 
-void llm_stream_append(struct llm_stream_ctx *ctx, const char *text)
-{
-	(void)nb_buf_append_cstr(&ctx->accumulated, text);
-}
-
 int llm_stream_emit(struct llm_stream_ctx *ctx, enum llm_stream_kind kind, const char *text)
 {
 	if (!ctx || !text || !*text)
 		return 0;
+	if (kind == LLM_STREAM_CONTENT && !nb_buf_append_cstr(&ctx->accumulated, text))
+		return nb_buf_status(&ctx->accumulated);
+
 	ctx->emitted = 1;
 	if (ctx->stream_cb)
 		return ctx->stream_cb(kind, text, ctx->user_data);

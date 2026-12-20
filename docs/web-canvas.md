@@ -948,9 +948,10 @@ Existing legacy Web titles stay readable until the next task names the core sess
 
 ## Reference limits
 
-The ordered profiles in `src/models/reference_limits.c` match adapter and model
-family. Add the most specific prefix first. Keep host capacities in
-`reference_limits.h`. Add a boundary test for each new family. For an opaque
+The selected adapter in `src/models/adapters/` supplies family defaults.
+`src/models/media/references.c` merges configured overrides and host capacities
+from `reference_limits.h`. See [model architecture](models.md) for the flow.
+Test each new family with and without a dated suffix. For an opaque
 endpoint, set a per-alias `capabilities` table as described in the
 [configuration reference](../skills/morph-usage/references/configuration.md#reference-limits).
 The agent reads the active profile and named options, and the public model

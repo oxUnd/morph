@@ -368,12 +368,12 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 
 	if (rc < 0) {
 		if (local.image_llm)
-			result->failure = local.image_llm->failure;
+			result->failure = local.image_llm->result.failure;
 
 		if (ctx && ctx->image_llm &&
-		    ctx->image_llm->last_error[0])
+		    ctx->image_llm->result.last_error[0])
 			tool_result_success_format(result, "image generation failed: %s",
-							 ctx->image_llm->last_error);
+							 ctx->image_llm->result.last_error);
 		else
 			tool_result_success_json_text_copy(
 				result, "{\"error\":\"image generation failed\"}");

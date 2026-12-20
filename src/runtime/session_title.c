@@ -165,13 +165,13 @@ static void *title_worker(void *opaque)
 
 	title_event(job, "begin");
 	/* Isolate cancellation and billing from the foreground turn's TLS state. */
-	job->model->http.cancel_token = &job->cancel;
+	job->model->request.http.cancel_token = &job->cancel;
 	if (!nb_cancel_requested(&job->cancel))
 		rc = job->model->chat_with_tools(job->model, title_instructions, &message, 1, NULL,
 						 0, &response, NULL, NULL);
 	if (rc >= 0 && response.tool_call_count == 0)
 		title = runtime_title_parse(response.content);
-	if (db_open_connection(job->model ? job->model->http.logger : NULL, &db, job->database) ==
+	if (db_open_connection(job->model ? job->model->request.http.logger : NULL, &db, job->database) ==
 	    0) {
 		(void)runtime_record_model_usage_with_credits(
 			&db, &job->credits, job->user_id, job->session.display_id, &response.usage,
@@ -183,7 +183,7 @@ static void *title_worker(void *opaque)
 		db_close(&db);
 	}
 	if (rc < 0)
-		nb_log_write(job->model ? job->model->http.logger : NULL, NB_LOG_DEBUG,
+		nb_log_write(job->model ? job->model->request.http.logger : NULL, NB_LOG_DEBUG,
 			     "session title generation failed: %s",
 			     nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 	free(title);

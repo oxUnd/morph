@@ -121,7 +121,7 @@ int runtime_turn_scope_begin(struct runtime_turn_scope_context *ctx,
 			return rc;
 	}
 	ctx->scope->usage_sink =
-		ctx->react && ctx->react->llm_model ? ctx->react->llm_model->usage_sink : NULL;
+		ctx->react && ctx->react->llm_model ? ctx->react->llm_model->request.usage_sink : NULL;
 	ctx->scope->previous_usage_user_data = runtime_usage_bind(
 		ctx->scope->usage_sink,
 		request->bind_usage_user_data ? request->usage_user_data : ctx->usage_user_data);
@@ -206,7 +206,7 @@ void runtime_turn_scope_bind_request(struct runtime_turn_scope *scope,
 						       &scope->operation_approval_fn,
 						       &scope->operation_approval_user_data);
 	if (!scope->bound && request->bind_usage_user_data) {
-		scope->usage_sink = react->llm_model ? react->llm_model->usage_sink : NULL;
+		scope->usage_sink = react->llm_model ? react->llm_model->request.usage_sink : NULL;
 		scope->previous_usage_user_data =
 			runtime_usage_bind(scope->usage_sink, request->usage_user_data);
 		scope->request_usage_bound = 1;

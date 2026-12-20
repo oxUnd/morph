@@ -1,6 +1,6 @@
-#include "image_provider.h"
-#include "models/adapter_volcengine_failure.h"
-#include "image_gen.h"
+#include "models/image_provider.h"
+#include "models/adapters/volcengine/adapter_volcengine_failure.h"
+#include "models/image_gen.h"
 #include <nb/cleanup.h>
 #include "errors.h"
 #include "media/image.h"
@@ -13,10 +13,25 @@
 static int volcengine_capabilities(const struct model *model,
 				   struct image_capabilities *caps)
 {
-	(void)model;
-	if (!caps)
+	static const struct generation_size seedream[] = {
+		{"2048x2048", "Square (1:1) - 2048 x 2048"},
+		{"2816x1584", "Wide screen (16:9) - 2816 x 1584"},
+		{"1584x2816", "Mobile portrait (9:16) - 1584 x 2816"},
+		{"2496x1664", "Landscape photo (3:2) - 2496 x 1664"},
+		{"1664x2496", "Portrait photo (2:3) - 1664 x 2496"},
+	};
+	if (!model || !caps)
 		return NB_ERR_INVAL;
 	memset(caps, 0, sizeof(*caps));
+	bool family4 = model_family_matches(model->model_id, "doubao-seedream-4");
+	if (family4 || model_family_matches(model->model_id, "doubao-seedream-5")) {
+		caps->sizes = seedream;
+		caps->size_count = sizeof(seedream) / sizeof(seedream[0]);
+		caps->default_size = seedream[0].value;
+	}
+
+	caps->references.images = family4 ? 14 : 10;
+	caps->supports_seed = true;
 	caps->supports_generate = 1;
 	caps->supports_edit = 1;
 	caps->supports_multi_reference = 1;

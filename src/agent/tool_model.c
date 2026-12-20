@@ -1,4 +1,5 @@
 #include "agent/tool_model.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_runtime.h"
 #include "config/models.h"
 #include "models/configured.h"
@@ -12,6 +13,74 @@ void tool_model_request_cleanup(struct tool_model_request *request)
 	request->model = NULL;
 }
 
+/* A pure selection step shared by recovery and execution. The bound client
+ * and JSON strings are borrowed. An alias always owns a full config snapshot. */
+struct media_selection {
+	const struct model *bound;
+	struct config_model_entry alias;
+	bool configured;
+	const char *base;
+	const char *id;
+};
+
+static int media_select(struct media_selection *choice, const char *type, const cJSON *parameters,
+			const struct tool_runtime_context *runtime, const struct model *fallback)
+{
+	if (runtime) {
+		switch (config_model_type_index(type)) {
+		case CONFIG_MODEL_IMAGE: choice->bound = runtime->models.image; break;
+		case CONFIG_MODEL_VIDEO: choice->bound = runtime->models.video; break;
+		case CONFIG_MODEL_AUDIO: choice->bound = runtime->models.audio; break;
+		default: return NB_ERR_INVAL;
+		}
+	}
+
+	if (!choice->bound)
+		choice->bound = fallback;
+
+	const cJSON *field = cJSON_GetObjectItemCaseSensitive(parameters, "model_key");
+	const cJSON *raw = cJSON_GetObjectItemCaseSensitive(parameters, "model");
+	if (field) {
+		const char *key = cJSON_GetStringValue(field);
+		if (!key || !runtime || !runtime->config || raw)
+			return NB_ERR_INVAL;
+
+		int rc = config_model_resolve(runtime->config, type, key, &choice->alias);
+		if (rc)
+			return rc;
+
+		choice->configured = true;
+		choice->base = choice->alias.api_base;
+		choice->id = choice->alias.model;
+		return NB_OK;
+	}
+
+	choice->base = choice->bound ? choice->bound->api_base : type;
+	choice->id = choice->bound ? choice->bound->model_id : "";
+	if (raw)
+		return model_media_id_borrow(raw, &choice->id);
+
+	return NB_OK;
+}
+
+int tool_model_endpoint(const struct tool_runtime_context *runtime, const char *name,
+			const cJSON *input, char hash[65])
+{
+	const char *type = !strcmp(name, "img_gen") ? "image" :
+			   !strcmp(name, "vid_gen") ? "video" : "audio";
+	struct media_selection choice = {0};
+	int rc = media_select(&choice, type, input, runtime, NULL);
+	/* Invalid selections have no upstream endpoint. Let the tool give its
+	 * normal diagnostic without attributing a refusal to the bound model. */
+	if (rc) {
+		const char *key = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(input, "model_key"));
+		return guardrail_fingerprint(name, key ? key : "", hash);
+	}
+
+	return guardrail_fingerprint(choice.base, choice.id, hash);
+}
+
 int tool_model_request_init(struct tool_model_request *request, const char *type,
 	const cJSON *parameters, const struct tool_runtime_context *runtime,
 	const struct model *fallback)
@@ -19,46 +88,32 @@ int tool_model_request_init(struct tool_model_request *request, const char *type
 	if (!request || request->owned || request->model)
 		return NB_ERR_INVAL;
 
-	if (runtime) {
-		const struct model *bound = NULL;
-		switch (config_model_type_index(type)) {
-		case CONFIG_MODEL_IMAGE: bound = runtime->models.image; break;
-		case CONFIG_MODEL_VIDEO: bound = runtime->models.video; break;
-		case CONFIG_MODEL_AUDIO: bound = runtime->models.audio; break;
-		default: break;
-		}
+	struct media_selection choice = {0};
+	int rc = media_select(&choice, type, parameters, runtime, fallback);
+	if (rc)
+		return rc;
 
-		if (bound)
-			fallback = bound;
-	}
-
-	const cJSON *field = cJSON_GetObjectItemCaseSensitive(parameters, "model_key");
-	if (field) {
-		const char *key = cJSON_GetStringValue(field);
-		if (!key || !runtime || !runtime->config ||
-		    cJSON_GetObjectItemCaseSensitive(parameters, "model"))
-			return NB_ERR_INVAL;
-
-		struct config_model_entry entry = {0};
-		int rc = config_model_resolve(runtime->config, type, key, &entry);
-		if (rc != NB_OK)
+	const struct model *selected = choice.bound;
+	if (choice.configured) {
+		rc = model_configured_create(runtime->http.logger, type, &choice.alias,
+					     &request->owned);
+		if (rc)
 			return rc;
 
-		rc = model_configured_create(runtime->http.logger, type, &entry, &request->owned);
-		if (rc != NB_OK)
-			return rc;
-
-		const struct model *billing = fallback ? fallback : runtime->models.text;
+		const struct model *billing = selected ? selected : runtime->models.text;
 		if (billing) {
-			request->owned->usage_sink = billing->usage_sink;
-			request->owned->budget_sink = billing->budget_sink;
+			request->owned->request.usage_sink = billing->request.usage_sink;
+			request->owned->request.budget_sink = billing->request.budget_sink;
 		}
 
-		fallback = request->owned;
+		selected = request->owned;
 	}
 
-	request->model = model_request_view_init(fallback, runtime ? &runtime->http : NULL,
+	request->model = model_request_view_init(selected, runtime ? &runtime->http : NULL,
 						&request->view);
+	if (request->model && strcmp(request->model->model_id, choice.id))
+		return model_media_id_set(request->model, choice.id);
+
 	return NB_OK;
 }
 

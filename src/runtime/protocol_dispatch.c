@@ -1,3 +1,4 @@
+#include "models/image_gen.h"
 #include "runtime/protocol_dispatch.h"
 #include "persistence/orm/runtime_store.h"
 
@@ -705,9 +706,8 @@ static int protocol_model(struct runtime *runtime, const char *method, const cJS
 		    !cJSON_AddStringToObject(item, "adapter", entry->adapter) ||
 		    !cJSON_AddBoolToObject(item, "seed",
 					   index == 1 &&
-						   (!strcmp(entry->adapter, "volcengine-images") ||
-						    (!entry->adapter[0] &&
-						     !strcmp(entry->provider, "volcengine")))))
+						   image_gen_supports_seed(entry->provider,
+						    entry->adapter, entry->model)))
 			return NB_ERR_NOMEM;
 	}
 

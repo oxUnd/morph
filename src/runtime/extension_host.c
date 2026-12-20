@@ -144,8 +144,8 @@ static int runtime_extension_model_prepare(struct runtime_extension_call *call,
 	control.interrupt_user_data = call;
 	(void)model_request_view_init(source, &control, model);
 	if (call->runtime->models.text) {
-		model->usage_sink = call->runtime->models.text->usage_sink;
-		model->budget_sink = call->runtime->models.text->budget_sink;
+		model->request.usage_sink = call->runtime->models.text->request.usage_sink;
+		model->request.budget_sink = call->runtime->models.text->request.budget_sink;
 	}
 
 	if (call->context.call.deadline_ms > 0) {

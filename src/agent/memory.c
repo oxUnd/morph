@@ -515,7 +515,7 @@ static int memory_request_learned_notes(struct model *llm, const char *user_inpu
 		       &buf);
 
 	if (rc != 0 || buf.len == 0) {
-		nb_log_write(llm ? llm->http.logger : NULL, NB_LOG_DEBUG,
+		nb_log_write(llm ? llm->request.http.logger : NULL, NB_LOG_DEBUG,
 			     "memory: learning failed: %s (bytes=%zu)",
 			     nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc),
 			     buf.len);

@@ -13,6 +13,8 @@ void guardrail_recovery_free(struct guardrail_recovery *state);
 int guardrail_recovery_objective(struct guardrail_recovery *state, const char *objective);
 void guardrail_recovery_reset(struct guardrail_recovery *state);
 int guardrail_fingerprint(const char *domain, const char *value, char out[65]);
+const char *guardrail_media_phase(enum media_phase phase);
+const char *guardrail_media_guidance(const struct tool_failure *failure);
 const char *guardrail_failure_code(enum tool_failure_kind kind);
 const char *guardrail_failure_message(enum tool_failure_kind kind);
 bool guardrail_submission_refused(struct guardrail_recovery *state, const char *workflow,

@@ -231,6 +231,7 @@ static int mock_collect_cb(const char *token, void *user_data)
 
 struct mock_llm_data {
 	const char *response;
+	const char *failure_detail;
 	int call_count;
 	int fail_after;
 	int should_fail;
@@ -248,8 +249,14 @@ static int mock_llm_chat(struct model *self, const char *system_prompt, const ch
 	(void)opts;
 	struct mock_llm_data *data = (struct mock_llm_data *)self->handle;
 	data->call_count++;
-	if (data->should_fail)
+	if (data->should_fail) {
+		if (data->failure_detail)
+			std::snprintf(self->result.last_error, sizeof(self->result.last_error),
+				      "%s", data->failure_detail);
+
 		return NB_ERR_IO;
+	}
+
 	if (data->fail_after > 0 && data->call_count > data->fail_after)
 		return NB_ERR_IO;
 	if (data->sleep_ms > 0)
@@ -2778,13 +2785,13 @@ TEST_F(MockLlmTest, SharedModelKeepsRequestErrorsIsolated)
 	llm->chat_with_tools = nullptr;
 	llm->chat = [](struct model *self, const char *, const char **messages, int count,
 		       const struct model_chat_options *, sse_callback, void *) -> int {
-		std::snprintf(self->last_error, sizeof(self->last_error), "request failed: %s",
+		std::snprintf(self->result.last_error, sizeof(self->result.last_error), "request failed: %s",
 			      count ? messages[count - 1] : "empty");
-		self->error_info.kind = MODEL_ERROR_SERVER;
+		self->result.error_info.kind = MODEL_ERROR_SERVER;
 		return NB_ERR_IO;
 	};
-	std::strcpy(llm->last_error, "configured sentinel");
-	llm->error_info.kind = MODEL_ERROR_AUTH;
+	std::strcpy(llm->result.last_error, "configured sentinel");
+	llm->result.error_info.kind = MODEL_ERROR_AUTH;
 	struct react_context *first = react_context_create(&tools, tok, &cfg, nullptr);
 	struct react_context *second = react_context_create(&tools, tok, &cfg, nullptr);
 	ASSERT_NE(first, nullptr);
@@ -2800,8 +2807,8 @@ TEST_F(MockLlmTest, SharedModelKeepsRequestErrorsIsolated)
 	EXPECT_EQ(second_rc, NB_ERR_IO);
 	EXPECT_STREQ(first->last_error_detail, "request failed: first");
 	EXPECT_STREQ(second->last_error_detail, "request failed: second");
-	EXPECT_STREQ(llm->last_error, "configured sentinel");
-	EXPECT_EQ(llm->error_info.kind, MODEL_ERROR_AUTH);
+	EXPECT_STREQ(llm->result.last_error, "configured sentinel");
+	EXPECT_EQ(llm->result.error_info.kind, MODEL_ERROR_AUTH);
 	react_context_destroy(first);
 	react_context_destroy(second);
 }
@@ -2810,7 +2817,7 @@ TEST_F(MockLlmTest, LlmFailurePreservesProviderErrorDetail) {
 	llm = create_mock_llm("unused");
 	llm_data = (struct mock_llm_data *)llm->handle;
 	llm_data->should_fail = 1;
-	std::strcpy(llm->last_error, "HTTP 400: reasoning_content is required");
+	llm_data->failure_detail = "HTTP 400: reasoning_content is required";
 	struct react_context *ctx = react_context_create(&tools, tok, &cfg, nullptr);
 	ASSERT_NE(ctx, nullptr);
 	ctx->llm_model = llm;
@@ -2819,7 +2826,8 @@ TEST_F(MockLlmTest, LlmFailurePreservesProviderErrorDetail) {
 	ASSERT_EQ(react_set_event_callback(ctx, morph_event_recorder_cb, &rec), 0);
 	EXPECT_EQ(react_run(ctx, "continue", nullptr, nullptr), NB_ERR_IO);
 	ASSERT_NE(ctx->last_error_detail, nullptr);
-	EXPECT_STREQ(ctx->last_error_detail, llm->last_error);
+	EXPECT_STREQ(ctx->last_error_detail, llm_data->failure_detail);
+	EXPECT_FALSE(llm->result.last_error[0]);
 	bool found_detail = false;
 	for (size_t i = 0; i < rec.records.len; i++) {
 		auto *record = static_cast<struct morph_event_record *>(nb_vec_at(&rec.records, i));
@@ -4081,7 +4089,7 @@ TEST_F(MockServerTest, DeepSeekCompactedHistoryKeepsReasoningFields) {
 		   nb_vec_reserve(&messages, 4) ? 0 : NB_ERR_NOMEM),
 		  0);
 	ASSERT_EQ(
-		agent_history_messages_copy(model ? model->http.logger : NULL, &summary, &messages),
+		agent_history_messages_copy(model ? model->request.http.logger : NULL, &summary, &messages),
 		0);
 	/* Old non-thinking history has no reasoning to replay. */
 	struct chat_message *legacy = static_cast<struct chat_message *>(nb_vec_push(&messages));
@@ -4328,7 +4336,7 @@ TEST_F(MockServerTest, ResponsesAdapterRejectsMissingApiKeyBeforeRequest) {
 	int rc = model->chat_with_tools_stream(model, nullptr, &message, 1, nullptr, 0, &response,
 					       nullptr, nullptr);
 	EXPECT_EQ(rc, MORPH_ERR_NOT_CONFIGURED);
-	EXPECT_NE(strstr(model->last_error, "no API key"), nullptr);
+	EXPECT_NE(strstr(model->result.last_error, "no API key"), nullptr);
 
 	model_destroy(model);
 }
@@ -4453,7 +4461,7 @@ TEST_F(MockServerTest, LlmStopsAfterConfiguredRetriesAndKeepsLastError) {
 	model->retry_count = 1;
 	struct model_retry_observer observer = {};
 	observer.reconnect = 1;
-	model->retry_observer = &observer;
+	model->request.retry_observer = &observer;
 
 
 	struct chat_message msg = {
@@ -4464,8 +4472,8 @@ TEST_F(MockServerTest, LlmStopsAfterConfiguredRetriesAndKeepsLastError) {
 	int rc = model->chat_with_tools(model, NULL, &msg, 1, NULL, 0, &response, NULL, NULL);
 	EXPECT_EQ(rc, MORPH_ERR_API);
 	EXPECT_EQ(srv.request_count, 2);
-	EXPECT_NE(strstr(model->last_error, "HTTP 503"), nullptr);
-	EXPECT_NE(strstr(model->last_error, "engine overloaded"), nullptr);
+	EXPECT_NE(strstr(model->result.last_error, "HTTP 503"), nullptr);
+	EXPECT_NE(strstr(model->result.last_error, "engine overloaded"), nullptr);
 
 	model_destroy(model);
 	mock_server_stop(&srv);
@@ -4509,7 +4517,7 @@ TEST_F(MockServerTest, UsagePhaseIsPassedPerCallWithoutLeakingToTheNextCall)
 	struct model_usage captured{};
 	struct model_usage_sink sink{};
 	sink.user_data = &captured;
-	model->usage_sink = &sink;
+	model->request.usage_sink = &sink;
 	sink.callback = [](const struct model_usage *usage, void *data) {
 		*static_cast<struct model_usage *>(data) = *usage;
 	};
@@ -4649,8 +4657,8 @@ TEST_F(MockServerTest, LlmPreservesRetryAfterAndRateLimitCategory)
 	int rc = model->chat_with_tools(model, NULL, &msg, 1, NULL, 0, &response, NULL, NULL);
 	EXPECT_EQ(rc, MORPH_ERR_API);
 	EXPECT_EQ(srv.request_count, 1);
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_RATE_LIMIT);
-	EXPECT_EQ(model->error_info.retry_after_seconds, 3);
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_RATE_LIMIT);
+	EXPECT_EQ(model->result.error_info.retry_after_seconds, 3);
 
 	model_destroy(model);
 	mock_server_stop(&srv);
@@ -4675,8 +4683,8 @@ TEST_F(MockServerTest, LlmClassifiesContextOverflowWithoutBlindRetry)
 
 	int rc = model->chat_with_tools(model, NULL, &msg, 1, NULL, 0, &response, NULL, NULL);
 	EXPECT_EQ(rc, MORPH_ERR_CONTEXT_LIMIT);
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_CONTEXT);
-	EXPECT_STREQ(model->error_info.provider_code, "context_length_exceeded");
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_CONTEXT);
+	EXPECT_STREQ(model->result.error_info.provider_code, "context_length_exceeded");
 	EXPECT_EQ(srv.request_count, 1);
 
 	model_destroy(model);
@@ -4732,7 +4740,7 @@ TEST_F(MockServerTest, LlmRecognizesInputTooLargeAndKeepsOtherErrorsDistinct)
 		EXPECT_EQ(model->chat_with_tools(model.get(), nullptr, &message, 1, nullptr, 0,
 			&response, nullptr, nullptr),
 			test.kind == MODEL_ERROR_CONTEXT ? MORPH_ERR_CONTEXT_LIMIT : MORPH_ERR_API);
-		EXPECT_EQ(model->error_info.kind, test.kind);
+		EXPECT_EQ(model->result.error_info.kind, test.kind);
 		EXPECT_EQ(srv.request_count, requests + 1);
 	}
 }
@@ -4753,9 +4761,9 @@ TEST_F(MockServerTest, StreamContextErrorsPreserveCodesAndDoNotReplayPartialOutp
 		const char *code;
 	};
 	const stream_case cases[] = {
-		{"openai-chat", R"({"error":{"message":"Input too large"}})", ""},
-		{"openai-chat", R"({"error":"Input too large"})", ""},
-		{"openai-chat", R"({"error":{"code":"input_too_large","message":"rejected"}})",
+		{"openai-chat-compatible", R"({"error":{"message":"Input too large"}})", ""},
+		{"openai-chat-compatible", R"({"error":"Input too large"})", ""},
+		{"openai-chat-compatible", R"({"error":{"code":"input_too_large","message":"rejected"}})",
 		 "input_too_large"},
 		{"openai-responses", R"({"type":"error","message":"Input too large"})", ""},
 		{"openai-responses", R"({"type":"error","error":"Input too large"})", ""},
@@ -4791,12 +4799,12 @@ TEST_F(MockServerTest, StreamContextErrorsPreserveCodesAndDoNotReplayPartialOutp
 			EXPECT_EQ(model->chat_with_tools_stream(model.get(), nullptr, &message, 1,
 				nullptr, 0, &response, nullptr, nullptr),
 				partial ? MORPH_ERR_API : MORPH_ERR_CONTEXT_LIMIT);
-			EXPECT_EQ(model->error_info.kind,
+			EXPECT_EQ(model->result.error_info.kind,
 				partial ? MODEL_ERROR_INCOMPLETE : MODEL_ERROR_CONTEXT);
-			EXPECT_STREQ(model->error_info.provider_code, test.code);
-			EXPECT_EQ(model->error_info.output_started, partial);
-			EXPECT_EQ(model->error_info.retryable, 0);
-			EXPECT_EQ(model->error_info.recoverable, 0);
+			EXPECT_STREQ(model->result.error_info.provider_code, test.code);
+			EXPECT_EQ(model->result.error_info.output_started, partial);
+			EXPECT_EQ(model->result.error_info.retryable, 0);
+			EXPECT_EQ(model->result.error_info.recoverable, 0);
 			EXPECT_EQ(srv.request_count, requests + 1);
 			if (partial)
 				EXPECT_STREQ(response.content, "partial");
@@ -4815,7 +4823,7 @@ TEST_F(MockServerTest, StreamContextErrorsPreserveCodesAndDoNotReplayPartialOutp
 	struct chat_response response NB_CLEANUP(chat_response_free) = {};
 	EXPECT_EQ(model->chat_with_tools_stream(model.get(), nullptr, &message, 1, nullptr, 0,
 		&response, nullptr, nullptr), MORPH_ERR_API);
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_AUTH);
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_AUTH);
 }
 
 TEST_F(MockServerTest, InputTooLargeCompactsHistoryAndContinuesTheTurn)
@@ -4937,8 +4945,8 @@ TEST_F(MockServerTest, ProviderStreamRetriesOnlyKnownTransientErrorsBeforeOutput
 					EXPECT_STREQ(response.content, expected);
 
 				if (!recovered) {
-					EXPECT_STREQ(model->error_info.provider_code, code);
-					EXPECT_EQ(model->error_info.output_started, partial);
+					EXPECT_STREQ(model->result.error_info.provider_code, code);
+					EXPECT_EQ(model->result.error_info.output_started, partial);
 				}
 
 				mock_server_stop(&srv);
@@ -4999,14 +5007,14 @@ TEST_F(MockServerTest, SuccessfulHttpStatusDoesNotHideJsonErrorBodies)
 	const char *messages[] = {"continue"};
 	EXPECT_EQ(model->chat(model.get(), nullptr, messages, 1, nullptr, nullptr, nullptr),
 		MORPH_ERR_CONTEXT_LIMIT);
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_CONTEXT);
-	EXPECT_NE(strstr(model->last_error, "Input too large"), nullptr);
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_CONTEXT);
+	EXPECT_NE(strstr(model->result.last_error, "Input too large"), nullptr);
 	EXPECT_EQ(srv.request_count, 1);
 	srv.response_body = R"({"error":"invalid parameter"})";
 	EXPECT_EQ(model->chat(model.get(), nullptr, messages, 1, nullptr, nullptr, nullptr),
 		MORPH_ERR_API);
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_API);
-	EXPECT_NE(strstr(model->last_error, "invalid parameter"), nullptr);
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_API);
+	EXPECT_NE(strstr(model->result.last_error, "invalid parameter"), nullptr);
 	EXPECT_EQ(srv.request_count, 2);
 }
 
@@ -5023,21 +5031,21 @@ TEST_F(MockServerTest, SimpleChatErrorsAreRequestLocal)
 	const char *messages[] = {"continue"};
 	EXPECT_EQ(model->chat(model.get(), nullptr, messages, 1, nullptr, nullptr, nullptr),
 		MORPH_ERR_API);
-	EXPECT_NE(strstr(model->last_error, "invalid parameter"), nullptr);
+	EXPECT_NE(strstr(model->result.last_error, "invalid parameter"), nullptr);
 	srv.response_body = R"({"error":{"message":"Input too large"}})";
 	EXPECT_EQ(model->chat(model.get(), nullptr, messages, 1, nullptr, nullptr, nullptr),
 		MORPH_ERR_CONTEXT_LIMIT);
 	srv.response_status = 200;
 	srv.response_body = R"({"choices":[{"delta":{"content":"ok"}}]})";
 	EXPECT_EQ(model->chat(model.get(), nullptr, messages, 1, nullptr, nullptr, nullptr), 200);
-	EXPECT_STREQ(model->last_error, "");
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_NONE);
+	EXPECT_STREQ(model->result.last_error, "");
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_NONE);
 	srv.response_status = 401;
 	srv.response_body = R"({"error":{"message":"invalid credential"}})";
 	EXPECT_EQ(model->chat(model.get(), nullptr, messages, 1, nullptr, nullptr, nullptr),
 		MORPH_ERR_API);
-	EXPECT_NE(strstr(model->last_error, "invalid credential"), nullptr);
-	EXPECT_EQ(strstr(model->last_error, "Input too large"), nullptr);
+	EXPECT_NE(strstr(model->result.last_error, "invalid credential"), nullptr);
+	EXPECT_EQ(strstr(model->result.last_error, "Input too large"), nullptr);
 }
 
 TEST_F(MockServerTest, CompactionUsesTheConfiguredResponsesAdapter)
@@ -5090,10 +5098,10 @@ TEST_F(MockLlmTest, RecoverableTransportStatusesContinueInsteadOfStopping)
 			int, struct tool_desc *, int, struct chat_response *response,
 			sse_callback, void *) -> int {
 			auto *state = static_cast<struct probe *>(self->handle);
-			memset(&self->error_info, 0, sizeof(self->error_info));
+			memset(&self->result.error_info, 0, sizeof(self->result.error_info));
 			if (++state->calls == 1) {
-				self->error_info.output_started = 1;
-				self->error_info.recoverable = 1;
+				self->result.error_info.output_started = 1;
+				self->result.error_info.recoverable = 1;
 				response->content = strdup("Partial result");
 				return state->status;
 			}
@@ -9232,9 +9240,9 @@ TEST_F(MockServerTest, ResponsesRequireTerminalStatusAndPreserveIncompleteText)
 			&response, nullptr, nullptr), test.status);
 		EXPECT_STREQ(response.content, "Partial reply");
 		EXPECT_STREQ(response.usage.finish_reason, test.finish);
-		EXPECT_EQ(model->error_info.recoverable, test.event[0] ? 0 : 1);
+		EXPECT_EQ(model->result.error_info.recoverable, test.event[0] ? 0 : 1);
 		if (test.detail)
-			EXPECT_NE(strstr(model->last_error, test.detail), nullptr);
+			EXPECT_NE(strstr(model->result.last_error, test.detail), nullptr);
 		model_destroy(model);
 	}
 }
@@ -9403,8 +9411,8 @@ TEST_F(MockServerTest, ChatRequiresDoneOrFinishReasonBeforeAcceptingAClosedStrea
 							&response, nullptr, nullptr),
 			  i == 2 ? 200 : NB_ERR_PROTOCOL);
 		if (i < 2) {
-			EXPECT_EQ(model->error_info.kind, MODEL_ERROR_INCOMPLETE);
-			EXPECT_NE(strstr(model->last_error, "terminal response event"), nullptr);
+			EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_INCOMPLETE);
+			EXPECT_NE(strstr(model->result.last_error, "terminal response event"), nullptr);
 		}
 		if (i == 0)
 			EXPECT_STREQ(response.content, "partial");
@@ -9455,7 +9463,7 @@ TEST_F(MockServerTest, LlmRetriesEmptyStreamWithoutTerminalEvent)
 		&response, nullptr, nullptr), 200);
 	EXPECT_EQ(srv.request_count, 2);
 	EXPECT_STREQ(response.content, "recovered");
-	EXPECT_EQ(model->error_info.kind, MODEL_ERROR_NONE);
+	EXPECT_EQ(model->result.error_info.kind, MODEL_ERROR_NONE);
 	model_destroy(model);
 	mock_server_stop(&srv);
 }

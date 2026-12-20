@@ -22,6 +22,28 @@ struct video_result {
 	int status;
 };
 
+/* The caller owns the observer and any persistent task records. */
+struct video_task_observer {
+	int (*accepted)(void *context, const char *id, int duration);
+	int (*collected)(void *context, const char *id);
+	void *context;
+};
+
+struct video_request {
+	const char *prompt;
+	const char **image_paths;
+	const char **video_paths;
+	const char **audio_paths;
+	int num_images, num_videos, num_audios;
+	int generate_audio, duration;
+};
+
+int video_gen_submit(struct model *self, const struct video_request *request,
+		     const char *output_dir, const struct video_task_observer *observer,
+		     struct video_result *result);
+int video_gen_collect(struct model *self, const char *id, int duration, const char *output_dir,
+		      const struct video_task_observer *observer, struct video_result *result);
+
 int video_gen_resume(struct model *self, const char *id, int duration,
 		     const char *output_dir, struct video_result *result);
 

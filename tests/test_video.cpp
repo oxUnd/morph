@@ -10,7 +10,7 @@ extern "C" {
 #include "agent/tools/vid_gen.h"
 #include "cJSON.h"
 #include "models/llm.h"
-#include "models/adapter_volcengine_failure.h"
+#include "models/adapters/volcengine/adapter_volcengine_failure.h"
 #include "models/video_gen.h"
 #include "models/video_provider.h"
 #include "stb_image_write.h"
@@ -234,7 +234,7 @@ TEST(VideoAdapterTest, RejectsOversizedLocalVideoBeforeNetworkRequest)
 class VideoTaskServer
 {
       public:
-	enum Mode { PRIVACY, COPYRIGHT, OTHER_POLICY, BUSY, BUSY_ONCE, UNCERTAIN,
+	enum Mode { CLOSED, BAD_PARAM, DENIED, UPLOAD_BUSY, PRIVACY, COPYRIGHT, OTHER_POLICY, BUSY, BUSY_ONCE, UNCERTAIN,
 		    RECOVER, STALE, WAITING, BLOCK_QUERY,
 		    FAILED, SUCCESS, UPLOAD_FAILED, MISSING_URL,
 		DEFERRED_URL, BLOCK_UPLOAD, PROCESSING_UPLOAD };
@@ -244,6 +244,7 @@ class VideoTaskServer
 	std::atomic<int> uploads{0}, metadata_reads{0}, deletes{0};
 	std::string base;
 	std::string submitted_body;
+	bool invalid_download = false;
 	std::string upload_body, upload_headers;
 
 	explicit VideoTaskServer(Mode mode) : mode(mode)
@@ -335,7 +336,14 @@ class VideoTaskServer
 
 			std::string body = "{\"id\":\"task\",\"status\":\"running\"}";
 			int status = 200;
-			if (post && mode == PRIVACY) {
+			if (post && mode == CLOSED && posts == 1) {
+				status = 400;
+				body = R"({"error":{"code":"InvalidEndpoint.ClosedEndpoint"}})";
+			} else if (post && mode == BAD_PARAM && posts == 1) {
+				status = 400;
+				body = R"({"error":{"code":"InvalidParameter","param":"resolution",)"
+				       R"("message":"private details"}})";
+			} else if (post && mode == PRIVACY) {
 				status = 400;
 				body = R"({"error":{"code":"InputImageSensitiveContentDetected.)"
 				       R"(PrivacyInformation","param":"content[1]",)"
@@ -374,6 +382,11 @@ class VideoTaskServer
 						"/reference.mp4?signature=keep-exact\"";
 
 				body += "}";
+				if (mode == UPLOAD_BUSY && uploads == 1) {
+					status = 503;
+					body = R"({"error":{"code":"ServerBusy"}})";
+				}
+
 				if (mode == UPLOAD_FAILED) {
 					status = 400;
 					body = "{\"error\":{\"message\":\"private provider error\"}}";
@@ -382,14 +395,24 @@ class VideoTaskServer
 				++deletes;
 				body = "{}";
 			} else if (output) {
-				body = "synthetic-video-output";
+				body = std::string("\0\0\0\020ftypisom\0\0\0\0"
+						   "\0\0\0\x09moovX\0\0\0\x09mdatX", 34);
+				if (invalid_download)
+					body.pop_back();
+
 			} else if (post && (mode == SUCCESS || mode == DEFERRED_URL ||
-					    mode == BUSY_ONCE)) {
+					    mode == BUSY_ONCE || mode == CLOSED || mode == BAD_PARAM ||
+					    mode == UPLOAD_BUSY)) {
 				body = "{\"id\":\"task\",\"status\":\"succeeded\",\"content\":{"
 					"\"video_url\":\"" + base + "/output.mp4\"}}";
 			} else if (!post) {
 				queried = true;
 				++polls;
+				if (mode == DENIED) {
+					status = 403;
+					body = R"({"error":{"code":"AuthenticationFailed"}})";
+				}
+
 				if (mode == STALE)
 					body = R"({"id":"other","status":"running"})";
 				if (mode == RECOVER && polls == 1)
@@ -415,7 +438,7 @@ class VideoTaskServer
 				if (mode == FAILED)
 					body = "{\"status\":\"failed\",\"error\":{\"code\":\"bad_"
 					       "task\","
-					       "\"message\":\"provider rejected task\"}}";
+					       "\"message\":\"private provider detail\"}}";
 			}
 			std::string response =
 				"HTTP/1.1 " + std::to_string(status) + " Result\r\nContent-Type: application/json\r\n"
@@ -535,7 +558,7 @@ TEST(VideoReferenceUploadTest, CancelledUploadsStopBeforeSubmittingGeneration)
 	ASSERT_TRUE(server.start());
 	model model = video_poll_model(server);
 	nb_cancel token{};
-	model.http.cancel_token = &token;
+	model.request.http.cancel_token = &token;
 	video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
 	ASSERT_EQ(video_reference_fixture(&file), NB_OK);
 	const char *references[] = {file.path};
@@ -651,7 +674,7 @@ TEST(VideoPollingTest, CancellationStopsWaitingAndBlockedQueries)
 		ASSERT_TRUE(server.start());
 		model model = video_poll_model(server);
 		nb_cancel token{};
-		model.http.cancel_token = &token;
+		model.request.http.cancel_token = &token;
 		if (!block_query)
 			model.poll_interval_seconds = 5;
 		video_result result{};
@@ -674,6 +697,22 @@ TEST(VideoPollingTest, CancellationStopsWaitingAndBlockedQueries)
 			  std::chrono::milliseconds(block_query ? 2000 : 1000));
 		EXPECT_EQ(strstr(result.error_msg, "timed out"), nullptr);
 	}
+}
+
+TEST(VideoPollingTest, TruncatedDownloadKeepsAcceptedTaskForCollection)
+{
+	VideoTaskServer server(VideoTaskServer::SUCCESS);
+	server.invalid_download = true;
+	ASSERT_TRUE(server.start());
+	model client = video_poll_model(server);
+	video_result result NB_CLEANUP(video_generated_cleanup) = {};
+	EXPECT_EQ(video_gen_create(&client, "test", nullptr, 0, nullptr, 0, nullptr, 0,
+				   -1, 5, nullptr, &result), NB_ERR_FORMAT);
+	EXPECT_EQ(client.result.failure.phase, MEDIA_PHASE_DOWNLOAD);
+	EXPECT_FALSE(result.path[0]);
+	EXPECT_STREQ(result.task_id, "task");
+	EXPECT_FALSE(result.terminal_failure);
+	EXPECT_EQ(server.posts.load(), 1);
 }
 
 TEST(VideoPollingTest, OverallDeadlineBoundsAnIntervalLongerThanTheBudget)
@@ -705,7 +744,7 @@ TEST(VideoPollingTest, ProviderFailureRetainsItsDetails)
 				   nullptr, &result),
 		  MORPH_ERR_API);
 	EXPECT_NE(strstr(result.error_msg, "bad_task"), nullptr);
-	EXPECT_NE(strstr(result.error_msg, "provider rejected task"), nullptr);
+	EXPECT_EQ(strstr(result.error_msg, "private provider detail"), nullptr);
 }
 
 TEST(VideoPollingTest, WrongTaskCannotRenewIdleDeadline)
@@ -1028,36 +1067,36 @@ TEST_F(MediaRecoveryTest, ClosedEndpointStopsGenerationWithoutAssumingDeliveryOn
 {
 	const char *body = R"({"error":{"code":"InvalidEndpoint.ClosedEndpoint"}})";
 	volcengine_failure_body(&provider, 400, body);
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
-	EXPECT_TRUE(tool_failure_stops_generation(provider.failure.kind));
-	EXPECT_STREQ(provider.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	EXPECT_TRUE(tool_failure_stops_generation(provider.result.failure.kind));
+	EXPECT_STREQ(provider.result.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
 	volcengine_failure_body(&provider, 503, body);
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_PENDING);
 	volcengine_failure_body(&provider, 408, body);
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_PENDING);
 }
 
 TEST_F(MediaRecoveryTest, CredentialsQuotaAndUnknownDeliveryNeverReplay)
 {
 	const char *limit = R"({"error":{"code":"ModelAccountConcurrentRequestsLimitExceeded"}})";
 	volcengine_failure_body(&provider, 429, limit);
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
 	volcengine_failure_body(&provider, 503, limit);
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_PENDING);
 	volcengine_failure_body(&provider, 429, R"({"error":{"code":"AccountQuotaExceeded"}})");
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_NEEDS_USER);
 	volcengine_failure_body(&provider, 429, R"({"error":{"code":"content_filter"}})");
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_POLICY);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_POLICY);
 	volcengine_failure_body(&provider, 429, R"({"error":{"code":"insufficient_quota"}})");
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_NEEDS_USER);
 	volcengine_failure_body(&provider, 401, R"({"error":{"message":"invalid token"}})");
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_NEEDS_USER);
 	volcengine_failure_body(&provider, 503, nullptr);
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_PENDING);
 	volcengine_failure_body(&provider, 400, R"({"error":{"code":"invalid_parameter"}})");
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_CORRECTABLE);
 	volcengine_failure_body(&provider, 400, R"({"error":{"code":"content_filter"}})");
-	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_POLICY);
+	EXPECT_EQ(provider.result.failure.kind, TOOL_FAILURE_POLICY);
 }
 
 TEST_F(MediaRecoveryTest, SafeRetrySucceedsAndRecordsActualCount)
@@ -1102,4 +1141,101 @@ TEST_F(MediaRecoveryTest, InvalidSchemaCannotConsumeProviderAttempts)
 	EXPECT_EQ(server.posts.load(), 1);
 	ASSERT_EQ(result.artifacts.count, 1);
 	unlink(result.artifacts.items[0].path);
+}
+
+TEST_F(MediaRecoveryTest, UploadFailureDoesNotBlockAnUnsubmittedJob)
+{
+	VideoTaskServer server(VideoTaskServer::UPLOAD_BUSY);
+	Start(server);
+	runtime.models.video = &provider;
+	video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
+	ASSERT_EQ(video_reference_fixture(&file), NB_OK);
+	std::string args = R"({"prompt":"clip","reference_videos":[")" +
+		std::string(file.path) + R"("]})";
+	ASSERT_LT(Submit(args.c_str()), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_PREPARATION);
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_PREPARE);
+	EXPECT_EQ(server.posts.load(), 0);
+	guardrail_recovery_reset(state.get());
+	ASSERT_EQ(Submit(args.c_str()), NB_OK);
+	EXPECT_EQ(server.posts.load(), 1);
+	ASSERT_EQ(result.artifacts.count, 1);
+	unlink(result.artifacts.items[0].path);
+}
+
+TEST_F(MediaRecoveryTest, DirectModelOverrideUsesTheActualEndpoint)
+{
+	VideoTaskServer server(VideoTaskServer::CLOSED);
+	Start(server);
+	runtime.models.video = &provider;
+	const char *initial = R"({"prompt":"clip","model":"doubao-seedance-2-0-fast-test"})";
+	ASSERT_LT(Submit(initial), NB_OK);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	EXPECT_EQ(Submit(initial), MORPH_ERR_RETRY_BLOCKED);
+	ASSERT_EQ(Submit(R"({"prompt":"clip","model":"doubao-seedance-2-5-flash-test"})"), NB_OK);
+	EXPECT_EQ(server.posts.load(), 2);
+	EXPECT_NE(server.submitted_body.find("doubao-seedance-2-5-flash-test"), std::string::npos);
+	ASSERT_EQ(result.artifacts.count, 1);
+	unlink(result.artifacts.items[0].path);
+}
+
+TEST_F(MediaRecoveryTest, ParameterErrorIdentifiesFieldAndAllowsCorrection)
+{
+	VideoTaskServer server(VideoTaskServer::BAD_PARAM);
+	Start(server);
+	const char *initial = R"({"prompt":"clip","resolution":"720p"})";
+	ASSERT_LT(Submit(initial), NB_OK);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "resolution"), nullptr);
+	EXPECT_EQ(strstr(result.text.ptr, "private details"), nullptr);
+	EXPECT_EQ(Submit(initial), MORPH_ERR_RETRY_BLOCKED);
+	ASSERT_EQ(Submit(R"({"prompt":"clip","resolution":"480p"})"), NB_OK);
+	EXPECT_EQ(server.posts.load(), 2);
+	ASSERT_EQ(result.artifacts.count, 1);
+	unlink(result.artifacts.items[0].path);
+}
+
+TEST_F(MediaRecoveryTest, QueryAuthenticationPreservesTheAcceptedTask)
+{
+	VideoTaskServer server(VideoTaskServer::DENIED);
+	Start(server);
+	provider.poll_idle_timeout_seconds = 4;
+	EXPECT_EQ(Submit(R"({"prompt":"clip"})"), MORPH_ERR_API);
+	EXPECT_EQ(server.polls.load(), 1);
+	EXPECT_STREQ(result.failure.provider_code, "AuthenticationFailed");
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_QUERY);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "credentials"), nullptr);
+	ASSERT_EQ(Submit(R"({"action":"list"})"), NB_OK);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "task (5s)"), nullptr);
+	EXPECT_EQ(server.posts.load(), 1);
+}
+
+TEST_F(MediaRecoveryTest, InvalidConfiguredOptionsAreRejectedBeforeUpload)
+{
+	VideoTaskServer server(VideoTaskServer::SUCCESS);
+	Start(server);
+	strcpy(provider.extra_body_json, R"({"resolution":"4k"})");
+	strcpy(provider.model_id, "doubao-seedance-2-0-mini-260615");
+	video_reference_file file NB_CLEANUP(video_reference_file_cleanup) = {};
+	ASSERT_EQ(video_reference_fixture(&file), NB_OK);
+	std::string args = R"({"prompt":"clip","reference_videos":[")" +
+		std::string(file.path) + R"("]})";
+	ASSERT_EQ(Submit(args.c_str()), NB_ERR_INVAL);
+	EXPECT_EQ(server.uploads.load(), 0);
+	EXPECT_EQ(server.posts.load(), 0);
+}
+
+TEST(VideoAdapterTest, FamilySuffixCanEndAtVersionOrDate)
+{
+	for (const char *suffix : {"flash", "mini", "fast"}) {
+		std::string base = std::string("doubao-seedance-2-5-") + suffix;
+		auto family = make_video_model("volcengine", "", base.c_str());
+		auto dated = make_video_model("volcengine", "", (base + "-260901").c_str());
+		EXPECT_EQ(model_reference_limits(&family, 1).images,
+			  model_reference_limits(&dated, 1).images);
+		EXPECT_EQ(video_gen_validate_resolution(&family, "4k"), NB_ERR_INVAL);
+		EXPECT_EQ(video_gen_validate_resolution(&dated, "4k"), NB_ERR_INVAL);
+	}
 }

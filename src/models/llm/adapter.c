@@ -35,5 +35,8 @@ const struct llm_adapter *llm_adapter_borrow(const struct model *model)
 		return llm_deepseek_adapter_borrow();
 	if (strcmp(name, "openai-responses") == 0)
 		return &responses_adapter;
-	return &compatible_adapter;
+	if (strcmp(name, "openai-chat-compatible") == 0)
+		return &compatible_adapter;
+
+	return NULL;
 }

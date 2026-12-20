@@ -57,6 +57,7 @@ static int is_supported_audio_path(const char *path)
 }
 
 struct video_pending {
+	struct video_task_observer observer;
 	struct runtime_video_scope owner;
 	struct tool_result *result;
 	const cJSON *input;
@@ -130,9 +131,10 @@ static int video_pending_init(struct video_pending *pending, struct model *model
 	if (rc != NB_OK)
 		return rc;
 
-	model->video_accepted = video_pending_save;
-	model->video_collected = video_pending_remove;
-	model->video_context = pending;
+	pending->observer = (struct video_task_observer){
+		.accepted = video_pending_save, .collected = video_pending_remove,
+		.context = pending,
+	};
 	return nb_str_copy_to(nb_buf_str(&encoded), pending->owner.key, sizeof(pending->owner.key));
 }
 
@@ -157,10 +159,13 @@ static int video_complete(struct tool_result *result, struct video_pending *pend
 		const char *message = video->error_msg[0] ? video->error_msg :
 			nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc);
 		if (video->task_id[0] && !video->terminal_failure) {
-			result->failure.kind = TOOL_FAILURE_PENDING;
+			bool denied = result->failure.kind == TOOL_FAILURE_NEEDS_USER;
+			if (!denied)
+				result->failure.kind = TOOL_FAILURE_PENDING;
+
 			memcpy(result->failure.task, video->task_id, sizeof(result->failure.task));
-			tool_result_error_format(result, "video_pending",
-				"%s. Remote task %s may still be running. Do not resubmit. %s",
+			tool_result_error_format(result, denied ? "needs_user" : "video_pending",
+				"%s. Remote task %s was accepted. Do not resubmit. %s",
 				message, video->task_id, pending->saved ?
 				"Use action=resume with this task_id and the same model." :
 				"Task was not saved. Check the provider using this ID.");
@@ -297,11 +302,11 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		}
 
 		struct video_result resumed = {0};
-		rc = video_gen_resume(local.video_llm, pending.id, pending.duration,
-			output_dir, &resumed);
+		rc = video_gen_collect(local.video_llm, pending.id, pending.duration,
+			output_dir, &pending.observer, &resumed);
 		cJSON_Delete(root);
 		if (local.video_llm)
-			result->failure = local.video_llm->failure;
+			result->failure = local.video_llm->result.failure;
 
 		return video_complete(result, &pending, rc, &resumed);
 	}
@@ -484,18 +489,18 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 	pending.result = result;
 	pending.input = root;
 	struct video_result vid_res = {0};
-	int rc = video_gen_create(ctx ? ctx->video_llm : NULL, prompt,
-				  num_images > 0 ? image_paths_to_send : NULL,
-				  num_images,
-				  num_videos > 0 ? video_paths_to_send : NULL,
-				  num_videos,
-				  num_audios > 0 ? audio_paths_to_send : NULL,
-				  num_audios, generate_audio,
-				  duration, output_dir, &vid_res);
+	const struct video_request request = {
+		.prompt = prompt, .image_paths = image_paths_to_send, .num_images = num_images,
+		.video_paths = video_paths_to_send, .num_videos = num_videos,
+		.audio_paths = audio_paths_to_send, .num_audios = num_audios,
+		.generate_audio = generate_audio, .duration = duration,
+	};
+	int rc = video_gen_submit(local.video_llm, &request, output_dir,
+				  &pending.observer, &vid_res);
 	cJSON_Delete(root);
 
 	if (local.video_llm)
-		result->failure = local.video_llm->failure;
+		result->failure = local.video_llm->result.failure;
 
 	return video_complete(result, &pending, rc, &vid_res);
 }

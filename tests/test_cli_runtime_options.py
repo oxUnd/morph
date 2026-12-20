@@ -11,6 +11,9 @@ import threading
 from loopback_http import LoopbackHTTPServer
 
 
+VIDEO_OUTPUT = b"\0\0\0\020ftypisom\0\0\0\0\0\0\0\x09moovX\0\0\0\x09mdatX"
+
+
 class ModelPeer(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -29,7 +32,7 @@ class ModelPeer(BaseHTTPRequestHandler):
             self.reply({"id": "fixture", "status": "succeeded",
                         "content": {"video_url": self.server.url + "/result.mp4"}})
         elif self.path == "/result.mp4":
-            self.reply(b"local-video-fixture", kind="video/mp4")
+            self.reply(VIDEO_OUTPUT, kind="video/mp4")
         else:
             self.reply({}, 404)
 
@@ -112,10 +115,10 @@ api_key_env='MORPH_ALIAS_CHECK'
 context_limit=64000
 [model.image]
 provider='openai'
-adapter='openai-images'
+adapter='volcengine-images'
 api_base='{media.url}/v1'
 api_key_env='MORPH_LOCAL_CHECK'
-model='gpt-image-2'
+model='doubao-seedream-5-0-flash-260915'
 [model.video]
 provider='volcengine'
 api_base='{media.url}/api/v3'
@@ -161,6 +164,7 @@ reviewer='user'
         guidance, = [event for event in events if event["name"] == "tool.recovery"]
         assert guidance["turn_id"] == failure["turn_id"]
         detail = guidance["data"]
+        assert detail["phase"] == "submit", detail
         assert (detail["retry"], detail["reason"], detail["stage"], detail["input_index"]) == (
             "never", "media_privacy", "input", 2), detail
         assert media.paths == ["/v1/images/generations"], media.paths
@@ -203,4 +207,4 @@ max_total_references=5
         assert "No pending video tasks" in output, (output, base.calls[-4:])
         assert media.paths[1:] == ["/api/v3/contents/generations/tasks",
                                   "/api/v3/contents/generations/tasks/fixture", "/result.mp4"]
-        assert any(p.read_bytes() == b"local-video-fixture" for p in (root / "out").rglob("*.mp4"))
+        assert any(p.read_bytes() == VIDEO_OUTPUT for p in (root / "out").rglob("*.mp4"))

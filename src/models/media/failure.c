@@ -1,9 +1,16 @@
 #include "models/media_failure.h"
-#include "models/llm.h"
+#include "models/model.h"
 #include <nb/cleanup.h>
 #include <nb/str.h>
 #include <string.h>
 #include <strings.h>
+
+void media_failure_field(struct tool_failure *failure, const char *param,
+			 const char *wire, const char *field)
+{
+	if (!strcmp(param, wire) && strlen(field) < sizeof(failure->field))
+		memcpy(failure->field, field, strlen(field) + 1);
+}
 
 bool media_error_contains(const char *text, const char *term)
 {
@@ -54,7 +61,7 @@ void media_failure_parse(struct model *model, int status, const cJSON *error,
 	if (!*detail.code)
 		detail.code = media_field(error, "type");
 
-	struct tool_failure failure = {0};
+	struct tool_failure failure = {.phase = MEDIA_PHASE_SUBMIT};
 	if (classify)
 		classify(&detail, &failure);
 
@@ -66,7 +73,7 @@ void media_failure_parse(struct model *model, int status, const cJSON *error,
 	if (code.len < sizeof(failure.provider_code) && nb_str_is_alnum(code, "._-"))
 		memcpy(failure.provider_code, code.ptr, code.len + 1);
 
-	model->failure = failure;
+	model->result.failure = failure;
 }
 
 void media_failure_parse_body(struct model *model, int status, const char *body,

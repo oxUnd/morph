@@ -396,6 +396,10 @@ int cli_transcript_recovery(const cJSON *info, nb_buf *out)
 	const char *advice =
 		!strcmp(policy, "query_only")	      ? "Check the saved task. Do not resubmit."
 		: !strcmp(policy, "after_correction") ? "Correct the input before retrying."
+		: !strcmp(policy, "change_model")     ? "Choose a different compatible model."
+		: !strcmp(policy, "prepare_again")    ? "Check references before retrying."
+		: !strcmp(policy, "reduce_concurrency") ? "Retry refused requests in smaller batches."
+		: !strcmp(policy, "after_backoff")    ? "Wait before retrying refused requests."
 		: !strcmp(policy, "needs_user")	      ? "User input required."
 						      : "Do not retry.";
 	nb_buf_printf(out, "%s Retry policy: %s", advice, policy);
@@ -405,6 +409,14 @@ int cli_transcript_recovery(const cJSON *info, nb_buf *out)
 
 	if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(info, "blocked")))
 		nb_buf_append_cstr(out, " | Blocked");
+
+	const char *phase = cli_transcript_json_string(info, "phase");
+	if (*phase)
+		nb_buf_printf(out, " | Phase: %s", phase);
+
+	const char *field = cli_transcript_json_string(info, "field");
+	if (*field)
+		nb_buf_printf(out, " | Field: %s", field);
 
 	const char *stage = cli_transcript_json_string(info, "stage");
 	if (*stage)

@@ -22,6 +22,9 @@ struct media_error {
 typedef void (*media_failure_classifier)(const struct media_error *error,
 					 struct tool_failure *failure);
 
+/* Map known wire parameters to public argument names only. */
+void media_failure_field(struct tool_failure *failure, const char *param,
+			 const char *wire, const char *field);
 bool media_error_contains(const char *text, const char *term);
 void media_failure_parse(struct model *model, int status, const cJSON *error,
 			 media_failure_classifier classify);

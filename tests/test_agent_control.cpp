@@ -228,7 +228,7 @@ TEST_F(AgentControlTest, SpawnsIndependentClientsAndDeliversAttributedResult)
 	EXPECT_NE(mail.find("child result"), std::string::npos);
 	EXPECT_TRUE(receive().empty());
 	ASSERT_EQ(server.snapshot().size(), 1u);
-	EXPECT_TRUE(model->last_error[0] == '\0');
+	EXPECT_TRUE(model->result.last_error[0] == '\0');
 }
 
 TEST_F(AgentControlTest, ConfiguredTextAliasUsesItsConnectionAndSurvivesColdFollowup)

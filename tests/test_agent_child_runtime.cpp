@@ -327,7 +327,7 @@ TEST_F(AgentChildRuntimeTest, GuardrailHooksAndCheckerModelUseTheChildConfigurat
 	ASSERT_NE(react->guardrail.llm, nullptr);
 	EXPECT_NE(react->guardrail.llm, model);
 	EXPECT_STREQ(react->guardrail.llm->model_id, "checker-model");
-	EXPECT_EQ(react->guardrail.llm->budget_sink, model->budget_sink);
+	EXPECT_EQ(react->guardrail.llm->request.budget_sink, model->request.budget_sink);
 	EXPECT_NE(react->skills, &root_skills);
 	react_context_destroy(react);
 	tool_registry_cleanup(&child_tools);
@@ -360,7 +360,7 @@ TEST(AgentChildGuardrailTest, CheckerRequestUsesTurnCancellationWithoutChangingI
 			 void *opaque) -> int {
 		auto *state = static_cast<Checker *>(self->handle);
 		state->called = true;
-		EXPECT_EQ(self->http.cancel_token, state->expected);
+		EXPECT_EQ(self->request.http.cancel_token, state->expected);
 		return callback("{\"pass\":true}", opaque);
 	};
 	struct guardrail_config config{};
@@ -375,7 +375,7 @@ TEST(AgentChildGuardrailTest, CheckerRequestUsesTurnCancellationWithoutChangingI
 	eval.cancel_token = &token;
 	EXPECT_EQ(guardrail_run_hook(&config, GUARDRAIL_HOOK_INPUT, &eval).verdict, GUARDRAIL_PASS);
 	EXPECT_TRUE(checked.called);
-	EXPECT_EQ(client.http.cancel_token, nullptr);
+	EXPECT_EQ(client.request.http.cancel_token, nullptr);
 }
 
 static void child_test_state_cleanup(struct agent_child_state *owner)

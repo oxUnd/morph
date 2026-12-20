@@ -1,6 +1,6 @@
 #include "guardrail_recovery.h"
 #include "agent/tool_registry.h"
-#include "config/models.h"
+#include "agent/tool_model.h"
 #include "models/llm.h"
 #include "persistence/orm/runtime_store.h"
 #include "errors.h"
@@ -105,6 +105,7 @@ const char *guardrail_failure_code(enum tool_failure_kind kind)
 	case TOOL_FAILURE_COPYRIGHT: return "media_copyright";
 	case TOOL_FAILURE_POLICY: return "media_policy";
 	case TOOL_FAILURE_ENDPOINT_CLOSED: return "endpoint_closed";
+	case TOOL_FAILURE_PREPARATION: return "preparation_failed";
 	case TOOL_FAILURE_PENDING: return "submission_pending";
 	case TOOL_FAILURE_CONCURRENCY_LIMIT: return "concurrency_limit";
 	case TOOL_FAILURE_RATE_LIMIT: return "rate_limit";
@@ -135,6 +136,9 @@ const char *guardrail_failure_message(enum tool_failure_kind kind)
 		       "default if different. Preserve the prompt and inputs. For Canvas, "
 		       "the owner should configure the failed card with canvas_apply and "
 		       "start a fresh canvas_run for failed outputs only. Do not poll.";
+	case TOOL_FAILURE_PREPARATION:
+		return "Preparation failed before generation. No generation was submitted. "
+		       "Check the references and retry preparation.";
 	case TOOL_FAILURE_PENDING:
 		return "Submission outcome is uncertain. Check the existing job. Do not resubmit.";
 	case TOOL_FAILURE_NEEDS_USER:
@@ -167,6 +171,21 @@ static const char *field(const cJSON *object, const char *key)
 	return value ? value : "";
 }
 
+const char *guardrail_media_phase(enum media_phase phase)
+{
+	static const char *const names[] = {"", "prepare", "submit", "query", "download"};
+	return (unsigned)phase < NB_ARRAY_SIZE(names) ? names[phase] : "";
+}
+
+const char *guardrail_media_guidance(const struct tool_failure *failure)
+{
+	if (failure->phase == MEDIA_PHASE_DOWNLOAD && failure->kind == TOOL_FAILURE_PENDING)
+		return "The provider returned an output but it could not be verified or saved. "
+		       "Check the existing result. Do not resubmit.";
+
+	return guardrail_failure_message(failure->kind);
+}
+
 static int annotate(struct tool_result *result, unsigned retries, bool blocked)
 {
 	const struct tool_failure *failure = &result->failure;
@@ -179,9 +198,13 @@ static int annotate(struct tool_result *result, unsigned retries, bool blocked)
 		kind == TOOL_FAILURE_RATE_LIMIT ? "after_backoff" :
 		kind == TOOL_FAILURE_ENDPOINT_CLOSED ? "change_model" :
 		kind == TOOL_FAILURE_PENDING ? "query_only" :
+		kind == TOOL_FAILURE_PREPARATION ? "prepare_again" :
 		kind == TOOL_FAILURE_NEEDS_USER ? "needs_user" :
 		kind == TOOL_FAILURE_NONE ? "completed" : "never";
+	const char *phase = guardrail_media_phase(failure->phase);
 	if (!info || !cJSON_AddStringToObject(info, "retry", policy) ||
+	    (*phase && !cJSON_AddStringToObject(info, "phase", phase)) ||
+	    (*failure->field && !cJSON_AddStringToObject(info, "field", failure->field)) ||
 	    !cJSON_AddBoolToObject(info, "blocked", blocked) ||
 	    !cJSON_AddNumberToObject(info, "retries", retries) ||
 	    (kind && !cJSON_AddStringToObject(info, "reason", guardrail_failure_code(kind))) ||
@@ -273,26 +296,6 @@ static bool starts_related_work(const char *name, const cJSON *input,
 		cJSON_GetArraySize(ids) == 1 ? cJSON_GetStringValue(ids->child) : NULL;
 	return !*run || strcmp(run, previous->workflow) || !node || !*node ||
 		!strcmp(node, previous->node);
-}
-
-/* Aliases of the same upstream model share a refusal. Never persist credentials. */
-static int recovery_endpoint(const struct tool_runtime_context *runtime, const char *name,
-			     const cJSON *input, char hash[65])
-{
-	const char *key = field(input, "model_key");
-	const char *type = !strcmp(name, "img_gen") ? "image" :
-			   !strcmp(name, "vid_gen") ? "video" : "audio";
-	const struct model *model = !strcmp(type, "image") ? runtime->models.image :
-		!strcmp(type, "video") ? runtime->models.video : runtime->models.audio;
-	if (cJSON_GetObjectItemCaseSensitive(input, "model_key") && runtime->config) {
-		struct config_model_entry entry = {0};
-		if (!config_model_resolve(runtime->config, type, key, &entry))
-			return guardrail_fingerprint(entry.api_base, entry.model, hash);
-	} else if (model) {
-		return guardrail_fingerprint(model->api_base, model->model_id, hash);
-	}
-
-	return guardrail_fingerprint(name, key, hash);
 }
 
 static int recovery_check(struct guardrail_recovery *state, const char *name,
@@ -751,7 +754,7 @@ int guardrail_before_tool(const char *name, const char *args, struct tool_result
 		args ? cJSON_ParseWithOpts(args, NULL, true) : NULL;
 	bool media = generates(name, input);
 	if (media) {
-		int fingerprint = recovery_endpoint(runtime, name, input, target->endpoint);
+		int fingerprint = tool_model_endpoint(runtime, name, input, target->endpoint);
 		if (fingerprint)
 			return fingerprint;
 	}
@@ -846,9 +849,22 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 
 	if (tool_failure_is_review(failure->kind) ||
 	    (declared && media && !*failure->task)) {
-		int err = tool_result_error_format(result, guardrail_failure_code(failure->kind),
-			"%s: %s%s%s", name, guardrail_failure_message(failure->kind),
-			*failure->provider_code ? " Provider code " : "", failure->provider_code);
+		const char *code = guardrail_failure_code(failure->kind);
+		int err;
+		if (failure->kind == TOOL_FAILURE_CORRECTABLE && *failure->field) {
+			err = tool_result_error_format(result, code,
+				"%s: %s was rejected. Use a value supported by the selected "
+				"model. Omit it only if optional.%s%s", name, failure->field,
+				*failure->provider_code ? " Provider code " : "",
+				failure->provider_code);
+		} else {
+			err = tool_result_error_format(result, code, "%s: %s%s%s", name,
+				guardrail_media_guidance(failure),
+				*failure->provider_code ? " Provider code " : "",
+				failure->provider_code);
+		}
+
+
 		if (err)
 			return err;
 	}

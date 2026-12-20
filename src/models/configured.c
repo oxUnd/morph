@@ -32,10 +32,6 @@ int model_configured_create(struct nb_log *logger, const char *type,
 	if (strlen(entry->provider) >= sizeof(((struct model *)0)->provider))
 		return NB_ERR_NAME_TOO_LONG;
 
-	if (text && entry->adapter[0] && strcmp(entry->adapter, "openai-responses") &&
-	    strcmp(entry->adapter, "openai-chat-compatible") && strcmp(entry->adapter, "deepseek"))
-		return NB_ERR_UNSUPPORTED;
-
 	if (entry->model[0] && ((!strcmp(type, "image") &&
 	     !image_gen_adapter_supported(entry->provider, entry->adapter)) ||
 	    (!strcmp(type, "video") &&

@@ -466,8 +466,8 @@ TEST(RuntimeInternalTest, UsageSinksRemainIndependentAcrossThreads)
 	second.user_data = &second_count;
 	struct model first_model{};
 	struct model second_model{};
-	first_model.usage_sink = &first;
-	second_model.usage_sink = &second;
+	first_model.request.usage_sink = &first;
+	second_model.request.usage_sink = &second;
 	struct model_usage usage{};
 	std::thread one([&] {
 		for (int i = 0; i < 100; i++)
@@ -481,7 +481,7 @@ TEST(RuntimeInternalTest, UsageSinksRemainIndependentAcrossThreads)
 	two.join();
 	EXPECT_EQ(first_count, 100);
 	EXPECT_EQ(second_count, 200);
-	first_model.usage_sink = nullptr;
+	first_model.request.usage_sink = nullptr;
 	model_report_usage(&first_model, &usage);
 	model_report_usage(&second_model, &usage);
 	EXPECT_EQ(first_count, 100);
@@ -509,7 +509,7 @@ TEST(RuntimeInternalTest, PartialTurnScopePreparationRestoresUsageBeforeRetry)
 	ASSERT_EQ(orm_fixture_execute(&db, "DROP TABLE session_plans"), 0);
 	plan_registry_init(&plans);
 	sink.user_data = &original_usage;
-	model.usage_sink = &sink;
+	model.request.usage_sink = &sink;
 	react.llm_model = &model;
 	context.db = &db;
 	context.config = &config;

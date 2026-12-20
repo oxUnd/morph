@@ -55,6 +55,7 @@ int image_gen_validate_size_for_model(const struct model *model,
 				      const char *size);
 const char *image_gen_adapter_name(const struct model *model);
 int image_gen_adapter_supported(const char *provider, const char *adapter);
+int image_gen_supports_seed(const char *provider, const char *adapter, const char *id);
 int image_gen_capabilities(const struct model *model, struct image_capabilities *caps);
 
 int image_gen_create(struct model *self, const char *prompt, const char *style,

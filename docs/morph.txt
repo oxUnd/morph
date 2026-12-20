@@ -501,7 +501,10 @@ Text and vision adapters are openai-chat-compatible, openai-responses and
 deepseek. Omitted adapters infer deepseek for provider = "deepseek" and
 openai-chat-compatible otherwise. Select adapter = "openai-responses"
 explicitly for the Responses API, including native freeform custom tools.
-Provider labels alone do not select that API.
+Provider labels alone do not select that API. An unknown explicit adapter
+fails configuration. img_qa uses the [model.vision] adapter for the URL,
+image detail, output limit and response stream. A Chat stream can include
+usage after finish_reason. Morph ignores events after the final [DONE].
 
 Provider-specific text request fields can be merged with extra_body_json.
 Morph still owns model, messages, tools, stream, stream_options, and
@@ -1342,8 +1345,8 @@ saved grants.
 
 Tool recovery						*morph-tool-recovery*
 
-The CLI displays the retry policy, reason, failure stage, reference index and
-provider code when available in the tool result. With --events json, a
+The CLI displays the retry policy, reason, phase, rejected field, review
+stage, reference index and provider code when available in the tool result. With --events json, a
 tool.recovery event associates this guidance with a turn and tool call.
 The live lookup has a two-second total deadline. If it is incomplete, check
 the saved tool result in conversation history.
@@ -1357,7 +1360,30 @@ the same code. Unrecognized errors fall back to the HTTP status.
 On endpoint_closed, Chat can switch to a compatible model in the same turn.
 The change_model policy blocks another submission to the same API base and
 model through that tool, including aliases and rewritten prompts.
-Timeouts and server errors still require checking the existing submission.
+This also applies to a direct model override on vid_gen or audio_gen. The
+actual upstream model and API base identify the failed endpoint. A refused
+parameter can include a field such as resolution. Correct that value before
+trying again. Model changes do not bypass content review.
+
+Use the recovery phase to decide what to do next.
+
+  prepare   A failed reference upload can return preparation_failed with
+            prepare_again. Fix the input or connection. No generation has
+            been submitted. Content restrictions still apply.
+  submit    A timeout or server failure can mean the provider accepted the
+            job. Check its status before requesting another generation.
+  query     Keep the accepted video task ID. For an authorization failure,
+            correct access, then resume with the original model.
+  download  A missing, damaged or unsaved output may already be billable.
+            Resume an accepted video task or check the provider for an
+            image or audio result. Do not repeat the generation.
+
+Morph validates output before publishing a file. Images must decode within
+64 MiB of encoded data, 32768 pixels per side and 33554432 pixels in total.
+Audio downloads are limited to 256 MiB and video to 1 GiB. Morph checks
+audio headers and MP4 box boundaries. Raw PCM has no identifying header.
+Use a player to verify playback. A successful HTTP response alone cannot
+establish that a file is usable.
 
 When a provider rejects a generation with HTTP 429 and a concurrency limit
 code, Morph returns the whole batch to the model without automatically

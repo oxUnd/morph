@@ -1,7 +1,7 @@
-#include "models/adapter_volcengine_files.h"
+#include "models/adapters/volcengine/adapter_volcengine_files.h"
 
-#include "models/llm.h"
-#include "models/adapter_volcengine_failure.h"
+#include "models/model.h"
+#include "models/adapters/volcengine/adapter_volcengine_failure.h"
 #include "media/image.h"
 #include "errors.h"
 #include "cJSON.h"
@@ -71,9 +71,9 @@ static int ark_files_request(struct model *model, const char *method, const char
 	request.timeouts.total_ms = remaining > INT_MAX ? INT_MAX : (int)remaining;
 	nb_http_client *client NB_CLEANUP(http_client_cleanup) = NULL;
 	nb_http_call *call NB_CLEANUP(http_call_cleanup) = NULL;
-	rc = http_client_open(&model->http, &client);
+	rc = http_client_open(&model->request.http, &client);
 	if (!rc)
-		rc = http_request_run(&model->http, client, &request, NULL, &call);
+		rc = http_request_run(&model->request.http, client, &request, NULL, &call);
 
 	if (rc)
 		return rc;
@@ -84,12 +84,13 @@ static int ark_files_request(struct model *model, const char *method, const char
 	    !(response->status_code == 204 && !strcmp(method, "DELETE")))) {
 		if (response && strcmp(method, "DELETE")) {
 			nb_buf detail NB_CLEANUP(nb_buf_destroy) = {0};
-			if (!nb_http_call_take_body(call, &detail, NULL))
+			if (!nb_http_call_take_body(call, &detail, NULL)) {
 				volcengine_failure_body(model, response->status_code,
 							 nb_buf_cstr(&detail));
+			}
 		}
 
-		nb_log_write(model->http.logger, NB_LOG_DEBUG, "Ark Files %s returned HTTP %d",
+		nb_log_write(model->request.http.logger, NB_LOG_DEBUG, "Ark Files %s returned HTTP %d",
 			method, response ? response->status_code : 0);
 		return MORPH_ERR_API;
 	}
@@ -111,7 +112,7 @@ static int ark_files_request(struct model *model, const char *method, const char
 	return NB_OK;
 }
 
-int ark_file_video_url_copy(struct ark_file_uploads *uploads, const char *path, char **out)
+static int ark_file_prepare(struct ark_file_uploads *uploads, const char *path, char **out)
 {
 	if (!uploads || !uploads->model || !path || !out || *out ||
 	    uploads->count >= NB_ARRAY_SIZE(uploads->ids))
@@ -188,7 +189,7 @@ int ark_file_video_url_copy(struct ark_file_uploads *uploads, const char *path, 
 		if (nb_time_monotonic_ms() >= uploads->deadline)
 			return NB_ERR_TIMEOUT;
 
-		rc = http_wait_cancelable(&uploads->model->http, 100);
+		rc = http_wait_cancelable(&uploads->model->request.http, 100);
 		if (rc)
 			return rc;
 
@@ -200,6 +201,21 @@ int ark_file_video_url_copy(struct ark_file_uploads *uploads, const char *path, 
 		if (rc)
 			return rc;
 	}
+}
+
+int ark_file_video_url_copy(struct ark_file_uploads *uploads, const char *path, char **out)
+{
+	int rc = ark_file_prepare(uploads, path, out);
+	if (rc && uploads && uploads->model) {
+		struct tool_failure *failure = &uploads->model->result.failure;
+		failure->phase = MEDIA_PHASE_PREPARE;
+		if ((failure->kind == TOOL_FAILURE_NONE && rc != NB_ERR_CANCELLED) ||
+		    failure->kind == TOOL_FAILURE_PENDING ||
+		    failure->kind == TOOL_FAILURE_ENDPOINT_CLOSED)
+			failure->kind = TOOL_FAILURE_PREPARATION;
+	}
+
+	return rc;
 }
 
 void ark_file_uploads_cleanup(struct ark_file_uploads *uploads)

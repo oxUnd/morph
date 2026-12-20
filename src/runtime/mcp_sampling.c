@@ -528,8 +528,8 @@ int runtime_mcp_sampling(const char *server, const char *method, const cJSON *pa
 
 	memcpy(view.extra_body_json, encoded, strlen(encoded) + 1);
 	struct model_usage_sink sink = {.callback = sampling_usage, .user_data = (void *)source};
-	view.usage_sink = &sink;
-	view.budget_sink = NULL;
+	view.request.usage_sink = &sink;
+	view.request.budget_sink = NULL;
 	struct chat_response response NB_CLEANUP(chat_response_free) = {0};
 	rc = view.chat_with_tools(&view, sampling_text(params, "systemPrompt"),
 				  (struct chat_message *)messages.data, (int)messages.len,

@@ -240,7 +240,7 @@ TEST(GuardrailEvidence, CheckerBudgetsAndCancellationDoNotMutateTheClient)
 	EXPECT_EQ(result.check_error, NB_ERR_CANCELLED);
 	EXPECT_EQ(calls, 1);
 	EXPECT_EQ(checker.retry_count, 7);
-	EXPECT_EQ(checker.http.cancel_token, nullptr);
+	EXPECT_EQ(checker.request.http.cancel_token, nullptr);
 }
 
 TEST(GuardrailEvidence, ExecCheckersReceiveContextWithoutBreakingLegacyText)

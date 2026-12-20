@@ -42,6 +42,8 @@ export interface CanvasRunState {
     error_code?: string;
     retry?: "never" | "query_only" | "change_model";
     provider_code?: string;
+    phase?: "prepare" | "submit" | "query" | "download";
+    field?: string;
     stage?: string;
     verify_until?: number;
     deadline_at?: number;

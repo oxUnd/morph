@@ -1,35 +1,19 @@
 #include "models/reference_limits.h"
-#include "models/llm.h"
+#include "models/model.h"
 #include "models/image_gen.h"
 #include "models/video_gen.h"
 #include <nb/err.h>
 #include <stdio.h>
 #include <string.h>
 
-struct reference_profile {
-	const char *adapter;
-	const char *family;
-	struct reference_limits limits;
-};
+#include "models/image_provider.h"
+#include "models/video_provider.h"
 
-/* Most specific family first. Match only complete hyphen-delimited IDs.
- * Counts: image, video, audio, combined. Durations: min, max, total per kind.
- * Source: Ark create-video-generation-task and image-generation tutorials,
- * OpenAI Images Edits API. Unknown IDs retain conservative adapter defaults. */
-static const struct reference_profile profiles[] = {
-	{"volcengine-videos", "doubao-seedance-2-5-flash",
-	 {10, 5, 5, 20, 2, 30, 30, 2, 30, 30, 4}},
-	{"volcengine-videos", "doubao-seedance-2-5",
-	 {30, 10, 10, 50, 2, 30, 30, 2, 30, 30, 4}},
-	{"volcengine-videos", "doubao-seedance-2-0",
-	 {9, 3, 3, 15, 2, 15, 15, 2, 15, 15, 0}},
-	{"volcengine-videos", "doubao-seedance-2",
-	 {.images = 9, .videos = 3, .audios = 3}},
-	{"volcengine-videos", "", {.images = 1}},
-	{"volcengine-images", "doubao-seedream-4", {.images = 14}},
-	{"volcengine-images", "", {.images = 10}},
-	{"openai-images", "gpt-image", {.images = 16}},
-};
+bool model_family_matches(const char *id, const char *family)
+{
+	size_t length = strlen(family);
+	return !strncmp(id, family, length) && (!id[length] || id[length] == '-');
+}
 
 static int effective(int value, int fallback)
 {
@@ -38,28 +22,24 @@ static int effective(int value, int fallback)
 
 struct reference_limits model_reference_limits(const struct model *model, int video)
 {
-	struct reference_limits result = {0};
-	if (!model)
-		return result;
-
-	const char *adapter = video ? video_gen_adapter_name(model) : image_gen_adapter_name(model);
-	if (!adapter || !model->model_id[0] ||
-	    (!video && !strcmp(adapter, "openai-images") &&
-	     strncmp(model->model_id, "gpt-image-", 10)))
-		return result;
-
-	for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
-		const struct reference_profile *profile = &profiles[i];
-		size_t len = strlen(profile->family);
-		if (strcmp(profile->adapter, adapter) ||
-		    strncmp(model->model_id, profile->family, len) ||
-		    (len && model->model_id[len] && model->model_id[len] != '-'))
-			continue;
-
-		result = profile->limits;
-		break;
+	if (model && model->model_id[0]) {
+		if (video) {
+			struct video_capabilities caps = {0};
+			if (!video_gen_capabilities(model, &caps))
+				return caps.references;
+		} else {
+			struct image_capabilities caps = {0};
+			if (!image_gen_capabilities(model, &caps))
+				return caps.references;
+		}
 	}
 
+	return (struct reference_limits){0};
+}
+
+struct reference_limits model_reference_resolve(const struct model *model, bool video,
+						struct reference_limits result)
+{
 	const struct reference_limits *override = &model->references.limits;
 	result.images = effective(override->images, result.images);
 	if (video) {
@@ -72,6 +52,16 @@ struct reference_limits model_reference_limits(const struct model *model, int vi
 		result.audio_max = effective(override->audio_max, result.audio_max);
 		result.audio_total = effective(override->audio_total, result.audio_total);
 	}
+
+	int max_images = video ? VIDEO_GEN_MAX_REFERENCE_IMAGES : IMAGE_GEN_MAX_REFERENCE_IMAGES;
+	if (result.images > max_images)
+		result.images = max_images;
+
+	if (result.videos > VIDEO_GEN_MAX_REFERENCE_VIDEOS)
+		result.videos = VIDEO_GEN_MAX_REFERENCE_VIDEOS;
+
+	if (result.audios > VIDEO_GEN_MAX_REFERENCE_AUDIOS)
+		result.audios = VIDEO_GEN_MAX_REFERENCE_AUDIOS;
 
 	int sum = result.images + result.videos + result.audios;
 	result.total = effective(override->total, result.total ? result.total : sum);

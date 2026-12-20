@@ -404,11 +404,11 @@ TEST(TestModelOwnership, CloneDoesNotInheritRequestRetryObserver)
 	ASSERT_NE(source, nullptr);
 	struct model_retry_observer observer = {};
 	observer.reconnect = 1;
-	source->retry_observer = &observer;
+	source->request.retry_observer = &observer;
 	struct model *clone NB_CLEANUP(retry_test_model_cleanup) = model_llm_clone(source, nullptr);
 	ASSERT_NE(clone, nullptr);
-	EXPECT_EQ(clone->retry_observer, nullptr);
-	EXPECT_EQ(source->retry_observer, &observer);
+	EXPECT_EQ(clone->request.retry_observer, nullptr);
+	EXPECT_EQ(source->request.retry_observer, &observer);
 }
 
 TEST(TestModelOwnership, MediaOverridesAreBoundedAndKeepProviderCredentialsInTheSource)
@@ -436,4 +436,43 @@ TEST(TestModelOwnership, MediaOverridesAreBoundedAndKeepProviderCredentialsInThe
 		cJSON *value NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(invalid);
 		EXPECT_EQ(model_media_options_apply(&view, value), NB_ERR_INVAL);
 	}
+}
+
+TEST(TestModelOwnership, ChatKeepsUsageBeforeDoneAndDropsTrailingDeltas)
+{
+	struct llm_stream_ctx stream NB_CLEANUP(llm_stream_cleanup) = {};
+	llm_stream_init(&stream, nullptr, nullptr);
+	auto event = llm_chat_decode_event;
+	ASSERT_EQ(decode_message(event,
+		R"({"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]})",
+		&stream), NB_OK);
+	ASSERT_EQ(decode_message(event, R"({"choices":[],"usage":{"total_tokens":31}})",
+				 &stream), NB_OK);
+	ASSERT_EQ(decode_message(event, "[DONE]", &stream), NB_OK);
+	ASSERT_EQ(decode_message(event,
+		R"({"choices":[{"delta":{"content":"late","tool_calls":[{"index":0}]}}]})",
+		&stream), NB_OK);
+	EXPECT_STREQ(nb_buf_cstr(&stream.accumulated), "ok");
+	EXPECT_EQ(stream.usage.total_tokens, 31);
+	EXPECT_EQ(stream.tool_call_count, 0);
+}
+
+TEST(TestModelOwnership, RequestViewBorrowsLongCredentialAndStartsWithAnEmptyOutcome)
+{
+	std::string key(500, 'z');
+	struct model *client NB_CLEANUP(retry_test_model_cleanup) =
+		model_llm_create(nullptr, "test", "example", nullptr, key.c_str());
+	ASSERT_NE(client, nullptr);
+	client->result.failure.kind = TOOL_FAILURE_PENDING;
+	client->result.error_info.kind = MODEL_ERROR_AUTH;
+	std::strcpy(client->result.last_error, "previous");
+	model view{};
+	ASSERT_EQ(model_request_view_init(client, nullptr, &view), &view);
+	EXPECT_EQ(view.api_key_owned, nullptr);
+	EXPECT_EQ(model_api_key_borrow(&view), model_api_key_borrow(client));
+	EXPECT_STREQ(model_api_key_borrow(&view), key.c_str());
+	EXPECT_FALSE(view.result.last_error[0]);
+	EXPECT_EQ(view.result.failure.kind, TOOL_FAILURE_NONE);
+	EXPECT_EQ(view.result.error_info.kind, MODEL_ERROR_NONE);
+	EXPECT_EQ(client->result.failure.kind, TOOL_FAILURE_PENDING);
 }

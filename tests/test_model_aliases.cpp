@@ -570,3 +570,22 @@ TEST_F(ModelAliasTest, VideoControlsReachTheProviderAndRejectUnsupportedValuesBe
 	EXPECT_EQ(server.snapshot().size(), 1u);
 	EXPECT_EQ(model->extra_body_json[0], '\0');
 }
+
+TEST_F(ModelAliasTest, ExplicitUnknownChatAndVisionAdaptersNeverFallBack)
+{
+	config_model_entry entry{};
+	std::string provider(sizeof(entry.provider) - 1, 'p');
+	std::strcpy(entry.provider, provider.c_str());
+	std::strcpy(entry.model, "example");
+	std::strcpy(entry.adapter, "misspelled");
+	for (const char *type : {"text", "vision"}) {
+		struct model *client NB_CLEANUP(model_owner_cleanup) = nullptr;
+		EXPECT_EQ(model_configured_create(nullptr, type, &entry, &client),
+			  NB_ERR_UNSUPPORTED);
+		EXPECT_EQ(client, nullptr);
+		std::strcpy(entry.adapter, "openai-chat-compatible");
+		ASSERT_EQ(model_configured_create(nullptr, type, &entry, &client), NB_OK);
+		EXPECT_STREQ(client->provider, provider.c_str());
+		std::strcpy(entry.adapter, "misspelled");
+	}
+}

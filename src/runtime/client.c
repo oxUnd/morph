@@ -1,3 +1,4 @@
+#include "models/image_gen.h"
 #include "runtime/client.h"
 
 #include "runtime/client_internal.h"
@@ -578,9 +579,8 @@ static int lane_settings_read(struct runtime_client_lane *lane,
 
 				cJSON_DeleteItemFromObjectCaseSensitive(item, "seed");
 				int seed = i == CONFIG_MODEL_IMAGE &&
-					(!strcmp(entry.adapter, "volcengine-images") ||
-					 (!entry.adapter[0] &&
-					  !strcmp(entry.provider, "volcengine")));
+					image_gen_supports_seed(entry.provider,
+						entry.adapter, entry.model);
 				if (!cJSON_AddBoolToObject(item, "seed", seed))
 					return NB_ERR_NOMEM;
 

@@ -649,7 +649,7 @@ TEST_F(AgentBudgetVerificationTest, RootGuardrailUsageSharesBudgetAndBorrowedSin
 	ASSERT_NE(react, nullptr);
 	react->guardrail_model = model_llm_clone(model, nullptr);
 	ASSERT_NE(react->guardrail_model, nullptr);
-	EXPECT_EQ(react->guardrail_model->budget_sink, nullptr);
+	EXPECT_EQ(react->guardrail_model->request.budget_sink, nullptr);
 	agent_control_begin_turn(control, react);
 	struct model_usage usage{};
 	usage.input_tokens = 10;
@@ -659,7 +659,7 @@ TEST_F(AgentBudgetVerificationTest, RootGuardrailUsageSharesBudgetAndBorrowedSin
 	ASSERT_EQ(agent_control_budget_copy(control, &budget), 0);
 	EXPECT_EQ(budget.used, 13);
 	agent_control_end_turn(control);
-	EXPECT_EQ(react->guardrail_model->budget_sink, nullptr);
+	EXPECT_EQ(react->guardrail_model->request.budget_sink, nullptr);
 	react_context_destroy(react);
 }
 

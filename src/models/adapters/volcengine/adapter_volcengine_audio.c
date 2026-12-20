@@ -1,9 +1,8 @@
-#include "audio_provider.h"
+#include "models/audio_provider.h"
 
-#include "audio_gen.h"
-#include "media_output.h"
-#include "models/llm.h"
-#include "models/adapter_volcengine_failure.h"
+#include "models/audio_gen.h"
+#include "models/model.h"
+#include "models/adapters/volcengine/adapter_volcengine_failure.h"
 #include "models/llm/options.h"
 #include "media/image.h"
 #include "errors.h"
@@ -226,10 +225,13 @@ static int audio_post(struct model *model, const char *body, nb_buf *response, i
 		http_timeout_ms(model->timeout_seconds > 0 ? model->timeout_seconds : 600);
 	request.max_body_bytes = 1024U * 1024U;
 	if (rc == 0)
-		rc = http_client_open(&model->http, &client);
+		rc = http_client_open(&model->request.http, &client);
 
-	if (rc == 0)
-		rc = http_request_run(&model->http, client, &request, NULL, &call);
+	if (rc == 0) {
+		model->result.failure = (struct tool_failure){
+			.kind = TOOL_FAILURE_PENDING, .phase = MEDIA_PHASE_SUBMIT};
+		rc = http_request_run(&model->request.http, client, &request, NULL, &call);
+	}
 
 	if (rc != 0)
 		return rc;
@@ -242,10 +244,9 @@ static int audio_post(struct model *model, const char *body, nb_buf *response, i
 	return nb_http_call_take_body(call, response, NULL);
 }
 
-static void audio_report_usage(struct model *model, const cJSON *response,
-			       struct audio_result *result)
+static void audio_parse_usage(struct model *model, const cJSON *response,
+			       struct audio_result *result, struct model_usage *usage)
 {
-	struct model_usage usage = {0};
 	const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "id"));
 	const char *actual =
 		cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(response, "model"));
@@ -259,19 +260,18 @@ static void audio_report_usage(struct model *model, const cJSON *response,
 
 	if (cJSON_IsNumber(duration) && duration->valuedouble > 0 &&
 	    duration->valuedouble < (double)INT64_MAX)
-		usage.audio_duration_ms = (int64_t)duration->valuedouble;
+		usage->audio_duration_ms = (int64_t)duration->valuedouble;
 
 	if (!result->duration_ms)
-		result->duration_ms = usage.audio_duration_ms;
+		result->duration_ms = usage->audio_duration_ms;
 
-	snprintf(usage.provider, sizeof(usage.provider), "%s", model->provider);
-	snprintf(usage.model, sizeof(usage.model), "%s", actual ? actual : model->model_id);
-	snprintf(usage.kind, sizeof(usage.kind), "model_audio");
-	snprintf(usage.usage_source, sizeof(usage.usage_source), "provider");
+	snprintf(usage->provider, sizeof(usage->provider), "%s", model->provider);
+	snprintf(usage->model, sizeof(usage->model), "%s", actual ? actual : model->model_id);
+	snprintf(usage->kind, sizeof(usage->kind), "model_audio");
+	snprintf(usage->usage_source, sizeof(usage->usage_source), "provider");
 	if (id)
-		snprintf(usage.response_id, sizeof(usage.response_id), "%s", id);
+		snprintf(usage->response_id, sizeof(usage->response_id), "%s", id);
 
-	model_report_usage(model, &usage);
 }
 
 static int audio_protocol_error(struct audio_result *result, const char *message)
@@ -280,8 +280,8 @@ static int audio_protocol_error(struct audio_result *result, const char *message
 	return NB_ERR_PROTOCOL;
 }
 
-int audio_volcengine_create(struct model *model, const struct audio_request *request,
-			    const char *output_dir, struct audio_result *result)
+static int audio_execute(struct model *model, const struct audio_request *request,
+			    struct audio_result *result, struct model_usage *usage)
 {
 	if (!*model_api_key_borrow(model) || !model->api_base[0]) {
 		snprintf(result->error_msg, sizeof(result->error_msg),
@@ -300,7 +300,6 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	int status = 0;
 	rc = audio_post(model, body, &response, &status);
 	if (rc != 0) {
-		volcengine_failure(model, 0, NULL);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "audio_gen: generation request failed: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
@@ -310,20 +309,16 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) =
 		cJSON_ParseWithOpts(nb_buf_cstr(&response), NULL, 1);
 	const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
-	if (status != 200 || error) {
+	if (status != 200 || (error && !cJSON_IsNull(error))) {
 		volcengine_failure(model, status, error ? error : root);
-		const char *code =
-			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "code"));
-		const char *message =
-			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "message"));
-		snprintf(result->error_msg, sizeof(result->error_msg), "audio_gen: HTTP %d %s: %s",
-			 status, code ? code : "API error",
-			 message ? message : "audio generation failed");
+		snprintf(result->error_msg, sizeof(result->error_msg), "audio_gen: HTTP %d (%s)",
+			 status, model->result.failure.provider_code[0] ?
+			 model->result.failure.provider_code : "audio generation failed");
 		return MORPH_ERR_API;
 	}
 
 	/* A malformed success can still correspond to a billable generation. */
-	model->failure.kind = TOOL_FAILURE_PENDING;
+	model->result.failure.kind = TOOL_FAILURE_PENDING;
 	if (!cJSON_IsObject(root))
 		return audio_protocol_error(result, "generation response is not a JSON object");
 
@@ -356,18 +351,25 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	if (rc != 0)
 		return rc;
 
-	/* The provider has completed billable work even if saving its output fails. */
-	audio_report_usage(model, root, result);
-	const char *extension = !strcmp(format, "ogg_opus") ? "ogg" : format;
-	rc = media_output_download(&model->http, url, output_dir, "audio", extension, result->path,
-				   sizeof(result->path));
-	if (rc != 0) {
-		snprintf(result->error_msg, sizeof(result->error_msg),
-			 "audio_gen: audio download failed: %s",
-			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
-	} else {
-		model->failure.kind = TOOL_FAILURE_NONE;
-	}
+	audio_parse_usage(model, root, result, usage);
+	return NB_OK;
+}
 
-	return rc;
+static void audio_capabilities(const struct model *model, struct audio_capabilities *caps)
+{
+	static const int seconds[] = {10, 30, 60, 120, 180, 360};
+	if (model_family_matches(model->model_id, "doubao-seed-audio-1-5"))
+		*caps = (struct audio_capabilities){
+			.durations = seconds, .count = sizeof(seconds) / sizeof(seconds[0]),
+			.minimum = 1, .maximum = 360};
+}
+
+const struct audio_provider_ops *audio_volcengine_provider_borrow(void)
+{
+	static const struct audio_provider_ops ops = {
+		.name = "volcengine-audio",
+		.capabilities = audio_capabilities,
+		.execute = audio_execute,
+	};
+	return &ops;
 }

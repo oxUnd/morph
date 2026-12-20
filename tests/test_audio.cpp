@@ -32,11 +32,24 @@ extern "C" {
 #include <sys/socket.h>
 #include <unistd.h>
 
+static std::string audio_payload(const std::string &format)
+{
+	if (format == "mp3")
+		return std::string("\xff\xfb\x90\x64", 4) + std::string(413, '\0');
+
+	if (format == "ogg_opus")
+		return "OggS" + std::string(22, '\0') + "\x01\x13OpusHead" +
+		       std::string(11, '\0');
+
+	return std::string("RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0"
+			   "\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0", 46);
+}
+
 class AudioServer
 {
       public:
 	std::string base;
-	std::string payload = "RIFF-audio-fixture";
+	std::string payload = audio_payload("wav");
 	std::string format = "wav";
 	std::string error;
 	std::atomic<bool> submitted{false};
@@ -228,6 +241,7 @@ TEST_F(AudioTest, SendsOfficialProtocolAndSavesAudioWithoutLeakingCredentials)
 {
 	AudioServer server;
 	server.format = "mp3";
+	server.payload = audio_payload(server.format);
 	server.start();
 	connect(server);
 	std::strcpy(model.extra_body_json,
@@ -237,7 +251,7 @@ TEST_F(AudioTest, SendsOfficialProtocolAndSavesAudioWithoutLeakingCredentials)
 					     *static_cast<struct model_usage *>(data) = *received;
 				     },
 				     &usage};
-	model.usage_sink = &sink;
+	model.request.usage_sink = &sink;
 	struct audio_request request{};
 	request.prompt = "A calm narrator says: \"Welcome.\"";
 	request.output_format = "mp3";
@@ -253,7 +267,7 @@ TEST_F(AudioTest, SendsOfficialProtocolAndSavesAudioWithoutLeakingCredentials)
 	EXPECT_EQ(std::filesystem::path(result.path).extension(), ".mp3");
 	nb_buf bytes NB_CLEANUP(nb_buf_destroy) = {};
 	ASSERT_EQ(nb_file_read_all(result.path, &bytes, 0, nullptr), 0);
-	EXPECT_EQ(std::string(nb_buf_cstr(&bytes)), server.payload);
+	EXPECT_EQ(std::string(nb_buf_cstr(&bytes), bytes.len), server.payload);
 	EXPECT_EQ(result.duration_ms, 4100);
 	EXPECT_STREQ(usage.kind, "model_audio");
 	EXPECT_STREQ(usage.model, "actual-audio");
@@ -297,6 +311,7 @@ TEST_F(AudioTest, OptionalResponseFormatUsesTheEffectiveRequestFormat)
 		SCOPED_TRACE(scenario.expected);
 		AudioServer server;
 		server.omit_format = true;
+		server.payload = audio_payload(scenario.expected);
 		server.start();
 		connect(server);
 		std::strcpy(model.extra_body_json, scenario.config);
@@ -413,7 +428,7 @@ TEST_F(AudioTest, PreservesProviderErrorsAndRejectsMalformedResponses)
 			  malformed ? NB_ERR_PROTOCOL : MORPH_ERR_API);
 		if (!malformed) {
 			EXPECT_NE(std::strstr(result.error_msg, "BadAudio"), nullptr);
-			EXPECT_NE(std::strstr(result.error_msg, "Invalid voice"), nullptr);
+			EXPECT_EQ(std::strstr(result.error_msg, "Invalid voice"), nullptr);
 		} else {
 			EXPECT_NE(std::strstr(result.error_msg, "not a JSON object"), nullptr);
 		}
@@ -434,8 +449,8 @@ TEST_F(AudioTest, ProviderReviewStopsWithoutDownloadingAudio)
 	request.prompt = "Mock review";
 	struct audio_result result{};
 	EXPECT_EQ(audio_gen_create(&model, &request, directory.c_str(), &result), MORPH_ERR_API);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_COPYRIGHT);
-	EXPECT_STREQ(model.failure.stage, "output");
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_COPYRIGHT);
+	EXPECT_STREQ(model.result.failure.stage, "output");
 	EXPECT_TRUE(std::filesystem::is_empty(directory));
 	EXPECT_EQ(server.snapshot().size(), 1U);
 }
@@ -450,7 +465,7 @@ TEST_F(AudioTest, CancelsGenerationAndDownloadAndBoundsTotalWait)
 		server.start();
 		connect(server);
 		nb_cancel token{};
-		model.http.cancel_token = &token;
+		model.request.http.cancel_token = &token;
 		model.timeout_seconds = mode == 2 ? 1 : 600;
 		std::thread cancel;
 		if (mode != 2) {
@@ -478,6 +493,23 @@ TEST_F(AudioTest, CancelsGenerationAndDownloadAndBoundsTotalWait)
 		EXPECT_STREQ(result.path, "");
 		EXPECT_TRUE(std::filesystem::is_empty(directory));
 	}
+}
+
+TEST_F(AudioTest, RejectsHtmlDisguisedAsSuccessfulAudioDownload)
+{
+	AudioServer server;
+	server.payload = "<html>expired</html>";
+	server.start();
+	connect(server);
+	audio_request request{};
+	request.prompt = "Hello";
+	audio_result result{};
+	EXPECT_EQ(audio_gen_create(&model, &request, directory.c_str(), &result), NB_ERR_FORMAT);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(model.result.failure.phase, MEDIA_PHASE_DOWNLOAD);
+	EXPECT_TRUE(std::filesystem::is_empty(directory));
+	EXPECT_FALSE(result.path[0]);
+	EXPECT_EQ(server.snapshot().size(), 2U);
 }
 
 TEST_F(AudioTest, DownloadFailureReportsErrorWithoutPublishingAnArtifact)

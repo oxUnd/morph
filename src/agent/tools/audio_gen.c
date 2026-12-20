@@ -167,7 +167,7 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 	rc = audio_gen_create(model, &request, tool_context_output_dir_borrow(context->permissions),
 			      &generated);
 	if (rc != 0 && model)
-		result->failure = model->failure;
+		result->failure = model->result.failure;
 
 	if (rc != 0)
 		return audio_gen_error(

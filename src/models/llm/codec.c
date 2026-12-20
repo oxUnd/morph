@@ -120,7 +120,11 @@ int llm_codec_stream_error(struct llm_stream_ctx *ctx, const cJSON *error,
 
 const struct llm_codec *llm_codec_borrow(const struct model *model)
 {
-	return llm_adapter_borrow(model)->responses_api ? llm_responses_codec_borrow()
+	const struct llm_adapter *adapter = llm_adapter_borrow(model);
+	if (!adapter)
+		return NULL;
+
+	return adapter->responses_api ? llm_responses_codec_borrow()
 							: llm_chat_codec_borrow();
 }
 

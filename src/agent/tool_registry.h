@@ -2,6 +2,7 @@
 #define MORPH_TOOL_REGISTRY_H
 
 #include "agent/tool_result.h"
+#include "tool_descriptor.h"
 #include "tool_concurrency_spec.h"
 #include <nb/map.h>
 #include <nb/buf.h>
@@ -31,10 +32,6 @@ extern "C" {
 /* Runtime-owned session state/output only; not arbitrary workspace mutation.
  * Shared access/approval checks still apply. Never grant to opaque tools. */
 #define TOOL_FLAG_MANAGED_STATE 0x20
-#define TOOL_EMPTY_INPUT_SCHEMA                                                                    \
-	"{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}"
-#define TOOL_OBJECT_OUTPUT_SCHEMA "{\"type\":\"object\",\"properties\":{}}"
-
 enum tool_origin {
 	TOOL_ORIGIN_BUILTIN,
 	TOOL_ORIGIN_DYNAMIC_SESSION,
@@ -43,23 +40,7 @@ enum tool_origin {
 	TOOL_ORIGIN_EXT,
 };
 
-enum tool_input_kind {
-	TOOL_INPUT_JSON = 0,
-	TOOL_INPUT_TEXT,
-};
-
 struct nb_log;
-
-/* Descriptor strings are borrowed views unless created by tool_desc_clone(). */
-struct tool_desc {
-	const char *name;
-	const char *title;
-	const char *description;
-	const char *input_schema;
-	const char *output_schema;
-	enum tool_input_kind input_kind;
-	const char *input_format;
-};
 
 /* Clone into an empty owner; failure leaves the output empty. */
 int tool_desc_clone(const struct tool_desc *source, struct tool_desc *out);

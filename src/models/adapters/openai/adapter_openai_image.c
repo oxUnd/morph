@@ -1,4 +1,4 @@
-#include "image_provider.h"
+#include "models/image_provider.h"
 #include "http/request.h"
 #include <nb/buf.h>
 #include <nb/cleanup.h>
@@ -15,6 +15,16 @@ static void openai_classify_failure(const struct media_error *error, struct tool
 {
 	const char *code = error->code;
 	const char *message = error->message;
+	if (error->status == 400 || error->status == 422) {
+		static const char *const fields[] = {
+			"size", "prompt", "model", "background", "mask",
+		};
+		for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+			media_failure_field(failure, error->param, fields[i], fields[i]);
+
+		media_failure_field(failure, error->param, "image", "reference_images");
+	}
+
 	if (media_error_contains(code, "copyright") || media_error_contains(message, "copyright")) {
 		failure->kind = TOOL_FAILURE_COPYRIGHT;
 	} else if (media_error_contains(code, "real_person") ||
@@ -135,7 +145,17 @@ static int openai_normalize_size(const struct model *model, const char *size,
 static int openai_capabilities(const struct model *model,
 			       struct image_capabilities *caps)
 {
-	if (!caps)
+	static const struct generation_size gpt[] = {
+		{"2048x2048", "Square (1:1) - 2048 x 2048"},
+		{"1536x1024", "Landscape (3:2) - 1536 x 1024"},
+		{"1024x1536", "Portrait (2:3) - 1024 x 1536"},
+	};
+	static const struct generation_size dalle[] = {
+		{"1024x1024", "Square (1:1) - 1024 x 1024"},
+		{"1792x1024", "Landscape - 1792 x 1024"},
+		{"1024x1792", "Portrait - 1024 x 1792"},
+	};
+	if (!model || !caps)
 		return NB_ERR_INVAL;
 	memset(caps, 0, sizeof(*caps));
 	caps->supports_generate = 1;
@@ -144,6 +164,14 @@ static int openai_capabilities(const struct model *model,
 		caps->supports_mask = 1;
 		caps->supports_background = 1;
 		caps->supports_multi_reference = 1;
+		caps->references.images = 16;
+		caps->sizes = gpt;
+		caps->size_count = sizeof(gpt) / sizeof(gpt[0]);
+		caps->default_size = gpt[0].value;
+	} else if (!strcmp(model->model_id, "dall-e-2") || !strcmp(model->model_id, "dall-e-3")) {
+		caps->sizes = dalle;
+		caps->size_count = !strcmp(model->model_id, "dall-e-2") ? 1 : 3;
+		caps->default_size = dalle[0].value;
 	}
 	return 0;
 }
@@ -255,10 +283,14 @@ static int openai_post_edit(struct model *model,
 	http_request.parts = parts;
 	http_request.part_count = (size_t)idx;
 	if (rc == NB_OK)
-		rc = http_client_open(&model->http, &http_client);
+		rc = http_client_open(&model->request.http, &http_client);
 
-	if (rc == NB_OK)
-		rc = http_request_run(&model->http, http_client, &http_request, NULL, &http_call);
+	if (rc == NB_OK) {
+		model->result.failure = (struct tool_failure){
+			.kind = TOOL_FAILURE_PENDING, .phase = MEDIA_PHASE_SUBMIT};
+		http_request.max_body_bytes = 96U * 1024U * 1024U;
+		rc = http_request_run(&model->request.http, http_client, &http_request, NULL, &http_call);
+	}
 
 	const nb_http_result *http_result = nb_http_call_result(http_call);
 	const nb_http_response *resp = http_result ? http_result->response : NULL;
@@ -273,9 +305,9 @@ static int openai_post_edit(struct model *model,
 	if (resp->status_code != 200) {
 		media_failure_parse_body(model, resp->status_code, resp_body.ptr,
 					 openai_classify_failure);
-		snprintf(model->last_error, sizeof(model->last_error),
-			 "OpenAI image edit API returned HTTP %d: %.400s", resp->status_code,
-			 resp_body.ptr ? resp_body.ptr : "");
+		snprintf(model->result.last_error, sizeof(model->result.last_error),
+			 "OpenAI image edit returned HTTP %d (%s)", resp->status_code,
+			 model->result.failure.provider_code);
 		return MORPH_ERR_API;
 	}
 	rc = image_provider_parse_response(model, nb_buf_cstr(&resp_body), payload);

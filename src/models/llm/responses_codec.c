@@ -325,10 +325,8 @@ static nb_status llm_responses_sse_event_cb(nb_sse *parser, const nb_sse_event *
 	if (strcmp(event_type, "response.output_text.delta") == 0) {
 		const char *delta = cJSON_GetStringValue(cJSON_GetObjectItem(root, "delta"));
 
-		if (delta) {
-			llm_stream_append(ctx, delta);
+		if (delta)
 			rc = llm_stream_emit(ctx, LLM_STREAM_CONTENT, delta);
-		}
 	} else if (strcmp(event_type, "response.reasoning_summary_text.delta") == 0) {
 		const char *delta = cJSON_GetStringValue(cJSON_GetObjectItem(root, "delta"));
 

@@ -1,3 +1,4 @@
+#include "models/image_gen.h"
 #include "runtime/model.h"
 
 #include <stdlib.h>
@@ -40,8 +41,8 @@ static int model_catalog_entry(const struct config *config, const char *type,
 	int quoted = estimate_rc == NB_OK && charge.price_configured &&
 		(!strcmp(type, "image") || !strcmp(type, "video"));
 	int seed = !strcmp(type, "image") &&
-		(!strcmp(entry.adapter, "volcengine-images") ||
-		 (!entry.adapter[0] && !strcmp(entry.provider, "volcengine")));
+		image_gen_supports_seed(entry.provider,
+			entry.adapter, entry.model);
 	cJSON *item NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	cJSON *controls NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 	rc = model_generation_controls_with_options(type, entry.provider, entry.adapter,
@@ -177,9 +178,9 @@ static int runtime_model_apply_key(struct runtime_context *context, const char *
 
 	struct model **slot = runtime_model_slot(context, kind);
 	if (selected) {
-		selected->usage_sink = *slot ? (*slot)->usage_sink : &context->usage_sink;
-		selected->budget_sink = *slot ? (*slot)->budget_sink :
-			context->llm ? context->llm->budget_sink : NULL;
+		selected->request.usage_sink = *slot ? (*slot)->request.usage_sink : &context->usage_sink;
+		selected->request.budget_sink = *slot ? (*slot)->request.budget_sink :
+			context->llm ? context->llm->request.budget_sink : NULL;
 	}
 
 	if (*slot && selected) {

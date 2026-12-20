@@ -51,7 +51,7 @@ static int fake_chat_with_image(struct model *self, const char *system_prompt, c
 				sse_callback cb, void *user_data)
 {
 	auto &qa = *static_cast<FakeImageQaState *>(self->handle);
-	qa.cancel_token = self->http.cancel_token;
+	qa.cancel_token = self->request.http.cancel_token;
 	(void)system_prompt;
 	snprintf(qa.prompt, sizeof(qa.prompt), "%s", prompt ? prompt : "");
 	snprintf(qa.path, sizeof(qa.path), "%s", image_path ? image_path : "");
@@ -79,7 +79,7 @@ static int fake_chat_with_image_fail(struct model *self, const char *system_prom
 	(void)opts;
 	(void)cb;
 	(void)user_data;
-	snprintf(self->last_error, sizeof(self->last_error),
+	snprintf(self->result.last_error, sizeof(self->result.last_error),
 		 "HTTP 400: model does not support image input");
 	return MORPH_ERR_API;
 }
@@ -160,7 +160,7 @@ TEST(ImageGen, RejectsMultipleReferencesForUnsupportedModel) {
 	int rc = image_gen_create(&image_model, "combine them", NULL,
 				  "2k", references, 2, NULL, &result);
 	EXPECT_EQ(rc, NB_ERR_UNSUPPORTED);
-	EXPECT_NE(strstr(image_model.last_error, "multiple reference images"),
+	EXPECT_NE(strstr(image_model.result.last_error, "multiple reference images"),
 		  nullptr);
 }
 
@@ -223,26 +223,26 @@ TEST(ImageGen, MediaErrorsFollowTheSelectedAdapterAndPreserveHttpFallback)
 	auto openai = image_openai_provider_borrow()->classify_failure;
 	auto ark = image_volcengine_provider_borrow()->classify_failure;
 	media_failure_parse_body(&model, 400, closed, ark);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
 	media_failure_parse_body(&model, 400, closed, openai);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_CORRECTABLE);
-	EXPECT_STREQ(model.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_STREQ(model.result.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
 	media_failure_parse_body(&model, 429,
 		R"({"error":{"code":"ModelAccountConcurrentRequestsLimitExceeded"}})", openai);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_RATE_LIMIT);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_RATE_LIMIT);
 	media_failure_parse_body(&model, 429, R"({"error":{"type":"insufficient_quota"}})", openai);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_NEEDS_USER);
 	media_failure_parse_body(&model, 400,
 		R"({"error":{"code":"moderation_blocked","message":"copyright review"}})", openai);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_COPYRIGHT);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_COPYRIGHT);
 	media_failure_parse_body(&model, 400, R"({"error":{"code":"bad code with spaces"}})",
 				 openai);
-	EXPECT_STREQ(model.failure.provider_code, "");
+	EXPECT_STREQ(model.result.failure.provider_code, "");
 	media_failure_parse_body(&model, 503, "not JSON", openai);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_PENDING);
-	EXPECT_STREQ(model.failure.provider_code, "");
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_STREQ(model.result.failure.provider_code, "");
 	media_failure_parse_body(&model, 400, closed, nullptr);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_CORRECTABLE);
 }
 
 TEST(ImageGen, EmbeddedErrorsRespectAdapterOverrideAndResetReviewEvidence)
@@ -254,21 +254,21 @@ TEST(ImageGen, EmbeddedErrorsRespectAdapterOverrideAndResetReviewEvidence)
 	std::strcpy(model.provider, "openai");
 	std::strcpy(model.adapter, "volcengine-images");
 	ASSERT_EQ(image_provider_parse_response(&model, error, &payload), MORPH_ERR_API);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_PRIVACY);
-	EXPECT_EQ(model.failure.input_index, 2);
-	EXPECT_STREQ(model.failure.stage, "input");
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_PRIVACY);
+	EXPECT_EQ(model.result.failure.input_index, 2);
+	EXPECT_STREQ(model.result.failure.stage, "input");
 	std::strcpy(model.provider, "volcengine");
 	std::strcpy(model.adapter, "openai-images");
 	const char *policy = R"({"error":{"code":"content_policy_violation"}})";
 	ASSERT_EQ(image_provider_parse_response(&model, policy, &payload), MORPH_ERR_API);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_POLICY);
-	EXPECT_EQ(model.failure.input_index, 0);
-	EXPECT_STREQ(model.failure.stage, "review");
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_POLICY);
+	EXPECT_EQ(model.result.failure.input_index, 0);
+	EXPECT_STREQ(model.result.failure.stage, "review");
 	ASSERT_EQ(image_provider_parse_response(&model,
 		R"({"error":{"code":"InputImageSensitiveContentDetected"}})", &payload),
 		MORPH_ERR_API);
-	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_FATAL);
-	EXPECT_STREQ(model.failure.stage, "");
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_FATAL);
+	EXPECT_STREQ(model.result.failure.stage, "");
 }
 
 TEST(ImageGen, VolcengineRequestsDisableProviderWatermarkByDefault) {
@@ -1683,7 +1683,7 @@ TEST_F(ImgGenToolTest, QaRequestControlsDoNotMutateTheConfiguredModel)
 	struct model fake{};
 	fake.api_key[0] = 'x';
 	fake.chat_with_image = fake_chat_with_image;
-	fake.http.cancel_token = &original;
+	fake.request.http.cancel_token = &original;
 	fake.handle = &qa;
 	ASSERT_EQ(img_qa_init(&reg, &fake, nullptr), 0);
 	const std::string arguments = "{\"file_path\":\"" + path + "\"}";
@@ -1694,11 +1694,11 @@ TEST_F(ImgGenToolTest, QaRequestControlsDoNotMutateTheConfiguredModel)
 	runtime.http.cancel_token = &first;
 	ASSERT_EQ(tool_exec(&reg, "img_qa", arguments.c_str(), &result), 0);
 	EXPECT_EQ(qa.cancel_token, &first);
-	EXPECT_EQ(fake.http.cancel_token, &original);
+	EXPECT_EQ(fake.request.http.cancel_token, &original);
 	runtime.http.cancel_token = &second;
 	ASSERT_EQ(tool_exec(&reg, "img_qa", arguments.c_str(), &result), 0);
 	EXPECT_EQ(qa.cancel_token, &second);
-	EXPECT_EQ(fake.http.cancel_token, &original);
+	EXPECT_EQ(fake.request.http.cancel_token, &original);
 	tool_result_cleanup(&result);
 	std::filesystem::remove_all(directory);
 }
@@ -2640,7 +2640,7 @@ TEST(ImageGen, RejectsAnOpaqueProviderResultWhenTransparencyWasRequested)
 	struct image_result result = {};
 	EXPECT_EQ(image_gen_create(&image_model, "Remove background", nullptr, "1024x1024",
 				   nullptr, 0, directory, &result), NB_ERR_FORMAT);
-	EXPECT_NE(strstr(image_model.last_error, "no transparent pixels"), nullptr);
+	EXPECT_NE(strstr(image_model.result.last_error, "no transparent pixels"), nullptr);
 	EXPECT_EQ(server.snapshot().size(), 1U);
 	std::filesystem::remove_all(directory);
 }
@@ -2774,7 +2774,7 @@ TEST(ImageGen, ClosedEndpointOnlySwitchesModelsForVolcengineImageRequests)
 	struct image_result result = {};
 	ASSERT_EQ(image_gen_create(&image, "test", nullptr, "2k", nullptr, 0, files.directory,
 				   &result), MORPH_ERR_API);
-	EXPECT_EQ(image.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	EXPECT_EQ(image.result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
 
 	/* Explicit wire adapter overrides the provider for both JSON and multipart. */
 	std::strcpy(image.adapter, "openai-images");
@@ -2783,8 +2783,8 @@ TEST(ImageGen, ClosedEndpointOnlySwitchesModelsForVolcengineImageRequests)
 		ASSERT_EQ(image_gen_create(&image, "test", nullptr, "1024x1024",
 					   edit ? references : nullptr, edit ? 1 : 0,
 					   files.directory, &result), MORPH_ERR_API);
-		EXPECT_EQ(image.failure.kind, TOOL_FAILURE_CORRECTABLE);
-		EXPECT_STREQ(image.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
+		EXPECT_EQ(image.result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+		EXPECT_STREQ(image.result.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
 	}
 
 	const auto requests = server.raw_snapshot();
@@ -2797,8 +2797,15 @@ TEST(ImageGen, ProgressExtendsGenerationAndDownloadBeyondIdleWindow)
 	AgentHttpServer server;
 	server.chunk_delay = std::chrono::milliseconds(350);
 	server.respond_http = [&server](const std::string &request) {
-		if (request.find("GET /image.png ") == 0)
-			return image_http_result(std::string(160, 'a'));
+		if (request.find("GET /image.png ") == 0) {
+			size_t size = 0;
+			unsigned char *data = test_decode_bytes(
+				"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+				"+A8AAQUBAScY42YAAAAASUVORK5CYII=", &size);
+			std::string bytes(reinterpret_cast<const char *>(data), size);
+			free(data);
+			return image_http_result(bytes);
+		}
 
 		return image_http_result("{\"data\":[{\"url\":\"http://127.0.0.1:" +
 			std::to_string(server.port) + "/image.png\"}]}");
@@ -2808,7 +2815,7 @@ TEST(ImageGen, ProgressExtendsGenerationAndDownloadBeyondIdleWindow)
 	image_network_model(&image, server);
 	image_result result{};
 	ASSERT_EQ(image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp", &result),
-		NB_OK) << image.last_error;
+		NB_OK) << image.result.last_error;
 	EXPECT_EQ(server.snapshot().size(), 2u);
 	EXPECT_EQ(unlink(result.path), 0);
 }
@@ -2837,7 +2844,7 @@ TEST(ImageGen, IdleOrExplicitTotalStopsWithoutResubmitting)
 		image_result result{};
 		EXPECT_EQ(image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp",
 			&result), NB_ERR_TIMEOUT);
-		EXPECT_NE(strstr(image.last_error, "Do not resubmit"), nullptr);
+		EXPECT_NE(strstr(image.result.last_error, "Do not resubmit"), nullptr);
 		EXPECT_EQ(server.snapshot().size(), 1u);
 		EXPECT_FALSE(result.path[0]);
 	}
@@ -2861,7 +2868,7 @@ TEST(ImageGen, DownloadStallRetainsGenerationOutcome)
 	image_result result{};
 	EXPECT_EQ(image_gen_create(&image, "test", "", "2k", nullptr, 0, "/tmp", &result),
 		NB_ERR_TIMEOUT);
-	EXPECT_NE(strstr(image.last_error, "download failed"), nullptr);
+	EXPECT_NE(strstr(image.result.last_error, "download failed"), nullptr);
 	EXPECT_EQ(server.snapshot().size(), 2u);
 	EXPECT_FALSE(result.path[0]);
 }
@@ -2878,7 +2885,7 @@ TEST(ImageGen, CancellationInterruptsSilentGeneration)
 	image_network_model(&image, server);
 	image.idle_timeout_seconds = 300;
 	nb_cancel token{};
-	image.http.cancel_token = &token;
+	image.request.http.cancel_token = &token;
 	std::thread cancel([&] {
 		if (server.await_requests(1))
 			nb_cancel_request(&token);
@@ -2890,4 +2897,78 @@ TEST(ImageGen, CancellationInterruptsSilentGeneration)
 	EXPECT_EQ(rc, NB_ERR_CANCELLED);
 	EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
 	EXPECT_EQ(server.snapshot().size(), 1u);
+}
+
+TEST(ImageGen, VisionUsesConfiguredResponsesWireFormat)
+{
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		return image_http_result(
+			"data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"
+			"data: {\"type\":\"response.completed\",\"response\":{"
+			"\"status\":\"completed\"}}\n\n");
+	};
+	server.start();
+	const std::string base = "http://127.0.0.1:" + std::to_string(server.port);
+	std::unique_ptr<model, decltype(&model_destroy)> vision(
+		model_llm_create(nullptr, "gateway", "vision", base.c_str(), "test"),
+		model_destroy);
+	ASSERT_NE(vision, nullptr);
+	strcpy(vision->adapter, "openai-responses");
+	vision->retry_count = 0;
+	struct image_reference_files files NB_CLEANUP(image_reference_files_cleanup) = {
+		"/tmp/morph_vision_XXXXXX"};
+	ASSERT_NE(mkdtemp(files.directory), nullptr);
+	std::string source = std::string(files.directory) + "/source.png";
+	ASSERT_EQ(create_solid_png(source.c_str(), 16, 16), NB_OK);
+	model_image_chat_options options{};
+	options.max_tokens = 77;
+	options.detail = "original";
+	std::string text;
+	auto append = [](const char *token, void *data) {
+		*static_cast<std::string *>(data) += token;
+		return 0;
+	};
+	EXPECT_EQ(vision->chat_with_image(vision.get(), "read", "check", source.c_str(),
+					  &options, append, &text), 200);
+	EXPECT_EQ(text, "ok");
+	auto requests = server.raw_snapshot();
+	ASSERT_EQ(requests.size(), 1u);
+	EXPECT_EQ(requests.front().find("POST /responses "), 0u);
+	for (auto value : {"\"input_image\"", "\"detail\":\"original\"",
+			   "\"max_output_tokens\":77", "\"instructions\":\"read\""})
+		EXPECT_NE(requests.front().find(value), std::string::npos);
+
+	EXPECT_EQ(requests.front().find("\"messages\""), std::string::npos);
+}
+
+TEST(ImageGen, InvalidProviderOutputsAreNeverPublishedOrResubmitted)
+{
+	for (const std::string &bytes : std::vector<std::string>{
+		     "", "<html>temporary error</html>", "\x89PNG\r\n\x1a\n", "base64"}) {
+		AgentHttpServer server;
+		server.respond_http = [&](const std::string &request) {
+			if (request.find("GET /result ") == 0)
+				return image_http_result(bytes);
+
+			if (bytes == "base64")
+				return image_http_result(R"({"data":[{"b64_json":"YWJj"}]})");
+
+			return image_http_result("{\"data\":[{\"url\":\"http://127.0.0.1:" +
+				std::to_string(server.port) + "/result\"}]}");
+		};
+		server.start();
+		struct image_reference_files files NB_CLEANUP(image_reference_files_cleanup) = {
+			"/tmp/morph_invalid_image_XXXXXX"};
+		ASSERT_NE(mkdtemp(files.directory), nullptr);
+		model image{};
+		image_network_model(&image, server);
+		image_result result{};
+		EXPECT_LT(image_gen_create(&image, "test", "", "2k", nullptr, 0,
+					   files.directory, &result), NB_OK);
+		EXPECT_FALSE(result.path[0]);
+		EXPECT_TRUE(std::filesystem::is_empty(files.directory));
+		EXPECT_EQ(image.result.failure.kind, TOOL_FAILURE_PENDING);
+		EXPECT_EQ(server.snapshot().size(), bytes == "base64" ? 1u : 2u);
+	}
 }

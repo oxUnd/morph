@@ -491,8 +491,9 @@ static enum guardrail_verdict guardrail_llm_check(const struct guardrail_rule *r
 	if (strlen(data) > 1024u * 1024u)
 		return guardrail_check_error(ctx, NB_ERR_TOO_BIG);
 	const char *messages[] = {data};
-	struct model request = *cfg->llm;
-	request.http.cancel_token = ctx->cancel_token;
+	struct model request = {0};
+	model_request_view_init(cfg->llm, NULL, &request);
+	request.request.http.cancel_token = ctx->cancel_token;
 	request.retry_count = 0;
 	struct model_chat_options options = {
 		.max_tokens = cfg->max_check_tokens > 0 ? cfg->max_check_tokens : 512,

@@ -182,10 +182,10 @@ static int review_model(const struct tool_operation *operation, struct permissio
 	}
 	if (!model)
 		return NB_ERR_NOMEM;
-	usage_sink.user_data = source ? source->usage_sink : NULL;
-	model->usage_sink = &usage_sink;
+	usage_sink.user_data = source ? source->request.usage_sink : NULL;
+	model->request.usage_sink = &usage_sink;
 	approval_event(runtime, operation, "model", "begin", NULL);
-	model->http.cancel_token = &ctx->react->cancel_token;
+	model->request.http.cancel_token = &ctx->react->cancel_token;
 	nb_mutex_lock(ctx->approval_objective_lock);
 	objective = strdup(ctx->approval_objective ? ctx->approval_objective : "");
 	nb_mutex_unlock(ctx->approval_objective_lock);

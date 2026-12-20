@@ -602,10 +602,10 @@ void agent_control_begin_turn(struct agent_control *control, struct react_contex
 	control->evidence_received = 0;
 	control->root_checker = root ? root->guardrail_model : NULL;
 	if (control->root_checker && control->root_checker != control->model) {
-		control->checker_budget_previous = control->root_checker->budget_sink;
-		control->checker_usage_previous = control->root_checker->usage_sink;
-		control->root_checker->budget_sink = &control->budget_sink;
-		control->root_checker->usage_sink = control->model->usage_sink;
+		control->checker_budget_previous = control->root_checker->request.budget_sink;
+		control->checker_usage_previous = control->root_checker->request.usage_sink;
+		control->root_checker->request.budget_sink = &control->budget_sink;
+		control->root_checker->request.usage_sink = control->model->request.usage_sink;
 	}
 	control->budget_active = 1;
 	nb_mutex_unlock(control->mutex);
@@ -617,8 +617,8 @@ void agent_control_end_turn(struct agent_control *control)
 		return;
 	nb_mutex_lock(control->mutex);
 	if (control->root_checker && control->root_checker != control->model) {
-		control->root_checker->budget_sink = control->checker_budget_previous;
-		control->root_checker->usage_sink = control->checker_usage_previous;
+		control->root_checker->request.budget_sink = control->checker_budget_previous;
+		control->root_checker->request.usage_sink = control->checker_usage_previous;
 	}
 	control->root_checker = NULL;
 	control->checker_budget_previous = NULL;
@@ -850,7 +850,7 @@ struct agent_control *agent_control_create(struct tool_registry *tools, struct m
 	control->budget_sink =
 		(struct model_usage_sink){.callback = budget_usage, .user_data = control};
 	budget_policy_locked(control);
-	model->budget_sink = &control->budget_sink;
+	model->request.budget_sink = &control->budget_sink;
 	return control;
 }
 
@@ -918,8 +918,8 @@ void agent_control_destroy(struct agent_control *control)
 		agent_cleanup(&agent);
 	}
 	guardrail_recovery_free(control->recovery);
-	if (control->model->budget_sink == &control->budget_sink)
-		control->model->budget_sink = NULL;
+	if (control->model->request.budget_sink == &control->budget_sink)
+		control->model->request.budget_sink = NULL;
 	(nb_cond_free(control->changed), control->changed = NULL);
 	(nb_mutex_free(control->mutex), control->mutex = NULL);
 	free(control);
@@ -1338,9 +1338,9 @@ static int agent_execute(struct controlled_agent *agent)
 			db = &worker_db;
 	}
 	if (model)
-		model->usage_sink = &agent->usage_sink;
+		model->request.usage_sink = &agent->usage_sink;
 	if (model)
-		model->budget_sink = &control->budget_sink;
+		model->request.budget_sink = &control->budget_sink;
 	tool_registry_init(control->db->logger, &tools);
 	if (rc == 0)
 		rc = tool_registry_copy(&tools, control->tools);
@@ -1648,8 +1648,8 @@ static int start_agent(struct controlled_agent *agent, const char *input, const 
 	agent->runtime.concurrency_event = NULL;
 	agent->runtime.concurrency_event_data = NULL;
 	agent->runtime.db = agent->control->db;
-	if (!agent->control->child_initializer && agent->control->model->usage_sink)
-		agent->usage_sink = *agent->control->model->usage_sink;
+	if (!agent->control->child_initializer && agent->control->model->request.usage_sink)
+		agent->usage_sink = *agent->control->model->request.usage_sink;
 	agent->runtime.agent_id = agent->info.id;
 	agent->runtime.workdir = agent->workdir;
 	agent->runtime.agent_depth = agent->depth;

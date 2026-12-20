@@ -5,7 +5,6 @@
 #include <nb/buf.h>
 #include <nb/vec.h>
 #include <nb/cleanup.h>
-#include <nb/cleanup.h>
 #include "cJSON.h"
 
 #ifdef __cplusplus
@@ -25,6 +24,7 @@ struct llm_stream_ctx {
 	nb_vec input_storage;
 	int emitted;
 	int terminal_received;
+	int chat_done;
 	int terminal_error;
 	enum model_error_kind terminal_kind;
 	char terminal_code[96];
@@ -39,8 +39,6 @@ void llm_usage_copy(char *dst, size_t dst_cap, const char *src);
 void llm_stream_init(struct llm_stream_ctx *ctx, sse_callback cb, void *user_data);
 
 void llm_stream_init_typed(struct llm_stream_ctx *ctx, llm_stream_callback cb, void *user_data);
-
-void llm_stream_append(struct llm_stream_ctx *ctx, const char *text);
 
 int llm_stream_emit(struct llm_stream_ctx *ctx, enum llm_stream_kind kind, const char *text);
 
