@@ -900,9 +900,11 @@ Wrapped input aligns with the text field. When empty, the field shows
 The prompt marker is decorative and does not take keyboard focus. Shift+Tab
 can leave the editor to reach tool output links; Enter toggles a focused link.
 
-Empty conversations show a Start a new task card with common commands. Clicking
-a command fills the composer; Enter runs it. The card disappears after the first
-message and returns for a new empty session.
+Empty conversations show Start a new task at the top of the conversation,
+below the startup banner when present. With room to spare, /new keeps the
+help there and shows its confirmation just above the composer. On short
+screens, the help scrolls with the conversation. Click a command to fill the
+composer and press Enter to run it. The first message hides the help.
 
 In Web Canvas, click an editable generation card to open a floating editor.
 Its text and controls stay at screen size as the board zooms. See

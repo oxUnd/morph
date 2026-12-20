@@ -439,9 +439,11 @@ Wrapped input aligns with the text field. When empty, the field shows
 
 ## Empty conversations
 
-Empty chat views show Start a new task with `/help`, `/resume`, `/skills`, and
-`/agents`. Clicking an action fills the composer without running it. The card
-hides after the first message and returns for a new empty session.
+In the CLI, `/new` and `/n` show **Start a new task** at the top of the
+conversation, below any startup banner. The confirmation stays near the
+composer. If space runs out, the help scrolls with the conversation.
+Click `/help`, `/resume`, `/skills` or `/agents` to fill the composer without
+running the command. The first message hides the help.
 
 ## Multi-agent CLI
 

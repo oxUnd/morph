@@ -209,6 +209,12 @@ static int cli_chat_empty_hidden(void *data, struct nt_value *value)
 	return nt_value_set_bool(value, nt_component_state_get_bool(data));
 }
 
+static struct nt_view *cli_chat_feed_add(struct cli_chat_page *page)
+{
+	return nt_column_add(page->builder, page->scroll, 0,
+		&(struct nt_view_options){.width = NT_FILL, .min_height = NT_PERCENT(100)});
+}
+
 static int cli_chat_add_empty(struct cli_chat_page *page, int compact)
 {
 	struct cli_application *ctx = cli_application_from_controller(&page->base);
@@ -218,14 +224,25 @@ static int cli_chat_add_empty(struct cli_chat_page *page, int compact)
 		sizeof(cli_chat_empty_actions) / sizeof(cli_chat_empty_actions[0]),
 		cli_output_color_enabled(ctx), cli_chat_empty_activate, page,
 		&(struct nt_view_options){.width = NT_FILL, .max_width = 76,
-			.margin = {.top = compact ? 0 : 1, .bottom = 1},
+			.margin = {.top = compact ? 0 : 1},
 			.padding = {.left = 2, .right = 2}});
 	if (!view)
+		return nt_builder_error(page->builder);
+
+	/* Keep spare rows between startup help and the first command, above the dock. */
+	struct nt_view *gap = nt_view_add(page->builder, page->feed, &nt_view_base_class,
+		&(struct nt_view_options){.height = NT_CELLS(0), .grow = 1,
+			.margin = {.bottom = 1}});
+	if (!gap)
 		return nt_builder_error(page->builder);
 
 	int rc = nt_view_use_state_bool(view, false, &page->has_messages);
 	if (!rc)
 		rc = nt_view_bind_compute(view, NT_PROP_HIDDEN,
+			cli_chat_empty_hidden, page->has_messages);
+
+	if (!rc)
+		rc = nt_view_bind_compute(gap, NT_PROP_HIDDEN,
 			cli_chat_empty_hidden, page->has_messages);
 
 	return rc;
@@ -882,10 +899,10 @@ int cli_chat_session_empty(struct cli_application *ctx)
 	if (!rc)
 		rc = nt_scroll_view_follow(page->scroll, 1);
 
-	page->feed = nt_column_add(page->builder, page->scroll, 0,
-		&(struct nt_view_options){.width = NT_FILL});
+	page->feed = cli_chat_feed_add(page);
 	if (!rc)
 		rc = cli_chat_add_empty(page, 0);
+
 	if (!nt_view_on(page->scroll, NT_VIEW_EVENT_SCROLLED, cli_chat_feed_scrolled, page))
 		return NB_ERR_NOMEM;
 
@@ -2402,8 +2419,9 @@ static int cli_chat_page_layout(struct nt_view *view)
 		content.height > dock.height ? 1 : 0;
 	int rows = content.height > dock.height ? content.height - dock.height - question_rows : 0;
 	int feed_top = 0;
-	if ((page->panel && !page->panel->interaction) ||
-	    (!page->panel && !ctx->turn_active && !page->command_running && separated)) {
+	int align_bottom = page->panel ? !page->panel->interaction
+		: !ctx->turn_active && !page->command_running && separated;
+	if (align_bottom && nt_component_state_get_bool(page->has_messages)) {
 		struct nt_view_size history = {0};
 		rc = nt_view_measure(page->feed, content.width, &history);
 		if (rc)
@@ -2686,8 +2704,7 @@ static void cli_chat_page_build(struct nt_view_controller *controller, struct nt
 	nt_builder_fail(builder, nt_view_set_focusable(page->scroll, 0));
 	nt_builder_fail(builder, nt_scroll_view_set_scrollbars(page->scroll, 0));
 	nt_builder_fail(builder, nt_scroll_view_follow(page->scroll, 1));
-	page->feed = nt_column_add(builder, page->scroll, 0,
-				   &(struct nt_view_options){.width = NT_FILL});
+	page->feed = cli_chat_feed_add(page);
 	cli_banner_add(builder, page->feed);
 	nt_builder_fail(builder, cli_chat_add_empty(page, 1));
 	page->dock = cli_chat_dock_add(builder, root);

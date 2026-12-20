@@ -100,6 +100,54 @@ def check_empty_actions(terminal):
     terminal.send('\x15')
 
 
+def check_help_position(terminal, start, title_row):
+    frames = terminal.published_frames[start:]
+    assert frames, 'expected a published terminal update'
+    for frame, _ in frames:
+        rows = frame.splitlines()
+        assert [i for i, row in enumerate(rows) if 'Start a new task' in row] == [title_row], frame
+    rows = terminal.screen.display
+    assert rows[title_row].strip() == 'Start a new task', '\n'.join(rows)
+    assert rows[-3].startswith(('› ', '> ')), '\n'.join(rows)
+
+
+def check_new_session_layout(terminal, columns):
+    # The first explicit session keeps the startup banner. Later feeds have
+    # just the help card with its one-row top margin.
+    terminal.child.setwinsize(62, columns)
+    terminal.screen.resize(lines=62, columns=columns)
+    wait_for(terminal, lambda: terminal.screen.display[-3].startswith(('› ', '> ')))
+    startup_row = next(i for i, row in enumerate(terminal.screen.display)
+                       if 'Start a new task' in row)
+    for command, name, title_row in (('/new', 'First', startup_row), ('/new', 'Next', 1),
+                                     ('/n', 'Alias', 1)):
+        start = len(terminal.published_frames)
+        terminal.send(f'{command} {name}\r')
+        wait_for(terminal, lambda: f'created and switched to session: {name}' in
+                 '\n'.join(terminal.screen.display))
+        check_help_position(terminal, start, title_row)
+        assert terminal.screen.display[-8].rstrip() == f'{command} {name}', terminal.screen.display
+
+    start = len(terminal.published_frames)
+    terminal.send('/rename Renamed\r')
+    wait_for(terminal, lambda: 'session renamed to: Renamed' in '\n'.join(terminal.screen.display))
+    terminal.send('unsent draft')
+    check_help_position(terminal, start, 1)
+    for height in (24, 48):
+        start = len(terminal.published_frames)
+        terminal.child.setwinsize(height, columns)
+        terminal.screen.resize(lines=height, columns=columns)
+        # A pending footer update can still use the old geometry. Start with
+        # the first frame positioning the caret at the resized composer.
+        wait_for(terminal, lambda: any(y == height - 3
+                                       for _, y in terminal.published_frames[start:]))
+        resized = next(i for i, (_, y) in enumerate(terminal.published_frames[start:], start)
+                       if y == height - 3)
+        check_help_position(terminal, resized, 1)
+        assert 'unsent draft' in terminal.screen.display[-3]
+    terminal.send('\x15')
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     server = LoopbackHTTPServer(('127.0.0.1', 0), StartupModel)
@@ -173,7 +221,11 @@ auto_connect = true
                     original_id = re.search(r'#([0-9a-f]{8})',
                                             '\n'.join(terminal.screen.display)).group(1)
                     for _ in range(2):
+                        start = len(terminal.published_frames)
                         terminal.send('/new\r')
+                        wait_for(terminal, lambda: 'created and switched to session: new_' in
+                                 '\n'.join(terminal.screen.display))
+                        check_help_position(terminal, start, 1)
                         check_empty_actions(terminal)
                         assert '\n'.join(terminal.screen.display).count('Start a new task') == 1
                     terminal.send(f'/switch {original_id}\r')
@@ -195,6 +247,7 @@ auto_connect = true
                 terminal.screen.resize(lines=24, columns=60)
                 terminal.wait_for_composer()
                 check_empty_actions(terminal)
+                check_new_session_layout(terminal, 60)
                 row = next(i for i, text in enumerate(terminal.screen.display)
                            if 'Explore commands' in text)
                 assert all(cell.fg == 'default' and cell.bg == 'default'
