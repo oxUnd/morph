@@ -16,6 +16,8 @@ struct tool_runtime_context;
 #define CANVAS_BATCH_GUIDANCE \
 	"For multiple outputs, submit all target node_ids together in one canvas_run. " \
 	"Use spawn_agent for ready steps within capacity, then wait_agent. " \
+	"Never use exec to wait or investigate Canvas state. On endpoint_closed, " \
+	"switch models with canvas_apply and rerun only failed cards with a fresh ID. " \
 	"Use Canvas tools to resolve workflow errors. Do not search source or memory."
 
 int canvas_execution_open(struct fcgi_bridge *bridge, struct session_store *store,

@@ -1,9 +1,9 @@
 #include "image_provider.h"
+#include "models/adapter_volcengine_failure.h"
 #include "image_gen.h"
 #include <nb/cleanup.h>
 #include "errors.h"
 #include "media/image.h"
-#include "cJSON.h"
 #include "cJSON.h"
 #include <errno.h>
 #include <stdio.h>
@@ -132,6 +132,7 @@ const struct image_provider_ops *image_volcengine_provider_borrow(void)
 {
 	static const struct image_provider_ops ops = {
 		.name = "volcengine-images",
+		.classify_failure = volcengine_classify_failure,
 		.capabilities = volcengine_capabilities,
 		.normalize_size = volcengine_normalize_size,
 		.execute = volcengine_execute,

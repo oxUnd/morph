@@ -136,9 +136,77 @@ static bool execution_same_request(const struct react_step *failure, const char 
 	return cJSON_Compare(previous, current, true);
 }
 
+/* Count only repeated reads of the first run page between worker events.
+ * Pagination and ordinary inspection outside a dispatched run remain available. */
+static bool execution_run_page(const char *args)
+{
+	cJSON *input NB_CLEANUP(cJSON_DeleteOwner) = args ? cJSON_Parse(args) : NULL;
+	const char *view = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(input, "view"));
+	const cJSON *offset = cJSON_GetObjectItemCaseSensitive(input, "offset");
+	return view && !strcmp(view, "runs") && (!offset || cJSON_GetNumberValue(offset) == 0);
+}
+
+static bool execution_still_running(const char *content, const char *request)
+{
+	cJSON *reply NB_CLEANUP(cJSON_DeleteOwner) = content ? cJSON_Parse(content) : NULL;
+	cJSON *args NB_CLEANUP(cJSON_DeleteOwner) = request ? cJSON_Parse(request) : NULL;
+	const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(args, "request_id"));
+	const cJSON *data = cJSON_GetObjectItemCaseSensitive(reply, "data");
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(data, "items");
+	for (const cJSON *item = items ? items->child : NULL; item; item = item->next) {
+		const char *run = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(item, "id"));
+		const char *status = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(item, "status"));
+		if (id && run && !strcmp(id, run) && status && !strcmp(status, "running"))
+			return true;
+	}
+
+	return false;
+}
+
+static const char *execution_poll_guard(const struct react_step *steps, const char *name,
+					const char *args)
+{
+	bool shell = !strcmp(name, "exec");
+	if (!shell && !execution_run_page(args))
+		return NULL;
+
+	const char *request = NULL;
+	const char *latest = NULL;
+	unsigned reads = 0;
+	for (const struct react_step *step = steps; step; step = step->next) {
+		if (step->type != REACT_STEP_OBSERVATION || !step->tool_name || step->error_code)
+			continue;
+
+		const char *tool = step->tool_name;
+		if (!strcmp(tool, "canvas_run") || !strcmp(tool, "canvas_result") ||
+		    !strcmp(tool, "canvas_cancel")) {
+			request = !strcmp(tool, "canvas_run") ? step->tool_args : NULL;
+			reads = 0;
+		} else if (!strcmp(tool, "wait_agent") || !strcmp(tool, "spawn_agent") ||
+			   !strcmp(tool, "read_agent")) {
+			reads = 0;
+		} else if (request && !strcmp(tool, "canvas_inspect") &&
+			   execution_run_page(step->tool_args)) {
+			latest = step->content;
+			reads++;
+		}
+	}
+
+	if (reads < 2 || !execution_still_running(latest, request))
+		return NULL;
+
+	return "Stop polling Canvas. Use wait_agent for active workers, dispatch ready "
+	       "steps or report completed results and failures. Do not wait with exec.";
+}
+
 static const char *execution_retry_blocker(const struct react_step *steps, const char *name,
 					   const char *args, bool *stop)
 {
+	if (!strcmp(name, "exec") || !strcmp(name, "canvas_inspect"))
+		return execution_poll_guard(steps, name, args);
+
 	bool memory = !strcmp(name, "memory");
 	if (!memory && !execution_request_tool(name))
 		return NULL;

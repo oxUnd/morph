@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 #include "models/llm.h"
+#include "models/media_failure.h"
 #include <nb/err.h>
 #include <nb/buf.h>
 #include <nb/cleanup.h>
@@ -47,6 +48,7 @@ struct image_capabilities {
 
 struct image_provider_ops {
 	const char *name;
+	media_failure_classifier classify_failure;
 	int (*capabilities)(const struct model *model,
 			    struct image_capabilities *caps);
 	int (*normalize_size)(const struct model *model, const char *size,

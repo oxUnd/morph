@@ -40,7 +40,7 @@ export interface CanvasRunState {
     agent_id?: string;
     error?: string;
     error_code?: string;
-    retry?: "never" | "query_only";
+    retry?: "never" | "query_only" | "change_model";
     provider_code?: string;
     stage?: string;
     verify_until?: number;
@@ -49,6 +49,7 @@ export interface CanvasRunState {
 }
 
 export const canvasRecoveryMessages = {
+  endpoint_closed: "canvas.endpointClosed",
   media_privacy: "canvas.reviewPrivacy",
   media_copyright: "canvas.reviewCopyright",
   media_policy: "canvas.reviewOther",

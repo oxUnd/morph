@@ -4,6 +4,7 @@
 extern "C" {
 #include "config/models.h"
 #include "agent/tool_model.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tool_runtime.h"
 #include "agent/tools/img_gen.h"
 #include "agent/tools/vid_gen.h"
@@ -57,6 +58,57 @@ protected:
 		return config;
 	}
 };
+
+TEST_F(ModelAliasTest, ClosedEndpointBlocksEquivalentAliasesButAllowsAnotherModel)
+{
+	auto config = Load(R"(
+[model.image]
+provider="volcengine"
+adapter="volcengine-images"
+model="doubao-seedream-5-0-flash-260915"
+api_base="https://example.test/v3"
+models=["closed","same"]
+[model.image.closed]
+model="doubao-seedream-5-0-260128"
+[model.image.same]
+model="doubao-seedream-5-0-260128"
+)");
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	struct tool_runtime_context runtime = {};
+	runtime.config = config.get();
+	runtime.recovery = state.get();
+	struct tool_registry tools NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &tools);
+	int calls = 0;
+	struct tool_spec spec = {};
+	spec.origin = TOOL_ORIGIN_BUILTIN;
+	spec.name = "img_gen";
+	spec.description = "Generate a fixture";
+	spec.input_schema = R"({"type":"object","properties":{"prompt":{"type":"string"},
+"model_key":{"type":"string"}}})";
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.user_data = &calls;
+	spec.exec = [](const char *, tool_result *output, void *data) -> int {
+		if (++*static_cast<int *>(data) == 1) {
+			output->failure.kind = TOOL_FAILURE_ENDPOINT_CLOSED;
+			return NB_ERR_INVAL;
+		}
+
+		return tool_result_success_json_text_copy(output, "{}");
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), NB_OK);
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	result.runtime = &runtime;
+	auto send = [&](const char *args) { return tool_exec(&tools, "img_gen", args, &result); };
+	EXPECT_EQ(send(R"({"prompt":"poster","model_key":"closed"})"), NB_ERR_INVAL);
+	EXPECT_EQ(send(R"({"prompt":"changed","model_key":"same"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(calls, 1);
+	EXPECT_EQ(send(R"({"prompt":"poster","model_key":""})"), NB_OK);
+	EXPECT_EQ(calls, 2);
+}
 
 TEST_F(ModelAliasTest, ReferenceLimitsFollowAliasesAndNeverPublishPrivateGuidance)
 {

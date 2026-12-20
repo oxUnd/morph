@@ -63,6 +63,8 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         initial = result(body, 'canvas_initial')
         assert initial['revision'] == '0' and initial['items'] == [], initial
         options = initial['model_options']
+        assert all(item['is_default'] == (item['model_key'] == '') for item in options), options
+        assert any(item['model_key'] == 'closed' for item in options), options
         video = next(item for item in options if item['modality'] == 'video')
         assert '720p' in video['sizes'] and '1920x1080' not in video['sizes'], video
         assert '16:9' in video['ratios'] and video['max_duration'] == 15, video
@@ -222,12 +224,59 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}/runs', extra=auth)
         assert status == 200 and not json.loads(raw)['items'] and harness.Model.requests.empty()
         print('PASS: unsupported formats never launch work or search memory, and repeated attempts stop')
-        legacy['items'][-1]['settings'] = {}
+        legacy['items'][-1]['settings'] = {'model_key': 'closed'}
         route = f'/api/canvas/{session}'
         status, _, raw = call(endpoint, 'PUT', route, legacy,
                               extra={**auth, 'HTTP_IF_MATCH': args['revision']})
         assert status == 200, raw
         args.update(request_id='review-run', revision=json.loads(raw)['revision'])
+        status, _, raw = call(endpoint, 'POST', route + '/runs',
+                              dict(args, request_id='closed-endpoint'), extra=auth)
+        assert status == 200, raw
+        run = json.loads(raw)
+        turn = run['value']['turn_id']
+        body, release = harness.Model.requests.get(timeout=8)
+        respond(release, 'canvas_run', run['value']['request'], 'closed-claim')
+        body, release = harness.Model.requests.get(timeout=8)
+        respond(release, 'img_gen', dict(prompt='Closed endpoint fixture', model_key='closed'),
+                'closed-generation')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'closed this model endpoint' in observation('closed-generation'), observation('closed-generation')
+        assert harness.Model.rejected_media.get_nowait() == 'doubao-seedream-5-0-260128'
+        status, _, raw = call(endpoint, 'GET', route + '/runs/' + run['id'], extra=auth)
+        assert status == 200, raw
+        value = json.loads(raw)['value']
+        step = value['steps'][0]
+        assert value['status'] == step['status'] == 'failed', value
+        assert step['error_code'] == 'endpoint_closed' and step['retry'] == 'change_model', step
+        assert step['provider_code'] == 'InvalidEndpoint.ClosedEndpoint', step
+        respond(release, 'canvas_inspect', {'view': 'runs'}, 'closed-summary')
+        body, release = harness.Model.requests.get(timeout=8)
+        previous = next(item for item in result(body, 'closed-summary')['items']
+                        if item['id'] == 'closed-endpoint')
+        assert previous['first_failure']['error_code'] == 'endpoint_closed', previous
+        assert previous['first_failure']['node_id'] == 'old-picture', previous
+        respond(release, 'canvas_apply', dict(request_id='switch-model', revision=args['revision'],
+                operations=[dict(op='configure', node_id='old-picture', settings={})]), 'switch')
+        body, release = harness.Model.requests.get(timeout=8)
+        revision = result(body, 'switch')['revision']
+        respond(release, 'canvas_run', dict(args, revision=revision, request_id='working-model'),
+                'working-claim')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'img_gen' in observation('working-claim'), observation('working-claim')
+        respond(release, 'img_gen', dict(prompt='Closed endpoint fixture', model_key=''), 'working')
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'tool error' not in observation('working'), observation('working')
+        release.delta = {'content': 'Recovered using the default model.'}
+        release.set()
+        stream.wait('turn_end', turn=turn)
+        status, _, raw = call(endpoint, 'GET', route + '/runs/working-model', extra=auth)
+        assert status == 200 and json.loads(raw)['value']['status'] == 'completed', raw
+        assert harness.Model.rejected_media.empty() and harness.Model.requests.empty()
+        print('PASS: closed endpoint switches models on the same card in the same Chat turn')
+        status, _, raw = call(endpoint, 'GET', route, extra=auth)
+        assert status == 200, raw
+        args['revision'] = json.loads(raw)['nodes'][0]['revision']
         status, _, raw = call(endpoint, 'POST', route + '/runs', args, extra=auth)
         assert status == 200, raw
         run = json.loads(raw)

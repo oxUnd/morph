@@ -229,8 +229,6 @@ void model_destroy(struct model *m);
 /* Initialize a request view in caller storage. Resources and callback state are
  * borrowed from source/control and must survive the request. The returned
  * pointer aliases storage; never pass this view to model_destroy(). */
-void model_media_failure(struct model *model, int status, const cJSON *error);
-void model_media_failure_body(struct model *model, int status, const char *body);
 struct model *model_request_view_init(const struct model *source,
 				      const struct http_control *control, struct model *storage);
 /* Applies bounded public media overrides to a request view, never its source. */

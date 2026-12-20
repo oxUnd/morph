@@ -556,6 +556,13 @@ which dispatches only `vid_gen` action `list` with an optional `model_key`.
 Check for the saved ID before requesting `vid_gen` action `resume`. Avoid a
 new submission when a provider may have accepted the job.
 
+The selected adapter interprets the provider code. An explicit `adapter`
+overrides inference from `provider`, including for custom gateways. A
+Volcengine `InvalidEndpoint.ClosedEndpoint` refusal can produce
+`endpoint_closed` with `change_model`. Choose a different compatible endpoint
+and keep the inputs. An alias for the same API base and model cannot recover
+the request. Follow the reported policy for other adapters and for timeouts.
+
 A failed `morph -p` exits with status 1 even with `--events json`.
 A `tool.recovery` event can carry retry policy, reason, failure stage, input
 index and provider code. Check the stored tool result if the live lookup
@@ -1969,12 +1976,25 @@ can filter by `node_id`. The result contains the revision and bounded previews,
 never an editable internal document. `assets` supplies resource IDs for this
 conversation's registered generated files. Reduce the page limit if truncated.
 
-The first unfiltered items page includes up to eight model_options. Use
+The first unfiltered items page includes up to eight model_options. The empty
+model_key identifies the configured default (is_default=true). Use
 canvas_inspect with view=models to page through the current model keys,
 sizes, ratios and duration limits. Omit unrequested settings so defaults
 and reference-based sizing can apply. For a requested image format, use
 a listed size without ratio. For video, size is a listed preset such as
 1080p. Use a separate ratio only when supported and requested.
+
+A run summary includes first_failure when a step has an error code. Check its
+node_id, error_code, provider_code and retry policy when present. A closed
+endpoint ends the old assignment. The owning Chat can use canvas_apply to
+configure a different compatible model on the same card, preserving inputs
+and other settings. Start a fresh canvas_run with the new revision and a new
+request_id for failed cards only. Keep successful outputs. See
+|morph-tool-recovery| in morph.txt.
+Use wait_agent for dispatched workers. After two first-page run checks with
+the current run still running, Chat blocks further first-page polls and exec
+until a worker wait, read, dispatch or Canvas run transition. Other pages and
+asset inspection remain available.
 
 To set options on a new card, add_generation with ref "poster", then
 configure node_id "@poster" in the same creation or edit batch. Unsupported

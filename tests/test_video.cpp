@@ -10,6 +10,7 @@ extern "C" {
 #include "agent/tools/vid_gen.h"
 #include "cJSON.h"
 #include "models/llm.h"
+#include "models/adapter_volcengine_failure.h"
 #include "models/video_gen.h"
 #include "models/video_provider.h"
 #include "stb_image_write.h"
@@ -1023,26 +1024,39 @@ TEST_F(MediaRecoveryTest, GenericDispatchAllowsOneChangedCorrection)
 	EXPECT_EQ(calls, 3);
 }
 
+TEST_F(MediaRecoveryTest, ClosedEndpointStopsGenerationWithoutAssumingDeliveryOnTimeout)
+{
+	const char *body = R"({"error":{"code":"InvalidEndpoint.ClosedEndpoint"}})";
+	volcengine_failure_body(&provider, 400, body);
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	EXPECT_TRUE(tool_failure_stops_generation(provider.failure.kind));
+	EXPECT_STREQ(provider.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
+	volcengine_failure_body(&provider, 503, body);
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+	volcengine_failure_body(&provider, 408, body);
+	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
+}
+
 TEST_F(MediaRecoveryTest, CredentialsQuotaAndUnknownDeliveryNeverReplay)
 {
 	const char *limit = R"({"error":{"code":"ModelAccountConcurrentRequestsLimitExceeded"}})";
-	model_media_failure_body(&provider, 429, limit);
+	volcengine_failure_body(&provider, 429, limit);
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_CONCURRENCY_LIMIT);
-	model_media_failure_body(&provider, 503, limit);
+	volcengine_failure_body(&provider, 503, limit);
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
-	model_media_failure_body(&provider, 429, R"({"error":{"code":"AccountQuotaExceeded"}})");
+	volcengine_failure_body(&provider, 429, R"({"error":{"code":"AccountQuotaExceeded"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
-	model_media_failure_body(&provider, 429, R"({"error":{"code":"content_filter"}})");
+	volcengine_failure_body(&provider, 429, R"({"error":{"code":"content_filter"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_POLICY);
-	model_media_failure_body(&provider, 429, R"({"error":{"code":"insufficient_quota"}})");
+	volcengine_failure_body(&provider, 429, R"({"error":{"code":"insufficient_quota"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
-	model_media_failure_body(&provider, 401, R"({"error":{"message":"invalid token"}})");
+	volcengine_failure_body(&provider, 401, R"({"error":{"message":"invalid token"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_NEEDS_USER);
-	model_media_failure_body(&provider, 503, nullptr);
+	volcengine_failure_body(&provider, 503, nullptr);
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_PENDING);
-	model_media_failure_body(&provider, 400, R"({"error":{"code":"invalid_parameter"}})");
+	volcengine_failure_body(&provider, 400, R"({"error":{"code":"invalid_parameter"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_CORRECTABLE);
-	model_media_failure_body(&provider, 400, R"({"error":{"code":"content_filter"}})");
+	volcengine_failure_body(&provider, 400, R"({"error":{"code":"content_filter"}})");
 	EXPECT_EQ(provider.failure.kind, TOOL_FAILURE_POLICY);
 }
 

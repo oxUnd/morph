@@ -1557,8 +1557,11 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 			    failure != NB_ERR_PERMISSION && failure != NB_ERR_NOT_PERMITTED) {
 				code = guardrail_failure_code(detail.kind);
 				reason = guardrail_failure_message(detail.kind);
-				if (!execution_set(step, "retry", detail.kind == TOOL_FAILURE_PENDING
-					? "query_only" : "never") ||
+				const char *retry = detail.kind == TOOL_FAILURE_PENDING
+					? "query_only" :
+					detail.kind == TOOL_FAILURE_ENDPOINT_CLOSED ?
+					"change_model" : "never";
+				if (!execution_set(step, "retry", retry) ||
 				    !execution_set(step, "provider_code", detail.provider_code) ||
 				    !execution_set(step, "stage", detail.stage))
 					return NB_ERR_NOMEM;
@@ -1581,6 +1584,9 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 			}
 
 			int saved = execution_fail_branch(store, record, step, code, reason);
+			if (detail.kind == TOOL_FAILURE_ENDPOINT_CLOSED && !cancelled)
+				return saved;
+
 			return saved ? saved : rc;
 		}
 	}

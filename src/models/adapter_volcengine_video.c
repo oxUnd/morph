@@ -3,9 +3,10 @@
 #include <nb/str.h>
 #include <nb/utf8.h>
 #include "video_gen.h"
-#include "models/ark_files.h"
+#include "models/adapter_volcengine_files.h"
 #include "media_output.h"
 #include "models/llm.h"
+#include "models/adapter_volcengine_failure.h"
 #include <nb/log.h>
 #include <nb/time.h>
 #include <nb/file.h>
@@ -258,7 +259,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 		if (qresp->status_code != 200 || !status) {
 			const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 			if (error) {
-				model_media_failure(self, qresp->status_code, error);
+				volcengine_failure(self, qresp->status_code, error);
 				if (tool_failure_is_review(self->failure.kind)) {
 					result->terminal_failure = 1;
 					*remote_in_use = 0;
@@ -297,7 +298,7 @@ static int volcengine_video_poll(struct model *self, const char *query_url, cons
 			*remote_in_use = 0;
 			result->terminal_failure = 1;
 			cJSON *error = cJSON_GetObjectItem(root, "error");
-			model_media_failure(self, 200, error);
+			volcengine_failure(self, 200, error);
 			const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(error, "code"));
 			const char *msg = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
 			snprintf(result->error_msg, sizeof(result->error_msg),
@@ -575,7 +576,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		rc = nb_http_call_take_body(http_call, &resp_body, NULL);
 
 	if (rc < 0) {
-		model_media_failure(self, 0, NULL);
+		volcengine_failure(self, 0, NULL);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "video_gen: submit request failed: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
@@ -597,7 +598,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 		if (root) {
 			const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 			if (cJSON_IsObject(error))
-				model_media_failure(self, 200, error);
+				volcengine_failure(self, 200, error);
 
 			cJSON *id_item = cJSON_GetObjectItem(root, "id");
 			if (cJSON_IsString(id_item) && video_task_valid(id_item->valuestring) &&
@@ -629,7 +630,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 				     resp_body.ptr);
 		}
 	} else {
-		model_media_failure_body(self, resp->status_code, resp_body.ptr);
+		volcengine_failure_body(self, resp->status_code, resp_body.ptr);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "video_gen: submit HTTP %d, body: %s", resp->status_code,
 			 resp_body.ptr ? resp_body.ptr : "(empty)");
@@ -639,7 +640,7 @@ static int volcengine_video_execute(struct model *self, const char *prompt,
 
 	if (!task_id[0]) {
 		if (!self->failure.kind)
-			model_media_failure(self, 0, NULL);
+			volcengine_failure(self, 0, NULL);
 
 		if (!result->error_msg[0])
 			snprintf(result->error_msg, sizeof(result->error_msg),

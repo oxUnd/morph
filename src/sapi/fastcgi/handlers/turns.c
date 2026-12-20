@@ -92,6 +92,9 @@ void handle_post_turn(request_t *request)
 			"settings use canvas_apply. Never cancel to recover. "
 			"Never search memory or past runs for tool usage. "
 			"Wait for all workers and verify results on the original cards. "
+			"On endpoint_closed keep inputs and successful cards. Use canvas_apply "
+			"to switch failed cards to a different compatible model, then canvas_run "
+			"with a fresh request_id for those cards only. "
 			"Do not add duplicate files. Report failures honestly." FCGI_CREATE_BRIEF) ||
 		    !nb_buf_append_cstr(&direction, prompt)) {
 			reply_500(request, "creative brief allocation failed");

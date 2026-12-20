@@ -639,6 +639,7 @@
   "canvas.reviewCopyright": "服務商提示可能涉及版權限制。請修改創作內容後再生成。",
   "canvas.reviewOther": "服務商拒絕了此內容。再次送出需要在對話中明確確認。",
   "canvas.reviewPending": "任務狀態待確認。請先查詢原任務，避免重複送出。",
+  "canvas.endpointClosed": "目前的模型端點已關閉。對話可切換模型，重新生成這張卡片。",
   "canvas.reviewAccess": "請檢查權限、金鑰和剩餘額度，再發起新的生成。",
   "canvas.retryLimit": "服務繁忙，已達自動重試上限。",
   "canvas.retryStopped": "生成已停止。請先核對服務商的任務結果，再決定是否重新生成。",

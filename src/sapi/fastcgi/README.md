@@ -617,12 +617,25 @@ select version, mark final, dependency layout, or standalone undo. File metadata
 layout are supplied by the server; files must belong to this owner/conversation.
 Creation refs allow later actions to use `@ref` in the same batch. Existing assets
 and connections are reused. Names persist for all card kinds and exports.
-The first unfiltered items page includes up to eight model_options. Use
+The first unfiltered items page includes up to eight model_options. The empty
+model_key identifies the configured default (is_default=true). Use
 canvas_inspect with view=models to page through the current model keys,
 sizes, ratios and duration limits. Omit unrequested settings so defaults
 and reference-based sizing can apply. For a requested image format, use
 a listed size without ratio. For video, size is a listed preset such as
 1080p. Use a separate ratio only when supported and requested.
+
+A run summary includes first_failure when a step has an error code. Check its
+node_id, error_code, provider_code and retry policy when present. A closed
+endpoint ends the old assignment. The owning Chat can use canvas_apply to
+configure a different compatible model on the same card, preserving inputs
+and other settings. Start a fresh canvas_run with the new revision and a new
+request_id for failed cards only. Keep successful outputs. See
+|morph-tool-recovery| in morph.txt.
+Use wait_agent for dispatched workers. After two first-page run checks with
+the current run still running, Chat blocks further first-page polls and exec
+until a worker wait, read, dispatch or Canvas run transition. Other pages and
+asset inspection remain available.
 
 To set options on a new card, add_generation with ref "poster", then
 configure node_id "@poster" in the same creation or edit batch. Unsupported

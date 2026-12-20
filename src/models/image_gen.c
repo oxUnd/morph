@@ -14,7 +14,6 @@
 #include <nb/buf.h>
 #include "errors.h"
 #include "http/request.h"
-#include "cJSON.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -263,6 +262,31 @@ nb_http_timeouts image_provider_timeouts(const struct model *model)
 	};
 }
 
+static const struct image_provider_ops *image_provider_resolve(const struct model *model)
+{
+	const char *name;
+
+	if (!model)
+		return NULL;
+
+	name = model->adapter[0] ? model->adapter : model->provider;
+	if (strcmp(name, "openai-images") == 0 ||
+	    (!model->adapter[0] && strcmp(name, "openai") == 0))
+		return image_openai_provider_borrow();
+
+	if (strcmp(name, "volcengine-images") == 0 ||
+	    (!model->adapter[0] && strcmp(name, "volcengine") == 0))
+		return image_volcengine_provider_borrow();
+
+	return NULL;
+}
+
+static media_failure_classifier image_classifier(const struct model *model)
+{
+	const struct image_provider_ops *ops = image_provider_resolve(model);
+	return ops ? ops->classify_failure : NULL;
+}
+
 int image_provider_post_json(struct model *model, const char *path, const char *label,
 			     const char *body, struct image_payload *payload)
 {
@@ -314,7 +338,8 @@ int image_provider_post_json(struct model *model, const char *path, const char *
 	nb_buf_cleanup(&url);
 	if (rc == 0) {
 		if (response->status_code != 200) {
-			model_media_failure_body(model, response->status_code, response_body.ptr);
+			media_failure_parse_body(model, response->status_code, response_body.ptr,
+						 image_classifier(model));
 			snprintf(model->last_error, sizeof(model->last_error),
 				 "%s returned HTTP %d: %.400s", label, response->status_code,
 				 response_body.ptr ? response_body.ptr : "");
@@ -430,22 +455,6 @@ static void image_report_usage(struct model *self, const struct image_payload *p
 	model_report_usage(self, &usage);
 }
 
-static const struct image_provider_ops *image_provider_resolve(const struct model *model)
-{
-	const char *name;
-
-	if (!model)
-		return NULL;
-	name = model->adapter[0] ? model->adapter : model->provider;
-	if (strcmp(name, "openai-images") == 0 ||
-	    (!model->adapter[0] && strcmp(name, "openai") == 0))
-		return image_openai_provider_borrow();
-	if (strcmp(name, "volcengine-images") == 0 ||
-	    (!model->adapter[0] && strcmp(name, "volcengine") == 0))
-		return image_volcengine_provider_borrow();
-	return NULL;
-}
-
 int image_gen_adapter_supported(const char *provider, const char *adapter)
 {
 	const char *name;
@@ -515,7 +524,7 @@ int image_provider_parse_response(struct model *model, const char *response_json
 		return NB_ERR_PARSE;
 	const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 	if (cJSON_IsObject(error)) {
-		model_media_failure(model, 200, error);
+		media_failure_parse(model, 200, error, image_classifier(model));
 		return MORPH_ERR_API;
 	}
 
@@ -526,7 +535,7 @@ int image_provider_parse_response(struct model *model, const char *response_json
 	first = cJSON_GetArrayItem(data, 0);
 	error = cJSON_GetObjectItemCaseSensitive(first, "error");
 	if (cJSON_IsObject(error)) {
-		model_media_failure(model, 200, error);
+		media_failure_parse(model, 200, error, image_classifier(model));
 		return MORPH_ERR_API;
 	}
 

@@ -1348,6 +1348,17 @@ tool.recovery event associates this guidance with a turn and tool call.
 The live lookup has a two-second total deadline. If it is incomplete, check
 the saved tool result in conversation history.
 
+The selected media adapter interprets provider errors. An explicit adapter
+takes precedence over the provider name. For example, the Volcengine adapters
+recognize InvalidEndpoint.ClosedEndpoint on a definitive client error as
+endpoint_closed. The OpenAI image adapter does not assign that meaning to
+the same code. Unrecognized errors fall back to the HTTP status.
+
+On endpoint_closed, Chat can switch to a compatible model in the same turn.
+The change_model policy blocks another submission to the same API base and
+model through that tool, including aliases and rewritten prompts.
+Timeouts and server errors still require checking the existing submission.
+
 When a provider rejects a generation with HTTP 429 and a concurrency limit
 code, Morph returns the whole batch to the model without automatically
 repeating the refused calls. Keep the successful files. Retry only refused

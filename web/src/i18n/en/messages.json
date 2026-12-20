@@ -639,6 +639,7 @@
   "canvas.reviewCopyright": "Provider flagged possible copyright restrictions. Edit the creative direction before generating again.",
   "canvas.reviewOther": "Provider declined this content. Another submission requires explicit confirmation in Chat.",
   "canvas.reviewPending": "Job status unknown. Check the existing job before submitting anything else.",
+  "canvas.endpointClosed": "This model endpoint is closed. Chat can switch models and run this card again.",
   "canvas.reviewAccess": "Check access, credentials and available quota before starting a new generation.",
   "canvas.retryLimit": "The service is busy. Automatic retries have stopped.",
   "canvas.retryStopped": "Generation stopped. Check the provider result before starting a new request.",

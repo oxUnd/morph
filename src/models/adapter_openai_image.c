@@ -5,12 +5,39 @@
 #include "cJSON.h"
 #include "errors.h"
 #include <nb/file.h>
-#include "cJSON.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+
+static void openai_classify_failure(const struct media_error *error, struct tool_failure *failure)
+{
+	const char *code = error->code;
+	const char *message = error->message;
+	if (media_error_contains(code, "copyright") || media_error_contains(message, "copyright")) {
+		failure->kind = TOOL_FAILURE_COPYRIGHT;
+	} else if (media_error_contains(code, "real_person") ||
+		   media_error_contains(message, "contains a real person") ||
+		   media_error_contains(message, "may contain real person")) {
+		failure->kind = TOOL_FAILURE_PRIVACY;
+	} else if (media_error_contains(code, "content_policy") ||
+		   media_error_contains(code, "content_filter") ||
+		   media_error_contains(code, "moderation") ||
+		   media_error_contains(code, "safety") ||
+		   media_error_contains(message, "violates our content policy")) {
+		failure->kind = media_error_contains(message, "real person") ?
+			TOOL_FAILURE_PRIVACY : TOOL_FAILURE_POLICY;
+	} else if (!strcasecmp(code, "insufficient_quota") ||
+		   !strcasecmp(code, "invalid_api_key") ||
+		   !strcasecmp(code, "billing_hard_limit_reached") ||
+		   !strcasecmp(code, "authentication_error")) {
+		failure->kind = TOOL_FAILURE_NEEDS_USER;
+	}
+
+	if (tool_failure_is_review(failure->kind))
+		memcpy(failure->stage, "review", sizeof("review"));
+}
 
 static int openai_is_gpt_image(const struct model *model)
 {
@@ -244,7 +271,8 @@ static int openai_post_edit(struct model *model,
 		return rc;
 	}
 	if (resp->status_code != 200) {
-		model_media_failure_body(model, resp->status_code, resp_body.ptr);
+		media_failure_parse_body(model, resp->status_code, resp_body.ptr,
+					 openai_classify_failure);
 		snprintf(model->last_error, sizeof(model->last_error),
 			 "OpenAI image edit API returned HTTP %d: %.400s", resp->status_code,
 			 resp_body.ptr ? resp_body.ptr : "");
@@ -274,6 +302,7 @@ const struct image_provider_ops *image_openai_provider_borrow(void)
 {
 	static const struct image_provider_ops ops = {
 		.name = "openai-images",
+		.classify_failure = openai_classify_failure,
 		.capabilities = openai_capabilities,
 		.normalize_size = openai_normalize_size,
 		.execute = openai_execute,

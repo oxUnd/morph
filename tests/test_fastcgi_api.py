@@ -663,6 +663,9 @@ adapter = "volcengine-images"
 model = "doubao-seedream-5-0-pro-260628"
 api_base = "http://127.0.0.1:{model.server_port}/v1"
 api_key_env = "MORPH_API_TEST_KEY"
+models = ["closed"]
+[model.image.closed]
+model = "doubao-seedream-5-0-260128"
 [model.video]
 model = "doubao-seedance-2-0-mini-260615"
 api_base = "http://127.0.0.1:{model.server_port}/v1"

@@ -3,6 +3,7 @@
 #include "audio_gen.h"
 #include "media_output.h"
 #include "models/llm.h"
+#include "models/adapter_volcengine_failure.h"
 #include "models/llm/options.h"
 #include "media/image.h"
 #include "errors.h"
@@ -299,7 +300,7 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 	int status = 0;
 	rc = audio_post(model, body, &response, &status);
 	if (rc != 0) {
-		model_media_failure(model, 0, NULL);
+		volcengine_failure(model, 0, NULL);
 		snprintf(result->error_msg, sizeof(result->error_msg),
 			 "audio_gen: generation request failed: %s",
 			 nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
@@ -310,7 +311,7 @@ int audio_volcengine_create(struct model *model, const struct audio_request *req
 		cJSON_ParseWithOpts(nb_buf_cstr(&response), NULL, 1);
 	const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
 	if (status != 200 || error) {
-		model_media_failure(model, status, error ? error : root);
+		volcengine_failure(model, status, error ? error : root);
 		const char *code =
 			cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "code"));
 		const char *message =

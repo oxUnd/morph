@@ -212,6 +212,48 @@ TEST_F(FastcgiCanvasToolTest, ExecutionSchemasRejectMixedArgumentsBeforeMutation
 	EXPECT_EQ(Revision(), "0");
 }
 
+TEST_F(FastcgiCanvasToolTest, RunPollingYieldsToWorkersWithoutBlockingPagination)
+{
+	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);
+	struct tool_handle handle NB_CLEANUP(tool_handle_release) = {};
+	ASSERT_EQ(tool_registry_task_acquire(&registry, &handle), NB_OK);
+	auto guard = handle.task_adapter->retry_blocker;
+	ASSERT_NE(guard, nullptr);
+	char run[] = "canvas_run";
+	char inspect[] = "canvas_inspect";
+	char wait[] = "wait_agent";
+	char page[] = R"({"view":"runs"})";
+	struct react_step steps[4] = {};
+	for (auto &step : steps) {
+		step.type = REACT_STEP_OBSERVATION;
+		step.tool_name = inspect;
+		step.tool_args = page;
+	}
+
+	char request[] = R"({"request_id":"batch"})";
+	char active[] = R"({"data":{"items":[{"id":"batch","status":"running"}]}})";
+	char done[] = R"({"data":{"items":[{"id":"batch","status":"failed"}]}})";
+	steps[0].tool_args = request;
+	steps[1].content = active;
+	steps[2].content = active;
+	steps[0].tool_name = run;
+	steps[0].next = &steps[1];
+	bool stop = false;
+	EXPECT_EQ(guard(steps, inspect, page, &stop), nullptr);
+	steps[1].next = &steps[2];
+	EXPECT_NE(guard(steps, inspect, page, &stop), nullptr);
+	EXPECT_NE(guard(steps, "exec", R"({"command":"sleep 15"})", &stop), nullptr);
+	EXPECT_EQ(guard(steps, inspect, R"({"view":"runs","offset":10})", &stop), nullptr);
+	EXPECT_EQ(guard(steps, inspect, R"({"view":"assets"})", &stop), nullptr);
+	EXPECT_FALSE(stop);
+	steps[2].content = done;
+	EXPECT_EQ(guard(steps, "exec", "{}", &stop), nullptr);
+	steps[2].content = active;
+	steps[2].next = &steps[3];
+	steps[3].tool_name = wait;
+	EXPECT_EQ(guard(steps, inspect, page, &stop), nullptr);
+}
+
 TEST_F(FastcgiCanvasToolTest, RetryGuardAllowsCorrectedDispatch)
 {
 	ASSERT_EQ(canvas_execution_tools_register(&registry, context, nullptr, store), NB_OK);

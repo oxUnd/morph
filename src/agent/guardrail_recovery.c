@@ -1,5 +1,7 @@
 #include "guardrail_recovery.h"
 #include "agent/tool_registry.h"
+#include "config/models.h"
+#include "models/llm.h"
 #include "persistence/orm/runtime_store.h"
 #include "errors.h"
 #include <nb/cleanup.h>
@@ -102,6 +104,7 @@ const char *guardrail_failure_code(enum tool_failure_kind kind)
 	case TOOL_FAILURE_PRIVACY: return "media_privacy";
 	case TOOL_FAILURE_COPYRIGHT: return "media_copyright";
 	case TOOL_FAILURE_POLICY: return "media_policy";
+	case TOOL_FAILURE_ENDPOINT_CLOSED: return "endpoint_closed";
 	case TOOL_FAILURE_PENDING: return "submission_pending";
 	case TOOL_FAILURE_CONCURRENCY_LIMIT: return "concurrency_limit";
 	case TOOL_FAILURE_RATE_LIMIT: return "rate_limit";
@@ -126,6 +129,12 @@ const char *guardrail_failure_message(enum tool_failure_kind kind)
 	case TOOL_FAILURE_POLICY:
 		return "Provider content review rejected this request. Stop. "
 		       "A new submission requires explicit user confirmation.";
+	case TOOL_FAILURE_ENDPOINT_CLOSED:
+		return "The provider closed this model endpoint. No job was accepted. "
+		       "Switch to a different compatible model_key, preferably the configured "
+		       "default if different. Preserve the prompt and inputs. For Canvas, "
+		       "the owner should configure the failed card with canvas_apply and "
+		       "start a fresh canvas_run for failed outputs only. Do not poll.";
 	case TOOL_FAILURE_PENDING:
 		return "Submission outcome is uncertain. Check the existing job. Do not resubmit.";
 	case TOOL_FAILURE_NEEDS_USER:
@@ -168,6 +177,7 @@ static int annotate(struct tool_result *result, unsigned retries, bool blocked)
 	const char *policy = kind == TOOL_FAILURE_CORRECTABLE ? "after_correction" :
 		kind == TOOL_FAILURE_CONCURRENCY_LIMIT ? "reduce_concurrency" :
 		kind == TOOL_FAILURE_RATE_LIMIT ? "after_backoff" :
+		kind == TOOL_FAILURE_ENDPOINT_CLOSED ? "change_model" :
 		kind == TOOL_FAILURE_PENDING ? "query_only" :
 		kind == TOOL_FAILURE_NEEDS_USER ? "needs_user" :
 		kind == TOOL_FAILURE_NONE ? "completed" : "never";
@@ -265,6 +275,26 @@ static bool starts_related_work(const char *name, const cJSON *input,
 		!strcmp(node, previous->node);
 }
 
+/* Aliases of the same upstream model share a refusal. Never persist credentials. */
+static int recovery_endpoint(const struct tool_runtime_context *runtime, const char *name,
+			     const cJSON *input, char hash[65])
+{
+	const char *key = field(input, "model_key");
+	const char *type = !strcmp(name, "img_gen") ? "image" :
+			   !strcmp(name, "vid_gen") ? "video" : "audio";
+	const struct model *model = !strcmp(type, "image") ? runtime->models.image :
+		!strcmp(type, "video") ? runtime->models.video : runtime->models.audio;
+	if (cJSON_GetObjectItemCaseSensitive(input, "model_key") && runtime->config) {
+		struct config_model_entry entry = {0};
+		if (!config_model_resolve(runtime->config, type, key, &entry))
+			return guardrail_fingerprint(entry.api_base, entry.model, hash);
+	} else if (model) {
+		return guardrail_fingerprint(model->api_base, model->model_id, hash);
+	}
+
+	return guardrail_fingerprint(name, key, hash);
+}
+
 static int recovery_check(struct guardrail_recovery *state, const char *name,
 			  const char *args, struct tool_target *target,
 			  const cJSON *input, bool media, struct tool_failure *failure)
@@ -286,6 +316,15 @@ static int recovery_check(struct guardrail_recovery *state, const char *name,
 			continue;
 
 		bool same = !strcmp(entry->tool, name);
+		if (kind == TOOL_FAILURE_ENDPOINT_CLOSED) {
+			if (same && media && !strcmp(entry->target.endpoint, target->endpoint)) {
+				*failure = entry->failure;
+				break;
+			}
+
+			continue;
+		}
+
 		bool previous_media = tool_media_operation_for_name(entry->tool)
 				      == TOOL_MEDIA_GENERATION;
 		if (previous_media && tool_failure_stops_generation(kind) &&
@@ -711,6 +750,12 @@ int guardrail_before_tool(const char *name, const char *args, struct tool_result
 	cJSON *input NB_CLEANUP(cJSON_DeleteOwner) =
 		args ? cJSON_ParseWithOpts(args, NULL, true) : NULL;
 	bool media = generates(name, input);
+	if (media) {
+		int fingerprint = recovery_endpoint(runtime, name, input, target->endpoint);
+		if (fingerprint)
+			return fingerprint;
+	}
+
 	if (media && !*target->workflow) {
 		nb_mutex_lock(runtime->recovery->mutex);
 		memcpy(target->prompt_hash, runtime->recovery->objective,

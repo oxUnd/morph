@@ -224,6 +224,29 @@ static int inspect_invalid(struct tool_result *result, const char *message)
 	return rc ? rc : NB_ERR_INVAL;
 }
 
+static int canvas_run_failure_summary(const cJSON *run, cJSON *summary)
+{
+	const cJSON *steps = cJSON_GetObjectItemCaseSensitive(run, "steps");
+	for (const cJSON *step = steps ? steps->child : NULL; step; step = step->next) {
+		const cJSON *code = cJSON_GetObjectItemCaseSensitive(step, "error_code");
+		if (!cJSON_IsString(code) || !*code->valuestring)
+			continue;
+
+		const char *const fields[] = {
+			"node_id", "error_code", "provider_code", "retry", "error",
+		};
+		cJSON *detail NB_CLEANUP(cJSON_DeleteOwner) =
+			canvas_fields_summary(step, fields, NB_ARRAY_SIZE(fields));
+		if (!detail || !cJSON_AddItemToObject(summary, "first_failure", detail))
+			return NB_ERR_NOMEM;
+
+		detail = NULL;
+		break;
+	}
+
+	return NB_OK;
+}
+
 static int canvas_model_options(const struct tool_runtime_context *runtime, cJSON **out)
 {
 	cJSON *catalog NB_CLEANUP(cJSON_DeleteOwner) = NULL;
@@ -249,9 +272,12 @@ static int canvas_model_options(const struct tool_runtime_context *runtime, cJSO
 
 			const cJSON *controls = cJSON_GetObjectItemCaseSensitive(item, "controls");
 			const cJSON *key = cJSON_GetObjectItemCaseSensitive(item, "key");
+			bool is_default = cJSON_IsString(key) && !*cJSON_GetStringValue(key);
+
 			cJSON *option NB_CLEANUP(cJSON_DeleteOwner) =
 				canvas_fields_summary(controls, fields, NB_ARRAY_SIZE(fields));
-			if (!option || !cJSON_AddStringToObject(option, "modality", group->string) ||
+			if (!option || !cJSON_AddBoolToObject(option, "is_default", is_default) ||
+			    !cJSON_AddStringToObject(option, "modality", group->string) ||
 			    !cJSON_AddStringToObject(option, "model_key", cJSON_GetStringValue(key)))
 				return NB_ERR_NOMEM;
 
@@ -392,7 +418,8 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 		"Use this revision with canvas_create for new cards, canvas_apply for edits "
 		"or canvas_run for execution. Asset IDs come from view=assets. "
 		"version IDs come from view=versions with node_id. Page using next_offset. "
-		"Use view=models for all configured options. Omit unspecified settings. "
+		"Prefer the configured default (empty model_key). On endpoint_closed use "
+		"view=models and switch the affected cards to a different compatible model. "
 		"Image size encodes ratio. Video size is a preset. Never guess settings. "
 		CANVAS_BATCH_GUIDANCE))
 		return NB_ERR_NOMEM;
@@ -427,12 +454,14 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 		if (runs) {
 			cJSON_Delete(summary);
 			const char *const run_fields[] = {"status", "completed", "total", "error"};
-			summary = canvas_fields_summary(
-				cJSON_GetObjectItemCaseSensitive(entry, "value"), run_fields,
-				NB_ARRAY_SIZE(run_fields));
+			const cJSON *run = cJSON_GetObjectItemCaseSensitive(entry, "value");
+			summary = canvas_fields_summary(run, run_fields, NB_ARRAY_SIZE(run_fields));
 			const char *id =
 				cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "id"));
 			if (!summary || !cJSON_AddStringToObject(summary, "id", id))
+				return NB_ERR_NOMEM;
+
+			if (canvas_run_failure_summary(run, summary))
 				return NB_ERR_NOMEM;
 		}
 
@@ -667,7 +696,8 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"add_note, add_frame or add_file (asset_id from view=assets). Declare "
 			"ref as poster, then use @poster in configure.node_id or connect.target "
 			"for a new card only. connect.source may also be an existing ID. "
-			"Use view=models settings. Replay identical requests with the same ID. "
+			"Prefer the default model unless requested otherwise or recovering from "
+			"a closed endpoint. Replay identical requests with the same ID. "
 			"To execute, pass returned card IDs and new revision to canvas_run.",
 		.input_schema = creation,
 		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,

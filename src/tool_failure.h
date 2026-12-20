@@ -19,6 +19,7 @@ enum tool_failure_kind {
 	TOOL_FAILURE_CONCURRENCY_LIMIT,
 	TOOL_FAILURE_RATE_LIMIT,
 	TOOL_FAILURE_LIMIT_EXHAUSTED,
+	TOOL_FAILURE_ENDPOINT_CLOSED,
 };
 
 static inline bool tool_failure_is_review(enum tool_failure_kind kind)
@@ -29,7 +30,8 @@ static inline bool tool_failure_is_review(enum tool_failure_kind kind)
 
 static inline bool tool_failure_stops_generation(enum tool_failure_kind kind)
 {
-	return kind == TOOL_FAILURE_PENDING || kind == TOOL_FAILURE_NEEDS_USER ||
+	return kind == TOOL_FAILURE_ENDPOINT_CLOSED ||
+	       kind == TOOL_FAILURE_PENDING || kind == TOOL_FAILURE_NEEDS_USER ||
 	       kind == TOOL_FAILURE_FATAL || kind == TOOL_FAILURE_EXHAUSTED ||
 	       tool_failure_is_review(kind);
 }

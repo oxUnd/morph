@@ -1,6 +1,7 @@
-#include "models/ark_files.h"
+#include "models/adapter_volcengine_files.h"
 
 #include "models/llm.h"
+#include "models/adapter_volcengine_failure.h"
 #include "media/image.h"
 #include "errors.h"
 #include "cJSON.h"
@@ -84,7 +85,7 @@ static int ark_files_request(struct model *model, const char *method, const char
 		if (response && strcmp(method, "DELETE")) {
 			nb_buf detail NB_CLEANUP(nb_buf_destroy) = {0};
 			if (!nb_http_call_take_body(call, &detail, NULL))
-				model_media_failure_body(model, response->status_code,
+				volcengine_failure_body(model, response->status_code,
 							 nb_buf_cstr(&detail));
 		}
 
@@ -173,7 +174,7 @@ int ark_file_video_url_copy(struct ark_file_uploads *uploads, const char *path, 
 		}
 
 		if (!strcmp(state, "failed")) {
-			model_media_failure(uploads->model, 200,
+			volcengine_failure(uploads->model, 200,
 				cJSON_GetObjectItemCaseSensitive(metadata, "error"));
 			return MORPH_ERR_API;
 		}

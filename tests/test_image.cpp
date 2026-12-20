@@ -216,6 +216,61 @@ TEST(ImageGen, InfersAndOverridesImageAdapters) {
 	EXPECT_FALSE(image_gen_adapter_supported("openai", "unknown-images"));
 }
 
+TEST(ImageGen, MediaErrorsFollowTheSelectedAdapterAndPreserveHttpFallback)
+{
+	struct model model = {};
+	const char *closed = R"({"error":{"code":"InvalidEndpoint.ClosedEndpoint"}})";
+	auto openai = image_openai_provider_borrow()->classify_failure;
+	auto ark = image_volcengine_provider_borrow()->classify_failure;
+	media_failure_parse_body(&model, 400, closed, ark);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	media_failure_parse_body(&model, 400, closed, openai);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_STREQ(model.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
+	media_failure_parse_body(&model, 429,
+		R"({"error":{"code":"ModelAccountConcurrentRequestsLimitExceeded"}})", openai);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_RATE_LIMIT);
+	media_failure_parse_body(&model, 429, R"({"error":{"type":"insufficient_quota"}})", openai);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	media_failure_parse_body(&model, 400,
+		R"({"error":{"code":"moderation_blocked","message":"copyright review"}})", openai);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_COPYRIGHT);
+	media_failure_parse_body(&model, 400, R"({"error":{"code":"bad code with spaces"}})",
+				 openai);
+	EXPECT_STREQ(model.failure.provider_code, "");
+	media_failure_parse_body(&model, 503, "not JSON", openai);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_STREQ(model.failure.provider_code, "");
+	media_failure_parse_body(&model, 400, closed, nullptr);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_CORRECTABLE);
+}
+
+TEST(ImageGen, EmbeddedErrorsRespectAdapterOverrideAndResetReviewEvidence)
+{
+	struct model model = {};
+	struct image_payload payload NB_CLEANUP(image_payload_cleanup) = {};
+	const char *error = R"({"data":[{"error":{"code":"InputImageSensitiveContentDetected",
+"message":"contains a real person","param":"content[2]"}}]})";
+	std::strcpy(model.provider, "openai");
+	std::strcpy(model.adapter, "volcengine-images");
+	ASSERT_EQ(image_provider_parse_response(&model, error, &payload), MORPH_ERR_API);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_PRIVACY);
+	EXPECT_EQ(model.failure.input_index, 2);
+	EXPECT_STREQ(model.failure.stage, "input");
+	std::strcpy(model.provider, "volcengine");
+	std::strcpy(model.adapter, "openai-images");
+	const char *policy = R"({"error":{"code":"content_policy_violation"}})";
+	ASSERT_EQ(image_provider_parse_response(&model, policy, &payload), MORPH_ERR_API);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_POLICY);
+	EXPECT_EQ(model.failure.input_index, 0);
+	EXPECT_STREQ(model.failure.stage, "review");
+	ASSERT_EQ(image_provider_parse_response(&model,
+		R"({"error":{"code":"InputImageSensitiveContentDetected"}})", &payload),
+		MORPH_ERR_API);
+	EXPECT_EQ(model.failure.kind, TOOL_FAILURE_FATAL);
+	EXPECT_STREQ(model.failure.stage, "");
+}
+
 TEST(ImageGen, VolcengineRequestsDisableProviderWatermarkByDefault) {
 	struct model image_model = {};
 	struct image_request request = {};
@@ -2697,6 +2752,44 @@ static std::string image_http_result(const std::string &body)
 {
 	return "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
 		std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+TEST(ImageGen, ClosedEndpointOnlySwitchesModelsForVolcengineImageRequests)
+{
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		const std::string body = R"({"error":{"code":"InvalidEndpoint.ClosedEndpoint"}})";
+		return "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: " +
+			std::to_string(body.size()) + "\r\n\r\n" + body;
+	};
+	server.start();
+	struct image_reference_files files NB_CLEANUP(image_reference_files_cleanup) = {
+		"/tmp/morph_image_failure_XXXXXX"};
+	ASSERT_NE(mkdtemp(files.directory), nullptr);
+	std::string source = std::string(files.directory) + "/source.png";
+	ASSERT_EQ(create_solid_png(source.c_str(), 16, 16), NB_OK);
+	const char *references[] = {source.c_str()};
+	struct model image = {};
+	image_network_model(&image, server);
+	struct image_result result = {};
+	ASSERT_EQ(image_gen_create(&image, "test", nullptr, "2k", nullptr, 0, files.directory,
+				   &result), MORPH_ERR_API);
+	EXPECT_EQ(image.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+
+	/* Explicit wire adapter overrides the provider for both JSON and multipart. */
+	std::strcpy(image.adapter, "openai-images");
+	std::strcpy(image.model_id, "gpt-image-2");
+	for (bool edit : {false, true}) {
+		ASSERT_EQ(image_gen_create(&image, "test", nullptr, "1024x1024",
+					   edit ? references : nullptr, edit ? 1 : 0,
+					   files.directory, &result), MORPH_ERR_API);
+		EXPECT_EQ(image.failure.kind, TOOL_FAILURE_CORRECTABLE);
+		EXPECT_STREQ(image.failure.provider_code, "InvalidEndpoint.ClosedEndpoint");
+	}
+
+	const auto requests = server.raw_snapshot();
+	ASSERT_EQ(requests.size(), 3u);
+	EXPECT_NE(requests.back().find("POST /images/edits"), std::string::npos);
 }
 
 TEST(ImageGen, ProgressExtendsGenerationAndDownloadBeyondIdleWindow)

@@ -2639,7 +2639,13 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 					 "history_persistence_error");
 			return 1;
 		}
-		if (tool_failure_stops_generation(call->failure.kind) &&
+		/* A refused endpoint owns no remote job. Seal a direct assignment
+		 * before the owner selects a replacement in this same conversation.
+		 * Bound children return immediately so their owner can replan. */
+		bool switch_model = call->failure.kind == TOOL_FAILURE_ENDPOINT_CLOSED &&
+			!ctx->tool_runtime.task && rc != MORPH_ERR_RETRY_BLOCKED;
+		bool recovered = switch_model && react_task_finish(ctx) == NB_OK;
+		if (!recovered && tool_failure_stops_generation(call->failure.kind) &&
 		    tool_media_operation_for_name(call->tool_name) == TOOL_MEDIA_GENERATION) {
 			react_set_error_detail_copy(ctx, obs_text);
 			ctx->terminal_tool_error = MORPH_ERR_RETRY_BLOCKED;

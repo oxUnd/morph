@@ -104,8 +104,11 @@ Do not assume an older installed binary supports unreleased source changes.
 - Provider concurrency and rate limits, uncertain submissions and content review use
   `*morph-tool-recovery*` in `morph.txt`. For Canvas status and recovery
   controls, see `*morph-web-canvas*` in `morph-fastcgi.txt`.
-  Keep successful files and retry only explicitly refused calls at a slower
-  pace. For a known ceiling see [Tool concurrency](references/configuration.md#tool-concurrency).
+  Follow the [adapter's recovery policy](references/configuration.md#cli-media-and-recovery).
+  For `endpoint_closed`, switch to a different compatible model in the same
+  turn. Reconfigure and rerun only failed Canvas cards. For rate limits, keep
+  successful files and retry only explicitly refused calls at a slower pace.
+  For a known ceiling see [Tool concurrency](references/configuration.md#tool-concurrency).
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).
   Asynchronous notifications do not suspend process output/exit collection.

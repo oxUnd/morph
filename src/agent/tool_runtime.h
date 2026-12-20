@@ -73,6 +73,7 @@ struct tool_target {
 	char workflow[97];
 	char node[201];
 	char prompt_hash[65];
+	char endpoint[65];
 	unsigned limit_retries;
 };
 

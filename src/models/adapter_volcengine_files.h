@@ -1,5 +1,5 @@
-#ifndef MORPH_MODELS_ARK_FILES_H
-#define MORPH_MODELS_ARK_FILES_H
+#ifndef MORPH_MODELS_ADAPTER_VOLCENGINE_FILES_H
+#define MORPH_MODELS_ADAPTER_VOLCENGINE_FILES_H
 
 #include "models/video_gen.h"
 #include <stddef.h>

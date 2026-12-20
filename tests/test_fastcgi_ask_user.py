@@ -26,11 +26,23 @@ class Model(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if self.path.endswith('/images/generations') and body.get('prompt') in (
-                'Policy fixture', 'Rewritten fixture'):
+                'Policy fixture', 'Rewritten fixture', 'Closed endpoint fixture'):
+            if (body['prompt'] == 'Closed endpoint fixture' and
+                    body['model'] == 'doubao-seedream-5-0-pro-260628'):
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                png = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42m'
+                       'Nk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+                self.wfile.write(json.dumps({'data': [{'b64_json': png}]}).encode())
+                return
             self.rejected_media.put(body['model'])
             self.send_response(400)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
+            if body['prompt'] == 'Closed endpoint fixture':
+                self.wfile.write(b'{"error":{"code":"InvalidEndpoint.ClosedEndpoint"}}')
+                return
             self.wfile.write(json.dumps({'error': {
                 'code': 'OutputImageSensitiveContentDetected.PolicyViolation',
                 'message': 'Output may be related to copyright restrictions.'}}).encode())
