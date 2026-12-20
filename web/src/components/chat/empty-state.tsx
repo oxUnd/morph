@@ -3,17 +3,13 @@ import { useMessages } from "@/i18n";
 
 export function EmptyState({ onPick }: { onPick: (prompt: string) => void }) {
   const t = useMessages();
-  const suggestions = [
-    t("chat.inspectTheRepositoryAndExplainItsArchitecture"),
-    t("chat.reviewTheCurrentChangesForBugsAndMissing"),
-    t("chat.helpMePlanAndImplementANewFeature"),
-  ];
+  const suggestions = [t("chat.starterPoster"), t("chat.starterVideo"), t("chat.starterCanvas")];
 
   return (
     <div className="my-auto max-w-xl py-14 sm:py-24">
-      <h2 className="text-2xl font-medium tracking-[-0.02em]">{t("chat.whatAreWeWorkingOn")}</h2>
+      <h2 className="text-2xl font-medium tracking-[-0.02em]">{t("chat.creativeTitle")}</h2>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        {t("chat.startATaskHereFollowItsProgressIn")}
+        {t("chat.creativeDescription")}
       </p>
       <div className="mt-8 space-y-1">
         {suggestions.map((prompt) => (

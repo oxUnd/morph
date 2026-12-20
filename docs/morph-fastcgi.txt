@@ -1115,6 +1115,9 @@ available reviewers. No new configuration keys or credentials are needed.
 
 CONVERSATION DISPLAY
 
+An empty chat offers prompts for a poster, a short film and brand concepts in
+Canvas. Selecting a prompt fills the composer. Edit it or send it as written.
+
 The conversation and composer share a centered content width. User prompts and
 assistant replies share the same left text edge. User messages have a subtle
 background without a border, extending beyond the text to retain padding;
