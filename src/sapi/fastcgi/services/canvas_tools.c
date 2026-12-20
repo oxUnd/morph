@@ -1,5 +1,6 @@
 #include "sapi/fastcgi/services/canvas_tools.h"
 #include "agent/tool.h"
+#include "errors.h"
 #include "runtime/model.h"
 #include "sapi/fastcgi/services/canvas_execution.h"
 #include "agent/tool_context.h"
@@ -85,7 +86,7 @@ static int canvas_tool_page(const cJSON *args, const char *key, int fallback, in
 		   : -1;
 }
 
-static cJSON *canvas_tool_summary(const cJSON *item)
+static cJSON *canvas_tool_summary(const cJSON *items, const cJSON *item)
 {
 	cJSON *summary NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	const char *const fields[] = {
@@ -122,6 +123,10 @@ static cJSON *canvas_tool_summary(const cJSON *item)
 	const cJSON *file = cJSON_GetObjectItemCaseSensitive(item, "file");
 	const char *const file_fields[] = {"root", "path", "name", "mime", "artifact"};
 	if (file) {
+		const char *owner = canvas_output_owner_borrow(items, item);
+		if (owner && !cJSON_AddStringToObject(summary, "retained_by", owner))
+			return NULL;
+
 		cJSON *reference = cJSON_AddObjectToObject(summary, "file");
 		if (!reference)
 			return NULL;
@@ -419,6 +424,8 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 		"Use this revision with canvas_create for new cards, canvas_apply for edits "
 		"or canvas_run for execution. Asset IDs come from view=assets. "
 		"version IDs come from view=versions with node_id. Page using next_offset. "
+		"Files with retained_by supply generation results. For layout, move the "
+		"indicated generation card and keep its files. "
 		"Prefer the configured default (empty model_key). On endpoint_closed use "
 		"view=models and switch the affected cards to a different compatible model. "
 		"Image size encodes ratio. Video size is a preset. Never guess settings. "
@@ -448,7 +455,7 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 			? canvas_fields_summary(entry, connection_keys,
 						NB_ARRAY_SIZE(connection_keys))
 		    : assets || models ? cJSON_Duplicate(entry, 1)
-			     : canvas_tool_summary(entry);
+			     : canvas_tool_summary(items, entry);
 		if (!summary)
 			return NB_ERR_NOMEM;
 
@@ -478,6 +485,51 @@ static int canvas_inspect(const char *input, struct tool_result *result, void *u
 	}
 
 	return tool_result_success_take(result, &data);
+}
+
+/* Only a rejected batch needs to map the persistence error back to the
+ * operation that removed the file. Changes contain resolved IDs, including @refs. */
+static int canvas_retained_error(struct tool_result *result, const char *name,
+				 const char *before, const char *after, const cJSON *changes)
+{
+	cJSON *original NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(before);
+	cJSON *next NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(after);
+	if (!original || !next)
+		return canvas_tool_error(result, name, NB_ERR_NOMEM);
+
+	cJSON *items = cJSON_GetObjectItemCaseSensitive(original, "items");
+	const cJSON *remaining = cJSON_GetObjectItemCaseSensitive(next, "items");
+	int index = 0;
+	for (const cJSON *change = changes->child; change; change = change->next, index++) {
+		const char *op =
+		    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(change, "op"));
+		if (!op || strcmp(op, "remove"))
+			continue;
+
+		const char *id = cJSON_GetStringValue(
+		    cJSON_GetObjectItemCaseSensitive(change, "node_id"));
+		const char *owner = canvas_output_owner_borrow(remaining, canvas_find(items, id));
+		if (!owner)
+			continue;
+
+		int rc = tool_result_error_format(result, "invalid_arguments",
+			"%s: operations[%d].node_id cannot remove a file retained by "
+			"generation card %s. Omit this remove operation and move or resize "
+			"the generation card for layout. No changes saved.", name, index, owner);
+		if (rc)
+			return rc;
+
+		cJSON *error = cJSON_GetObjectItemCaseSensitive(result->envelope, "error");
+		if (!cJSON_AddNumberToObject(error, "operation_index", index))
+			return NB_ERR_NOMEM;
+
+		return NB_ERR_INVAL;
+	}
+
+	int rc = tool_result_error_format(result, "invalid_arguments",
+		"%s: operations would remove a file still used by a generation card. "
+		"Keep its retained files. No changes saved.", name);
+	return rc ? rc : NB_ERR_INVAL;
 }
 
 static int canvas_edit(const char *input, struct tool_result *result, void *user_data,
@@ -608,6 +660,9 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 		rc = canvas_command_commit(user_data, session, runtime->user_id, request_id,
 					   request, revision, document, changes, &response);
 
+	if (rc == MORPH_ERR_CANVAS_OUTPUT_IN_USE)
+		return canvas_retained_error(result, name, board.document, document, changes);
+
 	if (rc) {
 		int status = rc;
 		if (rc == NB_ERR_INVAL || rc == NB_ERR_RANGE || rc == NB_ERR_STALE) {
@@ -726,9 +781,10 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"It layers by dependencies, reduces crossings, preserves group geometry, "
 			"and leaves locked/running groups fixed. It changes positions only. "
 			"Use it at most once per batch. "
-			"rename changes a display name; remove removes only a card and its "
-			"connections, "
-			"never original files. configure replaces settings. Omit unrequested fields. "
+			"rename changes a display name. remove deletes a card and its connections "
+			"but keeps original files. Keep file records marked retained_by while "
+			"any generation card uses them, including past versions. "
+			"configure replaces settings. Omit unrequested fields. "
 			"Choose only view=models values. For images use size without ratio. "
 			"For videos size is a resolution preset, ratio is separate. set_group "
 			"assigns "

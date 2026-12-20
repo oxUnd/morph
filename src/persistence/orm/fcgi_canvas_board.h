@@ -15,6 +15,8 @@ struct session_store;
 const char *canvas_task_modality(const char *operation);
 int canvas_document_validate(const cJSON *document);
 bool canvas_document_references_retained(const cJSON *before, const cJSON *after);
+/* First generation card retaining this file, including older results. */
+const char *canvas_output_owner_borrow(const cJSON *items, const cJSON *file);
 int canvas_document_object_count(const cJSON *items);
 
 struct fcgi_canvas_board {

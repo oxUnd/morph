@@ -7,7 +7,9 @@
 #include "persistence/orm/fcgi_users.h"
 #include "persistence/orm/records.h"
 #include "sapi/fastcgi/session_store_internal.h"
+#include "errors.h"
 #include <nb/encoding.h>
+#include <nb/map.h>
 #include <nb/hash.h>
 #include <nb/random.h>
 #include <nb/str.h>
@@ -433,47 +435,50 @@ static int canvas_graph_validate(const cJSON *document, const cJSON *items)
 	return NB_OK;
 }
 
+const char *canvas_output_owner_borrow(const cJSON *items, const cJSON *file)
+{
+	const char *kind = json_text(file, "kind");
+	const char *id = json_text(file, "id");
+	if (!kind || strcmp(kind, "file") || !id)
+		return NULL;
+
+	const char *parent =
+	    json_text(cJSON_GetObjectItemCaseSensitive(file, "provenance"), "parent_id");
+	for (const cJSON *node = items ? items->child : NULL; node; node = node->next) {
+		const char *type = json_text(node, "kind");
+		const char *owner = json_text(node, "id");
+		if (!type || strcmp(type, "generation") || !owner)
+			continue;
+
+		if (parent && !strcmp(parent, owner))
+			return owner;
+
+		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(node, "versions");
+		for (const cJSON *version = versions ? versions->child : NULL; version;
+		     version = version->next) {
+			const char *ref = json_text(version, "file_id");
+			if (ref && !strcmp(ref, id))
+				return owner;
+		}
+
+		const cJSON *outputs = cJSON_GetObjectItemCaseSensitive(node, "output_ids");
+		for (const cJSON *output = outputs ? outputs->child : NULL; output;
+		     output = output->next) {
+			const char *ref = cJSON_GetStringValue(output);
+			if (ref && !strcmp(ref, id))
+				return owner;
+		}
+	}
+
+	return NULL;
+}
+
 int canvas_document_object_count(const cJSON *items)
 {
 	int count = 0;
 	for (const cJSON *item = items ? items->child : NULL; item; item = item->next) {
-		bool retained = false;
-		const char *kind = json_text(item, "kind");
-		const char *id = json_text(item, "id");
-		if (kind && !strcmp(kind, "file") &&
-		    !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "pinned"))) {
-			const char *parent = json_text(
-				cJSON_GetObjectItemCaseSensitive(item, "provenance"), "parent_id");
-			for (const cJSON *node = items->child; node; node = node->next) {
-				const char *node_kind = json_text(node, "kind");
-				if (!node_kind || strcmp(node_kind, "generation"))
-					continue;
-
-				const char *node_id = json_text(node, "id");
-				if (parent && node_id && !strcmp(parent, node_id))
-					retained = true;
-
-				const cJSON *versions =
-					cJSON_GetObjectItemCaseSensitive(node, "versions");
-				for (const cJSON *version = versions ? versions->child : NULL;
-				     version; version = version->next) {
-					const char *file = json_text(version, "file_id");
-					if (file && id && !strcmp(file, id))
-						retained = true;
-				}
-
-				const cJSON *outputs =
-					cJSON_GetObjectItemCaseSensitive(node, "output_ids");
-				for (const cJSON *output = outputs ? outputs->child : NULL; output;
-				     output = output->next) {
-					const char *file = cJSON_GetStringValue(output);
-					if (file && id && !strcmp(file, id))
-						retained = true;
-				}
-			}
-		}
-
-		if (!retained)
+		if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "pinned")) ||
+		    !canvas_output_owner_borrow(items, item))
 			count++;
 	}
 
@@ -816,24 +821,36 @@ bool canvas_document_references_retained(const cJSON *before, const cJSON *after
 	return true;
 }
 
-static bool canvas_history_supported(const cJSON *before, const cJSON *after)
+/* Check the completed batch, so deleting all users of a file in the same edit
+ * is order independent. Compare with the previous board to allow legacy boards
+ * with missing records to be repaired incrementally. */
+static int canvas_history_check(const cJSON *before, const cJSON *after)
 {
 	const cJSON *original = cJSON_GetObjectItemCaseSensitive(before, "items");
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(after, "items");
-	for (const cJSON *prior = original ? original->child : NULL; prior; prior = prior->next) {
-		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(prior, "versions");
-		if (!cJSON_IsArray(versions) || !cJSON_GetArraySize(versions))
-			continue;
+	nb_map *remaining NB_CLEANUP(nb_map_cleanup) = nb_map_new();
+	if (!remaining)
+		return NB_ERR_NOMEM;
 
-		int index = canvas_item_index(items, json_text(prior, "id"));
-		const cJSON *item = cJSON_GetArrayItem(items, index);
-		const char *kind = json_text(item, "kind");
-		if (kind && !strcmp(kind, "generation") &&
-		    !cJSON_GetObjectItemCaseSensitive(item, "versions"))
-			return false;
+	for (cJSON *item = items->child; item; item = item->next) {
+		if (!nb_map_put_cstr(remaining, json_text(item, "id"), item, NULL))
+			return NB_ERR_NOMEM;
 	}
 
-	return true;
+	for (const cJSON *prior = original ? original->child : NULL; prior; prior = prior->next) {
+		const char *id = json_text(prior, "id");
+		const cJSON *item = id ? nb_map_get_cstr(remaining, id) : NULL;
+		const char *kind = json_text(item, "kind");
+		if ((!kind || strcmp(kind, "file")) && canvas_output_owner_borrow(items, prior))
+			return MORPH_ERR_CANVAS_OUTPUT_IN_USE;
+
+		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(prior, "versions");
+		if (kind && !strcmp(kind, "generation") && cJSON_GetArraySize(versions) &&
+		    !cJSON_GetObjectItemCaseSensitive(item, "versions"))
+			return NB_ERR_STALE;
+	}
+
+	return NB_OK;
 }
 
 int orm_fcgi_canvas_write(struct session_store *store, const char *session, const char *actor,
@@ -859,8 +876,9 @@ int orm_fcgi_canvas_write(struct session_store *store, const char *session, cons
 	if (!before)
 		return NB_ERR_NOMEM;
 
-	if (!canvas_history_supported(before, document))
-		return NB_ERR_STALE;
+	rc = canvas_history_check(before, document);
+	if (rc)
+		return rc;
 
 	if (strcmp(board.role, "owner")) {
 		if (!canvas_document_references_retained(before, document))

@@ -2073,6 +2073,12 @@ and `connect.target` must use an earlier new card's `@ref`. A connection
 source may also be an existing card ID. Use `canvas_apply` for edits or
 mixed batches. Both tools commit atomically and replay identical requests.
 
+In the items view, `retained_by` on a file identifies a generation card that
+uses it. Move or resize that card for layout. Keep its file records, including
+older versions and results shared with other cards. If `canvas_apply` rejects a
+removal, omit that operation and submit the corrected batch. No partial edits
+were saved. A file can be removed together with all cards that use it.
+
 `canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
 `operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
 `resize`, `set_text`, `set_prompt`, `configure`, `set_group`, `set_reference`, `connect`, `disconnect`, `remove`,

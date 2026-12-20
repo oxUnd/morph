@@ -208,29 +208,8 @@ static int resource_hidden(const cJSON *document, const cJSON *item)
 	    cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "pinned")))
 		return 0;
 
-	const char *id = resource_text(item, "id");
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
-	for (const cJSON *owner = items ? items->child : NULL; owner; owner = owner->next) {
-		if (strcmp(resource_text(owner, "kind"), "generation"))
-			continue;
-
-		const cJSON *versions = cJSON_GetObjectItemCaseSensitive(owner, "versions");
-		for (const cJSON *version = versions ? versions->child : NULL; version;
-		     version = version->next) {
-			if (!strcmp(resource_text(version, "file_id"), id))
-				return 1;
-		}
-
-		const cJSON *outputs = cJSON_GetObjectItemCaseSensitive(owner, "output_ids");
-		for (const cJSON *output = outputs ? outputs->child : NULL; output;
-		     output = output->next) {
-			const char *value = cJSON_GetStringValue(output);
-			if (value && !strcmp(value, id))
-				return 1;
-		}
-	}
-
-	return 0;
+	return canvas_output_owner_borrow(items, item) != NULL;
 }
 
 static int resource_canvas(struct input_resolution *context, const struct input_reference *ref,

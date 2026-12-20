@@ -4,6 +4,7 @@
 #include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_canvas_operation.h"
+#include "errors.h"
 #include <nb/cleanup.h>
 #include <nb/str.h>
 #include <string.h>
@@ -14,6 +15,10 @@ static void canvas_error(request_t *request, int rc)
 		reply_json(request, 409, "{\"error\":\"canvas_revision_conflict\"}");
 	else if (rc == NB_ERR_NOT_PERMITTED)
 		reply_403(request);
+	else if (rc == MORPH_ERR_CANVAS_OUTPUT_IN_USE)
+		reply_json(request, 400,
+			   "{\"error\":\"A generation card still needs this file. "
+			   "Keep the file when editing the layout.\"}");
 	else if (rc == NB_ERR_STALE)
 		reply_json(request, 400,
 			   "{\"error\":\"This canvas has version history. Refresh this page "

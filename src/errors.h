@@ -23,8 +23,9 @@
 #define MORPH_ERR_REQUEST_BUDGET NB_ERR_USER(18)
 #define MORPH_ERR_DB_OUTCOME_UNKNOWN NB_ERR_USER(19)
 #define MORPH_ERR_RETRY_BLOCKED NB_ERR_USER(20)
+#define MORPH_ERR_CANVAS_OUTPUT_IN_USE NB_ERR_USER(21)
 
-#define MORPH_ERROR_COUNT 17u
+#define MORPH_ERROR_COUNT 18u
 
 static inline const nb_err_desc *morph_error_descriptions(void)
 {
@@ -53,6 +54,8 @@ static inline const nb_err_desc *morph_error_descriptions(void)
 		 "maximum ReAct iterations reached"},
 		{MORPH_ERR_RETRY_BLOCKED, "MORPH_ERR_RETRY_BLOCKED",
 		 "automatic tool retry is blocked"},
+		{MORPH_ERR_CANVAS_OUTPUT_IN_USE, "MORPH_ERR_CANVAS_OUTPUT_IN_USE",
+		 "canvas file is still referenced by a generation card"},
 		{MORPH_ERR_CONFIG, "MORPH_ERR_CONFIG", "invalid configuration"},
 	};
 	return descriptions;

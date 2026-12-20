@@ -107,6 +107,106 @@ class FastcgiCanvasToolTest : public FastcgiCanvasTest
 	}
 };
 
+TEST_F(FastcgiCanvasToolTest, LayoutCannotRemoveRetainedImages)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"poster","kind":"generation","modality":"image","prompt":"Poster",
+"x":0,"y":0,"width":320,"height":400,"status":"completed",
+"versions":[{"id":"a","file_id":"old","prompt":"First","created_at":1},
+{"id":"b","file_id":"photo","prompt":"Second","created_at":2}],
+"active_version":"b","output_ids":["photo"]},
+{"id":"old","kind":"file","x":0,"y":0,"width":320,"height":400,
+"file":{"root":"output","path":"a.jpg","name":"a.jpg","type":"file",
+"mime":"image/jpeg","size_bytes":80,"modified_at":1}},
+{"id":"photo","kind":"file","x":0,"y":0,"width":320,"height":400,
+"file":{"root":"output","path":"b.jpg","name":"b.jpg","type":"file",
+"mime":"image/jpeg","size_bytes":80,"modified_at":2}}]})";
+	struct fcgi_canvas_board initial NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &initial), NB_OK);
+	ASSERT_EQ(tool_exec(&registry, "canvas_inspect", R"({"node_id":"photo"})", &result),
+		  NB_OK);
+	const auto *item = cJSON_GetArrayItem(cJSON_GetObjectItem(result.data, "items"), 0);
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(item, "retained_by")), "poster");
+
+	const std::string move = R"({"op":"move","node_id":"poster","x":25,"y":75})";
+	const auto original = Document();
+	for (const auto *id : {"photo", "old"}) {
+		const auto operations = "[" + move + R"(,{"op":"remove","node_id":")" + id +
+					R"("}])";
+		ASSERT_EQ(Apply("tidy", initial.revision, operations), NB_ERR_INVAL);
+		const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			     "invalid_arguments");
+		EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(error, "operation_index")), 1);
+		const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		ASSERT_NE(message, nullptr);
+		for (auto word : {"canvas_apply", "operations[1].node_id", "remove", "poster"})
+			EXPECT_NE(std::strstr(message, word), nullptr);
+
+		EXPECT_EQ(Revision(), initial.revision);
+		EXPECT_EQ(Document(), original);
+	}
+
+	ASSERT_EQ(Apply("tidy", initial.revision, "[" + move + "]"), NB_OK);
+	EXPECT_NE(Document().find(R"("x":25)"), std::string::npos);
+	ASSERT_EQ(Apply("clear", Revision(), R"([{"op":"remove","node_id":"photo"},
+{"op":"remove","node_id":"poster"},{"op":"remove","node_id":"old"}])"), NB_OK);
+	EXPECT_EQ(Document(), empty);
+}
+
+TEST_F(FastcgiCanvasToolTest, SharedLegacyOutputMustKeepItsFileUntilLastOwnerIsRemoved)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"first","kind":"generation","modality":"image","prompt":"First",
+"x":0,"y":0,"width":320,"height":400,"output_ids":["image"]},
+{"id":"second","kind":"generation","modality":"image","prompt":"Second",
+"x":350,"y":0,"width":320,"height":400,"output_ids":["image"]},
+{"id":"image","kind":"file","x":0,"y":0,"width":320,"height":400,
+"file":{"root":"output","path":"image.jpg","name":"image.jpg","type":"file",
+"mime":"image/jpeg","size_bytes":80,"modified_at":1}}]})";
+	struct fcgi_canvas_board initial NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &initial), NB_OK);
+	ASSERT_EQ(Apply("delete", initial.revision, R"([{"op":"remove","node_id":"first"},
+{"op":"remove","node_id":"image"}])"), NB_ERR_INVAL);
+	EXPECT_EQ(Revision(), initial.revision);
+
+	cJSON *document NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(source);
+	cJSON *items = cJSON_GetObjectItem(document, "items");
+	cJSON_DeleteItemFromArray(items, 2);
+	char *json NB_CLEANUP(cJSON_FreeTextOwner) = cJSON_PrintUnformatted(document);
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	EXPECT_EQ(canvas_board_put(store, "canvas-session", owner, initial.revision, json, &saved),
+		  MORPH_ERR_CANVAS_OUTPUT_IN_USE);
+	EXPECT_EQ(Revision(), initial.revision);
+	ASSERT_EQ(Apply("remove-first", Revision(), R"([{"op":"remove","node_id":"first"}])"),
+		  NB_OK);
+	ASSERT_EQ(Apply("remove-both", Revision(), R"([{"op":"remove","node_id":"second"},
+{"op":"remove","node_id":"image"}])"), NB_OK);
+}
+
+TEST_F(FastcgiCanvasToolTest, LegacyProvenanceProtectsOnlyTheReferencedFile)
+{
+	const char *source = R"({"format":"morph.canvas","version":1,"items":[
+{"id":"art","kind":"generation","modality":"image","prompt":"First",
+"x":0,"y":0,"width":320,"height":400},
+{"id":"result","kind":"file","x":0,"y":0,"width":320,"height":400,
+"provenance":{"parent_id":"art"},
+"file":{"root":"output","path":"art.jpg","name":"art.jpg","type":"file",
+"mime":"image/jpeg","size_bytes":80,"modified_at":1}},
+{"id":"copy","kind":"file","x":0,"y":0,"width":320,"height":400,
+"file":{"root":"output","path":"art.jpg","name":"art.jpg","type":"file",
+"mime":"image/jpeg","size_bytes":80,"modified_at":1}}]})";
+	struct fcgi_canvas_board initial NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(store, "canvas-session", owner, "0", source, &initial), NB_OK);
+	EXPECT_EQ(Apply("remove-result", initial.revision,
+			R"([{"op":"remove","node_id":"result"}])"), NB_ERR_INVAL);
+	EXPECT_EQ(Revision(), initial.revision);
+	EXPECT_EQ(Apply("remove-copy", initial.revision,
+			R"([{"op":"remove","node_id":"copy"}])"), NB_OK);
+	EXPECT_NE(Document().find(R"("id":"result")"), std::string::npos);
+	EXPECT_EQ(Document().find(R"("id":"copy")"), std::string::npos);
+}
+
 TEST_F(FastcgiCanvasToolTest, InvalidImageSettingsAreAtomicAndCorrectable)
 {
 	auto configured = std::make_unique<struct config>();

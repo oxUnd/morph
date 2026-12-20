@@ -402,6 +402,30 @@ def verify_canvas_operations(call, endpoint, owner_auth, member_auth):
     assert read(0)['reset'] and not read(0)['items']
     assert [item['seq'] for item in read(1)['items']] == list(range(2, 258))
     assert read(257)['revision'] == revision
+
+    # A layout edit may not detach an output that an existing card still displays.
+    rect = dict(x=0, y=0, width=320, height=400)
+    card = dict(rect, id='art', kind='generation', modality='image', prompt='Poster',
+                versions=[dict(id='first', file_id='photo', prompt='Poster', created_at=1)],
+                active_version='first')
+    photo = dict(rect, id='photo', kind='file',
+                 file=dict(root='output', path='image.jpg', name='image.jpg', type='file',
+                           mime='image/jpeg', size_bytes=80, modified_at=1))
+    board = dict(format='morph.canvas', version=1, items=[card, photo])
+    status, _, raw = call(endpoint, 'PUT', route, board,
+                          extra={**owner_auth, 'HTTP_IF_MATCH': revision})
+    assert status == 200, (status, raw)
+    current = json.loads(raw)['revision']
+    dropped = dict(board, items=[dict(card, x=500)])
+    operation = dict(id='cleanup', delta={'v': 1, 'items': {'remove': ['photo']}})
+    for payload in (dropped, dict(document=dropped, operation=operation)):
+        status, _, raw = call(endpoint, 'PUT', route, payload,
+                              extra={**owner_auth, 'HTTP_IF_MATCH': current})
+        assert status == 400 and 'generation card' in json.loads(raw)['error'], (status, raw)
+        status, _, raw = call(endpoint, 'GET', route, extra=owner_auth)
+        saved = json.loads(raw)
+        assert status == 200 and saved['seq'] == 257
+        assert saved['nodes'][0]['meta'] == board and saved['nodes'][0]['revision'] == current
     assert call(endpoint, 'DELETE', f'/api/sessions/{session}', extra=owner_auth)[0] == 204
 
 

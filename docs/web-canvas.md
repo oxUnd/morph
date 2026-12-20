@@ -789,6 +789,13 @@ The server assigns IDs, default geometry and recorded asset metadata. File asset
 must be ready and belong to this owner/conversation. Existing files/connections
 are reused. Creation can bind `ref`; later operations resolve `@ref` to server
 IDs. Display names apply to every card kind and survive UI parsing/raster export.
+File summaries expose one referencing generation card in `retained_by`.
+Move that card when arranging results. The server checks the final batch
+against the previous board before recording history or publishing a change.
+A file used by any remaining generation card, including an older version,
+must stay in the document. This also applies to full board saves and collaborative
+edits. Removing the file and all its owners together is allowed.
+
 For dense boards, models should inspect once for the current revision and use
 one `{"op":"layout"}` operation instead of emitting many coordinate moves.
 Optional `node_ids` (1-300 IDs or in-batch `@ref` values) limits the selection;

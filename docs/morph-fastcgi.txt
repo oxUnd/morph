@@ -959,6 +959,14 @@ IDs. Pages default to 10 entries, at most 20; follow next_offset while has_more.
 Text and file-string previews may be shortened. No editable internal document
 is returned, even for a small board. If history_truncated appears, reduce limit.
 
+In view=items, a file with retained_by supplies a result for the indicated
+generation card. Several cards can share a file. For layout, move or resize
+the generation card and keep its files. Removing a file still used by any
+card, including earlier versions, rejects the whole batch. Omit the reported
+remove operation and resubmit the corrected batch. To intentionally remove
+both a card and its result records, remove all cards using those records
+in the same batch or first. Original files stay on disk.
+
 The first unfiltered items page includes up to eight model_options. The empty
 model_key identifies the configured default (is_default=true). Use
 canvas_inspect with view=models to page through the current model keys,
