@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Loader2, Plus, TriangleAlert } from "lucide-react";
 import { BrandMark } from "@/components/brand";
 import { SharedCanvasList } from "@/components/canvas/shared-canvas-list";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSessionList } from "@/hooks/use-session-list";
 import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
@@ -14,11 +15,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const sessions = useQuery({
-    queryKey: queryKeys.sessions,
-    queryFn: () => api.listSessions(),
-    staleTime: 10_000,
-  });
+  const sessions = useSessionList();
   const create = useMutation({
     mutationFn: () => api.createSession(),
     onSuccess: (data) => {
@@ -27,9 +24,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
     },
   });
 
-  const items = (sessions.data?.items ?? [])
-    .slice()
-    .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
+  const items = sessions.data ?? [];
 
   if (sessions.isPending) {
     return (
@@ -44,7 +39,7 @@ export function IndexPage({ restoreLatest = true }: { restoreLatest?: boolean })
     );
   }
 
-  if (sessions.isError) {
+  if (sessions.isError && !sessions.data) {
     return (
       <div className="flex h-full items-center justify-center p-6">
         <div className="max-w-sm rounded-2xl border border-destructive/20 bg-card p-5 text-center">

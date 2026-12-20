@@ -8,7 +8,15 @@ import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-keys";
 
-export function ConversationTitle({ sessionId, title }: { sessionId: string; title: string }) {
+export function ConversationTitle({
+  sessionId,
+  title,
+  heading = "h1",
+}: {
+  sessionId: string;
+  title: string;
+  heading?: "h1" | "h2";
+}) {
   const t = useMessages();
 
   const client = useQueryClient();
@@ -79,7 +87,13 @@ export function ConversationTitle({ sessionId, title }: { sessionId: string; tit
         </form>
       ) : (
         <div className="group/title flex min-w-0 items-center gap-1">
-          <PanelTitle as="h1" title={title}>
+          <PanelTitle
+            as={heading}
+            title={title}
+            className={
+              heading === "h2" ? "line-clamp-3 whitespace-normal wrap-anywhere" : undefined
+            }
+          >
             {title || t("common.conversation")}
           </PanelTitle>
           <Button

@@ -49,3 +49,70 @@ Automated checks cover all four creation types, narrow panes, zoom-independent
 sizes, keyboard submission, switching drafts and version-specific revision.
 
 final result: passed
+
+# Morph conversation sidebar, concept 1
+
+## Visual evidence
+
+The selected [reference](~/.codex/generated_images/01a28df5-d3d0-7f70-b118-5f620398636b/exec-650f26af-9370-43b6-8775-79ee48c9b224.png)
+measures 905 × 1738 px. It has no declared CSS viewport. Using the roughly
+86 px active row as a 40 CSS px guide gives an estimated density of 2.15×,
+a 421 × 808 CSS px artboard and a 261 CSS px central list excluding the gutters.
+
+Chrome ran at 1420 × 860 CSS px with a 1.5× device scale. Captures under
+`/tmp/morph-sidebar.6K7bOl/` are local to this review. The desktop crops
+include two CSS pixels beyond the sidebar for the resize boundary.
+
+- `match-wide.png` shows the 260 px sidebar in a 393 × 1290 px crop. A
+  browser fixture dated the four example conversations yesterday to match
+  the reference. Canvas is open and Chat is collapsed.
+- `final-01.png` shows the same four titles at the original 204 px width
+  with actual test account timestamps, in a 309 × 1290 px crop.
+- `final-menu.png` shows the open row menu in the full 2130 × 1290 px view.
+  `final-dark.png` covers the 260 px sidebar in dark mode.
+- `final-mobile.png` shows the 280 px drawer in a 390 × 844 CSS px viewport
+  with touch emulation, captured at 585 × 1266 px.
+
+## Findings and checks
+
+The full-height comparison shows the brand and two controls, centered teal
+action, search field, date group, text rows and bottom-aligned account area
+in the selected order. The selected row and the main action both measure
+40 CSS px high. The action in the reference is approximately 38 CSS px.
+The app retains its saved panel width, resize boundary and theme colors.
+
+- P2, resolved. The example title wrapped its final two characters at 204 px
+  in `first-01.png`. Compact spacing and the detail text style keep the
+  title and ellipsis on one line at 200 px in `final-min.png` (303 × 1290 px).
+- P2, resolved. The English placeholder was clipped in `english-early.png`.
+  The empty field now uses the clear button's space. `final-en.png` shows
+  the complete prompt at 200 px. Both Chinese locales also fit.
+
+Chrome checked the sign-in page and health endpoint on port 8080. The
+authenticated run used HTML and assets from that deployment with a disposable
+API and account. It covered both panel toggles, hover, search, clearing and
+Escape, rename, creation, cancel and confirm deletion, theme switching,
+touch navigation, account settings and sign-out. No console errors or
+uncaught exceptions appeared. The Web tests also cover date boundaries,
+overlapping pages and draft retention. Touch checks used Chrome emulation.
+
+### Follow-up review with conversation icons
+
+The requested revision restores a speech bubble before each title. Comparing
+`final-01.png` with `icons-live-01.png` at the same 204 px width shows the
+header, date label and footer in place. The selected bubble follows the
+title color. Other rows use a muted outline.
+
+- P2, resolved. The first pass split the example title across two lines in
+  `icons-01.png`. The menu now takes its own space beside the link. Compact
+  spacing and typography keep the four sample titles on one line at 200,
+  204, 220 and 260 CSS px. See `icons-live-min.png`, `icons-live-01.png`,
+  `icons-live-default.png` and `icons-live-wide.png` at the density above.
+- In `icons-live-mobile.png`, each bubble opens its conversation and the
+  ellipsis opens the separate actions menu. Chrome verified touch navigation
+  using the icon itself. The deployed assets passed the same interaction
+  checks with no console errors or uncaught exceptions.
+
+No P0, P1 or P2 findings remain.
+
+final result: passed

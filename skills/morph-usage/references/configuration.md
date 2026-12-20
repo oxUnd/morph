@@ -2181,6 +2181,16 @@ snapshot arrives, restoring normal **Send**. The stopped/error notice and
 `turn_end` can share a runtime sequence; both are processed without duplicating
 replayed notices.
 
+Choose **New conversation** in the sidebar to begin a chat. Conversations
+are grouped by local update date under **Today**, **Yesterday**, **Last 7 days**
+and **Earlier**. **Search conversations** filters loaded titles. **Load more**
+adds up to 100 older conversations to the same search. Press Escape in the
+field or select **Clear search** to reset it. Select a speech bubble or
+its title to open that conversation. Use the ellipsis to check the update
+time, use the pencil to rename the conversation or choose **Delete chat**
+and confirm. On desktop, hover over a row or move keyboard focus to it to
+reveal the ellipsis. The current row and touch screens show it directly.
+
 Session drafts and active SSE streams survive navigation within the browser tab.
 The sidebar marks running sessions, pending interactions and new background
 responses. Hidden tabs close idle streams to free HTTP/1.1 connections.
@@ -2319,9 +2329,10 @@ fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
 Canvas takes that area while open. Widen it to restore the previous layout.
 When Chat and Canvas fit side by side, drag the divider 24 px past the 340 px
 Chat minimum and release to collapse Chat. Drag back or press Escape before
-releasing to cancel the collapse. The button below the conversation list
-toggle switches between **Hide chat** and **Show chat**. Showing Chat restores
-it at 340 px. The browser remembers the collapsed state for each conversation.
+releasing to cancel the collapse. **Hide chat** and **Show chat** appear
+beside the conversation list toggle in the expanded sidebar and below it on
+the collapsed rail. Showing Chat restores it at 340 px. The browser remembers
+the collapsed state for each conversation.
 Closing Canvas always reveals Chat and preserves its draft.
 Desktop panel widths are adjustable: drag the conversation list's right edge,
 the divider between chat and Canvas, or the Files panel's left edge. The chat/Canvas

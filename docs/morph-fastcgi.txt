@@ -154,6 +154,17 @@ Stopping ends when the matching terminal event or an inactive runtime snapshot
 arrives, restoring normal Send. The stopped/error notice and turn_end may share
 one runtime sequence; both are processed while repeated deliveries are ignored.
 
+Use New conversation above the search field to start a chat. The sidebar
+groups conversations by their last update in your local time zone. Today
+and Yesterday appear first, followed by the rest of the last seven days and
+Earlier. Search conversations filters the titles already loaded. Load more
+fetches up to 100 older entries and keeps the filter. Press Escape in the
+search field or use Clear search to show all loaded titles.
+Select a speech bubble or its title to open the conversation. Both are
+highlighted for the current conversation. Open the ellipsis beside the
+title to check its update time, rename it with the pencil or choose Delete
+chat. Confirm deletion or cancel to keep the chat.
+
 Switching conversations preserves each draft and running stream in the current
 browser tab. Background sessions continue running; the sidebar marks Running,
 Waiting for you and New response. Idle background streams close automatically.
@@ -175,10 +186,10 @@ fixed or percentage cap. Below 760 px of combined Chat and Canvas space,
 Canvas takes that area while open. Widen it to restore the previous layout.
 When Chat and Canvas fit side by side, drag the divider 24 px past Chat's
 340 px minimum and release to hide Chat. Drag back or press Escape before
-releasing to cancel the collapse. The Chat button below the conversation
-list toggle also hides or shows Chat. Show chat opens it at 340 px. The
-browser remembers this choice per conversation. Closing Canvas always
-reveals Chat with its draft intact.
+releasing to cancel the collapse. The Chat button sits beside the conversation
+list toggle in the expanded sidebar and below it on the collapsed rail. Show
+chat restores Chat at 340 px. The browser remembers this choice per
+conversation. Closing Canvas always reveals Chat with its draft intact.
 Drag the conversation list's right edge, the divider between chat and Canvas,
 or the file manager's left edge to resize it. Widths are remembered independently
 in this browser. The chat/Canvas divider appears when both panes fit beside each

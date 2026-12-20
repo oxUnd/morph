@@ -1,4 +1,4 @@
-import { MessageSquareText, PanelsTopLeft } from "lucide-react";
+import { MessageSquare, PanelsTopLeft } from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -326,10 +326,13 @@ export function CanvasWorkspace({
             title={chatLabel}
             size="icon-sm"
             variant="ghost"
-            className={cn(!chatCollapsed && "bg-sidebar-accent text-sidebar-accent-foreground")}
+            className={cn(
+              "[&_svg]:size-4",
+              !chatCollapsed && "bg-sidebar-accent text-sidebar-accent-foreground",
+            )}
             onClick={() => (chatCollapsed ? showChat() : setChatCollapsed(true))}
           >
-            <MessageSquareText />
+            <MessageSquare />
           </Button>,
           chatTarget,
         )}

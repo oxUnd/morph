@@ -5,6 +5,20 @@ import { emptyCanvas } from "./canvas";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("requests older sidebar pages by offset and forwards cancellation", async () => {
+  const fetch = vi.fn().mockImplementation(async () => new Response("{}"));
+  vi.stubGlobal("fetch", fetch);
+  const controller = new AbortController();
+  await api.listSessions();
+  await api.listSessions(100, controller.signal);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/sessions?limit=100",
+    "/api/sessions?limit=100&offset=100",
+  ]);
+  controller.abort();
+  expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
+});
+
 it("persists versioned canvas documents through authenticated, encoded session routes", async () => {
   setAuth("canvas-token", "fixture");
   const fetch = vi.fn().mockImplementation(async () => new Response("{}"));

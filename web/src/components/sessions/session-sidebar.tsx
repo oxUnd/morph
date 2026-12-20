@@ -1,123 +1,52 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
-  Check,
+  ArrowUpRight,
   Loader2,
   LogOut,
-  MessageSquare,
   Moon,
   PanelLeftClose,
   Plus,
+  Search,
   ShieldCheck,
   Sun,
-  Trash2,
   X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BrandLink } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { sessionTime, useSessionList } from "@/hooks/use-session-list";
 import { useSessionActivity, useSessionStreams } from "@/hooks/use-session-stream";
 import { useMessages } from "@/i18n";
 import { api, errorMessage } from "@/lib/api";
 import { clearAuth, useAuth } from "@/lib/auth";
 import { queryKeys } from "@/lib/query-keys";
 import { useTheme } from "@/lib/theme";
-import { cn, formatDateTime, formatSessionTitle } from "@/lib/utils";
+import { formatSessionTitle } from "@/lib/utils";
+import { SessionRow } from "./session-row";
 
-function SessionRow({
-  id,
-  name,
-  updatedAt,
-  status,
-  active,
-  confirming,
-  deleting,
-  onAskDelete,
-  onCancelDelete,
-  onDelete,
-  onNavigate,
-}: {
-  id: string;
-  name: string;
-  updatedAt: number;
-  status: string;
-  active: boolean;
-  confirming: boolean;
-  deleting: boolean;
-  onAskDelete: () => void;
-  onCancelDelete: () => void;
-  onDelete: () => void;
-  onNavigate?: () => void;
-}) {
-  const t = useMessages();
+function startOfDay(date: number, offset = 0) {
+  const day = new Date(date);
+  day.setDate(day.getDate() + offset);
+  return day.setHours(0, 0, 0, 0);
+}
 
-  return (
-    <div className="group relative">
-      <Link
-        to="/sessions/$sessionId"
-        params={{ sessionId: id }}
-        onClick={onNavigate}
-        className={cn(
-          "flex min-h-[52px] items-start gap-2.5 rounded-lg px-2.5 py-2 pr-9 text-sm transition-colors focus-visible:-outline-offset-1",
-          active
-            ? "bg-sidebar-accent text-sidebar-accent-foreground "
-            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
-        )}
-      >
-        <MessageSquare
-          className={cn(
-            "mt-0.5 size-4 shrink-0",
-            active ? "text-sidebar-primary" : "text-muted-foreground",
-          )}
-        />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium leading-5">
-            {name || t("common.untitledChat")}
-          </span>
-          <span className="mt-0.5 block truncate text-caption leading-4 text-muted-foreground">
-            {status || formatDateTime(updatedAt)}
-          </span>
-        </span>
-      </Link>
-      <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-        {confirming ? (
-          <>
-            <Button
-              aria-label={t("common.confirmDelete")}
-              className="text-destructive"
-              disabled={deleting}
-              size="icon-xs"
-              variant="ghost"
-              onClick={onDelete}
-            >
-              {deleting ? <Loader2 className="animate-spin" /> : <Check />}
-            </Button>
-            <Button
-              aria-label={t("common.cancelDelete")}
-              size="icon-xs"
-              variant="ghost"
-              onClick={onCancelDelete}
-            >
-              <X />
-            </Button>
-          </>
-        ) : (
-          <Button
-            aria-label={t("common.deleteChat")}
-            className="text-muted-foreground"
-            size="icon-xs"
-            variant="ghost"
-            onClick={onAskDelete}
-          >
-            <Trash2 />
-          </Button>
-        )}
-      </div>
-    </div>
-  );
+function useToday() {
+  const [today, setToday] = useState(() => startOfDay(Date.now()));
+  useEffect(() => {
+    const refresh = () => setToday(startOfDay(Date.now()));
+    const timer = window.setTimeout(refresh, startOfDay(today, 1) - Date.now());
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [today]);
+  return today;
 }
 
 export function SessionSidebar({
@@ -130,7 +59,6 @@ export function SessionSidebar({
   chatToggle?: ReactNode;
 }) {
   const t = useMessages();
-
   const activity = useSessionActivity();
   const streams = useSessionStreams();
   const auth = useAuth();
@@ -139,17 +67,17 @@ export function SessionSidebar({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { sessionId?: string };
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-
-  const sessions = useQuery({
-    queryKey: queryKeys.sessions,
-    queryFn: () => api.listSessions(),
-    staleTime: 10_000,
-  });
+  const [search, setSearch] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const today = useToday();
+  const sessions = useSessionList();
 
   const create = useMutation({
     mutationFn: () => api.createSession(),
     onSuccess: (data) => {
+      setSearch("");
+      if (list.current) list.current.scrollTop = 0;
       void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
       void navigate({
         to: "/sessions/$sessionId",
@@ -161,34 +89,53 @@ export function SessionSidebar({
 
   const remove = useMutation({
     mutationFn: (sessionId: string) => api.deleteSession(sessionId),
-    onSuccess: (_data, sessionId) => {
+    onSuccess: async (_data, sessionId) => {
       streams.forget(sessionId);
-      setConfirmingId(null);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
       if (params.sessionId === sessionId) {
         void navigate({ to: "/" });
       }
     },
   });
 
-  const items = (sessions.data?.items ?? [])
-    .slice()
-    .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
+  const username = auth.username ?? t("common.operator");
+  const themeLabel = theme === "dark" ? t("common.useLightTheme") : t("common.useDarkTheme");
+  const filter = search.trim().toLowerCase();
+  const items = (sessions.data ?? []).flatMap((session) => {
+    const name = formatSessionTitle(session.name, session.title);
+    if (!name.toLowerCase().includes(filter)) return [];
+    return [{ id: session.id, name, updatedAt: sessionTime(session) }];
+  });
+  const yesterday = startOfDay(today, -1);
+  const week = startOfDay(today, -6);
+  function section(ms: number) {
+    if (ms >= today) return t("sessions.today");
+    if (ms >= yesterday) return t("sessions.yesterday");
+    if (ms >= week) return t("common.last7Days");
+    return t("sessions.earlier");
+  }
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    if (list.current) list.current.scrollTop = 0;
+  };
 
   return (
     <aside
       id="session-sidebar"
-      className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
+      className="@container/sidebar flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
     >
-      <div className="flex h-14 shrink-0 items-center justify-between px-4">
-        <BrandLink onNavigate={onNavigate} />
+      <div className="flex h-14 shrink-0 items-center gap-1 pr-2 pl-3.5 @max-[222px]/sidebar:gap-0">
+        <div className="mr-auto flex">
+          <BrandLink onNavigate={onNavigate} />
+        </div>
+        {chatToggle}
         {onCollapse && (
           <Button
             aria-label={t("common.hideConversations")}
             aria-controls="session-sidebar"
             aria-expanded={true}
             title={t("common.hideConversations")}
-            className="hidden md:inline-flex"
+            className="hidden md:inline-flex [&_svg]:size-4"
             size="icon-sm"
             variant="ghost"
             onClick={onCollapse}
@@ -198,83 +145,128 @@ export function SessionSidebar({
         )}
       </div>
 
-      <div className="flex items-center gap-1 px-3 pb-1 pt-2">
+      <div className="flex shrink-0 flex-col gap-3 px-3 pt-1 pb-3">
         <Button
-          className="min-w-0 flex-1 justify-start border-input bg-input-background shadow-none hover:bg-accent"
+          size="lg"
+          className="w-full rounded-lg px-2 text-reading font-semibold shadow-none [&_svg]:size-5"
           disabled={create.isPending}
-          variant="outline"
           onClick={() => create.mutate()}
         >
-          <Plus />
-          <span className="truncate">{t("common.newConversation")}</span>
+          {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}
+          {t("common.newConversation")}
         </Button>
-        {chatToggle}
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            ref={searchBox}
+            type="search"
+            aria-label={t("sessions.search")}
+            placeholder={t("sessions.search")}
+            className="h-9 rounded-lg border-sidebar-foreground/15 bg-card/60 pr-8 pl-9 shadow-none placeholder-shown:pr-2 focus-visible:bg-card @max-[222px]/sidebar:text-detail [&::-webkit-search-cancel-button]:hidden"
+            value={search}
+            onChange={(event) => changeSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing && search) {
+                event.preventDefault();
+                event.stopPropagation();
+                changeSearch("");
+              }
+            }}
+          />
+          {search && (
+            <Button
+              aria-label={t("sessions.clearSearch")}
+              size="icon-sm"
+              variant="ghost"
+              className="absolute top-1/2 right-0.5 -translate-y-1/2 text-muted-foreground"
+              onClick={() => {
+                changeSearch("");
+                searchBox.current?.focus();
+              }}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
       </div>
 
-      <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <div className="px-4 pb-1 text-xs font-medium text-muted-foreground">
-          {t("common.conversations")}
-        </div>
-        <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {sessions.isPending ? (
-            <div className="space-y-2 px-1 py-1">
-              {[0, 1, 2, 3].map((index) => (
-                <div key={index} className="flex items-center gap-2 px-2 py-2">
-                  <Skeleton className="size-4 rounded" />
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="h-3 w-[75%]" />
-                    <Skeleton className="h-2 w-[40%]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : sessions.isError ? (
-            <div className="mx-1 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground">
-              <div className="font-medium text-destructive">{t("common.couldNotLoadChats")}</div>
-              <button
-                className="mt-2 font-medium text-foreground underline-offset-4 hover:underline"
-                type="button"
-                onClick={() => void sessions.refetch()}
-              >
-                {t("common.retry")}
-              </button>
-            </div>
-          ) : items.length === 0 ? (
-            <div className="mx-1 rounded-lg border border-dashed border-sidebar-border px-3 py-5 text-center text-xs leading-5 text-muted-foreground">
-              {t("common.noConversationsYet")}
-              <br />
-              {t("common.startOneAbove")}
-            </div>
-          ) : (
-            <div className="space-y-0.5">
-              {items.map((session) => (
+      <nav
+        ref={list}
+        aria-label={t("common.conversations")}
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 @max-[246px]/sidebar:px-1.5"
+      >
+        {sessions.isPending ? (
+          <div className="space-y-6 px-3 py-3">
+            {[0, 1, 2, 3].map((index) => (
+              <Skeleton key={index} className="h-3.5 w-4/5" />
+            ))}
+          </div>
+        ) : sessions.isError && !sessions.data ? (
+          <div className="px-3 py-4 text-sm text-muted-foreground">
+            <p>{t("common.couldNotLoadChats")}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => void sessions.refetch()}
+            >
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : items.length === 0 ? (
+          <div
+            role="status"
+            className="px-3 py-5 text-center text-sm leading-5 text-muted-foreground"
+          >
+            {filter ? t("sessions.noMatches") : t("common.noConversationsYet")}
+            {!filter && <p>{t("common.startOneAbove")}</p>}
+          </div>
+        ) : (
+          items.map(({ id, name, updatedAt }, index) => {
+            const group = section(updatedAt);
+            const state = activity[id];
+            return (
+              <div key={id}>
+                {(index === 0 || group !== section(items[index - 1].updatedAt)) && (
+                  <h2 className="px-1.5 pt-3 pb-2 text-xs font-medium text-muted-foreground">
+                    {group}
+                  </h2>
+                )}
                 <SessionRow
-                  key={session.id}
-                  active={params.sessionId === session.id}
-                  confirming={confirmingId === session.id}
-                  deleting={remove.isPending && remove.variables === session.id}
-                  id={session.id}
-                  name={formatSessionTitle(session.name, session.title)}
+                  active={params.sessionId === id}
+                  deleting={remove.isPending && remove.variables === id}
+                  id={id}
+                  name={name}
                   status={
-                    activity[session.id]?.waiting
+                    state?.waiting
                       ? t("chat.waitingForYou")
-                      : activity[session.id]?.running
+                      : state?.running
                         ? t("common.running")
-                        : activity[session.id]?.unread
+                        : state?.unread
                           ? t("common.newResponse")
                           : ""
                   }
-                  updatedAt={session.updated_at}
-                  onAskDelete={() => setConfirmingId(session.id)}
-                  onCancelDelete={() => setConfirmingId(null)}
-                  onDelete={() => remove.mutate(session.id)}
+                  updatedAt={updatedAt}
+                  onDelete={remove.mutate}
                   onNavigate={onNavigate}
                 />
-              ))}
-            </div>
-          )}
-        </nav>
-      </div>
+              </div>
+            );
+          })
+        )}
+        {sessions.hasNextPage && (
+          <Button
+            className="mt-2 w-full text-muted-foreground"
+            variant="ghost"
+            size="sm"
+            disabled={sessions.isFetching}
+            onClick={() => void sessions.fetchNextPage()}
+          >
+            {sessions.isFetchingNextPage && <Loader2 className="animate-spin" />}
+            {sessions.isFetchNextPageError ? t("common.retry") : t("common.loadMore")}
+          </Button>
+        )}
+      </nav>
 
       {create.isError && (
         <Notice className="mx-3 mb-2">
@@ -291,39 +283,47 @@ export function SessionSidebar({
         </Notice>
       )}
 
-      <div className="shrink-0 border-t border-sidebar-border p-3">
+      <div className="mx-3 shrink-0 border-t border-sidebar-border py-2">
         {currentUser.data?.role === "admin" && (
-          <Button asChild variant="ghost" size="sm" className="mb-2 w-full justify-start">
+          <Button asChild variant="ghost" className="mb-1 w-full justify-start gap-2.5 px-2">
             <Link to="/admin" onClick={onNavigate}>
               <ShieldCheck />
               {t("common.administration")}
+              <ArrowUpRight className="ml-auto text-muted-foreground" />
             </Link>
           </Button>
         )}
-        <div className="flex items-center gap-2 rounded-lg px-1 py-1">
+        <div className="flex items-center gap-1">
           <Link
             to="/settings"
             onClick={onNavigate}
             title={t("common.settings")}
-            aria-label={t("settings.account", { name: auth.username ?? t("common.operator") })}
-            className="min-w-0 flex-1 rounded-md hover:underline"
+            aria-label={t("settings.account", { name: username })}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1.5 hover:bg-sidebar-foreground/5"
           >
-            <div className="truncate text-xs font-medium">
-              {auth.username ?? t("common.operator")}
-            </div>
-            <div className="text-caption text-muted-foreground">{t("common.signedIn")}</div>
+            <span
+              aria-hidden
+              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-primary/10 text-sm font-medium text-sidebar-primary"
+            >
+              {Array.from(username)[0]?.toUpperCase()}
+            </span>
+            <span className="truncate text-sm font-medium">{username}</span>
           </Link>
           <Button
-            aria-label={theme === "dark" ? t("common.useLightTheme") : t("common.useDarkTheme")}
+            aria-label={themeLabel}
+            title={themeLabel}
             size="icon-sm"
             variant="ghost"
+            className="[&_svg]:size-4"
             onClick={toggle}
           >
             {theme === "dark" ? <Sun /> : <Moon />}
           </Button>
           <Button
             aria-label={t("common.signOut")}
+            title={t("common.signOut")}
             size="icon-sm"
+            className="[&_svg]:size-4"
             variant="ghost"
             onClick={() => {
               void api.logout().finally(() => {

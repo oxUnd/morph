@@ -211,8 +211,9 @@ export const api = {
     return request<void>("/api/logout", { method: "POST" }).catch(() => undefined);
   },
 
-  listSessions(): Promise<SessionListResponse> {
-    return request<SessionListResponse>("/api/sessions?limit=100");
+  listSessions(offset = 0, signal?: AbortSignal): Promise<SessionListResponse> {
+    const page = offset ? `&offset=${offset}` : "";
+    return request<SessionListResponse>(`/api/sessions?limit=100${page}`, { signal });
   },
 
   listCanvas(sessionId: string): Promise<CanvasResponse> {

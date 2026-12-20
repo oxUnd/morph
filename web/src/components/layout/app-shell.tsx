@@ -30,11 +30,7 @@ export function AppShell() {
   const chatToggle = (
     <div
       ref={setChatTarget}
-      className={cn(
-        "hidden empty:hidden",
-        panes?.files ? "lg:flex" : "md:flex",
-        !collapsed && "mr-1",
-      )}
+      className={cn("hidden empty:hidden", panes?.files ? "lg:flex" : "md:flex")}
     />
   );
 
@@ -47,7 +43,7 @@ export function AppShell() {
       >
         <div
           className={cn(
-            "fixed inset-y-0 left-0 z-40 w-[220px] max-w-[85vw] shrink-0 md:w-[var(--session-panel-width)] md:max-w-none transition-[translate,visibility] duration-200 ease-out md:static md:visible md:translate-x-0",
+            "fixed inset-y-0 left-0 z-40 w-[280px] max-w-[85vw] shrink-0 md:w-[var(--session-panel-width)] md:max-w-none transition-[translate,visibility] duration-200 ease-out md:static md:visible md:translate-x-0",
             open ? "translate-x-0" : "invisible -translate-x-full",
           )}
         >

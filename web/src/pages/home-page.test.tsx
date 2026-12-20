@@ -53,6 +53,104 @@ function mockSession() {
   setAuth("fixture-token", "tester");
 }
 
+it("filters the displayed titles by local day without changing the active conversation", async () => {
+  mockSession();
+  const user = userEvent.setup();
+  const daysAgo = (days: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() - days);
+    return date.setHours(12, 0, 0, 0) / 1000;
+  };
+  const base = { model: "fixture", created_at: 1 };
+  vi.mocked(api.listSessions).mockResolvedValue({
+    items: [
+      { ...base, id: "past", name: "Past", updated_at: daysAgo(7) },
+      { ...base, id: "recent", name: "Draft", updated_at: daysAgo(0) },
+      { ...base, id: "art", name: "internal", title: "Poster", updated_at: daysAgo(1) },
+      { ...base, id: "clip", name: "Clip", updated_at: daysAgo(6) },
+    ],
+    limit: 100,
+    offset: 0,
+    has_more: false,
+  });
+  const view = mount("/sessions/recent");
+  const nav = within(await screen.findByRole("navigation", { name: "Conversations" }));
+  await nav.findByRole("link", { name: "Poster" });
+  expect(nav.getAllByRole("heading").map((node) => node.textContent)).toEqual([
+    "Today",
+    "Yesterday",
+    "Last 7 days",
+    "Earlier",
+  ]);
+  expect(screen.queryByRole("link", { name: "Administration" })).toBeNull();
+  const composer = await screen.findByRole("textbox");
+  composer.textContent = "Keep this draft";
+  fireEvent.input(composer);
+  const search = screen.getByRole("searchbox", { name: "Search conversations" });
+  await user.type(search, " poST ");
+  expect(nav.getByRole("link").textContent).toBe("Poster");
+  expect(nav.getByRole("heading").textContent).toBe("Yesterday");
+  await user.keyboard("{Escape}");
+  expect(nav.getAllByRole("link")).toHaveLength(4);
+  await user.type(search, "internal");
+  expect(nav.getByRole("status").textContent).toBe("No matching conversations");
+  await user.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(document.activeElement).toBe(search);
+  expect(nav.getByRole("link", { name: "Draft" }).getAttribute("aria-current")).toBe("page");
+  expect(view.state.location.pathname).toBe("/sessions/recent");
+  expect(screen.getByRole("textbox").textContent).toBe("Keep this draft");
+});
+
+it("keeps the title filter when loading older conversations and merges overlapping pages", async () => {
+  mockSession();
+  const user = userEvent.setup();
+  const recent = { id: "recent", name: "Photo", model: "fixture", created_at: 1, updated_at: 3 };
+  vi.mocked(api.listSessions).mockImplementation(async (offset = 0) => ({
+    items: offset
+      ? [
+          { ...recent, updated_at: 2 },
+          { ...recent, id: "older", name: "Video", updated_at: 1 },
+        ]
+      : [recent],
+    limit: 100,
+    offset,
+    has_more: offset === 0,
+  }));
+  mount("/sessions/recent");
+  const nav = within(await screen.findByRole("navigation", { name: "Conversations" }));
+  await nav.findByRole("link", { name: "Photo" });
+  await user.type(screen.getByRole("searchbox"), "video");
+  expect(nav.getByRole("status")).toBeTruthy();
+  await user.click(nav.getByRole("button", { name: "Load more" }));
+  await nav.findByRole("link", { name: "Video" });
+  expect(vi.mocked(api.listSessions).mock.calls.at(-1)?.[0]).toBe(1);
+  expect(nav.getAllByRole("link")).toHaveLength(1);
+  expect(nav.queryByRole("button", { name: "Load more" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(nav.getAllByRole("link").map((node) => node.textContent)).toEqual(["Photo", "Video"]);
+});
+
+it("renames from the row menu and requires a separate delete confirmation", async () => {
+  mockSession();
+  const user = userEvent.setup();
+  const rename = vi.spyOn(api, "renameSession").mockResolvedValue(undefined);
+  const remove = vi.spyOn(api, "deleteSession").mockResolvedValue(undefined);
+  mount("/workspace");
+  await user.click(await screen.findByRole("button", { name: "Actions for recent" }));
+  const menu = within(await screen.findByRole("dialog", { name: "Actions for recent" }));
+  await user.click(menu.getByRole("button", { name: "Rename conversation" }));
+  const title = menu.getByRole("textbox", { name: "Conversation title" });
+  await user.clear(title);
+  await user.type(title, "New title{Enter}");
+  expect(rename).toHaveBeenCalledWith("recent", "New title");
+  await user.click(await menu.findByRole("button", { name: "Delete chat" }));
+  await user.click(menu.getByRole("button", { name: "Cancel delete" }));
+  expect(remove).not.toHaveBeenCalled();
+  await user.click(menu.getByRole("button", { name: "Delete chat" }));
+  await user.click(menu.getByRole("button", { name: "Confirm delete" }));
+  expect(remove).toHaveBeenCalledExactlyOnceWith("recent");
+});
+
 it("hides and restores conversations without replacing the draft and remembers the choice", async () => {
   mockSession();
   const testRouter = mount("/sessions/recent");
