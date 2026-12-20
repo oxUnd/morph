@@ -183,7 +183,7 @@ TEST_F(DirectoryPermissionTest, ReadOnlyApprovalDoesNotGrantWriteOrDelete)
 	EXPECT_EQ(access(TOOL_PATH_DELETE, file), NB_ERR_PERMISSION);
 }
 
-TEST_F(DirectoryPermissionTest, DenialGrantsNothingAndCreatesNoDirectories)
+TEST_F(DirectoryPermissionTest, NeitherDenialNorApprovalCreatesDirectories)
 {
 	std::string missing = base + "/missing";
 	verdict = TOOL_OP_DENY;
@@ -194,7 +194,10 @@ TEST_F(DirectoryPermissionTest, DenialGrantsNothingAndCreatesNoDirectories)
 	verdict = TOOL_OP_ALLOW;
 	request(all(missing));
 	ASSERT_TRUE(success());
-	EXPECT_TRUE(std::filesystem::is_directory(missing));
+	EXPECT_FALSE(std::filesystem::exists(missing));
+	verdict = TOOL_OP_DENY;
+	EXPECT_EQ(access(TOOL_PATH_WRITE, missing + "/entry"), NB_OK);
+	EXPECT_FALSE(std::filesystem::exists(missing));
 	EXPECT_EQ(approvals.size(), 2U);
 }
 

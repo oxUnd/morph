@@ -334,6 +334,7 @@ static int ext_prepare_paths(const struct ext *ex, struct sandbox_config *config
 	}
 
 	prepared.logger = ex->logger;
+	prepared.environment = ex->environment;
 	prepared.path_policy_enabled = 1;
 	sandbox_config_paths_move(&prepared, &paths);
 	prepared.permissions = ex->manifest.permissions;

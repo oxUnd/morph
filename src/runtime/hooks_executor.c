@@ -304,6 +304,8 @@ static int hook_dispatch_execute(struct hook_manager *manager, const char *event
 					options.host_execution =
 						permission_effective_access(&policy).host;
 					options.sandbox = options.host_execution ? NULL : &sandbox;
+					sandbox.environment_target = ENVIRONMENT_HOOK;
+					options.environment = sandbox.environment;
 				}
 				if (run->rc == 0)
 					run->rc = process_spawn(dispatch->processes, &options,

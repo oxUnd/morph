@@ -710,8 +710,11 @@ the file executable. Declare only the capabilities needed by the subprocess:
 `temporary_directory` and `gpu`. Named `filesystem` requires `allowed_paths`.
 `allowed_paths` also supplies readable roots; the filesystem capability adds
 write/delete authority within those roots.
-Use `allowed_env` for specific inherited variables and
-`allowed_mach_services` for required macOS services. Resource fields include
+Use `allowed_env` for specific inherited names in addition to core variables.
+With `environment` and an empty list, executable extensions inherit all
+eligible names. Protected runtime credentials and global exclusions always
+stay out. See [child environments](sandbox.md#child-environments).
+Use `allowed_mach_services` for required macOS services. Resource fields include
 `max_memory_mb`, `max_cpu_seconds`, and `max_open_files`. See `docs/sandbox.md`
 for platform behavior. Executable sandbox authority comes from the installed
 manifest, without intersecting session policy or session grants. Native code is

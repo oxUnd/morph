@@ -290,6 +290,7 @@ void config_set_defaults(struct nb_log *logger, struct config *cfg)
 	strcpy(cfg->agents.multi_agent_mode, "auto");
 	cfg->logger = logger;
 	cfg->permissions = permission_policy_default();
+	cfg->environment.filter_secrets = 1;
 	cfg->hooks_enabled = 1;
 
 	strncpy(cfg->prompt.mode, "append", sizeof(cfg->prompt.mode) - 1);
@@ -576,6 +577,55 @@ static void load_string_array(const nb_toml_value *tbl, const char *key, void *v
 		dst[value_len - 1] = '\0';
 	}
 	*out_count = count;
+}
+
+int config_protect_environment(const struct config *cfg, struct permission_environment *env)
+{
+	if (!cfg || !env)
+		return NB_ERR_INVAL;
+
+	const struct config_models *models = &cfg->models;
+	const char *const names[] = {
+		models->text.api_key_env, models->approval.api_key_env, models->vision.api_key_env,
+		models->audio.api_key_env, models->image.api_key_env, models->video.api_key_env,
+		cfg->database.url_env
+	};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		int rc = permission_environment_protect(env, names[i]);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	for (int i = 0; i < cfg->mcp.server_count; i++) {
+		int rc = permission_environment_protect(env,
+			cfg->mcp.servers[i].http_auth_token_env);
+		if (rc != NB_OK)
+			return rc;
+	}
+
+	return NB_OK;
+}
+
+/* Collect option credentials before a session selects a different model. */
+static int protect_model_options(const nb_toml_value *model, struct permission_environment *env)
+{
+	for (size_t i = 0; i < CONFIG_MODEL_KIND_COUNT; i++) {
+		const nb_toml_value *entry =
+			nb_toml_table_get_cstr(model, config_model_type_name(i));
+		const nb_toml_value *keys = nb_toml_table_get_cstr(entry, "models");
+		for (size_t j = 0; j < nb_toml_array_size(keys); j++) {
+			const char *key = nb_toml_string(nb_toml_array_get(keys, j)).ptr;
+			const nb_toml_value *option = nb_toml_table_get_cstr(entry, key);
+			const nb_toml_value *name = nb_toml_table_get_cstr(option, "api_key_env");
+			if (name) {
+				int rc = permission_environment_protect(env, nb_toml_string(name).ptr);
+				if (rc != NB_OK)
+					return rc;
+			}
+		}
+	}
+
+	return NB_OK;
 }
 
 static void migrate_legacy_sync_includes(struct config *cfg)
@@ -957,6 +1007,21 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 			   nb_toml_table_get_cstr(react, "hitl_auto_approve_readonly") ||
 			   nb_toml_table_get_cstr(react, "hitl_auto_approve_media")));
 	const nb_toml_value *permissions = table_path(tbl, "permissions");
+	const nb_toml_value *environment = table_path(tbl, "permissions.environment");
+	if (environment) {
+		struct permission_environment *env = &cfg->environment;
+		char inherit[16] = "all";
+		CFG_STR(environment, "inherit", inherit);
+		env->inherit = !strcmp(inherit, "none") ? ENVIRONMENT_NONE :
+			!strcmp(inherit, "core") ? ENVIRONMENT_CORE : ENVIRONMENT_ALL;
+		CFG_BOOL(environment, "filter_secrets", env->filter_secrets);
+		load_string_array(environment, "exclude", env->exclude, &env->exclude_count,
+				  ENVIRONMENT_PATTERN_MAX, ENVIRONMENT_PATTERN_SIZE);
+		load_string_array(environment, "include_only", env->include_only,
+				  &env->include_only_count, ENVIRONMENT_PATTERN_MAX,
+				  ENVIRONMENT_PATTERN_SIZE);
+	}
+
 	if (permissions) {
 		char access[32] = "workspace";
 		char approval[32] = "on_request";
@@ -1108,6 +1173,8 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 			CFG_STR(srv, "name", ms->name);
 			CFG_STR(srv, "transport", ms->transport);
 			CFG_STR(srv, "command", ms->command);
+			load_string_array(srv, "env_vars", ms->env_vars, &ms->env_vars_count,
+					  MCP_ENV_MAX, sizeof(ms->env_vars[0]));
 			CFG_STR(srv, "url", ms->http_url);
 			CFG_STR(srv, "auth_token_env", ms->http_auth_token_env);
 			CFG_STR(srv, "protocol_version", ms->protocol_version);
@@ -1182,7 +1249,13 @@ int config_load(struct nb_log *logger, struct config *cfg, const char *path)
 			budget->reminder_at_remaining_tokens[i] =
 				(int)nb_toml_integer(nb_toml_array_get(reminders, (size_t)(i)));
 	}
+	int env_rc = config_protect_environment(cfg, &cfg->environment);
+	if (env_rc == NB_OK)
+		env_rc = protect_model_options(model_tbl, &cfg->environment);
+
 	nb_toml_cleanup(&parsed);
+	if (env_rc != NB_OK)
+		return env_rc;
 
 	config_expand_paths(cfg);
 

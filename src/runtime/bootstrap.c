@@ -471,9 +471,6 @@ static int runtime_discover_skills(struct runtime_bootstrap_profile *profile)
 
 int runtime_bootstrap_tools(struct runtime_bootstrap_profile *profile)
 {
-	nb_buf skill_dir_buffer NB_CLEANUP(nb_buf_destroy) = {0};
-	int skill_dir_status = NB_OK;
-
 	struct config *config;
 	struct tool_context *tctx;
 	struct runtime_models *models;
@@ -493,6 +490,11 @@ int runtime_bootstrap_tools(struct runtime_bootstrap_profile *profile)
 	}
 	tctx = *profile->tool_context;
 	profile->tools->permission_context = tctx;
+	rc = config_protect_environment(config, &config->environment);
+	if (rc != NB_OK)
+		return rc;
+
+	tool_context_set_environment(tctx, &config->environment);
 	rc = tool_context_set_permission_policy(tctx, &config->permissions);
 	if (rc != 0)
 		return rc;
@@ -541,25 +543,22 @@ int runtime_bootstrap_tools(struct runtime_bootstrap_profile *profile)
 				return rc;
 		}
 	}
-	if (config->skill.dir[0]) {
-		char *dir = ((skill_dir_status = nb_path_expand(&skill_dir_buffer,
-								config->skill.dir, NULL)) == NB_OK
-				     ? strdup(nb_buf_cstr(&skill_dir_buffer))
-				     : NULL);
 
-		if (!dir)
-			return skill_dir_status != NB_OK ? skill_dir_status : NB_ERR_NOMEM;
-		rc = nb_file_mkdir(dir, true, NULL);
-		if (rc == 0)
-			rc = tool_context_add_builtin_path(tctx, TOOL_PATH_READ, dir);
-		if (rc == 0)
-			rc = tool_context_add_builtin_path(tctx, TOOL_PATH_WRITE, dir);
-		if (rc == 0)
-			rc = tool_context_add_builtin_path(tctx, TOOL_PATH_DELETE, dir);
-		free(dir);
-		if (rc != 0)
+	if (config->skill.dir[0]) {
+		nb_buf dir NB_CLEANUP(nb_buf_destroy) = {0};
+		rc = nb_path_expand(&dir, config->skill.dir, NULL);
+		if (rc != NB_OK)
+			return rc;
+
+		rc = nb_path_absolute(&dir, nb_buf_cstr(&dir), NULL);
+		if (rc != NB_OK)
+			return rc;
+
+		rc = tool_context_add_builtin_directory(tctx, nb_buf_cstr(&dir));
+		if (rc != NB_OK)
 			return rc;
 	}
+
 	runtime_query_tools_init(profile->tools);
 	if (config->models.vision.model[0] && models->vision)
 		img_qa_init(profile->tools, models->vision, tctx);

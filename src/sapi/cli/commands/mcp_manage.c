@@ -29,6 +29,8 @@ struct cli_mcp_manage_mcp_options {
 	const char *config;
 	const char *env[MCP_ENV_MAX];
 	int env_count;
+	const char *env_vars[MCP_ENV_MAX];
+	int env_vars_count;
 	int command_index;
 	int replace;
 };
@@ -42,6 +44,7 @@ static void cli_mcp_manage_mcp_usage(void)
 	      "  list | get NAME | remove NAME | test NAME\n"
 	      "Options:\n"
 	      "  --env KEY=VALUE             Repeatable stdio environment\n"
+	      "  --env-var NAME              Forward a stdio variable by name (repeatable)\n"
 	      "  --auth-token-env NAME       HTTP token environment variable\n"
 	      "  --bearer-token-env-var NAME Alias for --auth-token-env\n"
 	      "  --transport stdio|http     Default: stdio (http with --url)\n"
@@ -53,6 +56,7 @@ static void cli_mcp_manage_mcp_usage(void)
 
 enum cli_mcp_manage_mcp_option_id {
 	CLI_MCP_MANAGE_MCP_OPTION_URL = 256,
+	CLI_MCP_MANAGE_MCP_OPTION_ENV_VAR,
 	CLI_MCP_MANAGE_MCP_OPTION_TOKEN_ENV,
 	CLI_MCP_MANAGE_MCP_OPTION_REPLACE,
 	CLI_MCP_MANAGE_MCP_OPTION_SCOPE,
@@ -64,6 +68,7 @@ static const struct option cli_mcp_manage_long_options[] = {
 	{"auth-token-env", required_argument, NULL, CLI_MCP_MANAGE_MCP_OPTION_TOKEN_ENV},
 	{"bearer-token-env-var", required_argument, NULL, CLI_MCP_MANAGE_MCP_OPTION_TOKEN_ENV},
 	{"env", required_argument, NULL, 'e'},
+	{"env-var", required_argument, NULL, CLI_MCP_MANAGE_MCP_OPTION_ENV_VAR},
 	{"replace", no_argument, NULL, CLI_MCP_MANAGE_MCP_OPTION_REPLACE},
 	{"scope", required_argument, NULL, CLI_MCP_MANAGE_MCP_OPTION_SCOPE},
 	{"config", required_argument, NULL, 'c'},
@@ -106,6 +111,17 @@ static int cli_mcp_manage_mcp_parse(int argc, char **argv, const char *path,
 			break;
 		case 't':
 			options->transport = optarg;
+			break;
+		case CLI_MCP_MANAGE_MCP_OPTION_ENV_VAR:
+			if (options->env_vars_count == MCP_ENV_MAX)
+				return NB_ERR_TOO_BIG;
+
+			if (!optarg[0] || strlen(optarg) >= ENVIRONMENT_NAME_SIZE ||
+			    !nb_str_is_alnum(nb_str_from_cstr(optarg), "_") ||
+			    (optarg[0] >= '0' && optarg[0] <= '9'))
+				return NB_ERR_INVAL;
+
+			options->env_vars[options->env_vars_count++] = optarg;
 			break;
 		case 'e':
 			if (options->env_count == MCP_ENV_MAX)
@@ -153,7 +169,7 @@ static int cli_mcp_manage_mcp_parse(int argc, char **argv, const char *path,
 
 	if (strcmp(options->action, "add") != 0 &&
 	    (options->url || options->transport || options->token_env || options->env_count ||
-	     options->replace || options->command_index))
+	     options->env_vars_count || options->replace || options->command_index))
 		return NB_ERR_INVAL;
 
 	if (strcmp(options->action, "list") == 0 && options->name)
@@ -199,6 +215,7 @@ static int cli_mcp_manage_mcp_build(const struct cli_mcp_manage_mcp_options *opt
 
 	if (strcmp(transport, "http") == 0) {
 		if (!options->url || options->command_index || options->env_count ||
+		    options->env_vars_count ||
 		    (strncmp(options->url, "https://", 8) != 0 &&
 		     strncmp(options->url, "http://", 7) != 0) ||
 		    strlen(options->url) >= PATH_MAX)
@@ -239,6 +256,18 @@ static int cli_mcp_manage_mcp_build(const struct cli_mcp_manage_mcp_options *opt
 				nb_buf_append_cstr(buffer, ", ");
 
 			cli_mcp_manage_mcp_quote(buffer, argv[i]);
+		}
+
+		nb_buf_append_cstr(buffer, "]\n");
+	}
+
+	if (options->env_vars_count) {
+		nb_buf_append_cstr(buffer, "env_vars = [");
+		for (int i = 0; i < options->env_vars_count; i++) {
+			if (i)
+				nb_buf_append_cstr(buffer, ", ");
+
+			cli_mcp_manage_mcp_quote(buffer, options->env_vars[i]);
 		}
 
 		nb_buf_append_cstr(buffer, "]\n");
@@ -468,6 +497,13 @@ static int cli_mcp_manage_mcp_read_command(struct nb_log *logger,
 				}
 			}
 
+			const nb_toml_value *vars = nb_toml_table_get_cstr(server, "env_vars");
+			for (size_t j = 0; j < nb_toml_array_size(vars); j++) {
+				const nb_toml_value *entry = nb_toml_array_get(vars, j);
+				if (nb_toml_type_of(entry) == NB_TOML_STRING)
+					printf("Forwarded environment: %s\n", nb_toml_string(entry).ptr);
+			}
+
 			if (nb_toml_type_of(env) == NB_TOML_TABLE) {
 				for (size_t j = 0; j < nb_toml_table_size(env); j++)
 					printf("Env: %s=<redacted>\n",
@@ -497,10 +533,14 @@ static int cli_mcp_manage_mcp_read_command(struct nb_log *logger,
 			rc = runtime_mcp_server_config_from_config(&config->mcp.servers[i],
 								   &connection);
 
-		free(config);
-		if (rc != 0)
+		if (rc != 0) {
+			free(config);
 			return rc;
+		}
+
+		connection.environment = &config->environment;
 		rc = mcp_test_connection(&connection, message, sizeof(message));
+		free(config);
 		printf("%s: %s\n", nb_toml_string(name).ptr, message);
 		return rc;
 	}

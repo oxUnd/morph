@@ -589,6 +589,59 @@ args = ["-y", "other-server"]
 	EXPECT_EQ(cfg.mcp.servers[1].connect_timeout, 0);
 }
 
+TEST_F(ConfigTest, EnvironmentPolicyProtectsCustomCredentialNamesAndModelOptions)
+{
+	const char *text =
+		"[permissions.environment]\ninherit='core'\nfilter_secrets=false\n"
+		"exclude=['LC_PRIVATE*']\ninclude_only=['path','lc_*']\n"
+		"[database]\nurl_env='DB_LOCATION'\n"
+		"[model.text]\napi_key_env='FIRST'\nmodels=['other']\n"
+		"[model.text.other]\nmodel='other'\napi_key_env='SECOND'\n"
+		"[[mcp.servers]]\nname='remote'\ntransport='http'\n"
+		"url='https://example.invalid'\nauth_token_env='REMOTE'\n"
+		"[[mcp.servers]]\nname='local'\ntransport='stdio'\n"
+		"command='test'\nenv_vars=['LOCAL_TOKEN']\n";
+	ASSERT_EQ(nb_file_write_all(config_path, text, strlen(text), nullptr), NB_OK);
+	auto cfg = std::make_unique<struct config>();
+	ASSERT_EQ(config_load(nullptr, cfg.get(), config_path), NB_OK);
+	auto &env = cfg->environment;
+	EXPECT_EQ(env.inherit, ENVIRONMENT_CORE);
+	EXPECT_FALSE(env.filter_secrets);
+	EXPECT_EQ(cfg->mcp.servers[1].env_vars_count, 1);
+	EXPECT_STREQ(cfg->mcp.servers[1].env_vars[0], "LOCAL_TOKEN");
+	struct environment_request request = {};
+	request.policy = &env;
+	EXPECT_TRUE(permission_environment_allows(&request, "PATH", "bin"));
+	EXPECT_TRUE(permission_environment_allows(&request, "LC_MESSAGES", "C"));
+	EXPECT_FALSE(permission_environment_allows(&request, "HOME", "/home"));
+	EXPECT_FALSE(permission_environment_allows(&request, "LC_PRIVATE", "no"));
+	env.include_only_count = 0;
+	EXPECT_FALSE(permission_environment_allows(&request, "CUSTOM", "test"));
+	env.inherit = ENVIRONMENT_NONE;
+	EXPECT_FALSE(permission_environment_allows(&request, "PATH", "bin"));
+	env.inherit = ENVIRONMENT_ALL;
+	EXPECT_TRUE(permission_environment_allows(&request, "CUSTOM_TOKEN", "test"));
+	for (const char *name : {"DB_LOCATION", "FIRST", "SECOND", "REMOTE", "MORPH_API_KEY"})
+		EXPECT_FALSE(permission_environment_allows(&request, name, "test")) << name;
+}
+
+TEST(ConfigValidationTest, RejectsMalformedEnvironmentPolicies)
+{
+	for (const char *field : {"inherit='invalid'", "filter_secrets=5", "exclude=['']",
+				"include_only=['K=V']", "exclude=[true]"}) {
+		struct config_validation_error error = {};
+		std::string text = std::string("[permissions.environment]\n") + field;
+		EXPECT_EQ(config_validate_text(text.c_str(), &error), MORPH_ERR_CONFIG) << field;
+	}
+
+	for (const char *field : {"env_vars=['*']", "env_vars=['K=V']", "env_vars=['']"}) {
+		struct config_validation_error error = {};
+		std::string text = "[[mcp.servers]]\nname='t'\ntransport='stdio'\ncommand='t'\n";
+		text += field;
+		EXPECT_EQ(config_validate_text(text.c_str(), &error), MORPH_ERR_CONFIG) << field;
+	}
+}
+
 TEST(ConfigValidationTest, ValidatesTextWithoutLoadingRuntime)
 {
 	struct config_validation_error error = {};

@@ -68,8 +68,8 @@ MORPH_TEST_HOST_AUTOMATION=1 build/bin/morph-tests --gtest_filter=ExecToolTest.L
    self-only `/proc`; explicit `process_info` follows the host's `/proc` DAC
    because morph does not create a PID namespace.
 6. macOS runtime Mach lookup and registration support host applications.
-7. Temporary-directory access is explicit. The exec frontend additionally
-   grants built-in tool cache paths; other sandbox callers do not inherit them.
+7. Temporary-directory access follows the shared trusted-root policy. Package
+   caches and third-party configuration directories have no implicit grants.
 8. Child processes close all inherited file descriptors above stderr before
    entering the sandbox. Path policies cannot revoke access through a file
    descriptor that was opened by the parent.
@@ -100,7 +100,7 @@ Available names:
 | `network` | Direct socket networking |
 | `filesystem` | Write access to the required `allowed_paths` list |
 | `exec` | Execute child programs and use their required runtime paths |
-| `environment` | Preserve the full environment when `allowed_env` is empty |
+| `environment` | Inherit all eligible variables when `allowed_env` is empty, subject to protected names and global exclusions |
 | `pty` | Allocate pseudoterminals and perform PTY ioctls |
 | `process_info` | Same-sandbox inspection on macOS; full host-DAC `/proc` view on Linux |
 | `ipc` | Use POSIX semaphores and shared memory |
@@ -164,28 +164,30 @@ deletion use the original workspace, output directory, active profile and
 approved additional paths. Changing a command's cwd never grants it write access.
 A read grant is independent from a write or delete grant.
 
-In `read_only`, the project, tool caches, metadata and shared temporary roots
-receive no default write/delete rights. Each exec runtime retains isolated
-scratch space. Additional write/delete authority can be requested explicitly;
-ordinary workspace grants are not reused as read-only upgrades. In `workspace`,
-built-in toolchain/cache and temporary roots retain their existing behavior.
-When the original workspace contains a `.git` file (a linked worktree), its git
-metadata directory is added for writes/deletions only outside read-only mode.
+In `read_only`, the project, metadata and shared temporary roots receive no
+default write/delete rights. Each exec runtime retains isolated scratch space.
+Additional write/delete authority can be requested explicitly. Ordinary workspace
+grants are not reused as read-only upgrades. When the original workspace contains
+a `.git` file (a linked worktree), its git metadata directory is added for writes
+and deletions only outside read-only mode.
 
-Exec adds shared directories and toolchain paths from
-`src/sandbox/tool_paths.c` on both macOS and Linux. Directory rules receive
-read, write, and delete permissions, including executable installation,
-configuration updates, atomic replacement, and lock cleanup. The parent creates
-missing directories before spawning the sandboxed process. Supported absolute
-environment overrides are resolved before environment filtering. GOPATH,
-JULIA_DEPOT_PATH, R_LIBS_USER, CONDA_PKGS_DIRS, and CONDA_ENVS_PATH accept
-colon-separated lists; empty and relative entries are skipped. Paths resolving
-to HOME or its ancestors are not granted. Unavailable directories are skipped.
+Preparing a tool context or a sandbox does not create directories for package
+managers, SDKs, AI tools or XDG settings. Existing paths, environment overrides
+and path lists such as `GOPATH` confer no authority. File tools and sandboxed
+commands share the same directory policy. Runtime setup still registers the
+configured `[skill].dir` when specified. Skill discovery alone does not grant
+commands access to a user skill directory.
 
-Runtime startup registers the same resolved presets with tool-context path
-approval even when exec is disabled. An explicit `skill.dir` is included too. Reads, writes, deletions, and explicit `request_permissions` requests
-inside these roots are evaluated against the effective access boundary. Read Only has no default project or tool-cache write grant. Built-in paths use a dynamic collection
-independent of user grant limits. Exec merges all matching scoped, persistent,
+For transient packages use a cache under an allowed temporary root. For a
+persistent cache outside the allowed roots, request its specific directory
+with `request_permissions`. A write request may name a missing directory.
+Approving it records the grant without creating any directory. The tool
+initializes its cache when it runs. On macOS, Seatbelt can allow the exact
+missing path if its parent exists. Linux Landlock requires an existing root
+when the child starts. Choose a subdirectory of an existing writable root
+for a new cache on Linux. Neither platform grants the parent implicitly.
+
+Exec merges all matching scoped, persistent,
 profile, and built-in grants dynamically for each operation; bounded compatibility APIs report
 `NB_ERR_NO_SPACE` instead of silently dropping paths. Profile write/delete roots are
 recognized by built-in file tools as well. File write and delete session grants are
@@ -234,48 +236,14 @@ collects known program names; runtime-expanded commands additionally require the
 shown for approval. Workspace and temporary-directory commands retain their
 existing automatic approval behavior; syntax errors remain rejected.
 
-The built-in families include:
-
-- Shared XDG cache/config/data/state roots, `~/.local/bin`, `~/.local/lib`,
-  `~/.local/include`, `~/.local/etc`, and existing `XDG_RUNTIME_DIR`.
-- Skills in `~/.morph/skills` and `~/.agents/skills`; other files in their
-  parent directories do not inherit these grants.
-- Codex, Claude Code, Gemini CLI, Continue, Cursor, Aider, OpenCode, Ollama,
-  LM Studio, GPT4All (macOS), Hugging Face, ModelScope, PyTorch, vLLM, Triton,
-  and explicit tokenizer/model-cache overrides. Full AI tool directories
-  include sessions, configuration, credentials, and installed skills. Project
-  skill directories are already covered by their workspace permissions.
-- Node/npm/pnpm/Yarn/Corepack, Bun, Deno, nvm, Volta, fnm, and user npm prefixes.
-- Cargo/rustup, Go workspaces and installed tools, Gradle/Maven/Ivy/SBT/SDKMAN,
-  .NET/NuGet, Python/uv/pipx/pyenv/Conda/Mamba, Ruby/Bundler/rbenv/RVM,
-  Composer, Julia, R, Haskell, Elixir, Clojure, Dart, and Android SDK/AVD.
-- Conan/vcpkg/xmake/CMake, asdf/mise, build and compiler caches, browser testing,
-  Docker Buildx state, editor extension directories, TeX, and model caches.
-- HTTPie, aria2, lftp, SSH control sockets in `~/.ssh/controlmasters`, Helm and
-  kubectl caches, Pulumi, Ansible, and an explicit Terraform plugin cache.
-- On macOS, `~/Library/Caches`, `~/Library/Python`, `~/Library/R`, `~/Library/pnpm`,
-  `~/Library/Android/sdk`, selected fnm/Coursier Application Support directories,
-  SwiftPM state, `~/Library/Developer` (CoreSimulator, Xcode archives,
-  DerivedData and device support), `/Library/Developer`, provisioning profiles
-  under `~/Library/MobileDevice`, Xcode Application Support and device logs.
-
-`~/.cache`, `~/.config`, `~/.local/share`, and `~/.local/state` remain writable
-alongside absolute XDG overrides. Whole toolchain directories include any
-configuration and credentials stored inside them. No whole HOME or Library
-permission is implied. Rules are built in; there is no extra configuration.
-
-`/dev/tty` receives read/write access without deletion rights. `/tmp`,
+In `workspace`, the `/dev/tty` device receives read/write access without
+deletion rights. `/tmp`,
 `/var/tmp`, and an existing absolute `$TMPDIR` follow the temporary-directory
 capability on both platforms. A custom TMPDIR resolving to HOME, its ancestors,
 or `/` is ignored. macOS also grants its native per-user temporary directory.
 
-Other home paths, system installation prefixes, SSH keys/known_hosts, and daemon
-sockets still need explicit grants. In particular, a directory preset does not
-make root-level files such as `~/.npmrc` or `~/.wget-hsts` writable. Network,
-listener, and privileged socket capabilities remain independent of filesystem
-permissions. The source table is the authoritative list of supported paths and
-environment overrides; arbitrary project/tool configuration is not executed to
-discover additional directories.
+Network, listener and privileged socket capabilities remain independent of
+filesystem permissions.
 
 Sandboxed `exec` calls request direct networking with the per-call `network`
 boolean. The shared policy checks that request. The legacy `[exec].network`
@@ -297,10 +265,31 @@ posting, device ioctls and signals to processes accessible to the current user.
 Filesystem paths and network policy continue to apply. Other sandbox callers
 retain the baseline policy unless they explicitly enable this runtime.
 
-Exec also enables IPC and inherits the host environment, including Android,
-Java, Xcode and simulator settings. Environment inheritance includes credentials
-present in the parent process. macOS privacy consent, code-signing entitlements,
-Keychain authorization and administrator privileges are still enforced by the OS.
+Exec also enables IPC. Toolchain variables such as Android, Java, Xcode and
+simulator settings survive the default environment policy when they do not
+match secret filters. macOS privacy consent, code-signing entitlements,
+Keychain authorization and administrator privileges remain OS decisions.
+
+## Child environments
+
+The shared filter in `src/permission/environment.c` runs before child code.
+Filtering failures stop launch. Runtime service variables and configured
+credential names stay in the parent. Explicit exclusions also apply across
+targets. The development runtime no longer grants unrestricted inheritance.
+
+| Child | Source of inherited names |
+| --- | --- |
+| Shell, background, monitor | Configured inheritance and name patterns. The secret heuristic applies outside Full, including approved host calls. |
+| Dynamic JS runner | Same settings with the configured secret heuristic in every mode. Runner settings are installed after filtering. |
+| Shell hook | Core environment plus the runtime hook marker. |
+| Stdio MCP server | Core environment plus exact `env_vars` names, then literal `env` overrides. |
+| Executable extension or guardrail | Core plus manifest `allowed_env` names, or all eligible names with `environment` and no list. |
+
+The parent captures temporary roots before filtering. An inherited invalid
+`TMPDIR` is omitted. Scoped scratch variables are installed after filtering.
+Neither an included variable nor its value authorizes a filesystem path.
+The filter covers inheritance only. Applications can read permitted files
+or set their own variables after launch. See `morph.txt`, `*morph-environment*`.
 
 Background exec sessions default to no timeout. An explicit `timeout_ms` still
 limits them; foreground commands retain the configured default. Background

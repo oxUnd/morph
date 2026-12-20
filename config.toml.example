@@ -331,6 +331,15 @@ reviewer = "user"
 # The automatic reviewer uses an independent text-model client, with a 30-second
 # deadline. Optionally configure [model.approval] like [model.text].
 
+# Commands and dynamic tools inherit all, core or none of the parent environment.
+# Full shell commands skip heuristic secret filtering. Protected names and
+# explicit exclusions still apply. These settings never authorize paths or network.
+[permissions.environment]
+inherit = "all"
+filter_secrets = true
+exclude = []       # Case-insensitive name patterns, e.g. ["AWS_*", "CI_?"]
+include_only = []  # Optional final filter, e.g. ["PATH", "HOME", "LANG", "LC_*"]
+
 [react]
 max_iterations      = 2048
 tool_timeout_seconds  = 300
@@ -654,7 +663,8 @@ dir = ""
 # transport = "stdio"
 # command   = "npx"
 # args      = ["-y", "@modelcontextprotocol/server-github"]
-# env       = { GITHUB_PERSONAL_ACCESS_TOKEN = "ghp_xxx" }
+# env_vars  = ["GITHUB_PERSONAL_ACCESS_TOKEN"]  # Forward by name from the parent
+# env       = { MODE = "production" }          # Literal, overrides a forwarded value
 #
 # Example: Remote HTTP server
 # [[mcp.servers]]

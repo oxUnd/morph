@@ -8,7 +8,6 @@
 #include "config/config.h"
 #include "exec/process.h"
 #include "sandbox.h"
-#include "sandbox/tool_paths.h"
 #include "sandbox/permission.h"
 #include "path_policy.h"
 #include "permission/command_analysis.h"
@@ -655,6 +654,10 @@ static int exec_run_command(const char *args_json, struct tool_result *result,
 		write_paths[write_path_count++] = git_dir;
 		delete_paths[delete_path_count++] = git_dir;
 	}
+
+	if (!runtime->tool_context && !readonly && tool_terminal_available())
+		write_paths[write_path_count++] = TOOL_TERMINAL_PATH;
+
 	sandbox.path_policy_enabled = 1;
 	sandbox.read_all = 1;
 	sandbox.read_paths = read_paths;
@@ -680,7 +683,8 @@ static int exec_run_command(const char *args_json, struct tool_result *result,
 		rc = sandbox_permission_prepare(runtime->tool_context, principal, runtime->scratch,
 						&sandbox);
 	else if (rc == 0)
-		rc = sandbox_prepare_tool_paths(&sandbox);
+		rc = sandbox_prepare_temporary_paths(&sandbox, NULL);
+
 	if (rc == 0 && scoped_readonly) {
 		rc = agent_control_shell_scope_copy(result->runtime->agents,
 			result->runtime->agent_id, runtime->scratch, &agent_scope);
@@ -707,6 +711,8 @@ static int exec_run_command(const char *args_json, struct tool_result *result,
 	sandbox.logger = tool_context_logger_borrow(runtime->tool_context);
 	options.logger = sandbox.logger;
 	options.sandbox = host ? NULL : &sandbox;
+	options.environment = sandbox.environment;
+	options.full_environment = policy.access == PERMISSION_FULL;
 	options.temp_dir = agent_scope.scratch;
 	options.cancelled = process_wait_cancelled;
 	options.cancel_data = (void *)result->runtime;
@@ -1067,6 +1073,8 @@ int exec_tool_init(struct tool_registry *reg, struct tool_context *tctx,
 		  "Use network=true for commands needing sockets when network access is not "
 		  "already available. Full Access uses host execution by default. "
 		  "macOS privacy consent still applies. Do not silently retry in host mode. "
+		  "For package caches outside granted roots, use a temporary cache or "
+		  "request_permissions for the specific directory before running the command. "
 		  "For error.code=sandbox_denied, request the smallest additional capability "
 		  "and retry the exact command. Background sessions have no default timeout; "
 		  "set timeout_ms to limit them. Use background to wait, inspect, or stop "

@@ -18,10 +18,16 @@ extern "C" {
 #define TOOL_CONTEXT_CLI_NAME_MAX 256
 
 #include "permission/permission.h"
+#include "permission/environment.h"
 
 struct db;
 
 struct tool_context;
+
+/* Set during bootstrap before publishing tools. Immutable until context destruction. */
+void tool_context_set_environment(struct tool_context *context,
+				  const struct permission_environment *policy);
+const struct permission_environment *tool_context_environment_borrow(const struct tool_context *ctx);
 
 struct tool_path_snapshot {
 	char **paths;
@@ -72,6 +78,8 @@ int tool_context_default_timeout(const struct tool_context *tctx);
 /* Built-in policy paths are independent of bounded user approval grants. */
 int tool_context_add_builtin_path(struct tool_context *tctx,
 				 enum tool_path_op op, const char *path);
+/* Register a trusted directory for all path operations without creating it. */
+int tool_context_add_builtin_directory(struct tool_context *tctx, const char *path);
 int tool_context_authorize_path(struct tool_context *tctx,
 				enum tool_path_op op, const char *path,
 				char *resolved, size_t resolved_size);
@@ -100,7 +108,7 @@ int tool_context_command_principal(const char *command, char *out,
 				   size_t out_size);
 int tool_context_grant_write_access(
 	struct tool_context *tctx, const char *principal, const char *path,
-	int create, enum tool_operation_verdict verdict,
+	int allow_missing, enum tool_operation_verdict verdict,
 	char *resolved, size_t resolved_size);
 int tool_context_request_write_access(struct tool_context *tctx,
 				      const char *principal,

@@ -8,6 +8,7 @@ extern "C" {
 #include "models/reference_limits.h"
 #include <limits.h>
 #include "permission/permission.h"
+#include "permission/environment.h"
 #include "tool_concurrency_spec.h"
 
 
@@ -275,6 +276,8 @@ struct config_mcp_server {
 	char env_keys[MCP_ENV_MAX][64];
 	char env_vals[MCP_ENV_MAX][MCP_ENV_VAL_MAX];
 	int env_count;
+	char env_vars[MCP_ENV_MAX][64];
+	int env_vars_count;
 	/* http */
 	char http_url[PATH_MAX];
 	char http_auth_token_env[64];
@@ -352,6 +355,7 @@ struct config_concurrency {
 };
 
 struct config {
+	struct permission_environment environment;
 	struct permission_policy permissions;
 	int permissions_explicit;
 	struct nb_log *logger;
@@ -421,6 +425,7 @@ int config_validate_file_with_warnings(const char *path,
 	config_validation_warning_fn warning_fn, void *warning_user_data);
 /* Returns a malloc-owned semantic inventory as JSON; the caller must free it. */
 char *config_describe_text_copy(const char *text, struct config_validation_error *error);
+int config_protect_environment(const struct config *cfg, struct permission_environment *env);
 void config_set_defaults(struct nb_log *logger, struct config *cfg);
 void config_print(const struct config *cfg);
 

@@ -93,6 +93,13 @@ nb_status permission_temporary_paths_collect(struct permission_temporary_paths *
 	return NB_OK;
 }
 
+int permission_temporary_directory_valid(const char *path, const char *home)
+{
+	struct permission_temporary_paths roots
+		NB_CLEANUP(permission_temporary_paths_cleanup) = {0};
+	return temporary_root_add(&roots, path, home, 1) == NB_OK && roots.count != 0;
+}
+
 int permission_temporary_path_is_default(const char *path)
 {
 	struct permission_temporary_paths paths NB_CLEANUP(permission_temporary_paths_cleanup) = {

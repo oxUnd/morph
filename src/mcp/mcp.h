@@ -64,6 +64,7 @@ struct mcp_prompt_desc {
 
 /* One MCP server configuration */
 struct mcp_server_config {
+	const struct permission_environment *environment;
 	struct nb_log *logger;
 	char name[MCP_NAME_MAX];
 	enum mcp_transport_type transport;
@@ -74,6 +75,8 @@ struct mcp_server_config {
 	char env_keys[MCP_ENV_MAX][64];
 	char env_vals[MCP_ENV_MAX][MCP_ENV_VAL_MAX];
 	int env_count;
+	char env_vars[MCP_ENV_MAX][64];
+	int env_vars_count;
 	/* http */
 	char http_url[PATH_MAX];
 	char http_auth_token_env[64];

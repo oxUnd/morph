@@ -55,6 +55,7 @@ struct ext_manifest {
 };
 
 struct ext {
+	const struct permission_environment *environment;
 	struct nb_log *logger;
 	struct ext_manifest manifest;
 	char path[PATH_MAX];

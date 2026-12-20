@@ -584,7 +584,8 @@ TEST_F(RuntimeFacadeTest, PathPoliciesAndCustomSkillsLoadWithoutExec)
 	std::string skills = directory + "-skills";
 	std::string trusted = directory + "-trusted";
 	std::filesystem::create_directories(trusted);
-	WriteConfig("[memory]\nenabled=false\n[skill]\ndir=\"" + skills +
+	auto relative_skills = std::filesystem::relative(skills).string();
+	WriteConfig("[memory]\nenabled=false\n[skill]\ndir=\"" + relative_skills +
 		"\"\n[react.permissions]\nactive_profile=\"test\"\n"
 		"[[react.permission_profiles]]\nname=\"test\"\nwrite_paths=[\"" + trusted + "\"]\n");
 	struct State { std::string skills; std::string trusted; bool called = false; } state;
@@ -599,11 +600,12 @@ TEST_F(RuntimeFacadeTest, PathPoliciesAndCustomSkillsLoadWithoutExec)
 		auto *state = static_cast<State *>(data);
 		state->called = true;
 		EXPECT_EQ(tool_borrow(tools, "exec"), nullptr);
-		EXPECT_GT(tctx->builtin_paths.len, 32u);
+		EXPECT_FALSE(std::filesystem::exists(state->skills));
 		EXPECT_EQ(tool_context_authorize_path(tctx, TOOL_PATH_WRITE,
 			(state->skills + "/SKILL.md").c_str(), NULL, 0), 0);
 		EXPECT_EQ(tool_context_authorize_path(tctx, TOOL_PATH_WRITE,
 			(state->trusted + "/config").c_str(), NULL, 0), 0);
+		EXPECT_FALSE(std::filesystem::exists(state->skills));
 		/* Temp directories have an independent built-in delete grant. A write
 		 * profile must not populate the configured delete roots. */
 		EXPECT_EQ(tctx->exec_profile_delete_dirs_count, 0);

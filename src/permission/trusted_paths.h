@@ -25,6 +25,8 @@ nb_status permission_temporary_paths_collect(struct permission_temporary_paths *
 					     const char *temporary, const char *home);
 void permission_temporary_paths_cleanup(struct permission_temporary_paths *paths);
 int permission_temporary_path_is_default(const char *path);
+/* Validate an inherited location without granting access or creating a directory. */
+int permission_temporary_directory_valid(const char *path, const char *home);
 
 #ifdef __cplusplus
 }

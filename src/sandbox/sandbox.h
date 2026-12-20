@@ -3,6 +3,7 @@
 
 #include <nb/vec.h>
 #include "permission/trusted_paths.h"
+#include "permission/environment.h"
 #include <nb/cleanup.h>
 
 struct nb_log;
@@ -27,6 +28,8 @@ struct sandbox_path_set {
 };
 
 struct sandbox_config {
+	const struct permission_environment *environment;
+	enum environment_target environment_target;
 	/* Public path pointers borrow from this owner after preparation. */
 	struct sandbox_path_set owned_paths;
 	struct permission_temporary_paths temporary_paths;

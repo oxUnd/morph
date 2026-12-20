@@ -1,36 +1,43 @@
 #include "path_policy.h"
 #include "agent/tool_context.h"
-#include "sandbox/tool_paths.h"
-#include "errors.h"
+#include "permission/trusted_paths.h"
 #include <nb/cleanup.h>
-#include <errno.h>
+#include <stdlib.h>
+#include <sys/stat.h>
 
-/* Register the same resolved presets used by the OS sandbox with approvals. */
+int tool_terminal_available(void)
+{
+	struct stat st;
+
+	return lstat(TOOL_TERMINAL_PATH, &st) == 0 && S_ISCHR(st.st_mode);
+}
+
+/* Shared with file tools and inherited by children through the permission snapshot. */
 int tool_path_policy_init(struct tool_context *tctx)
 {
-	struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {0};
-	int rc;
+	struct permission_temporary_paths temporary
+		NB_CLEANUP(permission_temporary_paths_cleanup) = {0};
 
 	if (!tctx)
-		return 0;
-	cfg.path_policy_enabled = 1;
-	cfg.allow_temp = 1;
-	rc = sandbox_prepare_tool_paths(&cfg);
-	for (int i = 0; rc == 0 && i < cfg.read_paths_count; i++)
-		rc = tool_context_add_builtin_path(tctx, TOOL_PATH_READ,
-			cfg.read_paths[i]);
-	for (int i = 0; rc == 0 && i < cfg.write_paths_count; i++)
-		rc = tool_context_add_builtin_path(tctx, TOOL_PATH_WRITE,
-			cfg.write_paths[i]);
-	for (int i = 0; rc == 0 && i < cfg.delete_paths_count; i++)
-		rc = tool_context_add_builtin_path(tctx, TOOL_PATH_DELETE,
-			cfg.delete_paths[i]);
-	const enum tool_path_op operations[] = {TOOL_PATH_READ, TOOL_PATH_WRITE, TOOL_PATH_DELETE};
-	for (size_t i = 0; rc == 0 && i < cfg.temporary_paths.count; i++) {
-		for (size_t j = 0; rc == 0 && j < sizeof(operations) / sizeof(operations[0]); j++)
-			rc = tool_context_add_builtin_path(
-				tctx, operations[j], nb_buf_cstr(&cfg.temporary_paths.roots[i]));
+		return NB_OK;
+
+	int rc = permission_temporary_paths_collect(&temporary, getenv("TMPDIR"), getenv("HOME"));
+	if (rc != NB_OK)
+		return rc;
+
+	for (size_t i = 0; i < temporary.count; i++) {
+		rc = tool_context_add_builtin_directory(tctx, nb_buf_cstr(&temporary.roots[i]));
+		if (rc != NB_OK)
+			return rc;
 	}
-	return rc;
+
+	if (!tool_terminal_available())
+		return NB_OK;
+
+	rc = tool_context_add_builtin_path(tctx, TOOL_PATH_READ, TOOL_TERMINAL_PATH);
+	if (rc != NB_OK)
+		return rc;
+
+	return tool_context_add_builtin_path(tctx, TOOL_PATH_WRITE, TOOL_TERMINAL_PATH);
 }
 

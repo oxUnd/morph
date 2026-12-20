@@ -495,12 +495,25 @@ static int path_check_for_read(enum tool_path_op op, const char *path)
 	return 0;
 }
 
+void tool_context_set_environment(struct tool_context *context,
+				  const struct permission_environment *policy)
+{
+	if (context && policy)
+		context->environment = *policy;
+}
+
+const struct permission_environment *tool_context_environment_borrow(const struct tool_context *ctx)
+{
+	return ctx ? &ctx->environment : NULL;
+}
+
 struct tool_context *tool_context_create(struct nb_log *logger, const char *workdir,
 					 const char *output_dir)
 {
 	struct tool_context *tctx = calloc(1, sizeof(*tctx));
 	if (!tctx)
 		return NULL;
+	tctx->environment.filter_secrets = 1;
 	if (permission_context_init(&tctx->permissions) != 0) {
 		free(tctx);
 		return NULL;
@@ -758,52 +771,56 @@ static int persistent_path_is_allowed(const struct tool_context *tctx,
 	return 0;
 }
 
-static int tool_context_add_builtin_path_locked(struct tool_context *tctx,
-				 enum tool_path_op op, const char *path)
+static int store_builtin_path_locked(struct tool_context *tctx, const char *canonical,
+				     unsigned int operations, int directory)
 {
-	nb_buf canonical_path_buffer NB_CLEANUP(nb_buf_destroy) = {0};
-	int canonical_path_status = NB_OK;
-
-	struct tool_builtin_path *entry;
-	struct stat st;
-	char *canonical;
-	unsigned int operations;
-
-	if (!tctx || !path || op < TOOL_PATH_READ || op > TOOL_PATH_DELETE)
-		return NB_ERR_INVAL;
-	if (stat(path, &st) != 0)
-		return nb_status_from_errno(errno, NULL);
-	canonical = ((canonical_path_status = nb_path_expand(&canonical_path_buffer, path, NULL)) ==
-					     NB_OK &&
-				     (canonical_path_status = nb_path_canonical_missing(
-					      &canonical_path_buffer,
-					      nb_buf_cstr(&canonical_path_buffer), NULL)) == NB_OK
-			     ? strdup(nb_buf_cstr(&canonical_path_buffer))
-			     : NULL);
-	if (!canonical)
-		return canonical_path_status != NB_OK ? canonical_path_status : NB_ERR_NOMEM;
-	operations = 1u << (unsigned int)op;
-	if (op == TOOL_PATH_READ && S_ISDIR(st.st_mode))
-		operations |= 1u << TOOL_PATH_LIST;
-	for (size_t _i_ = 0;
-	     _i_ < nb_vec_len(&tctx->builtin_paths) &&
-	     (entry = (struct tool_builtin_path *)nb_vec_at(&tctx->builtin_paths, _i_));
-	     _i_++) {
+	for (size_t i = 0; i < nb_vec_len(&tctx->builtin_paths); i++) {
+		struct tool_builtin_path *entry = nb_vec_at(&tctx->builtin_paths, i);
 		if (strcmp(entry->path, canonical) == 0) {
+			if (entry->directory != directory)
+				return NB_ERR_STALE;
+
 			entry->operations |= operations;
-			free(canonical);
-			return 0;
+			return NB_OK;
 		}
 	}
-	entry = nb_vec_push(&tctx->builtin_paths);
-	if (!entry) {
-		free(canonical);
+
+	char *copy NB_CLEANUP(nb_charp_cleanup) = strdup(canonical);
+	if (!copy)
 		return NB_ERR_NOMEM;
-	}
-	entry->path = canonical;
+
+	struct tool_builtin_path *entry = nb_vec_push(&tctx->builtin_paths);
+	if (!entry)
+		return NB_ERR_NOMEM;
+
+	entry->path = nb_charp_steal(&copy);
 	entry->operations = operations;
-	entry->directory = S_ISDIR(st.st_mode);
-	return 0;
+	entry->directory = directory;
+	return NB_OK;
+}
+
+static int tool_context_add_builtin_path_locked(struct tool_context *tctx,
+					       enum tool_path_op op, const char *path)
+{
+	nb_buf canonical NB_CLEANUP(nb_buf_destroy) = {0};
+	struct stat st;
+
+	if (!path || op < TOOL_PATH_READ || op > TOOL_PATH_DELETE)
+		return NB_ERR_INVAL;
+
+	int rc = nb_path_canonical(&canonical, path, NULL);
+	if (rc != NB_OK)
+		return rc;
+
+	if (stat(nb_buf_cstr(&canonical), &st) != 0)
+		return nb_status_from_errno(errno, NULL);
+
+	unsigned int operations = 1u << (unsigned int)op;
+	if (op == TOOL_PATH_READ && S_ISDIR(st.st_mode))
+		operations |= 1u << TOOL_PATH_LIST;
+
+	return store_builtin_path_locked(tctx, nb_buf_cstr(&canonical), operations,
+					 S_ISDIR(st.st_mode) != 0);
 }
 
 static int builtin_path_is_allowed(const struct tool_context *tctx,
@@ -1333,7 +1350,7 @@ static int tool_context_request_write_access_locked(struct tool_context *tctx,
 }
 
 static int tool_context_grant_write_access_locked(struct tool_context *tctx, const char *principal,
-						  const char *path, int create,
+						  const char *path, int allow_missing,
 						  enum tool_operation_verdict verdict,
 						  char *resolved, size_t resolved_size)
 {
@@ -1349,7 +1366,7 @@ static int tool_context_grant_write_access_locked(struct tool_context *tctx, con
 		resolved = local;
 		resolved_size = sizeof(local);
 	}
-	rc = permission_path_resolve_existing_directory(path, create, resolved, resolved_size);
+	rc = permission_path_resolve_directory(path, allow_missing, resolved, resolved_size);
 	if (rc != 0)
 		return rc;
 	return store_command_path_grant(tctx, TOOL_PATH_WRITE, principal, resolved, verdict);
@@ -1698,15 +1715,8 @@ static int tool_context_request_directory_access_locked(struct tool_context *tct
 		return NB_ERR_PERMISSION;
 	if (verdict != TOOL_OP_ALLOW && verdict != TOOL_OP_SESSION && verdict != TOOL_OP_ALWAYS)
 		return NB_ERR_INVAL;
-	struct stat st;
 
-	if (stat(canonical, &st) != 0) {
-		if (errno != ENOENT || !(request->access & TOOL_PATH_ACCESS_WRITE))
-			return nb_status_from_errno(errno, NULL);
-		rc = nb_file_mkdir(canonical, true, NULL);
-		if (rc != 0)
-			return rc;
-	}
+	/* Revalidate after review. The caller owns creation of any missing directory. */
 	char checked[PATH_MAX];
 
 	rc = tool_context_resolve_directory_access(canonical, request->access,
@@ -2014,6 +2024,25 @@ int tool_context_add_builtin_path(struct tool_context *tctx,
 	return rc;
 }
 
+int tool_context_add_builtin_directory(struct tool_context *tctx, const char *path)
+{
+	char canonical[PATH_MAX];
+	const unsigned int operations = (1u << TOOL_PATH_READ) | (1u << TOOL_PATH_LIST) |
+					(1u << TOOL_PATH_WRITE) | (1u << TOOL_PATH_DELETE);
+
+	if (!tctx)
+		return NB_ERR_INVAL;
+
+	int rc = permission_path_resolve_directory(path, 1, canonical, sizeof(canonical));
+	if (rc != NB_OK)
+		return rc;
+
+	nb_mutex_lock(tctx->authority_lock);
+	rc = store_builtin_path_locked(tctx, canonical, operations, 1);
+	nb_mutex_unlock(tctx->authority_lock);
+	return rc;
+}
+
 int tool_context_authorize_path(struct tool_context *tctx,
 				enum tool_path_op op, const char *path,
 				char *resolved, size_t resolved_size)
@@ -2065,14 +2094,14 @@ int tool_context_request_write_access(struct tool_context *tctx,
 
 int tool_context_grant_write_access(
 	struct tool_context *tctx, const char *principal, const char *path,
-	int create, enum tool_operation_verdict verdict,
+	int allow_missing, enum tool_operation_verdict verdict,
 	char *resolved, size_t resolved_size)
 {
 	if (!tctx)
 		return NB_ERR_INVAL;
 	nb_mutex_lock(tctx->authority_lock);
 	int rc = tool_context_grant_write_access_locked(tctx, principal, path,
-		create, verdict, resolved, resolved_size);
+		allow_missing, verdict, resolved, resolved_size);
 	nb_mutex_unlock(tctx->authority_lock);
 	return rc;
 }

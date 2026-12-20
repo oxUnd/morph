@@ -120,9 +120,15 @@ static nb_status dynamic_prepare_child(void *opaque)
 	struct dynamic_child_context *context = opaque;
 	/* The child uses only its private configuration, without parent locks. */
 	context->sandbox->logger = NULL;
-	int rc = set_child_env(context->tctx, context->cfg);
-	if (rc == NB_OK && !context->sandbox->read_all)
-		rc = sandbox_enter(context->sandbox);
+	struct environment_request request = {
+		.policy = context->sandbox->environment,
+		.target = ENVIRONMENT_DYNAMIC,
+	};
+	int rc = context->sandbox->read_all ? permission_environment_apply(&request) :
+		sandbox_enter(context->sandbox);
+	if (rc == NB_OK)
+		rc = set_child_env(context->tctx, context->cfg);
+
 	return (nb_status)rc;
 }
 
@@ -153,6 +159,7 @@ static int prepare_runner_sandbox(struct tool_context *tctx, const char *princip
 				 struct sandbox_config *sandbox)
 {
 	int rc = sandbox_permission_prepare(tctx, principal, NULL, sandbox);
+	sandbox->environment_target = ENVIRONMENT_DYNAMIC;
 	if (rc != NB_OK || sandbox->read_all)
 		return rc;
 

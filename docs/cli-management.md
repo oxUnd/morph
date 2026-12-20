@@ -39,8 +39,13 @@ Environment variables and bearer authentication:
 
 ```sh
 morph mcp add example --env MODE=production --env REGION=west -- example-mcp
+morph mcp add local --env-var LOCAL_TOKEN -- local-mcp
 morph mcp add remote --url https://example.com/mcp --auth-token-env MCP_TOKEN
 ```
+
+Stdio starts with core variables. Repeat `--env-var NAME` to save just the name
+in `env_vars` and forward its value at connection time. Literal assignments take
+precedence. See [child environments](sandbox.md#child-environments).
 
 `--env` / `-e` is repeatable and stores stdio environment assignments in the
 configuration. `--auth-token-env` stores the environment variable's name and

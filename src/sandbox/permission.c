@@ -1,7 +1,6 @@
 #include "permission.h"
 #include <nb/err.h>
 #include "permission/context.h"
-#include "sandbox/tool_paths.h"
 #include <nb/vec.h>
 #include <nb/cleanup.h>
 #include <nb/file.h>
@@ -115,6 +114,9 @@ int sandbox_permission_prepare(struct tool_context *context, const char *princip
 	prepared.allow_process_info = 1;
 	prepared.allow_ipc = 1;
 	prepared.development_runtime = 1;
+	prepared.environment = tool_context_environment_borrow(context);
+	prepared.environment_target = access.host ? ENVIRONMENT_FULL_COMMAND :
+		ENVIRONMENT_COMMAND;
 	prepared.allow_temp = access.workspace_write;
 	nb_vec *arrays[] = {&paths.read, &paths.write, &paths.remove};
 	const struct tool_path_snapshot *grants[] = {&snapshot.read, &snapshot.write,
@@ -135,10 +137,9 @@ int sandbox_permission_prepare(struct tool_context *context, const char *princip
 	}
 	sandbox_config_paths_move(&prepared, &paths);
 	rc = sandbox_prepare_temporary_paths(&prepared, scratch);
-	if (rc == NB_OK && access.workspace_write)
-		rc = sandbox_prepare_tool_paths(&prepared);
 	if (rc != 0)
 		return rc;
+
 	*out = prepared;
 	memset(&prepared, 0, sizeof(prepared));
 	return 0;

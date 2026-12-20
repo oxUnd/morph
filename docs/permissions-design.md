@@ -80,8 +80,10 @@ effective.
 
 Exec derives its sandbox from effective access plus the grants for its owner.
 Explicit host and network requests are typed operation fields. Full uses host
-execution; read-only removes default writable project, metadata and tool-cache
-roots while retaining isolated scratch space. Existing process sessions retain
+execution. Read-only removes default writable project and metadata roots while
+retaining isolated scratch space. Tool installation and cache directories follow
+the same path policy as other external directories. Neither their existence nor
+an environment override adds a grant. Existing process sessions retain
 their spawn-time boundaries, so incompatible live sessions prevent switching.
 Trusted temporary roots come from `permission/trusted_paths`: fixed platform
 roots plus a validated custom directory that cannot contain the original home.

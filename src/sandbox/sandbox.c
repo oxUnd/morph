@@ -17,8 +17,6 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 
-extern char **environ;
-
 void sandbox_path_set_cleanup(struct sandbox_path_set *paths)
 {
 	if (!paths)
@@ -179,100 +177,20 @@ int sandbox_apply_rlimits(struct nb_log *logger, unsigned int permissions, int m
 	return 0;
 }
 
-/* ────────────────────────────────────────────────────────────────
- * Environment variable filtering
- *
- * Always-allowed minimal vars (needed for libc / dynamic loader):
- *   PATH, HOME, USER, LANG, LC_*, TZ, TMPDIR
- * Anything else is dropped unless EXT_PERM_ENV is set, or the var
- * name appears in allowed_env.
- * ──────────────────────────────────────────────────────────────── */
-
-static int env_is_essential(const char *name)
-{
-	static const char *const essentials[] = {
-		"PATH", "HOME", "USER", "LOGNAME", "SHELL",
-		"LANG", "TZ", "TMPDIR", "PWD",
-		NULL
-	};
-	for (int i = 0; essentials[i]; i++) {
-		if (strcmp(name, essentials[i]) == 0)
-			return 1;
-	}
-	if (strncmp(name, "LC_", 3) == 0)
-		return 1;
-	return 0;
-}
-
-static int env_in_allow_list(const char *name,
-			     const char *const *allowed,
-			     int count)
-{
-	if (!allowed)
-		return 0;
-	for (int i = 0; i < count; i++) {
-		if (allowed[i] && strcmp(name, allowed[i]) == 0)
-			return 1;
-	}
-	return 0;
-}
-
 int sandbox_apply_env(struct nb_log *logger, const char *const *allowed_env, int count,
 		      unsigned int permissions)
 {
-	/* If ENV permission is set with no explicit allow list, leave
-	 * the environment untouched — the caller has opted in. */
-	if ((permissions & EXT_PERM_ENV) && (count <= 0 || !allowed_env)) {
-		nb_log_write(logger, NB_LOG_INFO, "sandbox: env unrestricted (EXT_PERM_ENV set)");
-		return 0;
-	}
+	struct environment_request request = {
+		.target = ENVIRONMENT_EXTENSION,
+		.manifest_all = !!(permissions & EXT_PERM_ENV),
+		.allowed = allowed_env,
+		.allowed_count = count,
+	};
+	int rc = permission_environment_apply(&request);
+	if (rc != NB_OK)
+		nb_log_write(logger, NB_LOG_DEBUG, "sandbox: environment filter failed (%d)", rc);
 
-	/* Build a snapshot of variable names to remove. We can't iterate
-	 * environ while calling unsetenv, since unsetenv mutates it. */
-	int env_count = 0;
-	while (environ && environ[env_count])
-		env_count++;
-
-	if (env_count == 0)
-		return 0;
-
-	char **names = calloc((size_t)env_count, sizeof(char *));
-	if (!names)
-		return NB_ERR_NOMEM;
-
-	int n_names = 0;
-	for (int i = 0; i < env_count; i++) {
-		const char *entry = environ[i];
-		const char *eq = strchr(entry, '=');
-		if (!eq)
-			continue;
-		size_t name_len = (size_t)(eq - entry);
-		char *name = malloc(name_len + 1);
-		if (!name)
-			continue;
-		memcpy(name, entry, name_len);
-		name[name_len] = '\0';
-
-		int keep = env_is_essential(name) ||
-			   env_in_allow_list(name, allowed_env, count);
-		if (keep) {
-			free(name);
-		} else {
-			names[n_names++] = name;
-		}
-	}
-
-	int removed = 0;
-	for (int i = 0; i < n_names; i++) {
-		if (unsetenv(names[i]) == 0)
-			removed++;
-		free(names[i]);
-	}
-	free(names);
-
-	nb_log_write(logger, NB_LOG_INFO, "sandbox: env filtered (%d vars removed, %d allowed)",
-		     removed, count);
-	return 0;
+	return rc;
 }
 
 /* ────────────────────────────────────────────────────────────────
@@ -1774,7 +1692,7 @@ int sandbox_enter(struct sandbox_config *cfg)
 		return rc;
 	effective_permissions = cfg->permissions;
 	if (cfg->path_policy_enabled) {
-		effective_permissions = 0;
+		effective_permissions = cfg->permissions & EXT_PERM_ENV;
 		if (cfg->network_access)
 			effective_permissions |= EXT_PERM_NETWORK;
 		if (cfg->process_exec)
@@ -1791,18 +1709,21 @@ int sandbox_enter(struct sandbox_config *cfg)
 			effective_permissions |= EXT_PERM_FILESYS;
 	}
 
-	/* Local development commands retain host toolchain configuration. */
-	if (cfg->development_runtime)
-		effective_permissions |= EXT_PERM_ENV;
-
 	nb_log_write(cfg ? cfg->logger : NULL, NB_LOG_INFO,
 		     "sandbox_enter: perms=0x%x mem=%dMB cpu=%ds fsize=%dMB nproc=%d",
 		     cfg->permissions, cfg->max_memory_mb, cfg->max_cpu_seconds,
 		     cfg->max_file_size_mb, cfg->max_processes);
 
-	rc = sandbox_apply_env(cfg ? cfg->logger : NULL, (const char *const *)cfg->allowed_env,
-			       cfg->allowed_env_count, effective_permissions);
-	if (rc < 0)
+	struct environment_request environment = {
+		.policy = cfg->environment,
+		.target = cfg->development_runtime ? cfg->environment_target :
+			ENVIRONMENT_EXTENSION,
+		.manifest_all = !!(effective_permissions & EXT_PERM_ENV),
+		.allowed = (const char *const *)cfg->allowed_env,
+		.allowed_count = cfg->allowed_env_count,
+	};
+	rc = permission_environment_apply(&environment);
+	if (rc != NB_OK)
 		return rc;
 
 	rc = sandbox_apply_rlimits(cfg ? cfg->logger : NULL, effective_permissions,

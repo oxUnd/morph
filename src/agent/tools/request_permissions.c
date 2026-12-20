@@ -43,7 +43,7 @@ static int collect_requests(cJSON *file_system, nb_vec *requests, const char **f
 			if (!cJSON_IsString(path))
 				return NB_ERR_INVAL;
 			*failed_path = path->valuestring;
-			/* Merge before validating a path created by the same write request. */
+			/* A combined write grant may target a directory the tool will create. */
 			int rc = tool_context_resolve_directory_access(path->valuestring,
 				TOOL_PATH_ACCESS_ALL, canonical, sizeof(canonical));
 
@@ -258,6 +258,11 @@ int request_permissions_init(struct tool_registry *reg,
 				"Read, write and delete grants apply to all tools and commands "
 				"within the approved directories, for this turn by default or "
 				"the session when scope=session. Command is optional context. "
+				"Approval grants access only. The tool creates missing directories. "
+#ifdef __linux__
+				"Landlock needs an existing root. For new caches use a subdirectory "
+				"of a writable workspace or temporary directory. "
+#endif
 				"Write does not include deletion; atomic replacement and "
 				"installers may also need delete. Use scope=turn unless "
 				"repeated operations need scope=session.",

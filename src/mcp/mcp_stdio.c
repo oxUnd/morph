@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "mcp/mcp_internal.h"
+#include "permission/environment.h"
 #include <nb/process.h>
 #include "cJSON.h"
 #include "errors.h"
@@ -223,13 +224,24 @@ static int mcp_stdio_spawn(struct mcp_client *client)
 	if (!client || !client->config.command[0] ||
 	    client->config.cmd_args_count < 0 ||
 	    client->config.cmd_args_count > MCP_CMD_MAX ||
-	    client->config.env_count < 0 || client->config.env_count > MCP_ENV_MAX)
+	    client->config.env_count < 0 || client->config.env_count > MCP_ENV_MAX ||
+	    client->config.env_vars_count < 0 || client->config.env_vars_count > MCP_ENV_MAX)
 		return NB_ERR_INVAL;
 
 	nb_vec environment NB_CLEANUP(mcp_environment_cleanup) = {0};
 	char *argv[MCP_CMD_MAX + 2];
 	int rc;
 
+	const char *allowed[MCP_ENV_MAX] = {0};
+	for (int i = 0; i < client->config.env_vars_count; i++)
+		allowed[i] = client->config.env_vars[i];
+
+	struct environment_request request = {
+		.policy = client->config.environment,
+		.target = ENVIRONMENT_MCP,
+		.allowed = allowed,
+		.allowed_count = client->config.env_vars_count,
+	};
 	size_t environment_count = 0;
 	for (char **item = environ; *item; item++)
 		environment_count++;
@@ -240,8 +252,18 @@ static int mcp_stdio_spawn(struct mcp_client *client)
 	if (rc != 0)
 		return rc;
 	for (char **item = environ; *item; item++) {
-		int overridden = 0;
+		const char *eq = strchr(*item, '=');
+		if (!eq || eq == *item)
+			return NB_ERR_INVAL;
 
+		char *name NB_CLEANUP(nb_charp_cleanup) = strndup(*item, (size_t)(eq - *item));
+		if (!name)
+			return NB_ERR_NOMEM;
+
+		if (!permission_environment_allows(&request, name, eq + 1))
+			continue;
+
+		int overridden = 0;
 		for (int i = 0; i < client->config.env_count; i++) {
 			size_t len = strlen(client->config.env_keys[i]);
 
@@ -266,6 +288,15 @@ static int mcp_stdio_spawn(struct mcp_client *client)
 	for (int i = 0; i < client->config.env_count; i++) {
 		nb_buf value NB_CLEANUP(nb_buf_cleanup) = {0};
 		char **slot;
+		const char *key = client->config.env_keys[i];
+		struct environment_request literal = {
+			.policy = client->config.environment,
+			.target = ENVIRONMENT_MCP,
+			.allowed = &key,
+			.allowed_count = 1,
+		};
+		if (!permission_environment_allows(&literal, key, client->config.env_vals[i]))
+			return NB_ERR_PERMISSION;
 
 		rc = (nb_buf_init(&value), nb_buf_reserve(&value, 64) ? 0 : NB_ERR_NOMEM);
 		if (rc != 0)

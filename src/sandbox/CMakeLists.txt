@@ -1,6 +1,5 @@
 add_library(morph-sandbox STATIC
 	sandbox.c
-	tool_paths.c
 	permission.c
 	loader.c
 )

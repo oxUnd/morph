@@ -4,14 +4,17 @@
 #include <nb/file.h>
 extern "C" {
 #include "sandbox/sandbox.h"
-#include "sandbox/tool_paths.h"
+#include "sandbox/permission.h"
 #include <nb/cleanup.h>
 #include "agent/tool_context.h"
-#include "permission/context_internal.h"
+#include "agent/tools/path_policy.h"
 #include "agent/tool.h"
 #include "agent/tools/exec_tool.h"
 #include "agent/tools/request_permissions.h"
-extern char **environ;
+#include "mcp/mcp_internal.h"
+#include "cJSON.h"
+#include "agent/tools/dynamic_tools.h"
+#include "config/config.h"
 }
 #include <cerrno>
 #include <filesystem>
@@ -19,7 +22,9 @@ extern char **environ;
 #include <cstdio>
 #include <cstring>
 #include <limits.h>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <unistd.h>
 #include <fcntl.h>
@@ -971,146 +976,6 @@ TEST(SandboxEnterTest, PathPolicyAllowsConfiguredNetwork)
 	close(listener);
 }
 
-/* Prepare in an isolated process so the real home is never modified. */
-TEST(SandboxToolPathsTest, CacheLifecycleAndIsolation)
-{
-	char temp[] = "/tmp/morph_tool_paths_XXXXXX";
-	ASSERT_NE(mkdtemp(temp), nullptr);
-	std::string home = std::string(temp) + "/home";
-	ASSERT_EQ(mkdir(home.c_str(), 0700), 0);
-	int rc = run_in_child([&]() {
-		/* Do not inherit tool locations from the developer machine. */
-		while (environ && *environ) {
-			std::string name(*environ);
-			name.resize(name.find('='));
-			if (unsetenv(name.c_str()) != 0)
-				return 30;
-		}
-		setenv("HOME", home.c_str(), 1);
-		setenv("XDG_CACHE_HOME", (home + "/cache").c_str(), 1);
-		setenv("XDG_CONFIG_HOME", (home + "/config").c_str(), 1);
-		setenv("XDG_DATA_HOME", (home + "/data").c_str(), 1);
-		setenv("XDG_STATE_HOME", (home + "/state").c_str(), 1);
-		setenv("XDG_RUNTIME_DIR", (home + "/runtime").c_str(), 1);
-		if (mkdir((home + "/runtime").c_str(), 0700) != 0)
-			return 23;
-		setenv("npm_config_cache", (home + "/custom-npm").c_str(), 1);
-		struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {};
-		cfg.path_policy_enabled = 1;
-		cfg.read_all = 1;
-		if (sandbox_prepare_tool_paths(&cfg) != 0)
-			return 11;
-		std::string cache = home + "/custom-npm";
-		std::string pip = home + "/cache/pip";
-		struct stat st;
-		if (stat(cache.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
-		    stat(pip.c_str(), &st) != 0)
-			return 12;
-		/* Invalid overrides must not widen the policy or create cwd caches. */
-		setenv("npm_config_cache", "/", 1);
-		setenv("PIP_CACHE_DIR", "relative-cache", 1);
-		struct sandbox_config invalid NB_CLEANUP(sandbox_config_cleanup) = {};
-		invalid.path_policy_enabled = 1;
-		if (sandbox_prepare_tool_paths(&invalid) != 0)
-			return 21;
-		for (int i = 0; i < invalid.write_paths_count; i++) {
-			if (strcmp(invalid.write_paths[i], "/") == 0 ||
-			    strstr(invalid.write_paths[i], "relative-cache"))
-				return 22;
-		}
-		if (sandbox_enter(&cfg) != 0)
-			return 13;
-		const char *shared[] = {
-			".cache", ".config", ".local/share", ".local/state",
-			"cache", "config", "data", "state", "runtime",
-			".local/bin", ".local/lib", ".local/include",
-			".cargo", ".rustup", ".gradle", ".m2", ".sbt", ".ivy2",
-			"go", ".dotnet", ".nuget", ".nvm", ".volta", ".bun",
-			".pyenv", ".conda", "miniforge3", ".gem", ".bundle",
-			".rbenv", ".conan2", ".vcpkg", ".asdf", ".android",
-			".julia", ".stack", ".cabal", ".mix", ".hex",
-			".httpie", ".aria2", ".lftp", ".ssh/controlmasters",
-			".morph/skills", ".agents/skills", ".codex", ".claude",
-			".gemini", ".continue", ".cursor", ".aider", ".opencode",
-			".ollama", ".lmstudio", ".triton",
-#ifdef __APPLE__
-			"Library/Caches", "Library/Developer", "Library/MobileDevice",
-			"Library/Application Support/Xcode", "Library/Logs/CoreSimulator",
-#endif
-		};
-		for (const char *dir : shared) {
-			std::string subdir = home + "/" + dir + "/new-tool";
-			if (mkdir(subdir.c_str(), 0700) != 0)
-				return 24;
-			std::string first_path = subdir + "/state.tmp";
-			std::string final_path = subdir + "/state";
-			int shared_fd = open(first_path.c_str(), O_CREAT | O_RDWR, 0600);
-			if (shared_fd < 0)
-				return 25;
-			char value = 0;
-			if (write(shared_fd, "x", 1) != 1 ||
-			    lseek(shared_fd, 0, SEEK_SET) < 0 ||
-			    read(shared_fd, &value, 1) != 1 || value != 'x')
-				return 26;
-			close(shared_fd);
-			if (rename(first_path.c_str(), final_path.c_str()) != 0 ||
-			    unlink(final_path.c_str()) != 0 || rmdir(subdir.c_str()) != 0)
-				return 27;
-		}
-		int lock_fd = open((home + "/.cargo/.package-cache").c_str(),
-			O_CREAT | O_WRONLY, 0600);
-		if (lock_fd < 0)
-			return 19;
-		close(lock_fd);
-		int config_fd = open((home + "/.cargo/config.toml").c_str(),
-			O_CREAT | O_WRONLY, 0600);
-		if (config_fd < 0)
-			return 20;
-		close(config_fd);
-		if (unlink((home + "/.cargo/config.toml").c_str()) != 0)
-			return 31;
-		std::string first = cache + "/download.tmp";
-		std::string second = cache + "/download";
-		int fd = open(first.c_str(), O_CREAT | O_WRONLY, 0600);
-		if (fd < 0)
-			return 14;
-		if (write(fd, "cache", 5) != 5)
-			return 15;
-		close(fd);
-		if (rename(first.c_str(), second.c_str()) != 0 ||
-		    unlink(second.c_str()) != 0)
-			return 16;
-		fd = open((home + "/.npmrc").c_str(), O_CREAT | O_WRONLY, 0600);
-		if (fd >= 0) {
-			close(fd);
-			return 17;
-		}
-		fd = open((home + "/.morph/config.toml").c_str(),
-			O_CREAT | O_WRONLY, 0600);
-		if (fd >= 0) {
-			close(fd);
-			return 32;
-		}
-		fd = open((home + "/unrelated").c_str(), O_CREAT | O_WRONLY, 0600);
-		if (fd >= 0) {
-			close(fd);
-			return 18;
-		}
-		return 0;
-	});
-	EXPECT_EQ(rc, 0);
-	/* This path comes exclusively from mkdtemp. */
-	std::string cleanup = std::string("rm -rf ") + temp;
-	EXPECT_EQ(system(cleanup.c_str()), 0);
-}
-
-TEST(SandboxToolPathsTest, RejectsInvalidArguments)
-{
-	struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {};
-	EXPECT_EQ(sandbox_prepare_tool_paths(nullptr), NB_ERR_INVAL);
-	EXPECT_EQ(sandbox_prepare_tool_paths(&cfg), NB_ERR_INVAL);
-}
-
 TEST(SandboxEnterTest, VarTmpFollowsTempCapability)
 {
 	char dir[] = "/var/tmp/morph_sb_temp_XXXXXX";
@@ -1165,6 +1030,9 @@ TEST(SandboxEnterTest, CustomTmpdirFollowsTempCapability)
 			cfg.allow_temp = mode != 0;
 			if (sandbox_enter(&cfg) != 0)
 				return 10;
+			if (!!getenv("TMPDIR") != (mode < 2))
+				return 14;
+
 			int fd = open(path.c_str(), O_CREAT | O_WRONLY, 0600);
 			if (mode != 1) {
 				if (fd >= 0)
@@ -1225,10 +1093,15 @@ TEST(SandboxEnterTest, RejectedTemporaryAncestorStaysRejectedAfterHomeRemoval)
 		const char *first = nb_buf_cstr(&cfg.temporary_paths.roots[0]);
 		size_t count = cfg.temporary_paths.count;
 		const char *allowed[] = {"PATH"};
-		if (sandbox_apply_env(nullptr, allowed, 1, 0) != NB_OK || unsetenv("HOME") != 0)
+		if (sandbox_apply_env(nullptr, allowed, 1, 0) != NB_OK || getenv("TMPDIR"))
 			return 23;
-		/* A launcher may narrow the filtered environment further. Rebuilding
-		 * policy now would accept TMPDIR without the original HOME bound. */
+
+		/* A launcher can remove HOME and supply TMPDIR again. The original
+		 * snapshot must still reject the ancestor even after these changes. */
+		if (unsetenv("HOME") != 0 || setenv("TMPDIR", directory, 1) != 0)
+			return 28;
+
+
 		if (getenv("HOME") || !getenv("TMPDIR") ||
 		    sandbox_prepare_temporary_paths(&cfg, nullptr) != NB_OK ||
 		    cfg.temporary_paths.count != count ||
@@ -1248,193 +1121,435 @@ TEST(SandboxEnterTest, RejectedTemporaryAncestorStaysRejectedAfterHomeRemoval)
 	EXPECT_EQ(nb_file_remove_all(directory, 0, nullptr), NB_OK);
 }
 
-TEST(SandboxToolPathsTest, OverridesListsAndExistingGrants)
-{
-	char temp[] = "/tmp/morph_tool_overrides_XXXXXX";
-	ASSERT_NE(mkdtemp(temp), nullptr);
-	std::string base(temp);
-	ASSERT_EQ(mkdir((base + "/home").c_str(), 0700), 0);
-	ASSERT_EQ(mkdir((base + "/explicit").c_str(), 0700), 0);
-	int rc = run_in_child([&]() {
-		while (environ && *environ) {
-			std::string name(*environ);
-			name.resize(name.find('='));
-			if (unsetenv(name.c_str()) != 0)
-				return 10;
+/* Use a private HOME outside the trusted temporary roots. A test under /tmp
+ * would give every tool directory the temporary-directory grant. */
+class SandboxToolPathsTest : public ::testing::Test {
+protected:
+	std::string base, home, work, scratch;
+	struct tool_context *context = nullptr;
+	struct tool_registry registry = {};
+	std::vector<std::pair<std::string, std::optional<std::string>>> environment;
+
+	void set_variable(const char *name, const std::string &value)
+	{
+		const char *old = getenv(name);
+		environment.emplace_back(name, old ? std::optional<std::string>(old) : std::nullopt);
+		ASSERT_EQ(setenv(name, value.c_str(), 1), 0);
+	}
+
+	void SetUp() override
+	{
+		const char *original = getenv("HOME");
+		ASSERT_NE(original, nullptr);
+		std::string anchor = original;
+		if (permission_temporary_path_is_default(anchor.c_str()))
+			anchor = std::filesystem::current_path().string();
+
+		std::string path = anchor + "/.morph_tool_paths_XXXXXX";
+		ASSERT_NE(mkdtemp(path.data()), nullptr);
+		base = std::filesystem::canonical(path).string();
+		home = base + "/home";
+		work = base + "/work";
+		scratch = base + "/scratch";
+		for (const auto &dir : {home, work, scratch, base + "/temporary"}) {
+			ASSERT_EQ(mkdir(dir.c_str(), 0700), 0);
 		}
-		setenv("HOME", (base + "/home").c_str(), 1);
-		setenv("CARGO_HOME", (base + "/cargo").c_str(), 1);
-		setenv("RUSTUP_HOME", (base + "/rustup").c_str(), 1);
-		setenv("GRADLE_USER_HOME", (base + "/gradle").c_str(), 1);
-		setenv("CODEX_HOME", (base + "/codex").c_str(), 1);
-		setenv("CLAUDE_CONFIG_DIR", (base + "/claude").c_str(), 1);
-		setenv("HF_HOME", (base + "/huggingface").c_str(), 1);
-		setenv("OLLAMA_MODELS", (base + "/models").c_str(), 1);
-		std::string gopath = base + "/go-one:relative:" + base + "/go-two:/";
-		setenv("GOPATH", gopath.c_str(), 1);
-		std::string explicit_path = base + "/explicit";
-		char *grants[] = {explicit_path.data()};
+
+		set_variable("HOME", home);
+		set_variable("TMPDIR", base + "/temporary");
+		set_variable("XDG_CONFIG_HOME", base + "/config");
+		set_variable("XDG_RUNTIME_DIR", base + "/runtime");
+		set_variable("CARGO_HOME", base + "/cargo");
+		set_variable("GOPATH", base + "/go-one:" + base + "/go-two");
+		set_variable("CONDA_PKGS_DIRS", base + "/pkgs");
+		set_variable("npm_config_cache", home + "/.npm");
+		ASSERT_FALSE(permission_temporary_path_is_default(home.c_str()));
+		context = tool_context_create(nullptr, work.c_str(), work.c_str());
+		ASSERT_NE(context, nullptr);
+		tool_registry_init(nullptr, &registry);
+	}
+
+	void TearDown() override
+	{
+		tool_registry_cleanup(&registry);
+		tool_context_destroy(context);
+		for (const auto &[name, old] : environment) {
+			if (old)
+				EXPECT_EQ(setenv(name.c_str(), old->c_str(), 1), 0);
+			else
+				EXPECT_EQ(unsetenv(name.c_str()), 0);
+		}
+
+		if (!base.empty())
+			EXPECT_EQ(nb_file_remove_all(base.c_str(), 0, nullptr), NB_OK);
+	}
+
+	int authorize(enum tool_path_op op, const std::string &path)
+	{
+		return tool_context_authorize_path(context, op, path.c_str(), nullptr, 0);
+	}
+
+	int sandbox_cache_access(const std::string &cache, bool allowed)
+	{
 		struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {};
-		cfg.path_policy_enabled = 1;
-		cfg.read_all = 1;
-		cfg.write_paths = grants;
-		cfg.write_paths_count = 1;
-		cfg.delete_paths = grants;
-		cfg.delete_paths_count = 1;
-		if (sandbox_prepare_tool_paths(&cfg) != 0)
-			return 11;
-		int count = cfg.write_paths_count;
-		if (sandbox_prepare_tool_paths(&cfg) != 0 || cfg.write_paths_count != count)
-			return 12;
-		if (sandbox_enter(&cfg) != 0)
-			return 13;
-		for (const char *dir : {"cargo", "rustup", "gradle", "go-one",
-				       "go-two", "explicit", "codex", "claude",
-				       "huggingface", "models"}) {
-			std::string first = base + "/" + dir + "/install.tmp";
-			std::string second = base + "/" + dir + "/install";
+		int rc = sandbox_permission_prepare(context, "npm", scratch.c_str(), &cfg);
+		if (rc != NB_OK)
+			return rc;
+
+		return run_in_child([&]() {
+			if (sandbox_enter(&cfg) != NB_OK)
+				return 10;
+
+			std::string first = cache + "/download.tmp";
+			std::string second = cache + "/download";
 			int fd = open(first.c_str(), O_CREAT | O_WRONLY, 0600);
 			if (fd < 0)
-				return 14;
+				return !allowed && (errno == EACCES || errno == EPERM) ? 0 : 11;
+
 			close(fd);
-			if (rename(first.c_str(), second.c_str()) != 0 ||
-			    unlink(second.c_str()) != 0)
-				return 15;
-		}
-		int fd = open((base + "/unrelated").c_str(), O_CREAT | O_WRONLY, 0600);
-		if (fd >= 0) {
-			close(fd);
-			return 16;
-		}
-		return 0;
-	});
-	EXPECT_EQ(rc, 0);
-	std::string cleanup = std::string("rm -rf ") + temp;
-	EXPECT_EQ(system(cleanup.c_str()), 0);
+			if (!allowed || rename(first.c_str(), second.c_str()) != 0)
+				return 12;
+
+			return unlink(second.c_str()) == 0 ? 0 : 13;
+		});
+	}
+};
+
+TEST_F(SandboxToolPathsTest, ExecutionEnvironmentAcrossPermissionModes)
+{
+	set_variable("QA_NORMAL", "visible");
+	set_variable("QA_TOKEN", "sensitive");
+	set_variable("QA_ENDPOINT", "https://test:fixture@localhost");
+	set_variable("QA_CONNECTION", "private");
+	set_variable("QA_DISABLED", "off");
+	set_variable("MORPH_FCGI_CONFIG", "internal");
+	struct permission_environment env = {};
+	env.filter_secrets = 1;
+	env.exclude_count = 1;
+	strcpy(env.exclude[0], "qa_dis?bled");
+	ASSERT_EQ(permission_environment_protect(&env, "QA_CONNECTION"), NB_OK);
+	tool_context_set_environment(context, &env);
+	ASSERT_EQ(exec_tool_init(&registry, context, nullptr), NB_OK);
+	auto approve = [](const struct tool_operation *, struct permission_review *result,
+			  void *) -> int {
+		result->verdict = TOOL_OP_ALLOW;
+		return NB_OK;
+	};
+	tool_context_set_review_adapters(context, approve, nullptr, approve, nullptr);
+	const struct permission_policy modes[] = {
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL},
+		{PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER},
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+	};
+	for (const auto &mode : modes) {
+		SCOPED_TRACE(permission_access_name(mode.access));
+		ASSERT_EQ(tool_context_set_permission_policy(context, &mode), NB_OK);
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		tool_result_init(&result);
+		const char *input = "{\"command\":\"printf '%s' "
+			"\\\"${QA_NORMAL:+n}${CARGO_HOME:+c}${QA_TOKEN:+t}${QA_ENDPOINT:+v}"
+			"${QA_CONNECTION:+p}${QA_DISABLED:+x}${MORPH_FCGI_CONFIG:+i}\\\"\"}";
+		ASSERT_EQ(tool_exec(&registry, "exec", input, &result), NB_OK)
+			<< (result.text.ptr ? result.text.ptr : "");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(result.data, "stdout")),
+			     mode.access == PERMISSION_FULL ? "nctv" : "nc");
+		EXPECT_STREQ(getenv("QA_CONNECTION"), "private");
+		EXPECT_FALSE(std::filesystem::exists(base + "/cargo"));
+	}
 }
 
-TEST(SandboxToolPathsTest, ApprovalUsesTheSameDeveloperPresets)
+TEST_F(SandboxToolPathsTest, DynamicEnvironmentKeepsRunnerSettingsAndFiltersFull)
 {
-	const char *real_home = getenv("HOME");
-	ASSERT_NE(real_home, nullptr);
-	char temp[PATH_MAX];
-	ASSERT_LT(snprintf(temp, sizeof(temp), "%s/.morph_approval_XXXXXX", real_home),
-		(int)sizeof(temp));
-	ASSERT_NE(mkdtemp(temp), nullptr);
-	std::string base(temp);
-	ASSERT_EQ(mkdir((base + "/home").c_str(), 0700), 0);
-	ASSERT_EQ(mkdir((base + "/work").c_str(), 0700), 0);
-	int rc = run_in_child([&]() {
-		while (environ && *environ) {
-			std::string name(*environ);
-			name.resize(name.find('='));
-			if (unsetenv(name.c_str()) != 0)
+	set_variable("QA_TOKEN", "sensitive");
+	set_variable("QA_NORMAL", "visible");
+	struct config_dynamic_tools cfg = {};
+	cfg.enabled = 1;
+	cfg.max_source_bytes = 262144;
+	strcpy(cfg.runtime, "quickjs");
+	strcpy(cfg.default_lifetime, "session");
+	cfg.default_timeout_seconds = 5;
+	cfg.default_max_output_bytes = 65536;
+	ASSERT_LT(work.size() + 10, sizeof(cfg.session_dir));
+	snprintf(cfg.session_dir, sizeof(cfg.session_dir), "%s/session", work.c_str());
+	snprintf(cfg.persistent_dir, sizeof(cfg.persistent_dir), "%s/tools", work.c_str());
+	struct permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	ASSERT_EQ(dynamic_tools_init(&registry, context, &cfg, "env"), NB_OK);
+	struct tool_result created NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&created);
+	const char *args = "{\"name\":\"check_env\",\"description\":\"check environment\","
+		"\"input_schema\":{\"type\":\"object\",\"properties\":{}},"
+		"\"output_schema\":{\"type\":\"object\",\"properties\":{}},"
+		"\"source_js\":\"function run() { return {ok: morph.env.get('QA_TOKEN')"
+		" === null && morph.env.get('QA_NORMAL') === 'visible' && "
+		"morph.env.get('MORPH_DYNAMIC_TIMEOUT') === '5'}; }\"}";
+	ASSERT_EQ(tool_exec(&registry, "tool_create", args, &created), NB_OK)
+		<< (created.text.ptr ? created.text.ptr : "");
+	for (const auto &mode : {full, permission_policy_default()}) {
+		ASSERT_EQ(tool_context_set_permission_policy(context, &mode), NB_OK);
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		tool_result_init(&result);
+		ASSERT_EQ(tool_exec(&registry, "check_env", "{}", &result), NB_OK)
+			<< (result.text.ptr ? result.text.ptr : "");
+		EXPECT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(result.data, "ok")));
+	}
+}
+
+TEST_F(SandboxToolPathsTest, StdioServerGetsOnlyRequestedNamesAndExplicitOverrides)
+{
+	set_variable("QA_TOKEN", "forward");
+	set_variable("QA_PRIVATE", "private");
+	set_variable("QA_OTHER", "not requested");
+	set_variable("QA_VALUE", "parent");
+	struct permission_environment env = {};
+	ASSERT_EQ(permission_environment_protect(&env, "QA_PRIVATE"), NB_OK);
+	struct mcp_client client = {};
+	client.config.environment = &env;
+	strcpy(client.config.command, "/bin/sh");
+	client.config.cmd_args_count = 2;
+	strcpy(client.config.cmd_args[0], "-c");
+	strcpy(client.config.cmd_args[1], "printf '%s' "
+		"\"${PATH:+p}${QA_TOKEN:+t}${QA_PRIVATE:+s}${QA_OTHER:+o}$QA_VALUE\"");
+	client.config.env_vars_count = 3;
+	strcpy(client.config.env_vars[0], "QA_TOKEN");
+	strcpy(client.config.env_vars[1], "QA_VALUE");
+	strcpy(client.config.env_vars[2], "QA_PRIVATE");
+	client.config.env_count = 1;
+	strcpy(client.config.env_keys[0], "QA_VALUE");
+	strcpy(client.config.env_vals[0], "explicit");
+	ASSERT_EQ(mcp_stdio_connect(&client), NB_OK);
+	char line[64] = {};
+	ssize_t count = read(client.stdout_fd, line, sizeof(line) - 1);
+	mcp_stdio_disconnect(&client);
+	EXPECT_GT(count, 0);
+	EXPECT_STREQ(line, "ptexplicit");
+	EXPECT_STREQ(getenv("QA_VALUE"), "parent");
+	strcpy(client.config.env_keys[0], "QA_PRIVATE");
+	EXPECT_EQ(mcp_stdio_connect(&client), NB_ERR_PERMISSION);
+	EXPECT_EQ(client.child, nullptr);
+}
+
+TEST_F(SandboxToolPathsTest, ExtensionEnvironmentHonorsManifestAndProtectedNames)
+{
+	set_variable("QA_OPTION", "explicit");
+	set_variable("QA_PRIVATE", "private");
+	set_variable("QA_OTHER", "other");
+	struct permission_environment env = {};
+	ASSERT_EQ(permission_environment_protect(&env, "QA_PRIVATE"), NB_OK);
+	char option[] = "QA_OPTION";
+	char *allowed[] = {option};
+	for (int unrestricted : {0, 1}) {
+		for (int named : {0, 1}) {
+			EXPECT_EQ(run_in_child([&]() {
+				struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {};
+				cfg.environment = &env;
+				cfg.path_policy_enabled = 1;
+				cfg.permissions = unrestricted ? EXT_PERM_ENV : 0;
+				cfg.allowed_env = named ? allowed : nullptr;
+				cfg.allowed_env_count = named;
+				if (sandbox_enter(&cfg) != NB_OK)
+					return 10;
+
+				if (!getenv("HOME") || getenv("QA_PRIVATE"))
+					return 11;
+
+				if (!!getenv("QA_OPTION") != (unrestricted || named))
+					return 12;
+
+				return !!getenv("QA_OTHER") == (unrestricted && !named) ? 0 : 13;
+			}), 0);
+		}
+	}
+
+	EXPECT_EQ(sandbox_apply_env(nullptr, nullptr, 1, EXT_PERM_ENV), NB_ERR_INVAL);
+}
+
+TEST_F(SandboxToolPathsTest, StartupAndSandboxPreparationLeaveHomeUntouched)
+{
+	const struct permission_policy policies[] = {
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL},
+		{PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER},
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+	};
+
+	for (const auto &policy : policies) {
+		SCOPED_TRACE(permission_access_name(policy.access));
+		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+		ASSERT_EQ(tool_path_policy_init(context), NB_OK);
+		struct tool_registry tools NB_CLEANUP(tool_registry_cleanup) = {};
+		tool_registry_init(nullptr, &tools);
+		ASSERT_EQ(exec_tool_init(&tools, context, nullptr), NB_OK);
+		struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {};
+		ASSERT_EQ(sandbox_permission_prepare(context, "npm", scratch.c_str(), &cfg),
+			  NB_OK);
+		EXPECT_TRUE(std::filesystem::is_empty(home));
+		for (const char *name : {"config", "cargo", "go-one", "go-two", "pkgs"}) {
+			EXPECT_FALSE(std::filesystem::exists(base + "/" + name)) << name;
+		}
+
+		EXPECT_EQ(cfg.read_all, policy.access == PERMISSION_FULL);
+		EXPECT_EQ(cfg.allow_temp, policy.access != PERMISSION_READ_ONLY);
+		if (policy.access == PERMISSION_FULL) {
+			EXPECT_EQ(authorize(TOOL_PATH_WRITE, home + "/miniforge3"), NB_OK);
+			EXPECT_TRUE(std::filesystem::is_empty(home));
+		}
+	}
+}
+
+TEST_F(SandboxToolPathsTest, ExistingToolsAndOverridesRequireDirectoryAccess)
+{
+	const std::vector<std::string> dirs = {
+		home + "/.config", home + "/.cache", home + "/.local/share",
+		home + "/.codex", home + "/.agents/skills", home + "/.npm",
+		home + "/miniforge3", home + "/miniconda3", home + "/mambaforge",
+		base + "/config", base + "/runtime", base + "/cargo", base + "/go-two",
+	};
+
+	for (const auto &dir : dirs) {
+		ASSERT_EQ(nb_file_mkdir(dir.c_str(), true, nullptr), NB_OK);
+		ASSERT_EQ(nb_file_write_all((dir + "/data").c_str(), "x", 1, nullptr), NB_OK);
+	}
+
+	ASSERT_EQ(exec_tool_init(&registry, context, nullptr), NB_OK);
+	struct permission_policy policy = permission_policy_default();
+	policy.approval = PERMISSION_NEVER;
+	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+	for (const auto &dir : dirs) {
+		SCOPED_TRACE(dir);
+		EXPECT_EQ(authorize(TOOL_PATH_LIST, dir), NB_ERR_PERMISSION);
+		for (auto op : {TOOL_PATH_READ, TOOL_PATH_WRITE, TOOL_PATH_DELETE}) {
+			EXPECT_EQ(authorize(op, dir + "/data"), NB_ERR_PERMISSION);
+		}
+
+		EXPECT_EQ(sandbox_cache_access(dir, false), 0);
+	}
+
+	for (const auto &dir : {work, scratch, base + "/temporary"}) {
+		EXPECT_EQ(sandbox_cache_access(dir, true), 0) << dir;
+	}
+
+	policy.access = PERMISSION_READ_ONLY;
+	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+	EXPECT_EQ(authorize(TOOL_PATH_READ, home + "/.codex/data"), NB_ERR_PERMISSION);
+	EXPECT_EQ(sandbox_cache_access(work, false), 0);
+	EXPECT_EQ(sandbox_cache_access(home + "/.npm", false), 0);
+	EXPECT_EQ(sandbox_cache_access(scratch, true), 0);
+}
+
+TEST_F(SandboxToolPathsTest, ToolCreatesItsOwnCacheAndTurnGrantExpires)
+{
+	ASSERT_EQ(exec_tool_init(&registry, context, nullptr), NB_OK);
+	ASSERT_EQ(request_permissions_init(&registry, context), NB_OK);
+	struct Review {
+		enum tool_operation_verdict verdict = TOOL_OP_DENY;
+		int calls = 0;
+	} user, model;
+
+	auto review = [](const struct tool_operation *op, struct permission_review *result,
+			 void *data) -> int {
+		auto *state = static_cast<Review *>(data);
+		EXPECT_EQ(op->path_access, TOOL_PATH_ACCESS_ALL);
+		state->calls++;
+		result->verdict = state->verdict;
+		return NB_OK;
+	};
+	tool_context_set_review_adapters(context, review, &user, review, &model);
+	for (auto reviewer : {PERMISSION_USER, PERMISSION_MODEL}) {
+		struct permission_policy policy = permission_policy_default();
+		policy.reviewer = reviewer;
+		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+		auto &expected = reviewer == PERMISSION_USER ? user : model;
+		std::string cache = reviewer == PERMISSION_USER ? home + "/.npm" : base + "/cargo";
+		std::string sibling = cache + "-unrelated";
+		std::string paths = "[\"" + cache + "\"]";
+		std::string args = "{\"permissions\":{\"file_system\":{\"read\":" + paths +
+			",\"write\":" + paths + ",\"delete\":" + paths + "}}}";
+		struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+		tool_result_init(&result);
+		EXPECT_NE(tool_exec(&registry, "request_permissions", args.c_str(), &result), NB_OK);
+		EXPECT_EQ(expected.calls, 1);
+		ASSERT_FALSE(std::filesystem::exists(cache));
+
+		expected.verdict = TOOL_OP_ALLOW;
+		ASSERT_EQ(tool_exec(&registry, "request_permissions", args.c_str(), &result), NB_OK);
+		ASSERT_EQ(expected.calls, 2);
+		EXPECT_EQ(authorize(TOOL_PATH_WRITE, cache + "/entry"), NB_OK);
+		struct sandbox_config cfg NB_CLEANUP(sandbox_config_cleanup) = {};
+		ASSERT_EQ(sandbox_permission_prepare(context, "npm", scratch.c_str(), &cfg),
+			  NB_OK);
+		ASSERT_FALSE(std::filesystem::exists(cache));
+		EXPECT_EQ(run_in_child([&]() {
+			if (sandbox_enter(&cfg) != NB_OK)
 				return 10;
-		}
-		std::string home = base + "/home";
-		setenv("HOME", home.c_str(), 1);
-		struct tool_context *tctx = tool_context_create(NULL, (base + "/work").c_str(),
-								(base + "/work").c_str());
-		if (!tctx)
-			return 11;
-		int approvals = 0;
-		tool_context_set_operation_approval(tctx,
-			[](const struct tool_operation *, void *data) {
-				++*static_cast<int *>(data);
-				return TOOL_OP_DENY;
-			}, &approvals);
-		struct tool_registry registry;
-		tool_registry_init(NULL, &registry);
-		if (exec_tool_init(&registry, tctx, nullptr) != 0 ||
-		    request_permissions_init(&registry, tctx) != 0)
-			return 12;
-		if (tctx->builtin_paths.len <= TOOL_CONTEXT_ALLOW_MAX)
-			return 13;
-		const char *roots[] = {".gradle", ".config", ".morph/skills", ".codex"};
-		for (const char *root : roots) {
-			std::string dir = home + "/" + root;
-			std::string file = dir + "/config.txt";
-			int fd = open(file.c_str(), O_CREAT | O_WRONLY, 0600);
-			if (fd < 0)
-				return 14;
-			close(fd);
-			for (enum tool_path_op op : {TOOL_PATH_READ, TOOL_PATH_WRITE,
-						    TOOL_PATH_DELETE}) {
-				if (tool_context_authorize_path(tctx, op, file.c_str(),
-					NULL, 0) != 0)
-					return 15;
-			}
-			if (tool_context_authorize_path(tctx, TOOL_PATH_LIST,
-				dir.c_str(), NULL, 0) != 0 ||
-			    tool_context_request_write_access(tctx, "gradle", "gradle test",
-				dir.c_str(), NULL, 0) != 0 ||
-			    tool_context_request_delete_access(tctx, "gradle", "gradle clean",
-				dir.c_str(), NULL, 0) != 0)
-				return 16;
-			struct tool_operation operation = {};
-			operation.kind = TOOL_OP_PATH_WRITE;
-			operation.target = file.c_str();
-			enum tool_operation_verdict verdict = TOOL_OP_DENY;
-			if (tool_context_check_operation_verdict(tctx, &operation,
-				&verdict) != 0 || verdict != TOOL_OP_ALLOW)
-				return 17;
-			std::string request = "{\"command\":\"gradle test\","
-				"\"permissions\":{\"file_system\":{\"write\":[\"" + dir +
-				"\"],\"delete\":[\"" + dir + "\"]}}}";
-			struct tool_result result;
-			tool_result_init(&result);
-			if (tool_exec(&registry, "request_permissions", request.c_str(),
-				&result) != 0 || !result.envelope ||
-			    cJSON_GetObjectItem(result.envelope, "error"))
-				return 18;
-			tool_result_cleanup(&result);
-		}
-		std::vector<std::string> temporary_roots = {"/tmp", "/var/tmp"};
-#ifdef __APPLE__
-		char native_temp[PATH_MAX];
-		size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, native_temp,
-					 sizeof(native_temp));
-		if (length == 0 || length > sizeof(native_temp))
-			return 25;
-		temporary_roots.insert(temporary_roots.end(),
-			{"/private/tmp", "/private/var/tmp", native_temp});
+
+			if (mkdir(sibling.c_str(), 0700) == 0 ||
+			    (errno != EACCES && errno != EPERM))
+				return 11;
+
+#ifdef __linux__
+			/* Landlock can only bind existing roots. Never widen to the parent. */
+			if (mkdir(cache.c_str(), 0700) == 0 ||
+			    (errno != EACCES && errno != EPERM))
+				return 12;
+
+			return mkdir((work + "/cache").c_str(), 0700) == 0 ? 0 : 13;
+#else
+			return mkdir(cache.c_str(), 0700) == 0 ? 0 : 12;
 #endif
-		/* Both symlink aliases and canonical roots must bypass approval. */
-		for (const auto &dir : temporary_roots) {
-			for (enum tool_path_op op : {TOOL_PATH_READ, TOOL_PATH_LIST,
-						    TOOL_PATH_WRITE, TOOL_PATH_DELETE}) {
-				if (tool_context_authorize_path(tctx, op, dir.c_str(),
-					NULL, 0) != 0)
-					return 26;
-			}
+		}), 0);
+		EXPECT_FALSE(std::filesystem::exists(sibling));
+#ifdef __linux__
+		ASSERT_EQ(rmdir((work + "/cache").c_str()), 0);
+		ASSERT_FALSE(std::filesystem::exists(cache));
+		/* A later sandbox may use the exact root once it exists. */
+		ASSERT_EQ(mkdir(cache.c_str(), 0700), 0);
+#endif
+		ASSERT_TRUE(std::filesystem::is_directory(cache));
+		EXPECT_EQ(sandbox_cache_access(cache, true), 0);
+		EXPECT_FALSE(std::filesystem::exists(home + "/miniforge3"));
+		tool_context_clear_turn_grants(context);
+		EXPECT_EQ(sandbox_cache_access(cache, false), 0);
+	}
+}
+
+TEST_F(SandboxToolPathsTest, TrustedTemporaryRootsAndExplicitPathsStayScoped)
+{
+	ASSERT_EQ(tool_path_policy_init(context), NB_OK);
+	struct permission_policy policy = permission_policy_default();
+	policy.approval = PERMISSION_NEVER;
+	ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+	std::vector<std::string> roots = {"/tmp", "/var/tmp", base + "/temporary"};
+#ifdef __APPLE__
+	char native_temp[PATH_MAX];
+	size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, native_temp, sizeof(native_temp));
+	ASSERT_GT(length, 0U);
+	ASSERT_LE(length, sizeof(native_temp));
+	roots.insert(roots.end(), {"/private/tmp", "/private/var/tmp", native_temp});
+#endif
+	for (const auto &dir : roots) {
+		for (auto op : {TOOL_PATH_READ, TOOL_PATH_LIST, TOOL_PATH_WRITE, TOOL_PATH_DELETE}) {
+			EXPECT_EQ(authorize(op, dir), NB_OK) << dir;
 		}
-		if (approvals != 0)
-			return 19;
-		std::string outside = home + "/private";
-		if (mkdir(outside.c_str(), 0700) != 0 ||
-		    symlink(outside.c_str(), (home + "/.gradle/escape").c_str()) != 0)
-			return 20;
-		for (const std::string &file : {home + "/.gradle-other/config",
-				home + "/.gradle/escape/config", home + "/.morph/config.toml"}) {
-			if (tool_context_authorize_path(tctx, TOOL_PATH_WRITE, file.c_str(), NULL,
-							0) != NB_ERR_PERMISSION)
-				return 21;
-		}
-		if (approvals != 3)
-			return 22;
-		if (rename((home + "/.gradle").c_str(),
-			   (home + "/.gradle-old").c_str()) != 0 ||
-		    symlink(outside.c_str(), (home + "/.gradle").c_str()) != 0)
-			return 23;
-		if (tool_context_authorize_path(tctx, TOOL_PATH_WRITE,
-						(home + "/.gradle/config").c_str(), NULL,
-						0) != NB_ERR_PERMISSION ||
-		    approvals != 4)
-			return 24;
-		tool_registry_cleanup(&registry);
-		tool_context_destroy(tctx);
-		return 0;
-	});
-	EXPECT_EQ(rc, 0);
-	std::filesystem::remove_all(temp);
+	}
+
+	if (tool_terminal_available()) {
+		EXPECT_EQ(authorize(TOOL_PATH_WRITE, TOOL_TERMINAL_PATH), NB_OK);
+		EXPECT_EQ(authorize(TOOL_PATH_DELETE, TOOL_TERMINAL_PATH), NB_ERR_PERMISSION);
+	}
+
+	std::string dir = home + "/custom-skills";
+	ASSERT_EQ(tool_context_add_builtin_directory(context, dir.c_str()), NB_OK);
+	EXPECT_EQ(authorize(TOOL_PATH_WRITE, dir + "/file"), NB_OK);
+	EXPECT_FALSE(std::filesystem::exists(dir));
+	ASSERT_EQ(mkdir(dir.c_str(), 0700), 0);
+	EXPECT_EQ(authorize(TOOL_PATH_LIST, dir), NB_OK);
+	EXPECT_EQ(authorize(TOOL_PATH_WRITE, dir + "/file"), NB_OK);
+	EXPECT_EQ(authorize(TOOL_PATH_WRITE, dir + "-other/file"), NB_ERR_PERMISSION);
+	ASSERT_EQ(symlink(home.c_str(), (dir + "/escape").c_str()), 0);
+	EXPECT_EQ(authorize(TOOL_PATH_WRITE, dir + "/escape/file"), NB_ERR_PERMISSION);
+	ASSERT_EQ(rename(dir.c_str(), (dir + "-old").c_str()), 0);
+	ASSERT_EQ(symlink(home.c_str(), dir.c_str()), 0);
+	EXPECT_EQ(authorize(TOOL_PATH_WRITE, dir + "/file"), NB_ERR_PERMISSION);
 }

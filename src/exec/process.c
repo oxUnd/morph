@@ -30,7 +30,6 @@
 #include <pty.h>
 #endif
 
-extern char **environ;
 
 #define PROCESS_DEFAULT_MAX_SESSION_OUTPUT (1024u * 1024u)
 #define PROCESS_DEFAULT_MAX_INLINE_OUTPUT (32u * 1024u)
@@ -690,7 +689,13 @@ static int prepare_child_execution(const struct process_spawn_options *options)
 	 * parent worker. This only changes its private post-fork copy. */
 	if (options->sandbox)
 		options->sandbox->logger = NULL;
-	int rc = options->sandbox ? sandbox_enter(options->sandbox) : NB_OK;
+	struct environment_request request = {
+		.policy = options->environment,
+		.target = options->hook_mode ? ENVIRONMENT_HOOK :
+			options->full_environment ? ENVIRONMENT_FULL_COMMAND : ENVIRONMENT_COMMAND,
+	};
+	int rc = options->sandbox ? sandbox_enter(options->sandbox) :
+		permission_environment_apply(&request);
 	if (rc == 0 && options->temp_dir) {
 		if (setenv("TMPDIR", options->temp_dir, 1) != 0 ||
 		    setenv("MORPH_AGENT_SCRATCH", options->temp_dir, 1) != 0)
@@ -702,19 +707,18 @@ static int prepare_child_execution(const struct process_spawn_options *options)
 static nb_status process_prepare_child(void *opaque)
 {
 	const struct process_spawn_options *options = opaque;
-	if (options->hook_mode) {
-		static const char *const allowed[] = {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"};
-		int rc = sandbox_apply_env(NULL, allowed, 5, 0);
-		if (rc != NB_OK)
-			return (nb_status)rc;
-		if (setenv("MORPH_HOOK_ACTIVE", "1", 1) != 0)
-			return nb_status_from_errno(errno, NULL);
-	}
-	if (!options->pty) {
-		(void)setenv("TERM", "dumb", 0);
-		(void)setenv("NO_COLOR", "1", 0);
-	}
-	return (nb_status)prepare_child_execution(options);
+	int rc = prepare_child_execution(options);
+	if (rc != NB_OK)
+		return (nb_status)rc;
+
+	if (options->hook_mode && setenv("MORPH_HOOK_ACTIVE", "1", 1) != 0)
+		return nb_status_from_errno(errno, NULL);
+
+	if (!options->pty &&
+	    (setenv("TERM", "dumb", 0) != 0 || setenv("NO_COLOR", "1", 0) != 0))
+		return nb_status_from_errno(errno, NULL);
+
+	return NB_OK;
 }
 
 static int process_start_child(struct process_manager *manager,
@@ -722,7 +726,8 @@ static int process_start_child(struct process_manager *manager,
 			       struct process_session *session)
 {
 	const char *shell = process_manager_shell_borrow(manager);
-	const char *argv[] = {shell, options->hook_mode ? "-c" : "-lc", options->command, NULL};
+	/* Login scripts would repopulate variables after the child filter. */
+	const char *argv[] = {shell, "-c", options->command, NULL};
 	nb_process_options child_options = {
 		.argv = argv,
 		.cwd = options->workdir,

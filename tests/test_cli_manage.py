@@ -96,6 +96,7 @@ def test_mcp(work):
     require(config.read_bytes() == original, "Invalid input changed config")
 
     for name in ("0TOKEN", "MCP-TOKEN", "MCP.TOKEN"):
+        work.morph("mcp", "add", "bad-env", "--env-var", name, "--", "echo", ok=False)
         work.morph("mcp", "add", "bad-env", "--url", "https://example.invalid/mcp",
                    "--bearer-token-env-var", name, ok=False)
         work.morph("mcp", "add", "bad-env", "--env", name + "=value",
@@ -105,6 +106,9 @@ def test_mcp(work):
     marker = work.root / "server-started"
     server = work.root / "mock_mcp.py"
     server.write_text('''import json, os, sys
+assert os.environ["FIXTURE_TOKEN"] == "forwarded-at-launch"
+assert os.environ["SECRET"] == "sensitive-value"
+assert "OTHER_FIXTURE" not in os.environ
 open(os.environ["MORPH_TEST_MARKER"], "w").write("started")
 for line in sys.stdin:
     request = json.loads(line)
@@ -119,7 +123,8 @@ for line in sys.stdin:
     print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
 ''')
     work.morph("mcp", "add", "fixture", f"--env=MORPH_TEST_MARKER={marker}",
-               "--env", "SECRET=sensitive-value", "--", sys.executable, server,
+               "--env", "SECRET=sensitive-value", "--env-var", "FIXTURE_TOKEN",
+               "--", sys.executable, server,
                "--flag", "space value", 'a"b\\c', "$(touch SHOULD_NOT_EXIST)")
     listing = work.morph("mcp", "list")
     details = work.morph("mcp", "get", "fixture")
@@ -129,7 +134,10 @@ for line in sys.stdin:
     require(not marker.exists(), "list/get launched the server")
     parsed = tomllib.loads(config.read_text())
     require(parsed["mcp"]["servers"][1]["args"][-1] == "$(touch SHOULD_NOT_EXIST)", parsed)
-    work.morph("mcp", "test", "fixture")
+    require("FIXTURE_TOKEN" in details.stdout and "forwarded-at-launch" not in config.read_text(),
+            "forwarding must store and show names only")
+    work.morph("mcp", "test", "fixture", env=dict(work.env, FIXTURE_TOKEN="forwarded-at-launch",
+                                                  OTHER_FIXTURE="not-for-server"))
     require(marker.exists(), "test did not launch the server")
     require(not (work.project / "SHOULD_NOT_EXIST").exists(), "Server args reached shell")
     work.morph("mcp", "get", "missing", ok=False)

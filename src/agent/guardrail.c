@@ -1,4 +1,5 @@
 #include "guardrail.h"
+#include "permission/environment.h"
 #include "guardrail_evidence.h"
 #include "agent/tool_artifact.h"
 
@@ -615,6 +616,43 @@ static enum guardrail_verdict guardrail_ext_failure(const struct guardrail_eval_
 }
 
 /** \brief Run an external checker with bounded I/O and a single deadline. */
+void guardrail_environment_cleanup(struct guardrail_rule *rule)
+{
+	for (int i = 0; i < rule->allowed_env_count; i++)
+		free(rule->allowed_env[i]);
+
+	free(rule->allowed_env);
+	rule->allowed_env = NULL;
+	rule->allowed_env_count = 0;
+}
+
+int guardrail_environment_copy(struct guardrail_rule *dst, const struct guardrail_rule *src)
+{
+	if (src->allowed_env_count == 0)
+		return NB_OK;
+
+	dst->allowed_env = calloc((size_t)src->allowed_env_count, sizeof(*dst->allowed_env));
+	if (!dst->allowed_env)
+		return NB_ERR_NOMEM;
+
+	for (int i = 0; i < src->allowed_env_count; i++) {
+		dst->allowed_env[i] = strdup(src->allowed_env[i]);
+		if (!dst->allowed_env[i]) {
+			guardrail_environment_cleanup(dst);
+			return NB_ERR_NOMEM;
+		}
+
+		dst->allowed_env_count++;
+	}
+
+	return NB_OK;
+}
+
+static nb_status guardrail_prepare_child(void *data)
+{
+	return (nb_status)permission_environment_apply(data);
+}
+
 static enum guardrail_verdict guardrail_ext_exec_check(const struct guardrail_rule *rule,
 						       const struct guardrail_eval_ctx *ctx,
 						       char *reason_out, size_t reason_cap)
@@ -682,8 +720,17 @@ static enum guardrail_verdict guardrail_ext_exec_check(const struct guardrail_ru
 		return guardrail_ext_failure(ctx, rc);
 	}
 	const char *argv[] = {rule->ext_entry, NULL};
+	struct environment_request environment = {
+		.policy = rule->environment,
+		.target = ENVIRONMENT_EXTENSION,
+		.manifest_all = rule->manifest_all,
+		.allowed = (const char *const *)rule->allowed_env,
+		.allowed_count = rule->allowed_env_count,
+	};
 	nb_process_options options = {
 		.argv = argv,
+		.prepare = guardrail_prepare_child,
+		.prepare_ctx = &environment,
 		.search_path = true,
 		.close_fds = true,
 		.new_group = true,

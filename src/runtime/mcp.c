@@ -1,4 +1,5 @@
 #include "runtime/mcp.h"
+#include "permission/context.h"
 #include "runtime/mcp_elicitation.h"
 #include "runtime/mcp_sampling.h"
 #include "agent/tool_runtime.h"
@@ -157,7 +158,8 @@ int runtime_mcp_server_config_from_config(const struct config_mcp_server *config
 	if (!config || !out)
 		return NB_ERR_INVAL;
 	if (config->args_count < 0 || config->args_count > MCP_CMD_MAX ||
-	    config->env_count < 0 || config->env_count > MCP_ENV_MAX)
+	    config->env_count < 0 || config->env_count > MCP_ENV_MAX ||
+	    config->env_vars_count < 0 || config->env_vars_count > MCP_ENV_MAX)
 		return NB_ERR_TOO_BIG;
 	memset(out, 0, sizeof(*out));
 	(void)nb_str_copy_to(nb_str_from_parts(config->name,
@@ -180,6 +182,8 @@ int runtime_mcp_server_config_from_config(const struct config_mcp_server *config
 					nb_utf8_clamp_bytes(config->args[i], MCP_CMD_ARG_MAX - 1)),
 				out->cmd_args[i], (MCP_CMD_ARG_MAX - 1) + 1);
 		out->env_count = config->env_count;
+		out->env_vars_count = config->env_vars_count;
+		memcpy(out->env_vars, config->env_vars, sizeof(out->env_vars));
 		for (int i = 0; i < out->env_count; i++) {
 			(void)nb_str_copy_to(
 				nb_str_from_parts(
@@ -331,6 +335,8 @@ int runtime_mcp_init_from_config_controlled(struct nb_log *logger,
 				     nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 			continue;
 		}
+		server.environment = tool_context_environment_borrow(
+			tools ? tools->permission_context : NULL);
 		rc = mcp_registry_add(registry, &server);
 		if (rc != 0) {
 			nb_log_write(logger, NB_LOG_WARN, "runtime: mcp add failed for '%s': %s",

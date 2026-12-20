@@ -136,6 +136,13 @@ static const struct schema_entry schema[] = {
 	ENUM("permissions.access", 31, "read_only|workspace|full"),
 	ENUM("permissions.approval", 31, "on_request|never"),
 	ENUM("permissions.reviewer", 31, "user|model"),
+	TABLE("permissions.environment"),
+	ENUM("permissions.environment.inherit", 15, "all|core|none"),
+	BOOL("permissions.environment.filter_secrets"),
+	STRINGS("permissions.environment.exclude", ENVIRONMENT_PATTERN_MAX,
+		ENVIRONMENT_PATTERN_SIZE - 1),
+	STRINGS("permissions.environment.include_only", ENVIRONMENT_PATTERN_MAX,
+		ENVIRONMENT_PATTERN_SIZE - 1),
 	TABLE("credits"),
 	INT("credits.daily_limit", -1, INT_MAX),
 	STRING("credits.currency", 7),
@@ -278,6 +285,7 @@ static const struct schema_entry schema[] = {
 	STRING("mcp.servers[].command", 255),
 	STRINGS("mcp.servers[].args", MCP_CMD_ARGS_MAX, MCP_CMD_ARG_LEN_MAX - 1),
 	DYNAMIC("mcp.servers[].env", MCP_ENV_MAX, MCP_ENV_VAL_MAX - 1),
+	STRINGS("mcp.servers[].env_vars", MCP_ENV_MAX, ENVIRONMENT_NAME_SIZE - 1),
 	STRING("mcp.servers[].url", PATH_MAX - 1),
 	STRING("mcp.servers[].auth_token_env", 63),
 	ENUM("mcp.servers[].protocol_version", 31,
@@ -1252,6 +1260,23 @@ static int validate_relations(const nb_toml_value *root, struct config_validatio
 		if (rc != 0)
 			return rc;
 	}
+	const nb_toml_value *env = table_get(table_get(root, "permissions"), "environment");
+	const char *const filters[] = {"exclude", "include_only"};
+	for (size_t i = 0; i < sizeof(filters) / sizeof(filters[0]); i++) {
+		const nb_toml_value *patterns = table_get(env, filters[i]);
+		for (size_t j = 0; j < nb_toml_array_size(patterns); j++) {
+			const nb_toml_value *item = nb_toml_array_get(patterns, j);
+			const char *pattern = nb_toml_string(item).ptr;
+			if (!*pattern || strpbrk(pattern, "= \t\r\n")) {
+				char field[CONFIG_MAX_KEY_LEN];
+				snprintf(field, sizeof(field), "permissions.environment.%s",
+					 filters[i]);
+				return set_error(error, CONFIG_VALIDATION_VALUE, item, field,
+					"expected a nonempty name pattern without spaces or '='");
+			}
+		}
+	}
+
 	rc = validate_named_array(root, "mcp", "servers", "mcp.servers[].name",
 		error);
 	if (rc != 0)
@@ -1266,6 +1291,31 @@ static int validate_relations(const nb_toml_value *root, struct config_validatio
 		for (size_t i = 0; i < nb_toml_array_size(servers); i++) {
 			const nb_toml_value *server = nb_toml_array_get(servers, (size_t)(i));
 			const nb_toml_value *transport = table_get(server, "transport");
+			const nb_toml_value *vars = table_get(server, "env_vars");
+			const nb_toml_value *literals = table_get(server, "env");
+			for (size_t j = 0; j < nb_toml_table_size(literals); j++) {
+				nb_str key = nb_toml_table_key_at(literals, j);
+				if (!key.len || key.len >= ENVIRONMENT_NAME_SIZE ||
+				    memchr(key.ptr, '=', key.len))
+					return set_error(error, CONFIG_VALIDATION_VALUE, literals,
+						"mcp.servers[].env",
+						"expected a name of 1 to 63 bytes without '='");
+			}
+
+			for (size_t j = 0; j < nb_toml_array_size(vars); j++) {
+				const nb_toml_value *item = nb_toml_array_get(vars, j);
+				const char *name = nb_toml_string(item).ptr;
+				if (!*name || (*name >= '0' && *name <= '9') ||
+				    !nb_str_is_alnum(nb_toml_string(item), "_"))
+					return set_error(error, CONFIG_VALIDATION_VALUE, item,
+						"mcp.servers[].env_vars",
+						"expected an exact environment variable name");
+			}
+
+			if (vars && transport && strcmp(nb_toml_string(transport).ptr, "stdio"))
+				return set_error(error, CONFIG_VALIDATION_VALUE, vars,
+					"mcp.servers[].env_vars", "env_vars requires stdio");
+
 			rc = require_string(server, "transport",
 				"mcp.servers[].transport", error);
 			if (rc != 0)

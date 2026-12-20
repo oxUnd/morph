@@ -324,7 +324,8 @@ TEST_F(ToolContextTest, CliDirectoryGrantFollowsApprovalLifetime)
 	ASSERT_EQ(tool_context_grant_write_access(
 		tctx, "/usr/bin/demo", once_dir, 1, TOOL_OP_ALLOW,
 		resolved, sizeof(resolved)), 0);
-	EXPECT_EQ(access(once_dir, F_OK), 0);
+	EXPECT_EQ(access(once_dir, F_OK), -1);
+	EXPECT_EQ(errno, ENOENT);
 	ASSERT_EQ(tool_context_permission_snapshot_create(tctx, "/usr/bin/demo", &snapshot), 0);
 	EXPECT_EQ(snapshot.write.count, 0);
 	tool_permission_snapshot_cleanup(&snapshot);
@@ -345,9 +346,9 @@ TEST_F(ToolContextTest, CliDirectoryGrantFollowsApprovalLifetime)
 	free(expected);
 
 	tool_context_destroy(tctx);
-	rmdir(session_dir);
-	rmdir(once_dir);
-	rmdir(base);
+	EXPECT_EQ(access(session_dir, F_OK), -1);
+	EXPECT_EQ(errno, ENOENT);
+	EXPECT_EQ(rmdir(base), 0);
 }
 
 TEST_F(ToolContextTest, OutputDirNull) {
@@ -834,63 +835,27 @@ TEST_F(ToolContextTest, MissingTemporaryDirectoryPermissionIsAlreadyAllowed)
 	tool_context_destroy(tctx);
 }
 
-TEST_F(ToolContextTest, ApprovedMissingDirectoryIsCreatedAndGranted)
+TEST_F(ToolContextTest, MissingDirectoryGrantLeavesCreationToTheTool)
 {
-	nb_buf parent_path_buffer NB_CLEANUP(nb_buf_destroy) = {};
-	int parent_path_status = NB_OK;
-	nb_buf nested_path_buffer NB_CLEANUP(nb_buf_destroy) = {};
-	int nested_path_status = NB_OK;
-	nb_buf cache_path_buffer NB_CLEANUP(nb_buf_destroy) = {};
-	int cache_path_status = NB_OK;
-
-	char cwd[PATH_MAX];
-	char parent[PATH_MAX];
-	char nested[PATH_MAX];
-	char resolved[PATH_MAX];
-	struct tool_context *tctx;
-
 	PermissionTestWorkspace workspace;
 	ASSERT_EQ(workspace.status(), NB_OK);
-	ASSERT_EQ(nb_str_copy_to(workspace.path(), cwd, sizeof(cwd)), NB_OK);
-	ASSERT_FALSE(permission_temporary_path_is_default(cwd));
-	ASSERT_EQ(((parent_path_status = nb_path_concat(&parent_path_buffer, cwd,
-							"morph_permission_XXXXXX")) != NB_OK
-			   ? parent_path_status
-		   : (parent_path_status = nb_str_copy_to(nb_buf_str(&parent_path_buffer), parent,
-							  sizeof(parent))) == NB_ERR_RANGE
-			   ? NB_ERR_NAME_TOO_LONG
-			   : parent_path_status),
-		  0);
-	ASSERT_NE(mkdtemp(parent), nullptr);
-	ASSERT_EQ(((nested_path_status =
-			    nb_path_concat(&nested_path_buffer, parent, "cache/nested")) != NB_OK
-			   ? nested_path_status
-		   : (nested_path_status = nb_str_copy_to(nb_buf_str(&nested_path_buffer), nested,
-							  sizeof(nested))) == NB_ERR_RANGE
-			   ? NB_ERR_NAME_TOO_LONG
-			   : nested_path_status),
-		  0);
-	tctx = tool_context_create(NULL, "/var", "/var");
+	std::string parent(workspace.path().ptr, workspace.path().len);
+	std::string nested = parent + "/cache/nested";
+	char resolved[PATH_MAX];
+	struct tool_permission_snapshot snapshot NB_CLEANUP(tool_permission_snapshot_cleanup) = {};
+
+	auto *tctx = tool_context_create(nullptr, "/var", "/var");
 	ASSERT_NE(tctx, nullptr);
-	tool_context_set_operation_approval(tctx, op_allow, NULL);
-	EXPECT_EQ(tool_context_request_scoped_access(
-		tctx, TOOL_PATH_WRITE, "npm", "npm install", nested, 1,
-		resolved, sizeof(resolved)), 0);
-	EXPECT_EQ(access(nested, F_OK), 0);
-	EXPECT_TRUE(nb_path_is_within(resolved, parent, true));
+	tool_context_set_operation_approval(tctx, op_allow, nullptr);
+	EXPECT_EQ(tool_context_request_scoped_access(tctx, TOOL_PATH_WRITE, "npm",
+		  "npm install", nested.c_str(), 1, resolved, sizeof(resolved)), NB_OK);
+	EXPECT_EQ(tool_context_permission_snapshot_create(tctx, "npm", &snapshot), NB_OK);
 	tool_context_destroy(tctx);
-	ASSERT_EQ(rmdir(nested), 0);
-	char cache[PATH_MAX];
-	ASSERT_EQ(
-		((cache_path_status = nb_path_concat(&cache_path_buffer, parent, "cache")) != NB_OK
-			 ? cache_path_status
-		 : (cache_path_status = nb_str_copy_to(nb_buf_str(&cache_path_buffer), cache,
-						       sizeof(cache))) == NB_ERR_RANGE
-			 ? NB_ERR_NAME_TOO_LONG
-			 : cache_path_status),
-		0);
-	ASSERT_EQ(rmdir(cache), 0);
-	ASSERT_EQ(rmdir(parent), 0);
+	ASSERT_EQ(snapshot.write.count, 1);
+	EXPECT_STREQ(snapshot.write.paths[0], resolved);
+	EXPECT_TRUE(nb_path_is_within(resolved, parent.c_str(), true));
+	EXPECT_EQ(access((parent + "/cache").c_str(), F_OK), -1);
+	EXPECT_EQ(errno, ENOENT);
 }
 
 TEST_F(ToolContextTest, SetOperationApprovalNullTctx) {
@@ -1149,9 +1114,7 @@ TEST_F(ToolContextTest, CollectAllGrantsWithoutTruncatingProfile)
 	ASSERT_EQ(tool_context_permission_snapshot_create(tctx, "gradle", &snapshot), 0);
 	EXPECT_EQ(snapshot.write.count, 41);
 	tool_context_destroy(tctx);
-	for (int i = 0; i < 40; i++)
-		rmdir((std::string(temp) + "/grant-" + std::to_string(i)).c_str());
-	rmdir(temp);
+	EXPECT_EQ(rmdir(temp), 0);
 }
 
 TEST_F(ToolContextTest, CustomTmpdirPermissionRequestDoesNotPrompt)

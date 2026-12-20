@@ -706,12 +706,20 @@ struct react_context *react_context_create(struct tool_registry *tools, struct t
 		ctx->guardrail = *gcfg;
 		/* Retain independent dynamic-library references rather than handle owners. */
 		for (int i = 0; i < ctx->guardrail.rule_count; i++) {
+			ctx->guardrail.rules[i].allowed_env = NULL;
+			ctx->guardrail.rules[i].allowed_env_count = 0;
 			if (gcfg->rules[i].dl_handle) {
 				ctx->guardrail.rules[i].dl_handle = NULL;
 				ctx->guardrail.rules[i].ext_check = NULL;
 			}
 		}
 		for (int i = 0; i < ctx->guardrail.rule_count; i++) {
+			if (guardrail_environment_copy(&ctx->guardrail.rules[i],
+						       &gcfg->rules[i]) != NB_OK) {
+				react_context_destroy(ctx);
+				return NULL;
+			}
+
 			if (gcfg->rules[i].dl_handle &&
 			    guardrail_ext_so_load(ctx->logger, &ctx->guardrail.rules[i]) != 0) {
 				react_context_destroy(ctx);
@@ -746,8 +754,12 @@ void react_context_destroy(struct react_context *ctx)
 		return;
 	react_reset(ctx);
 	guardrail_recovery_free(ctx->local_recovery);
-	for (int i = 0; i < ctx->guardrail.rule_count; i++)
+	for (int i = 0; i < ctx->guardrail.rule_count; i++) {
 		guardrail_ext_so_unload(&ctx->guardrail.rules[i]);
+		guardrail_environment_cleanup(&ctx->guardrail.rules[i]);
+	}
+
+
 	model_destroy(ctx->guardrail_model);
 	free(ctx->final_answer);
 	free(ctx->last_error_detail);

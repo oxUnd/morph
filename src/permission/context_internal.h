@@ -10,6 +10,7 @@ struct tool_call_grant {
 };
 
 struct tool_context {
+	struct permission_environment environment;
 	nb_mutex *authority_lock;
 	struct permission_context permissions;
 	struct tool_call_grant tool_calls[TOOL_CONTEXT_ALLOW_MAX];

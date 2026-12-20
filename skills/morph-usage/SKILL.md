@@ -82,8 +82,9 @@ Do not assume an older installed binary supports unreleased source changes.
   Turn messages, history and token totals commit atomically. History repair
   rejects stale proposals if history changes concurrently.
   Cancelling history preparation leaves stored history unchanged.
-- Commands, session switching, clipboard shortcuts (macOS Ctrl+Cmd+V; Windows
-  Ctrl+Alt+V for images), and interactive details: `*morph-cli*`.
+- For commands, session switching, [empty conversations](#empty-conversations)
+  and clipboard shortcuts (macOS Ctrl+Cmd+V, Windows Ctrl+Alt+V for images),
+  see `*morph-cli*`.
   Interactive `/help`, `/ext list` and `/skill list` use compact flat lists;
   use `/help <command>`, `/ext info <name>` or `/skill info <name>` for details.
   Results have a two-column inset; `/help` keeps aliases beside full command names.
@@ -98,7 +99,13 @@ Do not assume an older installed binary supports unreleased source changes.
   syntax-highlighted code and Markdown source support horizontal scrolling.
   Files without a built-in preview (binary or non-UTF-8 content, or files above
   the 32 MiB preview limit) open with the operating system's default application.
+- Missing shell variables, credential filtering, or MCP environment forwarding:
+  `*morph-environment*` and [Child environments](references/configuration.md#child-environments).
+  Check the execution target before recommending settings. Never print credentials.
 - Tools and filesystem or shell permissions: `*morph-tools*`.
+  For package cache errors, missing Conda directories, or SDK and AI tool
+  access, see `*morph-package-paths*` and
+  [package manager directories](references/configuration.md#package-manager-directories).
   Footer permission refreshes must allow a new message to start; policy changes
   retain their active-work restrictions.
 - Provider concurrency and rate limits, uncertain submissions and content review use

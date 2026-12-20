@@ -43,6 +43,8 @@ struct process_manager_config {
 struct process_manager;
 
 struct process_spawn_options {
+	const struct permission_environment *environment;
+	int full_environment;
 	struct nb_log *logger;
 	const char *command;
 	const char *workdir;

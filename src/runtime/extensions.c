@@ -1,4 +1,5 @@
 #include "runtime/extensions.h"
+#include "permission/context.h"
 #include <nb/str.h>
 #include <nb/utf8.h>
 #include <limits.h>
@@ -86,6 +87,13 @@ static void runtime_register_guardrail_extension(struct runtime_context *ctx, st
 		(void)guardrail_ext_so_load(ctx ? ctx->logger : NULL, rule);
 	} else {
 		rule->ext_type = GUARDRAIL_EXT_EXEC;
+		guardrail_environment_cleanup(rule);
+		rule->environment = extension->environment;
+		rule->manifest_all = !!(extension->manifest.permissions & EXT_PERM_ENV);
+		rule->allowed_env = extension->manifest.allowed_env;
+		rule->allowed_env_count = extension->manifest.allowed_env_count;
+		extension->manifest.allowed_env = NULL;
+		extension->manifest.allowed_env_count = 0;
 	}
 }
 
@@ -161,6 +169,7 @@ int runtime_extensions_load(struct runtime_context *ctx, const char *front_name)
 			ext_unload(&loaded);
 			continue;
 		}
+		loaded.environment = tool_context_environment_borrow(ctx->tctx);
 		if (loaded.manifest.purpose == EXT_PURPOSE_GUARDRAIL) {
 			runtime_register_guardrail_extension(ctx, &loaded, path);
 			ext_unload(&loaded);

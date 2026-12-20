@@ -647,6 +647,49 @@ Applying a model-mode or permission selection saves it on the command worker;
 the composer stays editable and the original command receives the result. Policy
 changes retain the restrictions on changing settings during active work.
 
+### Child environments
+
+Check `*morph-environment*` in morph.txt. For shell and dynamic tools the defaults are
+
+```toml
+[permissions.environment]
+inherit = "all"
+filter_secrets = true
+exclude = []
+include_only = []
+```
+
+Choose `all`, `core` or `none`. Name filters accept case-insensitive `*` and `?`.
+Includes narrow the result and cannot restore exclusions. Shell commands skip
+login profiles. Export development variables before launching Morph. Full skips
+the secret heuristic for shell commands. Dynamic tools keep the configured
+heuristic. Protected model, database, HTTP MCP and internal credential names
+stay out of child environments in all modes. Variables never authorize paths.
+
+For missing stdio MCP variables, forward only the names the server needs via
+`env_vars = ["LOCAL_TOKEN"]` in its `[[mcp.servers]]` entry or
+`morph mcp add local --env-var LOCAL_TOKEN -- local-mcp`. Literal `env` values
+are stored in the config and override forwarded values. Hooks receive core
+variables. Executable extensions use their manifest. Restart Morph after edits
+and check with `morph mcp test local`. Verify presence without printing values.
+
+### Package manager directories
+
+Check `/permissions status` and the path reported by the tool. In a sandbox,
+an existing cache or an environment variable such as `CARGO_HOME` or
+`npm_config_cache` does not grant directory access. Startup leaves third-party
+directories alone. Full Access runs shell commands on the host.
+
+For a disposable cache, choose a writable temporary directory. For a persistent
+cache outside the approved roots, use `request_permissions` with the exact
+directory in `permissions.file_system`. Request only the operations needed.
+An installer that reads cached packages, writes files and removes locks may
+need `read`, `write` and `delete` together. The default scope is one turn.
+Approval leaves the filesystem unchanged. The tool creates its own directories.
+On macOS, the approved directory's parent must exist. On Linux, choose a new
+cache under an existing writable root because Landlock needs an existing path.
+Check network access separately. See `*morph-package-paths*` in `morph.txt`.
+
 ### Tool arguments
 
 Before executing a JSON tool, Morph checks common schema constraints including

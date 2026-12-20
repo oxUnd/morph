@@ -1305,7 +1305,65 @@ A sandboxed command can request network=true or host=true for that call.
 Host execution uses the user's host filesystem and network permissions. The OS
 still controls access such as macOS Automation. The command's workdir selects
 where it starts. Existing roots and grants determine which paths it may modify.
-See docs/sandbox.md for filesystem presets and platform details.
+
+CHILD PROCESS ENVIRONMENT ~
+							*morph-environment*
+Set these defaults in config.toml and restart Morph after changes.
+
+	[permissions.environment]
+	inherit = "all"
+	filter_secrets = true
+	exclude = []
+	include_only = []
+
+The inherit setting selects the parent variables available to exec and dynamic
+tools. "all" starts with the parent environment. "core" starts with HOME, PATH,
+SHELL, USER, LOGNAME, PWD, LANG, LC_*, TERM, TZ, TMPDIR and __CF_USER_TEXT_ENCODING.
+"none" starts empty. The shell, runner and Morph can still set runtime variables
+such as a scoped agent's TMPDIR and MORPH_AGENT_SCRATCH.
+
+Ask, Auto and Read Only filter likely secrets by name and value. Examples
+include token and password names, recognized API key formats, private keys
+and URLs containing credentials. This check is best effort. Full shell commands
+skip that check. Dynamic tools retain it even in Full. An approved host request
+in a restricted session keeps that session's filter. Set filter_secrets = false
+to disable the heuristic for commands and dynamic tools.
+
+Use exclude to remove names and include_only to narrow the result. Each accepts
+up to 32 case-insensitive patterns of at most 127 bytes. * matches any sequence
+and ? matches one character. For example, exclude = ["AWS_*"] removes AWS names.
+An empty include_only imposes no further limit. Includes cannot restore removed
+variables. Shell commands run without login profiles. Export toolchain settings
+before starting Morph. BASH_ENV, ENV and ZDOTDIR are removed for these commands.
+
+Morph always withholds configured model and model-option api_key_env names,
+database.url_env, HTTP MCP auth_token_env names, internal credential variables
+and MORPH_FCGI_* service settings from these child environments. This also
+applies in Full. The parent keeps its environment. Filtering does not change
+file or network grants. A program can still read its own permitted config files.
+
+Hooks receive core variables and a hook marker. Stdio MCP servers receive core
+variables plus per-server settings, see |morph-mcp|. Executable extensions
+follow their installed manifests. Global exclusions and protected names apply
+to these three paths too. Native extensions are trusted in-process code.
+
+PACKAGE MANAGER DIRECTORIES ~
+							*morph-package-paths*
+Preparing a sandbox leaves package caches, SDKs, AI tool settings and other
+third-party directories untouched. Existing directories and environment
+variables such as CARGO_HOME or npm_config_cache grant no access by themselves.
+This also applies to built-in file tools. Full Access keeps host permissions.
+
+For a one-off install in a writable workspace, use a temporary cache within
+an allowed directory. For a persistent cache outside the allowed roots, ask
+Morph to use request_permissions for the specific directory, such as ~/.npm.
+Include read, write and delete together if the installer needs to read packages,
+replace files and remove locks. Approval only grants access for the current
+turn by default. The tool creates its own directories when it runs. On macOS
+the tool can create an approved directory if its parent exists. Linux Landlock
+needs an existing root, so choose a new cache under an already writable
+directory. Network access has its own permission check.
+See docs/sandbox.md for platform details.
 
 Commands that outlive yield_time_ms return a session_id.  Continue them with
 the background tool, whose action is one of list, poll, wait, write, interrupt,
@@ -1333,7 +1391,7 @@ trusted roots at startup and never weakens the OS sandbox:
 	active_profile = "developer"
 	request_tool_enabled = true
 
-	[[[react.permission_profiles]]]
+	[[react.permission_profiles]]
 	name = "developer"
 	workspace_roots = []
 	write_paths = []
@@ -1623,6 +1681,7 @@ Esc or a click outside closes it and preserves the draft and caret.
 Shell configuration commands:
 
 	morph mcp add filesystem -- npx -y some-mcp /path
+	morph mcp add example --env-var EXAMPLE_TOKEN -- example-mcp
 	morph mcp add remote --transport http https://example.com/mcp
 	morph mcp add remote --url https://example.com/mcp
 	morph mcp add private --url https://example.com/mcp --auth-token-env TOKEN
@@ -1631,7 +1690,14 @@ Shell configuration commands:
 	morph mcp test <name>
 	morph mcp remove <name>
 
-The two remote forms are equivalent. --env KEY=VALUE is repeatable for stdio.
+The two remote forms are equivalent. For stdio, repeat --env-var NAME to forward
+selected variables from the environment when connecting. Only the names are
+saved in env_vars. Each server accepts up to 16 names of at most 63 bytes.
+Missing or protected names are omitted. Repeat --env KEY=VALUE for literal env
+settings saved in config.toml. Literals override forwarded values. A literal
+using a protected or excluded name prevents the server from starting.
+If a server previously relied on implicit inheritance, add its required names
+to env_vars, restart Morph and run morph mcp test <name>. See |morph-environment|.
 Everything after -- is passed directly to the server without shell evaluation.
 --bearer-token-env-var aliases --auth-token-env. --replace explicitly replaces
 a duplicate entry. User scope is the default and currently the only MCP scope;

@@ -24,6 +24,10 @@ start with Auto, configure:
 	approval = "on_request"
 	reviewer = "model"
 
+For child environment filters and per-server MCP variables, see morph.txt
+|morph-environment|. Shell commands inherit from the FastCGI service environment.
+Browser request headers and cookies are separate request data.
+
 Restart FastCGI after changing its startup configuration. Sessions without an
 explicit saved permission selection inherit this default; saved session choices
 take precedence. Auto uses an isolated client with the text model connection,

@@ -99,6 +99,10 @@ struct guardrail_rule {
 	guardrail_ext_check_fn ext_check;
 	char description[GUARDRAIL_DESC_MAX];
 	char ext_entry[GUARDRAIL_EXT_ENTRY_MAX];
+	const struct permission_environment *environment;
+	char **allowed_env;
+	int allowed_env_count;
+	int manifest_all;
 	char action_text[GUARDRAIL_ACTION_MAX];
 };
 
@@ -136,6 +140,8 @@ int guardrail_rule_register(struct guardrail_config *cfg,
 
 int guardrail_ext_so_load(struct nb_log *logger, struct guardrail_rule *rule);
 void guardrail_ext_so_unload(struct guardrail_rule *rule);
+void guardrail_environment_cleanup(struct guardrail_rule *rule);
+int guardrail_environment_copy(struct guardrail_rule *dst, const struct guardrail_rule *src);
 
 int guardrail_rule_disable(struct guardrail_config *cfg, const char *name);
 int guardrail_rule_enable(struct guardrail_config *cfg, const char *name);
