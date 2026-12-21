@@ -5,35 +5,86 @@
 普通文本加载，不会自动解释模板。语法、限制及后续角色配置的边界见
 [Prompt templates](prompt-templates.md)。
 
-Morph 按各自独立管理的来源组装模型输入：
+从用户提问到回答、子代理委派及各辅助模型的输入输出见[Agent 与提示词路径](agent-prompt-flow.md)。
+主代理和子代理都在 [`react_chat_once()`](../src/agent/react.c#L1566) 中准备本次调用，
+下文按模型实际接收的顺序展开。
+
+## 一次请求的结构
+
+模型适配器分别接收[系统指令](../src/agent/react_request.c#L242)、[消息序列](../src/agent/react_request.c#L643)
+和[工具定义](../src/agent/react_request.c#L586)。方括号表示按条件出现的内容，同一轮内每次请求都会重新组装。
 
 ```text
-系统指令
-  核心要求（含语言与偏好优先级，始终保留）
-  默认行为 + 精简的 Markdown 格式约定
-    （配置为自定义 prompt 替换模式时省略）
-  自定义 prompt 文件，然后是按文件名排序的目录片段
-  完整的可用技能目录（启用的技能名称与描述，按名称排序）
-  已启用且已激活的技能正文（按名称排序）
-  运行时限制（当前最大工具调用迭代次数，始终保留）
-  当前生效的记忆偏好与参考事实
-  Hook 提供的上下文
+system_prompt   react_system_prompt_create()
+  01  核心要求与语言规则 → 调查方法与代码编辑边界
+  02  [图片参考限制 → 视频参考限制 → 音频生成指导]
+  03  [MCP 服务器提供的工具指导]
+  04  [默认行为 → Markdown 输出约定]
+  05  [自定义文件 → 按文件名排序的目录片段]
+  06  [多代理身份、当前约束、委派模式]
+  07  [update_plan 指导 → plan 指导]
+  08  [Available skills 目录，仅名称和描述]
+  09  Runtime limits 最大工具调用迭代次数
+  10  [特殊收尾指令，由 react_run 追加]
 
-仅用于当前请求的上下文
-  system: 环境快照
-  user:   带作用域的项目指导快照（如有）
+messages[]      react_request_messages_create()
+  system        <environment_context> 回合开始时的环境快照
+  [user]        Project guidance snapshot，按作用域加载的项目指导
+  [assistant]   Historical reference checkpoint，压缩后的历史参考
+  [历史消息]    保留的请求、回复、工具交换及可重放的回执
+  user          当前模型输入，可能含附件清单、画布指令或委派任务
+  [本轮增量]    assistant 工具调用、tool 结果、用户补充、代理来信、纠正提示等
+  [system]      build_dynamic_context() 每次生成的一条动态消息
 
-会话消息
-  assistant: 标明为历史参考的续接摘要（发生压缩时）
-  之前的 user / assistant / tool 消息
-  当前用户请求及后续工具交互
-
-工具定义
-  当前可用工具的函数描述和 schema，独立传入
+tools[]         react_prepare_active_tools()
+  当前代理可见的工具名、带来源的描述、参数 schema 或文本输入格式
 ```
 
-Chat Completions 将系统指令作为 system 消息接收；Responses 则通过
-`instructions` 字段接收。旧版纯文本后端不支持带角色的消息，因此会将仅用于当前请求的上下文追加到系统指令字符串中。
+### 系统指令
+
+| 位置 | 来源和出现条件 |
+| --- | --- |
+| 01 | [内置宏](../src/agent/system_prompt.h)先加入 `MORPH_CORE_PROMPT`（内含 `MORPH_LANGUAGE_OUTPUT_PROMPT`），再加入 `MORPH_CORE_INVESTIGATION_PROMPT`（内含 `MORPH_CORE_CODE_EDITING_PROMPT`）。两组始终保留。 |
+| 02–03 | 按启用的媒体工具注入图片与视频模型的参考限制、专属指导以及 `audio_gen` 使用策略。[MCP 指导](../src/mcp/mcp_client.c#L1137)仅取自有启用工具的服务器，每台服务器的指导加入一次。 |
+| 04 | [`MORPH_DEFAULT_BEHAVIOR_PROMPT`](../src/agent/system_prompt.h#L105) 依次描述身份、行动循环、能力、委派、输出和澄清规则。随后是 [`MORPH_MARKDOWN_OUTPUT_PROMPT`](../src/agent/system_prompt.h#L164) 的排版要求。 |
+| 05 | [加载器](../src/agent/system_prompt.c)先读 `system_prompt_file`，再读 `system_prompt_dir`。`append` 保留第 04 层，`replace` 仅在配置了来源时省略第 04 层。显式空文件算来源，未配置来源仍使用默认行为。 |
+| 06 | [`agent_control_prompt()`](../src/agent/agent_control.c#L2795) 在协作开启时写入 `<multi_agent_role>`，按条件写入 `<agent_collection>`、`<write_paths>`、`<task_deadline>`、`<token_budget>`，最后写入 `<multi_agent_mode>`。 |
+| 07–09 | `update_plan` 指导要求简短清单且最多一个进行中步骤，`plan` 指导要求保留需求、验收条件、进度和证据。两者各自启用时才加入。技能目录依赖 `activate_skill`。迭代上限取自当前代理的 `max_iterations`。 |
+| 10 | [`react_run()`](../src/agent/react.c) 在锁屏阻断或代理被要求收尾时关闭本次工具入口，追加受阻报告要求或 `<agent_finish_request>`。 |
+
+### 消息尾部的动态上下文
+
+[`build_dynamic_context()`](../src/agent/react_request.c#L406) 按下表顺序合并有内容的块。
+合并结果为空时省略整条消息。下一次调用会重新读取状态，旧的动态消息不会逐条堆进历史。
+
+| 顺序 | 可搜索的标记 | 内容 |
+| --- | --- | --- |
+| 1 | `Runtime process status` | 运行中或本轮的进程状态及等待、监控方式。 |
+| 2 | `Recorded session artifacts` | 会话产物 ID、类型、路径和工具。路径记录只证明工具曾报告该路径。 |
+| 3 | `<skill name="…" dir="…">` | [已启用且已激活的技能正文](../src/skill/skill.c)，按名称排列。 |
+| 4 | `Durable task checkpoint` | [计划状态](../src/agent/plan.c)、验收要求和验证记录。已报告进度仍需核验。 |
+| 5 | `Persistent memory` | [生效偏好、记忆使用说明、摘要和记录目录](../src/agent/memory_reply.c)。读取此块使用本地数据。 |
+| 6 | `Hook supplied context` | 当前回合内收集的 Hook 上下文。 |
+| 7 | `<delegation_checkpoint>` | [调用者的任务约定或活跃直属子代理](../src/agent/agent_control.c#L2699)，含适用的下一步提示。 |
+
+### 发送给模型的字段
+
+| 输入 | [Chat Completions](../src/models/llm/chat_codec.c) | [Responses](../src/models/llm/responses_codec.c) |
+| --- | --- | --- |
+| `system_prompt` | `messages[0]`，角色为 `system` | 顶层 `instructions` |
+| 上述消息序列 | 接在第一条之后，保留环境和动态消息各自的 `system` 角色 | `input[]`，环境和动态消息仍在其中 |
+| 工具调用和结果 | `assistant.tool_calls[]` 与带 `tool_call_id` 的 `tool` 消息 | `function_call` 与 `function_call_output`，或对应的 `custom_tool_call` 和 `custom_tool_call_output`，以 `call_id` 配对 |
+| 可用工具 | `tools[].function` | `tools[]` 中的 `function` 或 `custom` |
+
+工具定义按名称排序，描述带来源前缀。禁用项与当前协作状态下不可用的工具会被过滤。
+工具是否可执行还取决于参数校验和权限策略。
+[工具结果中的媒体内容](../src/models/llm/content.c#L104)可能由适配器移动到连续工具结果之后的
+`user` 消息。Chat Completions 移出非文本内容，Responses 移出输入音频。
+
+旧版仅提供 `chat` 回调的后端没有结构化消息接口，
+环境、项目指导和动态上下文依次并入系统指令字符串。
+
+### 环境快照
 
 环境快照在每轮开始时采集。系统字段包括操作系统、系统版本、Linux 发行版、内核发行版本和架构。
 在 WSL 中，系统字段描述 Linux 环境，`host_os` 记录 Windows，`runtime` 按探测结果记录 `WSL1`、`WSL2` 或 `WSL`。
@@ -162,10 +213,10 @@ Token 统计涵盖系统指令、环境、项目指导、会话消息和工具 s
 
 ## 前缀缓存
 
-稳定内容排在动态内容之前：核心与默认要求、自定义 prompt、完整技能目录、已激活技能正文，
-然后才是运行时限制、记忆与 Hook 上下文。只要稳定部分不变，后续动态内容改变不会改写其前缀。
-技能目录与正文按名称输出，只排序指针视图，不改变注册表存储、重名优先级或已有查找指针。
-新增或禁用技能、激活正文、工具定义变化，以及项目或环境变化仍可能改变可复用的前缀。
+技能目录位于系统指令中，已激活正文位于结构化消息尾部。仅激活已有技能时，
+目录可保持不变。目录与正文按名称输出，只排序指针视图，不改变注册表存储、重名优先级或已有查找指针。
+系统指令本身也包含可能变化的媒体选项、委派期限、共享预算和迭代上限。
+这些值、工具定义、项目或环境发生变化时，可复用的前缀也可能变化。
 供应商决定实际缓存命中，稳定前缀并不保证命中率；没有实测时不推断具体收益。
 
 用量解析将 DeepSeek 的 `prompt_cache_hit_tokens` 与兼容接口的 `cached_tokens` 统一记录。
