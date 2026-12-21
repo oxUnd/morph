@@ -900,6 +900,12 @@ Wrapped input aligns with the text field. When empty, the field shows
 The prompt marker is decorative and does not take keyboard focus. Shift+Tab
 can leave the editor to reach tool output links; Enter toggles a focused link.
 
+At the end of a slash command name, press Tab to complete it and add a space
+for arguments. Press Tab again to cycle through matching names and aliases
+in alphabetical order. For example, /per completes to /permissions, then
+/perms. Editing the text or moving the cursor ends the cycle. Candidates stay
+in the composer. Only Enter submits the command.
+
 Empty conversations show Start a new task at the top of the conversation,
 below the startup banner when present. With room to spare, /new keeps the
 help there and shows its confirmation just above the composer. On short

@@ -23,6 +23,7 @@
 #include "cJSON.h"
 #include "sapi/cli/presentation/command_output.h"
 #include "sapi/cli/presentation/output.h"
+#include <nb/str.h>
 #include <nb/vec.h>
 #include <nb/cleanup.h>
 
@@ -524,20 +525,19 @@ void cli_print_help(struct cli_application *ctx)
 	cli_help_end(ctx);
 }
 
-char *cli_command_completion_generator(const char *text, int state)
+const char *cli_command_completion_next_borrow(nb_str prefix, const char *after)
 {
 	const struct cli_command *command;
-	size_t length;
-	int match = 0;
-
-	if (!text || state < 0)
-		return NULL;
-
-	length = strlen(text);
+	const char *next = NULL;
 	for (int i = 0; (command = cli_registry_command_at(i, NULL)); i++) {
-		if (strncmp(command->name, text, length) == 0 && match++ == state)
-			return strdup(command->name);
+		const char *name = command->name;
+		if (!nb_str_starts_with(nb_str_from_cstr(name), prefix) ||
+		    (after && strcmp(name, after) <= 0))
+			continue;
+
+		if (!next || strcmp(name, next) < 0)
+			next = name;
 	}
 
-	return NULL;
+	return next;
 }

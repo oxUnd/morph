@@ -159,6 +159,8 @@ struct cli_chat_page {
 	nb_vec history, questions;
 	char *draft;
 	size_t history_index;
+	const char *completion;
+	size_t completion_prefix;
 	int stream_kind, ready, columns, agents_waiting;
 	int64_t turn_started;
 };
@@ -770,6 +772,7 @@ int cli_chat_session_save(struct cli_application *ctx, struct cli_chat_session_s
 	state->retry = page->retry;
 	page->retry = (struct cli_chat_retry){0};
 	state->cursor = nt_text_field_cursor(page->editor);
+	page->completion = NULL;
 	state->scroll = page->scroll;
 	state->feed = page->feed;
 	state->has_messages = page->has_messages;
@@ -1705,54 +1708,30 @@ static int cli_chat_page_submit(struct cli_chat_page *page, const char *text)
 static int cli_chat_page_complete(struct cli_chat_page *page,
 				  const struct nt_view_event *action)
 {
-	struct cli_application *ctx = cli_application_from_controller(&page->base);
 	const char *input = action->text;
-	if (!input || input[0] != '/' || action->index != strlen(input) || strchr(input, ' '))
-		return 0;
+	if (!input || input[0] != '/' || action->index != strlen(input))
+		return NB_OK;
 
-	char *candidate NB_CLEANUP(nb_charp_cleanup) = cli_command_completion_generator(input, 0);
-	if (!candidate)
-		return 0;
+	/* Only registry names survive an edit. Keep the original prefix across Tabs. */
+	const char *previous = page->completion;
+	nb_str prefix = previous ? nb_str_from_parts(previous, page->completion_prefix)
+				 : nb_str_from_cstr(input);
+	const char *next = cli_command_completion_next_borrow(prefix, previous);
+	if (!next && previous)
+		next = cli_command_completion_next_borrow(prefix, NULL);
 
-	nb_buf choices NB_CLEANUP(nb_buf_cleanup) = {0};
-	char *common NB_CLEANUP(nb_charp_cleanup) = strdup(candidate);
-	if (!common)
+	if (!next || next == previous)
+		return NB_OK;
+
+	nb_buf suffix NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (!nb_buf_printf(&suffix, "%s ", next + prefix.len))
 		return NB_ERR_NOMEM;
 
-	int count = 0, rc = 0;
-	while (candidate && !rc) {
-		count++;
-		if (choices.len)
-			rc = (nb_buf_append_cstr(&choices, "  ") ? 0 : NB_ERR_NOMEM);
-
-		if (!rc)
-			rc = (nb_buf_append_cstr(&choices, candidate) ? 0 : NB_ERR_NOMEM);
-
-		size_t length = 0;
-		while (common[length] && common[length] == candidate[length])
-			length++;
-
-		common[length] = '\0';
-		free(candidate);
-		candidate = cli_command_completion_generator(input, count);
-	}
-
-	if (rc)
-		return rc;
-
-	if (count == 1 || strlen(common) > strlen(input)) {
-		nb_buf suffix NB_CLEANUP(nb_buf_cleanup) = {0};
-		rc = (nb_buf_append_cstr(&suffix, common + strlen(input)) ? 0 : NB_ERR_NOMEM);
-		if (!rc && count == 1)
-			rc = (nb_buf_append_char(&suffix, ' ') ? 0 : NB_ERR_NOMEM);
-
-		if (!rc)
-			rc = nt_text_field_insert_text(page->editor,
-									  nb_buf_cstr(&suffix));
-	} else {
-		cli_chat_page_boundary(page);
-		rc = cli_chat_output(ctx, nb_buf_cstr(&choices));
-		cli_chat_page_boundary(page);
+	int rc = nt_text_field_replace_range(page->editor, prefix.len, action->index,
+					     nb_buf_cstr(&suffix));
+	if (!rc) {
+		page->completion = next;
+		page->completion_prefix = prefix.len;
 	}
 
 	return rc;
@@ -1767,6 +1746,10 @@ static int cli_chat_page_action(void *data,
 
 	if (action->type == NT_VIEW_EVENT_COMPLETE)
 		return cli_chat_page_complete(page, action);
+
+	if (action->type == NT_VIEW_EVENT_CHANGED || action->type == NT_VIEW_EVENT_CURSOR_CHANGED ||
+	    action->type == NT_VIEW_EVENT_SELECTION_CHANGED)
+		page->completion = NULL;
 
 	if (action->type == NT_VIEW_EVENT_CHANGED && action->text &&
 	    (strchr(action->text, '/') || strchr(action->text, '~')) &&
@@ -2494,6 +2477,7 @@ static const struct nt_keymap *cli_chat_keymap(const struct nt_view *view)
 	static const struct nt_key_binding bindings[] = {
 		{.key = '\r', .help = "Enter", .description = "Send message or queue follow-up"},
 		{.key = 'j', .modifiers = NT_MOD_CTRL, .description = "Insert new line"},
+		{.key = '\t', .description = "Complete slash command"},
 		{.key = 't', .modifiers = NT_MOD_CTRL, .description = "Toggle turn details"},
 		{.key = 'v', .modifiers = NT_MOD_CTRL, .description = "Paste text or image"},
 #if defined(_WIN32) || defined(__CYGWIN__)
@@ -2517,7 +2501,7 @@ static const struct nt_keymap *cli_chat_keymap(const struct nt_view *view)
 		{.key = 'd', .modifiers = NT_MOD_CTRL, .description = "Exit morph"},
 	};
 	static const struct nt_keymap map = {bindings, NT_ARRAY_SIZE(bindings)};
-	static const struct nt_keymap navigation = {bindings + 2, NT_ARRAY_SIZE(bindings) - 2};
+	static const struct nt_keymap navigation = {bindings + 3, NT_ARRAY_SIZE(bindings) - 3};
 	return page->panel ? NULL : view == page->editor ? &map : &navigation;
 }
 

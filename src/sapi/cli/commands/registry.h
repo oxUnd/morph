@@ -1,6 +1,8 @@
-#include <nb/err.h>
 #ifndef MORPH_CLI_COMMANDS_REGISTRY_H
 #define MORPH_CLI_COMMANDS_REGISTRY_H
+
+#include <nb/err.h>
+#include <nb/str.h>
 
 struct cli_application;
 
@@ -35,6 +37,7 @@ int cli_command_allows_during_turn(const struct cli_command *command, const char
 int cli_command_owner_always(int argc, char **argv);
 int cli_command_owner_without_arguments(int argc, char **argv);
 void cli_print_help(struct cli_application *ctx);
-char *cli_command_completion_generator(const char *text, int state);
+/* Alphabetical matches from the immutable registry. Pass NULL to start. */
+const char *cli_command_completion_next_borrow(nb_str prefix, const char *after);
 
 #endif

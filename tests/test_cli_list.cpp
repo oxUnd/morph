@@ -115,11 +115,8 @@ TEST(CliCommandRegistryTest, DefaultsToWorkerAndRoutesMixedCommandsByArguments)
 TEST(CliCommandRegistryTest, EveryAliasSharesItsHandlersExecutionPolicy)
 {
 	std::vector<const struct cli_command *> commands;
-	for (int index = 0;; index++) {
-		char *name NB_CLEANUP(nb_charp_cleanup) = cli_command_completion_generator("/", index);
-		if (!name)
-			break;
-
+	const char *name = nullptr;
+	while ((name = cli_command_completion_next_borrow(NB_STR_LIT("/"), name))) {
 		const struct cli_command *command = cli_command_find_borrow(name);
 		ASSERT_NE(command, nullptr);
 		for (const auto *previous : commands) {

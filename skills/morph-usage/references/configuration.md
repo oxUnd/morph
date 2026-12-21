@@ -1027,6 +1027,11 @@ closes it while preserving the editable draft and caret.
 
 ## Interactive Command Lists
 
+Type `/per` and press **Tab** to fill in `/permissions` with a trailing space.
+Press **Tab** again to switch to `/perms`. Matches cycle alphabetically in the
+composer until you edit the text or move the cursor. **Enter** runs the command.
+Tab completion applies only at the end of the command name, before arguments.
+
 Command results share a two-column inset below the submitted command. Full detail
 fields reflow on resize. `/ext list` and `/skill list` use status circles beside
 names and descriptions without repeating enabled/disabled or skill state words.

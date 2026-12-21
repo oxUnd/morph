@@ -82,7 +82,8 @@ Do not assume an older installed binary supports unreleased source changes.
   Turn messages, history and token totals commit atomically. History repair
   rejects stale proposals if history changes concurrently.
   Cancelling history preparation leaves stored history unchanged.
-- For commands, session switching, [empty conversations](#empty-conversations)
+- For commands, [Tab completion](references/configuration.md#interactive-command-lists),
+  session switching, [empty conversations](#empty-conversations)
   and clipboard shortcuts (macOS Ctrl+Cmd+V, Windows Ctrl+Alt+V for images),
   see `*morph-cli*`.
   Interactive `/help`, `/ext list` and `/skill list` use compact flat lists;

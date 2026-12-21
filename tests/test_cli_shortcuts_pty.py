@@ -23,6 +23,34 @@ def shortcut(terminal, query, key, description):
     assert 'Keyboard shortcuts' not in display(terminal), display(terminal)
 
 
+def check_slash_completion(terminal):
+    screen = terminal.screen
+    row = screen.cursor.y
+    history = screen.display[:row]
+    first_frame = len(terminal.published_frames)
+    # A vertical bar marks a caret away from the end of the draft.
+    for keys, draft in (
+            ('/per\t', '/permissions '),
+            ('\t', '/perms '),
+            ('\t', '/permissions '),
+            ('\t' * 7, '/perms '),
+            ('status\t', '/perms status'),
+            ('\x15/con\t', '/config '),
+            ('\t', '/context '),
+            ('\x1b[D\x1b[C\t', '/context '),
+            ('\x15/perm\x1b[D\t', '/per|m'),
+            ('\x05s\t\t', '/perms '),
+            ('\x15/unknown\t', '/unknown'),
+            ('\x15plain\t', 'plain')):
+        terminal.send(keys)
+        left, _, right = draft.partition('|')
+        assert screen.display[row][2:].rstrip() == (left + right).rstrip(), display(terminal)
+        assert (screen.cursor.x, screen.cursor.y) == (2 + len(left), row), display(terminal)
+    terminal.send('\x15')
+    for frame, _ in terminal.published_frames[first_frame:]:
+        assert frame.splitlines()[:row] == history, frame
+
+
 def check_chat(driver):
     for width in (120, 80, 60):
         with tempfile.TemporaryDirectory(prefix='morph-shortcuts-') as temp:
@@ -41,8 +69,10 @@ def check_chat(driver):
                 terminal.send('Z_FOCUS中文🙂')
                 assert display(terminal).count('Z_FOCUS中文🙂') == 1, display(terminal)
                 terminal.send('\x15')
+                check_slash_completion(terminal)
                 terminal.send('shortcut draft中文🙂 tail\x1b[D')
                 cursor = (terminal.screen.cursor.x, terminal.screen.cursor.y)
+                shortcut(terminal, 'Complete slash', 'Tab', 'Complete slash command')
                 shortcut(terminal, 'Ctrl+T', 'Ctrl+T', 'Toggle turn details')
                 image_key = 'Ctrl+Alt+V' if sys.platform in ('win32', 'cygwin') else 'Ctrl+Cmd+V'
                 shortcut(terminal, 'Paste image', image_key, 'Paste image')
