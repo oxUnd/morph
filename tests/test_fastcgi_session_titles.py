@@ -2,10 +2,19 @@
 import json
 import queue
 import time
+from urllib.parse import urlencode
 import test_fastcgi_ask_user as harness
 
 
-def verify_session_titles(call, endpoint, user, auth):
+def verify_session_titles(call, endpoint, user, auth, other_auth):
+    def search(q, limit=50, offset=0, owner=auth):
+        query = urlencode(dict(q=q, limit=limit, offset=offset))
+        status, _, raw = call(endpoint, 'GET', '/api/sessions', query=query, extra=owner)
+        assert status == 200, (status, raw)
+        page = json.loads(raw)
+        assert page['limit'] == limit and page['offset'] == offset, page
+        return page
+
     def request(method, path, payload=None):
         status, _, raw = call(endpoint, method, path, payload, extra=auth)
         assert status in (200, 201, 202, 204), (status, raw)
@@ -74,6 +83,7 @@ def verify_session_titles(call, endpoint, user, auth):
         stream.wait('turn_end', turn=accepted['turn_id'])
         assert not title.is_set(), 'The foreground turn waited for naming'
         assert request('GET', base)['title'] == '', 'Web still truncated the prompt'
+        assert not search('session_')['items']
         title.delta = {'content': '{"title":"调整漫画背景颜色"}'}
         title.set()
         result = metadata(base, '调整漫画背景颜色')
@@ -83,6 +93,16 @@ def verify_session_titles(call, endpoint, user, auth):
         assert all('"title"' not in item['content'] for item in history), history
         listed = request('GET', '/api/sessions')['items']
         assert next(item for item in listed if item['id'] == session)['title'] == result['title']
+        matches = search('  漫画背景  ')['items']
+        assert len(matches) == 1 and matches[0]['id'] == session, matches
+        assert matches[0]['name'] == matches[0]['title'] == result['title'], matches
+        assert 'runtime' not in matches[0] and 'session_id' not in matches[0], matches
+        assert not search('小兔子')['items'], 'Message content leaked into title search'
+        assert not search('漫画背景', owner=other_auth)['items']
+        assert search('  ')['items'] == search('')['items'] == listed
+        for query in ('q=%FF', 'q=hi%00there', 'q=one&q=two', 'q=%zz'):
+            status, _, raw = call(endpoint, 'GET', '/api/sessions', query=query, extra=auth)
+            assert status == 400, (query, status, raw)
         for _ in range(2):
             accepted = request('POST', base + '/turns', {'prompt': 'A later task'})
             later, foreground = harness.Model.requests.get(timeout=8)
@@ -94,6 +114,8 @@ def verify_session_titles(call, endpoint, user, auth):
             assert harness.Model.title_requests.empty(), 'A named session was renamed again'
             request('PATCH', base, {'name': 'My chosen name'})
         assert request('GET', base)['title'] == 'My chosen name'
+        assert not search('漫画背景')['items']
+        assert search('CHOSEN n')['items'][0]['id'] == session
         session = request('POST', '/api/sessions', {})['id']
         sessions.append(session)
         base = f'/api/sessions/{session}'
@@ -110,6 +132,28 @@ def verify_session_titles(call, endpoint, user, auth):
         title.delta = {'content': '{"title":"A late model title"}'}
         title.set()
         assert request('GET', base)['title'] == 'Manual rename wins'
+        for name in ('Chosen 100%_! + test', 'Chosen 100abc! + test', 'Unrelated'):
+            sessions.append(request('POST', '/api/sessions', {'name': name})['id'])
+        assert search('', limit=1)['items'][0]['id'] == sessions[-1]
+        for query in ('%', '_', '100%_! +'):
+            assert [row['id'] for row in search(query)['items']] == [sessions[-3]]
+        first = search('chosen', limit=2)
+        last = search('chosen', limit=2, offset=2)
+        assert first['has_more'] and not last['has_more'], (first, last)
+        assert [row['id'] for row in first['items']] == [sessions[-2], sessions[-3]]
+        assert [row['id'] for row in last['items']] == [sessions[0]]
+        assert not search('chosen', limit=2, offset=3)['items']
+        # Cross both the ordinary sidebar page and a runtime lookup batch.
+        for index in range(131):
+            name = f'Search batch {index:03d}'
+            sessions.append(request('POST', '/api/sessions', {'name': name})['id'])
+        assert sessions[-131] not in {row['id'] for row in search('', limit=100)['items']}
+        assert search('Search batch 000')['items'][0]['id'] == sessions[-131]
+        tail = search('search batch', limit=50, offset=100)
+        assert not tail['has_more'] and len(tail['items']) == 31, tail
+        assert [row['id'] for row in tail['items']] == sessions[-101:-132:-1]
+        assert search('search batch', limit=128)['has_more']
+        print('PASS: Owned session name search, literal matching, renaming and pagination')
         print('PASS: Web reuses runtime naming, isolates intent/history, remains responsive, and preserves manual names')
     finally:
         harness.Model.gate_titles = False

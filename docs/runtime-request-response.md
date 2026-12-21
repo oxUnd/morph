@@ -145,8 +145,11 @@ other messages.
 ## Session and turn operations
 
 Session metadata and domain operations use explicit targets. `session.create`
-accepts a name and optional model and working directory. `session.list` and
-`session.get` inspect conversations. `session.update` changes metadata and
+accepts a name and optional model and working directory. `session.list`
+accepts a literal name substring in `filter`, a `limit` (1–10000, default 100)
+and a zero-based `offset` (default 0). It orders root sessions by descending
+update time, then descending ID. `session.get` inspects one conversation.
+`session.update` changes metadata and
 invalidates an idle cached engine so its next turn uses the updated model and
 working directory. Session loading or unloading concerns runtime resources;
 it is separate from opening or closing a frontend view.

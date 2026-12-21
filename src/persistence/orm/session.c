@@ -225,6 +225,12 @@ int session_get_by_display_id(struct db *db, const char *display_id, struct sess
 
 int session_list(struct db *db, struct session **out, int *count, int limit, const char *filter)
 {
+	return session_list_page(db, out, count, limit, 0, filter);
+}
+
+int session_list_page(struct db *db, struct session **out, int *count,
+		      int limit, int offset, const char *filter)
+{
 	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
 	nb_buf pattern NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -249,10 +255,13 @@ int session_list(struct db *db, struct session **out, int *count, int limit, con
 		{0},
 	};
 	struct norm_join_column columns[8] = {0};
-	struct norm_order order = {.column = norm_table_col(&sessions_ref, SESSION_UPDATED_AT),
-				   .direction = NORM_DESC};
+	const struct norm_order order[] = {
+		{.column = norm_table_col(&sessions_ref, SESSION_UPDATED_AT),
+		 .direction = NORM_DESC},
+		{.column = norm_table_col(&sessions_ref, SESSION_ID), .direction = NORM_DESC},
+	};
 
-	if (!db_is_open(db) || !out || !count)
+	if (!db_is_open(db) || !out || !count || offset < 0)
 		return NB_ERR_INVAL;
 
 	*out = NULL;
@@ -261,15 +270,15 @@ int session_list(struct db *db, struct session **out, int *count, int limit, con
 	int rc = orm_scope_begin(db, &scope);
 
 	if (rc == 0 && filter && filter[0]) {
-		(void)nb_buf_append_char(&pattern, '%');
+		nb_buf_append_char(&pattern, '%');
 		for (const char *part = filter; *part; part++) {
-			if (*part == '!')
-				(void)nb_buf_append_char(&pattern, '!');
+			if (*part == '!' || *part == '%' || *part == '_')
+				nb_buf_append_char(&pattern, '!');
 
-			(void)nb_buf_append_char(&pattern, *part);
+			nb_buf_append_char(&pattern, *part);
 		}
 
-		(void)nb_buf_append_char(&pattern, '%');
+		nb_buf_append_char(&pattern, '%');
 		rc = nb_buf_status(&pattern);
 		conditions[condition_count++] = norm_like(
 			norm_table_col(&sessions_ref, SESSION_NAME), nb_buf_str(&pattern));
@@ -288,10 +297,11 @@ int session_list(struct db *db, struct session **out, int *count, int limit, con
 		.select =
 			{
 				.where = norm_and(conditions, condition_count),
-				.order = &order,
-				.order_count = 1,
+				.order = order,
+				.order_count = NB_ARRAY_SIZE(order),
 				.has_limit = limit > 0,
 				.limit = limit > 0 ? (uint64_t)limit : 0,
+				.offset = (uint64_t)offset,
 				.max_rows = SIZE_MAX,
 				.max_bytes = SIZE_MAX,
 			},

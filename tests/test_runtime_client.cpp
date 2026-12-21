@@ -535,6 +535,28 @@ TEST_F(RuntimeClientTest, CopiesRequestAndReturnsOwnedResponse)
 	EXPECT_EQ(runtime_client_test_text(session, "name"), "Original name");
 }
 
+TEST_F(RuntimeClientTest, SessionListPagesLiteralNameMatches)
+{
+	Start();
+	ASSERT_GT(Create("First 100%_!"), 0);
+	ASSERT_GT(Create("Second 100%_!"), 0);
+	ASSERT_GT(Create("Unrelated 100xy!"), 0);
+	auto params = runtime_client_test_json();
+	cJSON_AddStringToObject(params.get(), "filter", "100%_!");
+	cJSON_AddNumberToObject(params.get(), "limit", 1);
+	cJSON *offset = cJSON_AddNumberToObject(params.get(), "offset", 1);
+	auto page = Call("session.list", params.get());
+	ASSERT_NE(page, nullptr);
+	ASSERT_EQ(page->error_code, NB_OK);
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(page->data, "sessions");
+	ASSERT_EQ(cJSON_GetArraySize(items), 1);
+	EXPECT_EQ(runtime_client_test_text(cJSON_GetArrayItem(items, 0), "name"), "First 100%_!");
+	cJSON_SetNumberValue(offset, -1);
+	auto invalid = Call("session.list", params.get());
+	ASSERT_NE(invalid, nullptr);
+	EXPECT_EQ(invalid->error_code, NB_ERR_RANGE);
+}
+
 TEST_F(RuntimeClientTest, BlockedPermissionSnapshotDoesNotRejectANewTurn)
 {
 	Start();

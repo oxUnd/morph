@@ -68,16 +68,24 @@ export function SessionSidebar({
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { sessionId?: string };
   const [search, setSearch] = useState("");
+  const [composing, setComposing] = useState(false);
+  const [settled, setSettled] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLElement>(null);
   const today = useToday();
-  const sessions = useSessionList();
+  const filter = search.trim();
+  useEffect(() => {
+    if (!filter || composing) return;
+    const timer = window.setTimeout(() => setSettled(filter), 250);
+    return () => window.clearTimeout(timer);
+  }, [filter, composing]);
+  // Switch keys immediately to cancel the previous request while typing.
+  const sessions = useSessionList(filter, !filter || (!composing && filter === settled));
 
   const create = useMutation({
     mutationFn: () => api.createSession(),
     onSuccess: (data) => {
-      setSearch("");
-      if (list.current) list.current.scrollTop = 0;
+      changeSearch("");
       void queryClient.invalidateQueries({ queryKey: queryKeys.sessions });
       void navigate({
         to: "/sessions/$sessionId",
@@ -100,12 +108,11 @@ export function SessionSidebar({
 
   const username = auth.username ?? t("common.operator");
   const themeLabel = theme === "dark" ? t("common.useLightTheme") : t("common.useDarkTheme");
-  const filter = search.trim().toLowerCase();
-  const items = (sessions.data ?? []).flatMap((session) => {
-    const name = formatSessionTitle(session.name, session.title);
-    if (!name.toLowerCase().includes(filter)) return [];
-    return [{ id: session.id, name, updatedAt: sessionTime(session) }];
-  });
+  const items = (sessions.data ?? []).map((session) => ({
+    id: session.id,
+    name: formatSessionTitle(session.name, session.title),
+    updatedAt: sessionTime(session),
+  }));
   const yesterday = startOfDay(today, -1);
   const week = startOfDay(today, -6);
   function section(ms: number) {
@@ -116,6 +123,7 @@ export function SessionSidebar({
   }
   const changeSearch = (value: string) => {
     setSearch(value);
+    if (value.trim() !== filter) setSettled("");
     if (list.current) list.current.scrollTop = 0;
   };
 
@@ -164,6 +172,8 @@ export function SessionSidebar({
             placeholder={t("sessions.search")}
             className="h-9 rounded-lg border-sidebar-foreground/15 bg-card/60 pr-8 pl-9 shadow-none placeholder-shown:pr-2 focus-visible:bg-card @max-[222px]/sidebar:text-detail [&::-webkit-search-cancel-button]:hidden"
             value={search}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
             onChange={(event) => changeSearch(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.nativeEvent.isComposing && search) {

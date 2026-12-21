@@ -1097,7 +1097,7 @@ api_key = "audio-controls-test-key"
 
                 admin_auth = login('apitest', 'test-password-123')
                 other_auth = login('other-user', 'other-password')
-                verify_session_titles(call, endpoint, user, admin_auth)
+                verify_session_titles(call, endpoint, user, admin_auth, other_auth)
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
                 verify_canvas_tools(call, endpoint, user, admin_auth, workspace)
                 verify_canvas_runs(call, endpoint, admin_auth, user)

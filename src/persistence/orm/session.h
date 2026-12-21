@@ -51,6 +51,8 @@ int session_get_by_id(const struct db *db, int64_t id, struct session *out);
 int session_get_by_display_id(struct db *db, const char *display_id, struct session *out);
 int session_list(struct db *db, struct session **out, int *count,
 		 int limit, const char *filter);
+int session_list_page(struct db *db, struct session **out, int *count,
+		      int limit, int offset, const char *filter);
 int session_count(struct db *db);
 int session_rename(struct db *db, int64_t id, const char *new_name);
 int session_delete(struct db *db, int64_t id);

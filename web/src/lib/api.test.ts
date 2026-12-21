@@ -11,12 +11,18 @@ it("requests older sidebar pages by offset and forwards cancellation", async () 
   const controller = new AbortController();
   await api.listSessions();
   await api.listSessions(100, controller.signal);
+  await api.listSessions(50, controller.signal, "视频 & 100%_+");
+  await api.getSession("older / one", controller.signal);
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     "/api/sessions?limit=100",
     "/api/sessions?limit=100&offset=100",
+    "/api/sessions?limit=50&q=%E8%A7%86%E9%A2%91%20%26%20100%25_%2B&offset=50",
+    "/api/sessions/older%20%2F%20one",
   ]);
   controller.abort();
   expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
+  expect(fetch.mock.calls[2][1].signal.aborted).toBe(true);
+  expect(fetch.mock.calls[3][1].signal.aborted).toBe(true);
 });
 
 it("persists versioned canvas documents through authenticated, encoded session routes", async () => {

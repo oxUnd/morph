@@ -3,6 +3,13 @@
 #include <stdint.h>
 #include <stddef.h>
 struct session_store;
+#define FCGI_SESSION_LOOKUP_MAX 128
+struct fcgi_session_lookup {
+	int64_t runtime_id;
+	char web_id[64];
+};
+int store_session_web_ids(struct session_store *store, const char *user_id,
+			  struct fcgi_session_lookup *entries, size_t count);
 int store_session_attach(struct session_store *store, const char *user_id, const char *session_id,
 			 int64_t runtime_id);
 int store_session_resolve(struct session_store *store, const char *session_id, const char *user_id,

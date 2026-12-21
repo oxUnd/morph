@@ -22,11 +22,12 @@ function orderedSessions({ pages }: InfiniteData<SessionListResponse>) {
   return [...sessions.values()].sort((a, b) => sessionTime(b) - sessionTime(a));
 }
 
-export function useSessionList() {
+export function useSessionList(search = "", enabled = true) {
   return useInfiniteQuery({
-    queryKey: queryKeys.sessions,
+    queryKey: search ? [...queryKeys.sessions, "search", search] : queryKeys.sessions,
+    enabled,
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => api.listSessions(pageParam, signal),
+    queryFn: ({ pageParam, signal }) => api.listSessions(pageParam, signal, search),
     getNextPageParam: (page) =>
       page.has_more && page.items.length ? page.offset + page.items.length : undefined,
     select: orderedSessions,

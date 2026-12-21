@@ -20,6 +20,7 @@
 #include <nb/str.h>
 #include <nb/utf8.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,16 +191,18 @@ static int protocol_session_list(struct runtime *runtime, const cJSON *params, c
 	cJSON *items = json ? cJSON_AddArrayToObject(json, "sessions") : NULL;
 	int count = 0;
 	int64_t limit = protocol_integer(params, "limit", 100);
+	int64_t offset = cJSON_GetObjectItemCaseSensitive(params, "offset")
+		? protocol_integer(params, "offset", -1) : 0;
 	int rc;
 
 	if (!items)
 		return NB_ERR_NOMEM;
 
-	if (limit < 1 || limit > 10000)
+	if (limit < 1 || limit > 10000 || offset < 0 || offset > INT_MAX)
 		return NB_ERR_RANGE;
 
-	rc = runtime_session_list_query(runtime, &sessions, &count, (int)limit,
-		protocol_string(params, "filter"));
+	rc = session_list_page(&runtime->context.database, &sessions, &count, (int)limit,
+			       (int)offset, protocol_string(params, "filter"));
 
 	for (int i = 0; rc == 0 && i < count; i++) {
 		cJSON *item = protocol_session_json(&sessions[i]);

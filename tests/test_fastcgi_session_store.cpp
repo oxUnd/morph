@@ -558,6 +558,22 @@ TEST_F(FastcgiSessionStoreTest, ConcurrentInstallationCreatesOnlyOneAdministrato
 	EXPECT_EQ(query("SELECT count(*) FROM fcgi_users WHERE role='admin'"), 1);
 }
 
+TEST_F(FastcgiSessionStoreTest, BatchLookupKeepsOrderAndOnlyReturnsOwnedWebIds)
+{
+	ASSERT_EQ(store_session_attach(store, "user", "first", 12), NB_OK);
+	ASSERT_EQ(store_session_attach(store, "other", "foreign", 12), NB_OK);
+	ASSERT_EQ(store_session_attach(store, "other", "private", 13), NB_OK);
+	ASSERT_EQ(store_session_attach(store, "user", "second", 14), NB_OK);
+	struct fcgi_session_lookup entries[] = {
+		{14, ""}, {13, "stale"}, {12, ""}, {15, "stale"},
+	};
+	ASSERT_EQ(store_session_web_ids(store, "user", entries, 4), NB_OK);
+	EXPECT_STREQ(entries[0].web_id, "second");
+	EXPECT_STREQ(entries[1].web_id, "");
+	EXPECT_STREQ(entries[2].web_id, "first");
+	EXPECT_STREQ(entries[3].web_id, "");
+}
+
 TEST_F(FastcgiSessionStoreTest, SessionTitleIsOwnedAndAssignedOnlyOnce)
 {
 	ASSERT_EQ(store_session_attach(store, "user", "titled-session", 100), NB_OK);

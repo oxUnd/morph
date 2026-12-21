@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -53,7 +53,7 @@ function mockSession() {
   setAuth("fixture-token", "tester");
 }
 
-it("filters the displayed titles by local day without changing the active conversation", async () => {
+it("groups server title matches by local day without changing the active conversation", async () => {
   mockSession();
   const user = userEvent.setup();
   const daysAgo = (days: number) => {
@@ -62,7 +62,7 @@ it("filters the displayed titles by local day without changing the active conver
     return date.setHours(12, 0, 0, 0) / 1000;
   };
   const base = { model: "fixture", created_at: 1 };
-  vi.mocked(api.listSessions).mockResolvedValue({
+  const page = {
     items: [
       { ...base, id: "past", name: "Past", updated_at: daysAgo(7) },
       { ...base, id: "recent", name: "Draft", updated_at: daysAgo(0) },
@@ -72,6 +72,10 @@ it("filters the displayed titles by local day without changing the active conver
     limit: 100,
     offset: 0,
     has_more: false,
+  };
+  vi.mocked(api.listSessions).mockImplementation(async (_, _signal, search) => {
+    if (!search) return page;
+    return { ...page, items: search === "poST" ? [page.items[2]] : [] };
   });
   const view = mount("/sessions/recent");
   const nav = within(await screen.findByRole("navigation", { name: "Conversations" }));
@@ -88,12 +92,13 @@ it("filters the displayed titles by local day without changing the active conver
   fireEvent.input(composer);
   const search = screen.getByRole("searchbox", { name: "Search conversations" });
   await user.type(search, " poST ");
-  expect(nav.getByRole("link").textContent).toBe("Poster");
+  expect((await nav.findByRole("link")).textContent).toBe("Poster");
+  expect(vi.mocked(api.listSessions).mock.calls.map((call) => call[2])).toEqual(["", "poST"]);
   expect(nav.getByRole("heading").textContent).toBe("Yesterday");
   await user.keyboard("{Escape}");
   expect(nav.getAllByRole("link")).toHaveLength(4);
   await user.type(search, "internal");
-  expect(nav.getByRole("status").textContent).toBe("No matching conversations");
+  expect((await nav.findByRole("status")).textContent).toBe("No matching conversations");
   await user.click(screen.getByRole("button", { name: "Clear search" }));
   expect(document.activeElement).toBe(search);
   expect(nav.getByRole("link", { name: "Draft" }).getAttribute("aria-current")).toBe("page");
@@ -101,18 +106,16 @@ it("filters the displayed titles by local day without changing the active conver
   expect(screen.getByRole("textbox").textContent).toBe("Keep this draft");
 });
 
-it("keeps the title filter when loading older conversations and merges overlapping pages", async () => {
+it("pages title matches separately and opens a conversation outside the loaded list", async () => {
   mockSession();
   const user = userEvent.setup();
   const recent = { id: "recent", name: "Photo", model: "fixture", created_at: 1, updated_at: 3 };
-  vi.mocked(api.listSessions).mockImplementation(async (offset = 0) => ({
-    items: offset
-      ? [
-          { ...recent, updated_at: 2 },
-          { ...recent, id: "older", name: "Video", updated_at: 1 },
-        ]
-      : [recent],
-    limit: 100,
+  const older = { ...recent, id: "older", name: "Video", updated_at: 2 };
+  const oldest = { ...recent, id: "archive", name: "Video archive", updated_at: 1 };
+  vi.spyOn(api, "getSession").mockResolvedValue(oldest);
+  vi.mocked(api.listSessions).mockImplementation(async (offset = 0, _signal, search) => ({
+    items: !search ? [recent] : offset ? [older, oldest] : [older],
+    limit: search ? 50 : 100,
     offset,
     has_more: offset === 0,
   }));
@@ -120,14 +123,45 @@ it("keeps the title filter when loading older conversations and merges overlappi
   const nav = within(await screen.findByRole("navigation", { name: "Conversations" }));
   await nav.findByRole("link", { name: "Photo" });
   await user.type(screen.getByRole("searchbox"), "video");
-  expect(nav.getByRole("status")).toBeTruthy();
-  await user.click(nav.getByRole("button", { name: "Load more" }));
   await nav.findByRole("link", { name: "Video" });
-  expect(vi.mocked(api.listSessions).mock.calls.at(-1)?.[0]).toBe(1);
-  expect(nav.getAllByRole("link")).toHaveLength(1);
+  await user.click(nav.getByRole("button", { name: "Load more" }));
+  const link = await nav.findByRole("link", { name: "Video archive" });
+  expect(api.listSessions).toHaveBeenLastCalledWith(1, expect.any(AbortSignal), "video");
+  expect(nav.getAllByRole("link")).toHaveLength(2);
   expect(nav.queryByRole("button", { name: "Load more" })).toBeNull();
+  await user.click(link);
+  await screen.findByRole("heading", { name: "Video archive" });
+  expect(api.getSession).toHaveBeenCalledWith("archive", expect.any(AbortSignal));
   await user.click(screen.getByRole("button", { name: "Clear search" }));
-  expect(nav.getAllByRole("link").map((node) => node.textContent)).toEqual(["Photo", "Video"]);
+  expect(nav.getAllByRole("link").map((node) => node.textContent)).toEqual(["Photo"]);
+  expect(nav.getByRole("button", { name: "Load more" })).toBeTruthy();
+});
+
+it("waits for composition to finish and cancels obsolete title searches", async () => {
+  mockSession();
+  const queries: string[] = [];
+  let pending: AbortSignal | undefined;
+  vi.mocked(api.listSessions).mockImplementation(async (offset = 0, signal, search = "") => {
+    queries.push(search);
+    if (search === "视频") {
+      pending = signal;
+      return new Promise(() => {});
+    }
+    return { items: [], offset, limit: 50, has_more: false };
+  });
+  mount("/workspace");
+  const input = await screen.findByRole("searchbox");
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: "shi" } });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(queries).toEqual([""]);
+  fireEvent.change(input, { target: { value: "视频" } });
+  fireEvent.compositionEnd(input);
+  await waitFor(() => expect(pending?.aborted).toBe(false));
+  fireEvent.change(input, { target: { value: "视频封面" } });
+  expect(pending?.aborted).toBe(true);
+  await screen.findByText("No matching conversations");
+  expect(queries).toEqual(["", "视频", "视频封面"]);
 });
 
 it("renames from the row menu and requires a separate delete confirmation", async () => {

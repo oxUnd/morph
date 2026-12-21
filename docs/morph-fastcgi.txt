@@ -161,9 +161,19 @@ one runtime sequence; both are processed while repeated deliveries are ignored.
 Use New conversation above the search field to start a chat. The sidebar
 groups conversations by their last update in your local time zone. Today
 and Yesterday appear first, followed by the rest of the last seven days and
-Earlier. Search conversations filters the titles already loaded. Load more
-fetches up to 100 older entries and keeps the filter. Press Escape in the
-search field or use Clear search to show all loaded titles.
+Earlier. Search conversations looks for part of a title across all your named
+conversations, including those you have not loaded. The server searches the
+current name set by you or the model. Message text and legacy Web display
+labels are excluded. Load more fetches up to 50 more matches in order of
+last update. Press Escape in the field or use Clear search to return to the
+ordinary list, which loads up to 100 conversations at a time.
+
+GET /api/sessions accepts an optional UTF-8 q parameter. The server trims
+surrounding whitespace and matches a literal substring, ignoring ASCII case.
+An empty query returns the ordinary list. For example, GET
+/api/sessions?q=poster&limit=50&offset=50 returns the second page of matches.
+The response includes items, limit, offset and has_more.
+
 Select a speech bubble or its title to open the conversation. Both are
 highlighted for the current conversation. Open the ellipsis beside the
 title to check its update time, rename it with the pencil or choose Delete

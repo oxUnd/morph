@@ -84,6 +84,52 @@ int store_session_web_id(struct session_store *store, const char *user_id, int64
 	return row ? nb_str_copy_to(row->session_id, out, capacity) : NB_ERR_NOT_FOUND;
 }
 
+int store_session_web_ids(struct session_store *store, const char *user_id,
+			  struct fcgi_session_lookup *entries, size_t count)
+{
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	struct norm_value ids[FCGI_SESSION_LOOKUP_MAX] = {0};
+	if (!store || !user_id || !entries || count > NB_ARRAY_SIZE(ids))
+		return NB_ERR_INVAL;
+
+	if (!count)
+		return NB_OK;
+
+	for (size_t i = 0; i < count; i++) {
+		entries[i].web_id[0] = '\0';
+		ids[i] = norm_i64(entries[i].runtime_id);
+	}
+
+	const struct norm_expr predicates[] = {
+		norm_eq(norm_col(&orm_fcgi_session_owner, 1), orm_string(user_id)),
+		norm_in(norm_col(&orm_fcgi_session_owner, 2), ids, count),
+	};
+	const size_t fields[] = {0, 2};
+	const struct norm_select_query query = {
+		.fields = fields,
+		.field_count = NB_ARRAY_SIZE(fields),
+		.where = norm_and(predicates, 2),
+	};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_select_rows(&scope, &orm_fcgi_session_owner, &query, &rows);
+
+	for (size_t i = 0; !rc && i < norm_rows_count(rows); i++) {
+		const struct orm_fcgi_session_owner_row *row = norm_rows_at(rows, i);
+		for (size_t j = 0; j < count; j++) {
+			if (entries[j].runtime_id != row->runtime_id)
+				continue;
+
+			rc = nb_str_copy_to(row->session_id, entries[j].web_id,
+					    sizeof(entries[j].web_id));
+			break;
+		}
+	}
+
+	return rc;
+}
+
 int store_session_title_copy(struct session_store *store, const char *session_id,
 			     const char *user_id, char **title)
 {

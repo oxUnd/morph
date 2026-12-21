@@ -19,6 +19,7 @@ import type {
   MessageListResponse,
   ResponseRating,
   SessionListResponse,
+  SessionSummary,
 } from "@/types/api";
 import { clearAuth, getToken } from "./auth";
 import type { CanvasDocument, CanvasResponse } from "./canvas";
@@ -211,9 +212,14 @@ export const api = {
     return request<void>("/api/logout", { method: "POST" }).catch(() => undefined);
   },
 
-  listSessions(offset = 0, signal?: AbortSignal): Promise<SessionListResponse> {
+  listSessions(offset = 0, signal?: AbortSignal, search = ""): Promise<SessionListResponse> {
+    const filter = search ? `limit=50&q=${encodeURIComponent(search)}` : "limit=100";
     const page = offset ? `&offset=${offset}` : "";
-    return request<SessionListResponse>(`/api/sessions?limit=100${page}`, { signal });
+    return request<SessionListResponse>(`/api/sessions?${filter}${page}`, { signal });
+  },
+
+  getSession(sessionId: string, signal?: AbortSignal): Promise<SessionSummary> {
+    return request(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal });
   },
 
   listCanvas(sessionId: string): Promise<CanvasResponse> {

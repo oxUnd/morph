@@ -2234,9 +2234,12 @@ replayed notices.
 
 Choose **New conversation** in the sidebar to begin a chat. Conversations
 are grouped by local update date under **Today**, **Yesterday**, **Last 7 days**
-and **Earlier**. **Search conversations** filters loaded titles. **Load more**
-adds up to 100 older conversations to the same search. Press Escape in the
-field or select **Clear search** to reset it. Select a speech bubble or
+and **Earlier**. **Search conversations** matches part of the current title
+across all your named conversations on the server, including older ones you
+have not loaded. Message text and legacy Web display labels are excluded.
+**Load more** adds up to 50 matches, most recently updated first. Press Escape
+in the field or select **Clear search** to restore the ordinary list with
+100 conversations per page. Select a speech bubble or
 its title to open that conversation. Use the ellipsis to check the update
 time, use the pencil to rename the conversation or choose **Delete chat**
 and confirm. On desktop, hover over a row or move keyboard focus to it to

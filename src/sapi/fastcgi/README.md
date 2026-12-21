@@ -233,7 +233,7 @@ survive ordinary restarts. No login token files are created under `/tmp`.
 | GET | `/api/admin/invitations/:invite/uses` | Administrator-only registration history |
 | GET | `/api/me/quota` | Web quotas; core billing is not queried (`credits.available=false`) |
 | POST | `/api/sessions` | `{name?,model?,workdir?}` → session metadata with Web `id` |
-| GET | `/api/sessions` | Owned metadata, `limit` (1–200), `offset`, `has_more` |
+| GET | `/api/sessions` | Owned metadata, optional `q` for literal current name search, `limit` (1–200), `offset`, `has_more` |
 | GET / PATCH / DELETE | `/api/sessions/:id` | Runtime metadata/lifecycle; mutation while active returns 409 |
 | GET | `/api/sessions/:id/messages` | Runtime history; `limit` (1–500), `before` sequence cursor |
 | GET | `/api/sessions/:id/jobs` | Current conversation's live and retained process metadata |
@@ -1160,6 +1160,13 @@ still automatic (`session_<16 hex>` or legacy `New chat`). The next accepted tas
 can supply the core model title; it then takes precedence. Naming failures leave
 the current display unchanged and can retry on a later task. Reading a session
 never generates a title or scans history to invent one.
+
+The sidebar issues `GET /api/sessions?q=poster&limit=50` after 250 ms without
+edits and cancels superseded requests. The runtime filters `sessions.name`
+by substring (ASCII case insensitive). Only named sessions mapped to the
+current Web user count toward the offset and limit, newest update first.
+Generated identifiers, legacy Web labels and message bodies are excluded.
+Clearing the field restores the ordinary list and its loaded pages.
 
 Agent mailbox deliveries are a separate Web transcript category. History
 `payload_json.source=agent_mail` and live `react.agent.mail` events produce
