@@ -1648,6 +1648,9 @@ reused by Chat. **Run entire workflow** remains an explicit command.
 
 The header's **Canvas** opens a persistent creative board with notes/files,
 frames/groups, locks, snap/alignment, minimap, pan/zoom, selection and undo.
+The teal icon with a filled pane indicates saved items in this conversation.
+Hover to check whether the canvas is empty. The button background shows if
+the panel is open. The server updates the icon after each successful save.
 Zoom buttons choose the next fixed level: 15%, 25%, 50%, 100%, 200% or 300%.
 Edit the percentage and press **Enter** or move focus away to apply; **Escape**
 cancels. Decimal values and an optional % sign are accepted. Values are bounded

@@ -1,5 +1,6 @@
 #include <norm/query.h>
 #include "persistence/orm/fcgi_store.h"
+#include "persistence/orm/fcgi_canvas_internal.h"
 #include "persistence/orm/fcgi_models.h"
 #include "persistence/orm/internal.h"
 #include <stddef.h>
@@ -230,6 +231,8 @@ static const struct norm_field fcgi_canvas_nodes_fields[] = {
 		.null_offset = SIZE_MAX,
 		.flags = 0,
 	},
+	NORM_NULLABLE_FIELD(struct orm_fcgi_canvas_nodes_row, has_content, missing_has_content,
+			    NORM_TYPE_BOOL, 0),
 };
 
 static const size_t idx_canvas_sess_fields[] = {1, 11};
@@ -860,6 +863,20 @@ static int fcgi_web_schema_upgrade(struct orm_scope *scope)
 				norm_schema_add_column(scope->connection, &orm_fcgi_artifacts, 11,
 						       orm_scope_call(scope), &error),
 				&error);
+
+	bool has_content = false;
+	if (!rc)
+		rc = orm_table_has_column(scope, NULL, "fcgi_canvas_nodes", "has_content",
+					  &has_content);
+
+	if (!rc && !has_content)
+		rc = orm_status(scope->database,
+				norm_schema_add_column(scope->connection, &orm_fcgi_canvas_nodes,
+						       12, orm_scope_call(scope), &error),
+				&error);
+
+	if (!rc && !has_content)
+		rc = orm_fcgi_canvas_backfill(scope);
 
 	if (rc == NB_OK)
 		rc = orm_transaction_commit(scope);

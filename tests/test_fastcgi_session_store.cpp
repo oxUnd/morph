@@ -9,6 +9,7 @@ extern "C" {
 #include "persistence/orm/fcgi_uploads.h"
 #include "sapi/fastcgi/event_store.h"
 #include "persistence/orm/fcgi_canvas.h"
+#include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_tokens.h"
 #include "persistence/orm/fcgi_users.h"
 #include <nb/file.h>
@@ -626,6 +627,53 @@ TEST_F(FastcgiSessionStoreTest, UpgradesOldWebStoreAndKeepsTitlesAcrossReopen)
 	ASSERT_NE(items, nullptr);
 	ASSERT_EQ(store_mention_page(file_store, "user", "legacy", &page, items), NB_OK);
 	EXPECT_EQ(cJSON_GetArraySize(items), 1);
+	session_store_close(file_store);
+	file_store = nullptr;
+	EXPECT_EQ(unlink(path), 0);
+}
+
+TEST_F(FastcgiSessionStoreTest, BackfillsCanvasContentWithoutChangingTheBoardRevision)
+{
+	char path[] = "/tmp/morph-web-board-XXXXXX";
+	int descriptor = mkstemp(path);
+	ASSERT_GE(descriptor, 0);
+	ASSERT_EQ(close(descriptor), 0);
+	struct session_store *file_store NB_CLEANUP(title_test_store_cleanup) =
+		session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	char user[64] = {};
+	ASSERT_EQ(store_install_user(file_store, "owner", "canvas-test-password", user), NB_OK);
+	ASSERT_EQ(store_session_attach(file_store, user, "board", 1), NB_OK);
+	const char *doc = R"({"format":"morph.canvas","version":1,"items":[{"kind":"note",
+"id":"a","text":"Brief","x":0,"y":0,"width":280,"height":220}]})";
+	const char *empty = R"({"format":"morph.canvas","version":1,"items":[]})";
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(file_store, "board", user, "0", doc, &saved), NB_OK);
+	char id[40] = {};
+	ASSERT_EQ(canvas_add_node(file_store, "legacy", doc, id), NB_OK);
+	ASSERT_EQ(canvas_add_node(file_store, "blank", empty, id), NB_OK);
+	ASSERT_EQ(canvas_add_node(file_store, "blank", R"({"items":[{}]})", id), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&file_store->db,
+				      "ALTER TABLE fcgi_canvas_nodes DROP COLUMN has_content"),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	bool present = false;
+	ASSERT_EQ(canvas_board_has_content(file_store, "board", &present), NB_OK);
+	EXPECT_TRUE(present);
+	ASSERT_EQ(canvas_board_has_content(file_store, "legacy", &present), NB_OK);
+	EXPECT_TRUE(present);
+	ASSERT_EQ(canvas_board_has_content(file_store, "blank", &present), NB_OK);
+	EXPECT_FALSE(present);
+	struct fcgi_canvas_board cleared NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_put(file_store, "board", user, saved.revision, empty, &cleared),
+		  NB_OK);
+	session_store_close(file_store);
+	file_store = session_store_open(nullptr, path);
+	ASSERT_NE(file_store, nullptr);
+	ASSERT_EQ(canvas_board_has_content(file_store, "board", &present), NB_OK);
+	EXPECT_FALSE(present);
 	session_store_close(file_store);
 	file_store = nullptr;
 	EXPECT_EQ(unlink(path), 0);

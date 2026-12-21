@@ -182,7 +182,7 @@ export function ChatView({ sessionId, title }: { sessionId: string; title: strin
           </span>
           <AgentsButton agents={agents} onOpen={() => jobs.setOpen(false)} />
           <JobsButton jobs={jobs} />
-          <CanvasButton />
+          <CanvasButton hasContent={state.canvasHasContent} />
           <FilesButton />
         </PanelHeader>
         <div className="relative min-h-0 flex-1">

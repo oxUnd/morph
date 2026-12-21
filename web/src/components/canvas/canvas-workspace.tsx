@@ -429,15 +429,27 @@ export function CanvasWorkspace({
   );
 }
 
-export function CanvasButton() {
+function CanvasContentIcon() {
+  return (
+    <PanelsTopLeft className="text-success" aria-hidden="true">
+      <path d="M10 10h10v9a1 1 0 0 1-1 1h-9Z" fill="currentColor" fillOpacity={0.4} stroke="none" />
+    </PanelsTopLeft>
+  );
+}
+
+export function CanvasButton({ hasContent }: { hasContent?: boolean }) {
   const t = useMessages();
 
   const canvas = useCanvas();
   if (!canvas) return null;
   return (
     <PanelToggle
-      icon={PanelsTopLeft}
+      icon={hasContent ? CanvasContentIcon : PanelsTopLeft}
       label={t("common.canvas")}
+      description={
+        hasContent === undefined ? undefined : t(hasContent ? "canvas.hasContent" : "canvas.empty")
+      }
+      className={canvas.visible ? "bg-success/10 text-success hover:bg-success/15" : undefined}
       open={canvas.visible}
       onClick={() => (canvas.visible ? canvas.close() : canvas.open())}
     />

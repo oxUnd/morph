@@ -3,6 +3,9 @@
 
 #include "persistence/orm/fcgi_canvas_board.h"
 
+struct orm_scope;
+int orm_fcgi_canvas_backfill(struct orm_scope *scope);
+
 /* Caller owns the store write transaction. */
 int orm_fcgi_canvas_write(struct session_store *store, const char *session, const char *actor,
 	const char *expected, const char *document, struct fcgi_canvas_board *out);

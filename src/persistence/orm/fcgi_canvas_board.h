@@ -14,6 +14,7 @@ struct session_store;
 
 const char *canvas_task_modality(const char *operation);
 int canvas_document_validate(const cJSON *document);
+bool canvas_document_has_content(const cJSON *document);
 bool canvas_document_references_retained(const cJSON *before, const cJSON *after);
 /* First generation card retaining this file, including older results. */
 const char *canvas_output_owner_borrow(const cJSON *items, const cJSON *file);
@@ -29,6 +30,8 @@ struct fcgi_canvas_board {
 };
 
 void fcgi_canvas_board_cleanup(struct fcgi_canvas_board *board);
+/* Only for an already authorized session, as in the owner's event stream. */
+int canvas_board_has_content(struct session_store *store, const char *session, bool *out);
 int canvas_board_get(struct session_store *store, const char *session, const char *actor,
 		     struct fcgi_canvas_board *out);
 int canvas_board_put(struct session_store *store, const char *session, const char *actor,

@@ -56,7 +56,8 @@ def exercise(endpoint, user, count, stack):
 
     def ready(reader):
         assert next(reader)[0] == 'ready'
-        assert next(reader)[0] == 'snapshot'
+        _, snapshot = wait_for(reader, 'snapshot')
+        assert snapshot['canvas_has_content'] is False
 
     isolated, isolated_reader = subscribe(other)
     ready(isolated_reader)
@@ -113,6 +114,28 @@ def exercise(endpoint, user, count, stack):
     assert time.monotonic() - start < 2
     assert wait_for(reader, 'turn_end')[0] == ends[0]
 
+    board = dict(format='morph.canvas', version=1, items=[
+        dict(id='note', kind='note', text='Saved', x=0, y=0, width=280, height=220)])
+    canvas = f'/api/canvas/{session}'
+    status, _, raw = api.call(endpoint, 'PUT', canvas, board, user=user,
+                              extra={'HTTP_IF_MATCH': '0'})
+    assert status == 200, raw
+    revision = json.loads(raw)['revision']
+    saved_id, saved = wait_for(reader, 'canvas.updated')
+    assert saved['canvas_has_content'] is True and saved['revision'] == revision
+    current, current_reader = subscribe()
+    assert wait_for(current_reader, 'snapshot')[1]['canvas_has_content'] is True
+    current.close()
+    clear = dict(document=dict(board, items=[]), operation=dict(id='clear', delta={}))
+    status, _, raw = api.call(endpoint, 'PUT', canvas, clear, user=user,
+                              extra={'HTTP_IF_MATCH': revision})
+    assert status == 200, raw
+    cleared_id, cleared = wait_for(reader, 'canvas.updated')
+    assert cleared['canvas_has_content'] is False and cleared['seq'] == 1
+    replay, replay_reader = subscribe(cursor=saved_id)
+    assert wait_for(replay_reader, 'canvas.updated') == (cleared_id, cleared)
+    replay.close()
+
     # Fill a socket's send buffer, force multi-record snapshots and verify an
     # independent reader can make progress without waiting for the write timeout.
     request(endpoint, turns, {'prompt': 'Large response'}, user)
@@ -129,6 +152,7 @@ def exercise(endpoint, user, count, stack):
     _, fresh = subscribe()
     assert next(fresh)[0] == 'ready'
     _, snapshot = wait_for(fresh, 'snapshot')
+    assert snapshot['canvas_has_content'] is False
     assert time.monotonic() - start < 3
     assert any(item['content'] == text for item in snapshot['history']['items'])
     # Some platforms report a hangup only after buffered bytes are drained.

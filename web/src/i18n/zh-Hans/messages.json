@@ -1140,6 +1140,8 @@
   "common.canEdit": "可编辑",
   "common.cancelDelete": "取消删除",
   "common.cancelled": "已取消",
+  "canvas.empty": "画布为空",
+  "canvas.hasContent": "画布有内容",
   "common.canvas": "画布",
   "common.canvasFiles": "画布文件",
   "common.canvasNote": "画布笔记",

@@ -686,7 +686,13 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 		return status;
 	}
 
-	events_publish(user_data, session, "canvas.updated", "{}");
+	bool has_content = false;
+	const char *update = "{}";
+	if (!canvas_board_has_content(user_data, session, &has_content))
+		update = has_content ? "{\"canvas_has_content\":true}"
+				     : "{\"canvas_has_content\":false}";
+
+	events_publish(user_data, session, "canvas.updated", update);
 	return tool_result_success_json_text_copy(result, response);
 }
 

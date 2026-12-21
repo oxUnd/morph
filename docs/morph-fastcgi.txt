@@ -555,6 +555,11 @@ silent history loss. Current clients use an explicit empty array for a deliberat
 history reset (including undo); deleting a step remains an explicit board edit.
 
 Open Canvas in a conversation's header to collect notes and file references.
+When the saved board contains at least one item, the Canvas icon turns teal
+and its lower-right pane fills in. Hover over it to check the saved state.
+Removing the last item clears the fill after the save succeeds. A tinted
+button background means Canvas is open, even if the board is empty.
+
 Chat appears beside it by default when at least 760 pixels are available. Narrower layouts
 show the board with a Back to conversation action. Closing Canvas keeps the
 conversation and draft mounted. Each conversation has its own saved board.
@@ -1811,7 +1816,10 @@ Hidden Web tabs release idle event streams to leave HTTP/1.1 connections
 available for other requests. Active turns keep streaming. Returning to
 a tab resumes the viewed session using its last event ID when available.
 Initial connections get a snapshot of history, live turn state and
-pending interactions. Last-Event-ID replays retained events; gaps and restarts
+pending interactions. The snapshot and canvas.updated events carry the
+canvas_has_content boolean for the current conversation. The header can
+show this state without requesting the board document. Last-Event-ID
+replays retained events. Gaps and restarts
 produce resync_required and a new snapshot. Core history remains authoritative.
 There is no token/delta SQL log, persisted action queue or FastCGI runtime pool.
 

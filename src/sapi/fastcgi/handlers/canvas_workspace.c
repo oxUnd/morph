@@ -84,8 +84,12 @@ void handle_canvas_workspace(request_t *request)
 		return;
 	}
 
+	const cJSON *document =
+		journal ? cJSON_GetObjectItemCaseSensitive(payload, "document") : payload;
 	cJSON *response NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
 	if (!response || !cJSON_AddStringToObject(response, "id", journal ? ack.id : board.id) ||
+	    !cJSON_AddBoolToObject(response, "canvas_has_content",
+				   canvas_document_has_content(document)) ||
 	    !cJSON_AddStringToObject(response, "revision",
 				     journal ? ack.revision : board.revision) ||
 	    (journal && (!cJSON_AddNumberToObject(response, "seq", (double)ack.sequence) ||

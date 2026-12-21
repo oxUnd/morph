@@ -4,6 +4,7 @@
 #include "sapi/fastcgi/event_store.h"
 #include "sapi/fastcgi/stream_pool.h"
 #include "sapi/fastcgi/presentation/media_refs.h"
+#include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_sessions.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
@@ -41,7 +42,14 @@ static int snapshot_write(request_t *request, const char *session, struct fcgi_s
 	if (rc)
 		return rc;
 
-	cJSON_AddItemToObject(snapshot, "history", history);
+	bool has_content = false;
+	if (!canvas_board_has_content(request->store, session, &has_content) &&
+	    !cJSON_AddBoolToObject(snapshot, "canvas_has_content", has_content))
+		return NB_ERR_NOMEM;
+
+	if (!cJSON_AddItemToObject(snapshot, "history", history))
+		return NB_ERR_NOMEM;
+
 	history = NULL;
 	char *json NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(snapshot);
 	if (!json)

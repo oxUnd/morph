@@ -1140,6 +1140,8 @@
   "common.canEdit": "Can edit",
   "common.cancelDelete": "Cancel delete",
   "common.cancelled": "Cancelled",
+  "canvas.empty": "Canvas is empty",
+  "canvas.hasContent": "Canvas has content",
   "common.canvas": "Canvas",
   "common.canvasFiles": "Canvas files",
   "common.canvasNote": "Canvas note",

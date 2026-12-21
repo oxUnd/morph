@@ -25,6 +25,7 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         return payload['data']
 
     try:
+        assert stream.wait('snapshot')[1]['canvas_has_content'] is False
         status, _, raw = call(endpoint, 'POST', f'/api/sessions/{session}/turns',
                               {'prompt': 'Read and update this Web canvas.'}, extra=auth)
         assert status == 202, (status, raw)
@@ -108,6 +109,7 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
             'canvas_create')
         body, release = harness.Model.requests.get(timeout=8)
         created = result(body, 'canvas_create')
+        assert stream.wait('canvas.updated')[1]['canvas_has_content'] is True
         brief_id = created['changes'][0]['node_id']
         status, _, raw = call(endpoint, 'GET', f'/api/canvas/{session}', extra=auth)
         assert status == 200, (status, raw)

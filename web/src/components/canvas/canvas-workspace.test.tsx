@@ -60,7 +60,7 @@ function Draft({ stream }: { stream: ReturnType<SessionStreams["get"]> }) {
   const state = useSyncExternalStore(stream.subscribe, stream.getSnapshot);
   return (
     <>
-      <CanvasButton />
+      <CanvasButton hasContent={state.state.canvasHasContent} />
       <FilesButton />
       <FileActions file={file} />
       <output aria-label="Draft">{state.draft}</output>
@@ -103,6 +103,31 @@ function mockCanvasSize() {
 }
 
 describe("creative workspace integration", () => {
+  it("shows saved content from the session stream without loading a closed board", () => {
+    vi.mocked(api.listCanvas).mockClear();
+    const { stream } = setup();
+    const button = screen.getByRole("button", { name: "Canvas" });
+    const push = (id: number, event: string, data: object) =>
+      act(() => stream.receive({ id, event, data: JSON.stringify(data) }));
+    const filled = () => button.querySelector("svg.text-success path[fill='currentColor']");
+    expect(button.title).toBe("");
+    expect(filled()).toBeNull();
+    push(1, "snapshot", { status: "idle", canvas_has_content: true });
+    expect(button.title).toBe("Canvas has content");
+    expect(filled()).not.toBeNull();
+    push(2, "canvas.updated", {});
+    expect(filled()).not.toBeNull();
+    push(3, "canvas.updated", { canvas_has_content: false });
+    expect(button.title).toBe("Canvas is empty");
+    expect(filled()).toBeNull();
+    push(4, "canvas.updated", { canvas_has_content: true });
+    expect(filled()).not.toBeNull();
+    push(5, "snapshot", { status: "idle", canvas_has_content: false });
+    expect(filled()).toBeNull();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(api.listCanvas).not.toHaveBeenCalled();
+  });
+
   async function chooseCreationTool(label: string) {
     fireEvent.click(screen.getByRole("button", { name: "Generation settings" }));
     const menu = await screen.findByRole("dialog", { name: "Generation settings" });

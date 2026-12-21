@@ -122,6 +122,7 @@ export type PendingInteraction =
     };
 
 export interface StreamState {
+  canvasHasContent?: boolean;
   agentsVersion: number;
   jobsVersion: number;
   plan: PlanState | null;
@@ -360,6 +361,7 @@ function applyOperationApproval(state: StreamState, data: OperationApprovalEvent
 }
 
 interface RuntimeSnapshot {
+  canvas_has_content?: boolean;
   turn_id: string;
   status: string;
   final_text?: string;
@@ -374,8 +376,10 @@ interface RuntimeSnapshot {
 }
 
 function restoreSnapshot(state: StreamState, snapshot: RuntimeSnapshot): StreamState {
-  let next = {
+  let next: StreamState = {
     ...createInitialStreamState(),
+    canvasHasContent:
+      typeof snapshot.canvas_has_content === "boolean" ? snapshot.canvas_has_content : undefined,
     connection: state.connection,
     lastEventId: state.lastEventId,
   };
@@ -548,6 +552,10 @@ function applyEventData(state: StreamState, event: SessionEvent): StreamState {
   switch (event.type) {
     case "snapshot":
       return restoreSnapshot(state, event.data as RuntimeSnapshot);
+    case "canvas.updated": {
+      const hasContent = asRecord(event.data).canvas_has_content;
+      return typeof hasContent === "boolean" ? { ...state, canvasHasContent: hasContent } : state;
+    }
     case "ready": {
       const ready = event.data as { resume_from?: number };
       return {

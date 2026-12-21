@@ -42,6 +42,8 @@ struct orm_fcgi_canvas_nodes_row {
 	bool missing_meta;
 	int64_t created_at;
 	int64_t updated_at;
+	bool has_content;
+	bool missing_has_content;
 };
 extern const struct norm_model orm_fcgi_canvas_nodes;
 

@@ -323,8 +323,11 @@ Excess requests get a retryable 503. Size proxy connections and file descriptor
 limits for both sides of each proxied stream, with room for other requests.
 Large records and eviction produce an explicit replay gap.
 
-Initial connections receive `ready` and `snapshot`. A snapshot includes runtime
-turn state, stream preview, history and pending interactions. FastCGI attaches
+Initial connections receive `ready` and `snapshot`. The snapshot includes runtime
+turn state, stream preview, history and pending interactions. Both `snapshot`
+and `canvas.updated` report `canvas_has_content` for the saved board. FastCGI
+stores the flag with the document and backfills existing boards on upgrade.
+The header needs no separate workspace request. FastCGI attaches
 registered artifacts to their originating tool-result history messages. The file
 inventory is not appended to the transcript. The browser renders this association
 and deduplicates live artifact deliveries by artifact ID; it does not infer file

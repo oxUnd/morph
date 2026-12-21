@@ -259,7 +259,8 @@ Do not assume an older installed binary supports unreleased source changes.
   blocked retries after copyright, real-person or other policy review,
   one-time confirmation, pending video jobs, vid_gen list and resume,
   uniform card titles, diagonal resize handles, automatic panning when a pane
-  opens, shared panel headers, per-conversation Files and Canvas visibility,
+  opens, shared panel headers, the Canvas icon's saved content indicator,
+  per-conversation Files and Canvas visibility,
   responsive toolbar controls, right-side file-manager previews, Create and Add menus,
   blank generation cards, floating card editor, center-cropped image and video
   thumbnails with full-frame hover previews,

@@ -23,6 +23,94 @@ static const char *json_text(const cJSON *value, const char *key)
 	return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(value, key));
 }
 
+bool canvas_document_has_content(const cJSON *document)
+{
+	const char *format = json_text(document, "format");
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(document, "items");
+	return format && !strcmp(format, "morph.canvas") && cJSON_IsArray(items) && items->child;
+}
+
+/* Older workspaces can also be stored as ordinary nodes. Read one document at
+ * a time during the schema upgrade without changing its revision or history. */
+int orm_fcgi_canvas_backfill(struct orm_scope *scope)
+{
+	const struct norm_model *model = &orm_fcgi_canvas_nodes;
+	const size_t fields[] = {0, 9};
+	const struct norm_order order = {.column = norm_col(model, 0), .direction = NORM_ASC};
+	const struct norm_expr kinds[] = {
+		norm_eq(norm_col(model, 3), orm_string("canvas_board")),
+		norm_eq(norm_col(model, 3), orm_string("node")),
+	};
+	char *cursor NB_CLEANUP(nb_charp_cleanup) = NULL;
+	for (;;) {
+		struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+		const struct norm_expr predicates[] = {
+			norm_or(kinds, NB_ARRAY_SIZE(kinds)),
+			norm_gt(norm_col(model, 0), orm_string(cursor ? cursor : "")),
+		};
+		const struct norm_select_query query = {
+			.where = norm_and(predicates, NB_ARRAY_SIZE(predicates)),
+			.fields = fields,
+			.field_count = NB_ARRAY_SIZE(fields),
+			.order = &order,
+			.order_count = 1,
+			.has_limit = true,
+			.limit = 1,
+			.max_bytes = SIZE_MAX,
+		};
+		int rc = orm_select_rows(scope, model, &query, &rows);
+		if (rc || !norm_rows_count(rows))
+			return rc;
+
+		const struct orm_fcgi_canvas_nodes_row *row = norm_rows_at(rows, 0);
+		cJSON *document NB_CLEANUP(cJSON_DeleteOwner) =
+			row->missing_meta ? NULL : cJSON_Parse(row->meta.ptr);
+		const struct norm_assignment flag = {
+			.column = norm_col(model, 12),
+			.value = norm_bool(canvas_document_has_content(document)),
+		};
+		rc = orm_update_rows(scope, model, &flag, 1,
+				     norm_eq(norm_col(model, 0), norm_text(row->id)), NULL);
+		if (rc)
+			return rc;
+
+		free(cursor);
+		cursor = orm_text_copy(row->id);
+		if (!cursor)
+			return NB_ERR_NOMEM;
+	}
+}
+
+int canvas_board_has_content(struct session_store *store, const char *session, bool *out)
+{
+	if (!store || !session || !out)
+		return NB_ERR_INVAL;
+
+	struct orm_scope scope NB_CLEANUP(orm_scope_cleanup) = {0};
+	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
+	const struct norm_model *model = &orm_fcgi_canvas_nodes;
+	const size_t fields[] = {12};
+	const struct norm_expr predicates[] = {
+		norm_eq(norm_col(model, 1), orm_string(session)),
+		norm_eq(norm_col(model, 12), norm_bool(true)),
+	};
+	const struct norm_select_query query = {
+		.where = norm_and(predicates, NB_ARRAY_SIZE(predicates)),
+		.fields = fields,
+		.field_count = NB_ARRAY_SIZE(fields),
+		.has_limit = true,
+		.limit = 1,
+	};
+	int rc = orm_scope_begin(&store->db, &scope);
+	if (!rc)
+		rc = orm_select_rows(&scope, model, &query, &rows);
+
+	if (!rc)
+		*out = norm_rows_count(rows) != 0;
+
+	return rc;
+}
+
 int orm_fcgi_canvas_digest(const char *text, char out[65])
 {
 	unsigned char digest[32];
@@ -893,6 +981,7 @@ int orm_fcgi_canvas_write(struct session_store *store, const char *session, cons
 		return rc;
 
 	int64_t now = fcgi_store_now();
+	bool has_content = canvas_document_has_content(document);
 	if (!strcmp(expected, "0")) {
 		const struct orm_fcgi_canvas_nodes_row row = {
 			.id = nb_str_from_cstr(board.id),
@@ -901,6 +990,7 @@ int orm_fcgi_canvas_write(struct session_store *store, const char *session, cons
 			.missing_parent_id = true,
 			.missing_content_ref = true,
 			.meta = nb_str_from_cstr(text),
+			.has_content = has_content,
 			.created_at = now,
 			.updated_at = now,
 		};
@@ -909,6 +999,8 @@ int orm_fcgi_canvas_write(struct session_store *store, const char *session, cons
 		const struct norm_assignment assignments[] = {
 			{.column = norm_col(&orm_fcgi_canvas_nodes, 9), .value = orm_string(text)},
 			{.column = norm_col(&orm_fcgi_canvas_nodes, 11), .value = norm_i64(now)},
+			{.column = norm_col(&orm_fcgi_canvas_nodes, 12),
+			 .value = norm_bool(has_content)},
 		};
 		const struct norm_expr predicates[] = {
 			norm_eq(norm_col(&orm_fcgi_canvas_nodes, 0), orm_string(board.id)),
