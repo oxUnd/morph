@@ -6,6 +6,11 @@ A terminal-native multimodal AI agent written in C, with an optional Web interfa
 
 [中文文档](docs/README.md) · [User manual](docs/morph.txt) · [Configuration example](config.toml.example)
 
+**[Install with an AI agent · 让 Agent 帮你安装](INSTALL.md)**
+
+Open the guide on the branch you want and send its URL to Codex or another
+terminal agent. Choose CLI, Web, or both when prompted.
+
 ## Features
 
 - Text chat, image understanding and editing, and video generation
