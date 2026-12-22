@@ -9,7 +9,67 @@ import threading
 from loopback_http import LoopbackHTTPServer
 from test_cli_pty import Terminal
 from test_cli_transcript_pty import AlternateScreen, PacedMarkdownModel
+from test_cli_slash_pty import wait_for
 import pyte
+
+
+def check_tool_recovery(binary):
+    server = LoopbackHTTPServer(('127.0.0.1', 0), PacedMarkdownModel)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for width in (120, 80, 60):
+            with tempfile.TemporaryDirectory(prefix='morph-tool-recovery-') as temp:
+                root = Path(temp)
+                (root / 'README.md').write_text('READ_OK')
+                terminal = Terminal(binary, root, server.server_port, hooks_enabled=False,
+                                    production=True, extra_env={'NO_COLOR': ''},
+                                    extra_arguments=('--no-color',) if width == 60 else ())
+                terminal.child.setwinsize(54, width)
+                terminal.screen = AlternateScreen(width, 54)
+                terminal.stream = pyte.Stream(terminal.screen)
+                chunks = None
+                try:
+                    terminal.wait_for_composer()
+                    terminal.send('read the file\r')
+                    _, chunks = terminal.request()
+                    chunks.put({'tool_calls': [
+                        {'index': i, 'id': f'bad-{i}', 'type': 'function', 'function': {
+                            'name': 'file_read', 'arguments': json.dumps({
+                                'file_path': name, 'offset': 0, 'byte_offset': 0})}}
+                        for i, name in enumerate(('README.md', 'other.txt'))]})
+                    chunks.put(None)
+                    body, chunks = terminal.request()
+                    assert sum(m['role'] == 'tool' for m in body['messages']) == 2, body
+                    chunks.put({'tool_calls': [{'index': 0, 'id': 'valid', 'type': 'function',
+                               'function': {'name': 'file_read',
+                                            'arguments': '{"file_path":"README.md"}'}}]})
+                    chunks.put(None)
+                    body, chunks = terminal.request()
+                    assert 'READ_OK' in str(body['messages']), body
+                    terminal.send('unsent draft')
+                    chunks.put('READ_COMPLETE')
+                    chunks.put(None)
+                    wait_for(terminal, lambda: 'Worked for' in '\n'.join(terminal.screen.display))
+                    feed = terminal.snapshot('failed calls followed by success')
+                    assert feed.count('FAILED') == 2 and 'READ_COMPLETE' in feed, feed
+                    assert 'unsent draft' in feed and 'READ_OK' in feed, feed
+                    for frame, _ in terminal.published_frames:
+                        assert 'Tool recovery' not in frame and 'Retry policy' not in frame, frame
+                    terminal.send('\x14')
+                    details = terminal.snapshot('recovery available in turn details')
+                    assert 'Turn details' in details and details.count('Recovery') == 2, details
+                    assert 'after_correction' in ''.join(details.split()), details
+                    terminal.send('\x1b')
+                    restored = terminal.snapshot('return to clean feed')
+                    assert 'unsent draft' in restored and 'Retry policy' not in restored, restored
+                finally:
+                    if chunks is not None:
+                        chunks.put(None)
+                    terminal.child.close(force=True)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def check_inline_tool_output(driver):
@@ -240,5 +300,6 @@ def check_inline_patch_output(driver):
 
 if __name__ == '__main__':
     driver = Path(sys.argv[1]).resolve()
+    check_tool_recovery(driver.parent / 'morph')
     check_inline_tool_output(driver)
     check_inline_patch_output(driver)

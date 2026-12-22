@@ -248,14 +248,19 @@ static int cli_transcript_details_tool(nb_buf *out, const struct cli_transcript_
 	if (!rc)
 		(void)nb_buf_append_char(out, '\n');
 
-	if (!rc && raw)
-		return cli_transcript_details_raw(out, tool, args, result, columns, styled);
-
-	if (!rc && strcmp(tool->name, "apply_patch"))
+	if (!rc && !raw && strcmp(tool->name, "apply_patch"))
 		rc = cli_transcript_details_arguments(out, args, tool->args, tool->shell,
 			columns, styled);
 
-	return rc ? rc : cli_transcript_details_output(out, tool, result, columns, styled);
+	if (!rc)
+		rc = raw ? cli_transcript_details_raw(out, tool, args, result, columns, styled)
+			 : cli_transcript_details_output(out, tool, result, columns, styled);
+
+	if (!rc && tool->recovery)
+		rc = cli_transcript_details_section(out, "Recovery", tool->recovery, columns,
+			styled, ANSI_DIM);
+
+	return rc;
 }
 
 int cli_transcript_details_append(nb_buf *out, const struct cli_transcript_model *model,

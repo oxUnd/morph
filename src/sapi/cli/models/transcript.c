@@ -19,6 +19,7 @@ void cli_transcript_tool_cleanup(struct cli_transcript_tool *tool)
 	free(tool->subject);
 	free(tool->result);
 	free(tool->error);
+	free(tool->recovery);
 	free(tool->summary);
 	free(tool->queue_message);
 	free(tool->patch_preview);
@@ -438,10 +439,9 @@ int cli_transcript_recovery(const cJSON *info, nb_buf *out)
 }
 
 static void cli_transcript_tool_recovery(struct cli_transcript_model *tr,
-					 struct cli_transcript_tool *tool, const cJSON *meta)
+					 struct cli_transcript_tool *tool, const cJSON *info)
 {
 	nb_buf summary NB_CLEANUP(nb_buf_destroy) = {0};
-	const cJSON *info = cJSON_GetObjectItemCaseSensitive(meta, "recovery");
 	if (!info || tool->state >= 0)
 		return;
 
@@ -450,15 +450,8 @@ static void cli_transcript_tool_recovery(struct cli_transcript_model *tr,
 		return;
 	}
 
-	if (summary.len) {
-		if (tool->error[0])
-			nb_buf_printf(&summary, "\n%s", tool->error);
-
-		if (nb_buf_ok(&summary))
-			cli_transcript_set_text(tr, &tool->error, nb_buf_cstr(&summary));
-		else
-			tr->allocation_failed = 1;
-	}
+	if (summary.len)
+		cli_transcript_set_text(tr, &tool->recovery, nb_buf_cstr(&summary));
 }
 
 int cli_transcript_model_restore(struct cli_transcript_model *tr, const cJSON *call,
@@ -532,8 +525,10 @@ int cli_transcript_model_restore(struct cli_transcript_model *tr, const cJSON *c
 								   MORPH_ERROR_COUNT,
 								   code->valueint));
 		}
-		cli_transcript_tool_recovery(
-			tr, tool, cJSON_GetObjectItemCaseSensitive(metadata, "tool_meta"));
+
+		const cJSON *meta = cJSON_GetObjectItemCaseSensitive(metadata, "tool_meta");
+		cli_transcript_tool_recovery(tr, tool,
+			cJSON_GetObjectItemCaseSensitive(meta, "recovery"));
 	}
 
 	*tool_index = tr->tools.len - 1;
@@ -579,6 +574,14 @@ int cli_transcript_model_reduce(struct cli_transcript_model *tr, const struct mo
 	tool = cli_transcript_find_tool(tr, event->data);
 	if (!tool)
 		return 0;
+
+	/* The post-turn lookup enriches details only. Never match a late result by name. */
+	if (!strcmp(name, "tool.recovery")) {
+		if (*cli_transcript_json_string(event->data, "tool_call_id"))
+			cli_transcript_tool_recovery(tr, tool, event->data);
+
+		return tr->allocation_failed ? NB_ERR_NOMEM : NB_OK;
+	}
 
 	change->tool_index =
 		(size_t)(tool - (struct cli_transcript_tool *)((void *)tr->tools.data));
@@ -637,8 +640,8 @@ int cli_transcript_model_reduce(struct cli_transcript_model *tr, const struct mo
 		return rc;
 
 	cli_transcript_summarize_result(tr, tool);
-	cli_transcript_tool_recovery(tr, tool,
-				     cJSON_GetObjectItemCaseSensitive(event->data, "meta"));
+	const cJSON *meta = cJSON_GetObjectItemCaseSensitive(event->data, "meta");
+	cli_transcript_tool_recovery(tr, tool, cJSON_GetObjectItemCaseSensitive(meta, "recovery"));
 	const cJSON *code = cJSON_GetObjectItemCaseSensitive(event->data, "error_code");
 	if (tool->state < 0 && cJSON_IsNumber(code) && code->valueint == NB_ERR_TIMEOUT)
 		tool->timed_out = 1;

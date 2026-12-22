@@ -52,8 +52,10 @@ Do not assume an older installed binary supports unreleased source changes.
 - Named text/image/video/audio options (`models` keys, per-key tables,
   inheritance, complete connection selection and saved runtime model_key):
   `*morph-model-options*` and [named model options](references/configuration.md#named-model-options).
-  CLI `/model` (`/m`) opens configured text choices; `/model image|video|audio`
-  opens another type. `/model <type> <key>` selects the complete saved session
+  CLI `/model` (`/m`) opens the Text tab. Left/Right switches model types and
+  collaboration Mode. Up/Down highlights a choice and Enter applies it.
+  `/model image|video|audio` opens the corresponding tab.
+  `/model <type> <key>` selects the complete saved session
   binding; `--default` resets it. `/model status` and `/model list [type]` remain
   available during a turn. `/model mode` retains Normal/Ultra collaboration.
   `/model raw <id>` and legacy `/model <id>` keep current-connection semantics.
@@ -76,8 +78,9 @@ Do not assume an older installed binary supports unreleased source changes.
   `*morph-tool-recovery*` and [CLI media and recovery](references/configuration.md#cli-media-and-recovery).
   Repeat `/attach <path>` before a message. Use `/attach --clear` to discard
   pending files and `/render <path>` to play local audio or video with mpv.
-  A failed `-p` exits nonzero, including with `--events json`. Check
-  `tool.recovery` before deciding whether to retry.
+  In interactive chat, Ctrl+T shows recovery guidance under the failed call.
+  A failed `-p` exits nonzero, including with `--events json`. Check the
+  `tool.recovery` event before deciding whether to retry.
 - Resuming history with a different model or provider: [Resuming with another model](references/configuration.md#resuming-with-another-model).
   Turn messages, history and token totals commit atomically. History repair
   rejects stale proposals if history changes concurrently.

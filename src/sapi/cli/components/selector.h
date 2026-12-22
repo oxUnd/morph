@@ -9,11 +9,21 @@ struct cli_selector_choice {
 	const char *description;
 };
 
+/* Optional slices of the flat choices array. Current is relative to the tab.
+ * Tabs and their strings are borrowed from data until release. */
+struct cli_selector_tab {
+	const char *label, *subtitle;
+	size_t first, count;
+	int current;
+};
+
 struct cli_selector_options {
 	const char *title, *subtitle, *detail;
 	const struct cli_selector_choice *choices;
 	size_t count;
 	int current;
+	const struct cli_selector_tab *tabs;
+	size_t tab_count, tab_index;
 	void (*apply)(struct cli_application *, size_t, void *data);
 	void *data;
 	void (*release)(void *data);

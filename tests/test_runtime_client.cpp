@@ -1121,8 +1121,9 @@ TEST_F(RuntimeClientTest, RemovedModelAliasBlocksExecutionUntilAnExplicitNewSele
 
 TEST_F(RuntimeClientTest, ModelAliasesFollowSynchronousSessionNavigationWithoutChangingDefaults)
 {
+	const std::string upstream = "org/" + std::string(123, 'x');
 	Start("", 0, false, false, false,
-		"models=['chosen']\n[model.text.chosen]\nmodel='chosen-upstream'\n"
+		"models=['chosen']\n[model.text.chosen]\nmodel='" + upstream + "'\n"
 		"context_limit=64000\nmax_tokens=256\n");
 	int64_t selected_session = Create("Synchronous selected alias");
 	Create("Synchronous original default");
@@ -1132,7 +1133,9 @@ TEST_F(RuntimeClientTest, ModelAliasesFollowSynchronousSessionNavigationWithoutC
 	struct session session{};
 	ASSERT_EQ(runtime_session_select(instance, "Synchronous selected alias", &session,
 		nullptr), NB_OK);
-	EXPECT_STREQ(runtime_config_borrow(instance)->models.text.model, "chosen-upstream");
+	EXPECT_EQ(runtime_config_borrow(instance)->models.text.model, upstream);
+	ASSERT_EQ(runtime_session_current(instance, &session), NB_OK);
+	EXPECT_EQ(session.model, upstream);
 	int messages = 0, tokens = 0, limit = 0;
 	ASSERT_EQ(runtime_session_context_stats(instance, &messages, &tokens, &limit), NB_OK);
 	EXPECT_EQ(limit, 64000);
@@ -1143,7 +1146,9 @@ TEST_F(RuntimeClientTest, ModelAliasesFollowSynchronousSessionNavigationWithoutC
 	EXPECT_EQ(limit, 128000);
 	ASSERT_EQ(runtime_session_select(instance, "Synchronous selected alias", &session,
 		nullptr), NB_OK);
-	EXPECT_STREQ(runtime_config_borrow(instance)->models.text.model, "chosen-upstream");
+	EXPECT_EQ(runtime_config_borrow(instance)->models.text.model, upstream);
+	ASSERT_EQ(runtime_session_current(instance, &session), NB_OK);
+	EXPECT_EQ(session.model, upstream);
 }
 
 TEST_F(RuntimeClientTest, SessionSettingsSelectActualModelAndWorkingDirectory)

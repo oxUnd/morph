@@ -65,6 +65,68 @@ static void cli_model_options_references(const cJSON *controls, nb_buf *out)
 	}
 }
 
+int cli_model_option_label(const cJSON *entries, const cJSON *entry, nb_buf *out)
+{
+	const char *model = cli_model_options_text(entry, "model");
+	const char *key = cli_model_options_text(entry, "key");
+	if (!*model) {
+		nb_buf_printf(out, "%s  (not configured)", *key ? key : "Default");
+		return nb_buf_status(out);
+	}
+
+	nb_buf_append_cstr(out, model);
+	if (!*key)
+		nb_buf_append_cstr(out, "  (default)");
+	else {
+		const cJSON *other;
+		cJSON_ArrayForEach (other, entries) {
+			const char *name = cli_model_options_text(other, "model");
+			if (other != entry && !strcmp(model, name)) {
+				nb_buf_printf(out, "  [%s]", key);
+				break;
+			}
+		}
+	}
+
+	return nb_buf_status(out);
+}
+
+int cli_model_option_summary(const cJSON *entry, nb_buf *out)
+{
+	const char *key = cli_model_options_text(entry, "key");
+	const char *provider = cli_model_options_text(entry, "provider");
+	const char *adapter = cli_model_options_text(entry, "adapter");
+	if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "configured")))
+		return nb_buf_append_cstr(out, "Set a model in config.toml to enable this option.")
+			? NB_OK : NB_ERR_NOMEM;
+
+	if (*key)
+		nb_buf_printf(out, "Alias: %s  ·  ", key);
+
+	nb_buf_printf(out, "Provider: %s", *provider ? provider : "default");
+
+	if (*adapter && strcmp(adapter, provider))
+		nb_buf_printf(out, "  ·  Adapter: %s", adapter);
+
+	const cJSON *controls = cJSON_GetObjectItemCaseSensitive(entry, "controls");
+	if (cJSON_HasObjectItem(controls, "max_total_references")) {
+		int total = cli_model_options_limit(controls, "max_total_references");
+		nb_buf_printf(out, "  ·  Reference limits: %d", total);
+		if (cli_model_options_limit(controls, "max_reference_videos") ||
+		    cli_model_options_limit(controls, "max_reference_audios"))
+			nb_buf_printf(out, " (%d images, %d videos, %d audio)",
+				cli_model_options_limit(controls, "max_reference_images"),
+				cli_model_options_limit(controls, "max_reference_videos"),
+				cli_model_options_limit(controls, "max_reference_audios"));
+
+		const cJSON *mask = cJSON_GetObjectItemCaseSensitive(controls, "supports_mask");
+		if (cJSON_IsBool(mask))
+			nb_buf_printf(out, "  ·  mask: %s", cJSON_IsTrue(mask) ? "yes" : "no");
+	}
+
+	return nb_buf_status(out);
+}
+
 int cli_model_option_description(const cJSON *entry, nb_buf *out)
 {
 	if (!entry || !out)

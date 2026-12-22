@@ -8,6 +8,7 @@ import queue
 from loopback_http import LoopbackHTTPServer
 from test_cli_pty import Model, Terminal, pexpect, pyte
 from test_cli_transcript_pty import AlternateScreen
+from test_cli_shortcuts_pty import shortcut
 
 
 class RecordingModel(Model):
@@ -33,7 +34,14 @@ def wait(terminal, text, timeout=6):
 def run(binary, base, alternate, width, color, reports=None):
     with tempfile.TemporaryDirectory(prefix='morph-model-choices-') as temporary:
         root = Path(temporary)
-        options = f'''models=['fast','normal','default']
+        additional = [f'choice_{number}' for number in range(7)]
+        aliases = ['fast', 'normal', 'default', 'shared'] + additional
+        more = ''.join(f"[model.text.{alias}]\nmodel='upstream-{alias}'\n"
+                       for alias in additional)
+        options = f'''models={aliases}
+{more}
+[model.text.shared]
+model='pty-test'
 [model.text.fast]
 provider='deepseek'
 adapter='deepseek'
@@ -61,7 +69,8 @@ model='audio-selected'
 '''
         terminal = Terminal(binary, root, base.server_port, production=True,
                             hooks_enabled=False, extra_config=options,
-                            extra_env={'MORPH_PTY_ALTERNATE_KEY': 'alternate-local-test'},
+                            extra_env={'MORPH_PTY_ALTERNATE_KEY': 'alternate-local-test',
+                                       'NO_COLOR': '' if color else '1'},
                             extra_arguments=() if color else ('--no-color',))
         terminal.child.setwinsize(32, width)
         terminal.screen = AlternateScreen(width, 32)
@@ -70,32 +79,66 @@ model='audio-selected'
         try:
             terminal.wait_for_composer()
             terminal.send('/model\r')
-            frame = wait(terminal, 'Select Text Model')
-            assert 'Configured default' in frame and 'fast' in frame, frame
+            frame = wait(terminal, '1/12')
+            heading = next(i for i, row in enumerate(terminal.screen.display)
+                           if 'Models' in row and '1/12' in row)
+            tabs = terminal.screen.display[heading]
+            assert all(label in tabs for label in ('Text', 'Image', 'Video', 'Audio', 'Mode')), tabs
+            assert 'Change model type' not in frame and 'Collaboration mode...' not in frame, frame
+            assert 'pty-test  (default)' in frame and 'pty-test  [shared]' in frame, frame
+            assert 'org/chat.v2:preview' in frame and 'fast  -' not in frame, frame
+            assert 'upstream-choice_6' not in frame, frame
+            assert 'Current' in next(row for row in frame.splitlines() if row.startswith('> ')), frame
+            if color:
+                active = terminal.screen.buffer[heading][tabs.index('Text')]
+                assert active.bold and active.fg != 'default', (active, frame)
+            else:
+                assert '[Text]' in tabs, tabs
+
             if reports:
                 (reports / f'text-picker-{width}.txt').write_text(frame)
-            terminal.send('\x1b[A\r')
-            wait(terminal, 'Select Model Type')
-            terminal.send('\x1b[B\r')
-            wait(terminal, 'Select Image Model')
+            terminal.send('\x1b[B')
+            frame = wait(terminal, 'Alias: fast')
+            assert '> org/chat.v2:preview' in frame and 'Provider: deepseek' in frame, frame
+            assert 'Current' in next(row for row in frame.splitlines() if '(default)' in row), frame
+            shortcut(terminal, 'Next tab', 'Right', 'Next tab')
+            shortcut(terminal, 'Previous tab', 'Left', 'Previous tab')
+            terminal.send('\x1b[A\x1b[A')
+            frame = wait(terminal, '12/12')
+            assert '> upstream-choice_6' in frame and 'Alias: choice_6' in frame, frame
+            terminal.send('\x1b[C')
+            frame = wait(terminal, 'image-selected')
+            assert 'Alias: choice_6' not in frame and '12/12' not in frame, frame
+            terminal.send('\x1b[C')
+            wait(terminal, 'video-selected')
+            terminal.send('\x1b[C')
+            wait(terminal, 'audio-selected')
             terminal.send('\x1b')
             wait(terminal, 'perm: ask')
             terminal.send('/model\r')
-            wait(terminal, 'Select Text Model')
-            terminal.send('\x1b[A\x1b[A\r')
-            wait(terminal, 'Select Model Mode')
-            terminal.send('\x1b')
-            wait(terminal, 'perm: ask')
+            wait(terminal, '1/12')
+            terminal.send('\x1b[D')
+            frame = wait(terminal, 'Delegate only')
+            assert '> Normal' in frame and 'Ultra' in frame, frame
+            terminal.send('\x1b[C')
+            frame = wait(terminal, '1/12')
+            assert 'Delegate only' not in frame, frame
+            terminal.send('\x1b[D\x1b[B\r')
+            wait(terminal, 'model mode: ultra')
+            terminal.send('/model normal\r')
+            wait(terminal, 'model mode: normal')
             terminal.send('/model image\r')
-            frame = wait(terminal, 'Select Image Model')
-            assert 'image-selected' in frame, frame
+            frame = wait(terminal, 'image-selected')
             assert 'Reference limits' in frame and 'mask: ' in frame, frame
             if reports:
                 (reports / f'image-picker-{width}.txt').write_text(frame)
             terminal.send('\x1b[B\r')
             wait(terminal, 'image model selected: fast')
-            terminal.send('/model text fast\r')
-            wait(terminal, 'model switched to: fast')
+            terminal.send('/model image\r')
+            frame = wait(terminal, '> image-selected')
+            assert 'Current' in next(row for row in frame.splitlines() if '> image-selected' in row)
+            terminal.send('\x1b[D\x1b[B\r')
+            wait(terminal, 'text model selected: fast')
             terminal.send('/model video fast\r')
             wait(terminal, 'video-selected')
             terminal.send('/model audio fast\r')
@@ -131,6 +174,8 @@ model='audio-selected'
             held.delta = {'content': 'ALIAS_PROOF_DONE'}
             held.set()
             wait(terminal, 'ALIAS_PROOF_DONE')
+            terminal.send('\x15/model text fast\r')
+            wait(terminal, 'model switched to: fast')
             terminal.send('\x15/model text --default\r')
             wait(terminal, 'model switched to: Configured default')
             terminal.send('/model text default\r')

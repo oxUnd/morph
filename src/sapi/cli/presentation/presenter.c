@@ -1671,14 +1671,13 @@ int cli_presentation_event(struct cli_application *ctx, const struct morph_event
 	}
 
 	if (ev->name && !strcmp(ev->name, "tool.recovery")) {
+		if (ctx->presentation_mode == CLI_PRESENT_INTERACTIVE)
+			return cli_transcript_event(ctx, ev);
+
 		nb_buf advice NB_CLEANUP(nb_buf_destroy) = {0};
 		int rc = cli_transcript_recovery(ev->data, &advice);
 		if (rc || !advice.len)
 			return rc;
-
-		if (ctx->presentation_mode == CLI_PRESENT_INTERACTIVE)
-			return cli_feed_notice_write(ctx, CLI_NOTICE_WARNING, "Tool recovery",
-						     nb_buf_cstr(&advice), NULL);
 
 		cli_output_printf(ctx, "recovery: ");
 		cli_presenter_print_safe_inline(ctx, nb_buf_cstr(&advice),

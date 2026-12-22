@@ -497,8 +497,44 @@ TEST_F(CliTranscriptModelTest, HistoricalToolFailureRetainsRecoveryGuidance)
 	result.content = const_cast<char *>("Remote task pending");
 	size_t index;
 	ASSERT_EQ(cli_transcript_model_restore(model, call, &result, &index), NB_OK);
-	const std::string error = Tool(index)->error;
+	ASSERT_NE(Tool(index)->recovery, nullptr);
+	EXPECT_EQ(strstr(Tool(index)->error, "query_only"), nullptr);
+	const std::string guidance = Tool(index)->recovery;
 	for (const char *field : {"query_only", "Do not resubmit", "Retries: 2", "poll", "Input #3",
 				  "Blocked", "pending_task"})
-		EXPECT_NE(error.find(field), std::string::npos) << error;
+		EXPECT_NE(guidance.find(field), std::string::npos) << guidance;
+}
+
+TEST_F(CliTranscriptModelTest, LateRecoveryOnlyEnrichesDetailsOfTheMatchingFailure)
+{
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.call",
+		R"({"tool":"file_read","tool_call_id":"first"})", 1), NB_OK);
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.failed",
+		R"({"tool_call_id":"first","error":"Invalid range"})", 2), NB_OK);
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.call",
+		R"({"tool":"file_read","tool_call_id":"second"})", 3), NB_OK);
+	ASSERT_EQ(Result("second", "Success"), NB_OK);
+	const char *info = R"({"tool_call_id":"first","retry":"after_correction"})";
+	for (int repeat = 0; repeat < 2; repeat++) {
+		ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.recovery", info, 4), NB_OK);
+		EXPECT_EQ(change.kind, CLI_TRANSCRIPT_UNCHANGED);
+	}
+
+	ASSERT_EQ(Apply(MORPH_EVENT_TOOL, "tool.recovery",
+		R"({"tool":"file_read","retry":"never","tool_call_id":"second"})", 5), NB_OK);
+	EXPECT_EQ(Tool(1)->recovery, nullptr);
+	EXPECT_STREQ(Tool(0)->error, "Invalid range");
+	nb_buf feed NB_CLEANUP(nb_buf_cleanup) = {};
+	ASSERT_EQ(cli_transcript_tool_append(&feed, Tool(0), 80, 0, 0), NB_OK);
+	EXPECT_NE(strstr(nb_buf_cstr(&feed), "Invalid range"), nullptr);
+	EXPECT_EQ(strstr(nb_buf_cstr(&feed), "Retry policy"), nullptr);
+	for (int raw : {0, 1}) {
+		nb_buf details NB_CLEANUP(nb_buf_cleanup) = {};
+		ASSERT_EQ(cli_transcript_details_append(&details, model, 120, 0, raw), NB_OK);
+		const std::string content = nb_buf_cstr(&details);
+		auto start = content.find("after_correction");
+		ASSERT_NE(start, std::string::npos) << content;
+		EXPECT_EQ(content.find("after_correction", start + 1), std::string::npos);
+		EXPECT_LT(start, content.find("Success"));
+	}
 }

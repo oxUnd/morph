@@ -16,7 +16,7 @@ struct session {
 	int64_t id;
 	char display_id[16];
 	char name[256];
-	char model[64];
+	char model[128];
 	char workdir[PATH_MAX];
 	int64_t created_at;
 	int64_t updated_at;

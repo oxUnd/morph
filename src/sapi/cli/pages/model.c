@@ -84,12 +84,13 @@ static void cli_model_apply(struct cli_application *ctx, size_t selection)
 			nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 }
 
+static const struct cli_selector_choice cli_model_modes[] = {
+	{"Normal", "Delegate only when explicitly requested."},
+	{"Ultra", "Proactively collaborate with parallel agents."},
+};
+
 static int cli_model_mode_present(struct cli_application *ctx, int current, const char *model)
 {
-	static const struct cli_selector_choice choices[] = {
-		{"Normal", "Delegate only when explicitly requested."},
-		{"Ultra", "Proactively collaborate with parallel agents."},
-	};
 	char *safe NB_CLEANUP(nb_charp_cleanup) =
 		nt_sanitize_dup(model, strlen(model), NT_TEXT_SINGLE_LINE, NULL);
 	if (!safe)
@@ -97,8 +98,8 @@ static int cli_model_mode_present(struct cli_application *ctx, int current, cons
 
 	char subtitle[256] = "  ";
 	nt_terminal_copy_ellipsized_display_width(subtitle + 2, sizeof(subtitle) - 2, safe, 48, 0);
-	return cli_selector_show(ctx, "  Select Model Mode", subtitle, NULL, choices, 2, current,
-				 cli_model_apply);
+	return cli_selector_show(ctx, "  Select Model Mode", subtitle, NULL, cli_model_modes,
+				 NB_ARRAY_SIZE(cli_model_modes), current, cli_model_apply);
 }
 
 int cli_model_show(struct cli_application *ctx)
@@ -123,13 +124,12 @@ int cli_model_mode_show(struct cli_application *ctx, const struct cli_model_snap
 
 struct cli_model_picker {
 	struct cli_model_snapshot snapshot;
-	char type[8];
-	int types;
+	struct cli_selector_tab tabs[CONFIG_MODEL_KIND_COUNT + 1];
 };
 
 struct cli_model_pick {
 	int64_t session_id;
-	char type[8];
+	const char *type;
 	char key[CONFIG_MODEL_KEY_MAX];
 };
 
@@ -180,8 +180,36 @@ static int cli_model_pick_run(struct cli_application *ctx, const char *input, vo
 	return NB_OK;
 }
 
-static int cli_model_picker_present(struct cli_application *ctx,
-	const struct cli_model_snapshot *snapshot, const char *type, int types);
+static int cli_model_pick_start(struct cli_application *ctx, struct cli_model_picker *picker,
+				size_t kind, size_t index)
+{
+	const char *type = config_model_type_name(kind);
+	const cJSON *catalog = cJSON_GetObjectItemCaseSensitive(picker->snapshot.data,
+		"model_catalog");
+	const cJSON *entry = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(catalog, type),
+		(int)index);
+	if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "configured"))) {
+		CMD_ERROR(ctx, "This model is not configured. Choose another option.");
+		return cli_model_picker_show(ctx, &picker->snapshot, type);
+	}
+
+	struct cli_model_pick *pick NB_CLEANUP(cli_model_pick_cleanup) = calloc(1, sizeof(*pick));
+	if (!pick)
+		return NB_ERR_NOMEM;
+
+	pick->session_id = picker->snapshot.session_id;
+	pick->type = type;
+	int rc = nb_str_copy_to(nb_str_from_cstr(cli_model_text(entry, "key")),
+		pick->key, sizeof(pick->key));
+	if (!rc)
+		rc = cli_chat_command_start_fn(ctx, "/model selection", cli_model_pick_run,
+			pick, free);
+
+	if (!rc)
+		pick = NULL;
+
+	return rc;
+}
 
 static void cli_model_picker_apply(struct cli_application *ctx, size_t selected, void *data)
 {
@@ -195,56 +223,87 @@ static void cli_model_picker_apply(struct cli_application *ctx, size_t selected,
 		return;
 	}
 
-	int rc;
-	if (picker->types) {
-		rc = cli_model_picker_present(ctx, &picker->snapshot,
-			config_model_type_name(selected), 0);
-	} else if (!selected) {
-		rc = cli_model_picker_present(ctx, &picker->snapshot, picker->type, 1);
-	} else {
-		const cJSON *options = cJSON_GetObjectItemCaseSensitive(
-			cJSON_GetObjectItemCaseSensitive(picker->snapshot.data, "model_catalog"),
-			picker->type);
-		if (selected > (size_t)cJSON_GetArraySize(options)) {
-			rc = cli_chat_command_start(ctx, "/model mode");
-		} else {
-			const cJSON *entry = cJSON_GetArrayItem(options, (int)selected - 1);
-			if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "configured"))) {
-				CMD_ERROR(ctx, "This model is not configured. Choose another option.");
-				rc = cli_model_picker_present(ctx, &picker->snapshot, picker->type, 0);
-			} else {
-				struct cli_model_pick *pick NB_CLEANUP(cli_model_pick_cleanup) =
-					calloc(1, sizeof(*pick));
-				if (!pick) {
-					CMD_ERROR(ctx, "Could not allocate model selection.");
-					return;
-				}
+	size_t kind = 0;
+	while (kind < CONFIG_MODEL_KIND_COUNT && selected >= picker->tabs[kind + 1].first)
+		kind++;
 
-				pick->session_id = picker->snapshot.session_id;
-				rc = nb_str_copy_to(nb_str_from_cstr(picker->type),
-					pick->type, sizeof(pick->type));
-				if (!rc)
-					rc = nb_str_copy_to(nb_str_from_cstr(cli_model_text(entry, "key")),
-						pick->key, sizeof(pick->key));
-
-				if (!rc)
-					rc = cli_chat_command_start_fn(ctx, "/model selection",
-						cli_model_pick_run, pick, free);
-
-				if (!rc)
-					pick = NULL;
-			}
-		}
+	size_t index = selected - picker->tabs[kind].first;
+	if (kind == CONFIG_MODEL_KIND_COUNT) {
+		cli_model_apply(ctx, index);
+		return;
 	}
 
+	int rc = cli_model_pick_start(ctx, picker, kind, index);
 	if (rc)
 		CMD_ERROR(ctx, "model selection failed: %s",
 			nb_err_str(morph_error_descriptions(), MORPH_ERROR_COUNT, rc));
 }
 
-static int cli_model_picker_present(struct cli_application *ctx,
-	const struct cli_model_snapshot *snapshot, const char *type, int types)
+#define CLI_MODEL_OPTIONS_MAX (CONFIG_MODEL_KIND_COUNT * (CONFIG_MODEL_ALIASES_MAX + 1))
+
+struct cli_model_labels {
+	nb_buf text;
+	size_t labels[CLI_MODEL_OPTIONS_MAX], descriptions[CLI_MODEL_OPTIONS_MAX];
+	size_t count;
+};
+
+static void cli_model_labels_cleanup(struct cli_model_labels *labels)
 {
+	nb_buf_destroy(&labels->text);
+}
+
+static int cli_model_tab(struct cli_selector_tab *tab, struct cli_model_labels *labels,
+			 const cJSON *data, size_t kind)
+{
+	static const char *const titles[] = {"Text", "Image", "Video", "Audio"};
+	const char *type = config_model_type_name(kind);
+	const cJSON *catalog = cJSON_GetObjectItemCaseSensitive(data, "model_catalog");
+	const cJSON *entries = cJSON_GetObjectItemCaseSensitive(catalog, type);
+	const cJSON *keys = cJSON_GetObjectItemCaseSensitive(data, "model_keys");
+	const char *key = cli_model_text(keys, type);
+	size_t count = (size_t)cJSON_GetArraySize(entries);
+	if (!count || count > CONFIG_MODEL_ALIASES_MAX + 1)
+		return NB_ERR_PROTOCOL;
+
+	*tab = (struct cli_selector_tab){.label = titles[kind], .first = labels->count,
+		.count = count, .current = -1};
+	const cJSON *entry, *selected = NULL;
+	cJSON_ArrayForEach (entry, entries) {
+		size_t index = labels->count++;
+		if (!strcmp(cli_model_text(entry, "key"), key)) {
+			selected = entry;
+			if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "configured")))
+				tab->current = (int)(index - tab->first);
+		}
+
+		labels->labels[index] = labels->text.len;
+		int rc = cli_model_option_label(entries, entry, &labels->text);
+		if (rc || !nb_buf_append_char(&labels->text, '\0'))
+			return rc ? rc : NB_ERR_NOMEM;
+
+		labels->descriptions[index] = labels->text.len;
+		rc = cli_model_option_summary(entry, &labels->text);
+		if (rc || !nb_buf_append_char(&labels->text, '\0'))
+			return rc ? rc : NB_ERR_NOMEM;
+	}
+
+	if (!selected)
+		tab->subtitle = "  Saved model unavailable. Choose a replacement.";
+	else if (kind == CONFIG_MODEL_TEXT && cJSON_HasObjectItem(data, "raw_connection")) {
+		tab->current = -1;
+		tab->subtitle = "  Using a raw model ID. Select a model to replace it.";
+	}
+
+	return NB_OK;
+}
+
+int cli_model_picker_show(struct cli_application *ctx, const struct cli_model_snapshot *snapshot,
+	const char *type)
+{
+	int initial = config_model_type_index(type);
+	if (initial < 0)
+		return initial;
+
 	struct cli_model_picker *picker NB_CLEANUP(cli_model_picker_cleanup) =
 		calloc(1, sizeof(*picker));
 	if (!picker)
@@ -252,92 +311,35 @@ static int cli_model_picker_present(struct cli_application *ctx,
 
 	picker->snapshot.session_id = snapshot->session_id;
 	picker->snapshot.data = cJSON_Duplicate(snapshot->data, true);
-	picker->types = types;
-	int rc = nb_str_copy_to(nb_str_from_cstr(type), picker->type, sizeof(picker->type));
-	if (!picker->snapshot.data || rc)
-		return rc ? rc : NB_ERR_NOMEM;
+	if (!picker->snapshot.data)
+		return NB_ERR_NOMEM;
 
-	const cJSON *catalog = cJSON_GetObjectItemCaseSensitive(snapshot->data, "model_catalog");
-	const cJSON *entries = cJSON_GetObjectItemCaseSensitive(catalog, type);
-	const char *selected_key = cli_model_text(
-		cJSON_GetObjectItemCaseSensitive(snapshot->data, "model_keys"), type);
-	struct cli_selector_choice choices[CONFIG_MODEL_ALIASES_MAX + 3] = {0};
-	size_t label_offsets[CONFIG_MODEL_ALIASES_MAX + 3] = {0};
-	size_t description_offsets[CONFIG_MODEL_ALIASES_MAX + 3] = {0};
-	nb_buf labels NB_CLEANUP(nb_buf_destroy) = {0};
-	nb_buf descriptions NB_CLEANUP(nb_buf_destroy) = {0};
-	int current = -1;
-	size_t count = types ? CONFIG_MODEL_KIND_COUNT : (size_t)cJSON_GetArraySize(entries) + 2;
-	if (!count || count > NB_ARRAY_SIZE(choices))
-		return NB_ERR_TOO_BIG;
-
-	char title[64];
-	if (types)
-		snprintf(title, sizeof(title), "  Select Model Type");
-	else
-		snprintf(title, sizeof(title), "  Select %s Model", !strcmp(type, "text") ? "Text"
-			: !strcmp(type, "image") ? "Image" : !strcmp(type, "video") ? "Video" : "Audio");
-
-	if (types) {
-		for (size_t index = 0; index < count; index++) {
-			const char *kind = config_model_type_name(index);
-			choices[index] = (struct cli_selector_choice){kind,
-				"Choose a configured model for this conversation."};
-			if (!strcmp(kind, type))
-				current = (int)index;
-		}
-	} else {
-		choices[0] = (struct cli_selector_choice){"Change model type...",
-			"Select Text, Image, Video or Audio."};
-		choices[count - 1] = (struct cli_selector_choice){"Collaboration mode...",
-			"Normal and Ultra control agent collaboration, separately from the model."};
-		for (int index = 0; index < cJSON_GetArraySize(entries); index++) {
-			const cJSON *entry = cJSON_GetArrayItem(entries, index);
-			const char *key = cli_model_text(entry, "key");
-			size_t label_offset = labels.len;
-			size_t description_offset = descriptions.len;
-			bool configured = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "configured"));
-			if (!nb_buf_printf(&labels, "%s%s  -  %s%c",
-				key[0] ? key : "Configured default", configured ? "" : " (not configured)",
-				cli_model_text(entry, "model"), '\0') ||
-			    (cli_model_option_description(entry, &descriptions) != NB_OK ||
-				!nb_buf_append_char(&descriptions, '\0')))
-				return NB_ERR_NOMEM;
-
-			label_offsets[(size_t)index + 1] = label_offset;
-			description_offsets[(size_t)index + 1] = description_offset;
-			if (!strcmp(selected_key, key))
-				current = index + 1;
-		}
-
-		for (size_t index = 1; index + 1 < count; index++)
-			choices[index] = (struct cli_selector_choice){labels.ptr + label_offsets[index],
-				descriptions.ptr + description_offsets[index]};
-
-		const cJSON *selected = cli_model_selection_entry(snapshot->data, type, selected_key);
-		if (!strcmp(type, "text") && selected &&
-		    cJSON_HasObjectItem(snapshot->data, "raw_connection"))
-			current = -1;
+	struct cli_model_labels labels NB_CLEANUP(cli_model_labels_cleanup) = {0};
+	for (size_t kind = 0; kind < CONFIG_MODEL_KIND_COUNT; kind++) {
+		int rc = cli_model_tab(&picker->tabs[kind], &labels, snapshot->data, kind);
+		if (rc)
+			return rc;
 	}
 
-	const char *entry_state = !types && !cli_model_selection_entry(snapshot->data, type, selected_key)
-		? "Saved model unavailable. Select a configured option to recover."
-		: "Changes apply to this conversation. Esc keeps the current selection.";
+	struct cli_selector_choice choices[CLI_MODEL_OPTIONS_MAX + NB_ARRAY_SIZE(cli_model_modes)];
+	for (size_t i = 0; i < labels.count; i++)
+		choices[i] = (struct cli_selector_choice){labels.text.ptr + labels.labels[i],
+			labels.text.ptr + labels.descriptions[i]};
+
+	picker->tabs[CONFIG_MODEL_KIND_COUNT] = (struct cli_selector_tab){
+		.label = "Mode", .first = labels.count, .count = NB_ARRAY_SIZE(cli_model_modes),
+		.current = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(snapshot->data, "ultra")),
+	};
+	memcpy(choices + labels.count, cli_model_modes, sizeof(cli_model_modes));
 	struct cli_selector_options options = {
-		.title = title, .subtitle = entry_state,
-		.detail = "Configured choices only. /model status shows all current selections.",
-		.choices = choices, .count = count, .current = current,
+		.title = "  Models", .tabs = picker->tabs, .tab_count = NB_ARRAY_SIZE(picker->tabs),
+		.tab_index = (size_t)initial, .choices = choices,
+		.count = labels.count + NB_ARRAY_SIZE(cli_model_modes),
 		.apply = cli_model_picker_apply, .data = picker, .release = cli_model_picker_release,
 	};
-	rc = cli_selector_show_options(ctx, &options);
+	int rc = cli_selector_show_options(ctx, &options);
 	if (!rc)
 		picker = NULL;
 
 	return rc;
-}
-
-int cli_model_picker_show(struct cli_application *ctx, const struct cli_model_snapshot *snapshot,
-	const char *type)
-{
-	return cli_model_picker_present(ctx, snapshot, type, 0);
 }

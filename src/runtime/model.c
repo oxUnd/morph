@@ -202,6 +202,8 @@ static int runtime_model_apply_key(struct runtime_context *context, const char *
 		struct tokenizer previous = *context->tokenizer;
 		*context->tokenizer = *tokenizer;
 		*tokenizer = previous;
+		_Static_assert(sizeof(context->current_session.model) >= sizeof(entry.model),
+			"Sessions must hold the full configured model ID");
 		memcpy(context->current_session.model, entry.model, strlen(entry.model) + 1);
 		context->react->compress.max_context_tokens = context->tokenizer->context_limit;
 		agent_control_set_context_limit(context->agents, context->tokenizer->context_limit);

@@ -520,10 +520,16 @@ Use `/model` (alias `/m`) for the CLI text picker, or `/model image`,
 the complete configured connection for the current conversation; the runtime
 saves the alias for resume. `/model <type> --default` restores that type's original
 default. An alias named `default` is still selected with `/model <type> default`.
-Unknown typed keys fail without falling back to raw model IDs. The picker shows
-actual models, providers and supported generation presets. Opening/cancelling it
-does not create a session; confirming a selection creates one if needed. Esc or
-Ctrl+C restores the draft. Missing saved keys require replacement/reset.
+Unknown typed keys fail without falling back to raw model IDs. Left/Right switches
+between Text, Image, Video, Audio and Mode. Up/Down moves the cursor and Enter
+applies the choice. Current marks the active selection. The list shows model IDs
+with aliases in brackets for duplicate IDs. The highlighted choice shows its
+alias and provider below the list. The session retains the full model ID
+(up to 127 bytes) even when the display clips it. Use `/model list <type>`
+for all presets.
+Opening or cancelling the picker leaves sessions unchanged. Confirming a model
+creates a session if needed. Esc or Ctrl+C restores the draft.
+Replace or reset any missing saved key.
 `/model status` shows all four bindings, and `/model list [type]` lists the public
 catalog without connection URLs or credentials. These queries work during a
 turn; binding changes wait until the turn finishes. `/model mode` opens the
@@ -580,6 +586,9 @@ Use the recovery `phase` alongside the retry policy.
 For decode requirements, size limits and validation of downloaded results,
 see `*morph-tool-recovery*` in `morph.txt`.
 
+In interactive chat, the failed call keeps its error in the conversation.
+Press Ctrl+T to see the retry policy and other diagnostics under Recovery for
+that call. Plain output retains recovery guidance.
 A failed `morph -p` exits with status 1 even with `--events json`.
 A `tool.recovery` event can carry retry policy, reason, failure stage, input
 index and provider code. Check the stored tool result if the live lookup

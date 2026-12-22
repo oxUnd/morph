@@ -20,6 +20,7 @@ struct cli_transcript_tool {
 	char *subject;
 	char *result;
 	char *error;
+	char *recovery;
 	char *summary;
 	char *queue_message;
 	char *patch_preview;

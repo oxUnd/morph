@@ -431,14 +431,21 @@ block execution until explicitly replaced or reset. Credentials resolve from
 current configuration/environment and are not saved with selections. Text
 selection also updates tokenizer/context limits and compression budgets.
 
-In the CLI, /model (alias /m) opens the text-model picker; /model image, video or
-audio opens that type. The picker can change type or open collaboration mode.
-The picker and /model list show aliases, model IDs, providers and presets.
-Depending on the model, details include reference counts, clip durations,
-editing, mask and background support, output sizes, ratios, seed support and
-estimated costs. Use /model list <type> for the full text on short screens.
-Arrow keys and Enter select; Esc/Ctrl+C cancel and restore the draft. Opening or
-cancelling a picker creates no conversation. Confirming the first selection
+In the CLI, /model (alias /m) opens the Text tab. Use /model image, /model video
+or /model audio to start on another tab. Left/Right switches between model types
+and the Mode tab for Normal/Ultra collaboration. Up/Down moves the cursor (>).
+Current marks the active choice until you press Enter to apply a new one.
+Esc or Ctrl+C cancels and restores the draft.
+
+The list shows model IDs and marks the configured default. When several choices
+share a model ID, their aliases appear in brackets. The highlighted choice shows
+its alias and provider below the list. Long IDs may be shortened for display.
+The session keeps the full configured ID (up to 127 bytes).
+Use /model list <type> for full details
+including reference limits, clip durations, editing, mask and background support,
+output sizes, ratios, seed support and estimated costs when available.
+
+Opening or cancelling a picker creates no conversation. Confirming the first selection
 creates a normal conversation if needed. /model <type> <key> selects an exact
 configured alias; unknown aliases fail without becoming raw IDs. --default is
 the reset operation, so an alias literally named default remains selectable.
@@ -1411,9 +1418,14 @@ saved grants.
 
 Tool recovery						*morph-tool-recovery*
 
-The CLI displays the retry policy, reason, phase, rejected field, review
-stage, reference index and provider code when available in the tool result. With --events json, a
-tool.recovery event associates this guidance with a turn and tool call.
+Interactive chat shows the error on the failed tool call. Press Ctrl+T to
+inspect the call's Recovery section in turn details. When available, it lists
+the retry policy, reason, phase, rejected field, review stage, reference index
+and provider code. These diagnostics describe the original failure. They
+do not indicate another attempt.
+
+Plain output retains recovery guidance. With --events json, a tool.recovery
+event associates this guidance with a turn and tool call.
 The live lookup has a two-second total deadline. If it is incomplete, check
 the saved tool result in conversation history.
 

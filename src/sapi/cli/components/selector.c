@@ -10,19 +10,30 @@
 #include <nb/err.h>
 #include <nb/buf.h>
 #include <nb/cleanup.h>
+#include <nb/vec.h>
 #include <limits.h>
 #include <nothing/tui/terminal/text.h>
 #include <nothing/tui/controls/list_view.h>
+#include <nothing/tui/controls/tab_bar.h>
+#include <nothing/tui/input.h>
+#include <nothing/tui/keymap.h>
+#include <nothing/tui/theme.h>
 #include <nothing/tui/views/label.h>
+#include <nothing/tui/views/stack_view.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define CLI_SELECTOR_TAB_ROWS 9
 
 struct cli_selector {
 	struct cli_selector_choice *choices;
 	char *title;
 	char *subtitle, *detail;
 	size_t count, submitted;
-	int current;
+	struct cli_selector_tab active;
+	const struct cli_selector_tab *tabs;
+	size_t tab_count, tab_index;
 	void (*apply)(struct cli_application *, size_t, void *);
 	void *data;
 	void (*release)(void *);
@@ -32,7 +43,10 @@ struct cli_selector_view {
 	struct nt_view base;
 	struct cli_selector *selector;
 	struct nt_view *heading, *subtitle_view, *detail_view, *list, *description, *hint;
-	struct nt_text_style normal;
+	struct nt_view *tabs, *counter;
+	struct nt_component_state *first;
+	struct nt_text_style normal, accent;
+	size_t label_width;
 };
 
 struct cli_selector_rows {
@@ -68,8 +82,11 @@ static struct cli_selector_rows cli_selector_rows(const struct cli_selector_view
 	if (rows.options < 0)
 		rows.options = 0;
 
-	if ((size_t)rows.options > selector->count)
-		rows.options = (int)selector->count;
+	if ((size_t)rows.options > selector->active.count)
+		rows.options = (int)selector->active.count;
+
+	if (view->tabs && rows.options > CLI_SELECTOR_TAB_ROWS)
+		rows.options = CLI_SELECTOR_TAB_ROWS;
 
 	return rows;
 }
@@ -123,12 +140,53 @@ static int cli_selector_draw(struct nt_view *view, struct nt_canvas *canvas)
 	return nt_canvas_fill_styled(canvas, &selector->normal);
 }
 
+static int cli_selector_tab_row(struct cli_selector_view *view, struct nt_canvas *canvas,
+				size_t item, int selected)
+{
+	const struct cli_selector *s = view->selector;
+	const char *label = s->choices[s->active.first + item].label;
+	const struct nt_text_style *style = selected ? &view->accent : &view->normal;
+	int current = s->active.current == (int)item;
+	int rc = nt_canvas_fill_styled(canvas, &view->normal);
+	if (!rc && selected)
+		rc = nt_canvas_text_styled(canvas, 0, 0, ">", style);
+
+	if (rc || canvas->width <= 2)
+		return rc;
+
+	static const char marker[] = "Current";
+	const size_t reserve = sizeof(marker) - 1 + 2;
+	size_t available = (size_t)canvas->width - 2;
+	size_t width = available > reserve + 3 ? available - reserve : available;
+	if (width > view->label_width)
+		width = view->label_width;
+
+	nb_buf clipped NB_CLEANUP(nb_buf_cleanup) = {0};
+	if (nt_terminal_display_width_ansi(label) > width) {
+		if (!nb_buf_reserve(&clipped, strlen(label) + 4))
+			return NB_ERR_NOMEM;
+
+		nt_terminal_copy_ellipsized_display_width(clipped.ptr, clipped.cap, label,
+			width, 0);
+		label = clipped.ptr;
+	}
+
+	rc = nt_canvas_text_styled(canvas, 2, 0, label, style);
+	if (!rc && current && available >= width + reserve)
+		rc = nt_canvas_text_styled(canvas, (int)width + 4, 0, marker, &view->accent);
+
+	return rc;
+}
+
 static int cli_selector_row(void *data, struct nt_canvas *canvas, size_t item, size_t group,
 			    int selected)
 {
 	struct cli_selector_view *view = data;
 	struct cli_selector *s = view->selector;
 	(void)group;
+	if (view->tabs)
+		return cli_selector_tab_row(view, canvas, item, selected);
+
 	struct nt_text_style style = view->normal;
 	if (selected && cli_output_color_enabled(cli_application_from_view(&view->base))) {
 		style.foreground = (struct nt_color){NT_COLOR_INDEXED, 15};
@@ -136,11 +194,9 @@ static int cli_selector_row(void *data, struct nt_canvas *canvas, size_t item, s
 	}
 
 	const char *label = s->choices[item].label;
-	char *safe NB_CLEANUP(nb_charp_cleanup) =
-		nt_sanitize_dup(label, strlen(label), NT_TEXT_SINGLE_LINE, NULL);
 	nb_buf row NB_CLEANUP(nb_buf_cleanup) = {0};
-	if (!safe || !nb_buf_printf(&row, "%c %zu. %s%s", selected ? '>' : ' ', item + 1, safe,
-				    s->current == (int)item ? " (current)" : ""))
+	if (!nb_buf_printf(&row, "%c %zu. %s%s", selected ? '>' : ' ', item + 1, label,
+			   s->active.current == (int)item ? " (current)" : ""))
 		return NB_ERR_NOMEM;
 
 	int rc = nt_canvas_fill_styled(canvas, &style);
@@ -151,14 +207,143 @@ static int cli_selector_description(void *data, struct nt_value *value)
 {
 	struct cli_selector_view *view = data;
 	size_t row = nt_list_view_selected(view->list);
+	if (view->first)
+		row += (size_t)nt_component_state_get_int(view->first);
+
+	if (row >= view->selector->count)
+		return NB_ERR_RANGE;
+
 	return nt_value_set_string(value, view->selector->choices[row].description);
+}
+
+static int cli_selector_position(void *data, struct nt_value *value)
+{
+	struct cli_selector_view *view = data;
+	size_t count = nt_list_view_count(view->list);
+	char position[48] = "";
+	if (count > CLI_SELECTOR_TAB_ROWS)
+		snprintf(position, sizeof(position), "%zu/%zu",
+			nt_list_view_selected(view->list) + 1, count);
+
+	return nt_value_set_string(value, position);
 }
 
 static int cli_selector_activate(void *data, const struct nt_view_event *event)
 {
 	struct cli_selector_view *view = data;
-	view->selector->submitted = event->index;
+	if (event->index >= view->selector->active.count)
+		return NB_ERR_RANGE;
+
+	view->selector->submitted = view->selector->active.first + event->index;
 	return cli_chat_panel_close(cli_application_from_view(&view->base), 0);
+}
+
+static int cli_selector_load(struct cli_selector_view *view)
+{
+	struct cli_selector *s = view->selector;
+	const struct cli_selector_tab *tab = &s->active;
+	int rc = nt_list_view_set_source(view->list, tab->count, NULL, NULL);
+	if (!rc)
+		rc = nt_list_view_select(view->list, tab->current >= 0 ? (size_t)tab->current : 0);
+
+	if (rc || !view->tabs)
+		return rc;
+
+	view->label_width = 0;
+	for (size_t i = 0; i < tab->count; i++) {
+		size_t width = nt_terminal_display_width_ansi(s->choices[tab->first + i].label);
+		if (view->label_width < width)
+			view->label_width = width;
+	}
+
+	rc = nt_component_state_set_int(view->first, (int)tab->first);
+	if (!rc)
+		rc = nt_label_set_text(view->subtitle_view, tab->subtitle ? tab->subtitle : "");
+
+	return rc;
+}
+
+static int cli_selector_changed(void *data, const struct nt_view_event *event)
+{
+	struct cli_selector_view *view = data;
+	struct cli_selector *s = view->selector;
+	if (event->index >= s->tab_count)
+		return NB_ERR_RANGE;
+
+	s->active = s->tabs[event->index];
+	return cli_selector_load(view);
+}
+
+static int cli_selector_capture(struct nt_view *root, const struct nt_event *event)
+{
+	struct cli_selector_view *view = (struct cli_selector_view *)root;
+	if (!view->tabs || event->type != NT_EVENT_KEY || event->pasting ||
+	    event->action == NT_KEY_ACTION_RELEASE ||
+	    (event->modifiers & ~(unsigned)(NT_MOD_CAPS_LOCK | NT_MOD_NUM_LOCK)) ||
+	    (event->key != NT_KEY_LEFT && event->key != NT_KEY_RIGHT))
+		return 0;
+
+	size_t count = view->selector->tab_count;
+	size_t next = nt_tab_bar_selected(view->tabs) + (event->key == NT_KEY_LEFT ? count - 1 : 1);
+	int rc = nt_tab_bar_select(view->tabs, next % count);
+	return rc < 0 ? rc : NT_VIEW_EVENT_STOP;
+}
+
+static int cli_selector_tabs(struct nt_builder *builder, struct cli_selector_view *view,
+			     struct nt_view_options title, int styled)
+{
+	static const struct nt_key_binding keys[] = {
+		{.key = NT_KEY_LEFT, .description = "Previous tab"},
+		{.key = NT_KEY_RIGHT, .description = "Next tab"},
+	};
+	static const struct nt_keymap map = {keys, NT_ARRAY_SIZE(keys)};
+	struct cli_selector *s = view->selector;
+	nb_vec labels NB_CLEANUP(nb_vec_cleanup) = {0};
+	nb_vec_init(&labels, sizeof(const char *));
+	for (size_t i = 0; i < s->tab_count; i++) {
+		const char **slot = nb_vec_push(&labels);
+		if (!slot)
+			return NB_ERR_NOMEM;
+
+		*slot = s->tabs[i].label;
+	}
+
+	struct nt_view *root = &view->base;
+	view->heading = nt_row_add(builder, root, 4, NULL);
+	nt_label_add(builder, view->heading, s->title, &title);
+	view->tabs = nt_tab_bar_add(builder, view->heading, (const char *const *)labels.data,
+		s->tab_count, s->tab_index, 0, &(struct nt_view_options){.width = NT_FILL,
+			.style = view->normal});
+	if (nt_builder_error(builder))
+		return nt_builder_error(builder);
+
+	struct nt_view_options counter = {.style = view->normal};
+	if (styled) {
+		counter.style.attributes = NT_STYLE_DIM;
+		view->accent = nt_theme_style(nt_view_theme(root), NT_THEME_ACCENT,
+			NT_VISUAL_NORMAL);
+		view->accent.attributes |= NT_STYLE_BOLD;
+		view->accent.background = view->normal.background;
+	}
+
+	view->counter = nt_label_add(builder, view->heading, "", &counter);
+	int rc = nt_view_set_focusable(view->tabs, 0);
+	if (!rc)
+		rc = nt_tab_bar_set_appearance(view->tabs, 3, !styled, view->accent);
+
+	if (!rc)
+		rc = nt_view_use_state_int(root, 0, &view->first);
+
+	if (!rc)
+		rc = nt_view_set_help_label(root, s->title + strspn(s->title, " "));
+
+	if (!rc)
+		rc = nt_view_set_keymap(root, &map);
+
+	if (!rc && !nt_view_on(view->tabs, NT_VIEW_EVENT_CHANGED, cli_selector_changed, view))
+		rc = NB_ERR_NOMEM;
+
+	return rc;
 }
 
 static struct nt_view *cli_selector_build(struct nt_builder *builder, struct nt_view *parent,
@@ -166,6 +351,7 @@ static struct nt_view *cli_selector_build(struct nt_builder *builder, struct nt_
 {
 	static const struct nt_view_class type = {.superclass = &nt_view_base_class,
 						  .instance_size = sizeof(struct cli_selector_view),
+						  .capture_event = cli_selector_capture,
 						  .measure = cli_selector_measure,
 						  .layout = cli_selector_layout,
 						  .draw = cli_selector_draw};
@@ -178,7 +364,8 @@ static struct nt_view *cli_selector_build(struct nt_builder *builder, struct nt_
 	layout->selector = s;
 	struct nt_view *root = &layout->base;
 	struct nt_view_options title = {0}, dim = {0};
-	if (cli_output_color_enabled(cli_application_from_view(root))) {
+	int styled = cli_output_color_enabled(cli_application_from_view(root));
+	if (styled) {
 		layout->normal.background =
 			(struct nt_color){NT_COLOR_INDEXED, CLI_INPUT_BACKGROUND_INDEX};
 		title = cli_panel_heading(NT_AUTO);
@@ -186,23 +373,31 @@ static struct nt_view *cli_selector_build(struct nt_builder *builder, struct nt_
 		title.style.background = dim.style.background = layout->normal.background;
 	}
 
-	size_t initial = s->current >= 0 ? (size_t)s->current : 0;
-	layout->heading = nt_label_add(builder, root, s->title, &title);
+	if (s->tab_count)
+		nt_builder_fail(builder, cli_selector_tabs(builder, layout, title, styled));
+	else
+		layout->heading = nt_label_add(builder, root, s->title, &title);
+
 	layout->subtitle_view = nt_label_add(builder, root, s->subtitle, &dim);
 	layout->detail_view = nt_label_add(builder, root, s->detail ? s->detail : "", &dim);
 	layout->list = nt_list_view_add(builder, root, NULL, 0, 0, NULL);
-	layout->description = nt_label_add(builder, root, "", &dim);
-	layout->hint =
-		cli_shortcut_hint_add(builder, root, "  Up/Down Select  Enter Apply  Esc Cancel", &dim);
+	struct nt_view_options description = dim;
+	if (s->tab_count)
+		description.padding.left = 2;
+
+	layout->description = nt_label_add(builder, root, "", &description);
+	layout->hint = cli_shortcut_hint_add(builder, root, s->tab_count
+		? "  ←/→ Switch   ↑/↓ Select   Enter Apply   Esc Cancel"
+		: "  Up/Down Select  Enter Apply  Esc Cancel", &dim);
 	if (nt_builder_error(builder))
 		return NULL;
 
 	struct nt_view *labels[] = {layout->heading, layout->subtitle_view, layout->detail_view,
 				    layout->description};
-	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++)
+	for (size_t i = s->tab_count ? 1 : 0; i < NT_ARRAY_SIZE(labels); i++)
 		nt_builder_fail(builder, nt_label_set_opaque(labels[i], 1));
 
-	int rc = nt_list_view_set_source(layout->list, s->count, NULL, NULL);
+	int rc = cli_selector_load(layout);
 	if (!rc)
 		rc = nt_list_view_set_row_renderer(layout->list, cli_selector_row, layout);
 
@@ -211,11 +406,12 @@ static struct nt_view *cli_selector_build(struct nt_builder *builder, struct nt_
 						 NT_LIST_VIEW_WRAP | NT_LIST_VIEW_DIGITS);
 
 	if (!rc)
-		rc = nt_list_view_select(layout->list, initial);
-
-	if (!rc)
 		rc = nt_view_bind_compute(layout->description, NT_PROP_TEXT,
 					  cli_selector_description, layout);
+
+	if (!rc && layout->counter)
+		rc = nt_view_bind_compute(layout->counter, NT_PROP_TEXT,
+			cli_selector_position, layout);
 
 	if (!rc && !nt_view_on(layout->list, NT_VIEW_EVENT_ACTIVATE, cli_selector_activate, layout))
 		rc = NB_ERR_NOMEM;
@@ -260,6 +456,16 @@ int cli_selector_show_options(struct cli_application *ctx,
 	    options->count > INT_MAX || !options->apply || options->current >= (int)options->count)
 		return NB_ERR_INVAL;
 
+	if (options->tab_count && (!options->tabs || options->tab_index >= options->tab_count))
+		return NB_ERR_INVAL;
+
+	for (size_t i = 0; i < options->tab_count; i++) {
+		const struct cli_selector_tab *tab = &options->tabs[i];
+		if (!tab->label || !tab->count || tab->first >= options->count ||
+		    tab->count > options->count - tab->first || tab->current >= (int)tab->count)
+			return NB_ERR_INVAL;
+	}
+
 	struct cli_selector *s NB_CLEANUP(cli_selector_cleanup) = calloc(1, sizeof(*s));
 	if (!s)
 		return NB_ERR_NOMEM;
@@ -269,7 +475,11 @@ int cli_selector_show_options(struct cli_application *ctx,
 	s->title = strdup(options->title);
 	s->subtitle = strdup(options->subtitle ? options->subtitle : "");
 	s->detail = options->detail ? strdup(options->detail) : NULL;
-	s->current = options->current;
+	s->tabs = options->tabs;
+	s->tab_count = options->tab_count;
+	s->tab_index = options->tab_index;
+	s->active = s->tab_count ? s->tabs[s->tab_index]
+		: (struct cli_selector_tab){.count = s->count, .current = options->current};
 	s->submitted = SIZE_MAX;
 	s->apply = options->apply;
 	s->data = options->data;
