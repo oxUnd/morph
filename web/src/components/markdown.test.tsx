@@ -292,7 +292,7 @@ describe("message media stability", () => {
     expect(view.container.querySelector("audio")?.preload).toBe("none");
     expect(view.container.querySelector("audio")?.autoplay).toBe(false);
     expect(screen.getByText("Soundtrack")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: `Audio actions for ${file.name}` }));
+    expect(screen.queryByRole("button", { name: "View generation prompt" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open file" }));
     expect(manager.open).toHaveBeenCalledWith(file);
     expect(download).not.toHaveBeenCalled();

@@ -6,6 +6,7 @@ import {
   Copy,
   Flag,
   Loader2,
+  MessageCirclePlus,
   SlidersHorizontal,
 } from "lucide-react";
 import { type RefObject, useId, useState } from "react";
@@ -547,6 +548,7 @@ export function CanvasFinals({
                       )
                     }
                   >
+                    <MessageCirclePlus />
                     {t("canvas.useFinalInMessage")}
                   </Button>
                 )}

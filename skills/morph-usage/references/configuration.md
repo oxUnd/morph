@@ -2574,12 +2574,15 @@ values remain absent, rather than guessed from prompts or generation settings.
 Audio cards use compact custom controls over the native audio engine: circular
 play/pause, a seekable timeline, elapsed/total time, speed and mute. They do not
 autoplay or preload Chat audio; known header duration is shown before playback,
-and an unknown total stays unknown. **Audio actions** groups file details,
-**Open file**, **Add to canvas** and **Use in message**. **Open file** opens the file manager; missing
-native streams retain **Preview** to fetch bounded content. MP3, WAV, M4A, AAC,
-FLAC, Ogg/Opus and WebM audio links (including morph-file:// references) reuse the
-same card and file actions. The title/format/size and available sample rate stay compact. Actual duration,
-channels, codec, bitrate and bit depth remain available in Audio actions. File-manager audio uses the same player
+and an unknown total stays unknown. **Open file**, **Add to canvas** and
+**Use in message** sit below the player. On generated audio cards, select
+**Generation prompt** to view the recorded text, copy it or retry.
+**Open file** opens the file manager. Audio without a native stream retains
+**Preview** to fetch bounded content. MP3, WAV, M4A, AAC, FLAC, Ogg/Opus and WebM audio links
+(including morph-file:// references) reuse the same card and file actions.
+The card shows the title, format, size and available sample rate. Duration,
+channels, codec, bitrate and bit depth are available from the **Media information**
+icon beside the title. File-manager audio uses the same player
 in a centered preview, with duration/sample rate/channels kept in the toolbar and
 codec/bitrate/bit depth in **Media information**. **Retry audio** reloads a failed
 stream without generating media. Unknown formats/codecs retain file actions and
@@ -2595,8 +2598,9 @@ Shared Canvas previews use only their authorized decoder measurements and keep
 their cache separate from private managed files. Converted HEIC preview dimensions
 are not reported as original dimensions.
 Cards and expanded previews fit the available width; actions wrap as needed.
-Narrow cards use icon actions with **Add to canvas** and **Use in message** hover
-labels. Narrow file viewers consistently use named icon actions, including
+**Add to canvas**, **Generation prompt** and **Use in message** show labels next
+to their icons on wide cards and on hover on narrow cards.
+Narrow file viewers consistently use named icon actions, including
 **Download**, without horizontal overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
 HEIC/HEIF, video posters and PNG/JPEG/GIF/WebP images up to 2 MiB. Larger
@@ -2610,8 +2614,8 @@ file version. Missing ffprobe, unreadable headers or unsupported formats leave
 the card usable with unavailable details; native previews can still supply dimensions.
 Audio header reads use the same bounded descriptor-only probe and version cache;
 embedded cover art does not become an audio aspect ratio or video stream.
-For generated files, activate the question-mark control to open the recorded
-generation prompt, including in file previews. The window stays within the
+For generated files, select **Generation prompt** (the question mark) to open
+the recorded prompt, including in file previews. The window stays within the
 viewport; long prompts scroll beneath its fixed **Copy** and **Retry** controls.
 **Copy** preserves the exact prompt. **Retry** sends a new generation message
 using it in the current conversation after the current turn has finished,
@@ -2619,9 +2623,10 @@ preserving the composer's draft, quote and attachments. A failed request keeps
 the prompt open for another attempt. Copy and Retry are disabled when no prompt
 is recorded. Close the window with its close control, **Escape**, or a click
 outside. Images without generation metadata omit the question-mark control.
-**Use in message**
-adds a file to the current session's composer and focuses it without replacing
-the draft. Inside the composer, attachments sit above the text. **Attach files**
+Look for the round speech bubble with a plus sign on file cards, in file
+previews and on Canvas. **Use in message** adds a file to the current session's
+composer and focuses it without replacing the draft. Inside the composer,
+attachments sit above the text. **Attach files**
 and **Mention a resource** sit below it on the left. Click the up arrow on the
 right or press **Enter** to send. Narrow panes use icons. A running turn keeps
 **Stop** and **Send feedback** separate.

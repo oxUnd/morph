@@ -123,6 +123,7 @@ export function FileMedia({
         key={identity}
         sessionId={sessionId}
         file={file}
+        generated={generated}
         url={streamUrl}
         title={title}
         nearby={nearby}
@@ -256,29 +257,23 @@ export function FileMedia({
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-2">
-          {audio && streamUrl ? (
-            <FileLink reference={file ?? reference} className="px-1 text-xs">
-              {t("common.openFile")}
-            </FileLink>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              aria-expanded={expanded}
-              aria-label={`${file?.name || alt || t("chat.generatedFile")} ${expanded ? t("common.hide") : t("common.previewLabel")}`}
-              className="gap-1 px-2"
-              onClick={() => setExpanded(!expanded)}
-            >
-              <ChevronRight
-                className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
-              />
-              <span>{expanded ? t("common.hide") : t("common.previewLabel")}</span>
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            aria-expanded={expanded}
+            aria-label={`${file?.name || alt || t("chat.generatedFile")} ${expanded ? t("common.hide") : t("common.previewLabel")}`}
+            className="gap-1 px-2"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronRight
+              className={cn("size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-90")}
+            />
+            <span>{expanded ? t("common.hide") : t("common.previewLabel")}</span>
+          </Button>
           {file && <FileActions file={file} generated={generated} />}
         </span>
-        {(expanded || (audio && streamUrl)) && (
+        {expanded && (
           <span
             className={
               audio

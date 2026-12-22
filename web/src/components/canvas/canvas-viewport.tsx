@@ -2,13 +2,13 @@ import {
   AlignCenter,
   ClipboardPaste,
   Copy,
-  CornerDownLeft,
   Group,
   Hand,
   Image as ImageIcon,
   Layers,
   Lock,
   Maximize,
+  MessageCirclePlus,
   MousePointer2,
   Redo2,
   SlidersHorizontal,
@@ -991,7 +991,7 @@ export function CanvasViewport({
           ? [
               {
                 label: t("canvas.useInMessage"),
-                icon: CornerDownLeft,
+                icon: MessageCirclePlus,
                 action: () => onUse(selection),
               },
             ]

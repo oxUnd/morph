@@ -934,6 +934,17 @@ describe("creative workspace integration", () => {
     expect(api.sendTurn).not.toHaveBeenCalled();
     unmount();
   });
+  it("uses the same message icon in the selection toolbar and context menu", async () => {
+    const { unmount } = await serverBoard([{ ...completedText("source"), title: "Brief" }]);
+    const header = screen.getByRole("button", { name: "Select Brief" });
+    fireEvent.keyDown(header, { key: "Enter" });
+    const toolbar = screen.getByRole("button", { name: "Use in message" });
+    expect(toolbar.querySelector(".lucide-message-circle-plus")).not.toBeNull();
+    fireEvent.contextMenu(header, { clientX: 200, clientY: 120 });
+    const item = screen.getByRole("menuitem", { name: "Use in message" });
+    expect(item.querySelector(".lucide-message-circle-plus")).not.toBeNull();
+    unmount();
+  });
   it("adds the exact selected text result and version identity to Chat on the current server path", async () => {
     const { stream, unmount } = await serverBoard([
       {
@@ -2265,7 +2276,9 @@ describe("creative workspace integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Final deliverables" }));
     const finals = await screen.findByRole("dialog", { name: "Final deliverables" });
     expect(within(finals).getByText("creative-1-output-1.png")).toBeTruthy();
-    fireEvent.click(within(finals).getByRole("button", { name: "Use final in message" }));
+    const useFinal = within(finals).getByRole("button", { name: "Use final in message" });
+    expect(useFinal.querySelector(".lucide-message-circle-plus")).not.toBeNull();
+    fireEvent.click(useFinal);
     expect(stream.getSnapshot().draft).toContain("Existing draft");
     expect(stream.getSnapshot().resources?.[0].resource.uri).toContain(
       `version=${encodeURIComponent(step.versions?.[0].id ?? "")}`,

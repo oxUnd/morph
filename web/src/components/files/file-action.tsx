@@ -1,26 +1,16 @@
 import type { LucideIcon } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
-import { MenuAction } from "@/components/ui/menu-action";
 
 export function FileAction({
   icon: Icon,
   label,
   viewer,
-  menu,
   ...props
 }: Omit<ButtonProps, "children" | "size" | "variant" | "asChild" | "className"> & {
   icon: LucideIcon;
   label: string;
   viewer?: boolean;
-  menu?: boolean;
 }) {
-  if (menu)
-    return (
-      <MenuAction title={label} {...props}>
-        <Icon />
-        {label}
-      </MenuAction>
-    );
   return (
     <Button
       type="button"

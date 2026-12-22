@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { FolderOpen, MoreHorizontal } from "lucide-react";
+import { FolderOpen, Info } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover";
@@ -22,6 +22,7 @@ import { FileActions } from "./file-actions";
 export function AudioFileCard({
   sessionId,
   file,
+  generated,
   url,
   title,
   nearby,
@@ -29,6 +30,7 @@ export function AudioFileCard({
 }: {
   sessionId: string;
   file: ManagedFile;
+  generated: boolean;
   url: string;
   title: string;
   nearby: boolean;
@@ -37,7 +39,6 @@ export function AudioFileCard({
   const t = useMessages();
 
   const manager = useFileManager();
-  const [open, setOpen] = useState(false);
   const query = useFileMediaInfo(sessionId, file, nearby);
   const [measured, setMeasured] = useState<MediaInfo>();
   const info = { ...measured, ...query.data };
@@ -75,45 +76,32 @@ export function AudioFileCard({
           </>
         }
         actions={
-          <Popover.Root open={open} onOpenChange={setOpen}>
+          <Popover.Root>
             <Popover.Trigger asChild>
               <Button
                 size="icon-compact"
                 variant="ghost"
-                className="shrink-0"
-                aria-label={t("files.audioActionsFor", { 0: file.name })}
-                title={t("common.audioActions")}
+                className="shrink-0 text-muted-foreground"
+                aria-label={t("files.mediaDetails", { 0: file.name })}
+                title={t("files.mediaInformation")}
               >
-                <MoreHorizontal className="size-4" />
+                <Info />
               </Button>
             </Popover.Trigger>
             <PopoverContent
               side="bottom"
               align="end"
               sideOffset={6}
-              className="w-[min(18rem,calc(100vw-24px))] p-2"
-              aria-label={t("files.actionsAndDetails", { 0: file.name })}
+              className="w-[min(18rem,calc(100vw-24px))] p-3"
+              aria-label={t("files.mediaInformation")}
             >
-              <Popover.Close asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="w-full justify-start px-2"
-                  onClick={() => manager?.open(file)}
-                >
-                  <FolderOpen />
-                  {t("common.openFile")}
-                </Button>
-              </Popover.Close>
-              <FileActions file={file} menu onAction={() => setOpen(false)} />
-              <span className="my-2 block border-t border-border" />
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-2 pb-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere]">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs [&_dt]:text-muted-foreground [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere]">
                 <dt>{t("common.file")}</dt>
                 <dd>{file.name}</dd>
                 {duration && (
                   <>
                     <dt>{t("common.duration")}</dt>
-                    <dd>{mediaDuration(info.duration_seconds)}</dd>
+                    <dd>{duration}</dd>
                   </>
                 )}
                 {codec && (
@@ -151,7 +139,7 @@ export function AudioFileCard({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="m-2"
+                  className="mt-3"
                   disabled={query.isFetching}
                   onClick={() => void query.refetch()}
                 >
@@ -162,6 +150,21 @@ export function AudioFileCard({
           </Popover.Root>
         }
       />
+      <span className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border pt-2">
+        {manager && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5 px-2"
+            onClick={() => manager.open(file)}
+          >
+            <FolderOpen />
+            {t("common.openFile")}
+          </Button>
+        )}
+        <FileActions file={file} generated={generated} />
+      </span>
     </span>
   );
 }

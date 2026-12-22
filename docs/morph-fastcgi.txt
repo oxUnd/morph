@@ -1416,16 +1416,22 @@ limit to bound memory; busy responses return 429 and can be retried.
 Keep the full fragment when copying links. Deploy behind HTTPS
 at an address recipients can reach; a localhost link is local to its recipient.
 
-Managed images and generated files referenced in a final reply appear as compact
+Managed media and generated files referenced in a final reply appear as compact
 file cards with a title and file metadata. Workspace images use the same card as
 generated images. Intermediate output uses execution-file links.
-File cards and expanded previews fit their available width. Card actions wrap
-when needed and use icons in narrow cards or file previews, with hover labels
-for Add to canvas and Use in message; they do not widen the conversation.
+File cards and expanded previews fit their available width. Add to canvas,
+Generation prompt and Use in message show labels next to their icons. On narrow
+cards and in narrow previews, hover over the icons to see the labels.
+Chat audio cards show Open file, Add to canvas and Use in message below the
+player. As with images, select Generation prompt to view the recorded prompt
+for generated audio. The information icon beside the title opens audio details.
+Audio without a streaming URL uses Preview to load the player.
+
 Full previews stay collapsed until Preview is selected. Visible cards can load
 video posters, HEIC/HEIF thumbnails and PNG/JPEG/GIF/WebP thumbnails up to
-2 MiB. Larger standard images load on preview. For generated files, click the question-mark control to open
-the recorded generation prompt in a window that stays within the viewport.
+2 MiB. Larger standard images load on preview. For generated files, click
+Generation prompt (the question mark) to open the recorded prompt in a window
+that stays within the viewport.
 Long prompts scroll beneath the Copy and Retry controls. Copy preserves the exact
 prompt. Retry sends a new generation message in the current conversation using
 that prompt, preserving the composer's draft, quote and attachments. Wait until
@@ -1433,8 +1439,9 @@ the current turn finishes before retrying. Failed requests leave the prompt open
 for another attempt. Copy and Retry are disabled if the prompt is unavailable;
 images without generation metadata omit the question-mark control. Close the
 window with its close control, Escape or a click outside it.
-Use in message adds the file to the current session's composer without replacing
-its text. Attach files and Mention a resource sit below the message on the
+Use in message (the round speech bubble with a plus sign) adds the file to the
+current session's composer without replacing its text. File previews and Canvas
+use the same icon. Attach files and Mention a resource sit below the message on the
 left. Use the up arrow on the right or press Enter to send. In narrow panes
 the buttons show icons only. During a turn, Stop and Send feedback are separate.
 Attachments sit in one row above the message inside the composer. Files show a

@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { CanvasContext } from "@/lib/canvas-context";
 import { FileContext } from "@/lib/file-context";
 import type { ManagedFile } from "@/lib/files";
 import { mediaImages } from "@/lib/media-image";
@@ -123,7 +124,9 @@ describe("file media card", () => {
       expect(screen.getByText("Edited portrait")).toBeTruthy();
       expect(screen.getByText("PNG · 3.0 MB")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "View generation prompt" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Use cat.png in next message" }));
+      const useInMessage = screen.getByRole("button", { name: "Use cat.png in next message" });
+      expect(useInMessage.querySelector(".lucide-message-circle-plus")).not.toBeNull();
+      fireEvent.click(useInMessage);
       expect(attach).toHaveBeenCalledWith(selected);
       expect(open).not.toHaveBeenCalled();
       fireEvent.click(preview);
@@ -143,7 +146,7 @@ describe("file media card", () => {
     { extension: "mp3", mime: "audio/mpeg" },
     { extension: "ogg", mime: "audio/ogg" },
   ])(
-    "offers generated $extension audio controls without preloading the stream",
+    "shows file actions and opens the prompt on demand without preloading $extension audio",
     async ({ extension, mime }) => {
       const selected: ManagedFile = {
         ...file,
@@ -155,9 +158,16 @@ describe("file media card", () => {
       };
       vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
       const content = vi.spyOn(api, "fileContent");
+      const open = vi.fn();
+      const attach = vi.fn();
+      const addFile = vi.fn().mockResolvedValue(undefined);
       const view = render(
         <QueryClientProvider client={new QueryClient()}>
-          <FileMedia sessionId="s" reference={selected} alt="Generated audio" generated />
+          <CanvasContext value={{ visible: false, open: vi.fn(), close: vi.fn(), addFile }}>
+            <FileContext value={{ sessionId: "s", visible: false, open, close: vi.fn(), attach }}>
+              <FileMedia sessionId="s" reference={selected} alt="Generated audio" generated />
+            </FileContext>
+          </CanvasContext>
         </QueryClientProvider>,
       );
       expect(view.container.querySelector("audio")).toBeNull();
@@ -172,10 +182,71 @@ describe("file media card", () => {
       expect(view.container.querySelector('[data-media-card="audio"]')).toBeTruthy();
       expect(view.container.querySelector("audio")?.preload).toBe("none");
       expect(view.container.querySelector("audio")?.autoplay).toBe(false);
-      fireEvent.click(screen.getByRole("button", { name: `Audio actions for ${selected.name}` }));
-      expect(screen.getByRole("button", { name: "Open file" })).toBeTruthy();
+      const player = view.container.querySelector("audio");
+      const card = within(view.container);
+      expect(screen.queryByText('A narrator says "Hello."')).toBeNull();
+      const prompt = card.getByRole("button", { name: "View generation prompt" });
+      expect(prompt.textContent).toBe("Generation prompt");
+      fireEvent.click(prompt);
+      expect(screen.getByRole("dialog", { name: "Generation prompt" }).textContent).toContain(
+        selected.generation?.prompt,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Close generation prompt" }));
+      expect(screen.queryByText('A narrator says "Hello."')).toBeNull();
+      fireEvent.click(card.getByRole("button", { name: "Open file" }));
+      expect(open).toHaveBeenCalledWith(selected);
+      fireEvent.click(card.getByRole("button", { name: `Add ${selected.name} to canvas` }));
+      expect(addFile).toHaveBeenCalledWith(selected);
+      fireEvent.click(card.getByRole("button", { name: `Use ${selected.name} in next message` }));
+      expect(attach).toHaveBeenCalledWith(selected);
+      expect(view.container.querySelector("audio")).toBe(player);
+      expect(content).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps the prompt action on generated audio when the prompt is unavailable", async () => {
+    const selected: ManagedFile = {
+      ...file,
+      path: "voice.mp3",
+      name: "voice.mp3",
+      mime: "audio/mpeg",
+      stream_url: "/voice.mp3",
+      generation: undefined,
+    };
+    vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FileMedia sessionId="s" reference={selected} alt="Voice" generated />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "View generation prompt" }));
+    expect(screen.getByText("The generation prompt is unavailable for this file.")).toBeTruthy();
+  });
+
+  it("opens the prompt on demand for audio without a stream URL", async () => {
+    const selected: ManagedFile = {
+      ...file,
+      path: "song.wav",
+      name: "song.wav",
+      mime: "audio/wav",
+      generation: { prompt: "Soft piano", tool: "audio_gen" },
+    };
+    vi.spyOn(api, "fileMeta").mockResolvedValue(selected);
+    const content = vi.spyOn(api, "fileContent");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FileMedia sessionId="s" reference={selected} alt="Song" />
+      </QueryClientProvider>,
+    );
+    const prompt = await screen.findByRole("button", { name: "View generation prompt" });
+    expect(screen.queryByText("Soft piano")).toBeNull();
+    expect(screen.getByRole("button", { name: "song.wav Preview" })).toBeTruthy();
+    fireEvent.click(prompt);
+    expect(screen.getByRole("dialog", { name: "Generation prompt" }).textContent).toContain(
+      "Soft piano",
+    );
+    expect(content).not.toHaveBeenCalled();
+  });
 
   it("streams a large generated video only after expanding its preview", async () => {
     const selected: ManagedFile = {
@@ -286,6 +357,8 @@ describe("file media card", () => {
       screen.getByRole("button", { name: /cat.png.*Preview/ }).getAttribute("aria-expanded"),
     ).toBe("false");
     const prompt = screen.getByRole("button", { name: "View generation prompt" });
+    expect(prompt.textContent).toBe("Generation prompt");
+    expect(prompt.title).toBe("Generation prompt");
     fireEvent.click(prompt);
     expect(screen.getByRole("dialog", { name: "Generation prompt" }).textContent).toContain(
       file.generation?.prompt,
@@ -297,7 +370,7 @@ describe("file media card", () => {
   });
 });
 
-it("shows known audio time before playback and keeps reuse actions in its compact menu", async () => {
+it("keeps file actions visible and reserves audio information for metadata", async () => {
   const selected: ManagedFile = {
     ...file,
     path: "voice.wav",
@@ -327,13 +400,17 @@ it("shows known audio time before playback and keeps reuse actions in its compac
   );
   expect(await screen.findByText("1:30")).toBeTruthy();
   expect(screen.getByRole("slider", { name: "Seek voice.wav" }).getAttribute("max")).toBe("90");
-  expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open file" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "View generation prompt" })).toBeNull();
+  expect(screen.queryByText("Prompt")).toBeNull();
   const player = view.container.querySelector("audio");
-  fireEvent.click(screen.getByRole("button", { name: "Audio actions for voice.wav" }));
+  fireEvent.click(screen.getByRole("button", { name: "voice.wav media details" }));
+  const details = screen.getByRole("dialog", { name: "Media information" });
+  expect(within(details).queryByRole("button", { name: "Open file" })).toBeNull();
   expect(screen.getByText("24-bit")).toBeTruthy();
   expect(screen.getByText("Stereo")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Use voice.wav in next message" }));
   expect(attach).toHaveBeenCalledWith(selected);
-  expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open file" })).toBeTruthy();
   expect(view.container.querySelector("audio")).toBe(player);
 });

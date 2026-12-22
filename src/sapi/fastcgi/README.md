@@ -986,8 +986,10 @@ failure leaves the card's preview and reuse actions available.
 Audio cards (including ordinary Markdown and morph-file:// audio links) expose
 a compact circular play/pause control, seek slider, elapsed/total time, speed and
 mute over a native audio element. `preload="none"` prevents eager Chat audio reads
-and autoplay stays off; known duration comes from the header cache. Audio actions
-groups details, Open file and existing reuse actions. Bounded nonstreaming content retains Preview.
+and autoplay stays off. Known duration comes from the header cache. Open file,
+Add to canvas and Use in message sit under the player. On generated audio cards,
+select Generation prompt to view the recorded text in the same popover as images.
+The information icon opens audio details. Bounded nonstreaming content retains Preview.
 The file manager uses the same player in a centered audio preview and requests
 metadata only on open. Duration, sample rate and channels are externally visible;
 Media information retains codec, bitrate and bit depth when readable. The same

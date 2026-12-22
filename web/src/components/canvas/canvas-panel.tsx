@@ -3,8 +3,8 @@ import {
   Check,
   Clapperboard,
   Copy,
-  CornerDownLeft,
   Loader2,
+  MessageCirclePlus,
   PanelsTopLeft,
   Pencil,
   Redo2,
@@ -594,7 +594,7 @@ export function CanvasPanel({
           title={t("canvas.useInMessage")}
           onClick={() => onUse(selection)}
         >
-          <CornerDownLeft />
+          <MessageCirclePlus />
           <span className="hidden @min-[760px]/canvas:inline">{t("canvas.useInMessage")}</span>
         </Button>
       )}

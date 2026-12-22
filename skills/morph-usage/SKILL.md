@@ -305,15 +305,17 @@ Do not assume an older installed binary supports unreleased source changes.
   intermediate-output file links, response copy/quote/share,
   server-persisted helpful/unhelpful ratings, title editing, compact image/video/audio/generated-file cards,
   compact named media links in Markdown tables instead of inline cards/players,
-  inline audio playback without autoplay/preloading, shared audio file-manager
-  previews with actual duration/sample rate/channels/codec and playback retry,
+  inline audio playback without autoplay or preloading, file actions below
+  the player, shared audio file-manager previews with actual
+  duration/sample rate/channels/codec and playback retry,
   visible actual dimensions/aspect ratios and video duration/FPS/codec/audio details
   shared by reply cards and file-manager viewers, compact viewer metadata/actions,
   image fit/actual-pixel zoom/pan, focused viewing with Escape/focus restoration
   and separate preview/header-read retries,
   lazy thumbnails, Chat video posters and Canvas video duration badges,
   backend-owned artifact/message associations,
-  generation prompt copying and retry messages, reusing files as message attachments,
+  the **Generation prompt** action for copying prompts and retrying generation,
+  **Use in message** on file cards, in previews and on Canvas,
   thumbnail rows in sent questions, Chat image and video hover previews for inline @ tags, picker results, attachments and history,
   **+N** attachment overflow and **Mention a resource** at the caret,
   session uploads and registered outputs in the default @ picker, older uploads and manual directory browsing,

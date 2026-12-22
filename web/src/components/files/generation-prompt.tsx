@@ -8,8 +8,9 @@ import { useMessages } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { useFileManager } from "@/lib/file-context";
 import type { ManagedFile } from "@/lib/files";
+import { FileAction } from "./file-action";
 
-export function GenerationPrompt({ file }: { file: ManagedFile }) {
+export function GenerationPrompt({ file, viewer }: { file: ManagedFile; viewer?: boolean }) {
   const t = useMessages();
 
   const manager = useFileManager();
@@ -53,9 +54,12 @@ export function GenerationPrompt({ file }: { file: ManagedFile }) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={t("files.viewGenerationPrompt")}>
-          <CircleHelp className="size-4" />
-        </Button>
+        <FileAction
+          icon={CircleHelp}
+          viewer={viewer}
+          aria-label={t("files.viewGenerationPrompt")}
+          label={t("files.generationPrompt")}
+        />
       </Popover.Trigger>
       <PopoverContent
         aria-labelledby={titleId}
