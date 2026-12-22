@@ -2,6 +2,7 @@
 #include "memory_models.h"
 #include "records.h"
 #include "errors.h"
+#include <limits.h>
 #include <norm/query.h>
 
 static char *snapshot_text(nb_str text, bool missing, int *error)
@@ -123,28 +124,104 @@ static int snapshot_rules(struct db *db, int64_t session_id, struct memory_snaps
 	return rc ? rc : error;
 }
 
-static int snapshot_tasks(struct db *db, int64_t session_id, int limit,
-			  struct memory_snapshot *snapshot)
+static int snapshot_task_rows(struct db *db, int64_t session_id, int limit, struct norm_rows **rows,
+			      int *total)
 {
-	const size_t fields[] = {EPISODE_SUMMARY_TEXT, EPISODE_KEY_DECISIONS, EPISODE_ARTIFACTS,
-				 EPISODE_TOOLS_USED,   EPISODE_IMPORTANCE,    EPISODE_CREATED_AT};
-	const struct norm_order order = {
-		.column = norm_col(&memory_episode_model, EPISODE_CREATED_AT),
+	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
+	const struct norm_table_ref source =
+		norm_table(&memory_episode_model, NB_STR_LIT("episode"));
+	const size_t selected[] = {EPISODE_SUMMARY_TEXT, EPISODE_KEY_DECISIONS, EPISODE_ARTIFACTS,
+				   EPISODE_TOOLS_USED,	 EPISODE_IMPORTANCE,	EPISODE_CREATED_AT};
+	struct norm_query_field fields[NB_ARRAY_SIZE(selected)] = {0};
+
+	for (size_t i = 0; i < NB_ARRAY_SIZE(selected); i++) {
+		fields[i].value = norm_term_column(norm_table_col(&source, selected[i]));
+		fields[i].into = selected[i];
+	}
+
+	/* Count and page the same readable tasks as project search, including
+	 * checks for fields that only appear in the detailed result. */
+	const size_t text[] = {EPISODE_TASK_TYPE, EPISODE_SUMMARY_TEXT,	 EPISODE_OUTCOME_TEXT,
+			       EPISODE_ENTITIES,  EPISODE_KEY_DECISIONS, EPISODE_ARTIFACTS,
+			       EPISODE_TOOLS_USED};
+	struct norm_term columns[NB_ARRAY_SIZE(text)] = {0};
+	struct norm_term bytes[NB_ARRAY_SIZE(text)] = {0};
+
+	for (size_t i = 0; i < NB_ARRAY_SIZE(text); i++) {
+		columns[i] = norm_term_column(norm_table_col(&source, text[i]));
+		bytes[i] = norm_term_cast(&columns[i], NORM_TYPE_BLOB);
+	}
+
+	const struct norm_term readable =
+		norm_term_named_call(ORM_READABLE_TEXT, bytes, NB_ARRAY_SIZE(bytes));
+	const struct norm_term one = norm_term_value(norm_i32(1));
+	const struct norm_expr conditions[] = {
+		norm_eq(norm_table_col(&source, EPISODE_SESSION_ID), norm_i64(session_id)),
+		norm_compare_terms(&readable, NORM_COMPARE_EQ, &one),
+	};
+	const struct norm_expr where =
+		norm_and(conditions, db_backend(db) == DB_BACKEND_SQLITE ? 2 : 1);
+	const struct norm_query_order order = {
+		.value = norm_term_column(norm_table_col(&source, EPISODE_CREATED_AT)),
 		.direction = NORM_DESC};
-	const struct norm_select_query query = {
-		.where = norm_eq(norm_col(&memory_episode_model, EPISODE_SESSION_ID),
-				 norm_i64(session_id)),
+	const struct norm_query query = {
+		.from = &source,
+		.projection = &memory_episode_model,
+		.where = where,
 		.fields = fields,
 		.field_count = NB_ARRAY_SIZE(fields),
 		.order = &order,
 		.order_count = 1,
 		.has_limit = limit > 0,
 		.limit = limit > 0 ? (uint64_t)limit : 0,
-		.max_rows = SIZE_MAX,
-		.max_bytes = SIZE_MAX,
 	};
+	int rc = orm_scope_begin(db, &lease);
+
+	if (rc == NB_OK)
+		rc = orm_read(&lease, &query, rows);
+
+	if (rc != NB_OK)
+		return rc;
+
+	if (norm_rows_count(*rows) > INT_MAX)
+		return NB_ERR_RANGE;
+
+	if (limit <= 0 || norm_rows_count(*rows) < (size_t)limit) {
+		*total = (int)norm_rows_count(*rows);
+		return NB_OK;
+	}
+
+	const struct norm_query_field field = {
+		.value = norm_term_call(NORM_FUNCTION_COUNT, NULL, 0), .into = 0};
+	const struct norm_query count = {
+		.from = &source,
+		.projection = &orm_integer_model,
+		.fields = &field,
+		.field_count = 1,
+		.where = where,
+	};
+	struct norm_rows *counts NB_CLEANUP(orm_rows_cleanup) = NULL;
+
+	rc = orm_read(&lease, &count, &counts);
+	if (rc != NB_OK)
+		return rc;
+
+	if (!norm_rows_count(counts))
+		return MORPH_ERR_DB;
+
+	int64_t value = ((const struct orm_integer *)norm_rows_at(counts, 0))->value;
+	if (value < 0 || value > INT_MAX)
+		return NB_ERR_RANGE;
+
+	*total = (int)value;
+	return NB_OK;
+}
+
+static int snapshot_tasks(struct db *db, int64_t session_id, int limit,
+			  struct memory_snapshot *snapshot)
+{
 	struct norm_rows *rows NB_CLEANUP(orm_rows_cleanup) = NULL;
-	int rc = snapshot_select(db, &memory_episode_model, &query, &rows);
+	int rc = snapshot_task_rows(db, session_id, limit, &rows, &snapshot->task_count);
 	int error = 0;
 
 	for (size_t i = 0; rc == 0 && !error && i < norm_rows_count(rows); i++) {
@@ -164,35 +241,7 @@ static int snapshot_tasks(struct db *db, int64_t session_id, int limit,
 		record->created_at = row->created_at;
 	}
 
-	if (rc != 0 || error)
-		return rc ? rc : error;
-
-	orm_rows_cleanup(&rows);
-	struct orm_scope lease NB_CLEANUP(orm_scope_cleanup) = {0};
-	struct norm_table_ref source = norm_table(&memory_episode_model, NB_STR_LIT("episode"));
-	const struct norm_query_field field = {
-		.value = norm_term_call(NORM_FUNCTION_COUNT, NULL, 0), .into = 0};
-	const struct norm_query count = {
-		.from = &source,
-		.projection = &orm_integer_model,
-		.fields = &field,
-		.field_count = 1,
-		.where = norm_eq(norm_table_col(&source, EPISODE_SESSION_ID), norm_i64(session_id)),
-	};
-	struct norm_error failure = {0};
-
-	rc = orm_scope_begin(db, &lease);
-	if (rc == 0)
-		rc = orm_status(db,
-				norm_query_select(lease.connection, &count, orm_scope_call(&lease),
-						  &rows, &failure),
-				&failure);
-
-	if (rc == 0 && norm_rows_count(rows))
-		snapshot->task_count =
-			(int)((const struct orm_integer *)norm_rows_at(rows, 0))->value;
-
-	return rc;
+	return rc ? rc : error;
 }
 
 struct snapshot_change_row {

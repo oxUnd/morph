@@ -102,6 +102,49 @@ int orm_status(const struct db *db, nb_status status, const struct norm_error *e
 	return status;
 }
 
+/* SQLite can store arbitrary bytes as TEXT. Inspect legacy values as blobs
+ * before the ORM decodes a result row. Nullable columns may be absent. */
+static nb_status orm_readable_text(void *context, size_t count, const struct norm_value *arguments,
+				   struct norm_value *result, struct norm_error *error)
+{
+	(void)context;
+	(void)error;
+	for (size_t i = 0; i < count; i++) {
+		if (arguments[i].type == NORM_TYPE_NULL)
+			continue;
+
+		if (arguments[i].type != NORM_TYPE_BLOB)
+			return NB_ERR_INVAL;
+
+		const struct norm_bytes bytes = arguments[i].as.bytes;
+		if (bytes.len && (memchr(bytes.data, 0, bytes.len) ||
+				  !nb_utf8_valid(nb_str_from_parts(bytes.data, bytes.len)))) {
+			*result = norm_i32(0);
+			return NB_OK;
+		}
+	}
+
+	*result = norm_i32(1);
+	return NB_OK;
+}
+
+static nb_status orm_sqlite_initialize(struct norm_conn *connection, void *context,
+				       void **connection_context, const struct norm_call *call,
+				       struct norm_error *error)
+{
+	const struct norm_sqlite_scalar readable = {
+		.name = ORM_READABLE_TEXT,
+		.arguments = -1,
+		.deterministic = true,
+		.direct_only = true,
+		.invoke = orm_readable_text,
+	};
+
+	(void)context;
+	(void)connection_context;
+	return norm_sqlite_register_scalar(connection, &readable, call, error);
+}
+
 static nb_status orm_connection_configure(struct norm_conn *connection, void *context,
 					  void *connection_context, const struct norm_call *call,
 					  struct norm_error *error)
@@ -265,6 +308,7 @@ int db_open_connection(struct nb_log *logger, struct db *db,
 		if (rc != NB_OK)
 			return rc == NB_ERR_RANGE ? NB_ERR_NAME_TOO_LONG : rc;
 
+		options.hooks.initialize = orm_sqlite_initialize;
 		options.read_only = config->readonly;
 		options.sqlite_wal = config->wal && !config->readonly &&
 				     strcmp(config->path, ":memory:") != 0;

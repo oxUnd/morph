@@ -1939,6 +1939,11 @@ search editing and Esc remain available while loading. A failed load stays in
 the panel with a retry hint; press R to retry. Closing the panel discards late
 results and preserves the composer draft.
 
+Older SQLite databases can contain past tasks with a truncated UTF-8 character
+or an embedded NUL. Morph skips those tasks when preparing a reply, searching
+memory or counting past work. The stored rows remain unchanged. Other tasks
+in the same project stay available without clearing memory.
+
 Explicit preferences are stored by scope.  Session overrides project, which
 overrides personal.  Use /memory explain to see which value is effective.
 Model memory updates and preferences must quote the latest user request.

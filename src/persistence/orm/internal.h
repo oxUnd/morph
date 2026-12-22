@@ -8,6 +8,9 @@
 #include <norm/query.h>
 #include <nb/cleanup.h>
 
+/* SQLite-only predicate on nullable byte slices, before decoding legacy text. */
+#define ORM_READABLE_TEXT NB_STR_LIT("morph_readable_text")
+
 /* The database retains one lease and serializes its use across threads.
  * Transactions retain their owner lock until completion. */
 struct orm_scope {

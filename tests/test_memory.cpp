@@ -1200,6 +1200,85 @@ TEST_F(MemoryTest, SearchScoresEveryBoundedTermAndAppliesTheResultLimit)
 	EXPECT_EQ(record->score, 53);
 }
 
+TEST_F(MemoryTest, InvalidLegacyTaskTextDoesNotBlockProjectRecall)
+{
+	struct session past{}, current{};
+	ASSERT_EQ(session_create(&db, "past", "mock", &past), NB_OK);
+	ASSERT_EQ(session_create(&db, "current", "mock", &current), NB_OK);
+	ASSERT_EQ(preference_bind(&db, past.id, "alice", "/project"), NB_OK);
+	ASSERT_EQ(preference_bind(&db, current.id, "alice", "/project"), NB_OK);
+	ASSERT_EQ(orm_fixture_execute(&db,
+				      "INSERT INTO memory_episodes"
+				      "(session_id,summary_text,outcome_text,created_at) VALUES"
+				      "(1,'older',NULL,1),"
+				      "(1,'重复任务','valid result',2),"
+				      "(1,'重复任务',CAST(X'E4B8' AS TEXT),3),"
+				      "(1,CAST(X'61E4B862' AS TEXT),'bad summary',4),"
+				      "(1,'hidden',CAST(X'610062' AS TEXT),5),"
+				      "(1,'newest 🌳','',6)"),
+		  NB_OK);
+
+	char *context NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(memory_reply_text_create(&db, current.id, "hello", &opts, &context), NB_OK);
+	ASSERT_NE(context, nullptr);
+	EXPECT_NE(strstr(context, "newest 🌳"), nullptr);
+	EXPECT_NE(strstr(context, "older"), nullptr);
+	EXPECT_EQ(strstr(context, "hidden"), nullptr);
+	EXPECT_TRUE(nb_utf8_valid(nb_str_from_cstr(context)));
+
+	struct memory_search_result matches NB_CLEANUP(memory_search_result_cleanup) = {};
+	struct memory_search_options search{};
+	search.project = 1;
+	search.query = "重复任务";
+	ASSERT_EQ(memory_search_records(&db, current.id, &search, &matches), NB_OK);
+	ASSERT_EQ(matches.records.len, 1u);
+	const auto *record =
+		static_cast<const struct memory_record *>(nb_vec_at(&matches.records, 0));
+	EXPECT_EQ(record->session_id, past.id);
+	EXPECT_NE(strstr(record->details, "valid result"), nullptr);
+
+	struct memory_snapshot snapshot NB_CLEANUP(memory_snapshot_cleanup) = {};
+	struct memory_snapshot_options options{};
+	options.tasks_limit = 2;
+	ASSERT_EQ(memory_snapshot_read(&db, past.id, &options, &snapshot), NB_OK);
+	EXPECT_EQ(snapshot.task_count, 3);
+	ASSERT_EQ(snapshot.tasks.len, 2u);
+	const auto *task =
+		static_cast<const struct memory_task_record *>(nb_vec_at(&snapshot.tasks, 1));
+	EXPECT_STREQ(task->summary, "重复任务");
+
+	int64_t unchanged = 0;
+	ASSERT_EQ(orm_fixture_integer(&db,
+				      "SELECT count(*) FROM memory_episodes WHERE "
+				      "hex(summary_text)='61E4B862' OR "
+				      "hex(outcome_text) IN ('E4B8','610062')",
+				      &unchanged),
+		  NB_OK);
+	EXPECT_EQ(unchanged, 3);
+}
+
+TEST_F(MemoryTest, InvalidNewTaskTextStillFailsBeforeInsert)
+{
+	struct session session{};
+	ASSERT_EQ(session_create(&db, "strict", "mock", &session), NB_OK);
+	struct memory_task_input task{};
+	task.task_type = "task";
+	task.summary = "unreadable\xe4\xb8";
+	task.outcome = "done";
+	EXPECT_EQ(memory_store_add_task(&db, session.id, &task), NB_ERR_ENCODING);
+	int64_t count = 0;
+	ASSERT_EQ(orm_fixture_integer(&db, "SELECT count(*) FROM memory_episodes", &count), NB_OK);
+	EXPECT_EQ(count, 0);
+
+	task.summary = "已完成";
+	EXPECT_EQ(memory_store_add_task(&db, session.id, &task), NB_OK);
+	struct memory_snapshot snapshot NB_CLEANUP(memory_snapshot_cleanup) = {};
+	struct memory_snapshot_options options{};
+	options.tasks_limit = -1;
+	ASSERT_EQ(memory_snapshot_read(&db, session.id, &options, &snapshot), NB_OK);
+	EXPECT_EQ(snapshot.task_count, 1);
+}
+
 TEST_F(MemoryTest, SearchPreservesNullableLegacyImportance)
 {
 	struct session session{};

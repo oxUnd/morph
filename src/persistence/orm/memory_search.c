@@ -586,7 +586,7 @@ static int memory_search_read(struct orm_scope *scope, int64_t session_id,
 	const struct norm_expr kind_conditions[] = {
 		norm_eq(norm_table_col(&raw, SEARCH_KIND), orm_string(kind)),
 		norm_in(norm_table_col(&raw, SEARCH_KIND), learned_kinds, 4)};
-	struct norm_expr scoped_conditions[4] = {0};
+	struct norm_expr scoped_conditions[5] = {0};
 	size_t condition_count = 0;
 	scoped_conditions[condition_count++] =
 		norm_or(scope_visible, options->all == 1 || options->project == 1 ? 2 : 1);
@@ -602,6 +602,24 @@ static int memory_search_read(struct orm_scope *scope, int64_t session_id,
 		scoped_conditions[condition_count++] =
 			norm_in(norm_table_col(&raw, SEARCH_SESSION_ID),
 				(const struct norm_value *)visible->data, visible->len);
+
+	/* Older SQLite tasks may have been cut inside a code point. Check the
+	 * visible task before ranking so it cannot hide an older valid revision.
+	 * The source repeats the summary, and details includes the outcome. */
+	const struct norm_term details = norm_term_column(norm_table_col(&raw, SEARCH_DETAILS));
+	const struct norm_term task_bytes[] = {norm_term_cast(&raw_key, NORM_TYPE_BLOB),
+					       norm_term_cast(&raw_value, NORM_TYPE_BLOB),
+					       norm_term_cast(&details, NORM_TYPE_BLOB)};
+	const struct norm_term readable =
+		norm_term_named_call(ORM_READABLE_TEXT, task_bytes, NB_ARRAY_SIZE(task_bytes));
+	const struct norm_term valid = norm_term_value(norm_i32(1));
+	const struct norm_expr readable_task[] = {
+		norm_ne(norm_table_col(&raw, SEARCH_KIND), orm_string("past_tasks")),
+		norm_compare_terms(&readable, NORM_COMPARE_EQ, &valid),
+	};
+
+	if (db_backend(scope->database) == DB_BACKEND_SQLITE)
+		scoped_conditions[condition_count++] = norm_or(readable_task, 2);
 
 	const struct norm_query scoped_query = {
 		.from = &raw,

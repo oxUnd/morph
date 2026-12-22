@@ -331,6 +331,8 @@ Do not assume an older installed binary supports unreleased source changes.
 - Context, compression, recaps, memory, or credits: `*morph-memory*`.
   `/memory` loads asynchronously; Esc closes it during loading, and R retries
   a failed load without leaving the panel.
+  For missing past tasks or an `invalid encoding` error in an older SQLite
+  database, see the legacy task details in `*morph-memory*`.
   Manual `/recap` preparation keeps the composer editable during session loading.
   Already incurred usage remains recorded when a turn is cancelled.
   Memory writes require the latest user's evidence; reassess authorization when

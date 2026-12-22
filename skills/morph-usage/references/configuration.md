@@ -848,6 +848,10 @@ The interactive `/memory` panel loads and searches asynchronously. Navigation,
 search editing and Esc remain available while loading. Errors stay in the panel;
 press R to retry. Closing it preserves the draft and discards late results.
 
+Morph skips SQLite past tasks containing invalid UTF-8 or embedded NULs when
+preparing replies and listing or searching memory. It leaves the original rows
+intact. No memory reset or configuration change is required.
+
 Model memory updates and preferences require evidence from the latest user
 request. A newer input during preparation rejects the stale write without
 changing the stored record or version. Reassess the latest request before retrying.
