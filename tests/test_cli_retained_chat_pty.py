@@ -64,31 +64,33 @@ def assert_startup(terminal, width, color):
     display = '\n'.join(screen.display)
     input_row = screen.lines - 3
     assert not screen.display[0].strip(), display
-    assert screen.display[1].startswith('  morph'), display
-    assert 'v0.' in screen.display[1], display
-    assert screen.display[2].startswith('  ─'), display
-    assert screen.display[3].startswith('  Workspace  '), display
-    assert screen.display[4].startswith('  Model      pty-test'), display
-    assert '/help' in display and '/switch' in display, display
-    hints = ' '.join(display.split())
-    image_key = 'Ctrl+Alt+V' if sys.platform in ('win32', 'cygwin') else 'Ctrl+Cmd+V'
-    assert 'Enter Send' in hints and image_key + ' Paste image' in hints, display
-    assert 'morph · conversation' not in display, display
-    assert 'PgUp/PgDn scroll' not in display, display
+    assert screen.display[1].startswith('  morph v0.'), display
+    assert screen.display[2].rstrip().endswith('  ·  pty-test'), display
+    assert not screen.display[3].strip(), display
+    assert screen.display[4].strip() == 'Try asking', display
+    assert all(row.strip().startswith('· ') for row in screen.display[6:9]), display
+    for old in ('Workspace  ', 'Model      ', 'Enter Send', 'Ctrl+J', 'Paste image',
+                'Attach image', '/switch', '──', 'PgUp/PgDn scroll', 'morph · conversation'):
+        assert old not in display, display
     assert screen.display[input_row].startswith('› ' if color else '> '), display
+    assert screen.display[input_row][2:].rstrip() == 'Ask morph anything...', display
     assert screen.cursor.y == input_row and screen.cursor.x == 2, display
     assert_composer_box(terminal, input_row, color)
-    assert screen.display[input_row + 2].startswith('  morph · '), display
+    assert not screen.display[-2].strip(), display
+    actions = screen.display[-1]
+    assert actions.endswith('? Ctrl+K  '), display
+    assert not any(cmd in display for cmd in ('/help', '/resume', '/skills', '/agents')), display
+    assert display.count('Ctrl+K') == 1, display
+    assert screen.display[-1].startswith('  morph · '), display
     assert ('context 0 / 128k  ·  0 credits' if width >= 100
-            else 'ctx 0 / 128k · 0 cr') in screen.display[input_row + 2], display
-    hint_row = next(i for i, row in enumerate(screen.display) if 'Paste image' in row)
-    empty = '\n'.join(screen.display[hint_row + 1:input_row - 1])
-    assert 'Start a new task' in empty and '/resume' in empty, display
-    assert display.count('Start a new task') == 1, display
+            else 'ctx 0 / 128k · 0 cr') in screen.display[-1], display
     if color:
         assert screen.buffer[1][2].bold, display
         assert screen.buffer[1][2].fg == 'af87ff', display
-        assert screen.buffer[2][2].fg == '444444', display
+        assert screen.buffer[2][2].fg == '8a8a8a', display
+        assert screen.buffer[6][2].fg == '7f7f7f', display
+        key = screen.buffer[screen.lines - 1][actions.index('Ctrl+K')]
+        assert key.bold and key.fg == '00cdcd', display
 
 
 def assert_original_turn(terminal, color):

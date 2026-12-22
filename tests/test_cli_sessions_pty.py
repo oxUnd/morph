@@ -25,8 +25,11 @@ def session_footer(terminal, directory, name, show_name=True):
                                              (name,)).fetchone() is not None)
         display_id = db.execute('SELECT display_id FROM sessions WHERE name=?',
                                 (name,)).fetchone()[0]
+    # At 60 columns the status controls leave room for the ID alone.
+    show_name = show_name and terminal.screen.columns >= 80
     suffix = f'#{display_id}' + (f' . {name}' if show_name else '')
-    wait_for(terminal, lambda: any('perm: ' in row and row.rstrip().endswith(suffix)
+    wait_for(terminal, lambda: any('perm: ' in row and row.endswith('? Ctrl+K  ')
+                                  and row.rpartition('? Ctrl+K')[0].rstrip().endswith(suffix)
                                   for row in terminal.screen.display))
     y = next(i for i, row in enumerate(terminal.screen.display) if 'perm: ' in row)
     row = terminal.screen.display[y]
@@ -54,8 +57,7 @@ def scenario(binary, port, columns):
             for command, name in [('/rename', '中文 讨论'), ('/rn', '项目 review')]:
                 terminal.send(f'{command} {name}\r')
                 wait_for(terminal, lambda: f'session renamed to: {name}' in visible(terminal))
-                session_footer(terminal, directory, name,
-                               show_name=name == '中文 讨论' or columns >= 80)
+                session_footer(terminal, directory, name)
             long_name = 'session-' + 'x' * 120
             terminal.send(f'/rename {long_name}\r')
             wait_for(terminal, lambda: 'session renamed to:' in terminal.raw)

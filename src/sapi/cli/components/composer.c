@@ -8,6 +8,8 @@
 #include <errno.h>
 #include <limits.h>
 
+#define CLI_COMPOSER_PLACEHOLDER "Ask morph anything, or / for commands"
+
 struct cli_composer {
 	struct nt_view base;
 	struct nt_view *editor;
@@ -15,6 +17,7 @@ struct cli_composer {
 	struct nt_view *input;
 	struct cli_composer_model *model;
 	int styled;
+	int command_hint;
 	struct nt_component_state *frame;
 };
 
@@ -243,9 +246,10 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 	const struct nt_view_options editor_options = {.max_height = 6};
 	struct nt_view *editor = nt_text_field_add(
 		builder, composer->input, &(struct nt_text_field_options){.limit = 1024u * 1024u,
-			.placeholder = "Ask morph anything, or / for commands"},
+			.placeholder = CLI_COMPOSER_PLACEHOLDER},
 		&editor_options);
 	composer->editor = editor;
+	composer->command_hint = 1;
 	if (editor) {
 		nt_builder_fail(builder, nt_text_field_set_multiline(editor, 1));
 		if (styled)
@@ -258,6 +262,23 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 
 	*editor_borrow = editor;
 	return view;
+}
+
+int cli_composer_set_command_hint(struct nt_view *view, int visible)
+{
+	if (!view || view->type != &cli_composer_class)
+		return NB_ERR_INVAL;
+
+	struct cli_composer *composer = (struct cli_composer *)view;
+	if (composer->command_hint == visible)
+		return 0;
+
+	int rc = nt_text_field_set_placeholder(composer->editor,
+		visible ? CLI_COMPOSER_PLACEHOLDER : "Ask morph anything...");
+	if (!rc)
+		composer->command_hint = visible;
+
+	return rc;
 }
 
 int cli_composer_set_marker(struct nt_view *view, const char *text, struct nt_text_style style)

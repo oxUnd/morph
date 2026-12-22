@@ -1,19 +1,12 @@
 #include "sapi/cli/components/banner.h"
 #include "sapi/cli/adapters/media/asset.h"
 #include "sapi/cli/components/report.h"
-#include "sapi/cli/components/shortcut_hint.h"
 #include "sapi/cli/application.h"
 #include "sapi/cli/presentation/banner.h"
 #include "sapi/cli/presentation/output.h"
 #include <nb/cleanup.h>
 #include <nb/err.h>
 #include <nothing/tui/views/image_view.h>
-
-#if defined(_WIN32) || defined(__CYGWIN__)
-#define CLI_BANNER_PASTE_IMAGE_HINT "Ctrl+Alt+V Paste image"
-#else
-#define CLI_BANNER_PASTE_IMAGE_HINT "Ctrl+Cmd+V Paste image"
-#endif
 
 struct cli_banner {
 	struct cli_report report;
@@ -89,14 +82,6 @@ struct nt_view *cli_banner_add(struct nt_builder *builder, struct nt_view *paren
 		.padding = {.left = CLI_BANNER_PADDING, .right = CLI_BANNER_PADDING}};
 	nt_builder_fail(builder, nt_view_set_options(banner->report.text, &gutters));
 	banner->logo = cli_banner_logo_add_borrow(builder, &banner->report.base, ctx);
-	banner->report.footer = cli_shortcut_hint_add(builder, &banner->report.base,
-		"Enter Send   Ctrl+J New line   Esc Cancel   " CLI_BANNER_PASTE_IMAGE_HINT,
-		&(struct nt_view_options){.width = NT_FILL, .max_width = 80,
-			.margin = {.top = 1, .bottom = 1},
-			.padding = {.left = CLI_BANNER_PADDING, .right = CLI_BANNER_PADDING}});
-	if (banner->report.footer)
-		nt_builder_fail(builder, cli_shortcut_hint_set_wrap_mode(
-			banner->report.footer, NT_TEXT_WRAP_WORD));
 
 	return &banner->report.base;
 }

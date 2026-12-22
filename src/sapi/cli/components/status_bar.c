@@ -1,5 +1,6 @@
 #include "sapi/cli/components/status_bar.h"
 
+#include "sapi/cli/components/shortcut_hint.h"
 #include "sapi/cli/presentation/style.h"
 #include "terminal/text.h"
 #include <nb/cleanup.h>
@@ -7,7 +8,10 @@
 #include <nb/str.h>
 #include <nb/utf8.h>
 #include <nothing/tui/controls/button.h>
+#include <nothing/tui/theme.h>
+#include <nothing/tui/views/card_view.h>
 #include <nothing/tui/views/label.h>
+#include <nothing/tui/views/scroll_view.h>
 #include <nothing/tui/views/stack_view.h>
 
 #include <string.h>
@@ -15,8 +19,13 @@
 struct cli_status_bar {
 	struct nt_stack_view base;
 	struct nt_view *prefix, *permission, *leading, *button, *caption, *trailing, *extra;
-	struct nt_view *session;
+	struct nt_view *session, *tips, *shortcuts;
 	int styled;
+};
+
+enum {
+	CLI_STATUS_BAR_TIPS_WIDTH = 3,
+	CLI_STATUS_BAR_SHORTCUTS_WIDTH = 6,
 };
 
 static const struct nt_view_class cli_status_bar_class = {
@@ -159,7 +168,7 @@ struct nt_view *cli_status_bar_add(struct nt_builder *builder, struct nt_view *p
 		button.style.attributes = NT_STYLE_UNDERLINE;
 	}
 
-	bar->button = nt_button_add(builder, row, "MCP", 0, &button);
+	bar->button = nt_button_add(builder, row, "MCP", CLI_STATUS_BAR_MCP, &button);
 	bar->caption = nt_label_add(builder, bar->button, "MCP",
 		&(struct nt_view_options){.width = NT_FILL, .height = 1});
 	bar->trailing = nt_label_add(builder, row, "", &label);
@@ -169,8 +178,17 @@ struct nt_view *cli_status_bar_add(struct nt_builder *builder, struct nt_view *p
 			(struct nt_color){NT_COLOR_INDEXED, CLI_STATUS_SESSION_INDEX};
 
 	bar->session = nt_label_add(builder, row, "", &session);
+	nt_view_add(builder, row, &nt_view_base_class, &(struct nt_view_options){.grow = 1});
+	bar->tips = nt_button_add(builder, row, "?", CLI_STATUS_BAR_TIPS,
+		&(struct nt_view_options){.width = CLI_STATUS_BAR_TIPS_WIDTH, .height = 1});
+	bar->shortcuts = nt_button_add(builder, row, "", CLI_STATUS_BAR_SHORTCUTS,
+		&(struct nt_view_options){.width = CLI_STATUS_BAR_SHORTCUTS_WIDTH, .height = 1});
+	cli_shortcut_hint_add(builder, bar->shortcuts, "Ctrl+K",
+		&(struct nt_view_options){.width = NT_FILL, .height = 1});
 	bar->extra = nt_label_add(builder, root, "", &label);
 	if (!nt_builder_error(builder)) {
+		nt_builder_fail(builder, nt_view_set_focusable(bar->tips, 0));
+		nt_builder_fail(builder, nt_view_set_focusable(bar->shortcuts, 0));
 		nt_builder_fail(builder, nt_label_set_opaque(bar->caption, 1));
 		nt_builder_fail(builder, nt_view_set_selectable(bar->caption, 0));
 		nt_builder_fail(builder, nt_label_set_opaque(bar->permission, styled));
@@ -190,6 +208,112 @@ struct nt_view *cli_status_bar_add(struct nt_builder *builder, struct nt_view *p
 
 	bar->styled = styled;
 	return nt_builder_error(builder) ? NULL : root;
+}
+
+int cli_status_bar_fit(struct nt_view *view, int columns, int *content_columns)
+{
+	if (!view || view->type != &cli_status_bar_class || !content_columns)
+		return NB_ERR_INVAL;
+
+	struct cli_status_bar *bar = (struct cli_status_bar *)view;
+	int tips = columns >= 24;
+	int shortcuts = columns >= 60;
+	int rc = nt_view_set_hidden(bar->tips, !tips);
+	if (!rc)
+		rc = nt_view_set_hidden(bar->shortcuts, !shortcuts);
+
+	*content_columns = columns - (tips ? CLI_STATUS_BAR_TIPS_WIDTH : 0)
+		- (shortcuts ? CLI_STATUS_BAR_SHORTCUTS_WIDTH : 0);
+	return rc;
+}
+
+static struct nt_text_style cli_status_bar_tips_border(void *data, int row, int height)
+{
+	struct nt_view *card = data;
+	(void)row;
+	(void)height;
+	struct nt_text_style style = nt_theme_style(nt_view_theme(card), NT_THEME_BORDER,
+		NT_VISUAL_NORMAL);
+	style.background = nt_view_options(card).style.background;
+	return style;
+}
+
+static int cli_status_bar_hover(void *data, const struct nt_view_event *event)
+{
+	(void)data;
+	struct nt_text_style style = nt_view_options(event->current).style;
+	style.attributes = event->type == NT_VIEW_EVENT_MOUSE_ENTER ? NT_STYLE_UNDERLINE : 0;
+	return nt_view_set_style(event->current, style);
+}
+
+struct nt_view *cli_status_bar_tips_add(struct nt_builder *builder, struct nt_view *parent,
+	int styled)
+{
+	static const struct {
+		const char *command, *description;
+	} commands[] = {
+		{"/help", "See all commands"},
+		{"/resume", "Resume a chat"},
+		{"/skills", "Browse skills"},
+		{"/agents", "View sub-agents"},
+	};
+	struct nt_text_style style = {0}, command = {0};
+	if (styled) {
+		style.background = (struct nt_color){NT_COLOR_INDEXED, CLI_FLOAT_BACKGROUND_INDEX};
+		command.foreground = (struct nt_color){NT_COLOR_INDEXED, CLI_COMMAND_INDEX};
+	}
+
+	struct nt_view *card = nt_card_view_add(builder, parent, "Tips",
+		&(struct nt_view_options){.position = NT_VIEW_POSITION_ABSOLUTE,
+			.anchor = NT_ANCHOR_BOTTOM_RIGHT, .x = -1, .width = 33,
+			.max_width = NT_PERCENT(94), .max_height = NT_PERCENT(100),
+			.style = style});
+	if (!card)
+		return NULL;
+
+	nt_builder_fail(builder,
+		nt_card_view_set_row_style(card, cli_status_bar_tips_border, card));
+	struct nt_view *scroll = nt_scroll_view_add(builder, card,
+		&(struct nt_view_options){.max_height = 6});
+	if (!scroll)
+		return NULL;
+
+	nt_builder_fail(builder, nt_view_set_focusable(scroll, 0));
+	nt_builder_fail(builder, nt_scroll_view_follow(scroll, 0));
+	struct nt_view *body = nt_column_add(builder, scroll, 0,
+		&(struct nt_view_options){.width = NT_FILL});
+	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+		struct nt_view *row = nt_row_add(builder, body, 1, NULL);
+		struct nt_view *button = nt_button_add(builder, row, commands[i].command, 0,
+			&(struct nt_view_options){.width = 9, .height = 1, .padding = {.left = 1}});
+		if (!button)
+			return NULL;
+
+		/* Cover the native button's terminal background with the card color. */
+		struct nt_view *caption = nt_label_add(builder, button, commands[i].command,
+			&(struct nt_view_options){.width = NT_FILL, .height = 1, .style = command});
+		if (!caption)
+			return NULL;
+
+		nt_builder_fail(builder, nt_label_set_opaque(caption, 1));
+		nt_builder_fail(builder, nt_view_set_selectable(caption, 0));
+		nt_builder_fail(builder, nt_view_set_focusable(button, 0));
+		if (!nt_view_on(caption, NT_VIEW_EVENT_MOUSE_ENTER, cli_status_bar_hover, NULL) ||
+		    !nt_view_on(caption, NT_VIEW_EVENT_MOUSE_LEAVE, cli_status_bar_hover, NULL))
+			nt_builder_fail(builder, NB_ERR_NOMEM);
+
+		struct nt_view *label = nt_label_add(builder, row, commands[i].description,
+			&(struct nt_view_options){.width = NT_FILL});
+		if (label)
+			nt_builder_fail(builder, nt_label_set_wrap_mode(label, NT_TEXT_WRAP_WORD));
+	}
+
+	struct nt_view *hint = cli_shortcut_hint_add(builder, body, "Ctrl+K shortcuts   Esc close",
+		&(struct nt_view_options){.margin = {.top = 1, .left = 1}});
+	if (hint)
+		nt_builder_fail(builder, cli_shortcut_hint_set_wrap_mode(hint, NT_TEXT_WRAP_WORD));
+
+	return nt_builder_error(builder) ? NULL : card;
 }
 
 int cli_status_bar_set_text(struct nt_view *view, const char *text, const char *session)

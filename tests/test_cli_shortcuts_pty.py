@@ -51,6 +51,12 @@ def check_slash_completion(terminal):
         assert frame.splitlines()[:row] == history, frame
 
 
+def click_status(terminal, label):
+    row = terminal.screen.lines
+    column = terminal.screen.display[-1].rindex(label) + 1
+    terminal.send(f'\x1b[<0;{column};{row}M\x1b[<0;{column};{row}m')
+
+
 def check_chat(driver):
     for width in (120, 80, 60):
         with tempfile.TemporaryDirectory(prefix='morph-shortcuts-') as temp:
@@ -62,8 +68,8 @@ def check_chat(driver):
             try:
                 terminal.wait_for_composer()
                 row = next(i for i, line in enumerate(terminal.screen.display)
-                           if 'Workspace' in line)
-                column = terminal.screen.display[row].index('Workspace')
+                           if '·  pty-test' in line)
+                column = terminal.screen.display[row].index('pty-test')
                 terminal.send(f'\x1b[<0;{column + 1};{row + 1}M'
                               f'\x1b[<0;{column + 1};{row + 1}m')
                 terminal.send('Z_FOCUS中文🙂')
@@ -72,6 +78,16 @@ def check_chat(driver):
                 check_slash_completion(terminal)
                 terminal.send('shortcut draft中文🙂 tail\x1b[D')
                 cursor = (terminal.screen.cursor.x, terminal.screen.cursor.y)
+                click_status(terminal, '?')
+                assert '┌ Tips ' in display(terminal), display(terminal)
+                terminal.send('\x1b')
+                assert '┌ Tips ' not in display(terminal), display(terminal)
+                assert (terminal.screen.cursor.x, terminal.screen.cursor.y) == cursor
+                click_status(terminal, 'Ctrl+K')
+                assert 'Keyboard shortcuts' in display(terminal), display(terminal)
+                terminal.send('\x1b')
+                assert 'Keyboard shortcuts' not in display(terminal), display(terminal)
+                assert (terminal.screen.cursor.x, terminal.screen.cursor.y) == cursor
                 shortcut(terminal, 'Complete slash', 'Tab', 'Complete slash command')
                 shortcut(terminal, 'Ctrl+T', 'Ctrl+T', 'Toggle turn details')
                 image_key = 'Ctrl+Alt+V' if sys.platform in ('win32', 'cygwin') else 'Ctrl+Cmd+V'

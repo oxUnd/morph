@@ -26,7 +26,9 @@ def wait_for(terminal, predicate, timeout=8):
 
 
 def chat_visible(terminal):
-    return any(row.lstrip().startswith('morph ·') for row in terminal.screen.display)
+    # The optional product prefix drops out before the status controls on narrow screens.
+    footer = terminal.screen.display[-1]
+    return 'perm: ' in footer and footer.rstrip().endswith('? Ctrl+K')
 
 
 def was_visible(terminal, text):

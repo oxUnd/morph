@@ -13,6 +13,12 @@ import time
 from test_cli_pty import Terminal
 
 
+EMPTY_TITLE = 'Try asking'
+EXAMPLES = ('How does this project start up?', 'Review my changes for bugs.',
+            'Run the tests and fix any failures.')
+COMMANDS = ('/help', '/resume', '/skills', '/agents')
+
+
 class StartupModel(http.server.BaseHTTPRequestHandler):
     requests = []
     mcp_methods = []
@@ -81,20 +87,60 @@ def wait_for(terminal, predicate):
     raise AssertionError('\n'.join(terminal.screen.display))
 
 
-def check_empty_actions(terminal):
-    wait_for(terminal, lambda: 'Start a new task' in '\n'.join(terminal.screen.display))
-    actions = (('/help', 'Explore commands'), ('/resume', 'Continue a previous'),
-               ('/skills', 'Browse available'), ('/agents', 'View your sub-agents'))
+def click(terminal, row, text):
+    column = terminal.screen.display[row].rindex(text) + 1
+    terminal.child.send(f'\x1b[<0;{column};{row + 1}M\x1b[<0;{column};{row + 1}m')
+
+
+def assert_tips_background(terminal, color):
+    screen = terminal.screen
+    top = next(y for y, row in enumerate(screen.display) if '┌ Tips ' in row)
+    left = screen.display[top].index('┌ Tips ')
+    right = screen.display[top].index('┐', left)
+    bottom = next(y for y in range(top + 1, screen.lines) if screen.buffer[y][left].data == '└')
+    expected = '303030' if color else 'default'
+    for y in range(top, bottom + 1):
+        for x in range(left, right + 1):
+            cell = screen.buffer[y][x]
+            assert cell.bg == expected, (y, x, cell, screen.display[y])
+
+
+def check_empty_actions(terminal, *, color):
+    wait_for(terminal, lambda: EMPTY_TITLE in '\n'.join(terminal.screen.display))
+    rows = terminal.screen.display
+    title = next(i for i, row in enumerate(rows) if EMPTY_TITLE in row)
+    assert not rows[title + 1].strip(), rows
+    example_rows = range(title + 2, title + 2 + len(EXAMPLES))
+    for row, text in zip(example_rows, EXAMPLES):
+        assert rows[row].strip() == '· ' + text, rows
+    assert not rows[-2].strip(), rows
+    assert rows[-3][2:].rstrip() == 'Ask morph anything...', rows
+    assert 'perm: ' in rows[-1], rows
+    assert rows[-1].rstrip().endswith('? Ctrl+K' if terminal.screen.columns >= 60 else '?'), rows
+    assert not any(command in '\n'.join(rows) for command in COMMANDS), rows
+
     with StartupModel.lock:
         requests = len(StartupModel.requests)
-    for command, description in actions:
-        rows = terminal.screen.display
-        row = next(i for i, text in enumerate(rows) if description in text)
-        column = rows[row].index(command) + 1
-        terminal.send(f'\x1b[<0;{column};{row + 1}M\x1b[<0;{column};{row + 1}m')
-        wait_for(terminal, lambda: any(text.startswith(('› ', '> ')) and command in text
-                                      for text in terminal.screen.display))
-        assert 'Start a new task' in '\n'.join(terminal.screen.display)
+    for row, text in zip(example_rows, EXAMPLES):
+        click(terminal, row, text)
+        wait_for(terminal, lambda: terminal.screen.display[-3].rstrip() in
+                 ('› ' + text, '> ' + text))
+        assert EMPTY_TITLE in terminal.screen.display[title]
+        if text == EXAMPLES[0]:
+            terminal.child.send(' Why?')
+            wait_for(terminal, lambda: text + ' Why?' in terminal.screen.display[-3])
+            click(terminal, row, '·')
+            wait_for(terminal, lambda: terminal.screen.display[-3].rstrip() in
+                     ('› ' + text, '> ' + text))
+    for text in COMMANDS:
+        click(terminal, len(rows) - 1, '?')
+        wait_for(terminal, lambda: any('See all commands' in r for r in terminal.screen.display))
+        assert_tips_background(terminal, color)
+        row = next(i for i, r in enumerate(terminal.screen.display) if text in r and '│' in r)
+        click(terminal, row, text)
+        wait_for(terminal, lambda: terminal.screen.display[-3].rstrip() in
+                 ('› ' + text, '> ' + text) and
+                 not any('See all commands' in r for r in terminal.screen.display))
     with StartupModel.lock:
         assert len(StartupModel.requests) == requests, 'empty action executed a model request'
     terminal.send('\x15')
@@ -105,9 +151,9 @@ def check_help_position(terminal, start, title_row):
     assert frames, 'expected a published terminal update'
     for frame, _ in frames:
         rows = frame.splitlines()
-        assert [i for i, row in enumerate(rows) if 'Start a new task' in row] == [title_row], frame
+        assert [i for i, row in enumerate(rows) if EMPTY_TITLE in row] == [title_row], frame
     rows = terminal.screen.display
-    assert rows[title_row].strip() == 'Start a new task', '\n'.join(rows)
+    assert rows[title_row].strip() == EMPTY_TITLE, '\n'.join(rows)
     assert rows[-3].startswith(('› ', '> ')), '\n'.join(rows)
 
 
@@ -118,7 +164,7 @@ def check_new_session_layout(terminal, columns):
     terminal.screen.resize(lines=62, columns=columns)
     wait_for(terminal, lambda: terminal.screen.display[-3].startswith(('› ', '> ')))
     startup_row = next(i for i, row in enumerate(terminal.screen.display)
-                       if 'Start a new task' in row)
+                       if EMPTY_TITLE in row)
     for command, name, title_row in (('/new', 'First', startup_row), ('/new', 'Next', 1),
                                      ('/n', 'Alias', 1)):
         start = len(terminal.published_frames)
@@ -168,7 +214,7 @@ auto_connect = true
 '''
                 terminal = Terminal(binary, directory, server.server_port,
                                     hooks_enabled=False, production=True,
-                                    extra_env={'MORPH_DEBUG': '1'},
+                                    extra_env={'MORPH_DEBUG': '1', 'NO_COLOR': ''},
                                     extra_config=mcp_config)
                 database = directory / 'home/.morph/data.db'
                 try:
@@ -189,7 +235,7 @@ auto_connect = true
                     assert 'src/mcp/mcp_protocol.c:' in log, log[-3000:]
                     screen = terminal.snapshot(f'empty startup at {columns} columns')
                     assert '0 / 128k' in screen, screen
-                    check_empty_actions(terminal)
+                    check_empty_actions(terminal, color=True)
                     terminal.send('unsent startup draft')
                     terminal.send('\x1b[O')
                     terminal.pump(2.2)
@@ -204,7 +250,9 @@ auto_connect = true
                         assert time.monotonic() < deadline, terminal.raw[-4000:]
                         terminal.pump(.1)
                     terminal.pump(1.2)
-                    assert 'Start a new task' not in '\n'.join(terminal.screen.display)
+                    assert EMPTY_TITLE not in '\n'.join(terminal.screen.display)
+                    assert terminal.screen.display[-1].rstrip().endswith('? Ctrl+K')
+                    assert 'or / for commands' in terminal.screen.display[-3]
                     with sqlite3.connect(database) as db:
                         assert db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0] == 1
                         assert db.execute("SELECT COUNT(*) FROM messages WHERE role='user'"
@@ -226,12 +274,14 @@ auto_connect = true
                         wait_for(terminal, lambda: 'created and switched to session: new_' in
                                  '\n'.join(terminal.screen.display))
                         check_help_position(terminal, start, 1)
-                        check_empty_actions(terminal)
-                        assert '\n'.join(terminal.screen.display).count('Start a new task') == 1
+                        check_empty_actions(terminal, color=True)
+                        assert '\n'.join(terminal.screen.display).count(EMPTY_TITLE) == 1
                     terminal.send(f'/switch {original_id}\r')
                     wait_for(terminal, lambda: 'EMPTY_SESSION_FIRST_TURN_OK' in
                              '\n'.join(terminal.screen.display))
-                    assert 'Start a new task' not in '\n'.join(terminal.screen.display)
+                    assert EMPTY_TITLE not in '\n'.join(terminal.screen.display)
+                    assert terminal.screen.display[-1].rstrip().endswith('? Ctrl+K')
+                    assert 'or / for commands' in terminal.screen.display[-3]
                     terminal.send('/quit\r')
                     terminal.child.expect(__import__('pexpect').EOF, timeout=10)
                     terminal.child.close()
@@ -246,12 +296,28 @@ auto_connect = true
                 terminal.child.setwinsize(24, 60)
                 terminal.screen.resize(lines=24, columns=60)
                 terminal.wait_for_composer()
-                check_empty_actions(terminal)
+                check_empty_actions(terminal, color=False)
                 check_new_session_layout(terminal, 60)
-                row = next(i for i, text in enumerate(terminal.screen.display)
-                           if 'Explore commands' in text)
-                assert all(cell.fg == 'default' and cell.bg == 'default'
-                           for cell in terminal.screen.buffer[row].values())
+                terminal.child.setwinsize(48, 40)
+                terminal.screen.resize(lines=48, columns=40)
+                wait_for(terminal, lambda: terminal.screen.display[-1].rstrip().endswith('?'))
+                check_empty_actions(terminal, color=False)
+                for i, row in enumerate(terminal.screen.display):
+                    if row.strip().startswith('· ') or 'perm: ' in row:
+                        assert all(cell.fg == 'default' and cell.bg == 'default'
+                                   for cell in terminal.screen.buffer[i].values())
+                terminal.send('keep my draft')
+                for height, width in ((24, 23), (24, 24), (24, 40), (24, 59), (24, 60),
+                                      (11, 60), (12, 80)):
+                    terminal.child.setwinsize(height, width)
+                    terminal.screen.resize(lines=height, columns=width)
+                    wait_for(terminal, lambda: terminal.screen.display[-3].rstrip() ==
+                             '> keep my draft' and terminal.screen.cursor.y == height - 3
+                             and ('Ctrl+K' in terminal.screen.display[-1]) == (width >= 60)
+                             and ('?' in terminal.screen.display[-1]) == (width >= 24))
+                    assert not terminal.screen.display[-2].strip(), terminal.screen.display
+                    assert 'perm: ' in terminal.screen.display[-1], terminal.screen.display
+                terminal.send('\x15')
                 terminal.send('/quit\r')
                 terminal.child.expect(__import__('pexpect').EOF, timeout=10)
                 terminal.child.close()

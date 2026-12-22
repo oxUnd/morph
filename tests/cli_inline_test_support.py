@@ -6,7 +6,8 @@ import time
 def is_empty_composer(row):
     """Recognize an empty editor with its optional placeholder, not chat input."""
     return row.split('Ctrl+T transcript', 1)[0].strip() in (
-        '>', '›', '> Ask morph anything, or / for commands',
+        '>', '›', '> Ask morph anything...', '› Ask morph anything...',
+        '> Ask morph anything, or / for commands',
         '› Ask morph anything, or / for commands')
 
 

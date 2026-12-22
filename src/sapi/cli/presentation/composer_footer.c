@@ -133,7 +133,7 @@ static int cli_composer_footer_session(const struct session *session, size_t ava
 static int cli_composer_footer_identity(struct cli_application *ctx, const struct session *session,
 				       size_t remaining, nb_buf *text)
 {
-	size_t model_width = remaining / 3;
+	size_t model_width = (remaining + 2) / 3;
 	if (model_width > 24)
 		model_width = 24;
 

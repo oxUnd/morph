@@ -451,16 +451,26 @@ a user message.
 The editable composer uses a separate prompt marker beside the text field.
 The outer input view paints the full gray background, including the marker
 column on continuation rows; child views inherit that background.
-Wrapped input aligns with the text field. When empty, the field shows
-`Ask morph anything, or / for commands`; the placeholder is not submitted.
+Wrapped input aligns with the text field. The placeholder reads
+`Ask morph anything...` in an empty conversation and
+`Ask morph anything, or / for commands` after the first message.
+It is never submitted.
 
 ## Empty conversations
 
-In the CLI, `/new` and `/n` show **Start a new task** at the top of the
-conversation, below any startup banner. The confirmation stays near the
-composer. If space runs out, the help scrolls with the conversation.
-Click `/help`, `/resume`, `/skills` or `/agents` to fill the composer without
-running the command. The first message hides the help.
+The interactive CLI opens with the version, workspace and model. At startup
+and after `/new` or `/n`, type a coding question directly or click a suggestion
+under **Try asking**. Click `?` on the right of the status bar to open Tips
+with `/help`, `/resume`, `/skills` and `/agents`. Clicking a suggestion or
+command fills the composer for editing. Press Enter to submit.
+
+Press Esc to dismiss Tips and keep your draft. Click `Ctrl+K` next to `?`
+or press Ctrl+K to search keyboard shortcuts. The status bar hides the
+Ctrl+K hint below 60 columns and the Tips button below 24 columns.
+The keyboard shortcut remains available.
+
+The session confirmation stays near the composer. On short screens the
+examples scroll with the conversation. The first message hides the examples.
 
 ## Multi-agent CLI
 

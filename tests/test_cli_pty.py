@@ -273,7 +273,9 @@ def main():
             assert 'ctx 0 / 128k · 0 cr' in rows[prompt_row + 2], idle
             assert 'morph · pty-test' in rows[prompt_row + 2], idle
             assert terminal.screen.buffer[prompt_row][0].bg == '3a3a3a', idle
-            assert Path(temp).name in rows[prompt_row + 2], idle
+            assert rows[prompt_row + 2].rstrip().endswith('? Ctrl+K'), idle
+            assert Path(temp).name in rows[2], idle
+            assert Path(temp).name[-12:] in rows[prompt_row + 2], idle
             terminal.send('idle 中文 draft')
             terminal.pump(.3)
             before = len(terminal.raw)

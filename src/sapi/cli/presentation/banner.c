@@ -90,7 +90,7 @@ static size_t cli_banner_text(struct cli_application *ctx, const char *text, siz
 }
 
 static void cli_banner_header(struct cli_application *ctx, size_t width, size_t padding,
-			      int retained_logo)
+			      int retained_logo, int compact)
 {
 	const char *version = "v" MORPH_VERSION;
 	size_t version_width = nb_utf8_width_cstr(version);
@@ -109,12 +109,15 @@ static void cli_banner_header(struct cli_application *ctx, size_t width, size_t 
 	cli_output_printf(ctx, CLI_COMMAND_COLOR ANSI_BOLD);
 	used += cli_banner_text(ctx, "morph", width - used, 0);
 	cli_output_printf(ctx, ANSI_RESET);
-	if (width >= used + version_width + 2) {
-		cli_banner_spaces(ctx, width - used - version_width);
+	if (width >= used + version_width + (compact ? 1u : 2u)) {
+		cli_banner_spaces(ctx, compact ? 1 : width - used - version_width);
 		cli_output_printf(ctx, CLI_BANNER_MUTED "%s" ANSI_RESET, version);
 	}
 
 	cli_output_putchar(ctx, '\n');
+	if (compact)
+		return;
+
 	cli_banner_spaces(ctx, padding);
 	cli_output_printf(ctx, CLI_BANNER_RULE);
 	for (size_t column = 0; column < width; column++)
@@ -191,8 +194,39 @@ static void cli_banner_hints(struct cli_application *ctx, const struct cli_banne
 	cli_output_putchar(ctx, '\n');
 }
 
+static void cli_banner_context(struct cli_application *ctx, const char *directory,
+	const char *model, size_t width)
+{
+	const char *separator = "  ·  ";
+	size_t gap = nb_utf8_width_cstr(separator);
+	size_t path_width = nb_utf8_width_cstr(directory);
+	size_t model_width = nb_utf8_width_cstr(model);
+
+	cli_output_printf(ctx, CLI_BANNER_MUTED);
+	if (width < gap + 12) {
+		cli_banner_text(ctx, directory, width, 1);
+		cli_output_putchar(ctx, '\n');
+		cli_banner_text(ctx, model, width, 0);
+	} else {
+		size_t available = width - gap;
+		if (path_width + model_width > available) {
+			size_t reserved = path_width < available / 2 ? path_width : available / 2;
+			if (model_width > available - reserved)
+				model_width = available - reserved;
+
+			path_width = available - model_width;
+		}
+
+		cli_banner_text(ctx, directory, path_width, 1);
+		cli_output_printf(ctx, "%s", separator);
+		cli_banner_text(ctx, model, model_width, 0);
+	}
+
+	cli_output_printf(ctx, ANSI_RESET "\n");
+}
+
 static int cli_banner_format(struct cli_application *ctx, const char *model, const char *directory,
-			     size_t width, size_t padding, int retained_logo, int shortcuts)
+			     size_t width, size_t padding, int retained_logo, int plain)
 {
 	static const struct cli_banner_hint commands[] = {
 		{"/help", "Commands"},
@@ -226,7 +260,13 @@ static int cli_banner_format(struct cli_application *ctx, const char *model, con
 		return NB_ERR_NOMEM;
 
 	cli_output_putchar(ctx, '\n');
-	cli_banner_header(ctx, width, padding, retained_logo);
+	cli_banner_header(ctx, width, padding, retained_logo, !plain);
+	if (!plain) {
+		cli_banner_context(ctx, safe_directory, safe_model, width);
+		return 0;
+	}
+
+	/* A plain terminal has no interactive status bar or shortcut popup. */
 	if (width >= CLI_BANNER_SPLIT_WIDTH) {
 		size_t left = width - CLI_BANNER_ACTION_WIDTH - CLI_BANNER_COLUMN_GAP;
 
@@ -255,11 +295,9 @@ static int cli_banner_format(struct cli_application *ctx, const char *model, con
 				 padding, CLI_COMMAND_COLOR);
 	}
 
-	if (shortcuts) {
-		cli_output_putchar(ctx, '\n');
-		cli_banner_hints(ctx, keys, sizeof(keys) / sizeof(keys[0]), width, padding, "");
-		cli_output_putchar(ctx, '\n');
-	}
+	cli_output_putchar(ctx, '\n');
+	cli_banner_hints(ctx, keys, sizeof(keys) / sizeof(keys[0]), width, padding, "");
+	cli_output_putchar(ctx, '\n');
 
 	return 0;
 }

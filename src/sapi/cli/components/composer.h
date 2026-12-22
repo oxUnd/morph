@@ -11,6 +11,7 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *, struct nt_view *par
 					struct cli_composer_model *, int styled,
 					struct nt_view **editor_borrow);
 int cli_composer_set_marker(struct nt_view *, const char *, struct nt_text_style);
+int cli_composer_set_command_hint(struct nt_view *, int visible);
 int cli_composer_update(struct nt_view *, int64_t now_ms);
 /* Preserve editable rows before shrinking the component's own spacing.
  * A preceding history separator replaces this component's leading margin. */

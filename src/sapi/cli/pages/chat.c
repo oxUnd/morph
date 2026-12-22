@@ -79,6 +79,7 @@
 #include <nothing/tui/controls/button.h>
 #include <nothing/tui/controls/list_view.h>
 #include <nothing/tui/controls/text_field.h>
+#include <nothing/tui/key_help.h>
 #include <nothing/tui/keymap.h>
 #include <nothing/tui/shortcut.h>
 #include <nothing/tui/terminal.h>
@@ -136,7 +137,7 @@ struct cli_chat_page {
 	struct nt_view *panel_host, *output_container, *overlay_host;
 	struct cli_chat_panel *panel;
 	struct cli_chat_overlay *overlay;
-	int overlay_height;
+	int overlay_height, tips_open;
 	struct nt_view *stream_view, *output_view, *queue, *jobs, *agents;
 	struct nt_view *last_assistant, *command_group, *command_tail, *pending_agent_wait;
 	char *command_input;
@@ -186,24 +187,21 @@ struct cli_chat_session_state {
 static int cli_chat_page_footer(struct cli_chat_page *page, int columns);
 static int cli_chat_update_activity(struct cli_chat_page *, int, int64_t);
 
-static const struct cli_empty_state_action cli_chat_empty_actions[] = {
-	{"/help", "Explore commands and keyboard shortcuts"},
-	{"/resume", "Continue a previous conversation"},
-	{"/skills", "Browse available skills"},
-	{"/agents", "View your sub-agents"},
-};
-
-static int cli_chat_empty_activate(void *data, size_t index)
+static int cli_chat_fill_composer(void *data, const struct nt_view_event *event)
 {
 	struct cli_chat_page *page = data;
-	if (index >= sizeof(cli_chat_empty_actions) / sizeof(cli_chat_empty_actions[0]))
+	const char *text = nt_view_value_text(event->target);
+	if (!text)
 		return NB_ERR_INVAL;
 
-	int rc = nt_text_field_set_text(page->editor, cli_chat_empty_actions[index].label);
+	int rc = nt_text_field_set_text(page->editor, text);
 	if (!rc)
 		rc = nt_view_focus(page->editor);
 
-	return rc;
+	if (!rc && page->tips_open)
+		rc = cli_chat_overlay_close(cli_application_from_controller(&page->base));
+
+	return rc < 0 ? rc : NT_VIEW_EVENT_STOP;
 }
 
 static int cli_chat_empty_hidden(void *data, struct nt_value *value)
@@ -217,19 +215,19 @@ static struct nt_view *cli_chat_feed_add(struct cli_chat_page *page)
 		&(struct nt_view_options){.width = NT_FILL, .min_height = NT_PERCENT(100)});
 }
 
-static int cli_chat_add_empty(struct cli_chat_page *page, int compact)
+static int cli_chat_add_empty(struct cli_chat_page *page)
 {
 	struct cli_application *ctx = cli_application_from_controller(&page->base);
 	struct nt_view *view = cli_empty_state_add(page->builder, page->feed,
-		"Start a new task", compact ? "" : "Type a question or describe what you want to build.",
-		cli_chat_empty_actions,
-		sizeof(cli_chat_empty_actions) / sizeof(cli_chat_empty_actions[0]),
-		cli_output_color_enabled(ctx), cli_chat_empty_activate, page,
+		cli_output_color_enabled(ctx),
 		&(struct nt_view_options){.width = NT_FILL, .max_width = 76,
-			.margin = {.top = compact ? 0 : 1},
-			.padding = {.left = 2, .right = 2}});
+			.margin = {.top = 1},
+			.padding = {.left = 2}});
 	if (!view)
 		return nt_builder_error(page->builder);
+
+	if (!nt_view_on(view, NT_VIEW_EVENT_ACTIVATE, cli_chat_fill_composer, page))
+		return NB_ERR_NOMEM;
 
 	/* Keep spare rows between startup help and the first command, above the dock. */
 	struct nt_view *gap = nt_view_add(page->builder, page->feed, &nt_view_base_class,
@@ -716,7 +714,7 @@ int cli_chat_reset(struct cli_application *ctx)
 	nb_vec_clear(&page->questions);
 	int rc = nt_view_clear_children(page->feed);
 	if (!rc)
-		rc = cli_chat_add_empty(page, 0);
+		rc = cli_chat_add_empty(page);
 
 	if (!rc)
 		rc = nt_scroll_view_follow(page->scroll, 1);
@@ -904,7 +902,7 @@ int cli_chat_session_empty(struct cli_application *ctx)
 
 	page->feed = cli_chat_feed_add(page);
 	if (!rc)
-		rc = cli_chat_add_empty(page, 0);
+		rc = cli_chat_add_empty(page);
 
 	if (!nt_view_on(page->scroll, NT_VIEW_EVENT_SCROLLED, cli_chat_feed_scrolled, page))
 		return NB_ERR_NOMEM;
@@ -2337,7 +2335,7 @@ static int cli_chat_page_footer(struct cli_chat_page *page, int columns)
 	nb_buf text NB_CLEANUP(nb_buf_cleanup) = {0};
 	nb_buf session NB_CLEANUP(nb_buf_cleanup) = {0};
 	nb_buf snapshot NB_CLEANUP(nb_buf_cleanup) = {0};
-	int rc = (nb_buf_init(&text), nb_buf_reserve(&text, 128) ? 0 : NB_ERR_NOMEM);
+	int rc = cli_status_bar_fit(page->footer, columns, &columns);
 	if (!rc)
 		rc = cli_composer_footer_render(ctx, columns, &text, &session);
 
@@ -2360,12 +2358,50 @@ static int cli_chat_page_footer(struct cli_chat_page *page, int columns)
 	return rc;
 }
 
+static struct nt_view *cli_chat_tips_build(struct nt_builder *builder, struct nt_view *parent,
+	void *data)
+{
+	struct cli_application *ctx = cli_application_from_view(parent);
+	struct nt_view *card = cli_status_bar_tips_add(builder, parent,
+		cli_output_color_enabled(ctx));
+	if (card && !nt_view_on(card, NT_VIEW_EVENT_ACTIVATE, cli_chat_fill_composer, data))
+		nt_builder_fail(builder, NB_ERR_NOMEM);
+
+	return card;
+}
+
+static void cli_chat_tips_complete(struct cli_application *ctx, void *data, int result)
+{
+	struct cli_chat_page *page = data;
+	(void)ctx;
+	(void)result;
+	page->tips_open = 0;
+}
+
 static int cli_chat_footer_action(void *data, const struct nt_view_event *event)
 {
-	(void)event;
 	struct cli_chat_page *page = data;
 	struct cli_application *ctx = cli_application_from_controller(&page->base);
-	int rc = page->overlay ? cli_chat_overlay_close(ctx) : cli_mcp_status_page_show(ctx);
+	if (event->tag == CLI_STATUS_BAR_SHORTCUTS) {
+		int rc = nt_window_key_help_open(nt_application_window(&ctx->base));
+		return rc < 0 ? rc : NT_VIEW_EVENT_STOP;
+	}
+
+	if (page->panel)
+		return NT_VIEW_EVENT_STOP;
+
+	int tips = event->tag == CLI_STATUS_BAR_TIPS;
+	int toggle = page->overlay && tips == page->tips_open;
+	int rc = cli_chat_overlay_close(ctx);
+	if (rc < 0)
+		return rc;
+
+	if (!toggle && tips) {
+		rc = cli_chat_overlay_mount(ctx, cli_chat_tips_build, page, cli_chat_tips_complete);
+		page->tips_open = !rc;
+	} else if (!toggle)
+		rc = cli_mcp_status_page_show(ctx);
+
 	if (rc >= 0)
 		rc = nt_view_focus(page->editor);
 
@@ -2390,7 +2426,11 @@ static int cli_chat_page_layout(struct nt_view *view)
 
 	size_t count = nt_view_child_count(page->feed);
 	int separated = count && page->command_tail == nt_view_child(page->feed, count - 1);
-	int rc = cli_chat_dock_fit(page->dock, content.width, content.height, separated);
+	int rc = cli_composer_set_command_hint(page->composer,
+		nt_component_state_get_bool(page->has_messages));
+	if (!rc)
+		rc = cli_chat_dock_fit(page->dock, content.width, content.height, separated);
+
 	struct nt_view_size dock = {0};
 	if (!rc)
 		rc = nt_view_measure(page->dock, content.width, &dock);
@@ -2690,7 +2730,7 @@ static void cli_chat_page_build(struct nt_view_controller *controller, struct nt
 	nt_builder_fail(builder, nt_scroll_view_follow(page->scroll, 1));
 	page->feed = cli_chat_feed_add(page);
 	cli_banner_add(builder, page->feed);
-	nt_builder_fail(builder, cli_chat_add_empty(page, 1));
+	nt_builder_fail(builder, cli_chat_add_empty(page));
 	page->dock = cli_chat_dock_add(builder, root);
 	cli_chat_build_bottom_button(page, builder, page->dock, cli_output_color_enabled(ctx));
 	page->activity = cli_activity_add(builder, page->dock, cli_output_color_enabled(ctx));

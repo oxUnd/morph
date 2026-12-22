@@ -902,8 +902,9 @@ the editable input and status bar when no row remains for the summary.
 The editable composer uses a separate prompt marker beside the text field.
 The outer input view paints the full gray background, including the marker
 column on continuation rows; child views inherit that background.
-Wrapped input aligns with the text field. When empty, the field shows
-"Ask morph anything, or / for commands"; the placeholder is not submitted.
+Wrapped input aligns with the text field. The placeholder reads "Ask morph
+anything..." in an empty conversation and "Ask morph anything, or / for
+commands" after the first message. It is never submitted.
 The prompt marker is decorative and does not take keyboard focus. Shift+Tab
 can leave the editor to reach tool output links; Enter toggles a focused link.
 
@@ -913,11 +914,24 @@ in alphabetical order. For example, /per completes to /permissions, then
 /perms. Editing the text or moving the cursor ends the cycle. Candidates stay
 in the composer. Only Enter submits the command.
 
-Empty conversations show Start a new task at the top of the conversation,
-below the startup banner when present. With room to spare, /new keeps the
-help there and shows its confirmation just above the composer. On short
-screens, the help scrolls with the conversation. Click a command to fill the
-composer and press Enter to run it. The first message hides the help.
+The interactive startup banner shows the Morph version, workspace and model.
+In an empty conversation, type a question or describe a coding task in your
+own words. Under "Try asking" you'll see examples such as "Review my changes
+for bugs."
+Click an example or its dot to fill the composer. Edit the text if needed
+and press Enter to submit it.
+
+Click ? on the right of the status bar to open Tips. Click /help, /resume,
+/skills or /agents to fill the composer, then press Enter to run the command.
+Press Esc to close Tips without changing your draft.
+
+Click Ctrl+K beside ? or press Ctrl+K to search keyboard shortcuts. Below
+60 columns the status bar keeps only ? for Tips. Below 24 columns both
+controls are hidden. Ctrl+K still works at any width.
+
+With room to spare, /new keeps the examples at the top and shows its
+confirmation just above the composer. On short screens, the examples scroll
+with the conversation. The first message hides the examples.
 
 In Web Canvas, click an editable generation card to open a floating editor.
 Its text and controls stay at screen size as the board zooms. See
