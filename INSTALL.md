@@ -41,9 +41,9 @@
 
 检测操作系统、架构、可用磁盘、安装权限、包管理器，以及 `morph`、`morph-web` 的实际路径。检查 `~/.morph/config.toml` 和 `~/.morph/web/` 是否存在。只检查必要的配置项和密钥变量是否已设置，不输出密钥或整份配置。
 
-- 已有目标版本且可用，直接验收。切换版本前记录原入口和版本，备份配置，保留可回滚的安装目录。使用独立源码目录，不切换用户正在开发的工作树。
+- 已有目标版本时，跳到第 5 节检查配置并验收。切换版本前记录原入口和版本，备份配置，保留可回滚的安装目录。使用独立源码目录，不切换用户正在开发的工作树。
 - Web 已有部署时，先识别原控制器、端口、活动任务和数据路径。若有 `~/.morph/web/service`，新控制器会转交给它。旧版独立部署沿用原管理脚本，不能把旧服务的健康响应当成新版本已上线。
-- 替换已有 Web 前，确认没有正在执行的工作，停服后备份数据库和运行时数据。整套切换后端、静态资源、运行时资源和画布服务。禁止让两个后端共用同一套数据库。无法确定是否可以替换时，先让用户选择保留原服务还是升级。
+- 替换已有 Web 前，先按第 5 节核对模型和环境变量，确认没有正在执行的工作，再停服并备份数据库和运行时数据。整套切换后端、静态资源、运行时资源和画布服务。禁止让两个后端共用同一套数据库。无法确定是否可以替换时，先让用户选择保留原服务还是升级。
 - 默认只在本机回环地址提供 Web。只安装缺少的依赖，按本机权限规则处理系统级操作。不要用管理员身份运行 Morph。
 
 ## 4. 选择安装路径
@@ -58,7 +58,7 @@
 | Web | `brew install oxund/morph/morph-fastcgi` |
 | 两者 | `brew install oxund/morph/morph oxund/morph/morph-fastcgi` |
 
-**Windows x64** 的稳定版 CLI 使用 [官方 Releases](https://github.com/oxUnd/morph/releases/latest) 中的 Windows ZIP。核对随包提供的校验值，完整解压，保留目录结构，在 PowerShell 运行 `.\morph.cmd --help` 和 `.\morph.cmd setup`。安装分支版 CLI 用下节锁定源码，再按该提交的 [Cygwin 构建与打包说明](docs/windows-cygwin.md) 操作。Windows 上运行 Web 可在已有的 WSL Linux 环境内走下方源码路径，先告知用户运行位置。
+**Windows x64** 的稳定版 CLI 使用 [官方 Releases](https://github.com/oxUnd/morph/releases/latest) 中的 Windows ZIP。核对随包提供的校验值，完整解压，保留目录结构，在 PowerShell 运行 `.\morph.cmd --help`，再按第 5 节配置。安装分支版 CLI 用下节锁定源码，再按该提交的 [Cygwin 构建与打包说明](docs/windows-cygwin.md) 操作。Windows 上运行 Web 可在已有的 WSL Linux 环境内走下方源码路径，先告知用户运行位置。
 
 成功安装发行包后跳到第 5 节。其他情况走源码路径。
 
@@ -173,9 +173,14 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## 5. 配置并验证
 
-只处理用户选定的入口。保留用户的模型与提供商选择。新装时优先使用用户已指定的模型和环境变量。缺少必要信息时再询问提供商或模型，让用户在本机安全填写密钥。不要要求用户把密钥、管理员密码或登录令牌发到聊天里。
+**先开通模型，再设置环境变量，检查通过后才启动。** 只检查用户选定的入口。两者都装时，分别核对 CLI 和 Web 的配置及启动环境。
 
-如果用户已经指定模型，且目标配置文件不存在，可以直接写入最小配置。下例对应仓库 Web 控制器的默认值。使用其他提供商时，按同一提交的 [配置示例](config.toml.example) 一起调整提供商、模型、地址和变量名。配置文件仅限当前用户读写。
+### 第一步　请用户开通要用的模型
+
+保留已有配置。用户指定了模型、变量名或配置路径时，以用户的选择为准。新装时若已明确模型，可以直接写入最小配置，文件仅限当前用户读写。
+
+- **CLI** 用 `command -v morph`、`morph --help` 和 `morph --version` 核对路径和版本。默认配置为 `~/.morph/config.toml`。没有配置时运行 `morph setup`，按[配置向导](docs/setup.md)选择角色和模型，凭据来源选环境变量。可以先保存退出，向导不会验证供应商权限。Windows 使用对应的 `.\morph.cmd`。
+- **Web** 单独读取 `~/.morph/web/config.toml`，不要整份复制 CLI 配置。文件不存在且用户未指定其他模型时，先按下方默认值检查。本版 `morph-web` 会在首次启动时生成这份配置。使用其他模型时，先按[配置示例](config.toml.example)写好对应配置。
 
 ```toml
 [model.text]
@@ -185,28 +190,88 @@ api_base = "https://api.openai.com/v1"
 api_key_env = "OPENAI_API_KEY"
 ```
 
-### CLI
+按实际配置向用户列出**用途、供应商、模型或接入点 ID、环境变量名**。普通对话和编程只需文本模型 `[model.text]`。按角色要求和已启用的功能补充图像理解 `[model.vision]`、生图 `[model.image]`、视频 `[model.video]` 和音频 `[model.audio]`。跳过未选中的备选模型。
 
-1. 用 `command -v morph`、`morph --help` 和 `morph --version` 确认实际命中的版本。Windows 使用对应的 `morph.cmd`。
-2. CLI 默认读取 `~/.morph/config.toml`。还没有配置时用 `morph setup` 打开[配置向导](docs/setup.md)。向导保存后会退出，再启动 `morph` 验证交互界面。
-3. 有可用凭据且用户允许实际调用模型时，在空目录用 `morph -p "只回复 OK，不调用工具"` 验证一轮回复。实际调用可能产生费用。
+把对应的供应商入口和模型 ID 发给用户。尚未开通时，请用户在控制台为当前项目开通该模型的 API 调用权限，确认开通后再创建或选用有权限的 API Key。多个模型共用密钥时，逐个确认模型权限，变量只需设置一次。
 
-### Web
+| 本版常见配置 | 供应商入口 | 模型 ID | 环境变量 |
+| --- | --- | --- | --- |
+| Web 默认文本配置、CLI 的 OpenAI 文本预设 | [OpenAI API 平台](https://platform.openai.com/api-keys) | `gpt-4o` | `OPENAI_API_KEY` |
+| CLI 的 DeepSeek 文本预设 | [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) | `deepseek-flash` | `DEEPSEEK_API_KEY` |
+| CLI 的方舟文本预设 | [火山方舟](https://ark.volcengine.com/region:cn-beijing/openManagement) | `doubao-seed-2-0-lite-260428` | `VOLCENGINE_API_KEY` |
+| 示例配置中的生图模型 | [火山方舟](https://ark.volcengine.com/region:cn-beijing/openManagement) | `doubao-seedream-5-0-flash-260915` | `VOLCENGINE_API_KEY` |
+| 示例配置中的视频模型 | [火山方舟](https://ark.volcengine.com/region:cn-beijing/openManagement) | `doubao-seedance-2-0-mini-260615` | `VOLCENGINE_API_KEY` |
 
-1. Web 使用独立的 `~/.morph/web/config.toml`，不要整份复制 CLI 配置。首次启动时若文件不存在，控制器会创建上面的默认配置。其他模型请在启动前配置。确保启动服务的进程能读到所需变量。
-2. 运行 `morph-web start` 和 `morph-web status`。确认 nginx、canvas、fastcgi 都在运行，状态为 `healthy`。使用实际输出的地址作为 `url`，不要猜端口。直接启动 `morph-fastcgi` 无法提供浏览器页面。
-3. 用 `curl --noproxy '*' -fsS "$url/api/health"` 确认 `status` 为 `ok`。打开 `$url/` 和 `$url/signin`，确认网页和静态资源正常。源码版还要核对正在提供的入口文件与本次构建一致。
-4. 若 `setup_required` 为真，让用户在本机页面创建首个管理员账号。登录后验证能进入工作区、打开对话。用户允许时验证一轮模型回复。改配置或环境变量后，确认无活动任务再重启服务。
+火山方舟用户开通后可到 [API Key 管理](https://ark.volcengine.com/region:cn-beijing/apiKey) 创建密钥。若模型不可用，请用户选择有权调用的模型或接入点，再核对 `provider`、`model`、`api_base` 和 `api_key_env`。不要擅自替换模型。
+
+使用 Web 默认配置时，可以这样提示用户。
+
+> 你的 Web 对话配置使用 OpenAI 的 `gpt-4o`。请先确认项目已开通这个模型，再到 [OpenAI API 平台](https://platform.openai.com/api-keys) 创建或选用密钥，在本机设置 `OPENAI_API_KEY`。设置好后告诉我即可，不要把密钥发到聊天里。
+
+### 第二步　请用户在本机设置环境变量
+
+`api_key_env` 填变量名，密钥值由用户在本机输入。只补缺少的变量。下例使用 `OPENAI_API_KEY`，其他配置请替换为上一步列出的名字。不要把密钥写进命令行、聊天或安装日志，也不要让用户发送管理员密码或登录令牌。
+
+**macOS / Linux（Bash 或 Zsh）** 在启动 Morph 的终端执行，按提示输入密钥并回车，输入时不显示字符。
+
+```bash
+printf 'OpenAI API Key > ' && IFS= read -rs OPENAI_API_KEY && export OPENAI_API_KEY && printf '\n'
+```
+
+**Windows（[PowerShell 7.1+](https://learn.microsoft.com/zh-cn/powershell/module/microsoft.powershell.utility/read-host#-maskinput)）** 在准备运行 `morph.cmd` 的窗口执行。旧版 PowerShell 可通过 Windows 的用户环境变量设置后重新打开终端。
+
+```powershell
+$env:OPENAI_API_KEY = Read-Host 'OpenAI API Key' -MaskInput
+```
+
+以上命令只影响当前终端及其子进程。用户在另一个窗口设置的变量不会传回已运行的 Agent。请在同一终端完成检查和启动，或让启动进程重新加载环境。已有配置使用本地 `api_key` 时，保留原凭据来源，无需重复设置变量。
+
+### 第三步　检查通过后再启动
+
+检查每个所需的 `api_key_env` 是否已导出且非空，只报告变量名和检查结果。**缺少任意一项就暂停该入口的启动，列出缺项，等用户补齐后重新检查。** 不要打印变量值或整份环境。用户回复“已设置”后仍要实际检查。
+
+macOS / Linux 用子进程检查导出的变量。按实际配置**只选对应的命令**，检查成功才会执行 `&&` 后的启动命令。CLI 指定了其他配置时，将启动命令换成 `morph -c "$config_path"`。
+
+```bash
+# CLI
+sh -c ': "${OPENAI_API_KEY:?未设置或为空}"' && morph
+
+# Web
+sh -c ': "${OPENAI_API_KEY:?未设置或为空}"' && morph-web start
+
+# 示例：Web 对话用 OpenAI，生图用火山方舟，两项都通过后才启动
+sh -c ': "${OPENAI_API_KEY:?未设置或为空}" "${VOLCENGINE_API_KEY:?未设置或为空}"' && morph-web start
+```
+
+```powershell
+# Windows CLI
+if ([string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) {
+    throw '缺少 OPENAI_API_KEY，暂不启动'
+} else {
+    .\morph.cmd
+}
+```
+
+### 启动后验收
+
+环境变量检查只能确认进程能读到密钥。只有实际调用成功才能确认模型可用。先征得用户同意再发送测试请求，调用可能产生费用。
+
+- **CLI** 确认交互界面可以打开。用户允许时，在空目录用 `morph -p "只回复 OK，不调用工具"` 验证一轮回复。Windows 使用对应的 `morph.cmd`。
+- **Web** 运行 `morph-web status`，确认 nginx、canvas、fastcgi 都在运行，状态为 `healthy`。使用实际输出的地址作为 `url`，不要猜端口。直接启动 `morph-fastcgi` 无法提供浏览器页面。
+  1. 用 `curl --noproxy '*' -fsS "$url/api/health"` 确认 `status` 为 `ok`。打开 `$url/` 和 `$url/signin`，确认网页和静态资源正常。源码版还要核对正在提供的入口文件与本次构建一致。
+  2. 若 `setup_required` 为真，让用户在本机页面创建首个管理员账号。登录后验证能进入工作区、打开对话。用户允许时验证一轮模型回复。改配置或环境变量后，确认无活动任务再重启服务。
 
 ## 6. 排障和交付
 
 | 现象 | 处理 |
 | --- | --- |
 | 构建找不到头文件或库 | 检查 CMake ≥ 3.20、libcurl ≥ 7.85 且支持异步 DNS、libuv ≥ 1.44、GNU Readline ≥ 8，以及 Web 的 libfcgi。修正搜索路径后在独立目录重新配置 |
+| 已设置变量但检查失败 | 核对 `api_key_env` 的拼写和大小写，确认变量已导出到实际启动进程。切换终端或重启服务时重新检查 |
+| 变量检查通过但模型拒绝调用 | 根据供应商返回的错误，核对项目、密钥权限、已开通的模型或接入点 ID 以及 `api_base` |
 | Web 无法启动或返回 502 | 看 `~/.morph/web/log/fastcgi.log` 和 `nginx-error.log`，核对 nginx 配置、Unix socket、Node 和画布服务。端口被占用时让控制器自动选择空闲端口 |
 | 网页可打开但模型不回复 | 核对 Web 自己的模型配置、变量名和启动环境。直接用 `morph-web` 启动时不会自动读取 Morph.app 的钥匙串 |
 | 升级验证失败 | 停止这次启动的组件，恢复原入口和整套发行文件，验证原服务。数据库恢复遵循[维护指南](docs/web-maintenance.md)，不要用备份覆盖用户的新数据 |
 
 验证通过后，只清理本次创建的临时源码和构建目录，保留安装目录与回滚版本。
 
-最后用几行报告 **安装目标、来源和版本、启动入口、实测结果、待办事项**。源码版给出分支或标签及实际提交 SHA。Web 给出可点击的本机地址和 `morph-web start`、`morph-web status`、`morph-web stop`。区分程序已安装、服务健康、账号已初始化和模型已回复。尚未验证的步骤要明确说明原因。
+最后用几行报告 **安装目标、来源和版本、启动入口、实测结果、待办事项**。源码版给出分支或标签及实际提交 SHA。Web 启动后给出可点击的本机地址和 `morph-web start`、`morph-web status`、`morph-web stop`。区分程序已安装、服务健康、账号已初始化和模型已回复。若仍在等用户开通模型或设置变量，明确说明对应入口已安装但尚未启动，列出待开通的模型或缺少的变量名。
