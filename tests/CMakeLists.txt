@@ -110,18 +110,12 @@ set(TEST_SOURCES
 	test_utf8.cpp
 	test_kitty_protocol.cpp
 	test_fastcgi_security.cpp
-	test_fastcgi_runtime.cpp
 	test_fastcgi_admin.cpp
 	test_fastcgi_usage.cpp
 	test_fastcgi_feedback.cpp
 	test_fastcgi_shares.cpp
 	test_fastcgi_session_store.cpp
-	test_fastcgi_canvas.cpp
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/security.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/agent_bridge.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/adapters/turn_events.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/media_refs.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/session_title.c
 	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/response_feedback.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_store_lifecycle.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_models.c
@@ -142,12 +136,6 @@ set(TEST_SOURCES
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_board.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_operation.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_canvas_resources.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_tools.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_actions.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/media_info.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_run_document.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution.c
-	${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution_tools.c
 	${CMAKE_SOURCE_DIR}/src/persistence/orm/fcgi_tokens.c
 )
 
@@ -203,7 +191,21 @@ set_target_properties(morph-tests PROPERTIES
 )
 add_dependencies(morph-tests morph-data)
 if(TARGET morph-fastcgi)
-	target_sources(morph-tests PRIVATE test_fastcgi_auth.cpp
+	# The runtime bridge and Canvas execution depend on the FastCGI file services.
+	target_sources(morph-tests PRIVATE
+		test_fastcgi_auth.cpp
+		test_fastcgi_runtime.cpp
+		test_fastcgi_canvas.cpp
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/agent_bridge.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/adapters/turn_events.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/media_refs.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/presentation/session_title.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_tools.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_actions.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/media_info.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_run_document.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution_tools.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/auth.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/fcgi_io.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/handlers/files.c
@@ -217,7 +219,7 @@ if(TARGET morph-fastcgi)
 	get_directory_property(test_fcgi_libraries DIRECTORY ${CMAKE_SOURCE_DIR}/src/sapi/fastcgi
 		DEFINITION FCGI_LIBRARIES)
 	target_link_directories(morph-tests PRIVATE $<TARGET_PROPERTY:morph-fastcgi,LINK_DIRECTORIES>)
-	target_link_libraries(morph-tests PRIVATE ${test_fcgi_libraries})
+	target_link_libraries(morph-tests PRIVATE morph-canvas-layout ${test_fcgi_libraries})
 	target_include_directories(morph-tests PRIVATE
 		$<TARGET_PROPERTY:morph-fastcgi,INCLUDE_DIRECTORIES>)
 endif()
@@ -246,7 +248,6 @@ target_compile_definitions(morph-tests PRIVATE
 )
 
 target_link_libraries(morph-tests PRIVATE
-    morph-canvas-layout
 	morph-cli
 	morph-orm-fixtures
 	nothing_orm::sqlite
