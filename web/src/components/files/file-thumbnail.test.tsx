@@ -36,7 +36,9 @@ it("keeps canvas thumbnails loaded when StrictMode reattaches refs and releases 
     </StrictMode>,
   );
   await waitFor(() =>
-    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(file.stream_url),
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
+      `${file.stream_url}&thumbnail=512`,
+    ),
   );
   const image = view.container.querySelector("img");
   Object.defineProperties(image, {
@@ -104,7 +106,8 @@ it.each([
         expect.objectContaining({ url: `${file.stream_url}&version=current`, size: 256 }),
         expect.any(AbortSignal),
       );
-    } else expect(media.getAttribute("src")).toBe(`${file.stream_url}&version=current`);
+    } else
+      expect(media.getAttribute("src")).toBe(`${file.stream_url}&version=current&thumbnail=512`);
     expect(content).not.toHaveBeenCalled();
     expect(view.container.querySelector("video,audio")).toBeNull();
     enter?.([{ isIntersecting: false }] as IntersectionObserverEntry[], {} as IntersectionObserver);
@@ -171,7 +174,7 @@ it("reuses versioned Canvas images across viewport remounts and evicts the oldes
     name: "x.png",
     type: "file",
     mime: "image/png",
-    size_bytes: 3,
+    size_bytes: 4786895,
     modified_at: 1,
     stream_url: "/api/sessions/s/files/content?path=x.png",
   };
@@ -190,6 +193,10 @@ it("reuses versioned Canvas images across viewport remounts and evicts the oldes
   }
   for (const version of ["one", "two", "one", "three", "two"]) await show(version);
   expect(fetchImage).toHaveBeenCalledTimes(4);
+  expect(fetchImage).toHaveBeenCalledWith(
+    expect.stringContaining("&version=one&thumbnail=512"),
+    expect.anything(),
+  );
   expect(metadata).toHaveBeenCalledTimes(3);
   expect(create).toHaveBeenCalledTimes(4);
   expect(revoke).toHaveBeenCalledTimes(2);
@@ -222,7 +229,7 @@ it("keeps one canvas image and source through repeated intersection changes", as
     name: "art.png",
     type: "file",
     mime: "image/png",
-    size_bytes: 3,
+    size_bytes: 4786895,
     modified_at: 1,
     version: "first",
     stream_url: "/api/sessions/s/files/content?path=art.png",

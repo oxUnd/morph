@@ -742,6 +742,10 @@ export const api = {
     return buildUrl(`${path}${version ? `&version=${encodeURIComponent(version)}` : ""}`);
   },
 
+  thumbnailUrl(path: string, version: string | undefined, edge: 128 | 256 | 512 | 1024) {
+    return `${api.fileStreamUrl(path, version)}&thumbnail=${edge}`;
+  },
+
   fileContentUrl(sessionId: string, reference: FileReference, version?: string): string {
     return api.fileStreamUrl(
       `/api/sessions/${encodeURIComponent(sessionId)}/files/content?${fileQuery(reference)}`,

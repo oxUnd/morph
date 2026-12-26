@@ -75,6 +75,7 @@ set(FCGI_SOURCES
     presentation/response_feedback.c
     services/video_clip.c
     services/media_info.c
+    services/thumbnail.c
     services/input_resources.c
     services/canvas_tools.c
     services/canvas_actions.c
@@ -99,7 +100,7 @@ set(FCGI_SOURCES
 add_executable(morph-fastcgi ${FCGI_SOURCES})
 set_target_properties(morph-fastcgi PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR})
-add_dependencies(morph-fastcgi morph-data)
+add_dependencies(morph-fastcgi morph-data morph-js-runner)
 
 target_include_directories(morph-fastcgi PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -111,6 +112,7 @@ target_link_libraries(morph-fastcgi PRIVATE
     ${FCGI_LIBRARIES}
     PkgConfig::FCGI_UV
     morph-runtime
+    blake3
     morph-canvas-layout
     morph-media
     nbase::nbase

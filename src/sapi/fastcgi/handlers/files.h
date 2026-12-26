@@ -8,6 +8,7 @@
 #include <dirent.h>
 
 int fcgi_file_query_string(request_t *request,const char *name,char *out,size_t capacity);
+int fcgi_file_snapshot_changed(const struct stat *before, const struct stat *after);
 int fcgi_file_identity(nb_buf *out, const struct stat *info);
 void fcgi_directory_cleanup(DIR **directory);
 int fcgi_directory_next(DIR *directory, struct dirent **out);

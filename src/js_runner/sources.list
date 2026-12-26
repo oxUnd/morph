@@ -1,5 +1,6 @@
 main.c
 js_media.c
+thumbnail.c
 js_values.c
 js_image.c
 js_canvas.c

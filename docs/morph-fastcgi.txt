@@ -947,8 +947,8 @@ On large boards, panning and zooming reuse unchanged cards and connections.
 On your own board, Canvas hides up to 64 recently viewed image cards outside
 the viewport buffer. Returning to them reuses the same image elements. Cards
 beyond this limit are removed from the page until needed again.
-For ordinary versioned images up to 2 MiB each, Canvas also reuses preview
-URLs and up to 32 MiB of encoded image data per workspace. This limit excludes
+For versioned PNG, JPEG, GIF and WebP files, Canvas reuses thumbnail URLs
+and up to 32 MiB of encoded thumbnails per workspace. This limit excludes
 active cards and browser decoding memory. Versioned image metadata stays
 fresh for one minute. Files may load again after eviction, a version change
 or a page reload. Shared Canvas links bypass this caching.
@@ -1427,9 +1427,27 @@ player. As with images, select Generation prompt to view the recorded prompt
 for generated audio. The information icon beside the title opens audio details.
 Audio without a streaming URL uses Preview to load the player.
 
-Full previews stay collapsed until Preview is selected. Visible cards can load
-video posters, HEIC/HEIF thumbnails and PNG/JPEG/GIF/WebP thumbnails up to
-2 MiB. Larger standard images load on preview. For generated files, click
+Full previews stay collapsed until Preview is selected. Nearby cards can load
+video posters, HEIC/HEIF thumbnails and still thumbnails of PNG, JPEG, GIF
+and WebP files. Chat reply cards request a 256 px maximum edge. Files and
+personal Canvas cards request 512 px. Open Preview to see the original.
+If a thumbnail is unavailable the card keeps its file icon.
+
+GET /api/sessions/:id/files/content accepts thumbnail=128, 256, 512 or 1024.
+The same file access checks apply on every request. Install the matching
+morph-js-runner beside morph-fastcgi with libvips and WebP support. Up to two
+workers generate WebP images at quality 80, preserving aspect ratio without
+enlarging. Inputs are limited to 64 MiB and 64 million pixels. Invalid sizes
+return 400, oversized files 413 and unavailable thumbnails 422.
+
+The private <MORPH_FCGI_RUNTIME_DIR>/thumbnails cache persists across restarts.
+A bounded file version index avoids repeat hashing. Keys include the user,
+BLAKE3 content digest, edge, quality and encoder revision. Identical files
+within one account reuse thumbnails. Browsers revalidate private ETags and
+receive 304 for unchanged images. The server evicts least recently used WebP
+files when their total exceeds 1 GiB. Originals remain unchanged.
+
+For generated files, click
 Generation prompt (the question mark) to open the recorded prompt in a window
 that stays within the viewport.
 Long prompts scroll beneath the Copy and Retry controls. Copy preserves the exact

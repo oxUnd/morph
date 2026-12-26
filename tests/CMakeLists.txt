@@ -203,6 +203,7 @@ if(TARGET morph-fastcgi)
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_tools.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_actions.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/media_info.c
+		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/thumbnail.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_run_document.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution.c
 		${CMAKE_SOURCE_DIR}/src/sapi/fastcgi/services/canvas_execution_tools.c
@@ -219,7 +220,7 @@ if(TARGET morph-fastcgi)
 	get_directory_property(test_fcgi_libraries DIRECTORY ${CMAKE_SOURCE_DIR}/src/sapi/fastcgi
 		DEFINITION FCGI_LIBRARIES)
 	target_link_directories(morph-tests PRIVATE $<TARGET_PROPERTY:morph-fastcgi,LINK_DIRECTORIES>)
-	target_link_libraries(morph-tests PRIVATE morph-canvas-layout ${test_fcgi_libraries})
+	target_link_libraries(morph-tests PRIVATE blake3 morph-canvas-layout ${test_fcgi_libraries})
 	target_include_directories(morph-tests PRIVATE
 		$<TARGET_PROPERTY:morph-fastcgi,INCLUDE_DIRECTORIES>)
 endif()

@@ -5,7 +5,13 @@ import { useFileImage } from "@/hooks/use-file-image";
 import { useManagedFile } from "@/hooks/use-managed-file";
 import { useMessages, valueLabel } from "@/i18n";
 import { useFileManager } from "@/lib/file-context";
-import { type FileReference, fileKey, isHeif, type MediaInfo } from "@/lib/files";
+import {
+  type FileReference,
+  fileKey,
+  isHeif,
+  type MediaInfo,
+  supportsThumbnail,
+} from "@/lib/files";
 import { audioFormat } from "@/lib/media-info";
 import { cn, formatBytes } from "@/lib/utils";
 import { AudioFileCard } from "./audio-file-card";
@@ -78,7 +84,6 @@ export function FileMedia({
     collapseGenerated: !expanded,
     collapseImages: !expanded,
     collapseVideos: !expanded,
-    thumbnail: nearby,
     inlineAudio: true,
   });
   const file = metadata.data;
@@ -89,7 +94,7 @@ export function FileMedia({
   const cover = useFileImage(
     sessionId,
     file,
-    nearby && !nested && (video || (!!file && isHeif(file))),
+    nearby && !nested && (video || supportsThumbnail(file) || (!!file && isHeif(file))),
     "thumbnail",
   );
   const [failedCover, setFailedCover] = useState("");

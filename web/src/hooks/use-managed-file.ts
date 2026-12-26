@@ -18,7 +18,6 @@ export function useManagedFile(
     collapseGenerated?: boolean;
     collapseImages?: boolean;
     collapseVideos?: boolean;
-    thumbnail?: boolean;
     canvasFile?: CanvasFileSource;
     inlineAudio?: boolean;
   } = {},
@@ -63,10 +62,7 @@ export function useManagedFile(
     enabled:
       !streamUrl &&
       !heif &&
-      (preview ||
-        (options.thumbnail &&
-          /^image\/(png|jpeg|gif|webp)$/.test(metadata.data?.mime ?? "") &&
-          (metadata.data?.size_bytes ?? Infinity) <= 2 * 1024 * 1024)) &&
+      preview &&
       !!metadata.data &&
       metadata.data.type === "file" &&
       metadata.data.size_bytes <= PREVIEW_MAX_BYTES,

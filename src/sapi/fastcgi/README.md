@@ -362,7 +362,9 @@ to share history; such integration must use runtime APIs.
 `web/deploy/nginx.conf`, `morph-fastcgi.service` and `Dockerfile` provide examples.
 Disable FastCGI buffering for SSE and pass Authorization/Last-Event-ID through.
 Install the runtime data tree and `morph-js-runner` alongside the server for
-bundled prompts, skills and dynamic tools. Native installation:
+bundled prompts, skills, dynamic tools and authenticated image thumbnails.
+The runner needs libvips with WebP encoding. See the Web manual for the
+`files/content?thumbnail=256` option and cache limits. Native installation:
 
 ```sh
 cmake --install build --prefix /usr/local

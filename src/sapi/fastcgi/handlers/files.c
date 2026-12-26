@@ -13,6 +13,7 @@
 #include "sapi/fastcgi/auth.h"
 #include "sapi/fastcgi/services/video_clip.h"
 #include "sapi/fastcgi/services/media_info.h"
+#include "sapi/fastcgi/services/thumbnail.h"
 #include "errors.h"
 #include <nb/cleanup.h>
 #include <nb/encoding.h>
@@ -308,7 +309,7 @@ static int file_resolve(request_t *request, struct managed_file *file)
 	return file_resolve_reference(request, file, NULL);
 }
 
-static int file_snapshot_changed(const struct stat *before, const struct stat *after)
+int fcgi_file_snapshot_changed(const struct stat *before, const struct stat *after)
 {
 	if (before->st_size != after->st_size || before->st_mtime != after->st_mtime ||
 	    before->st_ctime != after->st_ctime)
@@ -376,7 +377,7 @@ int fcgi_files_share_copy(request_t *request, const cJSON *references, cJSON **o
 		if (after.st_nlink != 1)
 			return NB_ERR_NOT_PERMITTED;
 
-		if (file_snapshot_changed(&file.info, &after))
+		if (fcgi_file_snapshot_changed(&file.info, &after))
 			return NB_ERR_AGAIN;
 
 		nb_buf encoded NB_CLEANUP(nb_buf_cleanup) = {0};
@@ -892,7 +893,7 @@ static int clipboard_file_copy(request_t *request, struct clipboard_upload *batc
 {
 	struct managed_file source NB_CLEANUP(file_cleanup) = {.fd = -1};
 	int rc = clipboard_file_open(request, plan, &source);
-	if (rc || file_snapshot_changed(&plan->snapshot, &source.info))
+	if (rc || fcgi_file_snapshot_changed(&plan->snapshot, &source.info))
 		return rc ? rc : NB_ERR_AGAIN;
 
 	char *name NB_CLEANUP(nb_charp_cleanup) = strdup(plan->name);
@@ -952,7 +953,7 @@ static int clipboard_file_copy(request_t *request, struct clipboard_upload *batc
 	if (fstat(source.fd, &after) || fstat(batch->upload.descriptor, &copied))
 		return nb_status_from_errno(errno, NULL);
 
-	if (after.st_nlink != 1 || file_snapshot_changed(&plan->snapshot, &after))
+	if (after.st_nlink != 1 || fcgi_file_snapshot_changed(&plan->snapshot, &after))
 		return NB_ERR_AGAIN;
 
 	if (renameat(batch->upload.directory, ".partial", destination.fd, plan->name))
@@ -1271,7 +1272,7 @@ static int edit_source_check(const struct managed_file *file)
 	if (fstat(file->fd, &latest))
 		return nb_status_from_errno(errno, NULL);
 
-	return file_snapshot_changed(&file->info, &latest) ? NB_ERR_AGAIN : NB_OK;
+	return fcgi_file_snapshot_changed(&file->info, &latest) ? NB_ERR_AGAIN : NB_OK;
 }
 
 static int edit_media(request_t *request, const cJSON *body, struct file_upload *upload)
@@ -1684,7 +1685,7 @@ void handle_list_files(request_t *request)
 	const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, "version"));
 	struct stat after;
 	if (rc || !version || (*expected && strcmp(version, expected)) ||
-	    fstat(dirfd(directory), &after) || file_snapshot_changed(&file.info, &after)) {
+	    fstat(dirfd(directory), &after) || fcgi_file_snapshot_changed(&file.info, &after)) {
 		reply_json(request, 409, "{\"error\":\"file_conflict\"}");
 		return;
 	}
@@ -1841,6 +1842,23 @@ void handle_file_content(request_t *request)
 {
 	struct managed_file file NB_CLEANUP(file_cleanup) = {.fd = -1};
 	int rc = file_resolve(request, &file);
+	int64_t edge = 0;
+	if (!rc && fcgi_query_i64(request, "thumbnail", -1, &edge)) {
+		reply_400(request, "invalid thumbnail size");
+		return;
+	}
+
+	if (!rc && edge >= 0) {
+		if (edge != 128 && edge != 256 && edge != 512 && edge != 1024)
+			reply_400(request, "thumbnail must be 128, 256, 512 or 1024");
+		else if (!S_ISREG(file.info.st_mode) || file.info.st_size > FILE_UPLOAD_MAX_BYTES)
+			reply_json(request, 413, "{\"error\":\"thumbnail_too_large\"}");
+		else
+			fcgi_thumbnail(request, file.fd, &file.info, (int)edge);
+
+		return;
+	}
+
 	if (rc)
 		file_error(request, rc);
 	else if (query_i64(request, "preview", 0) && file.info.st_size > 8 * 1024 * 1024)

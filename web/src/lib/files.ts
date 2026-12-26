@@ -40,6 +40,10 @@ export interface ManagedFile extends FileReference {
     parameters?: Record<string, unknown>;
   };
 }
+export function supportsThumbnail(file?: ManagedFile) {
+  return file?.type === "file" && /^image\/(png|jpeg|gif|webp)$/.test(file.mime);
+}
+
 export interface CanvasFileSource {
   itemId: string;
   file: ManagedFile;

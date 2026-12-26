@@ -234,7 +234,7 @@ it.each([
     );
     await waitFor(() =>
       expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
-        converted ? "blob:thumbnail" : `${image.stream_url}&version=current`,
+        converted ? "blob:thumbnail" : `${image.stream_url}&version=current&thumbnail=512`,
       ),
     );
     expect(meta).toHaveBeenCalledExactlyOnceWith("s", image, expect.any(AbortSignal));

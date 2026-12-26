@@ -276,14 +276,14 @@ describe("file media card", () => {
   });
 
   it.each([
-    { mime: "image/png", size: 10, loadsThumbnail: true, generated: true },
-    { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false, generated: true },
+    { mime: "image/png", size: 10, generated: true },
+    { mime: "image/png", size: 3 * 1024 * 1024, generated: true },
 
-    { mime: "image/png", size: 10, loadsThumbnail: true, generated: false },
-    { mime: "image/png", size: 3 * 1024 * 1024, loadsThumbnail: false, generated: false },
+    { mime: "image/png", size: 10, generated: false },
+    { mime: "image/png", size: 3 * 1024 * 1024, generated: false },
   ])(
-    "loads a nearby thumbnail only for small supported images: $mime / $size / generated=$generated",
-    async ({ mime, size, loadsThumbnail, generated }) => {
+    "loads a nearby thumbnail for supported images: $mime / $size / generated=$generated",
+    async ({ mime, size, generated }) => {
       let enter = () => {};
       vi.stubGlobal(
         "IntersectionObserver",
@@ -304,9 +304,9 @@ describe("file media card", () => {
           static revokeObjectURL() {}
         },
       );
-      const content = vi
-        .spyOn(api, "fileContent")
-        .mockResolvedValue(new Blob(["image"], { type: mime }));
+      const content = vi.spyOn(api, "fileContent");
+      const fetchImage = vi.fn(async () => new Response("webp"));
+      vi.stubGlobal("fetch", fetchImage);
       const client = new QueryClient();
       const selected = {
         ...file,
@@ -322,16 +322,16 @@ describe("file media card", () => {
         </QueryClientProvider>,
       );
       expect(content).not.toHaveBeenCalled();
+      expect(fetchImage).not.toHaveBeenCalled();
       act(() => enter());
-      if (loadsThumbnail) {
-        await waitFor(() =>
-          expect(view.container.querySelector("img")?.getAttribute("src")).toBe("blob:thumbnail"),
-        );
-        expect(content).toHaveBeenCalledOnce();
-      } else {
-        expect(content).not.toHaveBeenCalled();
-        expect(view.container.querySelector("img,video")).toBeNull();
-      }
+      await waitFor(() =>
+        expect(view.container.querySelector("img")?.getAttribute("src")).toBe("blob:thumbnail"),
+      );
+      expect(fetchImage).toHaveBeenCalledWith(
+        `${selected.stream_url}&thumbnail=256`,
+        expect.anything(),
+      );
+      expect(content).not.toHaveBeenCalled();
       expect(
         screen.getByRole("button", { name: /cat.png.*Preview/ }).getAttribute("aria-expanded"),
       ).toBe("false");

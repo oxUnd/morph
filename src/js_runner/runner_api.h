@@ -21,6 +21,7 @@ size_t runner_capture_limit(JSContext *ctx);
  * Caller releases the independent path with free(). */
 char *runner_resolve_path_copy(JSContext *ctx, const char *path, int write);
 
+int runner_thumbnail(const char *edge);
 int js_media_init(void);
 void js_media_shutdown(void);
 void install_media_api(JSContext *ctx);

@@ -424,6 +424,9 @@ int main(int argc, char **argv)
 	const char *script;
 	int rc;
 
+	if (argc == 3 && !strcmp(argv[1], "--thumbnail"))
+		return runner_thumbnail(argv[2]);
+
 	if (argc < 2) {
 		fprintf(stderr, "usage: morph-js-runner [--check] <script.js>\n");
 		return 2;

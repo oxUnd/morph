@@ -123,7 +123,9 @@ it("opens current-session files by default and shares the layout across all loca
   expect(view.container.querySelector("img")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Thumbnail list view" }));
   await waitFor(() =>
-    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(file.stream_url),
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
+      `${file.stream_url}&thumbnail=512`,
+    ),
   );
   for (const location of ["Workspace", "Outputs", "Current session"]) {
     fireEvent.click(screen.getByRole("button", { name: location }));

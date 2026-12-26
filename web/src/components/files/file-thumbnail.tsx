@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFileImage } from "@/hooks/use-file-image";
 import { useFileMediaInfo } from "@/hooks/use-file-media-info";
 import { api } from "@/lib/api";
-import { type FileReference, fileKey, isHeif, type ManagedFile } from "@/lib/files";
+import {
+  type FileReference,
+  fileKey,
+  isHeif,
+  type ManagedFile,
+  supportsThumbnail,
+} from "@/lib/files";
 import { mediaClock } from "@/lib/media-info";
 import type { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { cn } from "@/lib/utils";
@@ -96,13 +102,8 @@ export function FileThumbnail({
   // Owner canvas cards are already virtualized. Once loaded, keep their image
   // element and its source until the viewport actually evicts the card.
   const retain = !!imageCache && image;
-  // Unversioned, large and shared images retain their ordinary streaming path.
   const cache =
-    image &&
-    !rendered &&
-    metadata.data?.version &&
-    metadata.data.stream_url &&
-    metadata.data.size_bytes <= 2 * 1024 * 1024
+    supportsThumbnail(metadata.data) && metadata.data?.version && metadata.data.stream_url
       ? imageCache
       : undefined;
   const conversion = useFileImage(
@@ -113,10 +114,12 @@ export function FileThumbnail({
     cache,
   );
   const url =
-    rendered || (cache && !conversion.isError && conversion.data !== null)
+    rendered || cache
       ? conversion.url
       : visible && metadata.data?.stream_url
-        ? api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)
+        ? supportsThumbnail(metadata.data)
+          ? api.thumbnailUrl(metadata.data.stream_url, metadata.data.version, 512)
+          : api.fileStreamUrl(metadata.data.stream_url, metadata.data.version)
         : "";
   const mediaRef = useCallback(
     (node: HTMLImageElement | null) => {

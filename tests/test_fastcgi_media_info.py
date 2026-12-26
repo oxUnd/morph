@@ -49,6 +49,32 @@ def verify_media_info(call, endpoint, workspace, owner_auth, other_auth):
         run(['-i', str(source), '-an', '-vf', 'setsar=2', '-c:v', 'libx264', str(anamorphic)])
         run(['-f', 'lavfi', '-i', 'color=blue:size=160x90', '-frames:v', '1', str(image)])
         run(['-f', 'lavfi', '-i', 'color=blue:size=160x90', '-frames:v', '1', str(oriented)])
+        def thumbnail(path, edge=128, auth=owner_auth):
+            query = urllib.parse.urlencode({'path': path.name, 'thumbnail': edge})
+            return call(endpoint, 'GET', files + '/content', query=query,
+                        extra=auth, binary=True)
+
+        status, headers, body = thumbnail(image)
+        assert status == 200 and headers['content-type'] == 'image/webp', (status, body[:100])
+        assert body[:4] == b'RIFF' and body[8:12] == b'WEBP'
+        assert struct.unpack_from('<HH', body, 26) == (128, 72)
+        tag = headers['etag']
+        conditional = dict(owner_auth, HTTP_IF_NONE_MATCH=tag)
+        status, _, cached = thumbnail(image, auth=conditional)
+        assert status == 304 and not cached
+        assert thumbnail(image, auth=other_auth)[0] in (403, 404)
+        assert thumbnail(image, 0)[0] == thumbnail(image, 129)[0] == 400
+        for edge in (256, 512, 1024):
+            status, headers, _ = thumbnail(image, edge)
+            assert status == 200 and headers['etag'] != tag
+
+        text.write_bytes(image.read_bytes())
+        assert thumbnail(text, auth=conditional)[0] == 304
+        text.write_bytes(oriented.read_bytes())
+        status, headers, _ = thumbnail(text, auth=conditional)
+        assert status == 200 and headers['etag'] != tag
+        text.write_text('Invalid image')
+        assert thumbnail(text)[0] == 422
         encoded = oriented.read_bytes()
         exif = (b'Exif\0\0II' + struct.pack('<HIH', 42, 8, 1) +
                 struct.pack('<HHI', 0x112, 3, 1) + struct.pack('<H', 6) + b'\0' * 6)

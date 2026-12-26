@@ -236,7 +236,9 @@ it("shows sent question media as thumbnail buttons with a duration, keeping docu
   const photo = row.getByRole("button", { name: image.name });
   expect(await within(movie).findByText("0:10")).toBeTruthy();
   await waitFor(() => expect(movie.querySelector("img")?.src).toBe("blob:poster"));
-  expect(photo.querySelector("img")?.getAttribute("src")).toBe(`${image.stream_url}&version=v2`);
+  expect(photo.querySelector("img")?.getAttribute("src")).toBe(
+    `${image.stream_url}&version=v2&thumbnail=512`,
+  );
   expect(row.getByRole("button", { name: doc.name }).querySelector("img")).toBeNull();
   expect(api.fileMeta).toHaveBeenCalledTimes(2);
   hover(trigger(movie));

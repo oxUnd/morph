@@ -132,6 +132,8 @@ static const char *status_text(int code)
 		return "409 Conflict";
 	case 413:
 		return "413 Payload Too Large";
+	case 422:
+		return "422 Unprocessable Content";
 	case 428:
 		return "428 Precondition Required";
 	case 429:

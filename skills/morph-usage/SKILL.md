@@ -312,7 +312,8 @@ Do not assume an older installed binary supports unreleased source changes.
   shared by reply cards and file-manager viewers, compact viewer metadata/actions,
   image fit/actual-pixel zoom/pan, focused viewing with Escape/focus restoration
   and separate preview/header-read retries,
-  lazy thumbnails, Chat video posters and Canvas video duration badges,
+  lazy WebP thumbnails, thumbnail size limits and cache troubleshooting,
+  Chat video posters and Canvas video duration badges,
   backend-owned artifact/message associations,
   the **Generation prompt** action for copying prompts and retrying generation,
   **Use in message** on file cards, in previews and on Canvas,

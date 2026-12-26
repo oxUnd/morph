@@ -2035,8 +2035,8 @@ and run history before retrying to avoid generating duplicate outputs.
 On the owner's private board, pan and zoom keep up to 64 recent image cards
 hidden beyond the viewport buffer. Returning to a hidden card reuses its image
 element. Versioned image metadata stays fresh for one minute. Canvas reuses
-preview URLs and up to 32 MiB of encoded data for ordinary versioned images
-up to 2 MiB each. Active cards and decoded images can use additional memory.
+thumbnail URLs and up to 32 MiB of encoded thumbnails for versioned PNG,
+JPEG, GIF and WebP files. Active cards and decoded images can use additional memory.
 A changed version, eviction or a page reload can require another fetch.
 Shared board links bypass this caching. With live board and session
 connections, idle workflow checks run every 15 seconds as a fallback. Run
@@ -2603,8 +2603,15 @@ to their icons on wide cards and on hover on narrow cards.
 Narrow file viewers consistently use named icon actions, including
 **Download**, without horizontal overflow.
 **Preview** expands full content on demand; nearby cards can load thumbnails for
-HEIC/HEIF, video posters and PNG/JPEG/GIF/WebP images up to 2 MiB. Larger
-standard images load on preview. Videos never autoplay in Chat. Visible image/video/audio cards fetch media details separately through
+HEIC/HEIF, video posters and still WebP thumbnails of PNG/JPEG/GIF/WebP
+files up to 64 MiB and 64 million pixels. Chat reply cards use a 256 px edge.
+Files and personal Canvas use 512 px. If only the file icon appears, check
+the matching morph-js-runner and libvips WebP support beside morph-fastcgi.
+GET /api/sessions/:id/files/content accepts thumbnail=128, 256, 512 or 1024.
+The server checks file access before serving cached data. User-scoped BLAKE3
+keys and private ETags reuse unchanged content. The persistent thumbnail cache
+under MORPH_FCGI_RUNTIME_DIR/thumbnails evicts least recently used WebP files
+above 1 GiB. Videos never autoplay in Chat. Visible image/video/audio cards fetch media details separately through
 **GET /api/sessions/:id/files/media**, using the existing authorized root/path or
 artifact reference and optional exact file version. This read-only endpoint uses
 ffprobe on the confined file descriptor, a five-second deadline, bounded output
