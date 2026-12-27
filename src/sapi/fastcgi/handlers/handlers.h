@@ -14,6 +14,7 @@ void handle_login(request_t *r);
 void handle_logout(request_t *r);
 void handle_me_quota(request_t *r);
 
+void handle_skills(request_t *r);
 void handle_me(request_t *r);
 void handle_admin_users(request_t *r);
 void handle_admin_usage(request_t *r);

@@ -669,6 +669,17 @@ int runtime_skill_count(const struct runtime *runtime)
 	return runtime && runtime->context.skills ? runtime->context.skills->count : 0;
 }
 
+const struct skill_frontmatter *runtime_skill_metadata_borrow(
+	const struct runtime *runtime, int index)
+{
+	if (index < 0 || index >= runtime_skill_count(runtime))
+		return NULL;
+
+	const struct skill_entry *entry =
+		skill_entry_borrow_at(runtime->context.skills, (size_t)index);
+	return entry->enabled && skill_mention_name(entry->fm.name) ? &entry->fm : NULL;
+}
+
 int runtime_skill_info_borrow(const struct runtime *runtime, int index, struct skill_entry *out)
 {
 	if (!runtime || !runtime->context.skills || !out || index < 0 ||

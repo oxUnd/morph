@@ -937,6 +937,8 @@ static int protocol_skill(struct runtime *runtime, const char *method, const cJS
 
 			if (!item || !cJSON_AddStringToObject(item, "name", skill.fm.name) ||
 			    !cJSON_AddStringToObject(item, "description", skill.fm.description) ||
+			    !cJSON_AddBoolToObject(item, "allow_implicit_invocation",
+						   !skill.explicit_only) ||
 			    !cJSON_AddBoolToObject(item, "active", skill.activated) ||
 			    !cJSON_AddBoolToObject(item, "enabled", skill.enabled) ||
 			    !cJSON_AddItemToArray(items, item))

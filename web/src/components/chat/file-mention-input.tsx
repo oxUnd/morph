@@ -130,6 +130,104 @@ interface PickerProps {
   ref: Ref<PickerHandle>;
 }
 
+type PickerNavigation = Pick<PickerProps, "id" | "query" | "onActive" | "ref">;
+
+function usePicker(
+  { id, query, onActive, ref }: PickerNavigation,
+  count: number,
+  choose: (index: number) => void,
+  blockEmpty: boolean,
+) {
+  const [selected, setSelected] = useState(0);
+  const active = Math.min(selected, Math.max(0, count - 1));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the highlighted option when the search changes
+  useLayoutEffect(() => setSelected(0), [query]);
+  useLayoutEffect(() => {
+    onActive(count ? `${id}-${active}` : undefined);
+  }, [id, active, count, onActive]);
+  useImperativeHandle(ref, () => ({
+    keyDown(event) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setSelected((active + (event.key === "ArrowDown" ? 1 : -1) + count) % (count || 1));
+        return true;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        if (count) {
+          event.preventDefault();
+          choose(active);
+        } else if (blockEmpty && event.key === "Enter") event.preventDefault();
+        return (blockEmpty && event.key === "Enter") || !!count;
+      }
+      return false;
+    },
+  }));
+  useLayoutEffect(() => {
+    document.getElementById(`${id}-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [id, active]);
+  return active;
+}
+
+function SkillOptions(props: PickerNavigation & { onPick: (name: string) => void }) {
+  const t = useMessages();
+  const { data, isPending, isError } = useQuery({
+    queryKey: ["skills"],
+    queryFn: ({ signal }) => api.skills(signal),
+    staleTime: 30000,
+    retry: false,
+  });
+  const options = (data?.skills ?? [])
+    .filter(
+      (skill) =>
+        skill.enabled &&
+        /^[\p{L}\p{M}\p{N}_-]+$/u.test(skill.name) &&
+        skill.name.startsWith(props.query),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const active = usePicker(
+    props,
+    options.length,
+    (index) => props.onPick(options[index].name),
+    false,
+  );
+  return (
+    <div
+      id={props.id}
+      role="listbox"
+      aria-label={t("chat.chooseSkill")}
+      className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(16rem,40dvh)] overflow-auto overscroll-contain rounded-md border border-border bg-background p-1 shadow-md"
+    >
+      {options.map((skill, index) => (
+        <div
+          key={skill.name}
+          id={`${props.id}-${index}`}
+          role="option"
+          tabIndex={-1}
+          aria-selected={index === active}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => props.onPick(skill.name)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") props.onPick(skill.name);
+          }}
+          className={`cursor-pointer rounded px-2 py-1.5 text-sm ${active === index ? "bg-muted" : "hover:bg-muted"}`}
+        >
+          <div className="truncate font-medium">${skill.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{skill.description}</div>
+        </div>
+      ))}
+      {!options.length && (
+        <p role="status" className="px-2 py-3 text-xs text-muted-foreground">
+          {isPending
+            ? t("chat.loadingSkills")
+            : isError
+              ? t("chat.skillsUnavailable")
+              : t("chat.noMatchingSkills")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function MentionOptions({
   id,
   query,
@@ -154,7 +252,6 @@ function MentionOptions({
 }) {
   const t = useMessages();
 
-  const [selected, setSelected] = useState(0);
   const candidates = new Map<string, { resource: InputResource; attached: boolean }>();
   for (const { file } of files)
     candidates.set(fileResource(file).uri, { resource: fileResource(file), attached: true });
@@ -179,34 +276,12 @@ function MentionOptions({
         .includes(search),
   );
   const options = matches.slice(0, 20);
-  const active = Math.min(selected, Math.max(0, options.length - 1));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the highlighted option when the search changes
-  useLayoutEffect(() => setSelected(0), [query]);
-  useLayoutEffect(() => {
-    onActive(options.length ? `${id}-${active}` : undefined);
-  }, [id, active, options.length, onActive]);
-  useImperativeHandle(ref, () => ({
-    keyDown(event) {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        setSelected(
-          (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % (options.length || 1),
-        );
-        return true;
-      }
-      if (event.key === "Enter" || event.key === "Tab") {
-        if (options[active]) {
-          event.preventDefault();
-          onPick(options[active].resource);
-        } else if (event.key === "Enter") event.preventDefault();
-        return event.key === "Enter" || !!options[active];
-      }
-      return false;
-    },
-  }));
-  useLayoutEffect(() => {
-    document.getElementById(`${id}-${active}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [id, active]);
+  const active = usePicker(
+    { ref, id, query, onActive },
+    options.length,
+    (index) => onPick(options[index].resource),
+    true,
+  );
   return (
     <div className="absolute inset-x-0 bottom-full z-30 mb-2 overflow-hidden rounded-md border border-border bg-background shadow-md">
       <div
@@ -387,7 +462,10 @@ function caretOffset(root: HTMLElement) {
   return editorText(before.cloneContents()).length;
 }
 
-type Mention = NonNullable<ReturnType<typeof fileMentionQuery>> & { suffix?: string };
+type Mention = NonNullable<ReturnType<typeof fileMentionQuery>> & {
+  suffix?: string;
+  skill?: boolean;
+};
 
 export function FileMentionInput({
   ref,
@@ -494,6 +572,11 @@ export function FileMentionInput({
       return;
     }
     const text = editorText(root);
+    const skill = /(?:^|[ \t\r\n(])\$([\p{L}\p{M}\p{N}_-]*)$/u.exec(text.slice(0, caret));
+    if (skill && !running) {
+      setMention({ skill: true, query: skill[1], start: caret - skill[1].length - 1, end: caret });
+      return;
+    }
     const typed = fileMentionQuery(text, caret);
     if (
       !typed &&
@@ -537,14 +620,19 @@ export function FileMentionInput({
     onChange(editorText(root));
     updateMention();
   }
-  function pick(resource: InputResource) {
+  function pick(resource: InputResource | string) {
     if (!mention || !editor.current) return;
     const text = editorText(editor.current);
-    const directory = resource.file?.type === "directory" ? resource.file : undefined;
+    const directory =
+      typeof resource !== "string" && resource.file?.type === "directory"
+        ? resource.file
+        : undefined;
     const separator =
       mention.suffix !== undefined && /\S$/.test(text.slice(0, mention.start)) ? " " : "";
     const token =
-      separator + (directory ? `@${fileUri(directory)}/` : `${resourceMention(resource)} `);
+      typeof resource === "string"
+        ? `$${resource} `
+        : separator + (directory ? `@${fileUri(directory)}/` : `${resourceMention(resource)} `);
     const next = text.slice(0, mention.start) + token + text.slice(mention.end);
     editor.current.focus();
     const range = draftRange(editor.current, mention.start);
@@ -591,7 +679,9 @@ export function FileMentionInput({
         );
       })}
       {mention &&
-        (sessionId ? (
+        (mention.skill ? (
+          <SkillOptions {...pickerProps} onPick={pick} />
+        ) : sessionId ? (
           <SessionMentionOptions {...pickerProps} sessionId={sessionId} />
         ) : (
           <MentionOptions {...pickerProps} />

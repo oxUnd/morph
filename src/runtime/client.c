@@ -663,7 +663,8 @@ static void dispatch_request(struct runtime_client_request_node *request)
 	if ((!strcmp(request->method, "permission.update") ||
 	    !strcmp(request->method, "model.update") ||
 	    !strcmp(request->method, "permission.get") ||
-	    !strcmp(request->method, "model.get")) &&
+	    !strcmp(request->method, "model.get") ||
+	    !strcmp(request->method, "skill.list")) &&
 	    !strcmp(runtime_client_json_string(request->params, "scope"), "defaults"))
 		lane_request = 0;
 

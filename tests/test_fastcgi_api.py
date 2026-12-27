@@ -700,6 +700,11 @@ api_key = "audio-controls-test-key"
                                            stdout=log, stderr=log)
                 admin = wait_for_install(endpoint, process, root / 'stderr.log')
                 user = admin['user_id']
+                status, _, raw = call(endpoint, 'GET', '/api/skills', user=user)
+                assert status == 200, (status, raw)
+                skills = json.loads(raw)['skills']
+                assert any(item['name'] == 'morph-usage' for item in skills), skills
+                assert all('body' not in item and 'skill_dir' not in item for item in skills)
                 name = 'quote " and \\ slash\nnewline'
                 status, _, raw = call(
                     endpoint, 'POST', '/api/sessions',

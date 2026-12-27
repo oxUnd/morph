@@ -110,6 +110,15 @@ static int skill_activate_exec(const char *args_json, struct tool_result *result
 					       name);
 		return NB_ERR_PERMISSION;
 	}
+	if (skill->mentioned)
+		return tool_result_success_format(result, "Skill '%s' is active for this turn.", name);
+
+	if (skill->explicit_only && !skill->activated) {
+		tool_result_error_format(result, "skill_explicit_only",
+			"activate_skill: skill '%s' requires a user mention of $%s.", name, name);
+		return NB_ERR_PERMISSION;
+	}
+
 	int already_active = skill->activated && skill->body_loaded;
 	const struct tool_runtime_context *runtime = result->runtime;
 	rc = skill_activate_session(skills, runtime ? runtime->db : NULL,

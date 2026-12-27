@@ -84,6 +84,9 @@ int runtime_tool_find_borrow(const struct runtime *runtime, const char *name,
 
 /* Skill views borrow registry strings/body until reload or runtime close. */
 int runtime_skill_count(const struct runtime *runtime);
+/* Immutable discovery metadata only, safe while a turn is activating skills. */
+const struct skill_frontmatter *runtime_skill_metadata_borrow(
+	const struct runtime *runtime, int index);
 int runtime_skill_info_borrow(const struct runtime *runtime, int index, struct skill_entry *out);
 int runtime_skill_find_borrow(const struct runtime *runtime, const char *name,
 			      struct skill_entry *out);

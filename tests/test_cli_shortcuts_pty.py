@@ -88,7 +88,7 @@ def check_chat(driver):
                 terminal.send('\x1b')
                 assert 'Keyboard shortcuts' not in display(terminal), display(terminal)
                 assert (terminal.screen.cursor.x, terminal.screen.cursor.y) == cursor
-                shortcut(terminal, 'Complete slash', 'Tab', 'Complete slash command')
+                shortcut(terminal, 'Complete slash', 'Tab', 'Complete slash command or $skill')
                 shortcut(terminal, 'Ctrl+T', 'Ctrl+T', 'Toggle turn details')
                 image_key = 'Ctrl+Alt+V' if sys.platform in ('win32', 'cygwin') else 'Ctrl+Cmd+V'
                 shortcut(terminal, 'Paste image', image_key, 'Paste image')

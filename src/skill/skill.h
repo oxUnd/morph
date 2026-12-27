@@ -46,6 +46,8 @@ struct skill_entry {
 	int body_loaded;
 	int enabled;
 	int activated;
+	int explicit_only;
+	int mentioned;
 };
 
 struct skill_registry {
@@ -73,6 +75,9 @@ int skill_sorted_entries_borrow(const struct skill_registry *reg,
 int skill_sorted_entries_create(const struct skill_registry *reg,
 				const struct skill_entry ***out);
 void skill_entry_list_cleanup(const struct skill_entry ***entries);
+/* Mentions are scoped to the current turn, separate from session activation. */
+int skill_select_mentions(struct skill_registry *reg, const char *input);
+int skill_mention_name(const char *name);
 int skill_activate(struct skill_entry *skill);
 void skill_deactivate(struct skill_entry *skill);
 void skill_deactivate_all(struct skill_registry *reg);

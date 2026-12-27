@@ -20,6 +20,15 @@ def footer_row(terminal):
 
 def scenario(driver, server, height, width, wrapped):
     with tempfile.TemporaryDirectory(prefix='morph-completion-pty-') as temp:
+        skill = Path(temp) / '.agents/skills/probe-skill'
+        (skill / 'agents').mkdir(parents=True)
+        (skill / 'SKILL.md').write_text(
+            '---\nname: probe-skill\ndescription: Hidden probe\n---\nPROBE_SKILL_BODY\n')
+        (skill / 'agents/morph.yaml').write_text('policy:\n  allow_implicit_invocation: false\n')
+        alternate = skill.with_name('probe-alt')
+        alternate.mkdir()
+        (alternate / 'SKILL.md').write_text(
+            '---\nname: probe-alt\ndescription: Alternate probe with a long description for narrow terminals\n---\nAlternate body\n')
         terminal = Terminal(driver, Path(temp), server.server_port, hooks_enabled=False)
         release = None
         try:
@@ -27,8 +36,31 @@ def scenario(driver, server, height, width, wrapped):
             terminal.screen = pyte.Screen(width, height)
             terminal.stream = pyte.Stream(terminal.screen)
             terminal.wait_for_composer()
+            draft_row = terminal.screen.cursor.y
+            terminal.send('probe $')
+            assert terminal.screen.cursor.y == draft_row, terminal.screen.display
+            terminal.send('pro')
+            frame = '\n'.join(terminal.screen.display)
+            assert terminal.screen.cursor.y == draft_row, frame
+            assert 'Esc close' in terminal.screen.display[draft_row - 1], frame
+            first, second = terminal.screen.display[draft_row - 3:draft_row - 1]
+            if width <= 60:
+                assert first.endswith('…'), frame
+            assert first.index('Alternate') == second.index('Hidden'), frame
+            assert '> $probe-alt' in frame and 'Hidden probe' in frame, frame
+            terminal.send('\x1b')
+            terminal.pump(.15)
+            frame = '\n'.join(terminal.screen.display)
+            assert terminal.screen.cursor.y == draft_row, frame
+            assert 'probe $pro' in frame and '$probe-alt' not in frame, frame
+            terminal.send('be-')
+            terminal.send('\x1b[B')
+            assert '> $probe-skill' in '\n'.join(terminal.screen.display), terminal.screen.display
+            terminal.send('\r' if width == 80 else '\t')
+            assert 'probe $probe-skill' in '\n'.join(terminal.screen.display), terminal.screen.display
             terminal.send('completion layout probe\r')
-            _, release = terminal.request()
+            body, release = terminal.request()
+            assert 'PROBE_SKILL_BODY' in str(body) and 'Hidden probe' not in str(body)
             terminal.pump(0.7)
             draft = '' if wrapped is None else 'draft 中文🙂 ' + (
                 'wrapped draft ' * 7 if wrapped else 'kept')
@@ -86,7 +118,7 @@ def main():
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        for height, width, wrapped in [(24, 80, None), (24, 120, False), (18, 40, True)]:
+        for height, width, wrapped in [(24, 60, None), (24, 80, None), (24, 120, False), (18, 40, True)]:
             scenario(driver, server, height, width, wrapped)
     finally:
         server.shutdown()

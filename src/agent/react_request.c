@@ -321,7 +321,7 @@ char *react_system_prompt_create(struct react_context *ctx)
 		for (int i = 0; i < ctx->skills->count; i++) {
 			const struct skill_entry *entry = entries[i];
 
-			if (!entry->enabled)
+			if (!entry->enabled || entry->explicit_only)
 				continue;
 			rc = (nb_buf_printf(&buf, "- %s: %s\n", entry->fm.name,
 					    entry->fm.description)

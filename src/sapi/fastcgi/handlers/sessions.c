@@ -26,6 +26,23 @@ static void reply_object(request_t *request, int status, const cJSON *object)
 	reply_json(request, status, json);
 }
 
+void handle_skills(request_t *request)
+{
+	cJSON *result NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	cJSON *params NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+	if (!params || !cJSON_AddStringToObject(params, "scope", "defaults")) {
+		reply_500(request, "skill catalog allocation failed");
+		return;
+	}
+
+	int rc = fcgi_bridge_request(request->bridge, request->user_id, "skill.list", params,
+				     &result);
+	if (rc)
+		reply_runtime_error(request, rc);
+	else
+		reply_object(request, 200, result);
+}
+
 static void public_session(cJSON *session, const char *web_id)
 {
 	const cJSON *display = cJSON_GetObjectItemCaseSensitive(session, "display_id");

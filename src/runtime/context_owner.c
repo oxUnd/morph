@@ -229,6 +229,11 @@ int runtime_context_prepare_turn(struct runtime_context *ctx, const struct runti
 			return skill_rc;
 		ctx->active_skill_session_id = request->session_id;
 	}
+
+	int mention_rc = skill_select_mentions(ctx->skills, objective);
+	if (mention_rc)
+		return mention_rc;
+
 	memset(&scope, 0, sizeof(scope));
 	scope.db = &ctx->database;
 	scope.config = &ctx->config;
@@ -265,6 +270,7 @@ void runtime_context_finish_turn(struct runtime_context *ctx)
 	scope.scope = &ctx->turn_scope;
 	scope.checkpoint = &ctx->checkpoint;
 	runtime_turn_scope_finish(&scope);
+	skill_select_mentions(ctx->skills, NULL);
 	if (ctx->current_session.id > 0) {
 		int rc = runtime_context_update_tool_runtime_context(ctx, ctx->current_session.id);
 		if (rc != 0)

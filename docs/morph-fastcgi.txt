@@ -1490,6 +1490,13 @@ On a touch screen, tap a thumbnail to preview it. Tap the file name in the @
 list to select it directly, or tap the thumbnail again to use its usual action.
 Previewing does not insert a file, open Files or change the draft.
 
+In a new or existing Chat draft, type $ at the start of a word to list skills
+and their descriptions. Type a prefix, then click a match or use Up/Down and
+Tab or Enter to insert it. Escape dismisses the list without changing the
+draft. Send the message to use the selected skills. GET /api/skills reads the
+authenticated user's runtime catalog without creating a conversation. See
+|morph-skills| in morph.txt for turn scope and agents/morph.yaml policy.
+
 Click Mention a resource or type @ to find files, cards, frames, entire
 canvases and synced templates. The button opens the picker at the caret without
 adding an @ to the draft. Inserting a reference leaves the draft unsent. File links

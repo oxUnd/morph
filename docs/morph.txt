@@ -1696,6 +1696,33 @@ Interactive commands:
 
 Skills follow the Agent Skills open standard.  Short alias: /sk.
 
+Type $ at the start of a word to list skills and their descriptions inside
+the input box, above your draft. Keep typing to filter by name. Use Up/Down
+to move and Tab or Enter to insert the selected name. Esc closes the list
+and keeps the draft. Press Enter with the list closed to send. For example:
+
+	Check this diff with $review and $testing
+
+An exact, case-sensitive $name loads instructions for this turn only.
+Duplicate mentions load once. Unknown names stay ordinary text. Use
+/skill activate to keep a skill active across turns in a session.
+Skill instructions do not change permissions.
+
+To require explicit selection, put agents/morph.yaml in the skill directory:
+
+	.agents/skills/review/SKILL.md
+	.agents/skills/review/agents/morph.yaml
+
+Use this block mapping in morph.yaml:
+
+	policy:
+	  allow_implicit_invocation: false
+
+The default is true. With false, the model cannot discover the skill in its
+automatic catalog or activate it on its own. The skill remains available
+through $name and /skill activate. Restart after changing this setting.
+Morph ignores agents/openai.yaml.
+
 If a task matches a skill, Morph can activate it automatically through the
 activate_skill tool.  Activation loads the full SKILL.md instructions into the
 current context.

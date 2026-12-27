@@ -1051,6 +1051,21 @@ names and descriptions without repeating enabled/disabled or skill state words.
 The name column grows for long names when the terminal has space for a description;
 descriptions move below names only when space is insufficient.
 `/ext info <name>` and `/skill info <name>` show the full status.
+
+Type `$` in a Chat draft to list skills and a prefix to filter by name.
+Use Up/Down to move and Enter or Tab to insert a match. In the CLI, the
+list opens inside the input box above the draft. Esc closes it and keeps the
+draft. In Web Chat you can also click a match.
+`$name` loads instructions only
+for the submitted turn. To disable model-initiated activation, place the
+following in the skill's `agents/morph.yaml` and restart Morph.
+
+```yaml
+policy:
+  allow_implicit_invocation: false
+```
+
+See `*morph-skills*` in morph.txt for discovery and session activation.
 No configuration is required.
 
 ## Terminal Input Diagnostics

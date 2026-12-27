@@ -89,6 +89,43 @@ function CanvasDraft({ send }: { send: () => void }) {
 }
 
 describe("file mention input", () => {
+  it("completes an explicit-only skill in a new chat without sending", async () => {
+    const user = userEvent.setup();
+    const send = vi.fn();
+    const skills = vi.spyOn(api, "skills").mockResolvedValue({
+      skills: [
+        {
+          name: "review",
+          description: "Review code",
+          enabled: true,
+          allow_implicit_invocation: false,
+        },
+        { name: "release", description: "Publish", enabled: true, allow_implicit_invocation: true },
+        {
+          name: "remove",
+          description: "Disabled",
+          enabled: false,
+          allow_implicit_invocation: true,
+        },
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Draft send={send} />
+      </QueryClientProvider>,
+    );
+    const editor = screen.getByRole("textbox");
+    await user.type(editor, "please $re");
+    await screen.findByText("Review code");
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await user.keyboard("{ArrowDown}{Tab}");
+    expect(screen.getByTestId("draft").textContent).toBe("please $review ");
+    expect(send).not.toHaveBeenCalled();
+    await user.keyboard("$rel{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    skills.mockRestore();
+  });
+
   it("keeps drafts first and pages only registered sources until a directory is requested", async () => {
     const user = userEvent.setup();
     const client = new QueryClient();

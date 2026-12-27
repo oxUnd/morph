@@ -1,5 +1,7 @@
 #include "sapi/cli/components/composer.h"
 #include <nb/err.h>
+#include "sapi/cli/components/shortcut_hint.h"
+#include <nothing/tui/controls/list_view.h>
 #include "sapi/cli/models/composer.h"
 #include "sapi/cli/presentation/style.h"
 #include <nothing/tui/component_state.h>
@@ -14,6 +16,9 @@ struct cli_composer {
 	struct nt_view base;
 	struct nt_view *editor;
 	struct nt_view *marker;
+	struct nt_view *candidates;
+	struct nt_view *hint;
+	int candidate_rows;
 	struct nt_view *input;
 	struct cli_composer_model *model;
 	int styled;
@@ -121,6 +126,9 @@ static int cli_composer_input_measure(struct nt_view *view, int width, struct nt
 	if (!rc)
 		size->width += width > 2 ? 2 : width;
 
+	if (!rc)
+		size->height += composer->candidate_rows;
+
 	return rc;
 }
 
@@ -129,7 +137,23 @@ static int cli_composer_input_layout(struct nt_view *view)
 	struct cli_composer *composer = ((struct cli_composer_input *)view)->composer;
 	struct nt_view_rect slot = nt_view_content_rect(view);
 	int marker_width = slot.width > 2 ? 2 : slot.width;
-	int rc = nt_view_arrange(composer->marker, (struct nt_view_rect){
+	int rows = composer->candidate_rows;
+	if (rows >= slot.height)
+		rows = slot.height > 0 ? slot.height - 1 : 0;
+
+	int hint = rows > 1 && slot.width >= 36;
+	int rc = nt_view_arrange(composer->candidates, (struct nt_view_rect){
+		slot.x, slot.y, slot.width, rows - hint});
+	if (!rc)
+		rc = nt_view_arrange(composer->hint, (struct nt_view_rect){
+			slot.x + marker_width, slot.y + rows - hint, slot.width - marker_width, hint});
+
+	if (rc)
+		return rc;
+
+	slot.y += rows;
+	slot.height -= rows;
+	rc = nt_view_arrange(composer->marker, (struct nt_view_rect){
 		.x = slot.x, .y = slot.y, .width = marker_width, .height = 1});
 	if (rc)
 		return rc;
@@ -157,6 +181,11 @@ static const struct nt_view_class cli_composer_class = {
 	.layout = cli_composer_layout,
 };
 
+struct nt_view *cli_composer_candidates_borrow(struct nt_view *view)
+{
+	return view ? ((struct cli_composer *)view)->candidates : NULL;
+}
+
 int cli_composer_fit(struct nt_view *view, int width, int height, int preceding_separator)
 {
 	if (!view || view->type != &cli_composer_class || width < 0 || height < 0)
@@ -170,6 +199,21 @@ int cli_composer_fit(struct nt_view *view, int width, int height, int preceding_
 
 	int required = editor.height;
 	int spacing = height > required ? height - required : 0;
+	size_t count = nt_list_view_count(composer->candidates);
+	int rows = count > 6 ? 6 : (int)count;
+	if (rows && width >= 36)
+		rows++;
+
+	int available = spacing > 2 ? spacing - 2 : spacing;
+	if (rows > available)
+		rows = available;
+
+	if (rows != composer->candidate_rows) {
+		composer->candidate_rows = rows;
+		nt_view_invalidate(composer->input, 1);
+	}
+
+	spacing -= rows;
 	rc = nt_view_set_margin(
 		view, (struct nt_view_insets){.top = spacing >= 3 && !preceding_separator ? 1 : 0});
 	if (!rc)
@@ -234,6 +278,15 @@ struct nt_view *cli_composer_add_borrow(struct nt_builder *builder, struct nt_vi
 
 	((struct cli_composer_input *)composer->input)->composer = composer;
 
+	composer->candidates = nt_list_view_add(builder, composer->input, NULL, 0, 0,
+		&(struct nt_view_options){.style = options.style});
+	composer->hint = cli_shortcut_hint_add(builder, composer->input,
+		"Up/Down  Tab/Enter pick  Esc close",
+		&(struct nt_view_options){.style = options.style});
+	if (!composer->candidates || !composer->hint)
+		return NULL;
+
+	nt_builder_fail(builder, nt_view_set_focusable(composer->candidates, 0));
 	composer->marker = nt_text_view_add(builder, composer->input, styled ? "› " : "> ",
 		&(struct nt_view_options){.width = 2});
 

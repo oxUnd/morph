@@ -162,6 +162,17 @@ export const api = {
     });
   },
 
+  skills(signal?: AbortSignal) {
+    return request<{
+      skills: {
+        name: string;
+        description: string;
+        enabled: boolean;
+        allow_implicit_invocation: boolean;
+      }[];
+    }>("/api/skills", { signal });
+  },
+
   me(): Promise<CurrentUser> {
     return request<CurrentUser>("/api/me");
   },

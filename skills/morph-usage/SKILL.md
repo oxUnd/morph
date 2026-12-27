@@ -144,7 +144,7 @@ Do not assume an older installed binary supports unreleased source changes.
   optional `vid_depth` package is installed before offering extraction.
   On Canvas, use **Depth** or drag a video's output to blank space and choose
   **Extract video depth**.
-- Skills, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
+- Skills, CLI skill list, $name completion, agents/morph.yaml, MCP, or extensions: `*morph-skills*`, `*morph-mcp*`, `*morph-exts*`.
   Configure extensions by manifest name under `[ext.plugins.<name>]` (`enabled`)
   and `[ext.plugins.<name>.config]` (typed overrides of manifest defaults).
   Changes require restarting Morph; disabling skips loading package code.

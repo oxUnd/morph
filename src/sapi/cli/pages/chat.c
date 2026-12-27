@@ -1,7 +1,6 @@
 #include "sapi/cli/pages/chat.h"
 #include "sapi/cli/presentation/command_output.h"
 
-#include "sapi/cli/components/shortcut_hint.h"
 
 #include "config/config.h"
 #include "credits.h"
@@ -162,6 +161,11 @@ struct cli_chat_page {
 	size_t history_index;
 	const char *completion;
 	size_t completion_prefix;
+	size_t skill_start;
+	struct nt_view *skill_list;
+	nb_vec skill_matches;
+	size_t skill_width;
+	char skill_row[SKILL_NAME_MAX * 2 + SKILL_DESC_MAX + 16];
 	int stream_kind, ready, columns, agents_waiting;
 	int64_t turn_started;
 };
@@ -1703,10 +1707,127 @@ static int cli_chat_page_submit(struct cli_chat_page *page, const char *text)
 	return rc;
 }
 
+static int cli_chat_skill_compare(const void *left, const void *right)
+{
+	const struct skill_frontmatter *const *a = left;
+	const struct skill_frontmatter *const *b = right;
+	return strcmp((*a)->name, (*b)->name);
+}
+
+static const struct skill_frontmatter *cli_chat_skill_at(struct cli_chat_page *page, size_t i)
+{
+	if (i >= nb_vec_len(&page->skill_matches))
+		return NULL;
+
+	const struct skill_frontmatter **slot = nb_vec_at(&page->skill_matches, i);
+	return slot ? *slot : NULL;
+}
+
+static const char *cli_chat_skill_row(void *data, size_t index)
+{
+	struct cli_chat_page *page = data;
+	const struct skill_frontmatter *skill = cli_chat_skill_at(page, index);
+	if (!skill)
+		return "";
+
+	const char *marker = nt_list_view_selected(page->skill_list) == index ? ">" : " ";
+	int width = nt_view_frame(page->skill_list).width;
+	size_t cells = width > 3 ? (size_t)(width - 3) : 0;
+	size_t column = page->skill_width < cells ? page->skill_width : cells;
+	char name[SKILL_NAME_MAX + 4];
+	size_t used = morph_terminal_copy_ellipsized_display_width(name, sizeof(name),
+		skill->name, column, 0);
+	char description[SKILL_DESC_MAX + 4] = {0};
+	if (cells > column + 2)
+		morph_terminal_copy_ellipsized_display_width(description, sizeof(description),
+			skill->description, cells - column - 2, 0);
+
+	int padding = used < column ? (int)(column - used) : 0;
+	snprintf(page->skill_row, sizeof(page->skill_row), "%s $%s%*s  %s", marker,
+		 name, padding, "", description);
+	return page->skill_row;
+}
+
+static int cli_chat_skill_close(struct cli_chat_page *page)
+{
+	nb_vec_clear(&page->skill_matches);
+	return nt_list_view_set_source(page->skill_list, 0, NULL, NULL);
+}
+
+static int cli_chat_skill_update(struct cli_chat_page *page)
+{
+	struct cli_application *ctx = cli_application_from_controller(&page->base);
+	if (!page->editor || !page->skill_list || page->panel ||
+	    page->overlay || !cli_chat_active(ctx))
+		return NB_OK;
+
+	const char *input = nt_text_field_text(page->editor);
+	size_t cursor = nt_text_field_cursor(page->editor);
+	if (!input || cursor > strlen(input))
+		return NB_OK;
+
+	size_t pos = cursor;
+	while (pos && input[pos - 1] != '$' && !strchr(" \t\r\n", input[pos - 1]))
+		pos--;
+
+	nb_vec_clear(&page->skill_matches);
+	page->skill_width = 0;
+	if (pos && input[0] != '/' && input[pos - 1] == '$' &&
+	    (pos == 1 || strchr(" \t\r\n(", input[pos - 2]))) {
+		nb_str prefix = nb_str_from_parts(input + pos, cursor - pos);
+		int count = runtime_skill_count(ctx->runtime);
+		for (int i = 0; i < count; i++) {
+			const struct skill_frontmatter *skill =
+				runtime_skill_metadata_borrow(ctx->runtime, i);
+			if (!skill || !nb_str_starts_with(nb_str_from_cstr(skill->name), prefix))
+				continue;
+
+			size_t width = nb_utf8_width_cstr(skill->name);
+			if (width > page->skill_width && width < SKILL_NAME_MAX)
+				page->skill_width = width;
+
+			if (!nb_vec_push_copy(&page->skill_matches, &skill))
+				return NB_ERR_NOMEM;
+		}
+	}
+
+	size_t count = nb_vec_len(&page->skill_matches);
+	if (!count)
+		return nt_list_view_count(page->skill_list) ? cli_chat_skill_close(page) : NB_OK;
+
+	page->skill_start = pos;
+	qsort(nb_vec_at(&page->skill_matches, 0), count, sizeof(const struct skill_frontmatter *),
+	      cli_chat_skill_compare);
+	int rc = nt_list_view_set_source(page->skill_list, count, cli_chat_skill_row, page);
+	if (!rc)
+		rc = nt_list_view_select(page->skill_list, 0);
+
+	return rc;
+}
+
+static int cli_chat_skill_complete(struct cli_chat_page *page)
+{
+	const struct skill_frontmatter *skill =
+		cli_chat_skill_at(page, nt_list_view_selected(page->skill_list));
+	if (!skill)
+		return NB_OK;
+
+	nb_buf replacement NB_CLEANUP(nb_buf_destroy) = {0};
+	if (!nb_buf_printf(&replacement, "%s ", skill->name))
+		return NB_ERR_NOMEM;
+
+	size_t cursor = nt_text_field_cursor(page->editor);
+	return nt_text_field_replace_range(page->editor, page->skill_start, cursor,
+					   nb_buf_cstr(&replacement));
+}
+
 static int cli_chat_page_complete(struct cli_chat_page *page,
 				  const struct nt_view_event *action)
 {
 	const char *input = action->text;
+	if (nt_list_view_count(page->skill_list))
+		return cli_chat_skill_complete(page);
+
 	if (!input || input[0] != '/' || action->index != strlen(input))
 		return NB_OK;
 
@@ -1746,8 +1867,12 @@ static int cli_chat_page_action(void *data,
 		return cli_chat_page_complete(page, action);
 
 	if (action->type == NT_VIEW_EVENT_CHANGED || action->type == NT_VIEW_EVENT_CURSOR_CHANGED ||
-	    action->type == NT_VIEW_EVENT_SELECTION_CHANGED)
+	    action->type == NT_VIEW_EVENT_SELECTION_CHANGED) {
 		page->completion = NULL;
+		int rc = cli_chat_skill_update(page);
+		if (rc)
+			return rc;
+	}
 
 	if (action->type == NT_VIEW_EVENT_CHANGED && action->text &&
 	    (strchr(action->text, '/') || strchr(action->text, '~')) &&
@@ -2515,9 +2640,10 @@ static const struct nt_keymap *cli_chat_keymap(const struct nt_view *view)
 	const struct cli_chat_page *page =
 		(const struct cli_chat_page *)nt_view_controller(view);
 	static const struct nt_key_binding bindings[] = {
-		{.key = '\r', .help = "Enter", .description = "Send message or queue follow-up"},
+		{.key = '\r', .help = "Enter",
+		 .description = "Send message or queue follow-up, or select skill"},
 		{.key = 'j', .modifiers = NT_MOD_CTRL, .description = "Insert new line"},
-		{.key = '\t', .description = "Complete slash command"},
+		{.key = '\t', .description = "Complete slash command or $skill"},
 		{.key = 't', .modifiers = NT_MOD_CTRL, .description = "Toggle turn details"},
 		{.key = 'v', .modifiers = NT_MOD_CTRL, .description = "Paste text or image"},
 #if defined(_WIN32) || defined(__CYGWIN__)
@@ -2533,9 +2659,9 @@ static const struct nt_keymap *cli_chat_keymap(const struct nt_view *view)
 		 .description = "Previous session"},
 		{.key = NT_KEY_PAGE_DOWN, .modifiers = NT_MOD_CTRL,
 		 .description = "Next session"},
-		{.key = NT_KEY_UP, .description = "Previous input in history"},
-		{.key = NT_KEY_DOWN, .description = "Next input in history"},
-		{.key = 27, .description = "Return to bottom, apply queued messages, or cancel work"},
+		{.key = NT_KEY_UP, .description = "Previous input in history or previous skill"},
+		{.key = NT_KEY_DOWN, .description = "Next input in history or next skill"},
+		{.key = 27, .description = "Close list, return to bottom, apply queue or cancel work"},
 		{.key = 'c', .modifiers = NT_MOD_CTRL,
 		 .description = "Cancel work and clear input"},
 		{.key = 'd', .modifiers = NT_MOD_CTRL, .description = "Exit morph"},
@@ -2557,6 +2683,32 @@ static int cli_chat_capture_input(struct nt_view *view, const struct nt_event *e
 			return methods && methods->handle_event
 				? methods->handle_event(page->scroll, event) : 0;
 		}
+	}
+
+	if (nt_list_view_count(page->skill_list) && nt_view_is_focused(page->editor) &&
+	    event->type == NT_EVENT_KEY && event->action != NT_KEY_ACTION_RELEASE &&
+	    !event->pasting && !(event->modifiers & (NT_MOD_CTRL | NT_MOD_ALT | NT_MOD_SHIFT)) &&
+	    (event->key == NT_KEY_UP || event->key == NT_KEY_DOWN ||
+	     event->key == NT_KEY_ENTER || event->key == '\r' ||
+	     event->key == NT_KEY_ESCAPE || event->key == 27)) {
+		if (event->key == NT_KEY_ESCAPE || event->key == 27) {
+			int rc = cli_chat_skill_close(page);
+			return rc < 0 ? rc : 1;
+		}
+
+		if (event->key == NT_KEY_ENTER || event->key == '\r') {
+			int rc = cli_chat_skill_complete(page);
+			return rc < 0 ? rc : 1;
+		}
+
+		size_t count = nt_list_view_count(page->skill_list);
+		if (!count)
+			return NB_OK;
+
+		size_t selected = nt_list_view_selected(page->skill_list);
+		size_t step = event->key == NT_KEY_UP ? count - 1 : 1;
+		int rc = nt_list_view_select(page->skill_list, (selected + step) % count);
+		return rc < 0 ? rc : 1;
 	}
 
 	if (page->overlay && event->type == NT_EVENT_KEY &&
@@ -2742,6 +2894,7 @@ static void cli_chat_page_build(struct nt_view_controller *controller, struct nt
 	page->panel_host = cli_chat_dock_input_add(builder, page->input_slot);
 	page->composer = cli_composer_add_borrow(builder, page->input_slot, &ctx->composer,
 		cli_output_color_enabled(ctx), &page->editor);
+	page->skill_list = cli_composer_candidates_borrow(page->composer);
 	page->footer = cli_status_bar_add(builder, page->dock, cli_output_color_enabled(ctx));
 	if (page->footer && !nt_view_on(page->footer, NT_VIEW_EVENT_ACTIVATE,
 	    cli_chat_footer_action, page))
@@ -3076,6 +3229,7 @@ static int cli_chat_page_init(struct nt_view_controller *controller)
 	char *entry = NULL;
 	cli_files_init(&page->files);
 	nb_vec_init(&page->history, sizeof(entry));
+	nb_vec_init(&page->skill_matches, sizeof(const struct skill_frontmatter *));
 	nb_vec_init(&page->questions, sizeof(struct nt_view *));
 	page->tools = nb_map_new_with_cap(16);
 	return page->tools ? 0 : NB_ERR_NOMEM;
@@ -3089,6 +3243,7 @@ static void cli_chat_page_deinit(struct nt_view_controller *controller)
 		free(*(char **)nb_vec_at(&page->history, i));
 
 	nb_vec_cleanup(&page->history);
+	nb_vec_cleanup(&page->skill_matches);
 	nb_vec_cleanup(&page->questions);
 	nb_map_free(page->tools);
 	nb_buf_cleanup(&page->stream);

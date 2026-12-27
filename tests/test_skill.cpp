@@ -567,6 +567,47 @@ TEST_F(SkillActivateToolTest, NullParams) {
 	EXPECT_NE(skill_activate_init(&tools, nullptr), 0);
 }
 
+TEST_F(SkillActivateToolTest, ExplicitPolicyIsTurnScoped)
+{
+	char tmpdir[256];
+	snprintf(tmpdir, sizeof(tmpdir), "/tmp/morph_skill_policy_%d", getpid());
+	ASSERT_EQ(mkdir(tmpdir, 0700), 0);
+	create_skill_file(tmpdir, "review", "review", "Check bugs.");
+	std::string agents = std::string(tmpdir) + "/review/agents";
+	ASSERT_EQ(mkdir(agents.c_str(), 0700), 0);
+	std::string policy = agents + "/morph.yaml";
+	const char yaml[] = "policy:\n  allow_implicit_invocation: false # only by name";
+	ASSERT_EQ(nb_file_write_all_atomic(policy.c_str(), yaml, sizeof(yaml) - 1,
+					   nullptr, nullptr), NB_OK);
+	ASSERT_EQ(skill_discover(&skills, tmpdir), 1);
+	auto *entry = skill_borrow(&skills, "review");
+	ASSERT_NE(entry, nullptr);
+	ASSERT_TRUE(entry->explicit_only);
+	char catalog[256];
+	EXPECT_EQ(skill_build_catalog(&skills, catalog, sizeof(catalog)), 0);
+	ASSERT_EQ(skill_activate_init(&tools, &skills), NB_OK);
+	struct tool_result result;
+	tool_result_init(&result);
+	EXPECT_NE(tool_exec(&tools, "activate_skill", R"({"name":"review"})", &result), 0);
+	EXPECT_FALSE(entry->body_loaded);
+	tool_result_cleanup(&result);
+	ASSERT_EQ(skill_select_mentions(&skills, "x$review $review-other \\$review"), NB_OK);
+	EXPECT_FALSE(entry->mentioned);
+	ASSERT_EQ(skill_select_mentions(&skills, "please $review $review"), NB_OK);
+	EXPECT_TRUE(entry->mentioned);
+	EXPECT_FALSE(entry->activated);
+	char *instructions NB_CLEANUP(nb_charp_cleanup) = nullptr;
+	ASSERT_EQ(skill_activated_instructions_create(&skills, &instructions), NB_OK);
+	ASSERT_NE(instructions, nullptr);
+	EXPECT_NE(strstr(instructions, "Check bugs."), nullptr);
+	ASSERT_EQ(skill_select_mentions(&skills, "next"), NB_OK);
+	EXPECT_FALSE(entry->mentioned);
+	EXPECT_EQ(unlink(policy.c_str()), 0);
+	EXPECT_EQ(rmdir(agents.c_str()), 0);
+	remove_skill_file(tmpdir, "review");
+	rmdir(tmpdir);
+}
+
 TEST_F(SkillActivateToolTest, ActivateViaTool) {
 	char tmpdir[256];
 	snprintf(tmpdir, sizeof(tmpdir), "/tmp/morph_skill_tool_test_%d", getpid());
