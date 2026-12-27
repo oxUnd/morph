@@ -13,10 +13,10 @@ export function SettingsPage() {
     en: t("settings.english"),
   };
   return (
-    <section className="h-full overflow-auto">
-      <div className="mx-auto max-w-3xl px-5 py-8 sm:px-10 sm:py-14">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("common.settings")}</h1>
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-y py-6">
+    <section className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1120px] px-5 py-8 sm:px-10">
+        <h1 className="text-xl font-medium">{t("common.settings")}</h1>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-y py-4">
           <div className="min-w-0 basis-72 grow">
             <label
               htmlFor="interface-language"
@@ -25,7 +25,7 @@ export function SettingsPage() {
               <Languages className="size-4" />
               {t("settings.language")}
             </label>
-            <p id="language-help" className="mt-2 text-xs leading-5 text-muted-foreground">
+            <p id="language-help" className="mt-1 text-xs leading-5 text-muted-foreground">
               {t("settings.help")}
             </p>
           </div>
