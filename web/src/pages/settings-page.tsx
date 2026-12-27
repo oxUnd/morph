@@ -1,6 +1,6 @@
 import { Languages } from "lucide-react";
 import { useState } from "react";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select } from "@/components/ui/select";
 import { chooseLanguage, type Preference, preference, useMessages } from "@/i18n";
 
 export function SettingsPage() {
@@ -29,23 +29,22 @@ export function SettingsPage() {
               {t("settings.help")}
             </p>
           </div>
-          <NativeSelect
+          <Select
             id="interface-language"
             aria-describedby="language-help"
-            className="h-10 w-full rounded-lg border bg-background px-3 text-sm sm:w-48"
+            className="w-full sm:w-48"
             value={choice}
-            onChange={(event) => {
-              const next = event.target.value as Preference;
+            options={Object.entries(labels).map(([value, label]) => ({
+              value,
+              label,
+              lang: value === "system" ? undefined : value,
+            }))}
+            onValueChange={(value) => {
+              const next = value as Preference;
               setChoice(next);
               chooseLanguage(next);
             }}
-          >
-            {Object.entries(labels).map(([value, label]) => (
-              <option key={value} value={value} lang={value === "system" ? undefined : value}>
-                {label}
-              </option>
-            ))}
-          </NativeSelect>
+          />
         </div>
       </div>
     </section>

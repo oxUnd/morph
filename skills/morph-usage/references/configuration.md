@@ -1169,7 +1169,8 @@ is kept in `localStorage`, while its hash, identity and expiry stay in the Web
 database and are validated by the server.
 
 Click your username at the bottom of the sidebar to open Settings (/settings).
-Language follows the browser by default. Choose English, Simplified Chinese or
+Language follows the browser by default. Open the Language menu and use the
+arrow keys and Enter or click an option. Choose English, Simplified Chinese or
 Traditional Chinese to override it in this browser (localStorage morph_locale).
 Follow browser clears the override. The interface and known tool labels switch
 immediately. Messages, model replies and technical identifiers keep their

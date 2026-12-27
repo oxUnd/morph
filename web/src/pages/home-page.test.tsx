@@ -374,10 +374,14 @@ it("opens language settings from the signed-in name and remembers the override",
   const language = await screen.findByRole("combobox", { name: "Language" });
   expect(app.state.location.pathname).toBe("/settings");
   expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+  expect(language.tagName).toBe("BUTTON");
+  await user.click(language);
   expect(screen.getAllByRole("option")).toHaveLength(4);
-  await user.selectOptions(language, "English");
+  await user.click(screen.getByRole("option", { name: "English" }));
   expect(localStorage.getItem("morph_locale")).toBe("en");
-  await user.selectOptions(language, "Follow browser");
+  expect(language.textContent).toBe("English");
+  await user.click(language);
+  await user.click(screen.getByRole("option", { name: "Follow browser" }));
   expect(localStorage.getItem("morph_locale")).toBeNull();
   app.unmount();
 });
