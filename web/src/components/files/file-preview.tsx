@@ -43,33 +43,18 @@ function HtmlPreview({
   const identity = fileKey(reference);
   // biome-ignore lint/correctness/useExhaustiveDependencies: stable file identity determines preparation
   useEffect(() => {
-    let disposed = false;
-    const urls: string[] = [];
+    const controller = new AbortController();
+    const { signal } = controller;
     setPage("");
     setError("");
-    prepareHtmlPreview(
-      html,
-      reference,
-      (file) => api.fileContent(sessionId, file, true),
-      (blob) => {
-        const url = URL.createObjectURL(blob);
-        if (disposed) URL.revokeObjectURL(url);
-        else urls.push(url);
-        return url;
-      },
-    )
+    prepareHtmlPreview(html, reference, (file) => api.fileContent(sessionId, file, true, signal))
       .then((value) => {
-        if (!disposed) setPage(value);
+        if (!signal.aborted) setPage(value);
       })
       .catch((failure) => {
-        if (!disposed) setError(errorMessage(failure));
+        if (!signal.aborted) setError(errorMessage(failure));
       });
-    return () => {
-      disposed = true;
-      urls.forEach((url) => {
-        URL.revokeObjectURL(url);
-      });
-    };
+    return () => controller.abort();
   }, [sessionId, identity, html]);
   useEffect(() => {
     const receive = (event: MessageEvent) => {

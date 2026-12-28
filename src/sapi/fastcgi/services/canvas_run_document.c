@@ -1,5 +1,6 @@
 #include "sapi/fastcgi/services/canvas_run_document.h"
 #include "sapi/fastcgi/services/canvas_actions.h"
+#include "sapi/fastcgi/services/canvas_tools.h"
 #include "sapi/fastcgi/agent_bridge.h"
 #include "persistence/orm/fcgi_canvas_board.h"
 #include "persistence/orm/fcgi_artifacts.h"
@@ -1434,10 +1435,13 @@ static int run_record_document(struct session_store *store, const char *session,
 			char *updated NB_CLEANUP(nb_charp_cleanup) = NULL;
 			cJSON *changes NB_CLEANUP(cJSON_DeleteOwner) = NULL;
 			int failed_operation = -1;
-			int rc = snapshot ? canvas_actions_prepare(store, session, actor, snapshot,
-								   operations, NULL, &updated, &changes,
-								   &failed_operation)
-					  : NB_ERR_NOMEM;
+			const struct canvas_tool_binding binding = {.store = store};
+			if (!snapshot)
+				return NB_ERR_NOMEM;
+
+			int rc = canvas_actions_prepare(&binding, session, actor, snapshot,
+							operations, NULL, &updated, &changes,
+							&failed_operation);
 			if (rc) {
 				return rc;
 			}

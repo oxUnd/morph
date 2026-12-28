@@ -210,6 +210,102 @@ static void runtime_test_tool_context_cleanup(struct tool_context **context)
 	*context = nullptr;
 }
 
+TEST_F(FastcgiRuntimeTest, CanvasHtmlUsesAuthorizedWorkspaceFilesAndAtomicBatches)
+{
+	char actor[64] = {};
+	ASSERT_EQ(store_install_user(store, "html-owner", "canvas-test-password", actor), NB_OK);
+	cJSON *created NB_CLEANUP(cJSON_DeleteOwner) = nullptr;
+	ASSERT_EQ(fcgi_bridge_request(bridge, actor, "session.create", nullptr, &created), NB_OK);
+	const char *display = cJSON_GetStringValue(cJSON_GetObjectItem(created, "display_id"));
+	auto id = static_cast<int64_t>(cJSON_GetNumberValue(cJSON_GetObjectItem(created, "id")));
+	ASSERT_EQ(store_session_attach(store, actor, display, id), NB_OK);
+	char workspace[PATH_MAX], output[PATH_MAX];
+	ASSERT_EQ(fcgi_bridge_file_roots(bridge, actor, workspace, output, sizeof(workspace)),
+		  NB_OK);
+	const auto site = std::filesystem::path(workspace) / "site";
+	std::filesystem::create_directories(site / "directory.html");
+	std::ofstream(site / "card.HTML") << "<h1>Card</h1>";
+	std::ofstream(site / "info.txt") << "Text";
+	std::filesystem::create_symlink(site / "info.txt", site / "link.htm");
+
+	struct tool_context *context NB_CLEANUP(runtime_test_tool_context_cleanup) =
+		tool_context_create(nullptr, workspace, output);
+	ASSERT_NE(context, nullptr);
+	struct canvas_tool_binding binding = {store, bridge};
+	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
+	tool_registry_init(nullptr, &registry);
+	registry.permission_context = context;
+	ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, &binding), NB_OK);
+	struct tool_runtime_context runtime = {};
+	runtime.user_id = actor;
+	runtime.memory_session_id = id;
+	runtime.permission_context = context;
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	tool_result_init(&result);
+	result.runtime = &runtime;
+	auto create = [&](const std::string &path) {
+		std::string args = R"({"request_id":"page","revision":"0","operations":[)"
+			R"({"op":"add_note","text":"Intro"},{"op":"add_html","path":")"
+			+ path + R"(","ref":"page","name":"Postcard"}]})";
+		return tool_exec(&registry, "canvas_create", args.c_str(), &result);
+	};
+	for (const permission_policy &policy : std::vector<permission_policy>{
+		{PERMISSION_READ_ONLY, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_USER},
+		{PERMISSION_WORKSPACE, PERMISSION_ON_REQUEST, PERMISSION_MODEL}}) {
+		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);
+		EXPECT_EQ(create("site/card.HTML"), NB_ERR_NOT_PERMITTED);
+	}
+
+	const permission_policy full = {PERMISSION_FULL, PERMISSION_NEVER, PERMISSION_USER};
+	ASSERT_EQ(tool_context_set_permission_policy(context, &full), NB_OK);
+	for (auto path : {"", "../outside.html", "/absolute.html", "site/info.txt",
+			  "site/link.htm", "site/directory.html", "site/absent.html",
+			  "site/card.HTML\\u0000.txt"}) {
+		SCOPED_TRACE(path);
+		EXPECT_EQ(create(path), NB_ERR_INVAL);
+		auto *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			     "invalid_arguments");
+		auto *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		ASSERT_NE(message, nullptr);
+		for (auto word : {"canvas_create", "operations[1].path", ".html"})
+			EXPECT_NE(strstr(message, word), nullptr);
+	}
+
+	struct fcgi_canvas_board before NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, display, actor, &before), NB_OK);
+	EXPECT_STREQ(before.revision, "0");
+	EXPECT_EQ(std::filesystem::file_size(site / "card.HTML"), 13u);
+	ASSERT_EQ(create("site/card.HTML"), NB_OK);
+	ASSERT_EQ(create("site/card.HTML"), NB_OK);
+	struct fcgi_canvas_board saved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, display, actor, &saved), NB_OK);
+	cJSON *board NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(saved.document);
+	auto *items = cJSON_GetObjectItem(board, "items");
+	ASSERT_EQ(cJSON_GetArraySize(items), 2);
+	auto *page = cJSON_GetArrayItem(items, 1);
+	auto *file = cJSON_GetObjectItem(page, "file");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(page, "kind")), "file");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(file, "root")), "workspace");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(file, "path")), "site/card.HTML");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(file, "name")), "Postcard");
+	EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(file, "mime")),
+		     "text/html; charset=utf-8");
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(file, "size_bytes")), 13);
+	EXPECT_EQ(strstr(saved.document, "<h1>"), nullptr);
+	std::string apply = std::string(R"({"request_id":"reuse","revision":")") +
+		saved.revision + R"(","operations":[{"op":"add_html","path":"site/card.HTML",)"
+		R"("ref":"card"},{"op":"move","node_id":"@card","x":50,"y":100}]})";
+	ASSERT_EQ(tool_exec(&registry, "canvas_apply", apply.c_str(), &result), NB_OK);
+	struct fcgi_canvas_board moved NB_CLEANUP(fcgi_canvas_board_cleanup) = {};
+	ASSERT_EQ(canvas_board_get(store, display, actor, &moved), NB_OK);
+	cJSON *updated NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(moved.document);
+	items = cJSON_GetObjectItem(updated, "items");
+	ASSERT_EQ(cJSON_GetArraySize(items), 2);
+	EXPECT_EQ(cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(items, 1), "x")), 50);
+}
+
 TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReviewerSemantics)
 {
 	fcgi_bridge_shutdown(bridge);
@@ -236,7 +332,8 @@ TEST_F(FastcgiRuntimeTest, DurableRunToolsRetainFullReadOnlyAndUnavailableReview
 	struct tool_registry registry NB_CLEANUP(tool_registry_cleanup) = {};
 	tool_registry_init(nullptr, &registry);
 	registry.permission_context = context;
-	ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, store), NB_OK);
+	struct canvas_tool_binding binding = {store, bridge};
+	ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, &binding), NB_OK);
 	ASSERT_EQ(canvas_execution_tools_register(&registry, context, bridge, store), NB_OK);
 	struct tool_runtime_context runtime{};
 	runtime.user_id = actor;

@@ -532,9 +532,30 @@ static int canvas_retained_error(struct tool_result *result, const char *name,
 	return rc ? rc : NB_ERR_INVAL;
 }
 
-static int canvas_edit(const char *input, struct tool_result *result, void *user_data,
-		       bool create)
+static int canvas_html_path_error(struct tool_result *result, const char *name, int index,
+				  int rc)
 {
+	bool denied = rc == NB_ERR_NOT_PERMITTED;
+	int error = tool_result_error_format(
+		result, denied ? "canvas_access_denied" : "invalid_arguments",
+		"%s: operations[%d].path %s Use an existing, readable workspace-relative "
+		".html or .htm file such as site/index.html, without symlinks, dot segments "
+		"or control characters. No changes saved.",
+		name, index, denied ? "is not authorized." : "is not a valid HTML file.");
+	if (error)
+		return error;
+
+	cJSON *detail = cJSON_GetObjectItemCaseSensitive(result->envelope, "error");
+	if (!cJSON_AddNumberToObject(detail, "operation_index", index))
+		return NB_ERR_NOMEM;
+
+	return denied ? rc : NB_ERR_INVAL;
+}
+
+static int canvas_edit(const char *input, struct tool_result *result,
+		       const struct canvas_tool_binding *binding, bool create)
+{
+	struct session_store *store = binding->store;
 	const char *name = create ? "canvas_create" : "canvas_apply";
 	const struct tool_runtime_context *runtime = result->runtime;
 	if (!input || strlen(input) > 1024U * 1024U) {
@@ -571,9 +592,12 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 			return error ? error : NB_ERR_INVAL;
 		}
 
+		const char *op = cJSON_GetStringValue(
+			cJSON_GetObjectItemCaseSensitive(action, "op"));
+		if (op && !strcmp(op, "add_html") && strstr(input, "\\u0000"))
+			return canvas_html_path_error(result, name, index, NB_ERR_FORMAT);
+
 		if (create) {
-			const char *op = cJSON_GetStringValue(
-				cJSON_GetObjectItemCaseSensitive(action, "op"));
 			const char *key = op && !strcmp(op, "connect") ? "target" : "node_id";
 			const char *id = cJSON_GetStringValue(
 				cJSON_GetObjectItemCaseSensitive(action, key));
@@ -599,11 +623,11 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 	char session[64];
 	char *response NB_CLEANUP(nb_charp_cleanup) = NULL;
 	char *request NB_CLEANUP(nb_charp_cleanup) = cJSON_PrintUnformatted(args);
-	int rc = request ? canvas_tool_session(user_data, runtime, session) : NB_ERR_NOMEM;
+	int rc = request ? canvas_tool_session(store, runtime, session) : NB_ERR_NOMEM;
 	if (rc)
 		return canvas_binding_error(result, name, rc);
 
-	rc = canvas_command_replay(user_data, session, runtime->user_id, request_id, request,
+	rc = canvas_command_replay(store, session, runtime->user_id, request_id, request,
 				   &response);
 
 	if (rc)
@@ -613,7 +637,7 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 		return tool_result_success_json_text_copy(result, response);
 
 	struct fcgi_canvas_board board NB_CLEANUP(fcgi_canvas_board_cleanup) = {0};
-	rc = canvas_board_get(user_data, session, runtime->user_id, &board);
+	rc = canvas_board_get(store, session, runtime->user_id, &board);
 	if (!rc && strcmp(revision, board.revision))
 		rc = NB_ERR_AGAIN;
 
@@ -633,15 +657,25 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 		    !target)
 			rc = NB_ERR_INVAL;
 		else
-			rc = canvas_command_undo_document(user_data, session, runtime->user_id,
+			rc = canvas_command_undo_document(store, session, runtime->user_id,
 							  target, revision, &document);
 
 		changes = rc ? NULL : cJSON_Duplicate(operations, 1);
 		if (!rc && !changes)
 			rc = NB_ERR_NOMEM;
 	} else {
-		rc = canvas_actions_prepare(user_data, session, runtime->user_id, board.document,
-					    operations, runtime, &document, &changes, &failed_operation);
+		rc = canvas_actions_prepare(binding, session, runtime->user_id, board.document,
+					    operations, runtime, &document, &changes,
+					    &failed_operation);
+		if (failed_operation >= 0 &&
+		    (rc == NB_ERR_FORMAT || rc == NB_ERR_NOT_FOUND || rc == NB_ERR_LOOP ||
+		     rc == NB_ERR_NAME_TOO_LONG || rc == NB_ERR_NOT_PERMITTED)) {
+			const cJSON *failed = cJSON_GetArrayItem(operations, failed_operation);
+			const char *kind = cJSON_GetStringValue(
+				cJSON_GetObjectItemCaseSensitive(failed, "op"));
+			if (kind && !strcmp(kind, "add_html"))
+				return canvas_html_path_error(result, name, failed_operation, rc);
+		}
 	}
 
 	if (!rc && op && strcmp(op, "undo")) {
@@ -657,7 +691,7 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 	}
 
 	if (!rc)
-		rc = canvas_command_commit(user_data, session, runtime->user_id, request_id,
+		rc = canvas_command_commit(store, session, runtime->user_id, request_id,
 					   request, revision, document, changes, &response);
 
 	if (rc == MORPH_ERR_CANVAS_OUTPUT_IN_USE)
@@ -688,11 +722,11 @@ static int canvas_edit(const char *input, struct tool_result *result, void *user
 
 	bool has_content = false;
 	const char *update = "{}";
-	if (!canvas_board_has_content(user_data, session, &has_content))
+	if (!canvas_board_has_content(store, session, &has_content))
 		update = has_content ? "{\"canvas_has_content\":true}"
 				     : "{\"canvas_has_content\":false}";
 
-	events_publish(user_data, session, "canvas.updated", update);
+	events_publish(store, session, "canvas.updated", update);
 	return tool_result_success_json_text_copy(result, response);
 }
 
@@ -707,9 +741,9 @@ static int canvas_apply(const char *input, struct tool_result *result, void *use
 }
 
 int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context *context,
-			       struct session_store *store)
+			       struct canvas_tool_binding *binding)
 {
-	if (!tools || !context || !store)
+	if (!tools || !context || !binding || !binding->store)
 		return NB_ERR_INVAL;
 
 	const struct tool_spec inspect = {
@@ -735,7 +769,7 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"false}",
 		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 		.exec = canvas_inspect,
-		.user_data = store,
+		.user_data = binding->store,
 		.flags = TOOL_FLAG_READONLY,
 	};
 	char *schema NB_CLEANUP(nb_charp_cleanup) = NULL;
@@ -755,7 +789,10 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 		.description =
 			"Create cards without executing them. Use a new request_id, inspected "
 			"revision and 1-50 atomic operations. Start with add_generation, "
-			"add_note, add_frame or add_file (asset_id from view=assets). Declare "
+			"add_note, add_frame, add_file (asset_id from view=assets) or add_html "
+			"(path to an existing workspace HTML file, e.g. site/index.html). "
+			"Use add_html for interactive pages. Keep their relative assets in place. "
+			"Declare "
 			"ref as poster, then use @poster in configure.node_id or connect.target "
 			"for a new card only. connect.source may also be an existing ID. "
 			"Prefer the default model unless requested otherwise or recovering from "
@@ -764,7 +801,7 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 		.input_schema = creation,
 		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 		.exec = canvas_create,
-		.user_data = store,
+		.user_data = binding,
 	};
 	const struct tool_spec apply = {
 		.origin = TOOL_ORIGIN_BUILTIN,
@@ -777,6 +814,7 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 			"Inspect first; pass its revision and a new request_id. Retry identical "
 			"requests with the same ID to avoid duplicates. add_file takes an asset_id "
 			"from inspect view=assets; the server supplies metadata, IDs and layout. "
+			"Use add_html with a workspace-relative path for an existing HTML page. "
 			"Declare ref without @ (e.g. poster). Use @poster later as "
 			"node_id/source/target. "
 			"Use layout to tidy dense graphs in ONE operation, instead of calculating "
@@ -804,7 +842,7 @@ int fcgi_canvas_tools_register(struct tool_registry *tools, struct tool_context 
 		.input_schema = schema,
 		.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA,
 		.exec = canvas_apply,
-		.user_data = store,
+		.user_data = binding,
 	};
 	rc = tool_register_borrow(tools, &inspect);
 	if (!rc)

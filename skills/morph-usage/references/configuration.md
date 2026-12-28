@@ -1336,7 +1336,7 @@ parallel. Cards show the same progress as Generate and keep their results.
 Open the arrow beside Create for AI creation, a blank image, video, audio
 or text card, or Workflow templates. Choosing a blank card brings it into
 view and focuses its floating editor without starting a run. Add offers
-uploads, Session files, notes and frames.
+uploads, Session files, HTML cards, notes and frames.
 
 Select one editable card and choose Rename on its floating toolbar. For a
 generation or file card, you can also edit the name at the top of Properties.
@@ -1623,7 +1623,26 @@ Files, notes, generation nodes and frames share one card component: the same
 contextual drag grips and selection outlines. Drag an unlocked card by its title
 bar without selecting it first or pausing before release. Drag the lower-right diagonal
 double arrow to resize a selected, unlocked card. Frames have edge and corner handles. Images omit redundant badges.
-File clicks open the original file manager to the right of the canvas, including
+### HTML cards
+
+Choose **Add → HTML card** on your conversation canvas to select an HTML page
+from the conversation, upload a file, or paste source and choose **Add to canvas**.
+Pasted source is uploaded as `page.html`. You can also drag an HTML file from
+Files. To keep local images, CSS and scripts, select the original page with
+relative dependencies in its folder or below it. For uploads or pasted source,
+use a self-contained page. External network assets and dynamic requests are
+blocked. The page limit is 8 MiB, with up to 64 dependencies of 8 MiB each
+and 32 MiB combined, counting repeated references.
+
+Click a trusted page or **Interact** to enable sandboxed scripts. **Stop
+interacting** returns to the static preview. **Expand** starts a fresh interactive
+view. **Refresh** reloads the page and dependencies. Use **Open file** for
+**Source** and **Download**. Markdown notes stay as notes.
+See `*morph-web-canvas-html*` in `morph-fastcgi.txt`.
+
+### File cards and canvas controls
+
+Click a file card (or **Open file** on HTML cards) to open Files on the right, including
 full-canvas views. Owners retain normal browsing/actions; shared viewers/editors
 see only board references through exact-card reads. Shared HTML/Markdown shows
 source without fetching other files. Revocation clears open shared previews.
@@ -1640,7 +1659,7 @@ Arrow/Home/End/Enter/Escape
 navigation and Shift-F10/Menu-key opening are supported.
 Shift-right-click and text editors keep the browser menu. Viewer mutations stay
 disabled. In the compact header, **Create** offers blank generation cards and
-**Workflow templates**. **Add** offers uploads, session files, notes and frames.
+**Workflow templates**. **Add** offers uploads, session files, HTML cards, notes and frames.
 Selection commands appear on selection, with grouping/lock/alignment in **More
 selection actions**. Dragging a frame or moving it with arrow keys carries its
 unlocked members and fully enclosed ungrouped cards. Partial overlap alone does
@@ -2148,7 +2167,7 @@ declaration before retrying the batch.
 
 `canvas_create` creates cards without starting a run. Pass a fresh `request_id`,
 the inspected `revision` and 1–50 `operations`. Start with `add_generation`,
-`add_note`, `add_frame` or `add_file`. In the same batch, `configure.node_id`
+`add_note`, `add_frame`, `add_file` or `add_html`. In the same batch, `configure.node_id`
 and `connect.target` must use an earlier new card's `@ref`. A connection
 source may also be an existing card ID. Use `canvas_apply` for edits or
 mixed batches. Both tools commit atomically and replay identical requests.
@@ -2160,12 +2179,17 @@ removal, omit that operation and submit the corrected batch. No partial edits
 were saved. A file can be removed together with all cards that use it.
 
 `canvas_apply` takes a unique `request_id`, the inspected `revision` and 1-50 typed
-`operations`: `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
+`operations`: `add_file`, `add_html`, `add_note`, `add_frame`, `add_generation`, `rename`, `move`,
 `resize`, `set_text`, `set_prompt`, `configure`, `set_group`, `set_reference`, `connect`, `disconnect`, `remove`,
 `select_version`, `mark_final`, `layout`, or a standalone `undo`. Each action has a closed
 schema. Creation accepts optional `name` (required for frames), `ref`, `x` and `y`;
-notes require `text`, generation requires `modality`/`prompt`, and files require
-an `asset_id` from this conversation. The server supplies metadata, IDs, sizes
+notes require `text`, generation requires `modality`/`prompt`, and `add_file` requires
+an `asset_id` from this conversation. For interactive HTML, save the page in the
+workspace, then use `{"op":"add_html","path":"site/index.html","name":"Postcard"}`.
+The path must name a readable, regular .html or .htm file relative to the workspace,
+without dot segments, symlinks or control characters. Keep relative assets beside
+or below the page. The board stores the file reference. See [HTML cards](#html-cards).
+The server supplies metadata, IDs, sizes
 and layout, reusing existing files/connections. Subsequent actions can refer to
 new nodes as `@ref`. Names appear on notes/generation steps as well as files and
 frames, including raster export. Renaming a file does not change its path/bytes.
@@ -2960,7 +2984,8 @@ Focused view uses a modal dialog, keeps keyboard focus inside it, closes with
 100% describes the compatible preview, never the original resolution. A failed
 preview offers **Retry preview** and keeps the original download available. Media content never forces the panel width, and resizing
 retains playback. File headers and actions stay visible. Text/HTML/Markdown reads
-retain the 8 MiB limit, HTML dependencies the 64-resource / 32 MiB limit.
+retain the 8 MiB limit. HTML previews embed up to 64 local files, with a 32 MiB
+limit including repeated references.
 Downloads stream directly to the browser. Bearer-authenticated metadata sets an
 HttpOnly, SameSite=Strict cookie restricted to that session's content endpoint
 (Secure over HTTPS). Each read validates login and session ownership; other APIs

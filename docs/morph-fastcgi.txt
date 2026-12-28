@@ -287,7 +287,7 @@ parallel. Cards show the same progress as Generate and keep their results.
 Open the arrow beside Create for AI creation, a blank image, video, audio
 or text card, or Workflow templates. Choosing a blank card brings it into
 view and focuses its floating editor without starting a run. Add offers
-uploads, Session files, notes and frames.
+uploads, Session files, HTML cards, notes and frames.
 
 Select one editable card and choose Rename on its floating toolbar. For a
 generation or file card, you can also edit the name at the top of Properties.
@@ -575,7 +575,7 @@ Chat appears beside it by default when at least 760 pixels are available. Narrow
 show the board with a Back to conversation action. Closing Canvas keeps the
 conversation and draft mounted. Each conversation has its own saved board.
 The Create menu includes blank generation cards and Workflow templates.
-Use Add for uploads, Session files, notes and frames. Drop/paste files onto the
+Use Add for uploads, Session files, HTML cards, notes and frames. Drop/paste files onto the
 board to add references. Selection actions appear only after selection; More
 selection actions provides grouping, locking and alignment. Generation/reference/
 frame properties open at the side on wide canvases, or in a dismissible bottom
@@ -601,11 +601,33 @@ On compact canvases, batch run and sharing remain available in Canvas options;
 Create, Finals and Close stay on the single-row top bar.
 The Session files tray adds uploaded references and generated results. The tray supports pagination
 and Refresh. File actions also offer Add to canvas. Adding an existing reference
-selects its card. Click a file card to open the existing Files manager on the
+selects its card. Click a file card (Open file on HTML cards) to open Files on the
 right of the canvas, including in the full-canvas view. Owners can return to file
 browsing; shared viewers/editors can preview only this board's referenced files.
 Shared HTML/Markdown previews show source without fetching other files. Closing
 Files preserves the board and conversation draft.
+
+HTML cards                                              *morph-web-canvas-html*
+
+Choose Add → HTML card in your conversation. Select a linked session page,
+upload a .html or .htm file, or paste HTML source and choose Add to canvas.
+Pasted code becomes a new page.html upload. Dragging an HTML file from Files
+or using Add to canvas there gives the same card. Existing HTML file cards
+use the new preview automatically. Markdown notes keep their original text.
+
+Click the page or Interact to run scripts inside the card. Stop interacting
+returns to a static view for canvas gestures. Drag the header to move the card.
+Expand opens a fresh interactive view. Refresh reloads the page and its assets.
+Open file gives access to Source and Download. Only interact with trusted pages.
+The preview runs in a sandbox without application-origin access. Shared viewers
+and editors can only open the HTML source.
+
+Keep images, styles and scripts in the page's directory or its subdirectories.
+Use relative paths, for example front.jpg beside index.html. Use a standalone
+page for upload, pasted code or copying across workspaces. External network
+resources and dynamic fetches are blocked inside the card. The page is limited
+to 8 MiB and its dependencies to 64 files, each up to 8 MiB and 32 MiB total.
+Each embedded copy counts toward the total, even when a file is read only once.
 
 Files, notes, generation nodes and frames share one card component with the same
 32-world-pixel title bar, 12-pixel text, type icons, selection and drag/resize
@@ -1051,7 +1073,7 @@ declaration before retrying the batch.
 
 canvas_create creates cards without starting a run. Pass a fresh request_id,
 the inspected revision and 1-50 operations. Start with add_generation,
-add_note, add_frame or add_file. In the same batch, configure.node_id
+add_note, add_frame, add_file or add_html. In the same batch, configure.node_id
 and connect.target must use an earlier new card's @ref. A connection
 source may also be an existing card ID. Use canvas_apply for edits or
 mixed batches. Both tools commit atomically and replay identical requests.
@@ -1059,6 +1081,7 @@ mixed batches. Both tools commit atomically and replay identical requests.
 canvas_apply takes request_id, the inspected revision and 1-50 operations.
 Each operation accepts only its declared fields:
   add_file       asset_id; optional name
+  add_html       path to an existing workspace .html or .htm file, optional name
   add_note       text; optional name
   add_frame      name
   add_generation modality (text/image/video/audio), prompt; optional name
@@ -1082,6 +1105,11 @@ default sizes and placement. A ref names a new/reused node within the batch;
 later operations can use @ref as node_id, source or target. add_file resolves a
 ready asset from the current owner/conversation, supplying its real recorded
 metadata; metadata and file paths cannot be forged through operation parameters.
+For an interactive page, create the files in the workspace first. Pass
+{"op":"add_html","path":"site/index.html","name":"Postcard"} in operations.
+Use a workspace-relative path without dot segments, symlinks or control
+characters. The server verifies read access and records a file reference.
+Keep the source and its relative assets in place. See |morph-web-canvas-html|.
 An already-retained file/connection is reused. Use rename to change its name.
 Names apply to file cards, notes, frames and generation steps, including exports.
 For dense graphs, inspect for a revision then use one layout operation instead of
@@ -1824,7 +1852,8 @@ are not rewritten. Images, video and audio use authenticated native browser
 reads without the 8 MiB preview cap; video/audio load metadata and byte ranges
 on demand, including seeking. Codec support follows the browser; unsupported
 formats offer download. Text/HTML/Markdown previews remain limited to 8 MiB;
-HTML dependencies are bounded to 64 resources / 32 MiB. Downloads stream directly
+HTML previews embed local dependencies, up to 64 files and 32 MiB including
+repeated references. Downloads stream directly
 to the browser. Bearer-authenticated metadata establishes an HttpOnly,
 SameSite=Strict cookie scoped to that session's file-content endpoint (Secure
 over HTTPS). Each content read still validates login and ownership; cookies

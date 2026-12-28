@@ -446,7 +446,7 @@ All card kinds use `CanvasCard`: the same 24-world-pixel title bar, 10-pixel
 text, type icons, hover titles, contextual drag grips and selection/resize frame.
 Card moves use the final pointer release position even when the browser
 coalesces intermediate move events. Images omit the redundant badge; exports share the title dimensions. File clicks
-open the existing file manager on the right, in conversation and full-canvas views.
+(**Open file** for HTML cards) open the existing file manager on the right, in conversation and full-canvas views.
 Owners keep normal file browsing/actions; shared viewers/editors use the same
 panel with only board references and exact-card reads. Shared HTML/Markdown shows
 source without resolving other files; revocation clears an open preview.
@@ -607,7 +607,7 @@ runtime/root conversation resolves through the independent Web-session mapping.
 
 `canvas_create` creates cards without starting a run. Pass a fresh `request_id`,
 the inspected `revision` and 1–50 `operations`. Start with `add_generation`,
-`add_note`, `add_frame` or `add_file`. In the same batch, `configure.node_id`
+`add_note`, `add_frame`, `add_file` or `add_html`. In the same batch, `configure.node_id`
 and `connect.target` must use an earlier new card's `@ref`. A connection
 source may also be an existing card ID. Use `canvas_apply` for edits or
 mixed batches. Both tools commit atomically and replay identical requests.
@@ -615,11 +615,14 @@ mixed batches. Both tools commit atomically and replay identical requests.
 `canvas_inspect` pages items, connections, registered generated assets or retained
 versions, returning revision plus bounded previews rather than an editable
 internal document. `canvas_apply` takes that revision, a unique request ID and
-1-50 closed-schema operations: add file/note/frame/generation, rename, move,
+1-50 closed-schema operations: add file/HTML/note/frame/generation, rename, move,
 resize, change note text/generation prompt, configure generation settings, assign
 groups, set reference intent, connect/disconnect, remove,
 select version, mark final, dependency layout, or standalone undo. File metadata, IDs and default
-layout are supplied by the server; files must belong to this owner/conversation.
+layout are supplied by the server. `add_file` uses assets from the owner/conversation.
+`add_html` takes an existing .html or .htm `path` relative to the owner's workspace.
+It creates a file card. See `*morph-web-canvas-html*` in the Web manual for interaction,
+sandbox and dependency limits.
 Creation refs allow later actions to use `@ref` in the same batch. Existing assets
 and connections are reused. Names persist for all card kinds and exports.
 The first unfiltered items page includes up to eight model_options. The empty

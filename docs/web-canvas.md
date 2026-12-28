@@ -93,7 +93,11 @@ both are present, the input sits above the output on vertical edges and to its
 left on horizontal edges. Incoming lines meet at one arrow sized to fit the
 smallest gap. Below 8 canvas units the lines reach the input without an arrow.
 Exports use the same endpoints and curves.
-Clicking a file opens the existing file manager to the right of the canvas, both
+**Add → HTML card** accepts linked HTML files, uploads and pasted source.
+HTML file cards render a static sandboxed preview on the owner's conversation
+canvas. **Interact** and **Expand** enable scripts in an isolated frame. Local
+dependencies resolve within the page directory. Use **Open file** on these
+cards or click any other file to open Files to the right of the canvas, both
 in conversation and full-canvas views. Owners retain file browsing and file
 actions; shared viewers/editors see only files referenced by that board, using
 the exact-card endpoint. Shared HTML/Markdown files show source without fetching
@@ -394,7 +398,7 @@ history reset (including undo); deleting a step remains an explicit board edit.
 **Create** opens the Chat intent bar. Its arrow offers AI creation, blank image,
 video, audio and text cards, and **Workflow templates** for saving or reusing
 workflows. In the floating bar, **Generation settings** opens the form for a
-specific output. **Add** offers uploads, session files, notes and frames. Selection actions appear only when items are selected.
+specific output. **Add** offers uploads, session files, HTML cards, notes and frames. Selection actions appear only when items are selected.
 Grouping, locking and alignment live in **More selection actions**. Node/file/
 frame properties open beside the board on wide canvases and as a dismissible
 bottom sheet on narrow ones. Closing properties retains the edit. New generation
@@ -722,7 +726,7 @@ declaration before retrying the batch.
 
 `canvas_create` creates cards without starting a run. Pass a fresh `request_id`,
 the inspected `revision` and 1–50 `operations`. Start with `add_generation`,
-`add_note`, `add_frame` or `add_file`. In the same batch, `configure.node_id`
+`add_note`, `add_frame`, `add_file` or `add_html`. In the same batch, `configure.node_id`
 and `connect.target` must use an earlier new card's `@ref`. A connection
 source may also be an existing card ID. Use `canvas_apply` for edits or
 mixed batches. Both tools commit atomically and replay identical requests.
@@ -781,12 +785,13 @@ plan. Partially completed variants resume at the saved index if their
 inputs still match. Poll the individual run by ID while active.
 
 `canvas_apply` requires `request_id`, expected `revision`, and 1-50 `operations`. Supported
-operations are `add_file`, `add_note`, `add_frame`, `add_generation`, `rename`,
+operations are `add_file`, `add_html`, `add_note`, `add_frame`, `add_generation`, `rename`,
 `move`, `resize`, `set_text`, `set_prompt`, `connect`, `disconnect`, `remove`,
 `select_version`, `mark_final`, `layout` and standalone `undo`. Each has an explicit schema;
 raw documents, arbitrary changes, fabricated metadata and unknown fields fail.
-The server assigns IDs, default geometry and recorded asset metadata. File assets
-must be ready and belong to this owner/conversation. Existing files/connections
+The server assigns IDs, default geometry and recorded asset metadata. `add_file`
+requires a ready asset from this owner/conversation. `add_html` resolves a readable
+workspace-relative `path` such as `site/index.html` through the owner's file mount. Existing files/connections
 are reused. Creation can bind `ref`; later operations resolve `@ref` to server
 IDs. Display names apply to every card kind and survive UI parsing/raster export.
 File summaries expose one referencing generation card in `retained_by`.

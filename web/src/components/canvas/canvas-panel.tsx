@@ -65,7 +65,7 @@ import { canvasPackage } from "@/lib/canvas-package";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { canLinkSelection, createBesideSelection } from "@/lib/canvas-wiring";
 import { blockedCanvasSteps } from "@/lib/canvas-workflow";
-import { fileKey, type ManagedFile } from "@/lib/files";
+import { fileKey, isHtmlFile, type ManagedFile } from "@/lib/files";
 import { assetLimit, UploadCancelled, videoLimit } from "@/lib/upload-queue";
 import { cn } from "@/lib/utils";
 import { CanvasCollaboration } from "./canvas-collaboration";
@@ -73,6 +73,7 @@ import { CanvasCreation, CanvasFinals } from "./canvas-creation";
 import { CanvasCut, OpenCut } from "./canvas-cut";
 import { CanvasDepth } from "./canvas-depth";
 import { hasGenerationSheet } from "./canvas-generation-sheet";
+import { CanvasHtmlPicker } from "./canvas-html-picker";
 import { CanvasImageEdit } from "./canvas-image-edit";
 import { CanvasProjectHistory } from "./canvas-library";
 import { CanvasMenu } from "./canvas-menu";
@@ -305,6 +306,7 @@ export function CanvasPanel({
     }
   }, [referenceFocus, state.ready, state.document, onError, onSelect, t]);
   const [gallery, setGallery] = useState(false);
+  const [htmlPicker, setHtmlPicker] = useState(false);
   const [minimap, setMinimap] = useState(false);
   const exportLayout = useRef<CanvasItem[]>([]);
   const onLayout = useCallback((items: CanvasItem[]) => {
@@ -383,8 +385,9 @@ export function CanvasPanel({
   const inspected = selection.length === 1 && selection[0].kind !== "note" ? selection[0] : null;
   const sheetEnabled = !readonly && !shared;
   const sheet = sheetEnabled && inspected && hasGenerationSheet(inspected);
+  const html = !shared && inspected?.kind === "file" && isHtmlFile(inspected.file);
   const mode =
-    inspected && panel?.id === inspected.id ? panel.mode : sheet ? "closed" : "properties";
+    inspected && panel?.id === inspected.id ? panel.mode : sheet || html ? "closed" : "properties";
   const properties = !creating && !!inspected && mode === "properties";
   const editorId = !creating && sheet && mode === "editor" ? inspected.id : undefined;
   useEffect(() => {
@@ -746,6 +749,7 @@ export function CanvasPanel({
           onError={onError}
           onUpload={() => input.current?.click()}
           onFiles={() => setGallery(true)}
+          onHtml={() => setHtmlPicker(true)}
           filesDisabled={state.role !== "owner" || !!shared}
           uploading={uploading}
         />
@@ -1090,6 +1094,25 @@ export function CanvasPanel({
           />
         )}
       </div>
+      {htmlPicker && visible && !shared && state.ready && state.role === "owner" && (
+        <CanvasHtmlPicker
+          sessionId={sessionId}
+          existing={
+            new Set(items.flatMap((item) => (item.kind === "file" ? [fileKey(item.file)] : [])))
+          }
+          onClose={() => setHtmlPicker(false)}
+          onAdd={async (file) => {
+            if (file instanceof File && canvasObjectCount(items) >= CANVAS_LIMIT)
+              throw new Error(t("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
+            const page =
+              file instanceof File ? await stream.uploads.asset(sessionId, "canvas", file) : file;
+            if (file instanceof File)
+              void client.invalidateQueries({ queryKey: ["session-files", sessionId] });
+            await onAddFiles([page]);
+            setBranchSeeds(null);
+          }}
+        />
+      )}
       {gallery && (
         <CanvasFiles
           sessionId={sessionId}

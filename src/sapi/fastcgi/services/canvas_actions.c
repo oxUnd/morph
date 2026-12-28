@@ -1,4 +1,9 @@
 #include "sapi/fastcgi/services/canvas_actions.h"
+#include "sapi/fastcgi/agent_bridge.h"
+#include "sapi/fastcgi/handlers/files.h"
+#include "sapi/fastcgi/services/canvas_tools.h"
+#include "sapi/fastcgi/services/file_manager.h"
+#include "sapi/fastcgi/services/media_info.h"
 #include "canvas/layout.h"
 #include "agent/tool_context.h"
 #include "agent/tool_runtime.h"
@@ -13,6 +18,7 @@
 #include <nb/random.h>
 #include <nb/utf8.h>
 #include <string.h>
+#include <strings.h>
 
 static cJSON *field(const cJSON *item, const char *key)
 {
@@ -51,6 +57,7 @@ struct action_spec {
 };
 static const struct action_spec specs[] = {
 	{"add_file", "asset_id,name,ref,x,y", "asset_id"},
+	{"add_html", "path,name,ref,x,y", "path"},
 	{"add_note", "text,name,ref,x,y", "text"},
 	{"add_frame", "name,ref,x,y", "name"},
 	{"add_generation", "modality,prompt,name,ref,x,y", "modality,prompt"},
@@ -128,7 +135,8 @@ static int validate_action(const cJSON *action)
 		} else {
 			bool content = listed("text,prompt", value->string);
 			bool name = same(value->string, "name");
-			size_t limit = content ? 60000 : name ? 600 : 200;
+			size_t limit = content ? 60000 : name ? 600 :
+				       same(value->string, "path") ? 4096 : 200;
 			if (!cJSON_IsString(value) || (!content && !*value->valuestring) ||
 			    strlen(value->valuestring) > limit ||
 			    nb_utf8_validate(nb_str_from_cstr(value->valuestring), NULL) !=
@@ -142,7 +150,7 @@ static int validate_action(const cJSON *action)
 				     "text",	      "node_id",    "x",	"y",
 				     "width",	      "height",	    "source",	"target",
 				     "connection_id", "version_id", "settings", "group_id",
-				     "role",	      "strength"};
+				     "role",	      "strength", "path"};
 	for (size_t index = 0; index < NB_ARRAY_SIZE(names); index++) {
 		if (listed(spec->required, names[index]) && !field(action, names[index]))
 			return NB_ERR_INVAL;
@@ -304,8 +312,67 @@ static int artifact_file(struct session_store *store, const char *session, const
 	return NB_OK;
 }
 
-static int create_item(struct session_store *store, const char *session, const char *actor,
-		       cJSON *document, const cJSON *action, cJSON *refs, cJSON *results)
+static int html_file(struct fcgi_bridge *bridge, const struct tool_runtime_context *runtime,
+		     const char *path, cJSON *item)
+{
+	if (!bridge || !runtime || !runtime->permission_context)
+		return NB_ERR_NOT_PERMITTED;
+
+	const char *extension = strrchr(path, '.');
+	if (!extension || (strcasecmp(extension, ".html") && strcasecmp(extension, ".htm")) ||
+	    path[0] == '/' || strchr(path, '\\') || strstr(path, "//") ||
+	    !strncmp(path, "../", 3) || !strncmp(path, "./", 2) ||
+	    strstr(path, "/../") || strstr(path, "/./"))
+		return NB_ERR_FORMAT;
+
+	for (const unsigned char *p = (const unsigned char *)path; *p; p++) {
+		if (*p < 32 || *p == 127)
+			return NB_ERR_FORMAT;
+	}
+
+	char workspace[PATH_MAX], output[PATH_MAX];
+	int rc = fcgi_bridge_file_roots(bridge, runtime->user_id, workspace, output,
+					sizeof(workspace));
+	if (rc)
+		return rc;
+
+	nb_buf absolute NB_CLEANUP(nb_buf_cleanup) = {0};
+	rc = nb_path_concat(&absolute, workspace, path);
+	if (rc)
+		return rc;
+
+	rc = tool_context_authorize_path(runtime->permission_context, TOOL_PATH_READ,
+					 nb_buf_cstr(&absolute), NULL, 0);
+	if (rc)
+		return rc;
+
+	int fd NB_CLEANUP(file_descriptor_cleanup) = -1;
+	struct stat info;
+	rc = fcgi_open_under(&fd, &info, workspace, path);
+	if (rc)
+		return rc;
+
+	if (!S_ISREG(info.st_mode))
+		return NB_ERR_FORMAT;
+
+	cJSON *file NB_CLEANUP(cJSON_DeleteOwner) =
+		fcgi_file_metadata("workspace", path, &info, 0);
+	if (!file)
+		return NB_ERR_NOMEM;
+
+	cJSON_DeleteItemFromObjectCaseSensitive(file, "file_id");
+	cJSON_DeleteItemFromObjectCaseSensitive(file, "created_at");
+	if (!cJSON_AddItemToObject(item, "file", file))
+		return NB_ERR_NOMEM;
+
+	file = NULL;
+	return NB_OK;
+}
+
+static int create_item(const struct canvas_tool_binding *binding,
+		       const struct tool_runtime_context *runtime, const char *session,
+		       const char *actor, cJSON *document, const cJSON *action, cJSON *refs,
+		       cJSON *results)
 {
 	const char *op = text(action, "op"), *ref = text(action, "ref");
 	if (ref && (strchr(ref, '@') || field(refs, ref)))
@@ -316,18 +383,22 @@ static int create_item(struct session_store *store, const char *session, const c
 	if (!item)
 		return NB_ERR_NOMEM;
 
-	int rc = same(op, "add_file")
-			 ? artifact_file(store, session, actor, text(action, "asset_id"), item)
-			 : NB_OK;
+	bool html = same(op, "add_html");
+	int rc = NB_OK;
+	if (html)
+		rc = html_file(binding->bridge, runtime, text(action, "path"), item);
+	else if (same(op, "add_file"))
+		rc = artifact_file(binding->store, session, actor, text(action, "asset_id"), item);
+
 	if (rc)
 		return rc;
 
-	if (same(op, "add_file")) {
+	if (html || same(op, "add_file")) {
 		const cJSON *file = field(item, "file");
 		for (cJSON *prior = items->child; prior; prior = prior->next) {
 			const cJSON *original = field(prior, "file");
 			if (same(text(original, "artifact"), text(file, "artifact")) ||
-			    (same(text(original, "root"), "output") &&
+			    (same(text(original, "root"), text(file, "root")) &&
 			     same(text(original, "path"), text(file, "path")))) {
 				if (ref && !cJSON_AddStringToObject(refs, ref, text(prior, "id")))
 					return NB_ERR_NOMEM;
@@ -338,12 +409,17 @@ static int create_item(struct session_store *store, const char *session, const c
 		}
 	}
 
-	const char *kind = op + 4;
+	const char *kind = html ? "file" : op + 4;
 	double width = same(kind, "frame") ? 640 : same(kind, "note") ? 280 : 360;
 	double height = same(kind, "frame")	   ? 480
 			: same(kind, "note")	   ? 180
 			: same(kind, "generation") ? 440
 						   : 240;
+	if (html) {
+		width = 640;
+		height = 480;
+	}
+
 	double x = 0;
 	for (const cJSON *prior = items->child; prior; prior = prior->next) {
 		double right = cJSON_GetNumberValue(field(prior, "x")) +
@@ -745,8 +821,8 @@ static int canvas_layout_image_sizes(const struct tool_runtime_context *runtime,
 	return NB_OK;
 }
 
-int canvas_actions_prepare(struct session_store *store, const char *session, const char *actor,
-			   const char *before, const cJSON *operations,
+int canvas_actions_prepare(const struct canvas_tool_binding *binding, const char *session,
+			   const char *actor, const char *before, const cJSON *operations,
 			   const struct tool_runtime_context *runtime, char **document,
 			   cJSON **changes, int *failed_operation)
 {
@@ -779,8 +855,8 @@ int canvas_actions_prepare(struct session_store *store, const char *session, con
 
 		if (!rc)
 			rc = !strncmp(text(action, "op"), "add_", 4)
-				     ? create_item(store, session, actor, next, action, refs,
-						   results)
+				     ? create_item(binding, runtime, session, actor, next,
+						   action, refs, results)
 				     : change_item(next, action, refs, results, image_sizes);
 
 		if (rc)
@@ -800,6 +876,15 @@ int canvas_actions_prepare(struct session_store *store, const char *session, con
 }
 
 static const char *const creation_schemas[] = {
+	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
+	"[\"add_html\"]},\"path\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":4096,"
+	"\"description\":\"Existing workspace-relative .html or .htm file, e.g. "
+	"site/index.html. Omit any leading slash or dot segments.\"},"
+	"\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},"
+	"\"ref\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":200},"
+	"\"x\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000},"
+	"\"y\":{\"type\":\"number\",\"minimum\":-100000,\"maximum\":100000}},"
+	"\"required\":[\"op\",\"path\"],\"additionalProperties\":false}",
 	"{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":"
 	"[\"add_file\"]},\"asset_id\":{\"type\":\"string\",\"minLength\":1,\"max"
 	"Length\":200},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLengt"
@@ -949,8 +1034,8 @@ int canvas_actions_schema_copy(bool create, char **out)
 		return NB_ERR_NOMEM;
 
 	if (create && !nb_buf_append_cstr(&schema,
-			"\"description\":\"Start with add_generation, add_note, add_frame or "
-			"add_file. Only configure or connect to new cards by @ref. "
+			"\"description\":\"Start with add_generation, add_html, add_note, "
+			"add_frame or add_file. Only configure or connect to new cards by @ref. "
 			"Use canvas_apply for edits.\","))
 		return NB_ERR_NOMEM;
 

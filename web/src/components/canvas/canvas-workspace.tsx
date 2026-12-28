@@ -31,7 +31,7 @@ import {
 } from "@/lib/canvas";
 import { CanvasContext, type CanvasFileDrop, useCanvas } from "@/lib/canvas-context";
 import { sameCanvasFile } from "@/lib/canvas-creative";
-import type { ManagedFile } from "@/lib/files";
+import { isHtmlFile, type ManagedFile } from "@/lib/files";
 import { canvasInputResources, canvasReference } from "@/lib/input-resources";
 import { ThumbnailCache } from "@/lib/thumbnail-cache";
 import { cn } from "@/lib/utils";
@@ -193,8 +193,9 @@ export function CanvasWorkspace({
       )
         throw new Error(t("canvas.aCanvasCanContainUpToItems", { 0: CANVAS_LIMIT }));
       const rect = point ? null : bounds(items);
-      const width = 280,
-        height = 240,
+      const hasHtml = additions.some(isHtmlFile);
+      const width = hasHtml ? 640 : 280,
+        height = hasHtml ? 480 : 240,
         gutter = 32;
       const left = point ? point.x - width / 2 : rect ? rect.x + rect.width + 48 : 0;
       const top = point ? point.y - height / 2 : (rect?.y ?? 0);
@@ -216,8 +217,8 @@ export function CanvasWorkspace({
               -100_000,
               Math.min(100_000, top + Math.floor(added.length / 3) * (height + gutter)),
             ),
-            width,
-            height,
+            width: isHtmlFile(file) ? width : 280,
+            height: isHtmlFile(file) ? height : 240,
           });
           selection.push(id);
         }
@@ -233,6 +234,9 @@ export function CanvasWorkspace({
         ...added,
       ]);
       if (reveal) {
+        if (hasHtml && !point && !creating && selection.length === 1) {
+          setReferenceFocus((value) => ({ id: selection[0], version: (value?.version ?? 0) + 1 }));
+        }
         setSelection((current) => ({
           ...current,
           ids: current.creating ? [...new Set([...current.ids, ...selection])] : selection,
@@ -240,7 +244,7 @@ export function CanvasWorkspace({
       }
       setError("");
     },
-    [open, store, t],
+    [open, store, t, creating],
   );
   useEffect(() => {
     if (visible && !state.ready) return;

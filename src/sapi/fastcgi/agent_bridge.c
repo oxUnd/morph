@@ -83,6 +83,7 @@ struct fcgi_bridge {
 	struct nb_log *logger;
 	struct file_workers *files;
 	struct canvas_execution *canvas;
+	struct canvas_tool_binding canvas_tools;
 };
 
 int fcgi_bridge_share_acquire(struct fcgi_bridge *bridge)
@@ -125,7 +126,7 @@ static int bridge_platform_tools(struct tool_registry *tools, struct tool_contex
 	struct fcgi_bridge *bridge = user_data;
 	int rc = file_tools_register(tools, bridge);
 	if (!rc)
-		rc = fcgi_canvas_tools_register(tools, context, bridge->store);
+		rc = fcgi_canvas_tools_register(tools, context, &bridge->canvas_tools);
 
 	return rc ? rc : canvas_execution_tools_register(tools, context, bridge, bridge->store);
 }
@@ -972,6 +973,7 @@ int fcgi_bridge_init(struct fcgi_bridge **out, struct session_store *store, cons
 		return NB_ERR_NOMEM;
 
 	bridge->store = store;
+	bridge->canvas_tools = (struct canvas_tool_binding){store, bridge};
 	bridge->lock = nb_mutex_new(0);
 	nb_queue_init(&bridge->tenants);
 	nb_queue_init(&bridge->channels);

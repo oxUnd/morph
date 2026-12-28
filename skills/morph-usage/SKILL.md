@@ -177,7 +177,9 @@ Do not assume an older installed binary supports unreleased source changes.
   deleting chats, collapsible navigation and **Show chat** beside Canvas,
   desktop divider dragging and minimum widths for conversations, Chat, Canvas
   and Files, compact controls for narrow chat/file panes,
-  session creative canvases (frame resizing, movement and drag-to-group,
+  [interactive HTML cards](references/configuration.md#html-cards) from workspace files,
+  pasted source and Chat's `add_html` operation (`*morph-web-canvas-html*` in
+  `morph-fastcgi.txt`), session creative canvases (frame resizing, movement and drag-to-group,
   floating selection toolbar, **Duplicate**, **Rename** and editable card names in **Properties**,
   **@** card search and input connections in Create, the floating editor and
   Properties, selection shortcuts and prompt focus, port connections,

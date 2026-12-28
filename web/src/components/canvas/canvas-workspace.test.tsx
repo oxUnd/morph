@@ -2591,6 +2591,107 @@ describe("creative workspace integration", () => {
     expect(stream.canvas.getSnapshot().document.items).toHaveLength(0);
   });
 
+  const html: ManagedFile = {
+    ...file,
+    root: "workspace",
+    path: "cards/index.html",
+    name: "index.html",
+    mime: "text/html; charset=utf-8",
+  };
+  const pageSource = '<img src="front.jpg"><script>document.title = "Hello"</script>';
+
+  it("adds pasted HTML as a file, isolates scripts until interaction and releases the preview", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
+    vi.mocked(api.listArtifacts).mockResolvedValue({
+      items: [],
+      offset: 0,
+      limit: 50,
+      has_more: false,
+    });
+    vi.mocked(api.listFileMessages).mockResolvedValue({ items: [], limit: 50, has_more: false });
+    vi.mocked(api.createCanvas).mockResolvedValue({ id: "board", revision: "initial" });
+    vi.mocked(api.saveCanvas).mockResolvedValue({ id: "board", revision: "saved" });
+    vi.mocked(api.uploadFile).mockReset().mockResolvedValue(html);
+    vi.mocked(api.fileMeta).mockResolvedValue(html);
+    vi.mocked(api.fileContent)
+      .mockReset()
+      .mockImplementation(async (_session, ref) =>
+        ref.path === html.path
+          ? new Blob([pageSource], { type: html.mime })
+          : new Blob(["image"], { type: "image/jpeg" }),
+      );
+    const { stream, unmount } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Canvas" }));
+    await waitFor(() => expect(stream.canvas.getSnapshot().ready).toBe(true));
+    await userEvent.click(screen.getByRole("button", { name: "Add to canvas" }));
+    await userEvent.click(screen.getByRole("button", { name: "HTML card" }));
+    const picker = within(await screen.findByRole("dialog", { name: "HTML card" }));
+    fireEvent.change(picker.getByLabelText("Paste HTML source"), { target: { value: pageSource } });
+    fireEvent.click(picker.getByRole("button", { name: "Add to canvas" }));
+    const frame = await screen.findByTitle("HTML preview of index.html");
+    expect(vi.mocked(api.uploadFile).mock.calls[0][1].name).toBe("page.html");
+    expect(await vi.mocked(api.uploadFile).mock.calls[0][1].text()).toBe(pageSource);
+    expect(stream.canvas.getSnapshot().document.items).toMatchObject([
+      { kind: "file", file: html, width: 640, height: 480 },
+    ]);
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toContain('src="data:image/jpeg;base64,aW1hZ2U="');
+    expect(api.fileContent).toHaveBeenCalledWith(
+      "session",
+      { root: "workspace", path: "cards/front.jpg" },
+      true,
+      expect.any(AbortSignal),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Interact" }));
+    const active = screen.getByTitle("HTML preview of index.html");
+    expect(active).not.toBe(frame);
+    expect(active.getAttribute("sandbox")).toBe("allow-scripts");
+    fireEvent.click(screen.getByRole("button", { name: "Stop interacting" }));
+    const card = within(screen.getByRole("region", { name: "Canvas file: index.html" }));
+    fireEvent.click(card.getByRole("button", { name: "Expand index.html" }));
+    expect(
+      within(screen.getByRole("dialog", { name: "index.html" }))
+        .getByTitle("HTML preview of index.html")
+        .getAttribute("sandbox"),
+    ).toBe("allow-scripts");
+    fireEvent.click(screen.getByRole("button", { name: "Close HTML card dialog" }));
+    fireEvent.click(card.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(api.fileContent).toHaveBeenCalledTimes(4));
+    expect(stream.getSnapshot().draft).toBe("Existing draft");
+    await act(() => stream.canvas.flush());
+    const signal = vi.mocked(api.fileContent).mock.calls.at(-1)?.[3];
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("keeps shared HTML source-only without resolving the owner's dependencies", async () => {
+    vi.mocked(api.listCanvas).mockResolvedValue({
+      role: "viewer",
+      nodes: [
+        {
+          id: "board",
+          revision: "saved",
+          updated_at: 1,
+          meta: {
+            ...emptyCanvas(),
+            items: [{ id: "html", kind: "file", file: html, x: 0, y: 0, width: 640, height: 480 }],
+          },
+        },
+      ],
+    });
+    vi.mocked(api.canvasFile).mockResolvedValue(new Blob([pageSource], { type: html.mime }));
+    vi.mocked(api.fileMeta).mockClear();
+    vi.mocked(api.fileContent).mockClear();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:source");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const { container } = setup(false, true);
+    fireEvent.click(await screen.findByRole("button", { name: "Preview index.html" }));
+    await waitFor(() => expect(container.querySelector("code")?.textContent).toBe(pageSource));
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(api.fileContent).not.toHaveBeenCalled();
+    expect(api.fileMeta).not.toHaveBeenCalled();
+  });
+
   it("keeps selection commands out of the empty board and restores focus when the add menu is dismissed", async () => {
     vi.mocked(api.listCanvas).mockResolvedValue({ nodes: [] });
     const { stream } = setup();
@@ -2605,6 +2706,7 @@ describe("creative workspace integration", () => {
     expect(menu.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
       "Upload canvas files",
       "Session files",
+      "HTML card",
       "Add note",
       "Add frame",
     ]);

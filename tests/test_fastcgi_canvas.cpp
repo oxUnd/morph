@@ -58,6 +58,7 @@ class FastcgiCanvasToolTest : public FastcgiCanvasTest
       protected:
 	struct tool_context *context = nullptr;
 	struct tool_registry registry = {};
+	struct canvas_tool_binding binding = {};
 	struct tool_runtime_context runtime = {};
 	struct tool_result result = {};
 	void SetUp() override
@@ -67,7 +68,8 @@ class FastcgiCanvasToolTest : public FastcgiCanvasTest
 		ASSERT_NE(context, nullptr);
 		tool_registry_init(nullptr, &registry);
 		registry.permission_context = context;
-		ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, store), NB_OK);
+		binding.store = store;
+		ASSERT_EQ(fcgi_canvas_tools_register(&registry, context, &binding), NB_OK);
 		const struct permission_policy policy = {PERMISSION_FULL, PERMISSION_NEVER,
 							 PERMISSION_USER};
 		ASSERT_EQ(tool_context_set_permission_policy(context, &policy), NB_OK);

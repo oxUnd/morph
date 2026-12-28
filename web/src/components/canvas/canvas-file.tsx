@@ -10,21 +10,24 @@ import type { CanvasItem } from "@/lib/canvas";
 import { useCanvas } from "@/lib/canvas-context";
 import { isCut } from "@/lib/canvas-cut";
 import { useFileManager } from "@/lib/file-context";
-import { fileKey } from "@/lib/files";
+import { fileKey, isHtmlFile } from "@/lib/files";
 import { mediaClock } from "@/lib/media-info";
 import { cn } from "@/lib/utils";
 import { OpenCut } from "./canvas-cut";
+import { CanvasHtml } from "./canvas-html";
 
 export function CanvasFile({
   sessionId,
   item,
   fitContent = false,
   onEditGeneration,
+  inlineHtml = false,
 }: {
   sessionId: string;
   item: Extract<CanvasItem, { kind: "file" }>;
   fitContent?: boolean;
   onEditGeneration?: () => void;
+  inlineHtml?: boolean;
 }) {
   const t = useMessages();
 
@@ -46,6 +49,7 @@ export function CanvasFile({
   );
   const image = file.mime.startsWith("image/");
   const video = file.mime.startsWith("video/");
+  const html = inlineHtml && !shared && !manager?.canvasOnly && isHtmlFile(file);
   const info = useFileMediaInfo(sessionId, file, video && nearby && !shared).data;
   const duration = info?.duration_seconds;
   const width = info?.aspect_width ?? info?.width;
@@ -64,14 +68,18 @@ export function CanvasFile({
     gcTime: 0,
   });
   useEffect(() => {
-    if ((!shared && !video) || !container.current || typeof IntersectionObserver === "undefined")
+    if (
+      (!shared && !video && !html) ||
+      !container.current ||
+      typeof IntersectionObserver === "undefined"
+    )
       return;
     const observer = new IntersectionObserver((entries) =>
       setNearby(entries.some((entry) => entry.isIntersecting)),
     );
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, [shared, video]);
+  }, [shared, video, html]);
   useEffect(() => {
     if (!query.data) {
       setUrl("");
@@ -83,6 +91,14 @@ export function CanvasFile({
   }, [query.data]);
   const preview = () =>
     manager?.openCanvas ? manager.openCanvas({ itemId: item.id, file }) : manager?.open(file);
+  if (html)
+    return (
+      <div ref={container} className="flex min-h-0 flex-1 flex-col">
+        {nearby && canvas?.visible && (
+          <CanvasHtml key={key} sessionId={sessionId} file={file} onOpen={preview} />
+        )}
+      </div>
+    );
   if (openCut && !onEditGeneration && isCut(file))
     return (
       <button

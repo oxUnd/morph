@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
+  FileCode2,
   FileInput,
   FolderOpen,
   Group,
@@ -99,6 +100,7 @@ export function CanvasStudio({
   onGenerationCreated,
   onUpload,
   onFiles,
+  onHtml,
   filesDisabled,
   uploading,
 }: StudioProps & {
@@ -106,6 +108,7 @@ export function CanvasStudio({
   onGenerationCreated: (id: string) => void;
   onUpload: () => void;
   onFiles: () => void;
+  onHtml: () => void;
   filesDisabled: boolean;
   uploading: boolean;
 }) {
@@ -395,6 +398,15 @@ export function CanvasStudio({
           {t("common.sessionFiles")}
         </CanvasMenuAction>
         <div className="my-1 border-t border-border" />
+        <CanvasMenuAction
+          icon={FileCode2}
+          label={t("canvas.htmlCard")}
+          onClick={onHtml}
+          disabled={filesDisabled || uploading}
+          description={t("canvas.htmlCardHint")}
+        >
+          {t("canvas.htmlCard")}
+        </CanvasMenuAction>
         <CanvasMenuAction icon={StickyNote} onClick={() => add("note")} label={t("common.addNote")}>
           {t("common.note")}
         </CanvasMenuAction>

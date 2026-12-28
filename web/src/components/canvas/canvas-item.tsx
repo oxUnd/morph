@@ -1,10 +1,19 @@
-import { FileText, Image as ImageIcon, Layers, Music2, StickyNote, Video } from "lucide-react";
+import {
+  FileCode2,
+  FileText,
+  Image as ImageIcon,
+  Layers,
+  Music2,
+  StickyNote,
+  Video,
+} from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { Markdown } from "@/components/markdown";
 import { useMessages, valueLabel } from "@/i18n";
 import type { CanvasItem as Item } from "@/lib/canvas";
 import type { CanvasStore } from "@/lib/canvas-store";
 import { taskOf } from "@/lib/canvas-tasks";
+import { isHtmlFile } from "@/lib/files";
 import { CanvasCard } from "./canvas-card";
 import { CanvasFile } from "./canvas-file";
 import { CanvasGeneration } from "./canvas-generation";
@@ -78,7 +87,9 @@ export function CanvasItemView({
               ? Music2
               : item.file.mime.startsWith("video/")
                 ? Video
-                : FileText;
+                : isHtmlFile(item.file)
+                  ? FileCode2
+                  : FileText;
   return (
     <CanvasCard
       id={item.id}
@@ -152,7 +163,7 @@ export function CanvasItemView({
           </button>
         )
       ) : item.kind === "file" ? (
-        <CanvasFile sessionId={sessionId} item={item} fitContent={autoHeight} />
+        <CanvasFile sessionId={sessionId} item={item} fitContent={autoHeight} inlineHtml />
       ) : item.kind === "generation" ? (
         <CanvasGeneration editor={editor} store={store} node={item} fitContent={autoHeight} />
       ) : (

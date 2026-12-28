@@ -104,8 +104,11 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
             body, release = harness.Model.requests.get(timeout=8)
             feedback = observation(key)
             assert expected in feedback and '2816x1584' in feedback, feedback
+        page = workspace / "postcard.html"
+        page.write_text("<h1>Greetings</h1>")
         respond(release, 'canvas_create', {'request_id': 'create-brief', 'revision': '0',
-            'operations': [{'op': 'add_note', 'text': 'Created through typed canvas operations'}]},
+            'operations': [{'op': 'add_note', 'text': 'Created through typed canvas operations'},
+                           {'op': 'add_html', 'path': page.name}]},
             'canvas_create')
         body, release = harness.Model.requests.get(timeout=8)
         created = result(body, 'canvas_create')
@@ -115,6 +118,10 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         assert status == 200, (status, raw)
         document = json.loads(raw)['nodes'][0]['meta']
         assert document['items'][0]['id'] == brief_id, document
+        card = document['items'][1]
+        assert card['kind'] == 'file' and card['file']['root'] == 'workspace', card
+        assert card['file']['path'] == page.name and card['file']['mime'].startswith('text/html')
+        assert 'Greetings' not in raw, raw
         respond(release, 'canvas_inspect', {}, 'canvas_saved')
         body, release = harness.Model.requests.get(timeout=8)
         saved = result(body, 'canvas_saved')
@@ -123,6 +130,8 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         # Full script/version history must never consume the model's tool-result budget.
         long_text = 'A retained screenplay and its original creative direction. ' * 1000
         large = copy.deepcopy(document)
+        large['items'].pop()
+        page.unlink()
         large['items'].extend([
             {'id': 'reference', 'kind': 'file', 'x': 300, 'y': 0,
              'width': 280, 'height': 220, 'file': {'root': 'output',
