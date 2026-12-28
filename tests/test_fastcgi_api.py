@@ -25,7 +25,7 @@ from test_fastcgi_session_titles import verify_session_titles
 from test_fastcgi_canvas_clipboard import verify_canvas_clipboard
 from test_fastcgi_input_resources import verify_input_resources
 from test_fastcgi_media_info import verify_media_info
-from test_fastcgi_media_limits import MediaModel, verify_audio_limits
+from test_fastcgi_media_limits import MediaModel, verify_audio_limits, verify_image_corrections
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -663,7 +663,9 @@ adapter = "volcengine-images"
 model = "doubao-seedream-5-0-pro-260628"
 api_base = "http://127.0.0.1:{model.server_port}/v1"
 api_key_env = "MORPH_API_TEST_KEY"
-models = ["closed"]
+models = ["closed", "seedream_flash"]
+[model.image.seedream_flash]
+model = "doubao-seedream-5-0-flash-260915"
 [model.image.closed]
 model = "doubao-seedream-5-0-260128"
 [model.video]
@@ -1106,6 +1108,7 @@ api_key = "audio-controls-test-key"
                 verify_canvas_workspace(call, endpoint, workspace, admin_auth, other_auth)
                 verify_canvas_tools(call, endpoint, user, admin_auth, workspace)
                 verify_canvas_runs(call, endpoint, admin_auth, user)
+                verify_image_corrections(call, endpoint, user, model)
                 verify_audio_limits(call, endpoint, user, model)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 verify_file_operations(endpoint, files, workspace, output, user, other_auth)

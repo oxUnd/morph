@@ -218,6 +218,16 @@ static int annotate(struct tool_result *result, unsigned retries, bool blocked)
 	return tool_result_set_meta_take(result, &meta);
 }
 
+int guardrail_schema_rejection(struct tool_result *result)
+{
+	/* Schema validation always precedes the retry gate. Do not reserve or
+	 * consume an attempt for a call that cannot reach that gate. */
+	result->failure.kind = TOOL_FAILURE_CORRECTABLE;
+	result->failure.phase = MEDIA_PHASE_PREPARE;
+	int rc = annotate(result, 0, false);
+	return rc ? rc : NB_ERR_INVAL;
+}
+
 static bool same_branch(const struct tool_target *a, const struct tool_target *b)
 {
 	/* Only trusted siblings in the same workflow can make independent progress. */
@@ -275,6 +285,12 @@ static int argument_key(const char *name, const char *args, const cJSON *input, 
 		return NB_ERR_NOMEM;
 
 	return guardrail_fingerprint(name, printed ? printed : args ? args : "", key);
+}
+
+static bool local_rejection(const struct tool_failure *failure)
+{
+	return failure->kind == TOOL_FAILURE_CORRECTABLE &&
+	       failure->phase == MEDIA_PHASE_PREPARE;
 }
 
 static bool starts_related_work(const char *name, const cJSON *input,
@@ -410,6 +426,12 @@ static void recovery_record(struct guardrail_recovery *state, const char *name,
 				nb_mutex_unlock(state->mutex);
 				return;
 			}
+
+			/* Nothing was submitted for a local rejection. Keep its exact
+			 * replay guard separate from every other call, including a
+			 * provider rejection awaiting a corrected submission. */
+			if (local_rejection(&entry->failure) || local_rejection(failure))
+				continue;
 
 			record.corrections = entry->corrections + 1;
 			*entry = record;
@@ -830,7 +852,7 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 	bool media = generates(name, input);
 	if (runtime && runtime->recovery) {
 		bool generation_tool = tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION;
-		if (media || (!generation_tool && (declared || !rc ||
+		if (media || local_rejection(failure) || (!generation_tool && (declared || !rc ||
 		    failure->kind == TOOL_FAILURE_NEEDS_USER)) ||
 		    (generation_tool && tool_failure_is_review(failure->kind)))
 			recovery_record(runtime->recovery, name, args, target, failure, input,

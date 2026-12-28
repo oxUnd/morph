@@ -744,6 +744,8 @@ and provider beneath the field. The creation panel uses one scroll area.
 Creative settings use the selected model's controls metadata: image formats
 with recognizable square/landscape/mobile labels, supported video resolutions,
 and length presets. Model default follows the selected model's recommendation.
+For explicit img_gen dimensions in Chat and how to correct a size error,
+see |morph-image-size| in the core manual.
 Number of results is a 1-8 select,
 with one recommended; each result is a separate generation and consumes usage.
 Audio has no image size control. Seed Audio 1.5 target lengths range up to six

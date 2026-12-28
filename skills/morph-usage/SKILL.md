@@ -374,6 +374,8 @@ Do not assume an older installed binary supports unreleased source changes.
   pass 1–8 `regions` with pixel bboxes on image#1 and prompts. Select guides
   under Reference images. The source counts against the model limit. Use `reference_images` even for one file.
   Put style in `prompt` and select a configured alias with `model_key`.
+- Check [image sizes and corrections](references/configuration.md#image-sizes-and-corrections)
+  for `img_gen` size errors. Correct each locally rejected call independently.
 - Check [reference limits](references/configuration.md#reference-limits) for the
   active model or requested alias before preparing files. Keep every selected
   input when changing models and resolve overflow before running.

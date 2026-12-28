@@ -23,6 +23,7 @@ int guardrail_video_accepted(struct tool_result *result, const cJSON *input,
 			     const char *scope, const char *id);
 int guardrail_video_finished(struct tool_result *result, const char *scope, const char *id);
 int guardrail_check_reference(struct tool_result *result, const char *authorized_path);
+int guardrail_schema_rejection(struct tool_result *result);
 int guardrail_before_tool(const char *name, const char *args, struct tool_result *result,
 			  struct tool_target *target);
 int guardrail_after_tool(const char *name, const char *args, struct tool_result *result,

@@ -628,6 +628,15 @@ This example edits the first image using the second as a guide.
 Each bbox is [left,top,width,height] in image#1 pixels. Use 1-8 regions without
 a mask or background override. For whole-image composition, omit regions.
 
+Image size						*morph-image-size*
+
+Omit size to use 2k. The image adapter checks explicit sizes. Volcengine
+accepts 2k, 4k or WIDTHxHEIGHT with 3686400 to 16777216 pixels in total.
+For example, 1920x1200 is too small. Use 2560x1600 for the same aspect ratio
+or 2816x1584 for 16:9. Use auto only when the selected adapter supports it.
+A local size error returns invalid_arguments before submission. Correct each
+affected call independently. See |morph-tool-recovery|.
+
 Describe the image style in prompt. The optional seed (0..2147483647)
 requires Volcengine.
 Supported GPT image adapters accept background (auto/opaque/transparent).
@@ -1493,9 +1502,12 @@ do not repeat the automatic backoff cycle. If the limit persists, report
 the unfinished outputs. For a known service ceiling, set max_concurrency
 under [concurrency.tools.audio_gen] or the relevant tool. See |morph-concurrency|.
 
-A rejected generation parameter allows one corrected attempt.
-An unchanged invalid request cannot run again. Access, credential or quota
-failures require user action. Fatal errors stop automatic retries.
+When a tool rejects arguments during preparation, correct the input before
+retrying. Each call can be corrected independently in the same turn. Local
+validation does not use a provider attempt. An unchanged invalid request
+cannot run again. A provider rejection of a generation parameter allows
+one corrected submission. Access, credential or quota failures require user
+action. Fatal errors stop automatic retries.
 
 For uncertain delivery, check the original job before doing anything else.
 Use vid_gen with action=list and the original model, then action=resume with

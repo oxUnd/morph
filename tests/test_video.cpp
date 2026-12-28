@@ -1035,6 +1035,49 @@ TEST_F(MediaRecoveryTest, RelatedWorkStopsButSiblingAndCancellationRemainAvailab
 	EXPECT_EQ(before("wait_agent", "{}", unbound), NB_OK);
 }
 
+TEST_F(MediaRecoveryTest, GenericDispatchKeepsLocalRejectionsIndependent)
+{
+	int calls = 0;
+	struct tool_spec spec{};
+	spec.origin = TOOL_ORIGIN_BUILTIN;
+	spec.name = "layout";
+	spec.description = "Arrange cells into complete rows";
+	spec.input_schema = R"({"type":"object","required":["cells","columns"],"properties":{)"
+		R"("cells":{"type":"integer","minimum":1},"columns":{"type":"integer","minimum":1}}})";
+	spec.output_schema = TOOL_OBJECT_OUTPUT_SCHEMA;
+	spec.user_data = &calls;
+	spec.exec = [](const char *args, tool_result *output, void *data) -> int {
+		++*static_cast<int *>(data);
+		cJSON *input NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(args);
+		if (!input)
+			return NB_ERR_NOMEM;
+
+		int cells = cJSON_GetObjectItem(input, "cells")->valueint;
+		int columns = cJSON_GetObjectItem(input, "columns")->valueint;
+		if (cells % columns == 0)
+			return tool_result_success_text_copy(output, "Complete rows");
+
+		output->failure.phase = MEDIA_PHASE_PREPARE;
+		int rc = tool_result_error_copy(output, "invalid_arguments",
+			"layout: columns must divide cells evenly");
+		return rc ? rc : NB_ERR_RANGE;
+	};
+	ASSERT_EQ(tool_register_borrow(&tools, &spec), NB_OK);
+	auto run = [&](const char *args) { return tool_exec(&tools, "layout", args, &result); };
+	ASSERT_EQ(run(R"({"cells":6,"columns":4})"), NB_ERR_RANGE);
+	EXPECT_NE(std::strstr(result.text.ptr, "layout: columns"), nullptr);
+	ASSERT_EQ(run(R"({"cells":8,"columns":5})"), NB_ERR_RANGE);
+	EXPECT_EQ(run(R"({ "cells": 6, "columns": 4 })"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_EQ(run(R"({"cells":6,"columns":3})"), NB_OK);
+	EXPECT_EQ(run(R"({"cells":8,"columns":5})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(run(R"({"cells":8,"columns":4})"), NB_OK);
+	EXPECT_EQ(calls, 4);
+	guardrail_recovery_reset(state.get());
+	EXPECT_EQ(run(R"({"cells":6,"columns":4})"), NB_ERR_RANGE);
+	EXPECT_EQ(calls, 5);
+}
+
 TEST_F(MediaRecoveryTest, GenericDispatchAllowsOneChangedCorrection)
 {
 	int calls = 0;
@@ -1188,7 +1231,12 @@ TEST_F(MediaRecoveryTest, ParameterErrorIdentifiesFieldAndAllowsCorrection)
 	ASSERT_NE(result.text.ptr, nullptr);
 	EXPECT_NE(strstr(result.text.ptr, "resolution"), nullptr);
 	EXPECT_EQ(strstr(result.text.ptr, "private details"), nullptr);
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_SUBMIT);
+	EXPECT_EQ(Submit(R"({"prompt":"other","resolution":7})"), NB_ERR_INVAL);
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_PREPARE);
+	EXPECT_EQ(server.posts.load(), 1);
 	EXPECT_EQ(Submit(initial), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
 	ASSERT_EQ(Submit(R"({"prompt":"clip","resolution":"480p"})"), NB_OK);
 	EXPECT_EQ(server.posts.load(), 2);
 	ASSERT_EQ(result.artifacts.count, 1);

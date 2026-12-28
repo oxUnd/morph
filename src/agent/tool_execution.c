@@ -232,7 +232,7 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 	if (rc) {
 		tool_handle_release(&handle);
 		if (rc == NB_ERR_INVAL)
-			rc = guardrail_after_tool(name, args_json, result, &target, rc, 0);
+			rc = guardrail_schema_rejection(result);
 
 		result_rc = tool_result_finalize(result);
 		return result_rc ? result_rc : rc;

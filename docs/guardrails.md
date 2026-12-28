@@ -30,6 +30,15 @@ over all UI content.
 
 ## Tool recovery
 
+Schema validation runs before admission. A rejection reports the field and
+leaves existing recovery records untouched. For cross-field or model-specific
+validation, report a correctable failure in the preparation phase before
+submission. Dispatch remembers the tool and full argument fingerprint for
+that branch until the turn ends. It blocks an unchanged call and checks
+changed arguments again. These rejections never replace a pending provider
+correction or consume its attempt. An unknown phase retains the conservative
+correction limit.
+
 The adapter supplies a typed outcome to shared tool dispatch. Concurrency
 refusals return to Chat immediately. Ordinary rate limits receive bounded
 automatic backoff before returning to Chat. The model receives all batch

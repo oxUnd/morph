@@ -578,7 +578,7 @@ Use the recovery `phase` alongside the retry policy.
 
 | Phase | Next action |
 | --- | --- |
-| `prepare` | For `preparation_failed` with `prepare_again`, check references and connectivity. Generation has not started. Respect any review decision. |
+| `prepare` | For `after_correction`, correct each locally rejected call independently. For `preparation_failed` with `prepare_again`, check references and connectivity. Respect any review decision. |
 | `submit` | An uncertain submission can be billable. Inspect the provider before making another request. |
 | `query` | Keep the accepted task ID. Resolve authorization issues and resume on the original video model. |
 | `download` | A missing or invalid file may already be billed. Resume the accepted video or inspect provider output for synchronous media. |
@@ -1852,6 +1852,18 @@ seconds up to 86400, with zero clearing a hint. For images use
 Keep instructions under 1024 UTF-8 bytes. The chat model receives this text,
 including guidance for named alternatives. Never include secrets.
 
+#### Image sizes and corrections
+
+Omit `img_gen.size` to use `2k`. Volcengine accepts `2k`, `4k` or
+`WIDTHxHEIGHT` with 3686400 to 16777216 total pixels. For example,
+`1920x1200` is too small. Use `2560x1600` to keep the same aspect ratio
+or `2816x1584` for 16:9. Other adapters have their own size rules.
+
+If `img_gen` reports a local size error with `invalid_arguments` in the
+`prepare` phase, no image request was submitted. Correct each rejected
+call in the same turn and keep successful outputs. Avoid resending unchanged
+arguments. Check [image timeouts](#image-timeouts) for uncertain submissions.
+
 #### Image timeouts
 
 Under `[model.image]` or a named image option, `connect_timeout_seconds = 30`
@@ -1865,8 +1877,9 @@ The provider may have accepted a timed-out request. Do not automatically
 resubmit it. Image generation has no task ID recovery. Vision QA, video and
 audio use separate settings.
 
-Image tools accept `model`, `seed` and `background` overrides; `img_gen`
-accepts a `mask` PNG path, with transparent pixels edited. Video/audio tools accept
+`img_gen` selects a configured image model with `model_key`. Depending on
+the adapter, it accepts `seed`, `background` or a `mask` PNG path with
+transparent pixels edited. Video/audio tools accept
 `model` on their configured provider. Overrides preserve credentials/defaults.
 ### Depth videos
 
@@ -2131,8 +2144,10 @@ request allows two model-directed retries per turn without another automatic
 retry cycle. Report any remaining gaps. For known limits, see
 [Tool concurrency](#tool-concurrency) and `*morph-tool-recovery*`.
 
-A rejected generation parameter allows one corrected attempt.
-An unchanged invalid request cannot run again. Access, credential or quota
+Local input validation leaves provider attempts available. Correct each call
+independently, as in [image sizes and corrections](#image-sizes-and-corrections).
+A provider rejection of a generation parameter allows one corrected submission.
+Avoid repeating unchanged invalid arguments. Access, credential or quota
 failures require user action. Fatal errors stop automatic retries.
 
 For uncertain delivery, check the original job before doing anything else.

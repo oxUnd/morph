@@ -10,6 +10,7 @@
 #include "render/image.h"
 #include <nb/log.h>
 #include <nb/file.h>
+#include <nb/str.h>
 #include "errors.h"
 #include "media/image.h"
 #include <math.h>
@@ -18,6 +19,11 @@
 #include <string.h>
 #include <stdio.h>
 #include <limits.h>
+
+#define VOLCENGINE_IMAGE_SIZE_HINT \
+	"Volcengine requires 3686400 to 16777216 total pixels, e.g. 2048x2048 or 2816x1584."
+#define IMAGE_SIZE_HINT \
+	"Use 2k (default), 4k, WIDTHxHEIGHT or auto when supported. " VOLCENGINE_IMAGE_SIZE_HINT
 
 struct img_gen_context {
 	struct model *image_llm;
@@ -37,6 +43,26 @@ static int img_gen_validate_public_size(const struct model *image_llm,
 	return image_llm
 		? image_gen_validate_size_for_model(image_llm, size)
 		: image_gen_validate_size(size);
+}
+
+static int img_gen_size_error(struct tool_result *result, const struct model *model,
+			      const char *size)
+{
+	const char *adapter = image_gen_adapter_name(model);
+	const char *hint = !model || (adapter && !strcmp(adapter, "volcengine-images"))
+		? VOLCENGINE_IMAGE_SIZE_HINT " Or omit size to use 2k."
+		: "Use a size supported by the selected model or omit size to use 2k.";
+	size_t length = strlen(size);
+	bool show = length <= 21 && strchr(size, 'x') && strspn(size, "0123456789x") == length;
+	int rc = tool_result_error_format(result, "invalid_arguments",
+		"img_gen: invalid size%s%s. %s No image request was submitted.",
+		show ? " " : "", show ? size : "", hint);
+	if (rc)
+		return rc;
+
+	rc = nb_str_copy_to(NB_STR_LIT("size"), result->failure.field,
+			    sizeof(result->failure.field));
+	return rc ? rc : NB_ERR_INVAL;
 }
 
 struct img_regions {
@@ -152,6 +178,7 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 	if (!result)
 		return NB_ERR_INVAL;
 
+	result->failure.phase = MEDIA_PHASE_PREPARE;
 	cJSON *root = cJSON_Parse(args_json);
 	const char *const keys[] = {"prompt", "model_key", "size", "seed", "background",
 				    "mask", "reference_images", "regions"};
@@ -239,13 +266,10 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		return NB_ERR_INVAL;
 	}
 
-	if (img_gen_validate_public_size(ctx ? ctx->image_llm : NULL,
-					 size) < 0) {
+	if (img_gen_validate_public_size(local.image_llm, size) < 0) {
+		int rc = img_gen_size_error(result, local.image_llm, size);
 		cJSON_Delete(root);
-		tool_result_success_json_text_copy(
-			result, "{\"error\":\"invalid size for the configured image model; "
-				"use a size supported by that model and adapter\"}");
-		return NB_ERR_INVAL;
+		return rc;
 	}
 
 	char diagnostic[192];
@@ -361,6 +385,8 @@ static int img_gen_exec(const char *args_json, struct tool_result *result, void 
 		}
 	}
 
+	/* The adapter owns delivery evidence from here on. */
+	result->failure.phase = MEDIA_PHASE_NONE;
 	int rc = image_gen_create_masked(ctx ? ctx->image_llm : NULL, prompt, NULL, size,
 					 reference_count > 0 ? references_to_send : NULL,
 					 reference_count, mask, output_dir, &img_res);
@@ -455,10 +481,9 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 			       "can refer to them as image#1, image#2, and so on. Check "
 			       "the selected model reference limits. The configured adapter "
 			       "handles provider-specific generation, editing, output, and "
-			       "size rules. Include style in prompt. Specify optional "
-			       "size as 2k, 4k, WIDTHxHEIGHT, or auto when supported by "
-			       "the configured model. The adapter validates dimensions. Size "
-			       "defaults to 2k. For precise local edits use regions on "
+			       "size rules. Include style in prompt. Size is optional. "
+			       IMAGE_SIZE_HINT " Correct invalid sizes before retrying. "
+			       "For precise local edits use regions on "
 			       "image#1. Use image#2 onward as guides. For cross-image fusion "
 			       "pass the original references together and describe placement. "
 			       "If a request times out or a download fails, "
@@ -479,11 +504,8 @@ int img_gen_init(struct tool_registry *reg, struct model *image_llm,
 			"reference image and an adapter supporting masks.\"},"
 			"\"prompt\":{\"type\":\"string\",\"description\":"
 			"\"Text description of the image to generate\"},"
-			"\"size\":{\"type\":\"string\",\"description\":"
-			"\"Image size supported by the configured model: 2k, 4k, "
-			"WIDTHxHEIGHT, or auto when supported. Dimensions are validated "
-			"by the configured adapter. "
-			"Defaults to 2k\",\"default\":\"2k\"},"
+			"\"size\":{\"type\":\"string\",\"minLength\":1,\"description\":"
+			"\"" IMAGE_SIZE_HINT "\",\"default\":\"2k\"},"
 			"\"reference_images\":{\"type\":\"array\","
 			"\"items\":{\"type\":\"string\",\"minLength\":1,"
 			"\"description\":\"Use a non-empty file path.\"},\"maxItems\":16,"

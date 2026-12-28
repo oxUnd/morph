@@ -10,6 +10,7 @@
 #include <vector>
 #include "models/image_provider.h"
 #include "models/llm.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/tools/img_gen.h"
 #include "agent/tools/img_qa.h"
 #include "agent/tools/img_info.h"
@@ -880,6 +881,22 @@ TEST_F(ImgGenToolTest, ExecAcceptsCustomSizeFromConfiguredModelProfile) {
 	ASSERT_NE(result.text.ptr, nullptr);
 	EXPECT_EQ(strstr(result.text.ptr, "invalid size"), nullptr);
 	tool_result_cleanup(&result);
+}
+
+TEST_F(ImgGenToolTest, SizeErrorDoesNotEchoArbitraryStringsOrOtherAdapterLimits)
+{
+	struct model image = {};
+	std::strcpy(image.provider, "openai");
+	std::strcpy(image.model_id, "gpt-image-2");
+	ASSERT_EQ(img_gen_init(&reg, &image, nullptr), NB_OK);
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	const char *args = R"({"prompt":"test","size":"private-value"})";
+	ASSERT_EQ(tool_exec(&reg, "img_gen", args, &result), NB_ERR_INVAL);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "img_gen: invalid size"), nullptr);
+	EXPECT_EQ(strstr(result.text.ptr, "private-value"), nullptr);
+	EXPECT_EQ(strstr(result.text.ptr, "Volcengine"), nullptr);
+	EXPECT_EQ(strstr(result.text.ptr, "3686400"), nullptr);
 }
 
 TEST_F(ImgGenToolTest, ExecAcceptsDallePortraitLandscapeAndAutomaticSizes)
@@ -2752,6 +2769,114 @@ static std::string image_http_result(const std::string &body)
 {
 	return "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
 		std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+TEST_F(ImgGenToolTest, SizeCorrectionsRespectBothPixelBoundsWithoutDuplicateRequests)
+{
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &) {
+		return image_http_result(R"({"data":[{"b64_json":")"
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+			"+A8AAQUBAScY42YAAAAASUVORK5CYII=" R"("}]})");
+	};
+	server.start();
+	model image{};
+	image_network_model(&image, server);
+	ASSERT_EQ(img_gen_init(&reg, &image, nullptr), NB_OK);
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	struct tool_runtime_context runtime{};
+	runtime.recovery = state.get();
+	runtime.models.image = &image;
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	result.runtime = &runtime;
+	auto submit = [&](const char *size) {
+		std::string args = std::string(R"({"prompt":"page","size":")") + size + R"("})";
+		return tool_exec(&reg, "img_gen", args.c_str(), &result);
+	};
+
+	ASSERT_EQ(submit(""), NB_ERR_INVAL);
+	ASSERT_NE(result.text.ptr, nullptr);
+	EXPECT_NE(strstr(result.text.ptr, "invalid_arguments"), nullptr);
+	for (const char *size : {"1920x1200", "2560x1439", "4096x4097"}) {
+		ASSERT_EQ(submit(size), NB_ERR_INVAL) << size;
+		EXPECT_EQ(result.failure.phase, MEDIA_PHASE_PREPARE);
+		EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+		EXPECT_STREQ(result.failure.field, "size");
+		EXPECT_EQ(result.artifacts.count, 0);
+		const auto *error = cJSON_GetObjectItem(result.envelope, "error");
+		EXPECT_STREQ(cJSON_GetStringValue(cJSON_GetObjectItem(error, "code")),
+			"invalid_arguments");
+		const char *message = cJSON_GetStringValue(cJSON_GetObjectItem(error, "message"));
+		ASSERT_NE(message, nullptr);
+		for (const char *hint : {"img_gen", "size", size, "3686400", "16777216", "2k"})
+			EXPECT_NE(strstr(message, hint), nullptr) << message;
+	}
+
+	EXPECT_EQ(submit("1920x1200"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_TRUE(server.snapshot().empty());
+	for (const char *size : {"2560x1440", "4096x4096"}) {
+		ASSERT_EQ(submit(size), NB_OK) << result.text.ptr;
+		ASSERT_EQ(result.artifacts.count, 1);
+		EXPECT_EQ(unlink(result.artifacts.items[0].path), 0);
+	}
+
+	EXPECT_EQ(submit("4096x4097"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.snapshot().size(), 2u);
+}
+
+TEST_F(ImgGenToolTest, LocalErrorsPreserveProviderCorrectionAndPendingGuards)
+{
+	AgentHttpServer server;
+	server.respond_http = [](const std::string &request) {
+		const std::string body = R"({"error":{"code":"InvalidParameter","param":"size"}})";
+		std::string status = request.find("uncertain") == std::string::npos
+			? "400 Bad Request" : "503 Service Unavailable";
+		return "HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: " +
+			std::to_string(body.size()) + "\r\n\r\n" + body;
+	};
+	server.start();
+	model image{};
+	image_network_model(&image, server);
+	ASSERT_EQ(img_gen_init(&reg, &image, nullptr), NB_OK);
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	struct tool_runtime_context runtime{};
+	runtime.recovery = state.get();
+	runtime.models.image = &image;
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	result.runtime = &runtime;
+	auto run = [&](const char *args) { return tool_exec(&reg, "img_gen", args, &result); };
+	const char *original = R"({"prompt":"page","size":"2k"})";
+	const char *invalid = R"({"prompt":"page","size":"1920x1200"})";
+	const char *no_source = R"({"prompt":"edit","regions":[{"bbox":[0,0,1,1],"prompt":"a"}]})";
+	ASSERT_EQ(run(original), MORPH_ERR_API);
+	ASSERT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_SUBMIT);
+	ASSERT_EQ(run(invalid), NB_ERR_INVAL);
+	ASSERT_EQ(run(no_source), NB_ERR_INVAL);
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_PREPARE);
+	EXPECT_NE(strstr(result.text.ptr, "invalid_regions"), nullptr);
+	EXPECT_EQ(run(original), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_SUBMIT);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
+	EXPECT_EQ(server.snapshot().size(), 1u);
+	EXPECT_EQ(run(R"({"prompt":"page","size":"4k"})"), MORPH_ERR_API);
+	EXPECT_EQ(run(R"({"prompt":"page","size":"2816x1584"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_FATAL);
+	EXPECT_EQ(server.snapshot().size(), 2u);
+
+	guardrail_recovery_reset(state.get());
+	ASSERT_EQ(run(no_source), NB_ERR_INVAL);
+	ASSERT_EQ(run(invalid), NB_ERR_INVAL);
+	ASSERT_NE(run(R"({"prompt":"uncertain"})"), NB_OK);
+	ASSERT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(run(original), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(server.snapshot().size(), 3u);
 }
 
 TEST(ImageGen, ClosedEndpointOnlySwitchesModelsForVolcengineImageRequests)
