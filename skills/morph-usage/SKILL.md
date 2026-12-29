@@ -118,10 +118,13 @@ Do not assume an older installed binary supports unreleased source changes.
   Follow the [adapter's recovery policy](references/configuration.md#cli-media-and-recovery).
   Check the failed phase first. A reference upload can allow `prepare_again`.
   Keep an accepted video ID for collection and check provider results after
-  a download failure. Correct a rejected `field` before retrying.
-  For `endpoint_closed`, switch to a different compatible model in the same
-  turn. Reconfigure and rerun only failed Canvas cards. For rate limits, keep
-  successful files and retry only explicitly refused calls at a slower pace.
+  a download failure. Correct only the rejected setting and keep the prompt.
+  Group independent outputs in one Chat batch or use `plan` with
+  `command=reserve_media` before generating in stages. Continue independent
+  work after a refusal. For `endpoint_closed`, try each allowed compatible
+  model once and stop when exhausted. Reconfigure and rerun only failed
+  Canvas cards. For rate limits, retry only refused calls at a slower pace.
+
   For a known ceiling see [Tool concurrency](references/configuration.md#tool-concurrency).
 - Process wait ranges and `exec.max_wait_ms`: `*morph-tools*` and
   [Process wait budgets](references/configuration.md#process-wait-budgets).

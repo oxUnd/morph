@@ -252,7 +252,7 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         respond(release, 'img_gen', dict(prompt='Closed endpoint fixture', model_key='closed'),
                 'closed-generation')
         body, release = harness.Model.requests.get(timeout=8)
-        assert 'closed this model endpoint' in observation('closed-generation'), observation('closed-generation')
+        assert 'model endpoint is unavailable' in observation('closed-generation'), observation('closed-generation')
         assert harness.Model.rejected_media.get_nowait() == 'doubao-seedream-5-0-260128'
         status, _, raw = call(endpoint, 'GET', route + '/runs/' + run['id'], extra=auth)
         assert status == 200, raw
@@ -299,9 +299,12 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         body, release = harness.Model.requests.get(timeout=8)
         assert 'img_gen' in observation('review-claim'), observation('review-claim')
         respond(release, 'img_gen', dict(prompt='Policy fixture', model_key=''), 'review-generation')
-        _, event = stream.wait('error', turn=turn)
-        assert 'copyright' in str(event), event
-        stream.wait('turn_end', turn=turn)
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'copyright' in observation('review-generation'), observation('review-generation')
+        release.delta = {'content': 'This card is blocked by copyright review.'}
+        release.set()
+        _, event = stream.wait('turn_end', turn=turn)
+        assert event['status'] == 'completed', event
         assert harness.Model.rejected_media.qsize() == 1 and harness.Model.requests.empty()
         harness.Model.rejected_media.get_nowait()
         status, _, raw = call(endpoint, 'GET', route + '/runs/' + run['id'], extra=auth)
@@ -324,9 +327,12 @@ def verify_canvas_tools(call, endpoint, user, auth, workspace):
         body, release = harness.Model.requests.get(timeout=8)
         assert 'img_gen' in observation('fresh-claim'), observation('fresh-claim')
         respond(release, 'img_gen', dict(prompt='Rewritten fixture', model_key=''), 'fresh-image')
-        _, event = stream.wait('error', turn=turn)
-        assert 'copyright' in str(event), event
-        stream.wait('turn_end', turn=turn)
+        body, release = harness.Model.requests.get(timeout=8)
+        assert 'copyright' in observation('fresh-image'), observation('fresh-image')
+        release.delta = {'content': 'This card is blocked by copyright review.'}
+        release.set()
+        _, event = stream.wait('turn_end', turn=turn)
+        assert event['status'] == 'completed', event
         assert harness.Model.rejected_media.empty() and harness.Model.requests.empty()
         status, _, raw = call(endpoint, 'GET', route + '/runs/' + fresh['id'], extra=auth)
         assert status == 200, raw

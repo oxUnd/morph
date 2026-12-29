@@ -223,6 +223,15 @@ TEST(ImageGen, MediaErrorsFollowTheSelectedAdapterAndPreserveHttpFallback)
 	const char *closed = R"({"error":{"code":"InvalidEndpoint.ClosedEndpoint"}})";
 	auto openai = image_openai_provider_borrow()->classify_failure;
 	auto ark = image_volcengine_provider_borrow()->classify_failure;
+	const char *missing = R"({"error":{"code":"model_not_found"}})";
+	media_failure_parse_body(&model, 404, missing, openai);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	media_failure_parse_body(&model, 503, missing, openai);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_PENDING);
+	media_failure_parse_body(&model, 404, R"({"error":{"code":"ModelNotOpen"}})", ark);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
+	media_failure_parse_body(&model, 404, R"({"error":{"code":"NotFound"}})", ark);
+	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_FATAL);
 	media_failure_parse_body(&model, 400, closed, ark);
 	EXPECT_EQ(model.result.failure.kind, TOOL_FAILURE_ENDPOINT_CLOSED);
 	media_failure_parse_body(&model, 400, closed, openai);
@@ -2850,6 +2859,8 @@ TEST_F(ImgGenToolTest, LocalErrorsPreserveProviderCorrectionAndPendingGuards)
 	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
 	result.runtime = &runtime;
 	auto run = [&](const char *args) { return tool_exec(&reg, "img_gen", args, &result); };
+	ASSERT_EQ(guardrail_reserve_media(state.get(), "img_gen", "page"), NB_OK);
+	ASSERT_EQ(guardrail_reserve_media(state.get(), "img_gen", "edit"), NB_OK);
 	const char *original = R"({"prompt":"page","size":"2k"})";
 	const char *invalid = R"({"prompt":"page","size":"1920x1200"})";
 	const char *no_source = R"({"prompt":"edit","regions":[{"bbox":[0,0,1,1],"prompt":"a"}]})";
@@ -2864,7 +2875,11 @@ TEST_F(ImgGenToolTest, LocalErrorsPreserveProviderCorrectionAndPendingGuards)
 	EXPECT_EQ(result.failure.phase, MEDIA_PHASE_SUBMIT);
 	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_CORRECTABLE);
 	EXPECT_EQ(server.snapshot().size(), 1u);
-	EXPECT_EQ(run(R"({"prompt":"page","size":"4k"})"), MORPH_ERR_API);
+	EXPECT_EQ(run(R"({"size":"2k","prompt":"page"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(run(R"({"prompt":"page","size":"4k","seed":8})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(run(R"({"prompt":"rewrite","size":"4k"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(server.snapshot().size(), 1u);
+	EXPECT_EQ(run(R"({"size":"4k","prompt":"page"})"), MORPH_ERR_API);
 	EXPECT_EQ(run(R"({"prompt":"page","size":"2816x1584"})"), MORPH_ERR_RETRY_BLOCKED);
 	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_FATAL);
 	EXPECT_EQ(server.snapshot().size(), 2u);

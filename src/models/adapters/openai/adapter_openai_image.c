@@ -38,6 +38,9 @@ static void openai_classify_failure(const struct media_error *error, struct tool
 		   media_error_contains(message, "violates our content policy")) {
 		failure->kind = media_error_contains(message, "real person") ?
 			TOOL_FAILURE_PRIVACY : TOOL_FAILURE_POLICY;
+	} else if ((error->status == 400 || error->status == 403 || error->status == 404) &&
+		   !strcasecmp(code, "model_not_found")) {
+		failure->kind = TOOL_FAILURE_ENDPOINT_CLOSED;
 	} else if (!strcasecmp(code, "insufficient_quota") ||
 		   !strcasecmp(code, "invalid_api_key") ||
 		   !strcasecmp(code, "billing_hard_limit_reached") ||

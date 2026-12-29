@@ -25,7 +25,8 @@ from test_fastcgi_session_titles import verify_session_titles
 from test_fastcgi_canvas_clipboard import verify_canvas_clipboard
 from test_fastcgi_input_resources import verify_input_resources
 from test_fastcgi_media_info import verify_media_info
-from test_fastcgi_media_limits import MediaModel, verify_audio_limits, verify_image_corrections
+from test_fastcgi_media_limits import (MediaModel, verify_audio_limits, verify_image_corrections,
+                                       verify_image_batch_recovery)
 
 FCGI_MAX_BODY_BYTES = 4 * 1024 * 1024
 
@@ -1109,6 +1110,7 @@ api_key = "audio-controls-test-key"
                 verify_canvas_tools(call, endpoint, user, admin_auth, workspace)
                 verify_canvas_runs(call, endpoint, admin_auth, user)
                 verify_image_corrections(call, endpoint, user, model)
+                verify_image_batch_recovery(call, endpoint, user, model)
                 verify_audio_limits(call, endpoint, user, model)
                 verify_file_streaming(endpoint, files, workspace, login, other_auth)
                 verify_file_operations(endpoint, files, workspace, output, user, other_auth)

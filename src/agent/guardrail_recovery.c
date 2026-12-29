@@ -1,6 +1,7 @@
 #include "guardrail_recovery.h"
 #include "agent/tool_registry.h"
 #include "agent/tool_model.h"
+#include "config/models.h"
 #include "models/llm.h"
 #include "persistence/orm/runtime_store.h"
 #include "errors.h"
@@ -23,14 +24,29 @@ struct recovery_entry {
 	struct tool_failure failure;
 	char tool[TOOL_NAME_MAX];
 	char arguments[65];
+	char fixed[65];
 	char refused_call[65];
 	bool retrying;
 	unsigned corrections;
 };
 
+struct media_endpoint {
+	char key[65];
+	bool busy;
+	bool available;
+};
+
+struct media_requirement {
+	char key[65];
+};
+
 struct guardrail_recovery {
 	nb_mutex *mutex;
+	nb_cond *changed;
 	nb_vec entries;
+	nb_vec endpoints;
+	nb_vec requirements;
+	bool sealed;
 	bool exhausted;
 	char objective[65];
 };
@@ -47,7 +63,16 @@ struct guardrail_recovery *guardrail_recovery_create(void)
 		return NULL;
 	}
 
+	state->changed = nb_cond_new();
+	if (!state->changed) {
+		nb_mutex_free(state->mutex);
+		free(state);
+		return NULL;
+	}
+
 	nb_vec_init(&state->entries, sizeof(struct recovery_entry));
+	nb_vec_init(&state->endpoints, sizeof(struct media_endpoint));
+	nb_vec_init(&state->requirements, sizeof(struct media_requirement));
 	return state;
 }
 
@@ -57,6 +82,9 @@ void guardrail_recovery_free(struct guardrail_recovery *state)
 		return;
 
 	nb_vec_destroy(&state->entries);
+	nb_vec_destroy(&state->endpoints);
+	nb_vec_destroy(&state->requirements);
+	nb_cond_free(state->changed);
 	nb_mutex_free(state->mutex);
 	free(state);
 }
@@ -68,6 +96,9 @@ void guardrail_recovery_reset(struct guardrail_recovery *state)
 
 	nb_mutex_lock(state->mutex);
 	nb_vec_clear(&state->entries);
+	nb_vec_clear(&state->endpoints);
+	nb_vec_clear(&state->requirements);
+	state->sealed = false;
 	state->exhausted = false;
 	state->objective[0] = 0;
 	nb_mutex_unlock(state->mutex);
@@ -123,17 +154,21 @@ const char *guardrail_failure_message(enum tool_failure_kind kind)
 	switch (kind) {
 	case TOOL_FAILURE_PRIVACY:
 		return "Provider privacy review rejected the input (possible real person). "
-		       "Stop. The user must replace the rejected reference before retrying.";
+		       "Stop this output. The user must replace the rejected reference. "
+		       "Continue independent work.";
 	case TOOL_FAILURE_COPYRIGHT:
-		return "Provider review flagged possible copyright restrictions. Stop. "
-		       "The user must change the creative content before retrying.";
+		return "Provider review flagged possible copyright restrictions. "
+		       "Stop this output until the user changes the creative content. "
+		       "Continue independent work.";
 	case TOOL_FAILURE_POLICY:
-		return "Provider content review rejected this request. Stop. "
-		       "A new submission requires explicit user confirmation.";
+		return "Provider content review rejected this request. Stop this output. "
+		       "A new submission requires explicit user confirmation. "
+		       "Continue independent work.";
 	case TOOL_FAILURE_ENDPOINT_CLOSED:
-		return "The provider closed this model endpoint. No job was accepted. "
-		       "Switch to a different compatible model_key, preferably the configured "
-		       "default if different. Preserve the prompt and inputs. For Canvas, "
+		return "This model endpoint is unavailable. No job was accepted. "
+		       "If allowed, switch to a different compatible configured model_key. "
+		       "Skip unavailable aliases. If none remain, report the blocker. "
+		       "Preserve the prompt and inputs. For Canvas, "
 		       "the owner should configure the failed card with canvas_apply and "
 		       "start a fresh canvas_run for failed outputs only. Do not poll.";
 	case TOOL_FAILURE_PREPARATION:
@@ -179,6 +214,10 @@ const char *guardrail_media_phase(enum media_phase phase)
 
 const char *guardrail_media_guidance(const struct tool_failure *failure)
 {
+	if (failure->kind == TOOL_FAILURE_FATAL && !strcmp(failure->field, "prompt"))
+		return "The provider rejected the prompt. Do not rewrite it or retry this "
+		       "output. Continue independent work.";
+
 	if (failure->phase == MEDIA_PHASE_DOWNLOAD && failure->kind == TOOL_FAILURE_PENDING)
 		return "The provider returned an output but it could not be verified or saved. "
 		       "Check the existing result. Do not resubmit.";
@@ -230,7 +269,9 @@ int guardrail_schema_rejection(struct tool_result *result)
 
 static bool same_branch(const struct tool_target *a, const struct tool_target *b)
 {
-	/* Only trusted siblings in the same workflow can make independent progress. */
+	if (a->requirement && b->requirement)
+		return a->requirement == b->requirement;
+
 	return !*a->workflow || strcmp(a->workflow, b->workflow) || !strcmp(a->node, b->node);
 }
 
@@ -239,6 +280,227 @@ static bool generates(const char *name, const cJSON *input)
 	return tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION &&
 		(strcmp(name, "vid_gen") || (strcmp(field(input, "action"), "resume") &&
 					   strcmp(field(input, "action"), "list")));
+}
+
+/* Allocate the identity here, before any sibling can receive a rejection.
+ * A later model response cannot mint a new identity by changing a prompt,
+ * alias, call ID or agent. Only digests live in the shared turn state. */
+static size_t requirement_find(struct guardrail_recovery *state,
+			       const struct media_requirement *item)
+{
+	for (size_t i = 0; i < state->requirements.len; i++) {
+		const struct media_requirement *other = nb_vec_at(&state->requirements, i);
+		if (!strcmp(item->key, other->key))
+			return i + 1;
+	}
+
+	return 0;
+}
+
+static int reserve_outputs(struct guardrail_recovery *state,
+			   const struct media_requirement *items, size_t count)
+{
+	int rc = NB_OK;
+	nb_mutex_lock(state->mutex);
+	if (state->sealed)
+		rc = MORPH_ERR_RETRY_BLOCKED;
+
+	/* A changed prompt cannot count as a parameter correction. Existing
+	 * siblings already have identities and can proceed while it is fixed. */
+	for (size_t i = 0; !rc && i < state->entries.len; i++) {
+		struct recovery_entry *entry = nb_vec_at(&state->entries, i);
+		if (entry->failure.kind == TOOL_FAILURE_CORRECTABLE &&
+		    entry->failure.phase == MEDIA_PHASE_SUBMIT && !entry->corrections &&
+		    tool_media_operation_for_name(entry->tool) == TOOL_MEDIA_GENERATION)
+			rc = MORPH_ERR_RETRY_BLOCKED;
+	}
+
+	if (!rc && !nb_vec_reserve(&state->requirements, state->requirements.len + count))
+		rc = NB_ERR_NOMEM;
+
+	for (size_t i = 0; !rc && i < count; i++) {
+		if (!requirement_find(state, &items[i]) &&
+		    !nb_vec_push_copy(&state->requirements, &items[i]))
+			rc = NB_ERR_NOMEM;
+	}
+
+	nb_mutex_unlock(state->mutex);
+	return rc;
+}
+
+int guardrail_reserve_media(struct guardrail_recovery *state, const char *name,
+			    const char *prompt)
+{
+	if (!state || !prompt || !nb_str_trim(nb_str_from_cstr(prompt)).len ||
+	    tool_media_operation_for_name(name) != TOOL_MEDIA_GENERATION)
+		return NB_ERR_INVAL;
+
+	struct media_requirement item = {0};
+	int rc = guardrail_fingerprint(name, prompt, item.key);
+	return rc ? rc : reserve_outputs(state, &item, 1);
+}
+
+int guardrail_plan_media(const cJSON *outputs, struct tool_result *result)
+{
+	struct media_requirement items[32] = {0};
+	int count = cJSON_GetArraySize(outputs);
+	if (!cJSON_IsArray(outputs) || count < 1 || count > (int)NB_ARRAY_SIZE(items)) {
+		int rc = tool_result_error_copy(result, "invalid_arguments",
+			"plan: outputs must contain 1 to 32 independent generation requests.");
+		return rc ? rc : NB_ERR_INVAL;
+	}
+
+	for (int i = 0; i < count; i++) {
+		const cJSON *item = cJSON_GetArrayItem(outputs, i);
+		const char *name = field(item, "tool");
+		const char *prompt = field(item, "prompt");
+		if (tool_media_operation_for_name(name) != TOOL_MEDIA_GENERATION) {
+			int rc = tool_result_error_format(result, "invalid_arguments",
+				"plan: outputs[%d].tool must be img_gen, vid_gen or audio_gen.", i);
+			return rc ? rc : NB_ERR_INVAL;
+		}
+
+		if (!nb_str_trim(nb_str_from_cstr(prompt)).len) {
+			int rc = tool_result_error_format(result, "invalid_arguments",
+				"plan: outputs[%d].prompt must contain non-whitespace text. "
+				"Use the exact prompt for this output.", i);
+			return rc ? rc : NB_ERR_INVAL;
+		}
+
+		int rc = guardrail_fingerprint(name, prompt, items[i].key);
+		if (rc)
+			return rc;
+	}
+
+	if (!result->runtime || !result->runtime->recovery || result->runtime->task)
+		return NB_ERR_NOT_PERMITTED;
+
+	int rc = reserve_outputs(result->runtime->recovery, items, (size_t)count);
+	if (rc == MORPH_ERR_RETRY_BLOCKED) {
+		int err = tool_result_error_copy(result, "retry_blocked",
+			"plan: new outputs cannot be registered during recovery. Continue "
+			"previously planned independent work and respect review decisions.");
+		return err ? err : rc;
+	}
+
+	return rc ? rc : tool_result_success_text_copy(result,
+		"Outputs registered for this turn. Use each exact tool and prompt. "
+		"No generation was submitted.");
+}
+
+/* Called with the recovery mutex held. Never retain a slot across a wait. */
+static struct media_endpoint *endpoint_find(struct guardrail_recovery *state,
+					   const char *key)
+{
+	for (size_t i = 0; i < state->endpoints.len; i++) {
+		struct media_endpoint *entry = nb_vec_at(&state->endpoints, i);
+		if (!strcmp(key, entry->key))
+			return entry;
+	}
+
+	return NULL;
+}
+
+/* The first real call probes availability. No extra provider requests,
+ * application locks or concurrency permits are needed while siblings wait. */
+int guardrail_probe_begin(const char *name, const char *args,
+			  const struct tool_runtime_context *runtime, struct tool_target *target)
+{
+	if (!runtime || !runtime->recovery ||
+	    tool_media_operation_for_name(name) != TOOL_MEDIA_GENERATION)
+		return NB_OK;
+
+	cJSON *input NB_CLEANUP(cJSON_DeleteOwner) = args ? cJSON_Parse(args) : NULL;
+	if (!generates(name, input))
+		return NB_OK;
+
+	int rc = tool_model_endpoint(runtime, name, input, target);
+	if (rc)
+		return rc;
+
+	struct guardrail_recovery *state = runtime->recovery;
+	int64_t end = nb_time_monotonic_ms() + 300000;
+	if (runtime->deadline_ms > 0 && runtime->deadline_ms < end)
+		end = runtime->deadline_ms;
+
+	if (runtime->worker_deadline_ms > 0 && runtime->worker_deadline_ms < end)
+		end = runtime->worker_deadline_ms;
+
+	nb_mutex_lock(state->mutex);
+	for (;;) {
+		if (runtime->http.cancel_token && nb_cancel_requested(runtime->http.cancel_token)) {
+			rc = NB_ERR_CANCELLED;
+			break;
+		}
+
+		int64_t left = end - nb_time_monotonic_ms();
+		if (left <= 0) {
+			rc = NB_ERR_TIMEOUT;
+			break;
+		}
+
+		struct media_endpoint *entry = endpoint_find(state, target->endpoint);
+		if (!entry) {
+			struct media_endpoint fresh = {0};
+			memcpy(fresh.key, target->endpoint, sizeof(fresh.key));
+			if (!nb_vec_push_copy(&state->endpoints, &fresh)) {
+				rc = NB_ERR_NOMEM;
+				break;
+			}
+
+			entry = nb_vec_at(&state->endpoints, state->endpoints.len - 1);
+		}
+
+		if (entry->available)
+			break;
+
+		if (!entry->busy) {
+			entry->busy = true;
+			target->probe = state;
+			break;
+		}
+
+		int wait = nb_cond_timedwait(state->changed, state->mutex,
+					     (left < 50 ? left : 50) * 1000000);
+		if (wait && wait != NB_ERR_TIMEOUT) {
+			rc = wait;
+			break;
+		}
+	}
+
+	nb_mutex_unlock(state->mutex);
+	return rc;
+}
+
+static void endpoint_available(const struct tool_target *target)
+{
+	if (!target || !target->probe)
+		return;
+
+	struct guardrail_recovery *state = target->probe;
+	nb_mutex_lock(state->mutex);
+	struct media_endpoint *entry = endpoint_find(state, target->endpoint);
+	if (entry)
+		entry->available = true;
+
+	nb_cond_broadcast(state->changed);
+	nb_mutex_unlock(state->mutex);
+}
+
+void guardrail_probe_end(struct tool_target *target)
+{
+	struct guardrail_recovery *state = target->probe;
+	if (!state)
+		return;
+
+	nb_mutex_lock(state->mutex);
+	struct media_endpoint *entry = endpoint_find(state, target->endpoint);
+	if (entry)
+		entry->busy = false;
+
+	nb_cond_broadcast(state->changed);
+	nb_mutex_unlock(state->mutex);
+	target->probe = NULL;
 }
 
 /* A bound output keeps its contract across attempts. Unbound siblings can
@@ -278,8 +540,46 @@ bool guardrail_submission_refused(struct guardrail_recovery *state, const char *
 	return refused;
 }
 
-static int argument_key(const char *name, const char *args, const cJSON *input, char key[65])
+static int compare_fields(const void *left, const void *right)
 {
+	cJSON *const *a = left;
+	cJSON *const *b = right;
+	return strcmp((*a)->string, (*b)->string);
+}
+
+/* JSON property order is immaterial. Project out only the field named by
+ * the adapter when checking a correction, retaining the rest of the input. */
+static int argument_key(const char *name, const char *args, const cJSON *input,
+			const char *omit, char key[65])
+{
+	cJSON *ordered NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	if (cJSON_IsObject(input) && tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION) {
+		nb_vec fields NB_CLEANUP(nb_vec_cleanup) = {0};
+		nb_vec_init(&fields, sizeof(cJSON *));
+		for (cJSON *item = input->child; item; item = item->next) {
+			if (omit && !strcmp(item->string, omit))
+				continue;
+
+			if (!nb_vec_push_copy(&fields, &item))
+				return NB_ERR_NOMEM;
+		}
+
+		if (fields.len > 1)
+			qsort(fields.data, fields.len, fields.elem_size, compare_fields);
+
+		ordered = cJSON_CreateObject();
+		if (!ordered)
+			return NB_ERR_NOMEM;
+
+		for (size_t i = 0; i < fields.len; i++) {
+			cJSON *const *item = nb_vec_at(&fields, i);
+			if (!cJSON_AddItemReferenceToObject(ordered, (*item)->string, *item))
+				return NB_ERR_NOMEM;
+		}
+
+		input = ordered;
+	}
+
 	char *printed NB_CLEANUP(nb_charp_cleanup) = input ? cJSON_PrintUnformatted(input) : NULL;
 	if (input && !printed)
 		return NB_ERR_NOMEM;
@@ -314,16 +614,71 @@ static bool starts_related_work(const char *name, const cJSON *input,
 		!strcmp(node, previous->node);
 }
 
+static bool model_refused(const struct recovery_entry *entry, const struct tool_target *target)
+{
+	if (entry->failure.kind == TOOL_FAILURE_ENDPOINT_CLOSED)
+		return *target->endpoint && !strcmp(entry->target.endpoint, target->endpoint);
+
+	return entry->failure.kind == TOOL_FAILURE_NEEDS_USER &&
+	       entry->failure.phase == MEDIA_PHASE_SUBMIT && *target->account &&
+	       !strcmp(entry->target.account, target->account);
+}
+
+/* Offer only configured keys. The owning Chat checks the user's selection
+ * and the output contract before making any change. */
+static int next_model(const struct tool_runtime_context *runtime, const char *name, nb_buf *hint)
+{
+	if (!runtime || !runtime->config || !runtime->recovery)
+		return NB_OK;
+
+	const char *type = !strcmp(name, "img_gen") ? "image" :
+			   !strcmp(name, "vid_gen") ? "video" : "audio";
+	struct guardrail_recovery *state = runtime->recovery;
+	cJSON *keys NB_CLEANUP(cJSON_DeleteOwner) = NULL;
+	int rc = config_model_keys_copy(runtime->config, type, &keys);
+	if (rc)
+		return rc;
+
+	for (int i = -1; i < cJSON_GetArraySize(keys); i++) {
+		const char *key = i < 0 ? "" : cJSON_GetStringValue(cJSON_GetArrayItem(keys, i));
+		struct tool_target candidate = {0};
+		cJSON *input NB_CLEANUP(cJSON_DeleteOwner) = cJSON_CreateObject();
+		if (!input || !cJSON_AddStringToObject(input, "model_key", key))
+			return NB_ERR_NOMEM;
+
+		rc = tool_model_endpoint(runtime, name, input, &candidate);
+		if (rc)
+			return rc;
+
+		if (!*candidate.account)
+			continue;
+
+		bool blocked = false;
+		nb_mutex_lock(state->mutex);
+		for (size_t j = 0; !blocked && j < state->entries.len; j++)
+			blocked = model_refused(nb_vec_at(&state->entries, j), &candidate);
+
+		nb_mutex_unlock(state->mutex);
+		if (!blocked)
+			return nb_buf_printf(hint, " If allowed and compatible, try "
+					     "model_key=\"%s\".", key) ? NB_OK : NB_ERR_NOMEM;
+	}
+
+	return nb_buf_append_cstr(hint, " No configured alternative remains. Stop "
+				   "generation for this output.") ? NB_OK : NB_ERR_NOMEM;
+}
+
 static int recovery_check(struct guardrail_recovery *state, const char *name,
 			  const char *args, struct tool_target *target,
 			  const cJSON *input, bool media, struct tool_failure *failure)
 {
 	char key[65];
-	int rc = argument_key(name, args, input, key);
+	int rc = argument_key(name, args, input, NULL, key);
 	if (rc)
 		return rc;
 
 	struct recovery_entry *retry = NULL;
+	struct recovery_entry *correction = NULL;
 	nb_mutex_lock(state->mutex);
 	if (state->exhausted)
 		rc = NB_ERR_NOMEM;
@@ -331,18 +686,25 @@ static int recovery_check(struct guardrail_recovery *state, const char *name,
 	for (size_t i = 0; !rc && i < state->entries.len; i++) {
 		struct recovery_entry *entry = nb_vec_at(&state->entries, i);
 		enum tool_failure_kind kind = entry->failure.kind;
-		if (!kind || !same_branch(&entry->target, target))
+		if (!kind)
 			continue;
 
 		bool same = !strcmp(entry->tool, name);
-		if (kind == TOOL_FAILURE_ENDPOINT_CLOSED) {
-			if (same && media && !strcmp(entry->target.endpoint, target->endpoint)) {
+		/* Account and endpoint refusals hold across the entire turn,
+		 * including aliases, independent outputs and child workers. */
+		if (kind == TOOL_FAILURE_ENDPOINT_CLOSED ||
+		    (kind == TOOL_FAILURE_NEEDS_USER &&
+		     entry->failure.phase == MEDIA_PHASE_SUBMIT)) {
+			if (media && model_refused(entry, target)) {
 				*failure = entry->failure;
 				break;
 			}
 
 			continue;
 		}
+
+		if (!same_branch(&entry->target, target))
+			continue;
 
 		bool previous_media = tool_media_operation_for_name(entry->tool)
 				      == TOOL_MEDIA_GENERATION;
@@ -367,22 +729,39 @@ static int recovery_check(struct guardrail_recovery *state, const char *name,
 			break;
 		}
 
-		if (same && (media || !previous_media) && kind == TOOL_FAILURE_CORRECTABLE &&
-		    (entry->corrections || !strcmp(entry->arguments, key))) {
+		if (!same || (!media && previous_media) || kind != TOOL_FAILURE_CORRECTABLE)
+			continue;
+
+		if (entry->corrections || !strcmp(entry->arguments, key)) {
 			*failure = entry->failure;
 			if (entry->corrections)
 				failure->kind = TOOL_FAILURE_FATAL;
 
 			break;
 		}
+
+		if (media && entry->failure.phase == MEDIA_PHASE_SUBMIT) {
+			char fixed[65];
+			rc = *entry->failure.field ?
+				argument_key(name, args, input, entry->failure.field, fixed) :
+				guardrail_fingerprint(name, field(input, "prompt"), fixed);
+			if (rc || strcmp(entry->fixed, fixed)) {
+				*failure = entry->failure;
+				break;
+			}
+
+			correction = entry;
+		}
 	}
 
-	if (!rc && !failure->kind && retry) {
-		if (retry->retrying) {
+	if (!rc && !failure->kind && (retry || correction)) {
+		struct recovery_entry *attempt = retry ? retry : correction;
+		if (attempt->retrying) {
 			rc = NB_ERR_BUSY;
 		} else {
-			retry->retrying = true;
-			target->limit_retries = retry->target.limit_retries + 1;
+			attempt->retrying = true;
+			if (retry)
+				target->limit_retries = retry->target.limit_retries + 1;
 		}
 	}
 
@@ -396,7 +775,15 @@ static void recovery_record(struct guardrail_recovery *state, const char *name,
 			    const char *call_id)
 {
 	struct recovery_entry record = {.target = *target, .failure = *failure};
-	int rc = argument_key(name, args, input, record.arguments);
+	record.target.probe = NULL;
+	int rc = argument_key(name, args, input, NULL, record.arguments);
+	if (!rc && failure->kind == TOOL_FAILURE_CORRECTABLE &&
+	    failure->phase == MEDIA_PHASE_SUBMIT &&
+	    tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION)
+		rc = *failure->field ?
+			argument_key(name, args, input, failure->field, record.fixed) :
+			guardrail_fingerprint(name, field(input, "prompt"), record.fixed);
+
 	if (!rc)
 		rc = nb_str_copy_to(nb_str_from_cstr(name), record.tool, sizeof(record.tool));
 
@@ -404,6 +791,10 @@ static void recovery_record(struct guardrail_recovery *state, const char *name,
 		rc = guardrail_fingerprint("refused_call", call_id, record.refused_call);
 
 	nb_mutex_lock(state->mutex);
+	if (tool_failure_is_review(failure->kind) || failure->kind == TOOL_FAILURE_PENDING ||
+	    (failure->kind == TOOL_FAILURE_FATAL && !strcmp(failure->field, "prompt")))
+		state->sealed = true;
+
 	for (size_t i = 0; !rc && i < state->entries.len; i++) {
 		struct recovery_entry *entry = nb_vec_at(&state->entries, i);
 		if (strcmp(name, entry->tool) || !same_branch(&entry->target, target))
@@ -430,8 +821,18 @@ static void recovery_record(struct guardrail_recovery *state, const char *name,
 			/* Nothing was submitted for a local rejection. Keep its exact
 			 * replay guard separate from every other call, including a
 			 * provider rejection awaiting a corrected submission. */
-			if (local_rejection(&entry->failure) || local_rejection(failure))
+			if (local_rejection(&entry->failure) || local_rejection(failure)) {
+				entry->retrying = false;
 				continue;
+			}
+
+			if (!failure->kind && entry->failure.phase == MEDIA_PHASE_SUBMIT &&
+			    entry->target.requirement) {
+				entry->corrections++;
+				entry->retrying = false;
+				nb_mutex_unlock(state->mutex);
+				return;
+			}
 
 			record.corrections = entry->corrections + 1;
 			*entry = record;
@@ -597,11 +998,13 @@ static int media_identity(const cJSON *input, const struct tool_target *target,
 	if (!rc)
 		rc = identity_key(keys, *node ? "pending_node" : "pending_prompt", scope);
 
-	if (!rc && !*node && scope != prompt)
+	/* A replay can move from a batch to a single-output turn or back. */
+	if (!rc && !*node)
 		rc = identity_key(keys, "pending_raw", prompt);
 
 	if (!rc)
-		rc = identity_key(keys, *node ? "missing_node" : "missing_prompt", scope);
+		rc = identity_key(keys, *node ? "missing_node" : "missing_prompt",
+				  *node ? node : prompt);
 
 	if (!rc && *node)
 		rc = identity_key(keys, "policy_node", node);
@@ -609,7 +1012,7 @@ static int media_identity(const cJSON *input, const struct tool_target *target,
 	if (rc)
 		return rc;
 
-	if (target && *target->prompt_hash &&
+	if (*node && *target->prompt_hash &&
 	    !cJSON_AddStringToObject(keys, "original", target->prompt_hash))
 		return NB_ERR_NOMEM;
 
@@ -740,6 +1143,10 @@ int guardrail_video_accepted(struct tool_result *result, const cJSON *input,
 		rc = runtime_rejection_save(runtime->db, root_session(runtime), raw,
 					    TOOL_FAILURE_PENDING, task, evidence);
 
+	/* Publish acceptance after saving the replay guard and before polling. */
+	if (!rc)
+		endpoint_available(runtime->target);
+
 	return rc;
 }
 
@@ -775,16 +1182,24 @@ int guardrail_before_tool(const char *name, const char *args, struct tool_result
 	cJSON *input NB_CLEANUP(cJSON_DeleteOwner) =
 		args ? cJSON_ParseWithOpts(args, NULL, true) : NULL;
 	bool media = generates(name, input);
-	if (media) {
-		int fingerprint = tool_model_endpoint(runtime, name, input, target->endpoint);
+	if (media && !*target->endpoint) {
+		int fingerprint = tool_model_endpoint(runtime, name, input, target);
 		if (fingerprint)
 			return fingerprint;
 	}
 
 	if (media && !*target->workflow) {
+		struct media_requirement item = {0};
+		int rc = guardrail_fingerprint(name, field(input, "prompt"), item.key);
+		if (rc)
+			return rc;
+
 		nb_mutex_lock(runtime->recovery->mutex);
-		memcpy(target->prompt_hash, runtime->recovery->objective,
-		       sizeof(target->prompt_hash));
+		target->requirement = requirement_find(runtime->recovery, &item);
+		if (runtime->recovery->requirements.len <= 1)
+			memcpy(target->prompt_hash, runtime->recovery->objective,
+			       sizeof(target->prompt_hash));
+
 		nb_mutex_unlock(runtime->recovery->mutex);
 	}
 
@@ -813,9 +1228,16 @@ int guardrail_before_tool(const char *name, const char *args, struct tool_result
 		return rc;
 
 	result->failure = failure;
-	rc = tool_result_error_format(result, guardrail_failure_code(failure.kind),
-		"%s: %s No new operation was submitted.", name,
-		guardrail_failure_message(failure.kind));
+	if (failure.kind == TOOL_FAILURE_CORRECTABLE && *failure.field) {
+		rc = tool_result_error_format(result, guardrail_failure_code(failure.kind),
+			"%s: correct only %s. Keep the original prompt and all other inputs. "
+			"No new operation was submitted.", name, failure.field);
+	} else {
+		rc = tool_result_error_format(result, guardrail_failure_code(failure.kind),
+			"%s: %s No new operation was submitted.", name,
+			guardrail_media_guidance(&failure));
+	}
+
 	if (!rc)
 		rc = annotate(result, 0, true);
 
@@ -844,6 +1266,10 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 	if (failure->kind == TOOL_FAILURE_TRANSIENT)
 		failure->kind = TOOL_FAILURE_EXHAUSTED;
 
+	if (failure->kind == TOOL_FAILURE_CORRECTABLE &&
+	    failure->phase == MEDIA_PHASE_SUBMIT && !strcmp(failure->field, "prompt"))
+		failure->kind = TOOL_FAILURE_FATAL;
+
 	if (tool_failure_is_limit(failure->kind) && target->limit_retries >= 2)
 		failure->kind = TOOL_FAILURE_LIMIT_EXHAUSTED;
 
@@ -851,6 +1277,9 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 		args ? cJSON_ParseWithOpts(args, NULL, true) : NULL;
 	bool media = generates(name, input);
 	if (runtime && runtime->recovery) {
+		if (!rc)
+			endpoint_available(target);
+
 		bool generation_tool = tool_media_operation_for_name(name) == TOOL_MEDIA_GENERATION;
 		if (media || local_rejection(failure) || (!generation_tool && (declared || !rc ||
 		    failure->kind == TOOL_FAILURE_NEEDS_USER)) ||
@@ -873,19 +1302,28 @@ int guardrail_after_tool(const char *name, const char *args, struct tool_result 
 	    (declared && media && !*failure->task)) {
 		const char *code = guardrail_failure_code(failure->kind);
 		int err;
+		nb_buf hint NB_CLEANUP(nb_buf_destroy) = {0};
+		nb_buf_init(&hint);
+		if (failure->kind == TOOL_FAILURE_ENDPOINT_CLOSED) {
+			err = next_model(runtime, name, &hint);
+			if (err)
+				return err;
+		}
+
 		if (failure->kind == TOOL_FAILURE_CORRECTABLE && *failure->field) {
 			err = tool_result_error_format(result, code,
 				"%s: %s was rejected. Use a value supported by the selected "
-				"model. Omit it only if optional.%s%s", name, failure->field,
+				"model. Change only this setting. Keep the prompt and inputs. "
+				"Omit it only if optional.%s%s", name, failure->field,
 				*failure->provider_code ? " Provider code " : "",
 				failure->provider_code);
 		} else {
-			err = tool_result_error_format(result, code, "%s: %s%s%s", name,
+			err = tool_result_error_format(result, code, "%s: %s%s%s%s", name,
 				guardrail_media_guidance(failure),
+				hint.len ? nb_buf_cstr(&hint) : "",
 				*failure->provider_code ? " Provider code " : "",
 				failure->provider_code);
 		}
-
 
 		if (err)
 			return err;

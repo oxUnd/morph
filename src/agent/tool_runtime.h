@@ -75,6 +75,9 @@ struct tool_target {
 	char prompt_hash[65];
 	char endpoint[65];
 	unsigned limit_retries;
+	char account[65];
+	size_t requirement;
+	struct guardrail_recovery *probe;
 };
 
 struct tool_runtime_context {

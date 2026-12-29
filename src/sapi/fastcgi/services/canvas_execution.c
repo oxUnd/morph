@@ -1595,7 +1595,10 @@ static int execution_finish_once(struct fcgi_bridge *bridge, struct session_stor
 			}
 
 			int saved = execution_fail_branch(store, record, step, code, reason);
-			if (detail.kind == TOOL_FAILURE_ENDPOINT_CLOSED && !cancelled)
+			/* A recorded refusal completes this assignment. The owner can
+			 * collect other steps and report the failed one in Chat. */
+			if (!cancelled && failure && tool_failure_stops_generation(detail.kind) &&
+			    (rc == NB_ERR_NOT_FOUND || (!call && rc == NB_ERR_CANCELLED)))
 				return saved;
 
 			return saved ? saved : rc;

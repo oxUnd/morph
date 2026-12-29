@@ -19,6 +19,7 @@
 #include "agent/memory.h"
 #include "tool_runtime.h"
 #include "guardrail_recovery.h"
+#include "tool_arguments.h"
 #include "permission/context.h"
 #include "tool_execution.h"
 #include "models/llm.h"
@@ -2070,6 +2071,30 @@ static int react_check_tool_input_guardrails(struct react_context *ctx,
 	return 0;
 }
 
+/* Freeze valid sibling intents before releasing any worker in this batch. */
+static int react_reserve_output(struct react_context *ctx,
+				const struct tool_runtime_context *runtime,
+				const char *name, const char *args)
+{
+	if (runtime->task || tool_media_operation_for_name(name) != TOOL_MEDIA_GENERATION)
+		return NB_OK;
+
+	struct tool_handle handle NB_CLEANUP(tool_handle_release) = {0};
+	if (tool_registry_acquire(ctx->tools, name, &handle) || handle.disabled)
+		return NB_OK;
+
+	struct tool_result check NB_CLEANUP(tool_result_cleanup) = {0};
+	if (tool_arguments_check(&handle, name, args, &check))
+		return NB_OK;
+
+	cJSON *input NB_CLEANUP(cJSON_DeleteOwner) = cJSON_Parse(args);
+	const cJSON *value = cJSON_GetObjectItemCaseSensitive(input, "prompt");
+	const char *prompt = cJSON_GetStringValue(value);
+	int rc = guardrail_reserve_media(runtime->recovery, name, prompt);
+	/* Dispatch reports malformed inputs and previously sealed requests. */
+	return rc == NB_ERR_NOMEM ? rc : NB_OK;
+}
+
 static void react_start_tool_calls(struct react_context *ctx, struct chat_response *response,
 				   struct react_tool_slot *slots, react_output_cb cb,
 				   void *user_data)
@@ -2128,6 +2153,15 @@ static void react_start_tool_calls(struct react_context *ctx, struct chat_respon
 
 		int timeout = react_tool_call_timeout(ctx, tc);
 		struct tool_runtime_context *runtime = &slots[i].call->runtime;
+		int reserved = react_reserve_output(ctx, runtime, tool_name, tool_args);
+		if (reserved) {
+			react_tool_worker_destroy(slots[i].call);
+			slots[i].call = NULL;
+			react_set_result(ctx, REACT_OUTCOME_INTERNAL_ERROR, reserved,
+					 "internal_error");
+			break;
+		}
+
 		struct tool_handle handle = {0};
 		if (runtime->concurrency_queue_seconds &&
 		    tool_registry_acquire(ctx->tools, tool_name, &handle) == NB_OK) {
@@ -2520,7 +2554,10 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 		bool limited = tool_failure_is_limit(call->failure.kind) ||
 			       (call->failure.kind == TOOL_FAILURE_LIMIT_EXHAUSTED &&
 				rc != MORPH_ERR_RETRY_BLOCKED);
-		if (stop || (!call->retry_blocker && !limited &&
+		bool scoped = tool_media_operation_for_name(call->tool_name) ==
+			      TOOL_MEDIA_GENERATION && call->failure.kind &&
+			      (num_tools > 1 || rc != MORPH_ERR_RETRY_BLOCKED);
+		if (stop || (!call->retry_blocker && !limited && !scoped &&
 		    react_track_tool_failure(ctx, call->tool_name, call->tool_args, rc, cb,
 					     user_data))) {
 			if (agent_history_record_tool_result_ex(
@@ -2638,16 +2675,20 @@ static int react_join_tool_calls_execute(struct react_context *ctx, struct chat_
 					 "history_persistence_error");
 			return 1;
 		}
-		/* A refused endpoint owns no remote job. Seal a direct assignment
-		 * before the owner selects a replacement in this same conversation.
-		 * Bound children return immediately so their owner can replan. */
-		bool switch_model = call->failure.kind == TOOL_FAILURE_ENDPOINT_CLOSED &&
-			!ctx->tool_runtime.task && rc != MORPH_ERR_RETRY_BLOCKED;
-		bool recovered = switch_model && react_task_finish(ctx) == NB_OK;
-		if (!recovered && tool_failure_stops_generation(call->failure.kind) &&
+		/* A bound worker owns one output. Its parent must see the entire
+		 * batch and retain successful observations even if every remaining
+		 * generation is blocked. Settle direct assignments before replanning. */
+		if (tool_failure_stops_generation(call->failure.kind) &&
 		    tool_media_operation_for_name(call->tool_name) == TOOL_MEDIA_GENERATION) {
-			react_set_error_detail_copy(ctx, obs_text);
-			ctx->terminal_tool_error = MORPH_ERR_RETRY_BLOCKED;
+			if (ctx->tool_runtime.task) {
+				react_set_error_detail_copy(ctx, obs_text);
+				ctx->terminal_tool_error = MORPH_ERR_RETRY_BLOCKED;
+			} else {
+				int finish = react_task_finish(ctx);
+				if (finish)
+					react_set_result(ctx, REACT_OUTCOME_INTERNAL_ERROR, finish,
+							 "task_finish_failed");
+			}
 		}
 
 		free(prepared_obs);

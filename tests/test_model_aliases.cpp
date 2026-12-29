@@ -110,6 +110,49 @@ model="doubao-seedream-5-0-260128"
 	EXPECT_EQ(calls, 2);
 }
 
+TEST_F(ModelAliasTest, CredentialRefusalOnlyBlocksTheAffectedAccount)
+{
+	auto config = Load(R"(
+[model.image]
+provider="volcengine"
+adapter="volcengine-images"
+model="doubao-seedream-5-0-flash-260915"
+api_base="https://example.test/v3"
+api_key="first-account-fixture"
+models=["same","other"]
+[model.image.same]
+model="doubao-seedream-5-0-260128"
+api_base="https://example.test/v3/"
+[model.image.other]
+model="doubao-seedream-5-0-flash-260915"
+api_key="second-account-fixture"
+)");
+	std::unique_ptr<guardrail_recovery, decltype(&guardrail_recovery_free)> state{
+		guardrail_recovery_create(), guardrail_recovery_free};
+	ASSERT_NE(state, nullptr);
+	struct tool_runtime_context runtime{};
+	runtime.config = config.get();
+	runtime.recovery = state.get();
+	struct tool_result result NB_CLEANUP(tool_result_cleanup) = {};
+	result.runtime = &runtime;
+	const char *args = R"({"prompt":"one","model_key":""})";
+	tool_target original{};
+	ASSERT_EQ(guardrail_before_tool("img_gen", args, &result, &original), NB_OK);
+	result.failure.kind = TOOL_FAILURE_NEEDS_USER;
+	result.failure.phase = MEDIA_PHASE_SUBMIT;
+	ASSERT_EQ(guardrail_after_tool("img_gen", args, &result, &original, MORPH_ERR_API, 0),
+		  MORPH_ERR_API);
+	tool_result_clear(&result);
+	tool_target same{};
+	EXPECT_EQ(guardrail_before_tool("img_gen", R"({"prompt":"two","model_key":"same"})",
+					&result, &same), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_NEEDS_USER);
+	tool_result_clear(&result);
+	tool_target other{};
+	EXPECT_EQ(guardrail_before_tool("img_gen", R"({"prompt":"one","model_key":"other"})",
+					&result, &other), NB_OK);
+}
+
 TEST_F(ModelAliasTest, ReferenceLimitsFollowAliasesAndNeverPublishPrivateGuidance)
 {
 	auto config = Load(R"(

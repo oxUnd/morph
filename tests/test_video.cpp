@@ -1170,6 +1170,51 @@ TEST_F(MediaRecoveryTest, UnknownSubmissionNeverReplaysAfterPromptRewrite)
 	EXPECT_EQ(server.posts.load(), 1);
 }
 
+TEST_F(MediaRecoveryTest, BatchPendingWorkStaysBlockedWhenRetriedAlone)
+{
+	VideoTaskServer server(VideoTaskServer::UNCERTAIN);
+	Start(server);
+	ASSERT_EQ(guardrail_recovery_objective(state.get(), "Create two clips"), NB_OK);
+	ASSERT_EQ(guardrail_reserve_media(state.get(), "vid_gen", "one"), NB_OK);
+	ASSERT_EQ(guardrail_reserve_media(state.get(), "vid_gen", "two"), NB_OK);
+	ASSERT_NE(Submit(R"({"prompt":"one"})"), NB_OK);
+	ASSERT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	guardrail_recovery_reset(state.get());
+	ASSERT_EQ(guardrail_recovery_objective(state.get(), "Collect the clip"), NB_OK);
+	EXPECT_EQ(Submit(R"({"prompt":"one"})"), MORPH_ERR_RETRY_BLOCKED);
+	EXPECT_EQ(result.failure.kind, TOOL_FAILURE_PENDING);
+	EXPECT_EQ(server.posts.load(), 1);
+}
+
+TEST_F(MediaRecoveryTest, IndependentChatRequestsSurviveReviewAcrossWorkers)
+{
+	for (auto kind : {TOOL_FAILURE_PRIVACY, TOOL_FAILURE_COPYRIGHT, TOOL_FAILURE_POLICY}) {
+		guardrail_recovery_reset(state.get());
+		runtime.memory_session_id = 0;
+		ASSERT_EQ(guardrail_reserve_media(state.get(), "img_gen", "first"), NB_OK);
+		ASSERT_EQ(guardrail_reserve_media(state.get(), "img_gen", "second"), NB_OK);
+		tool_target first{};
+		tool_result_clear(&result);
+		const char *args = R"({"prompt":"first"})";
+		ASSERT_EQ(guardrail_before_tool("img_gen", args, &result, &first), NB_OK);
+		result.failure.kind = kind;
+		result.failure.phase = MEDIA_PHASE_SUBMIT;
+		ASSERT_EQ(guardrail_after_tool("img_gen", args, &result, &first, MORPH_ERR_API, 0),
+			  MORPH_ERR_API);
+
+		runtime.agent_id = "/root/sibling";
+		auto before = [&](const char *input) {
+			tool_result_clear(&result);
+			tool_target target{};
+			return guardrail_before_tool("img_gen", input, &result, &target);
+		};
+		EXPECT_EQ(before(R"({"prompt":"first","size":"2k"})"), MORPH_ERR_RETRY_BLOCKED);
+		EXPECT_EQ(before(R"({"prompt":"rewrite"})"), MORPH_ERR_RETRY_BLOCKED);
+		EXPECT_EQ(before(R"({"prompt":"second"})"), NB_OK);
+		runtime.agent_id = "/root";
+	}
+}
+
 TEST_F(MediaRecoveryTest, InvalidSchemaCannotConsumeProviderAttempts)
 {
 	VideoTaskServer server(VideoTaskServer::SUCCESS);

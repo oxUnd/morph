@@ -256,6 +256,28 @@ char *react_system_prompt_create(struct react_context *ctx)
 	    append_audio_guidance(ctx, &buf))
 		return NULL;
 
+	if (react_has_active_tool(ctx, "img_gen") || react_has_active_tool(ctx, "vid_gen") ||
+	    react_has_active_tool(ctx, "audio_gen")) {
+		if (react_has_active_tool(ctx, "plan") && !ctx->tool_runtime.task)
+			nb_buf_append_cstr(&buf,
+				"For independent Chat outputs use one tool batch, or before "
+				"the first generation use plan command reserve_media with "
+				"outputs [{tool,prompt}] for later batches. Reuse the exact "
+				"prompts. Canvas assignments already identify outputs.\n");
+
+		nb_buf_append_cstr(&buf,
+			"Keep successful outputs. Continue independent work after a media "
+			"failure. Never rewrite, delegate or switch models to retry rejected "
+			"content. Never resubmit pending jobs. For a correctable parameter "
+			"change only the rejected setting. Keep prompt and references fixed. "
+			"On endpoint_closed try each remaining compatible configured model "
+			"once if allowed by the user and workflow. Respect pinned selections. "
+			"Stop when exhausted. Report finished, blocked and pending outputs "
+			"separately.\n");
+		if (!nb_buf_ok(&buf))
+			return NULL;
+	}
+
 	if (ctx->tool_runtime.append_instructions) {
 		rc = ctx->tool_runtime.append_instructions(&buf, ctx->tools);
 		if (rc != 0)

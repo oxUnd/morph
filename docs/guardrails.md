@@ -51,14 +51,24 @@ to a generation request is pending. A provider review is terminal for the
 branch, including a refusal delivered while polling. Tool history carries
 recovery metadata with the reason, disposition, retry count and available
 provider code, stage and reference index. Display text cannot authorize a
-retry. Terminal generation evidence ends the worker after observations are
-recorded, so a missing artifact cannot force another generation.
+retry. A bound worker stops on terminal evidence for its assignment. The
+owner receives the batch and can complete other work or report a blocker.
 
-The primary turn and its children share the retry budget. Canvas bindings
-identify independent branches. Without a binding, a terminal generation
-failure stops further generation for the turn. The root conversation stores
-fingerprints for pending work and review decisions. Local file fingerprints
-use authorized file bytes. Other references use their supplied identifiers.
+The primary turn and its children share the retry budget. Concurrent calls
+wait for the first submission to an endpoint with cancellation and a deadline.
+A closed endpoint is skipped across aliases for the turn. Account failures
+cover the same API base and credential. For a named provider parameter error
+only the rejected setting may change on a corrected call.
+
+Canvas bindings identify independent branches. Chat registers tool and prompt
+digests before releasing batch workers. For outputs in future batches use
+the turn-local plan command `reserve_media` before generation. After review
+or uncertain delivery a new prompt or call ID cannot create a new branch.
+Previously registered siblings can still use the same available model.
+
+The root conversation stores fingerprints for pending work and review
+decisions. Local file fingerprints use authorized file bytes. Other references
+use their supplied identifiers.
 A resumed job resolves its original fingerprints when it reaches a terminal
 state. These checks also run with optional output rules disabled.
 

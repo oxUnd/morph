@@ -15,6 +15,17 @@ class MediaModel(harness.Model):
         if self.path.endswith('/images/generations') and hasattr(self.server, 'image_calls'):
             data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             self.server.image_calls.put((data['model'], data['prompt'], data['size']))
+            failures = getattr(self.server, 'image_failures', {})
+            error = failures.get(data['prompt']) or failures.get(data['model'])
+            if error:
+                self.send_response(error[0])
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                detail = {'code': error[1]}
+                if len(error) > 2:
+                    detail['param'] = error[2]
+                self.wfile.write(json.dumps({'error': detail}).encode())
+                return
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -104,6 +115,148 @@ def verify_image_corrections(call, endpoint, user, model):
     finally:
         stream.close()
         del model.image_calls
+    assert call(endpoint, 'DELETE', route, user=user)[0] == 204
+
+
+def verify_image_batch_recovery(call, endpoint, user, model):
+    session = harness.request(endpoint, '/api/sessions', {'name': 'Independent outputs'}, user)['id']
+    route = f'/api/sessions/{session}'
+    stream = harness.EventStream(endpoint, session, user)
+    model.image_calls = queue.Queue()
+    pro = 'doubao-seedream-5-0-pro-260628'
+    flash = 'doubao-seedream-5-0-flash-260915'
+    other = 'doubao-seedream-5-0-260128'
+    policy = 'OutputImageSensitiveContentDetected'
+    model.image_failures = {'cover': (400, policy)}
+
+    def begin(prompt):
+        turn = harness.request(endpoint, route + '/turns', {'prompt': prompt}, user)['turn_id']
+        body, release = MediaModel.requests.get(timeout=8)
+        return turn, body, release
+
+    def dispatch(release, batch):
+        release.delta = {'tool_calls': [
+            {'index': i, 'id': ident, 'type': 'function',
+             'function': {'name': name, 'arguments': json.dumps(args)}}
+            for i, (ident, name, args) in enumerate(batch)]}
+        release.set()
+        body, release = MediaModel.requests.get(timeout=12)
+        results = {m['tool_call_id']: m['content'] for m in body['messages']
+                   if m['role'] == 'tool'}
+        assert all(key in results for key, _, _ in batch), list(results)
+        return results, release
+
+    def finish(release, text):
+        release.delta = {'content': text}
+        release.set()
+        _, end = stream.wait('turn_end', turn=turn)
+        assert end['status'] == 'completed' and end['execution_rc'] == 0, end
+        assert model.image_calls.empty() and MediaModel.requests.empty()
+
+    def image(ident, prompt, key=''):
+        args = {'prompt': prompt, 'size': '2k'}
+        if key is not None:
+            args['model_key'] = key
+        return ident, 'img_gen', args
+
+    try:
+        turn, body, release = begin('Create a cover and thirteen pages, then a separate map.')
+        plan = next(t['function'] for t in body['tools'] if t['function']['name'] == 'plan')
+        spec = plan['parameters']['properties']
+        assert 'reserve_media' in spec['command']['enum'] and spec['outputs']['maxItems'] == 32
+        reserve = dict(command='reserve_media', outputs=[dict(tool='img_gen', prompt='map')])
+        invalid = dict(command='reserve_media', outputs=[
+            dict(tool='img_gen', prompt='unregistered'), dict(tool='img_gen', prompt=' ')])
+        result, release = dispatch(release, [('invalid-plan', 'plan', invalid)])
+        assert 'outputs[1].prompt' in result['invalid-plan'] and model.image_calls.empty()
+        result, release = dispatch(release, [('reserve', 'plan', reserve)])
+        assert 'Outputs registered' in result['reserve'], result['reserve']
+        prompts = ['cover'] + [f'page {i}' for i in range(13)]
+        batch = [image(f'page-{i}', prompt) for i, prompt in enumerate(prompts)]
+        result, release = dispatch(release, batch)
+        assert policy in result['page-0'] and 'Continue independent' in result['page-0']
+        assert sorted(model.image_calls.get_nowait()[1] for _ in batch) == sorted(prompts)
+        paths = {Path(json.loads(result[key])['artifacts'][0]['path']) for key, _, _ in batch[1:]}
+        assert len(paths) == 13 and all(path.is_file() for path in paths)
+        reserve['outputs'][0]['prompt'] = 'rewritten cover'
+        result, release = dispatch(release, [('late', 'plan', reserve)])
+        assert 'cannot be registered' in result['late'], result['late']
+        result, release = dispatch(release, [image('retry', 'cover', 'closed'),
+                                             image('rewrite', 'rewritten cover'),
+                                             image('invalid', 'unregistered'),
+                                             image('independent', 'map')])
+        for ident in ('retry', 'rewrite', 'invalid'):
+            assert 'No new operation' in result[ident], result[ident]
+        assert json.loads(result['independent'])['ok'], result['independent']
+        assert model.image_calls.get_nowait()[1] == 'map'
+        finish(release, 'Thirteen pages and a map saved. Cover blocked by content review.')
+
+        turn, body, release = begin('Check which of these images were delivered.')
+        history = str([m['content'] for m in body['messages'] if m['role'] == 'tool'])
+        assert policy in history and all(p.name in history for p in paths)
+        finish(release, 'The cover was blocked. All other files were delivered.')
+        print('PASS: one refusal preserves thirteen files, subsequent work and next-turn context')
+
+        model.image_failures = {pro: (404, 'ModelNotOpen'), other: (400, 'ModelNotFound'),
+                                flash: (403, 'InvalidEndpointOrModel.ModelNotOpen')}
+        turn, body, release = begin('Use any available model for the illustrations.')
+        batch = [image(f'probe-{i}', f'art {i}', '' if i % 2 else None) for i in range(8)]
+        result, release = dispatch(release, batch)
+        assert all('unavailable' in result[key] for key, _, _ in batch), result['probe-0']
+        assert any('model_key="closed"' in result[key] for key, _, _ in batch)
+        assert model.image_calls.get_nowait()[0] == pro and model.image_calls.empty()
+        for name, key, expected in [('second', 'closed', other), ('third', 'seedream_flash', flash)]:
+            result, release = dispatch(release, [image(name, 'art 0', key)])
+            assert 'unavailable' in result[name], result[name]
+            hint = 'model_key="seedream_flash"' if name == 'second' else 'No configured alternative'
+            assert hint in result[name], result[name]
+            assert model.image_calls.get_nowait()[0] == expected and model.image_calls.empty()
+        batch = [image(f'retry-{i}', 'art 0', key)
+                 for i, key in enumerate(['', 'closed', 'seedream_flash'])]
+        result, release = dispatch(release, batch)
+        assert all('No new operation' in result[key] for key, _, _ in batch)
+        finish(release, 'All three configured models were unavailable. No images generated.')
+        print('PASS: unavailable upstreams receive one submission each across concurrent aliases')
+
+        model.image_failures = {'scene': (400, 'InvalidParameter', 'size')}
+        turn, body, release = begin('Make a landscape scene.')
+        result, release = dispatch(release, [image('wrong-size', 'scene')])
+        assert 'size was rejected' in result['wrong-size'], result['wrong-size']
+        assert model.image_calls.get_nowait()[1] == 'scene'
+        model.image_failures = {}
+        changed = image('changed', 'scene')
+        changed[2].update(seed=4, size='4k')
+        result, release = dispatch(release, [image('new-prompt', 'rewrite scene'), changed])
+        for key in ('new-prompt', 'changed'):
+            assert 'correct only size' in result[key], result[key]
+        assert model.image_calls.empty()
+        corrected = image('correct-size', 'scene')
+        corrected[2]['size'] = '4k'
+        result, release = dispatch(release, [corrected])
+        assert json.loads(result['correct-size'])['ok']
+        assert model.image_calls.get_nowait()[1] == 'scene'
+        result, release = dispatch(release, [image('duplicate', 'scene')])
+        assert 'No new operation' in result['duplicate'], result['duplicate']
+        finish(release, 'The original scene was saved after correcting the size.')
+        print('PASS: only the rejected setting changes and successful corrections are retained')
+
+        model.image_failures = {'text': (400, 'InvalidParameter', 'prompt')}
+        turn, body, release = begin('Draw a title and a separate scene.')
+        result, release = dispatch(release, [image('bad-prompt', 'text'), image('sun', 'sun')])
+        assert 'Do not rewrite' in result['bad-prompt'] and json.loads(result['sun'])['ok']
+        assert sorted(model.image_calls.get_nowait()[1] for _ in range(2)) == ['sun', 'text']
+        result, release = dispatch(release, [image('try-rewrite', 'changed title')])
+        assert 'No new operation' in result['try-rewrite']
+        finish(release, 'The title prompt was rejected. The sun image was saved.')
+
+        model.image_failures = {}
+        turn, body, release = begin('Try the default model in this new turn.')
+        result, release = dispatch(release, [image('fresh', 'art 0')])
+        assert json.loads(result['fresh'])['ok'] and model.image_calls.get_nowait()[0] == pro
+        finish(release, 'The default model is available again.')
+    finally:
+        stream.close()
+        del model.image_calls, model.image_failures
     assert call(endpoint, 'DELETE', route, user=user)[0] == 204
 
 

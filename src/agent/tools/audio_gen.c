@@ -106,6 +106,7 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 	if (!result || !opaque)
 		return NB_ERR_INVAL;
 
+	result->failure.phase = MEDIA_PHASE_PREPARE;
 	struct audio_gen_context *context = opaque;
 	cJSON *root NB_CLEANUP(cJSON_DeleteOwner) = cJSON_ParseWithOpts(arguments, NULL, 1);
 	struct audio_request request = {0};
@@ -164,6 +165,7 @@ static int audio_gen_exec(const char *arguments, struct tool_result *result, voi
 	if (rc)
 		return audio_gen_error(result, rc, "Invalid media model selection");
 
+	result->failure.phase = MEDIA_PHASE_NONE;
 	rc = audio_gen_create(model, &request, tool_context_output_dir_borrow(context->permissions),
 			      &generated);
 	if (rc != 0 && model)

@@ -1,5 +1,6 @@
 #include "plan.h"
 #include "agent/tool.h"
+#include "agent/guardrail_recovery.h"
 #include "agent/plan.h"
 #include "agent/tool_runtime.h"
 #include "models/llm.h"
@@ -954,6 +955,14 @@ static int plan_tool_exec_checked(const char *args_json, struct tool_result *res
 		cJSON_Delete(args);
 		return NB_ERR_INVAL;
 	}
+
+	if (!strcmp(command, "reserve_media")) {
+		const cJSON *outputs = cJSON_GetObjectItemCaseSensitive(args, "outputs");
+		rc = guardrail_plan_media(outputs, result);
+		cJSON_Delete(args);
+		return rc;
+	}
+
 	rc = plan_refresh_reports(ctx);
 	if (rc != 0) {
 		cJSON_Delete(args);
@@ -1278,15 +1287,22 @@ int plan_tool_init(struct tool_registry *reg, struct plan_registry *plans,
 			       "rechecking. Checkpoint (plan_id or plan, request, constraints, "
 			       "acceptance, rejected), create (name, goal, steps), "
 			       "update (plan_id or plan, step_id, status), "
-			       "get (plan_id or plan), list. "
+			       "get (plan_id or plan), list. Before generating in separate "
+			       "batches use reserve_media (outputs with tool and exact prompt) "
+			       "for independent Chat outputs. This only registers work for "
+			       "this turn and does not create a persistent plan. "
 			       "If 'goal' is provided without 'steps', the plan is "
 			       "auto-decomposed into steps using AI.",
 		.input_schema =
 			"{\"type\":\"object\",\"properties\":{"
-			"\"command\":{\"type\":\"string\",\"description\":\"create|update|get|"
-			"list\","
+			"\"command\":{\"type\":\"string\","
 			"\"enum\":[\"create\",\"update\",\"get\",\"list\",\"checkpoint\","
-			"\"verify\"]},"
+			"\"verify\",\"reserve_media\"]},"
+			"\"outputs\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":32,"
+			"\"items\":{\"type\":\"object\",\"additionalProperties\":false,"
+			"\"required\":[\"tool\",\"prompt\"],\"properties\":{"
+			"\"tool\":{\"type\":\"string\",\"enum\":[\"img_gen\",\"vid_gen\","
+			"\"audio_gen\"]},\"prompt\":{\"type\":\"string\",\"minLength\":1}}}},"
 			"\"name\":{\"type\":\"string\",\"description\":\"Plan name (for create)\"},"
 			"\"goal\":{\"type\":\"string\",\"description\":\"Plan goal/objective. If "
 			"steps "

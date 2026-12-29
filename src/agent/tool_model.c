@@ -5,6 +5,8 @@
 #include "models/configured.h"
 #include "errors.h"
 #include "persistence/orm/runtime_store.h"
+#include <nb/str.h>
+#include <stdlib.h>
 #include <string.h>
 
 void tool_model_request_cleanup(struct tool_model_request *request)
@@ -64,7 +66,7 @@ static int media_select(struct media_selection *choice, const char *type, const 
 }
 
 int tool_model_endpoint(const struct tool_runtime_context *runtime, const char *name,
-			const cJSON *input, char hash[65])
+			const cJSON *input, struct tool_target *target)
 {
 	const char *type = !strcmp(name, "img_gen") ? "image" :
 			   !strcmp(name, "vid_gen") ? "video" : "audio";
@@ -75,10 +77,27 @@ int tool_model_endpoint(const struct tool_runtime_context *runtime, const char *
 	if (rc) {
 		const char *key = cJSON_GetStringValue(
 			cJSON_GetObjectItemCaseSensitive(input, "model_key"));
-		return guardrail_fingerprint(name, key ? key : "", hash);
+		return guardrail_fingerprint(name, key ? key : "", target->endpoint);
 	}
 
-	return guardrail_fingerprint(choice.base, choice.id, hash);
+	/* Only in-memory digests are retained. Match configured aliases to
+	 * the active request view, including inherited credentials. */
+	const char *token = choice.bound ? model_api_key_borrow(choice.bound) : "";
+	if (choice.configured)
+		token = *choice.alias.api_key ? choice.alias.api_key :
+			*choice.alias.api_key_env ? getenv(choice.alias.api_key_env) : "";
+
+	char base[sizeof(choice.alias.api_base)];
+	rc = nb_str_copy_to(nb_str_from_cstr(choice.base), base, sizeof(base));
+	if (rc)
+		return rc;
+
+	size_t len = strlen(base);
+	while (len && base[len - 1] == '/')
+		base[--len] = '\0';
+
+	rc = guardrail_fingerprint(base, token ? token : "", target->account);
+	return rc ? rc : guardrail_fingerprint(target->account, choice.id, target->endpoint);
 }
 
 int tool_model_request_init(struct tool_model_request *request, const char *type,

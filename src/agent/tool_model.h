@@ -18,6 +18,7 @@
 	"\"description\":\"Background transparency; requires a supported GPT image model\"},"
 
 struct tool_runtime_context;
+struct tool_target;
 
 struct tool_model_request {
 	struct model view;
@@ -26,7 +27,7 @@ struct tool_model_request {
 };
 
 int tool_model_endpoint(const struct tool_runtime_context *runtime, const char *name,
-			const cJSON *input, char hash[65]);
+			const cJSON *input, struct tool_target *target);
 
 /* Require both the session choice and the active text client to match. */
 int tool_model_check_text(const struct tool_runtime_context *runtime, const char *key);

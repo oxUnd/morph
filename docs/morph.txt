@@ -1167,7 +1167,7 @@ Inspection and session tools include:
 	credits		Credit usage.
 	memory		Memory inspection.
 	activate_skill	Load a skill's instructions into context.
-	plan		Create and manage a multi-step plan.
+	plan		Manage a plan or register outputs for |morph-tool-recovery|.
 	update_plan	Update a persistent checklist without an extra model request.
 	list_agents	Inspect collaborating agents and their status.
 
@@ -1452,19 +1452,22 @@ event associates this guidance with a turn and tool call.
 The live lookup has a two-second total deadline. If it is incomplete, check
 the saved tool result in conversation history.
 
-The selected media adapter interprets provider errors. An explicit adapter
-takes precedence over the provider name. For example, the Volcengine adapters
-recognize InvalidEndpoint.ClosedEndpoint on a definitive client error as
-endpoint_closed. The OpenAI image adapter does not assign that meaning to
-the same code. Unrecognized errors fall back to the HTTP status.
+Chat receives the whole batch, including successful files and each failure.
+An unavailable model, review refusal or uncertain submission leaves Chat
+able to finish independent work and report what remains blocked.
 
-On endpoint_closed, Chat can switch to a compatible model in the same turn.
-The change_model policy blocks another submission to the same API base and
-model through that tool, including aliases and rewritten prompts.
-This also applies to a direct model override on vid_gen or audio_gen. The
-actual upstream model and API base identify the failed endpoint. A refused
-parameter can include a field such as resolution. Correct that value before
-trying again. Model changes do not bypass content review.
+The selected adapter interprets provider errors. An explicit adapter takes
+precedence over the provider name. Definitive client errors such as Volcengine
+ModelNotOpen or InvalidEndpoint.ClosedEndpoint and OpenAI image model_not_found
+can produce endpoint_closed. An HTTP 404 alone is insufficient.
+
+With change_model, try each remaining compatible configured model if the user
+and workflow allow switching. Keep the prompt and inputs. Report the blocker
+when none remain. Concurrent calls to an untested endpoint wait for the first
+actual submission. A refusal blocks that API base, credential and upstream
+model for the turn, including aliases and direct video or audio model overrides.
+Credential and account failures at submission block models sharing the same
+account. Availability resets each turn. No model settings are changed.
 
 Use the recovery phase to decide what to do next.
 
@@ -1505,14 +1508,23 @@ under [concurrency.tools.audio_gen] or the relevant tool. See |morph-concurrency
 When a tool rejects arguments during preparation, correct the input before
 retrying. Each call can be corrected independently in the same turn. Local
 validation does not use a provider attempt. An unchanged invalid request
-cannot run again. A provider rejection of a generation parameter allows
-one corrected submission. Access, credential or quota failures require user
-action. Fatal errors stop automatic retries.
+cannot run again. For a provider parameter rejection, correct the named
+setting once. Keep the prompt, references and other settings unchanged.
+If the provider rejects the prompt itself, stop that output. Access,
+credential or quota failures require user action.
 
 For uncertain delivery, check the original job before doing anything else.
 Use vid_gen with action=list and the original model, then action=resume with
 the saved task_id to collect it. A missing task ID does not establish that
 submission failed. Check the provider. An existing job may still finish.
+
+Chat registers independent outputs in a single batch before starting work.
+To split a request over several batches, the model can first call plan with
+command=reserve_media and outputs containing 1 to 32 objects with tool and
+prompt. This registers exact tool and prompt pairs for the current turn
+without starting jobs or creating a saved plan. After review or uncertain
+delivery, previously registered outputs remain available. A new prompt
+cannot establish independence at that point.
 
 A content review refusal stops the affected generation. Do not reword it,
 switch models or delegate it again in the same turn. To start a new attempt,

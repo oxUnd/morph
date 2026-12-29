@@ -63,6 +63,11 @@ class ModelPeer(BaseHTTPRequestHandler):
             args = json.JSONDecoder().raw_decode(encoded)[0]
 
         delta = {"content": "LOCAL_SUCCESS"}
+        if last["role"] == "tool":
+            if "privacy" in str(last["content"]):
+                delta = {"content": "Image blocked by privacy review."}
+            elif "fixture" in str(last["content"]):
+                delta = {"content": "Video fixture is pending. Use query_only."}
         if tool:
             delta = {"tool_calls": [{"index": 0, "id": "fixture_call", "type": "function",
                                      "function": {"name": tool, "arguments": json.dumps(args)}}]}
@@ -158,7 +163,7 @@ reviewer='user'
         output = run("--events", "json", "-p", '/render "a b.wav"')
         assert "audio: a b.wav" in output and "RIFF" not in output, output
 
-        output = run("-s", "image", "--events", "json", "-p", "REJECT_MEDIA", success=False)
+        output = run("-s", "image", "--events", "json", "-p", "REJECT_MEDIA")
         events = [json.loads(line) for line in output.splitlines()]
         failure, = [event for event in events if event["name"] == "tool.failed"]
         guidance, = [event for event in events if event["name"] == "tool.recovery"]
@@ -167,9 +172,10 @@ reviewer='user'
         assert detail["phase"] == "submit", detail
         assert (detail["retry"], detail["reason"], detail["stage"], detail["input_index"]) == (
             "never", "media_privacy", "input", 2), detail
+        assert "Image blocked by privacy review" in output, output
         assert media.paths == ["/v1/images/generations"], media.paths
 
-        output = run("-s", "video", "-p", "SUBMIT_VIDEO", success=False)
+        output = run("-s", "video", "-p", "SUBMIT_VIDEO")
         assert "fixture" in output and "query_only" in output, output
         patch = root / "models.toml"
         original = config.read_bytes()

@@ -204,7 +204,7 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 		(void)tool_result_finalize(result);
 		return NB_ERR_PERMISSION;
 	}
-	struct tool_target target = {0};
+	struct tool_target target NB_CLEANUP(guardrail_probe_end) = {0};
 	struct tool_runtime_context probe = {0};
 	if (result->runtime) {
 		probe = *result->runtime;
@@ -235,6 +235,18 @@ int tool_exec(struct tool_registry *reg, const char *name, const char *args_json
 			rc = guardrail_schema_rejection(result);
 
 		result_rc = tool_result_finalize(result);
+		return result_rc ? result_rc : rc;
+	}
+
+	rc = guardrail_probe_begin(name, args_json, result->runtime, &target);
+	if (rc) {
+		tool_handle_release(&handle);
+		result_rc = tool_result_error_format(result, "model_admission_failed",
+			"%s: could not wait for model availability (%s). No request was sent.",
+			name, nb_status_str(rc));
+		if (!result_rc)
+			result_rc = tool_result_finalize(result);
+
 		return result_rc ? result_rc : rc;
 	}
 

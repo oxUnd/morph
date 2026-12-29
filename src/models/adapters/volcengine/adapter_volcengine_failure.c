@@ -73,9 +73,16 @@ void volcengine_classify_failure(const struct media_error *error, struct tool_fa
 		return;
 	}
 
-	/* Only an explicit refusal permits a new generation on a different model. */
+	/* A generic 404 can also mean a bad gateway route. Only trust a
+	 * definitive model/endpoint rejection, never a delivery failure. */
+	const char *suffix = strrchr(code, '.');
+	const char *reason = suffix ? suffix + 1 : code;
 	if (status >= 400 && status < 500 && status != 408 && status != 429 &&
-	    !strcasecmp(code, "InvalidEndpoint.ClosedEndpoint")) {
+	    (!strcasecmp(code, "InvalidEndpoint.ClosedEndpoint") ||
+	     !strcasecmp(code, "InvalidEndpointOrModel.NotFound") ||
+	     !strcasecmp(reason, "ModelNotOpen") ||
+	     !strcasecmp(reason, "ModelNotFound") ||
+	     !strcasecmp(reason, "EndpointNotFound"))) {
 		failure->kind = TOOL_FAILURE_ENDPOINT_CLOSED;
 	} else if (media_error_contains(code, "insufficient") ||
 		   media_error_contains(code, "balance") ||

@@ -234,6 +234,7 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 	if (!result)
 		return NB_ERR_INVAL;
 
+	result->failure.phase = MEDIA_PHASE_PREPARE;
 	cJSON *root = cJSON_Parse(args_json);
 	int selection_rc = tool_model_request_init(&model_request, "video", root,
 		result->runtime, local.video_llm);
@@ -302,6 +303,7 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		}
 
 		struct video_result resumed = {0};
+		result->failure.phase = MEDIA_PHASE_NONE;
 		rc = video_gen_collect(local.video_llm, pending.id, pending.duration,
 			output_dir, &pending.observer, &resumed);
 		cJSON_Delete(root);
@@ -495,6 +497,7 @@ static int vid_gen_exec(const char *args_json, struct tool_result *result, void 
 		.audio_paths = audio_paths_to_send, .num_audios = num_audios,
 		.generate_audio = generate_audio, .duration = duration,
 	};
+	result->failure.phase = MEDIA_PHASE_NONE;
 	int rc = video_gen_submit(local.video_llm, &request, output_dir,
 				  &pending.observer, &vid_res);
 	cJSON_Delete(root);

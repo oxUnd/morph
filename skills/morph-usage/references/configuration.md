@@ -567,12 +567,14 @@ new submission when a provider may have accepted the job.
 
 The selected adapter interprets the provider code. An explicit `adapter`
 overrides inference from `provider`, including for custom gateways. A
-Volcengine `InvalidEndpoint.ClosedEndpoint` refusal can produce
-`endpoint_closed` with `change_model`. Choose a different compatible endpoint
-and keep the inputs. An alias for the same API base and model cannot recover
-the request. A direct video or audio `model` override identifies the actual
-upstream model for this check. A rejected parameter may include a safe
-`field`. Correct the named value before retrying.
+Volcengine `ModelNotOpen` or `InvalidEndpoint.ClosedEndpoint` refusal and
+an OpenAI image `model_not_found` can produce `endpoint_closed` with
+`change_model`. Try each compatible configured model once if switching is
+allowed. Keep the prompt and inputs. A failed endpoint is skipped across
+aliases for the turn, including direct video or audio model overrides.
+The API base, credential and upstream model identify it. Credential failures
+at submission can affect multiple models on the same account. Report the
+blocker when no compatible alternative remains.
 
 Use the recovery `phase` alongside the retry policy.
 
@@ -2146,7 +2148,9 @@ retry cycle. Report any remaining gaps. For known limits, see
 
 Local input validation leaves provider attempts available. Correct each call
 independently, as in [image sizes and corrections](#image-sizes-and-corrections).
-A provider rejection of a generation parameter allows one corrected submission.
+A provider parameter error allows one correction of the rejected setting.
+Keep the original prompt, references and other fields. A prompt rejection
+stops that output.
 Avoid repeating unchanged invalid arguments. Access, credential or quota
 failures require user action. Fatal errors stop automatic retries.
 
@@ -2154,6 +2158,14 @@ For uncertain delivery, check the original job before doing anything else.
 Use vid_gen with action=list and the original model, then action=resume with
 the saved task_id to collect it. A missing task ID does not establish that
 submission failed. Check the provider. An existing job may still finish.
+
+Use one Chat batch for independent outputs. Before generating in stages,
+use the plan command `reserve_media` with an `outputs` array of 1 to 32
+objects, each with a generation `tool` and its exact `prompt`. This only
+registers work for the current turn. Canvas already binds work to steps.
+After review or uncertain delivery, continue previously registered
+independent outputs and retain successful files. A completed Chat turn can
+include blocked outputs. Check the individual tool or step results.
 
 A content review refusal stops the affected generation. Do not reword it,
 switch models or delegate it again in the same turn. To start a new attempt,
